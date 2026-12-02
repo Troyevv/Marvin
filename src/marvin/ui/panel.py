@@ -7,6 +7,7 @@ import os
 import tempfile
 import secrets
 import socket
+import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -719,6 +720,10 @@ class RuntimePanel(QObject):
                     "control_plane",
                     "mcp_probe",
                     "client_readiness",
+                    "channel",
+                    "channel_source",
+                    "last_remote_call",
+                    "control_http_status",
                 )
             },
             "modules": [
@@ -913,6 +918,34 @@ class RuntimePanel(QObject):
         ),
         constant=True,
     )
+
+    @Property("QVariantMap", constant=True)
+    def captureTarget(self):
+        return dict(
+            title=self.fixture.title(),
+            application=Path(sys.executable).name,
+            pid=os.getpid(),
+            sensitivity="Содержимое тестового окна",
+            detail=f"{Path(sys.executable).name} · Тестовое окно · {self.fixture.width()} × {self.fixture.height()}",
+        )
+
+    @Slot()
+    def previewLongAnswer(self):
+        if self.message.get("id"):
+            self.overlay.show()
+            return
+        sample = dict(self.previewContent)
+        sample["content_markdown"] = (
+            "## Параметры окна\n\n| Параметр | Значение |\n| --- | --- |\n"
+            f"| Ширина | {self.prefs.width} px |\n| Отступ | {self.prefs.offset} px |\n"
+            f"| Размер текста | {self.prefs.font} px |\n| Непрозрачность | {self.prefs.opacity}% |\n\n"
+            "1. **Закрепить** оставляет ответ на экране.\n2. **Скопировать** сохраняет исходный Markdown.\n\n"
+            "> Предпросмотр использует текущие настройки профиля.\n\n"
+            + "```json\n"
+            + self.prefs.model_dump_json(indent=2)
+            + "\n```"
+        )
+        self.show_message(sample)
 
     @Slot()
     def previewAnswer(self):

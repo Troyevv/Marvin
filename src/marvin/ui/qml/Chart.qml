@@ -1,7 +1,38 @@
 import QtQuick
+import QtQuick.Layouts
 
 Canvas {
-    id: chart
+    id: graph
+    HoverHandler {
+        id: hover
+        enabled: graph.grid
+    }
+    readonly property var inspected: {
+        if (!hover.hovered || !points.length)
+            return null;
+        const fraction = (hover.point.position.x - 41) / Math.max(1, width - 65);
+        if (fraction < points[0].x || fraction > 1)
+            return null;
+        return points.reduce((best, item) => Math.abs(item.x - fraction) < Math.abs(best.x - fraction) ? item : best);
+    }
+    Card {
+        visible: !!graph.inspected
+        width: Math.min(175, graph.width)
+        height: implicitHeight
+        x: Math.min(graph.width - width, Math.max(0, hover.point.position.x + 12))
+        y: Math.max(0, Math.min(graph.height - height, hover.point.position.y - height - 6))
+        pad: 10
+        spacing: 4
+        Repeater {
+            model: graph.keys
+            Pair {
+                required property string modelData
+                Layout.fillWidth: true
+                label: modelData.toUpperCase()
+                value: graph.inspected?.[modelData] == null ? "—" : Math.round(graph.inspected[modelData]) + "%"
+            }
+        }
+    }
     property var points: panel.hardware.series || []
     property var keys: ["cpu", "gpu"]
     property bool grid: true

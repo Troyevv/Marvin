@@ -91,7 +91,7 @@ Window {
             contentWidth: width
             contentHeight: contents.implicitHeight
             boundsBehavior: Flickable.StopAtBounds
-            ScrollBar.vertical: ScrollBar {}
+            ScrollBar.vertical: MarvinScrollBar {}
             ColumnLayout {
                 id: contents
                 width: scroll.width - 8

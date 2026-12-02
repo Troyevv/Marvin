@@ -250,6 +250,21 @@ def capture_panel(channel, access, profile, focus, shutdown, token):
                 "При появлении карточки HWND активного окна сохранился.",
                 encoding="utf8",
             )
+        if os.name == "nt" and app.platformName() == "windows":
+            import win32gui
+
+            hwnd = int(panel.overlay.winId())
+            initial = win32gui.GetWindowRect(hwnd)
+            panel.setNumber("width", 590)
+            panel.setNumber("offset", 38)
+            spin()
+            moved = win32gui.GetWindowRect(hwnd)
+            assert moved[0] > initial[0] and moved[1] > initial[1], (moved, initial)
+            assert moved[2] - moved[0] > initial[2] - initial[0]
+            panel.resetOverlay()
+            spin()
+            restored = win32gui.GetWindowRect(hwnd)
+            assert restored[:3] == initial[:3], (initial, restored)
         shot("answer", panel.overlay)
         body = visual_item(panel.overlay, "answerMarkdown")
         shot("answer-code", panel.overlay, scroll_to_end=body)

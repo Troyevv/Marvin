@@ -6,6 +6,7 @@ ColumnLayout {
     spacing: 18
     Card {
         Layout.fillWidth: true
+        Layout.minimumHeight: 106
         pad: 18
         RowLayout {
             Layout.fillWidth: true
@@ -44,6 +45,7 @@ ColumnLayout {
         Card {
             Layout.fillWidth: true
             Layout.fillHeight: true
+            Layout.minimumHeight: 266
             spacing: 16
             Txt {
                 text: "Система"
@@ -63,6 +65,7 @@ ColumnLayout {
         Card {
             Layout.fillWidth: true
             Layout.fillHeight: true
+            Layout.minimumHeight: 266
             spacing: 16
             Txt {
                 text: "EDGPT"

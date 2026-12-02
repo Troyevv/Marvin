@@ -13,7 +13,7 @@ Flickable {
     boundsBehavior: Flickable.StopAtBounds
     clip: true
     onMarkdownChanged: contentY = 0
-    ScrollBar.vertical: ScrollBar {}
+    ScrollBar.vertical: MarvinScrollBar {}
     component Formatted: TextEdit {
         readOnly: true
         selectByMouse: true
@@ -129,7 +129,7 @@ Flickable {
                                 font.family: Qt.platform.os === "windows" ? "Consolas" : "DejaVu Sans Mono"
                                 font.pixelSize: view.textSize
                             }
-                            ScrollBar.horizontal: ScrollBar {
+                            ScrollBar.horizontal: MarvinScrollBar {
                                 policy: parent.contentWidth > parent.width ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
                             }
                         }
@@ -180,7 +180,7 @@ Flickable {
                                 }
                             }
                         }
-                        ScrollBar.horizontal: ScrollBar {
+                        ScrollBar.horizontal: MarvinScrollBar {
                             policy: table.contentWidth > table.width ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
                         }
                     }

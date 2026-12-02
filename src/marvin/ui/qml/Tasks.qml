@@ -82,6 +82,8 @@ ColumnLayout {
     Tabs {
         Layout.fillWidth: true
         labels: ["Все задачи", "В работе", "Завершённые", "Требуют внимания"]
+        Layout.topMargin: 8
+        Layout.bottomMargin: 18
         selected: tasks.filter
         onPick: index => {
             tasks.filter = index;

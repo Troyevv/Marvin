@@ -58,6 +58,7 @@ ColumnLayout {
     }
     Card {
         Layout.fillWidth: true
+        Layout.minimumHeight: 65
         pad: 16
         RowLayout {
             Layout.fillWidth: true
@@ -208,7 +209,8 @@ ColumnLayout {
             visible: !history.entries.length
             text: "Записи не найдены"
             Layout.fillWidth: true
-            Layout.minimumHeight: 100
+            Layout.minimumHeight: 318
+            verticalAlignment: Text.AlignVCenter
             horizontalAlignment: Text.AlignHCenter
             color: Theme.muted
         }

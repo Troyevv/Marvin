@@ -189,6 +189,24 @@ class ClientTest(unittest.TestCase):
                 self.resolve(settings)
             self.assertEqual(get.call_count, 2)
 
+    def test_missing_component_health_is_unknown_until_remote_activity(self):
+        runtime = Tunnel(self.profile, 8765, "")
+        runtime.child = Mock(pid=123)
+        runtime.child.poll.return_value = None
+        runtime.health = self.profile / "not-yet-created"
+        runtime.transport_tag = "child-tag"
+        settings = Settings(connect_at_start=True)
+        self.assertEqual(runtime.status(settings)["channel"], "unknown")
+        for tag in (None, "", "wrong-process", "неверный"):
+            runtime.observed_call(tag)
+        self.assertIsNone(runtime.status(settings)["last_remote_call"])
+        runtime.observed_call("child-tag")
+        self.assertEqual(runtime.status(settings)["channel"], "recent_activity")
+        runtime.last_remote_tick -= 121
+        stale = runtime.status(settings)
+        self.assertEqual(stale["channel"], "unknown")
+        self.assertIsNotNone(stale["last_remote_call"])
+
     def test_connection_denial_and_recovery(self):
         runtime = Tunnel(self.profile, 8765, "")
         runtime.child = Mock(pid=123)

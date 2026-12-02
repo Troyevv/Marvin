@@ -229,13 +229,41 @@ ApplicationWindow {
                 contentWidth: width
                 contentHeight: content.implicitHeight + 2 * content.y
                 boundsBehavior: Flickable.StopAtBounds
-                ScrollBar.vertical: ScrollBar {}
+                ScrollBar.vertical: MarvinScrollBar {}
                 ColumnLayout {
                     id: content
                     x: frame.width < 700 ? 17 : frame.width < 1150 ? 23 : 32
                     y: frame.width < 700 ? 23 : frame.width < 1150 ? 25 : 30
                     width: scroller.width - 2 * x
                     spacing: 18
+                    Card {
+                        visible: shell.channel === "disconnected" && !!panel.state.pid
+                        objectName: "remoteOfflineBanner"
+                        Layout.fillWidth: true
+                        Layout.minimumHeight: 70
+                        pad: 14
+                        color: "#2c2720"
+                        border.color: "#4b4030"
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 12
+                            Glyph {
+                                symbol: "shield-check"
+                                color: Theme.amber
+                            }
+                            Txt {
+                                Layout.fillWidth: true
+                                text: "Удалённый доступ отключён. Локальные модули продолжают работу."
+                                color: Theme.amber
+                            }
+                            MarvinButton {
+                                text: "Подключение"
+                                variant: "ghost"
+                                visible: shell.page !== "settings" || shell.settingsTab !== 0
+                                onClicked: shell.go("settings", "", 0)
+                            }
+                        }
+                    }
                     Notice {
                         Layout.fillWidth: true
                         visible: !!panel.errorText
@@ -263,7 +291,7 @@ ApplicationWindow {
             }
             Rectangle {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 39
+                Layout.preferredHeight: 43
                 color: "#15171a"
                 RowLayout {
                     anchors.fill: parent

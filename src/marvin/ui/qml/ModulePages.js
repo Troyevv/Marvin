@@ -8,7 +8,7 @@ const system = [
     [[kpi("cpu", "Процессор", "cpu"), kpi("gpu", "Видеокарта", "graphics-card"), kpi("ram", "Оперативная память", "memory"), kpi("temperature", "Температура CPU", "thermometer")],
      [part("workstation","pairs","Рабочая станция",{labels:["Операционная система","Процессор","Видеокарта","Видеопамять","Оперативная память","Хранилище"]}),
       part("health","pairs","Состояние системы",{labels:["Время работы","Температура GPU","Сеть","Последнее сканирование"],callout:true})]],
-    [[part("disks","drives","Накопители")], [part("storage","bars","Распределение места",{labels:["Приложения","Медиафайлы","Документы","Другие файлы","Система","Временные файлы"],actions:["Сканировать диск","Посмотреть план очистки"]})],
+    [[part("disks","drives","Накопители")], [part("storage","bars","Распределение места",{labels:["Приложения","Windows и системные файлы","Документы и загрузки","Игры","Прочее","Временные файлы"],actions:["Сканировать диск","Посмотреть план очистки"]})],
      [table("files","Файлы для проверки",["Файл / папка","Размер","Последнее изменение","Доступ"])]],
     [[table("processes","Процессы",["Процесс","CPU","Память","Категория",""],{search:"Поиск процесса",subtitle:"Завершение процесса может привести к потере несохранённых данных.",rowAction:"Завершить"})]],
     [[table("startup","Запускаются вместе с Windows",["Приложение","Издатель","Влияние","Состояние",""],{subtitle:"Изменение применяется при следующем входе в Windows.",rowAction:"Отключить"})]],
@@ -22,9 +22,9 @@ const system = [
 const edgpt = [
     [[part("location","hero","Местоположение",{icon:"planet"})],
      [kpi("ship","Корабль","rocket-launch"),kpi("credits","Кредиты","coins"),kpi("fuel","Топливо","gas-pump"),kpi("missionsCount","Миссии","flag")],
-     [part("lastSession","pairs","Последняя сессия",{stats:["Время в игре","Изменение кредитов","Систем посещено"],labels:["Начало","Собрано материалов","Выполнено миссий","Источник"]}),
+     [part("lastSession","pairs","Последняя сессия",{stats:["Время в игре","Изменение кредитов","Прыжков"],labels:["Начало","Собрано материалов","Выполнено миссий","Источник"]}),
       part("condition","bars","Состояние корабля",{labels:["Корпус","Щиты","Топливо"]})],
-     [part("commander","coverage","Данные командира",{labels:["Флот","Инженеры","Материалы","Награды"]})]],
+     [part("commander","coverage","Данные командира",{labels:["Флот","Инженеры","Исследование","Экзобиология","Авианосец","Powerplay"]})]],
     [[part("loadout","hero","Корабль",{icon:"rocket-launch",stats:["Дальность прыжка","Щиты","Корпус","Грузовой отсек"]})],
      [table("modules","Основные модули",["Модуль","Класс","Модификация","Состояние"])],
      [table("fleet","Флот",["Корабль","Местоположение","Статус"]),table("cargo","Груз",["Товар","Количество","Тип"])]],
@@ -37,3 +37,22 @@ const edgpt = [
     [[part("notebook","notes","Личный справочник",{search:"Система, ресурс или текст записи",filters:["Записи","Архив"],actions:["Добавить"]})]]
 ];
 function groups(module, tab) { return (module === "system" ? system : edgpt)[tab] || []; }
+
+function measurement(key, h, module, disks, drive, state) {
+    const size = v => v == null ? "—" : (v / 1073741824).toLocaleString(Qt.locale("ru_RU"),"f",1) + " ГБ";
+    const temp = v => v == null ? "—" : Math.round(v) + " °C";
+    const fields = values => values.map(text => ({text}));
+    switch (key) {
+    case "cpu":
+    case "gpu": return {value: h[key] == null ? "—" : Math.round(h[key]) + " %", detail: h[key + "Name"]};
+    case "ram": return {value:size(h.ramUsed), detail:"Всего " + size(h.ramTotal)};
+    case "temperature": return {value:temp(h.cpuTemp), detail:h.cpuTemp == null ? "Нет показаний датчика" : "Датчик доступен"};
+    case "workstation": return {badge:"Локальный профиль", fields:fields([h.osName, h.cpuName, h.gpuName, size(h.vramTotal), size(h.ramTotal), disks.map(d => d.path).join(", ")])};
+    case "health": return {fields:fields([h.uptime,temp(h.gpuTemp),"—","—"]), callout:state.helper?.message};
+    case "disks": return {cards:disks.map(d => ({title:d.path,path:d.path,detail:d.type,percent:d.percent,foot:size(d.free) + " свободно · " + size(d.used) + " занято"}))};
+    case "storage": return {title:"Распределение места" + (drive ? " на " + drive : "")};
+    case "sources": return {rows:[["Status.json",module.source_time || "—",module.revision ? "Ревизия " + module.revision : "—",{text:module.source_available ? "Доступен" : "Нет источника",badge:true,tone:module.source_available ? "success" : "warning"}]]};
+    case "journal": return {path:module.source_path};
+    default: return {};
+    }
+}

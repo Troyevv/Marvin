@@ -20,6 +20,7 @@ ColumnLayout {
         Layout.fillWidth: true
         labels: ["Подключение", "Доступ", "Окно ответов", "Данные", "Приложение"]
         icons: ["plug", "shield-check", "desktop", "database", "gear-six"]
+        Layout.bottomMargin: settings.width > 820 ? 22 : 0
         selected: shell.settingsTab
         onPick: index => shell.settingsTab = index
     }
@@ -52,7 +53,9 @@ ColumnLayout {
             rowSpacing: 16
             Card {
                 Layout.fillWidth: true
-                Layout.preferredWidth: 620
+                Layout.preferredWidth: 737
+                Layout.alignment: Qt.AlignTop
+                Layout.minimumHeight: 589
                 spacing: 18
                 Txt {
                     text: "Внешний вид окна ответов"
@@ -105,7 +108,7 @@ ColumnLayout {
             }
             ColumnLayout {
                 Layout.fillWidth: true
-                Layout.preferredWidth: 360
+                Layout.preferredWidth: 447
                 Layout.alignment: Qt.AlignTop
                 spacing: 16
                 Card {
@@ -118,14 +121,16 @@ ColumnLayout {
                     Rectangle {
                         id: stage
                         Layout.fillWidth: true
-                        implicitHeight: Math.min(340, preview.height * preview.scale + 2 * preview.y + 12)
+                        implicitHeight: Math.max(292, Math.min(490, preview.height * preview.scale + 2 * preview.y
+                                                               + 12))
+
                         color: "#111317"
                         radius: 9
                         clip: true
                         AnswerCard {
                             id: preview
                             objectName: "inlineAnswerPreview"
-                            readonly property real fit: Math.min(1, (stage.width - 20) / 840)
+                            readonly property real fit: Math.min(1, (stage.width - 32) / 490)
                             width: panel.preferences.width
                             height: Math.max(170, naturalHeight)
                             scale: fit
@@ -137,11 +142,22 @@ ColumnLayout {
                             interactive: false
                         }
                     }
+                    Txt {
+                        text: "Левый верхний угол"
+                        color: Theme.muted
+                        size: 13
+                    }
                     MarvinButton {
                         objectName: "previewOverlay"
                         text: "Показать окно ответов"
                         glyph: "monitor"
                         onClicked: panel.previewAnswer()
+                    }
+                    MarvinButton {
+                        Layout.fillWidth: true
+                        text: "Пример длинного ответа"
+                        glyph: "file-text"
+                        onClicked: panel.previewLongAnswer()
                     }
                 }
                 Card {
@@ -179,7 +195,9 @@ ColumnLayout {
             rowSpacing: 16
             Card {
                 Layout.fillWidth: true
-                Layout.fillHeight: true
+                Layout.alignment: Qt.AlignTop
+                Layout.preferredWidth: 737
+                Layout.minimumHeight: 511
                 spacing: 18
                 Txt {
                     text: "История и сроки хранения"
@@ -215,55 +233,81 @@ ColumnLayout {
                     message: "Активные задачи, ожидающие ответы, планы и материалы отката сохраняются."
                 }
             }
-            Card {
+            ColumnLayout {
                 Layout.fillWidth: true
-                Layout.fillHeight: true
-                spacing: 15
-                Txt {
-                    text: "Локальные данные"
-                    strong: true
-                    size: 17
-                }
-                Repeater {
-                    model: panel.state.storage || []
-                    Pair {
-                        required property var modelData
-                        Layout.fillWidth: true
-                        label: modelData.name + ".sqlite"
-                        value: (modelData.bytes / 1048576).toFixed(2) + " МБ"
-                    }
-                }
-                Txt {
-                    text: "Диагностический отчёт"
-                    strong: true
-                    size: 17
-                }
-                Txt {
-                    text: "Состояние модулей, маршрут и версии компонентов."
+                Layout.preferredWidth: 447
+                Layout.alignment: Qt.AlignTop
+                spacing: 16
+                Card {
                     Layout.fillWidth: true
-                    color: Theme.muted
-                }
-                MarvinButton {
-                    text: "Скачать JSON"
-                    glyph: "download-simple"
-                    onClicked: reportDialog.open()
-                }
-                MarvinButton {
-                    text: "Резервная копия"
-                    glyph: "database"
-                    enabled: !panel.action
-                    onClicked: {
-                        panel.startJob("backup");
-                        shell.go("tasks");
+                    Layout.fillHeight: true
+                    Layout.minimumHeight: 345
+                    spacing: 15
+                    Txt {
+                        text: "Локальные данные"
+                        strong: true
+                        size: 17
+                    }
+                    Txt {
+                        readonly property var stores: panel.state.storage || []
+                        text: stores.length ? (stores.reduce((total, item) => total + item.bytes, 0) / 1048576).toFixed(
+                                                  2) + " МБ" : "—"
+                        size: 29
+                        strong: true
+                    }
+                    Repeater {
+                        model: panel.state.storage || []
+                        ColumnLayout {
+                            required property var modelData
+                            Layout.fillWidth: true
+                            Pair {
+                                Layout.fillWidth: true
+                                label: modelData.label || modelData.name + ".sqlite"
+                                value: (modelData.bytes / 1048576).toFixed(2) + " МБ"
+                            }
+                            Bar {
+                                Layout.fillWidth: true
+                                value: 100 * modelData.bytes / Math.max(1, (panel.state.storage || []).reduce((n, s) => n
+                                                                                                                        + s.bytes,
+                                0))
+                            }
+                        }
                     }
                 }
-                MarvinButton {
-                    text: "Проверить хранилища"
-                    glyph: "check-circle"
-                    enabled: !panel.action
-                    onClicked: {
-                        panel.startJob("verify_storage");
-                        shell.go("tasks");
+                Card {
+                    Layout.fillWidth: true
+                    Txt {
+                        text: "Диагностический отчёт"
+                        strong: true
+                        size: 17
+                    }
+                    Txt {
+                        text: "Состояние модулей, маршрут и версии компонентов."
+                        Layout.fillWidth: true
+                        color: Theme.muted
+                    }
+                    MarvinButton {
+                        text: "Скачать JSON"
+                        glyph: "download-simple"
+                        onClicked: reportDialog.open()
+                    }
+                    MarvinButton {
+                        text: "Резервная копия"
+                        glyph: "database"
+                        enabled: !panel.action
+                        onClicked: {
+                            panel.startJob("backup");
+                            shell.go("tasks");
+                        }
+                    }
+                    MarvinButton {
+                        text: "Проверить хранилища"
+                        glyph: "check-circle"
+                        enabled: !panel.action
+                        onClicked: {
+                            panel.startJob("verify_storage");
+                            shell.go("tasks");
+                        }
                     }
                 }
             }
@@ -275,107 +319,145 @@ ColumnLayout {
             columns: settings.width < 780 ? 1 : 2
             columnSpacing: 20
             rowSpacing: 16
-            Card {
+            ColumnLayout {
                 Layout.fillWidth: true
-                Layout.fillHeight: true
-                spacing: 20
-                Txt {
-                    text: "Запуск и поведение"
-                    strong: true
-                    size: 17
-                }
-                SettingRow {
+                Layout.preferredWidth: 737
+                Layout.alignment: Qt.AlignTop
+                spacing: 18
+                Card {
                     Layout.fillWidth: true
-                    title: "Запускать вместе с Windows"
-                    description: "Будет доступно с Marvin.exe в R4.3"
-                    Switcher {
-                        label: "Автозапуск"
-                        enabled: false
+                    Layout.fillHeight: true
+                    spacing: 20
+                    Txt {
+                        text: "Запуск и поведение"
+                        strong: true
+                        size: 17
+                    }
+                    SettingRow {
+                        Layout.fillWidth: true
+                        title: "Запускать вместе с Windows"
+                        description: "Будет доступно с Marvin.exe в R4.3"
+                        Switcher {
+                            label: "Автозапуск"
+                            enabled: false
+                        }
+                    }
+                    SettingRow {
+                        Layout.fillWidth: true
+                        title: "Запускать свёрнутым"
+                        description: "При следующем запуске с системным треем"
+                        Switcher {
+                            checked: panel.preferences.startHidden
+                            label: "Запускать свёрнутым"
+                            onClicked: panel.preference("startHidden", checked)
+                        }
+                    }
+                    Pair {
+                        Layout.fillWidth: true
+                        label: "Закрытие окна"
+                        value: "Скрывать в трей"
+                    }
+                    SettingRow {
+                        Layout.fillWidth: true
+                        title: "Масштаб интерфейса"
+                        Choice {
+                            model: ["85%", "100%", "110%", "125%", "150%"]
+                            currentIndex: [85, 100, 110, 125, 150].indexOf(panel.preferences.scale)
+                            onActivated: index => panel.setNumber("scale", [85, 100, 110, 125, 150][index])
+                        }
+                    }
+                    MarvinButton {
+                        text: "Завершить Marvin"
+                        glyph: "power"
+                        onClicked: panel.quitRuntime()
                     }
                 }
-                SettingRow {
+                Card {
                     Layout.fillWidth: true
-                    title: "Запускать свёрнутым"
-                    description: "При следующем запуске с системным треем"
-                    Switcher {
-                        checked: panel.preferences.startHidden
-                        label: "Запускать свёрнутым"
-                        onClicked: panel.preference("startHidden", checked)
+                    Layout.alignment: Qt.AlignTop
+                    Layout.minimumHeight: 237
+                    Txt {
+                        text: "Экстренная остановка"
+                        size: 17
+                        strong: true
                     }
-                }
-                Pair {
-                    Layout.fillWidth: true
-                    label: "Закрытие окна"
-                    value: "Скрывать в трей"
-                }
-                SettingRow {
-                    Layout.fillWidth: true
-                    title: "Масштаб интерфейса"
+                    Txt {
+                        text: "Отключает удалённый доступ локально."
+                        color: Theme.muted
+                        Layout.fillWidth: true
+                    }
                     Choice {
-                        model: ["85%", "100%", "110%", "125%", "150%"]
-                        currentIndex: [85, 100, 110, 125, 150].indexOf(panel.preferences.scale)
-                        onActivated: index => panel.setNumber("scale", [85, 100, 110, 125, 150][index])
+                        model: ["Ctrl+Alt+Pause", "Ctrl+Alt+F12"]
+                        currentIndex: model.indexOf(panel.preferences.hotkey)
+                        onActivated: index => panel.preference("hotkey", model[index])
                     }
-                }
-                MarvinButton {
-                    text: "Завершить Marvin"
-                    glyph: "power"
-                    onClicked: panel.quitRuntime()
+                    Txt {
+                        visible: !!panel.keyError
+                        text: panel.keyError
+                        color: Theme.amber
+                        Layout.fillWidth: true
+                    }
                 }
             }
-            Card {
+            ColumnLayout {
                 Layout.fillWidth: true
+                Layout.preferredWidth: 447
                 Layout.alignment: Qt.AlignTop
-                Txt {
-                    text: "Экстренная остановка"
-                    size: 17
-                    strong: true
-                }
-                Txt {
-                    text: "Отключает удалённый доступ локально."
-                    color: Theme.muted
+                spacing: 18
+                Card {
                     Layout.fillWidth: true
+                    Layout.preferredWidth: 447
+                    Layout.alignment: Qt.AlignTop
+                    Layout.minimumHeight: 335
+                    Txt {
+                        text: "О Marvin"
+                        strong: true
+                        size: 17
+                    }
+                    MarvinButton {
+                        text: "Репозиторий проекта"
+                        variant: "link"
+                        onClicked: panel.link("https://github.com/Troyevv/Marvin")
+                    }
+                    MarvinButton {
+                        text: "Техническое задание"
+                        variant: "link"
+                        onClicked: panel.link("https://github.com/Troyevv/Marvin/blob/main/docs/SPEC_V1.md")
+                    }
+                    Txt {
+                        text: "Нативный исполнитель"
+                        strong: true
+                        size: 16
+                    }
+                    Txt {
+                        text: panel.state.helper?.message || "Ожидание runtime"
+                        color: Theme.muted
+                        Layout.fillWidth: true
+                    }
+                    MarvinButton {
+                        visible: panel.state.helper?.retry || false
+                        text: "Повторить подготовку"
+                        onClicked: panel.retryHelper()
+                    }
                 }
-                Choice {
-                    model: ["Ctrl+Alt+Pause", "Ctrl+Alt+F12"]
-                    currentIndex: model.indexOf(panel.preferences.hotkey)
-                    onActivated: index => panel.preference("hotkey", model[index])
-                }
-                Txt {
-                    visible: !!panel.keyError
-                    text: panel.keyError
-                    color: Theme.amber
+                Card {
                     Layout.fillWidth: true
-                }
-                Txt {
-                    text: "О Marvin"
-                    strong: true
-                    size: 17
-                }
-                MarvinButton {
-                    text: "Репозиторий проекта"
-                    variant: "link"
-                    onClicked: panel.link("https://github.com/Troyevv/Marvin")
-                }
-                MarvinButton {
-                    text: "Техническое задание"
-                    variant: "link"
-                    onClicked: panel.link("https://github.com/Troyevv/Marvin/blob/main/docs/SPEC_V1.md")
-                }
-                Txt {
-                    text: "Нативный исполнитель"
-                    strong: true
-                    size: 16
-                }
-                Txt {
-                    text: panel.state.helper?.message || "Ожидание runtime"
-                    color: Theme.muted
-                    Layout.fillWidth: true
-                }
-                MarvinButton {
-                    visible: panel.state.helper?.retry || false
-                    text: "Повторить подготовку"
-                    onClicked: panel.retryHelper()
+                    Layout.minimumHeight: 180
+                    SectionTitle {
+                        Layout.fillWidth: true
+                        glyph: "database"
+                        title: "Локальный профиль"
+                    }
+                    Pair {
+                        Layout.fillWidth: true
+                        label: "Хранение"
+                        value: "На этом компьютере"
+                    }
+                    Pair {
+                        Layout.fillWidth: true
+                        label: "Активные модули"
+                        value: shell.activeModules + " / " + shell.modules.length
+                    }
                 }
             }
         }

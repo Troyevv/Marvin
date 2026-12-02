@@ -32,7 +32,8 @@ GridLayout {
     }
     Card {
         Layout.fillWidth: true
-        Layout.preferredWidth: 670
+        Layout.preferredWidth: 737
+        Layout.minimumHeight: 492
         Layout.alignment: Qt.AlignTop
         spacing: 15
         Txt {
@@ -56,6 +57,7 @@ GridLayout {
                 Card {
                     required property var modelData
                     Layout.fillWidth: true
+                    Layout.minimumHeight: 82
                     pad: 10
                     spacing: 2
                     color: connection.mode === modelData[0] ? "#202638" : Theme.surface
@@ -96,6 +98,11 @@ GridLayout {
                 }
             }
         }
+        Pair {
+            Layout.fillWidth: true
+            label: "Маршрут только для Marvin"
+            value: connection.mode === "direct" ? "Напрямую" : connection.mode === "http" ? "HTTP-прокси" : "SOCKS5"
+        }
         Notice {
             Layout.fillWidth: true
             message: "Если маршрут недоступен, Marvin покажет ошибку. Автоматического переключения на прямое соединение нет."
@@ -132,7 +139,7 @@ GridLayout {
     }
     ColumnLayout {
         Layout.fillWidth: true
-        Layout.preferredWidth: 370
+        Layout.preferredWidth: 447
         Layout.alignment: Qt.AlignTop
         spacing: 16
         Card {
@@ -184,6 +191,7 @@ GridLayout {
         Card {
             Layout.fillWidth: true
             spacing: 14
+            Layout.minimumHeight: 369
             Txt {
                 text: "Secure MCP Tunnel"
                 strong: true
@@ -220,6 +228,15 @@ GridLayout {
                     onClicked: panel.browseClient()
                 }
             }
+            Notice {
+                Layout.fillWidth: true
+                message: "Ключ хранится отдельно от параметров подключения. Диагностический отчёт содержит только состояние канала."
+            }
+            MarvinButton {
+                text: "Открыть разрешения"
+                variant: "link"
+                onClicked: shell.go("settings", "", 1)
+            }
         }
         Card {
             Layout.fillWidth: true
@@ -237,11 +254,6 @@ GridLayout {
                 visible: panel.state.helper?.retry || false
                 text: "Повторить подготовку"
                 onClicked: panel.retryHelper()
-            }
-            MarvinButton {
-                text: "Открыть разрешения"
-                variant: "link"
-                onClicked: shell.go("settings", "", 1)
             }
         }
     }

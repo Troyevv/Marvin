@@ -268,6 +268,7 @@ class Tunnel:
         self.profile, self.port, self.fallback_key = profile, port, fallback_key
         self.child = None
         self.health = None
+        self.observation_lock = threading.Lock()
         self.transport_tag = None
         self.last_remote = None
         self.last_remote_tick = None
@@ -315,7 +316,8 @@ class Tunnel:
             args, env = launch_spec(
                 settings, str(self.client.path), key, self.health, directory
             )
-            self.transport_tag = uuid4().hex
+            with self.observation_lock:
+                self.transport_tag = uuid4().hex
             # Per-child provenance for diagnostics only. Never grants MCP access.
             env["MCP_EXTRA_HEADERS"] = "X-Marvin-Transport: " + self.transport_tag
             self.child = spawn(args, env, self.profile)
@@ -330,14 +332,15 @@ class Tunnel:
             self.stage = None
 
     def observed_call(self, tag):
-        if (
-            isinstance(tag, str)
-            and tag.isascii()
-            and self.transport_tag
-            and secrets.compare_digest(tag, self.transport_tag)
-        ):
-            self.last_remote = now()
-            self.last_remote_tick = time.monotonic()
+        with self.observation_lock:
+            if (
+                isinstance(tag, str)
+                and tag.isascii()
+                and self.transport_tag
+                and secrets.compare_digest(tag, self.transport_tag)
+            ):
+                self.last_remote = now()
+                self.last_remote_tick = time.monotonic()
 
     def status(self, settings):
         route = settings.route
@@ -404,7 +407,9 @@ class Tunnel:
                     "Клиент не смог подключиться к локальному MCP. Проверьте адрес и состояние runtime."
                 )
         health = result["control_plane"]
-        result["last_remote_call"] = self.last_remote
+        with self.observation_lock:
+            result["last_remote_call"] = self.last_remote
+            tick = self.last_remote_tick
         result["channel_source"] = "process"
         if self.stage:
             channel = "connecting"
@@ -416,10 +421,7 @@ class Tunnel:
         elif health.startswith("ok/"):
             channel = "connected"
             result["channel_source"] = "health"
-        elif (
-            self.last_remote_tick is not None
-            and time.monotonic() - self.last_remote_tick < 120
-        ):
+        elif tick is not None and time.monotonic() - tick < 120:
             channel = "recent_activity"
             result["channel_source"] = "successful_call"
         else:
@@ -429,8 +431,9 @@ class Tunnel:
         return result
 
     def stop(self):
-        self.transport_tag = None
-        self.last_remote_tick = None
+        with self.observation_lock:
+            self.transport_tag = None
+            self.last_remote_tick = None
         if self.child:
             terminate(self.child)
             self.child = None

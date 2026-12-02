@@ -13,6 +13,7 @@ Card {
     readonly property string unavailable: "Источник недоступен · " + stage
     readonly property bool hero: kind === "hero"
     readonly property bool tiny: width < 520
+    signal openTab(int index)
     signal journalRequested
     signal diskSelected(string path)
     property string selectedDisk: ""
@@ -30,6 +31,7 @@ Card {
     }
     pad: 0
     spacing: 0
+    Layout.minimumHeight: kind === "kpi" ? 150 : kind === "hero" ? (spec.stats ? 278 : 143) : 0
     color: hero ? "#202128" : Theme.surface
     objectName: "section-" + spec.id
     component Rule: Rectangle {
@@ -149,6 +151,7 @@ Card {
                     required property string modelData
                     text: modelData
                     variant: "ghost"
+                    objectName: "filter-" + section.spec.id + "-" + index
                     selected: index === section.filter
                     onClicked: section.filter = index
                 }
@@ -186,6 +189,14 @@ Card {
             }
         }
     }
+    MarvinButton {
+        visible: section.spec.id === "lastSession" || section.spec.id === "condition"
+        Layout.alignment: Qt.AlignRight
+        Layout.rightMargin: 20
+        text: section.spec.id === "lastSession" ? "Подробнее" : "Конфигурация"
+        variant: "link"
+        onClicked: section.openTab(section.spec.id === "lastSession" ? 4 : 1)
+    }
     ProviderTable {
         visible: section.kind === "table"
         Layout.fillWidth: true
@@ -204,23 +215,43 @@ Card {
         Repeater {
             model: section.spec.labels || []
             ColumnLayout {
+                id: propertyRow
                 required property string modelData
                 required property int index
                 readonly property var field: (section.observed.fields || [])[index] || ({})
                 Layout.fillWidth: true
-                spacing: 10
-                Pair {
+                spacing: 8
+                RowLayout {
                     Layout.fillWidth: true
-                    label: parent.modelData
-                    value: parent.field.text || "—"
+                    Txt {
+                        text: propertyRow.modelData
+                        color: Theme.muted
+                        Layout.fillWidth: section.spec.id !== "storage"
+                        Layout.preferredWidth: section.spec.id === "storage" ? Math.min(210, section.width * .30) : 125
+                        size: 14
+                    }
+                    Bar {
+                        visible: section.spec.id === "storage"
+                        Layout.fillWidth: true
+                        value: propertyRow.field.percent || 0
+                    }
+                    Txt {
+                        text: propertyRow.field.text || "—"
+                        size: 14
+                        strong: true
+                        horizontalAlignment: Text.AlignRight
+                        Layout.maximumWidth: section.width * .6
+                    }
                 }
                 Bar {
-                    visible: section.kind === "bars"
+                    visible: section.spec.id === "condition"
                     Layout.fillWidth: true
-                    value: parent.field.percent || 0
-                    ink: parent.field.percent == null ? Theme.muted : Theme.blue
+                    value: propertyRow.field.percent || 0
+                    ink: Theme.green
                 }
-                Rule {}
+                Rule {
+                    visible: section.kind === "pairs"
+                }
             }
         }
     }
@@ -306,6 +337,7 @@ Card {
         Repeater {
             model: section.observed.missions || []
             RowLayout {
+                Layout.minimumHeight: 126
                 required property var modelData
                 Layout.fillWidth: true
                 spacing: 15
@@ -332,9 +364,23 @@ Card {
                         ink: Theme.amber
                     }
                 }
-                Txt {
-                    text: modelData.reward || ""
-                    color: Theme.amber
+                ColumnLayout {
+                    Txt {
+                        text: modelData.reward || ""
+                        strong: true
+                        size: 19
+                        color: Theme.amber
+                    }
+                    Txt {
+                        text: modelData.deadline || ""
+                        size: 13
+                        color: Theme.muted
+                    }
+                    Txt {
+                        text: modelData.progress || ""
+                        size: 13
+                        color: Theme.muted
+                    }
                 }
             }
         }

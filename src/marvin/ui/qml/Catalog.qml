@@ -18,6 +18,9 @@ ColumnLayout {
     }
     GridLayout {
         Layout.fillWidth: true
+        Layout.minimumHeight: 70
+        Layout.topMargin: 9
+        Layout.bottomMargin: 12
         columns: catalog.width < 700 ? 1 : 2
         Tabs {
             labels: ["Все модули", "Активные", "Выключенные"]

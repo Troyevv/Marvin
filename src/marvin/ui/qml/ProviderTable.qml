@@ -17,7 +17,7 @@ Flickable {
     flickableDirection: Flickable.HorizontalFlick
     clip: true
     boundsBehavior: Flickable.StopAtBounds
-    ScrollBar.horizontal: ScrollBar {}
+    ScrollBar.horizontal: MarvinScrollBar {}
     component Cells: Row {
         id: cells
         required property var values
@@ -30,7 +30,7 @@ Flickable {
                 required property int index
                 readonly property var dataCell: cells.values[index] || ({})
                 width: table.tableWidth * (table.weights[index] || 1) / table.totalWeight
-                height: cells.header ? 45 : Math.max(51, textStack.implicitHeight + 24)
+                height: cells.header ? 45 : Math.max(51, textStack.implicitHeight + (dataCell.detail ? 39 : 29))
                 ColumnLayout {
                     id: textStack
                     anchors.verticalCenter: parent.verticalCenter
@@ -38,7 +38,7 @@ Flickable {
                     width: parent.width - 30
                     spacing: 3
                     Txt {
-                        visible: !cell.dataCell.badge && !cell.dataCell.action && cell.dataCell.percent === undefined
+                        visible: !cell.dataCell.badge && !cell.dataCell.action && (cell.dataCell.percent === undefined || !!cell.dataCell.text)
                         text: typeof cell.dataCell === "string" ? cell.dataCell : (cell.dataCell.text || "")
                         size: cells.header ? 13 : 14
                         strong: !cells.header && cell.index === 0

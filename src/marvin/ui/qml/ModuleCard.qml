@@ -4,7 +4,7 @@ import QtQuick.Layouts
 Card {
     id: card
     spacing: catalog ? 22 : 12
-    Layout.minimumHeight: catalog ? 410 : 160
+    Layout.minimumHeight: catalog ? (width > 560 ? 370 : 443) : 160
     required property var module
     property bool catalog: false
     property bool on: module.state === "running"
@@ -72,18 +72,16 @@ Card {
         visible: catalog
         Layout.fillWidth: true
         Repeater {
-            model: module.name === "system" ? [["CPU", Theme.metric(panel.hardware.cpu) + " %"], ["RAM", Theme.gb(
-                                                                                                      panel.hardware.ramUsed)
-                                                                                                  + " ГБ"], ["Диски",
-                                                                                                             panel.hardware.disks
-                                                                                                             ? String(panel.hardware.disks.length) :
-                                                                                                               "—"]] : module.name
-                                              === "edgpt" ? [["Корабль", "—"], ["Система", "—"], ["Источник",
-                                                                                                  module.source_available
-                                                                                                  ? "Доступен" :
-                                                                                                    "Нет данных"]] :
-                                                            [["Режим", "Ввод отключён"], ["Инструменты", String(
-                                                                                              module.tools?.length ?? 0)]]
+            model: module.name === "system"
+                ? [["CPU", Theme.metric(panel.hardware.cpu) + (panel.hardware.cpu != null ? "%" : "")],
+                   ["RAM", panel.hardware.ramUsed != null ? Theme.gb(panel.hardware.ramUsed) + " ГБ" : "—"],
+                   ["Диски", panel.hardware.disks ? String(panel.hardware.disks.length) : "—"]]
+                : module.name === "edgpt"
+                ? [["Корабль", module.sections?.ship?.value || "—"],
+                   ["Система", module.sections?.location?.value?.split(" / ")[0] || "—"],
+                   ["Источник", module.source_available ? "Доступен" : "Нет данных"]]
+                : [["Режим", panel.grants.some(g=>g.name === "image" && g.enabled) ? "Наблюдение" : "Выключено"],
+                   ["Окна", String(module.targets?.length ?? (module.state === "running" ? 1 : 0))]]
             ColumnLayout {
                 required property var modelData
                 Layout.fillWidth: true
