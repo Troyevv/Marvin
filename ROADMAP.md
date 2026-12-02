@@ -2,7 +2,7 @@
 
 Общий трекер: [Marvin v1.0 — #1](https://github.com/Troyevv/Marvin/issues/1). Нормативная база: [ТЗ](docs/SPEC_V1.md), [EDGPT](docs/EDGPT_DATA.md), [Windows/Desktop](docs/WINDOWS_DESKTOP.md), [приёмка](docs/ACCEPTANCE.md).
 
-**14 рабочих задач, четыре этапа. R1.1 и R1.2 ожидают совместной сквозной приёмки на ПК владельца.** Номер R обозначает устойчивый идентификатор работы, а номер GitHub — конкретную issue. Не переиспользовать один R-номер для другой механики.
+**14 рабочих задач, четыре этапа. Совместная проверка R1.1 и R1.2 на ПК владельца выполнена частично.** Номер R обозначает устойчивый идентификатор работы, а номер GitHub — конкретную issue. Не переиспользовать один R-номер для другой механики.
 
 ## Этапы
 
@@ -19,8 +19,8 @@
 
 | Задача | Результат | Зависимости | Статус |
 |---|---|---|---|
-| [R1.1 · #2](https://github.com/Troyevv/Marvin/issues/2) | Аудит EDGPT и сквозной MCP probe | — | Локальный probe проверен; ChatGPT/Windows — совместная проверка с R1.2. [Отчёт](docs/integration/R1.1-results.md) |
-| [R1.2 · #3](https://github.com/Troyevv/Marvin/issues/3) | Runtime, модули, задачи, IPC, SQLite и start_dev.bat | [R1.1](https://github.com/Troyevv/Marvin/issues/2) | Реализовано в исходниках. [Запуск и приёмка на ПК](docs/integration/R1.2.md) |
+| [R1.1 · #2](https://github.com/Troyevv/Marvin/issues/2) | Аудит EDGPT и сквозной MCP probe | — | Запись и доставка текста подтверждены в ChatGPT. PNG прочитан в Codex. Открыта проверка двух форматов в обычном ChatGPT. [Отчёт](docs/integration/R1.1-results.md) |
+| [R1.2 · #3](https://github.com/Troyevv/Marvin/issues/3) | Runtime, модули, задачи, IPC, SQLite и start_dev.bat | [R1.1](https://github.com/Troyevv/Marvin/issues/2) | На ПК подтверждены BAT, Amnezia HTTP, задача и сохранение после перезапуска. [Запуск и приёмка на ПК](docs/integration/R1.2.md) |
 | [R1.3 · #4](https://github.com/Troyevv/Marvin/issues/4) | Gateway, разрешения, операции и helper | [R1.1](https://github.com/Troyevv/Marvin/issues/2), [R1.2](https://github.com/Troyevv/Marvin/issues/3) | Запланировано |
 | [R1.4 · #5](https://github.com/Troyevv/Marvin/issues/5) | Overlay, трей, обзор с переключателями и отдельный каталог модулей | [R1.2](https://github.com/Troyevv/Marvin/issues/3), [R1.3](https://github.com/Troyevv/Marvin/issues/4) | Запланировано |
 | [R2.1 · #6](https://github.com/Troyevv/Marvin/issues/6) | Сбор, исторический импорт и raw-хранилище | [R1.1](https://github.com/Troyevv/Marvin/issues/2), [R1.2](https://github.com/Troyevv/Marvin/issues/3) | Запланировано |
@@ -36,11 +36,11 @@
 
 Каждая issue содержит цель, объём, критерии приёмки и ссылки на профильные требования. Допустимо несколько связных PR для одной крупной задачи; issue закрывается после всей приёмки, а не после первого каркаса.
 
-В R1.2 реализованы сохранение маршрута Secure MCP Tunnel (напрямую, HTTP или SOCKS5), запуск через общий bootstrap, профильный запуск EDGPT с клиентами 0.0.13 и 0.0.21, проверенная резервная загрузка и диагностика подключения. На ПК остаётся проверить вызовы из ChatGPT через BAT по A04. В R4.3 сценарии повторяются через EXE по A35. [Сценарии приёмки](docs/ACCEPTANCE.md#проверка-прокси-secure-mcp-tunnel--a04--a35)
+В R1.2 реализованы сохранение маршрута Secure MCP Tunnel (напрямую, HTTP или SOCKS5), запуск через общий bootstrap, профильный запуск EDGPT с клиентами 0.0.13 и 0.0.21, проверенная резервная загрузка и диагностика подключения. На ПК остаются direct, SOCKS5 и обрыв действующего прокси по A04. В R4.3 сценарии повторяются через EXE по A35. [Сценарии приёмки](docs/ACCEPTANCE.md#проверка-прокси-secure-mcp-tunnel--a04--a35)
 
 ## Порядок работы
 
-1. Аудит исходников EDGPT завершён. Для R1.1 и R1.2 вместе проверить путь ChatGPT → Secure MCP Tunnel → Marvin через BAT в профиле владельца. [Чек-лист на Windows](docs/integration/R1.2.md#совместная-приёмка-r11-и-r12-на-пк)
+1. Аудит исходников EDGPT завершён. Связь через BAT и HTTP-прокси подтверждена. Остались визуальная приёмка в обычном ChatGPT и дополнительные сетевые сценарии. [Чек-лист на Windows](docs/integration/R1.2.md#совместная-приёмка-r11-и-r12-на-пк)
 2. Зафиксировать результаты чтения, записи, снимка, сообщения и трёх сетевых маршрутов в задачах #2 и #3. Общий gateway/operations и интерфейс остаются отдельными задачами R1.3 и R1.4.
 3. После общей основы EDGPT, диагностика Windows и наблюдение Desktop могут разрабатываться параллельно. Номер этапа R4 не заставляет откладывать проверку скриншотов до конца R3.
 4. Очистка, автозагрузка и прочие изменения требуют рабочего подтверждения и общего исполнителя. Desktop-ввод требует готовых наблюдений и локального управления сессией.
@@ -73,10 +73,10 @@
 
 ## Входные условия
 
-Для R1.1 установлен [источник EDGPT](docs/integration/EDGPT.md). Остался вход для приёмки на Windows — целевой workspace ChatGPT, отдельный Secure MCP Tunnel и проверка одноразовых локальных решений. [Проверка на ПК](docs/integration/R1.1.md).
+Для R1.1 установлен [источник EDGPT](docs/integration/EDGPT.md). Владелец подключил Marvin к своему workspace через отдельный Secure MCP Tunnel. [Проверка на ПК](docs/integration/R1.1.md).
 
 Для платформенной приёмки потребуется Windows-стенд и доступ к целевому MCP-подключению. Отсутствие такой среды не мешает работе с fixtures, но не позволяет объявить нативный сценарий проверенным.
 
 ## Текущая контрольная точка
 
-R1.1 и R1.2 подготовлены к сквозной приёмке на ПК. В Windows CI прошли 17 тестов, включая BAT, native IPC, DPAPI и реальный tunnel-client. В Ubuntu CI прошли 15 применимых тестов. [Отчёт CI](https://github.com/Troyevv/Marvin/actions/runs/46853219265)
+Результаты совместной проверки на ПК и открытые сценарии записаны в [отчёте R1.1](docs/integration/R1.1-results.md) и [протоколе R1.2](docs/integration/R1.2.md). В Windows CI прошли 17 тестов, включая BAT, native IPC, DPAPI и реальный tunnel-client. В Ubuntu CI прошли 15 применимых тестов. [Отчёт CI](https://github.com/Troyevv/Marvin/actions/runs/46853219265)

@@ -103,9 +103,16 @@ class Probe:
         )
         return result(data, "probe_fixture", data.changed_at, str(data.revision))
 
-    def capture(self, epoch):
+    def capture(self, epoch, response_format):
         png, metadata = self.window.call("image", epoch)
         self.check("image", epoch)
+        image = ImageContent(
+            type="image",
+            mimeType="image/png",
+            data=base64.b64encode(png).decode("ascii"),
+        )
+        if response_format == "image":
+            return CallToolResult(content=[image])
         snapshot = Snapshot(**metadata)
         response = result(
             snapshot, snapshot.source, snapshot.captured_at, snapshot.snapshot_id
@@ -113,11 +120,7 @@ class Probe:
         return CallToolResult(
             content=[
                 TextContent(type="text", text=response.model_dump_json()),
-                ImageContent(
-                    type="image",
-                    mimeType="image/png",
-                    data=base64.b64encode(png).decode("ascii"),
-                ),
+                image,
             ],
             structuredContent=response.model_dump(),
         )
@@ -182,10 +185,18 @@ def create_server(probe: Probe, port: int = 8765, jobs=None) -> FastMCP:
         )
 
     @mcp.tool(annotations=READ)
-    async def probe_get_image() -> Annotated[CallToolResult, Result[Snapshot]]:
-        """Capture only the probe window. Read its visual code from the PNG."""
+    async def probe_get_image(
+        response_format: Literal["with_metadata", "image"] = "with_metadata",
+    ) -> CallToolResult:
+        """Capture the probe window after local consent. Read the code only from pixels.
+
+        Find the image block in result.content and pass that block to the host's
+        image viewer (in Code Mode: image(block)). structuredContent contains
+        capture metadata only. Set response_format="image" for a PNG-only result.
+        If pixels are unavailable, say so without guessing the code.
+        """
         epoch = probe.check("image")
-        reply = await anyio.to_thread.run_sync(probe.capture, epoch)
+        reply = await anyio.to_thread.run_sync(probe.capture, epoch, response_format)
         probe.check("image", epoch)
         return reply
 

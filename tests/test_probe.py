@@ -2,13 +2,15 @@
 
 import asyncio
 import base64
+import hashlib
 import json
 import multiprocessing as mp
+import os
 import socket
 import struct
 import tempfile
 import unittest
-from contextlib import asynccontextmanager
+from contextlib import ExitStack, asynccontextmanager
 from functools import partial
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -18,7 +20,9 @@ import uvicorn
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from PySide6.QtCore import QTimer
+from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication, QMessageBox
+from tunnel_loopback import forward
 
 from marvin.mcp.access import LocalAccess
 from marvin.mcp.fixture import Fixture
@@ -28,9 +32,21 @@ from marvin.mcp.window import LocalPanel, ProbeWindow
 
 def drive_panel(driver, channel, access):
     app = QApplication([])
-    panel = LocalPanel(channel, access)
+    with patch("marvin.mcp.window.secrets.token_hex", return_value="e4c7af"):
+        panel = LocalPanel(channel, access)
     captures = Mock(wraps=panel.fixture.grab)
     panel.fixture.grab = captures
+
+    snapshot = panel.snapshot
+    captured = None
+
+    def record_snapshot(request_id):
+        nonlocal captured
+        png, metadata = snapshot(request_id)
+        captured = (hashlib.sha256(png).hexdigest(), metadata)
+        return png, metadata
+
+    panel.snapshot = record_snapshot
 
     def act():
         if not driver.poll():
@@ -45,6 +61,9 @@ def drive_panel(driver, channel, access):
             panel.fixture.close()
         elif command == "capture_count":
             driver.send(captures.call_count)
+            return
+        elif command == "captured":
+            driver.send(captured)
             return
         elif command == "prompt":
             driver.send(panel.prompt.text() if panel.prompt else None)
@@ -247,6 +266,93 @@ class WireTest(WireHarness):
         self.assertIn(reply.structuredContent["data"]["snapshot_id"], prompt)
         return reply
 
+    async def test_image_only_requires_consent(self):
+        args = {"response_format": "image"}
+        async with self.connect() as session:
+            denied = await session.call_tool("probe_get_image", args)
+            self.assertTrue(denied.isError)
+            self.assertFalse(any(block.type == "image" for block in denied.content))
+            await self.ui("grants", ["image"])
+            invalid = await session.call_tool(
+                "probe_get_image", {"response_format": "json"}
+            )
+            self.assertTrue(invalid.isError)
+            task = asyncio.create_task(session.call_tool("probe_get_image", args))
+            await self.pending()
+            await self.ui("deny")
+            denied = await task
+            self.assertTrue(denied.isError)
+            self.assertFalse(any(block.type == "image" for block in denied.content))
+            self.assertEqual(await self.ui("capture_count"), 0)
+            task = asyncio.create_task(session.call_tool("probe_get_image", args))
+            prompt = await self.pending()
+            await self.ui("allow")
+            reply = await task
+            self.assertFalse(reply.isError)
+            self.assertIsNone(reply.structuredContent)
+            self.assertEqual([block.type for block in reply.content], ["image"])
+            digest, metadata = await self.ui("captured")
+            self.assertIn(metadata["snapshot_id"], prompt)
+            png = base64.b64decode(reply.content[0].data, validate=True)
+            self.assertEqual(hashlib.sha256(png).hexdigest(), digest)
+
+    @unittest.skipUnless(
+        os.environ.get("MARVIN_TEST_TUNNEL_CLIENT"), "requires official tunnel-client"
+    )
+    async def test_tunnel_forwards_approved_png_in_both_formats(self):
+        await self.ui("grants", ["image"])
+        for args in ({}, {"response_format": "image"}):
+            with self.subTest(arguments=args), ExitStack() as stack:
+                relay = forward(
+                    self.profile,
+                    self.port,
+                    "tools/call",
+                    {"name": "probe_get_image", "arguments": args},
+                )
+                client, _, replies = await asyncio.to_thread(stack.enter_context, relay)
+                self.assertIsNone(client.error)
+                prompt = await self.pending()
+                await self.ui("allow")
+                response = await asyncio.to_thread(replies.get, True, 12)
+                self.assertEqual(response["request_id"], "tools/call")
+                self.assertEqual(response["resp_json"]["id"], 42)
+                result = response["resp_json"]["result"]
+                self.assertFalse(result.get("isError"))
+                blocks = result["content"]
+                self.assertEqual(
+                    [b["type"] for b in blocks],
+                    ["image"] if args else ["text", "image"],
+                )
+                image = blocks[-1]
+                self.assertEqual(image["mimeType"], "image/png")
+                png = base64.b64decode(image["data"], validate=True)
+                digest, metadata = await self.ui("captured")
+                self.assertEqual(hashlib.sha256(png).hexdigest(), digest)
+                self.assertEqual(
+                    QImage.fromData(png, "PNG").size().toTuple(), (480, 260)
+                )
+                self.assertIn(metadata["snapshot_id"], prompt)
+                if not args:
+                    self.assertNotIn("E4C7AF", blocks[0]["text"].upper())
+                    self.assertEqual(result["structuredContent"]["data"], metadata)
+                    self.assertEqual(
+                        json.loads(blocks[0]["text"]), result["structuredContent"]
+                    )
+                    self.assertEqual(
+                        set(metadata),
+                        {
+                            "window_id",
+                            "snapshot_id",
+                            "captured_at",
+                            "source",
+                            "height",
+                            "width",
+                            "device_pixel_ratio",
+                        },
+                    )
+                else:
+                    self.assertNotIn("structuredContent", result)
+
     async def test_tools_and_reconnect(self):
         await self.ui("grants", ["read", "write", "image", "message"])
         write = {"idempotency_key": "colour", "marker": "blue"}
@@ -260,7 +366,11 @@ class WireTest(WireHarness):
             catalog = {t.name: t for t in (await session.list_tools()).tools}
             self.assertEqual(len(catalog), 5)
             for name, tool in catalog.items():
-                self.assertTrue(tool.outputSchema)
+                self.assertEqual(bool(tool.outputSchema), name != "probe_get_image")
+                if name == "probe_get_image":
+                    mode = tool.inputSchema["properties"]["response_format"]
+                    self.assertEqual(mode["default"], "with_metadata")
+                    self.assertEqual(set(mode["enum"]), {"with_metadata", "image"})
                 self.assertEqual(
                     tool.annotations.readOnlyHint,
                     name not in {"probe_set_marker", "marvin_show_message"},
