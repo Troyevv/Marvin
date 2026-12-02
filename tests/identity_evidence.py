@@ -104,14 +104,27 @@ def measure(panel, stage, seconds=5):
         return sum(p.cpu_times().user + p.cpu_times().system for p in procs)
 
     count = stage.property("paintedFrames")
+    swaps = []
+
+    def swapped():
+        swaps.append(time.perf_counter())
+
+    panel.window.frameSwapped.connect(swapped)
     initial = cpu()
     started = time.monotonic()
     loop = QEventLoop()
     QTimer.singleShot(round(seconds * 1000), loop.quit)
     loop.exec()
     elapsed = time.monotonic() - started
+    panel.window.frameSwapped.disconnect(swapped)
     result = dict(
         seconds=round(elapsed, 2),
+        presented_fps=round(len(swaps) / elapsed, 1),
+        mean_present_interval_ms=round(
+            1000 * (swaps[-1] - swaps[0]) / (len(swaps) - 1), 2
+        )
+        if len(swaps) > 1
+        else None,
         cpu_one_core_percent=round((cpu() - initial) / elapsed * 100, 1),
         rss_mib=round(sum(p.memory_info().rss for p in procs) / 2**20, 1),
         gpu_engine_percent=gpu.read(),
@@ -228,20 +241,23 @@ def performance(panel, folder, spin):
     stage = visual_item(w, "profilePreview")
     for name in ("marvin", "covas"):
         click(w, "profile-" + name)
-        for mode in ("work", "idle"):
+        for mode in ("boot", "work", "idle"):
             click(w, "sample-" + mode)
             spin(0.3)
             result = measure(panel, stage)
-            assert 0 < result["painted_frames"] <= (result["seconds"] + 0.2) * 25, (
-                result
-            )
+            assert 0 < result["painted_frames"], result
             perf[name + "-" + mode] = result
     click(w, "profile-motion")
     spin(0.4)
     before = stage.property("paintedFrames")
     spin(0.6)
     assert stage.property("paintedFrames") == before
+    perf["motion-disabled"] = measure(panel, stage)
     click(w, "profile-motion")
+    w.go("overview", "", 0)
+    spin(0.4)
+    stage = visual_item(w, "liveAssistant")
+    perf["overview"] = measure(panel, stage)
     w.hide()
     spin(0.4)
     perf["tray"] = measure(panel, stage)

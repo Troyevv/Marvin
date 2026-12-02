@@ -31,10 +31,11 @@ ColumnLayout {
     SignalStage {
         id: preview
         objectName:"profilePreview"
-        Layout.fillWidth:true; Layout.preferredHeight: Math.min(390,Math.max(220,editor.width*.36))
+        Layout.fillWidth:true; Layout.preferredHeight: Math.min(315,Math.max(195,editor.width*.29))
         mode:editor.sample; demonstration:true
         onSkip: editor.sample="idle"
     }
+    Txt { text:"Состояния предпросмотра"; strong:true; size:17 }
     Flow {
         Layout.fillWidth:true; Layout.preferredHeight:childrenRect.height; spacing:7
         Repeater {

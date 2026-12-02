@@ -164,6 +164,23 @@ def capture_panel(channel, access, profile, focus, shutdown, token):
 
     try:
         wait(lambda: panel.metrics.get("cpu") is not None and panel.recent)
+        if os.environ.get("MARVIN_DPI_EVIDENCE"):
+            for page, module, tab in [
+                ("overview", "", 0),
+                ("modules", "", 0),
+                ("modules", "system", 0),
+                ("modules", "edgpt", 0),
+                ("modules", "desktop", 0),
+                ("settings", "", 5),
+            ]:
+                win.go(page, module, tab)
+                spin(0.45)
+                assert win.grabWindow().save(str(out / ((module or page) + ".png")))
+            panel.previewLongAnswer()
+            spin(0.4)
+            assert panel.overlay.grabWindow().save(str(out / "overlay.png"))
+            (out / "verified.txt").write_text(str(win.devicePixelRatio()))
+            return
         if os.environ.get("MARVIN_MEASURE_ONLY"):
             from identity_evidence import performance
 

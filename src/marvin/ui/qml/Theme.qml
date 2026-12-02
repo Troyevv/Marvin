@@ -51,6 +51,8 @@ QtObject {
     }
     function channel(s) {
         return ({
+                    unconfigured: "Подключение не настроено",
+                    retrying: "Переподключение",
                     connected: "Транспорт готов",
                     recent_activity: "Обращение подтверждено",
                     disconnected: "Туннель отключён",

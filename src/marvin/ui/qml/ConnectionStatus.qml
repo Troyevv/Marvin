@@ -16,9 +16,10 @@ Card {
         if (shell.channel === "connecting") return "Клиент устанавливает соединение.";
         if (denied) return "Последний запрос доставлен. Для выполнения требовалось локальное разрешение.";
         if (!panel.state.settings.tunnel_id) return "Для первого подключения укажите Tunnel ID и ключ из ChatGPT.";
+        if (tunnel.phase === "connecting") return tunnel.client_readiness === "not_ready" ? "Клиент запущен, проверка готовности ещё не пройдена." : tunnel.last_transport_poll ? "Последний poll устарел. Ожидаем свежий ответ сервиса." : (tunnel.admin_probe || "") + ". Успешный poll пока не зарегистрирован.";
         if (shell.channel === "unknown") return tunnel.last_remote_request
             ? "Новых сведений о канале пока нет. Ниже указано время последнего обращения."
-            : "Ожидаем сведений от клиента или первого запроса из ChatGPT.";
+            : "Откройте диагностику, чтобы проверить маршрут и процесс клиента.";
         return tunnel.last_remote_request ? "Канал принимает запросы из ChatGPT." : "Туннель готов принимать запросы. Обращений ChatGPT в этом сеансе ещё не было.";
     }
     Layout.fillWidth: true
@@ -89,6 +90,10 @@ Card {
                 ["Управляемый клиент", Theme.status(status.tunnel.process)],
                 ["Версия клиента", status.tunnel.client_version || "—"],
                 ["Маршрут", Theme.status(panel.state.settings?.route?.mode)],
+                ["Автоподключение", panel.state.settings?.connect_at_start ? "Включено" : "Выключено"],
+                ["Диагностический endpoint", status.tunnel.admin_probe || "—"],
+                ["PID клиента", status.tunnel.pid || "—"],
+                ["Адрес прокси", panel.state.settings?.route?.mode === "direct" ? "Напрямую" : (panel.state.settings?.route?.host || "") + ":" + (panel.state.settings?.route?.port || "")],
                 ["Порт прокси", Theme.status(status.tunnel.proxy)],
                 ["Удалённый транспорт", shell.connectionLabel],
                 ["Успешный опрос OpenAI", Theme.observationTime(status.tunnel.last_transport_poll)],

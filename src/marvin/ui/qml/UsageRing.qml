@@ -11,6 +11,7 @@ Item {
     Accessible.role: Accessible.Indicator
     Accessible.name: value == null ? "Объём неизвестен" : "Занято " + Math.round(value) + "%"
     Shape {
+        preferredRendererType: Shape.CurveRenderer
         anchors.fill: parent
         ShapePath {
             strokeColor: "#363d4a"

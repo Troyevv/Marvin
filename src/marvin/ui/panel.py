@@ -155,8 +155,8 @@ class RuntimePanel(QObject):
             self.tray.setToolTip("Marvin · Центр управления")
             self.tray.activated.connect(self.tray_activated)
             self.tray.show()
-            if self.prefs.startHidden:
-                self.window.hide()
+        if not (self.tray and self.prefs.startHidden):
+            self.window.show()
         self.apply_identity()
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.tick)
@@ -287,6 +287,12 @@ class RuntimePanel(QObject):
         if self.focus_event.is_set():
             self.focus_event.clear()
             self.reveal()
+        if (
+            self.window.isExposed()
+            and self.window.visibility() != QQuickWindow.Visibility.Minimized
+            and self.window.property("firstExposure")
+        ):
+            self.window.firstOpen()
         self.dispatch_capture()
         t = time.monotonic()
         if self.capture_request and t >= self.capture_request.deadline:
@@ -340,6 +346,12 @@ class RuntimePanel(QObject):
         if data != self.snapshot:
             self.snapshot = data
             self.changed.emit()
+            if self.tray:
+                self.tray.setToolTip(
+                    self.prefs.assistant.upper()
+                    + " · "
+                    + self.window.property("connectionLabel")
+                )
         if not self.system_on() and self.metrics:
             self.update_metrics({})
             self.schedule("stop_metrics", self.sensors.close, sensor=True)

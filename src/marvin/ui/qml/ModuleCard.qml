@@ -29,6 +29,7 @@ Card {
     }
     Txt { visible:card.catalog;Layout.fillWidth:true;text:card.module.error || card.module.description;color:Theme.muted;size:15 }
     Rectangle { visible:card.catalog;Layout.fillWidth:true;implicitHeight:1;color:Theme.border }
+    ModuleInstrument { visible:card.catalog; module:card.module; Layout.fillWidth:true }
     GridLayout {
         visible:card.catalog; Layout.fillWidth:true; columns:card.width<290 ? 2 : 3;columnSpacing:8;rowSpacing:8
         Repeater {

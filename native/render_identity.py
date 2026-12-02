@@ -4,6 +4,7 @@ import math
 import struct
 import wave
 from pathlib import Path
+from xml.etree import ElementTree as ET
 
 from PySide6.QtCore import QByteArray, QBuffer, QIODevice, Qt
 from PySide6.QtGui import QImage, QPainter
@@ -15,13 +16,26 @@ SIZES = (16, 20, 24, 32, 40, 48, 64, 128, 256)
 
 
 def icon(profile):
-    svg = QSvgRenderer(
-        str(ROOT / f"docs/design/r1.4/identity/approved/{profile}-icon.svg")
-    )
-    assert svg.isValid()
+    geometry = (
+        ROOT / f"docs/design/r1.4/identity/approved/{profile}-icon.svg"
+    ).read_bytes()
     images = []
     for size in SIZES:
-        # Supersample the exact approved geometry, including its original inset.
+        source = ET.fromstring(geometry)
+        if size <= 32:
+            inset = {16: 9, 20: 8, 24: 6, 32: 4}[size]
+            source.set(
+                "viewBox", f"{inset} {inset} {100 - 2 * inset} {100 - 2 * inset}"
+            )
+            # Preserve every vertex. At tray scale keep the finest edge visible.
+            for path in source.iter():
+                if "stroke-width" in path.attrib:
+                    path.set(
+                        "stroke-width",
+                        str(max(float(path.get("stroke-width")), 94 / size)),
+                    )
+        svg = QSvgRenderer(QByteArray(ET.tostring(source)))
+        assert svg.isValid()
         large = QImage(size * 4, size * 4, QImage.Format.Format_ARGB32_Premultiplied)
         large.fill(Qt.GlobalColor.transparent)
         with QPainter(large) as painter:

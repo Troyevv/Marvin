@@ -10,6 +10,7 @@ Item {
     IconImage {
         anchors.fill: parent
         source: glyph.symbol ? Qt.resolvedUrl("icons/" + glyph.symbol + ".svg") : ""
+        mipmap: true
         color: glyph.color
         sourceSize.width: Math.ceil(width * Screen.devicePixelRatio)
         sourceSize.height: Math.ceil(height * Screen.devicePixelRatio)

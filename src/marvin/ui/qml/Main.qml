@@ -8,7 +8,7 @@ ApplicationWindow {
     id: shell
     objectName: "controlCenter"
     title: Theme.profile.toUpperCase() + " · Центр управления"
-    visible: true
+    visible: false
     flags: Qt.Window | Qt.FramelessWindowHint | Qt.WindowMinMaxButtonsHint
     width: Math.min(1272, Screen.desktopAvailableWidth)
     height: Math.min(920, Screen.desktopAvailableHeight)
@@ -23,7 +23,20 @@ ApplicationWindow {
     palette.buttonText: Theme.text
     palette.highlight: Theme.highlight
     palette.windowText: Theme.text
-    property bool booting: panel.preferences.animations && !panel.preferences.startHidden
+    property bool booting: false
+    property bool firstExposure: true
+    function firstOpen() {
+        if (!firstExposure) return;
+        firstExposure = false;
+        booting = panel.preferences.animations && page === "overview";
+    }
+    // The entry route can be extended when the briefing provider ships.
+    function afterStartup() { go("overview"); }
+    function finishStartup() {
+        if (!booting) return;
+        booting = false;
+        afterStartup();
+    }
     property string liveSignal: {
         const recent = shell.eventClock - Date.parse(tunnel.last_remote_request || "") < 5000;
         if (["degraded","disconnected"].includes(channel)) return "offline";
@@ -36,9 +49,26 @@ ApplicationWindow {
     }
     property double eventClock: Date.now()
     Timer { interval: 1000; running: shell.visible && shell.visibility !== Window.Minimized && shell.page === "overview"; repeat:true; onTriggered:shell.eventClock=Date.now() }
-    Timer { running: shell.booting; interval: Theme.warm ? 6200 : 6400; onTriggered: shell.booting=false }
-    onPageChanged: if (page !== "overview") booting=false
-    onVisibilityChanged: if (shell.visibility === Window.Hidden || shell.visibility === Window.Minimized) booting=false
+    onVisibilityChanged: if (booting && (visibility === Window.Hidden || visibility === Window.Minimized)) finishStartup()
+    Connections {
+        target: panel
+        function onPreferencesChanged() { if (!panel.preferences.animations) shell.finishStartup(); }
+    }
+    Loader {
+        id: opening
+        objectName: "openingScreen"
+        anchors.fill: parent
+        z: 1
+        active: shell.booting || opacity > 0
+        opacity: shell.booting ? 1 : 0
+        enabled: shell.booting
+        Behavior on opacity { NumberAnimation { duration: panel.preferences.animations ? Theme.transition : 0 } }
+        sourceComponent: SignalStage {
+            mode: "boot"
+            onSkip: shell.finishStartup()
+            onFinishedBootChanged: if (finishedBoot) shell.finishStartup()
+        }
+    }
     property string page: "overview"
     property string moduleId: ""
     property int settingsTab: 0
@@ -51,11 +81,13 @@ ApplicationWindow {
     property int working: panel.state.counts?.active || 0
     readonly property string channel: tunnel.channel || "unknown"
     readonly property bool connected: ["connected", "recent_activity"].includes(channel)
-    readonly property string connectionLabel: Theme.channel(channel)
+    readonly property string connectionLabel: Theme.channel(tunnel.phase || channel)
     readonly property color connectionInk: connected ? Theme.green : ["disconnected", "degraded"].includes(channel)
                                                        ? Theme.amber : Theme.muted
     property real zoom: panel.preferences.scale / 100
     function go(dest, module, tab) {
+        firstExposure = false;
+        booting = false;
         moduleId = module || "";
         if (dest === "settings")
             settingsTab = tab || 0;
@@ -95,6 +127,7 @@ ApplicationWindow {
     }
     Item {
         id: frame
+        visible: !shell.booting
         width: shell.width / shell.zoom
         height: shell.height / shell.zoom
         scale: shell.zoom

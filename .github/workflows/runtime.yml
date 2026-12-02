@@ -10,7 +10,7 @@ jobs:
         os: [windows-latest, ubuntu-latest]
         client: ['0.0.13', '0.0.21']
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 18
+    timeout-minutes: 30
     env:
       TEST_CLIENT_VERSION: ${{ matrix.client }}
       QT_QPA_PLATFORM: offscreen
@@ -69,7 +69,7 @@ jobs:
       - name: Capture native Windows control center and verify MCP delivery
         if: runner.os == 'Windows' && matrix.client == '0.0.21'
         working-directory: 'Marvin исходники'
-        timeout-minutes: 9
+        timeout-minutes: 17
         shell: pwsh
         env:
           MARVIN_CAPTURE_MOTION: "1"
@@ -83,6 +83,21 @@ jobs:
           uv run --no-sync --with pillow python tests/control_center_capture.py --measure-only "$env:RUNNER_TEMP/control-center/performance"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Copy-Item "$env:RUNNER_TEMP/display.json" "$env:RUNNER_TEMP/control-center/identity/display.json"
+      - name: Record first opening from BAT and Windows DPI samples
+        if: runner.os == 'Windows' && matrix.client == '0.0.21'
+        working-directory: 'Marvin исходники'
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: windows
+        run: |
+          uv run --no-sync --with pillow python tests/first_open_windows.py "$env:RUNNER_TEMP/control-center/first-open"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:MARVIN_DPI_EVIDENCE = "1"
+          foreach ($scale in @("1","1.25","1.5","1.75","2")) {
+            $env:QT_SCALE_FACTOR = $scale
+            uv run --no-sync --with pillow python tests/control_center_capture.py "$env:RUNNER_TEMP/control-center/dpi/$scale"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
       - name: Publish Windows visual evidence
         if: always() && runner.os == 'Windows' && matrix.client == '0.0.21'
         uses: actions/upload-artifact@v4

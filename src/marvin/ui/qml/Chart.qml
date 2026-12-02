@@ -3,6 +3,7 @@ import QtQuick.Layouts
 
 Canvas {
     id: graph
+    antialiasing: true
     HoverHandler {
         id: hover
         enabled: graph.grid
@@ -79,18 +80,18 @@ Canvas {
     onPaint: {
         const ctx = getContext("2d");
         ctx.reset();
-        const left = grid ? 41 : 0, top = grid ? 12 : 2, right = width - (grid ? 24 : 0), bottom = height - (grid ? 29 : 2);
+        const left = grid ? 48 : 0, top = grid ? 12 : 2, right = width - (grid ? 32 : 0), bottom = height - (grid ? 29 : 2);
         if (right <= left || bottom <= top)
             return;
         if (grid) {
-            ctx.font = "13px '" + Theme.family + "'";
+            ctx.font = "14px '" + Theme.family + "'";
             ctx.fillStyle = "#adb5c2";
             for (let i = 0; i <= 4; i++) {
                 const y = bottom - (bottom - top) * i / 4;
                 ctx.textAlign = "right";
                 ctx.fillText(i * 25 + "%", left - 8, y + 4);
                 ctx.setLineDash([3, 5]);
-                ctx.strokeStyle = "#30343c";
+                ctx.strokeStyle = Theme.border;
                 ctx.lineWidth = 1;
                 ctx.beginPath();
                 ctx.moveTo(left, y);

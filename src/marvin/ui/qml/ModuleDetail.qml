@@ -62,6 +62,7 @@ ColumnLayout {
             onClicked: panel.module(shell.moduleId, m.state !== "running")
         }
     }
+    ModuleInstrument { module:detail.m; Layout.fillWidth:true }
     Notice {
         visible: m.state !== "running"
         Layout.fillWidth: true

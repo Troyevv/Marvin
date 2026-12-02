@@ -59,7 +59,10 @@ def atomic_write(path: Path, data: bytes):
 
 def load(profile: Path):
     try:
-        return Settings.model_validate_json((profile / "settings.json").read_bytes())
+        settings = Settings.model_validate_json((profile / "settings.json").read_bytes())
+        if settings.tunnel_id and "connect_at_start" not in settings.model_fields_set:
+            return settings.model_copy(update={"connect_at_start": True})
+        return settings
     except FileNotFoundError:
         return Settings()
 

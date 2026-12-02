@@ -397,6 +397,9 @@ class Tunnel:
                 proxy = "unreachable"
         result = {
             "proxy": proxy,
+            "configured": bool(settings.tunnel_id),
+            "automatic": settings.connect_at_start,
+            "admin_probe": "Ожидание запуска клиента",
             "process": "stopped",
             "pid": None,
             "stage": self.stage,
@@ -421,13 +424,21 @@ class Tunnel:
                 result["process"] = "running"
                 result["pid"] = self.child.pid
                 try:
-                    url = urlsplit(self.health.read_text().strip())
+                    result["admin_probe"] = (
+                        "Клиент ещё не опубликовал адрес диагностики"
+                    )
+                    url = urlsplit(self.health.read_text(encoding="utf-8-sig").strip())
                     if (
                         url.scheme == "http"
                         and url.hostname == "127.0.0.1"
                         and url.port
                     ):
                         result["client_readiness"] = readiness(url.port)
+                        result["admin_probe"] = (
+                            "Диагностика отвечает"
+                            if result["client_readiness"] != "unknown"
+                            else "Адрес опубликован, endpoint не отвечает"
+                        )
                         result["control_plane"], result["control_http_status"] = (
                             component(url.port, "control-plane")
                         )
@@ -501,6 +512,17 @@ class Tunnel:
             # Stopping our child is observable. Other clients reaching this
             # gateway cannot be attributed to OpenAI from loopback alone.
             channel = "unknown"
+        if result.get("retry_seconds"):
+            phase = "retrying"
+        elif channel == "unknown" and not result.get("configured"):
+            phase = "unconfigured"
+        elif channel == "unknown" and result.get("automatic"):
+            phase = "connecting"
+        elif channel == "unknown" and result.get("configured"):
+            phase = "disconnected"
+        else:
+            phase = channel
+        result["phase"] = phase
         result["channel"] = channel
         return result
 

@@ -55,10 +55,9 @@ ColumnLayout {
         objectName: "liveAssistant"
         Layout.fillWidth: true
         Layout.preferredWidth: 660
-        Layout.preferredHeight: shell.booting ? 250 : overview.compact ? 118 : 178
+        Layout.preferredHeight: overview.compact ? 90 : 115
         compact:true
-        mode: shell.booting ? "boot" : shell.liveSignal
-        onSkip: shell.booting=false
+        mode: shell.liveSignal
     }
         ConnectionStatus {
             Layout.preferredWidth: 392

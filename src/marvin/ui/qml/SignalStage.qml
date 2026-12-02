@@ -17,7 +17,8 @@ Rectangle {
     readonly property color accent: mar ? "#a6d4ff" : "#ffb55e"
     readonly property string shownMode: mode === "boot" && (finishedBoot || !panel.preferences.animations) ? "idle" : mode
     readonly property real duration: mar ? 6.4 : 6.2
-    readonly property int frameInterval: shownMode === "idle" ? 125 : 42
+    readonly property bool accelerated: GraphicsInfo.api !== GraphicsInfo.Software && GraphicsInfo.api !== GraphicsInfo.Unknown && ["idle","work"].includes(shownMode)
+    readonly property int frameInterval: shownMode === "idle" ? 140 : 42
     readonly property var labels: ({boot:"Запуск", idle:"Ожидание",listen:"Приём запроса",work:"Анализ",answer:"Ответ",voice:"Голосовой вывод",done:"Завершено",alert:"Требуется внимание",offline:"Нет связи"})
     property double start: Date.now()
     property double age: 0
@@ -67,7 +68,7 @@ Rectangle {
         onTriggered: {
             stage.age=(Date.now()-stage.start)/1000;
             if (stage.mode==="boot" && stage.age>=stage.duration) stage.finishedBoot=true;
-            surface.requestPaint();
+            if (!stage.accelerated) surface.requestPaint();
         }
     }
     Canvas {
@@ -89,9 +90,11 @@ Rectangle {
     }
     Canvas {
         id: surface
+        visible: !stage.accelerated
+        antialiasing: true
         anchors.fill: parent
         onPaint: {
-            if (!stage.scene || !stage.exposed || width<2 || height<2) return;
+            if (stage.accelerated || !stage.scene || !stage.exposed || width<2 || height<2) return;
             const ctx=getContext("2d"); ctx.reset();
             const scale=height/390;
             ctx.scale(scale,scale);
@@ -104,6 +107,21 @@ Rectangle {
         onAvailableChanged: if (available) requestPaint()
         onWidthChanged: requestPaint()
         onHeightChanged: requestPaint()
+    }
+    ShaderEffect {
+        anchors.fill: parent
+        visible: stage.accelerated
+        property real phase: stage.moving ? stage.age : 1
+        property real amplitude: (stage.shownMode === "work" ? 30 : stage.mar ? 7 : 5) * panel.preferences.effectIntensity / 100
+        property real organic: stage.mar ? 1 : 0
+        property real pixelHeight: height * Screen.devicePixelRatio
+        property color ink: stage.accent
+        fragmentShader: "signal.frag.qsb"
+    }
+    Connections {
+        target: stage.Window.window
+        enabled: stage.accelerated && stage.moving
+        function onFrameSwapped() { stage.paintedFrames++; }
     }
     Txt {
         anchors.top: parent.top; anchors.left: parent.left; anchors.margins: 14

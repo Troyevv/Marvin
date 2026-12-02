@@ -103,6 +103,29 @@ def drive_panel(channel, access, profile, focus, shutdown, token):
                 )
             )
             assert not p.snapshot["tunnel"].get("last_remote_request")
+            capture("ready-before-first-call")
+            directory = os.environ.get("MARVIN_TEST_CAPTURE_CONNECTION")
+            if directory:
+                data = p.snapshot["tunnel"]
+                report = {
+                    key: data.get(key)
+                    for key in (
+                        "client_version",
+                        "process",
+                        "pid",
+                        "phase",
+                        "proxy",
+                        "client_readiness",
+                        "admin_probe",
+                        "control_plane",
+                        "channel_source",
+                        "last_transport_poll",
+                        "last_remote_request",
+                    )
+                }
+                (Path(directory) / "before-first-call.json").write_text(
+                    json.dumps(report, ensure_ascii=False, indent=2), encoding="utf8"
+                )
             original_pid = p.snapshot["tunnel"]["pid"]
             psutil.Process(original_pid).kill()
             wait(
