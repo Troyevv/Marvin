@@ -155,12 +155,12 @@ class RuntimePanel(QObject):
             self.menu.addAction("Отключить удалённый доступ", self.stopAccess)
             self.menu.addAction("Завершить приложение", self.quitRuntime)
             self.tray.setContextMenu(self.menu)
-            self.tray.setToolTip("Marvin · Центр управления")
             self.tray.activated.connect(self.tray_activated)
+        self.apply_identity()
+        if self.tray:
             self.tray.show()
         if not (self.tray and self.prefs.startHidden):
             self.window.show()
-        self.apply_identity()
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.tick)
         self.timer.start(140)

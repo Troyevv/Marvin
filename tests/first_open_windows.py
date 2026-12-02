@@ -1,5 +1,7 @@
 """Record actual BAT launches on the disposable Windows acceptance desktop."""
 
+import ctypes
+from ctypes import wintypes
 import json
 import os
 from pathlib import Path
@@ -13,13 +15,41 @@ import time
 import win32con
 import win32gui
 import win32process
-from pywinauto import Desktop
+from pywinauto import Desktop, mouse
 from PIL import ImageGrab
 from PySide6.QtCore import QCoreApplication
 from marvin.core import ipc
 
 
-def open_from_notification_area(assistant):
+class NotificationId(ctypes.Structure):
+    _fields_ = [("cbSize", wintypes.DWORD), ("hwnd", wintypes.HWND),
+                ("uID", wintypes.UINT), ("guid", ctypes.c_ubyte * 16)]
+
+
+def click_registered_icon(windows):
+    # QWindowsSystemTrayIcon registers ID 0 on its own message HWND.
+    for hwnd, title, _ in windows():
+        if title != "QTrayIconMessageWindow":
+            continue
+        ident = NotificationId(ctypes.sizeof(NotificationId), hwnd, 0)
+        rect = wintypes.RECT()
+        hr = ctypes.windll.shell32.Shell_NotifyIconGetRect(ctypes.byref(ident), ctypes.byref(rect))
+        if hr < 0 or rect.right <= rect.left or rect.bottom <= rect.top:
+            continue
+        point = ((rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2)
+        under = win32gui.WindowFromPoint(point)
+        root = ctypes.windll.user32.GetAncestor(under, 2)
+        if not root:
+            continue
+        klass = win32gui.GetClassName(root)
+        in_overflow = klass in ("NotifyIconOverflowWindow", "TopLevelWindowForOverflowXamlIsland")
+        if in_overflow or (klass == "Shell_TrayWnd" and hr == 0):
+            mouse.double_click(coords=point)
+            return True
+    return False
+
+
+def open_from_notification_area(assistant, windows):
     desktop = Desktop(backend="uia")
     taskbars = desktop.windows(class_name="Shell_TrayWnd")
     if not taskbars:
@@ -39,14 +69,14 @@ def open_from_notification_area(assistant):
             for window in desktop.windows(class_name=klass) if window.is_visible()
         )
 
-    if overflow() or activate(taskbars[0]):
+    if click_registered_icon(windows) or overflow() or activate(taskbars[0]):
         return True
     for button in taskbars[0].descendants(control_type="Button"):
         if "hidden icons" in button.window_text().lower():
             button.click_input()
             for _ in range(10):
                 time.sleep(.12)
-                if overflow():
+                if click_registered_icon(windows) or overflow():
                     return True
             break
     return False
@@ -106,7 +136,7 @@ def record(profile, target, assistant):
         time.sleep(7)
         assert not visible(), "Hidden launch unexpectedly exposed the centre"
 
-        assert open_from_notification_area(assistant), "The Explorer notification icon was not found"
+        assert open_from_notification_area(assistant, windows), "The Explorer notification icon was not found"
         end = time.monotonic() + 25
         while not visible() and time.monotonic() < end:
             time.sleep(0.04)
@@ -120,7 +150,7 @@ def record(profile, target, assistant):
         win32gui.PostMessage(hwnd, win32con.WM_CLOSE, 0, 0)
         time.sleep(0.45)
         assert not visible()
-        assert open_from_notification_area(assistant)
+        assert open_from_notification_area(assistant, windows)
         time.sleep(1.3)
         assert visible()
         stop.set()
