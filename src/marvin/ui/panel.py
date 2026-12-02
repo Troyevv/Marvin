@@ -28,6 +28,8 @@ from PySide6.QtCore import (
     QUrl,
     QBuffer,
     QPoint,
+    QRect,
+    QSize,
     QByteArray,
     QIODevice,
 )
@@ -151,9 +153,10 @@ class RuntimePanel(QObject):
         self.active_display = ""
         self.notice_display = ""
         self.notice_area = None
-        for popup in (self.overlay, self.notification):
-            popup.widthChanged.connect(self.position_popups)
-            popup.heightChanged.connect(self.position_popups)
+        self.overlay.presentedWidthChanged.connect(self.position_popups)
+        self.overlay.presentedHeightChanged.connect(self.position_popups)
+        self.notification.widthChanged.connect(self.position_popups)
+        self.notification.heightChanged.connect(self.position_popups)
         self.overlay.visibleChanged.connect(self.position_popups)
         self.info.connect(self.present_notification)
         self.app.primaryScreenChanged.connect(self.screen_changed)
@@ -1145,15 +1148,21 @@ class RuntimePanel(QObject):
         if self.closed or self.popup_area is None:
             return
         area = self.popup_area
-        point = anchor_point(area, self.overlay.size(), self.prefs.anchor)
-        if self.overlay.position() != point:
-            self.overlay.setPosition(point)
+        size = QSize(self.overlay.property("presentedWidth"), self.overlay.property("presentedHeight"))
+        bounds = QRect(anchor_point(area, size, self.prefs.anchor), size)
+        if self.overlay.geometry() != bounds:
+            # Move and resize together, including every intermediate animation frame.
+            self.overlay.setGeometry(bounds)
         if self.notice_area is None:
             return
         occupied = self.overlay.geometry() if self.overlay.isVisible() and self.overlay.screen() == self.notification.screen() else None
         point = notification_point(self.notice_area, self.notification.size(), self.prefs.anchor, occupied)
         if self.notification.position() != point:
             self.notification.setPosition(point)
+
+    @Slot()
+    def previewNotification(self):
+        self.present_notification("Предпросмотр уведомления")
 
     def present_notification(self, message):
         if self.closed or self.prefs.dnd or not message:

@@ -14,16 +14,16 @@ Window {
     property bool pinned: !!panel.answer.persistent
     property int targetWidth: 490
     width: 490
-    onTargetWidthChanged: width = targetWidth
-    Behavior on width {
+    property int presentedWidth: targetWidth
+    Behavior on presentedWidth {
         enabled: overlay.contentResize && overlay.visible && panel.preferences.animations
         NumberAnimation { duration: Theme.transition; easing.type: Easing.InOutSine }
     }
     readonly property int controlMinimum: box.controlMinimum
-    height: box.boundedHeight(availableHeight)
+    property int presentedHeight: box.boundedHeight(availableHeight)
     opacity: panel.preferences.opacity / 100
     property bool contentResize: false
-    Behavior on height {
+    Behavior on presentedHeight {
         enabled: overlay.contentResize && overlay.visible && panel.preferences.animations
         NumberAnimation { duration: Theme.transition; easing.type: Easing.InOutSine }
     }

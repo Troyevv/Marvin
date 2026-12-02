@@ -191,6 +191,14 @@ ColumnLayout {
                         onClicked: stage.longExample ? panel.previewLongAnswer() : panel.previewAnswer()
                     }
                     MarvinButton {
+                        objectName: "previewNotification"
+                        text: "Показать уведомление"
+                        glyph: "monitor"
+                        enabled: !panel.preferences.dnd
+                        hint: panel.preferences.dnd ? "Включён режим «Не беспокоить»" : ""
+                        onClicked: panel.previewNotification()
+                    }
+                    MarvinButton {
                         Layout.fillWidth: true
                         text: stage.longExample ? "Короткий пример" : "Пример длинного ответа"
                         glyph: "file-text"

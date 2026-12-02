@@ -142,6 +142,7 @@ def record_placement(panel, profile, out, spin):
     panel.closeAnswer("dismissed")
     for index in range(9):
         panel.preference("anchor", index)
+        panel.previewNotification()
         spin(.04)
         samples[index]["notification"] = geometry(notice, index)
         assert notice.isVisible()

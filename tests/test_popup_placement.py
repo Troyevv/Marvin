@@ -75,7 +75,7 @@ def exercise(stage, directory):
             for _ in range(20):
                 QTest.qWait(15)
                 check(answer, 8, screen)
-            panel.info.emit("Настройки сохранены")
+            click(panel.window, "previewNotification")
             QTest.qWait(100)
             assert notice.isVisible() and not notice.geometry().intersects(answer.geometry())
             panel.closeAnswer("dismissed")
