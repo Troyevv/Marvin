@@ -2,7 +2,7 @@
 
 Общий трекер: [Marvin v1.0 — #1](https://github.com/Troyevv/Marvin/issues/1). Нормативная база: [ТЗ](docs/SPEC_V1.md), [EDGPT](docs/EDGPT_DATA.md), [Windows/Desktop](docs/WINDOWS_DESKTOP.md), [приёмка](docs/ACCEPTANCE.md).
 
-**14 рабочих задач, четыре этапа. Сейчас подготовлены требования; реализация не начата.** Номер R обозначает устойчивый идентификатор работы, а номер GitHub — конкретную issue. Не переиспользовать один R-номер для другой механики.
+**14 рабочих задач, четыре этапа. Идёт R1.1. Сквозная приёмка на ПК владельца ожидает проверки.** Номер R обозначает устойчивый идентификатор работы, а номер GitHub — конкретную issue. Не переиспользовать один R-номер для другой механики.
 
 ## Этапы
 
@@ -19,7 +19,7 @@
 
 | Задача | Результат | Зависимости | Статус |
 |---|---|---|---|
-| [R1.1 · #2](https://github.com/Troyevv/Marvin/issues/2) | Аудит EDGPT и сквозной MCP probe | — | Запланировано |
+| [R1.1 · #2](https://github.com/Troyevv/Marvin/issues/2) | Аудит EDGPT и сквозной MCP probe | — | Локальный probe проверен; ChatGPT/Windows — blocked. [Отчёт](docs/integration/R1.1-results.md) |
 | [R1.2 · #3](https://github.com/Troyevv/Marvin/issues/3) | Runtime, модули, задачи, IPC, SQLite и start_dev.bat | [R1.1](https://github.com/Troyevv/Marvin/issues/2) | Запланировано |
 | [R1.3 · #4](https://github.com/Troyevv/Marvin/issues/4) | Gateway, разрешения, операции и helper | [R1.1](https://github.com/Troyevv/Marvin/issues/2), [R1.2](https://github.com/Troyevv/Marvin/issues/3) | Запланировано |
 | [R1.4 · #5](https://github.com/Troyevv/Marvin/issues/5) | Overlay, трей и центр управления | [R1.2](https://github.com/Troyevv/Marvin/issues/3), [R1.3](https://github.com/Troyevv/Marvin/issues/4) | Запланировано |
@@ -73,7 +73,7 @@
 
 ## Входные условия
 
-Главный отсутствующий вход на момент подготовки: исходные файлы/репозиторий EDGPT и инструкция запуска. В R1.1 дополнительно фиксируется реальная конфигурация подключения. Источники и выводы описаны в [DECISIONS.md](docs/DECISIONS.md); секреты в issue не публикуются.
+Для R1.1 установлен [источник EDGPT](docs/integration/EDGPT.md). Остался вход для приёмки на Windows — целевой workspace ChatGPT, отдельный Secure MCP Tunnel и проверка одноразовых локальных решений. [Проверка на ПК](docs/integration/R1.1.md).
 
 Для платформенной приёмки потребуется Windows-стенд и доступ к целевому MCP-подключению. Отсутствие такой среды не мешает работе с fixtures, но не позволяет объявить нативный сценарий проверенным.
 
