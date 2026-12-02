@@ -231,7 +231,8 @@ class Management:
                 return {
                     "pending": await asyncio.to_thread(self.jobs.operations.pending),
                     "message": await asyncio.to_thread(History(self.jobs.core).message, cmd.watch_id,
-                                                       cmd.revision if cmd.watch_id else None, cmd.state),
+                                                       cmd.revision if cmd.watch_id else None, cmd.state, cmd.resume),
+                    "resumed": cmd.resume,
                 }
             case "task_list":
                 return await asyncio.to_thread(

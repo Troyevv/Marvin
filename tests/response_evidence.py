@@ -10,10 +10,9 @@ from control_center_capture import click, visual_item
 from identity_evidence import bitmap
 
 
-def clip(path, seconds, snapshot, spin, rate=30):
+def clip(path, seconds, snapshot, spin, rate=30, until=None):
     import imageio_ffmpeg
 
-    start = time.perf_counter()
     first = snapshot()
     width, height = (v // 2 * 2 for v in first.size)
     writer = imageio_ffmpeg.write_frames(
@@ -26,13 +25,21 @@ def clip(path, seconds, snapshot, spin, rate=30):
         ffmpeg_log_level="error",
     )
     writer.send(None)
+    start = time.perf_counter()
+    deadline = start + seconds
+    observed = until is None
     index = 0
     try:
-        while time.perf_counter() - start < seconds:
+        while time.perf_counter() < deadline or not observed:
+            if time.perf_counter() - start > seconds + 15:
+                raise AssertionError(f"No visible transition in {path.name}")
+            if not observed and until():
+                observed = True
+                deadline = max(deadline, time.perf_counter() + 0.4)
             spin(max(0.001, start + index / rate - time.perf_counter()))
             image = snapshot().crop((0, 0, width, height)).convert("RGB")
             target = min(
-                round(seconds * rate),
+                index + rate,
                 max(index + 1, round((time.perf_counter() - start) * rate)),
             )
             while index < target:
@@ -88,7 +95,13 @@ def run(panel, out, spin, wait, call, remote):
         started = remote(
             "marvin_update_message", dict(message_id=mid, revision=1, update=initial)
         )
-        clip(out / (profile + "-appear.mp4"), 1.6, overlay_frame, spin)
+        clip(
+            out / (profile + "-appear.mp4"),
+            1.6,
+            overlay_frame,
+            spin,
+            until=lambda: window.isExposed() and panel.acked == mid,
+        )
         assert not started.result()["isError"]
         wait(lambda: panel.message.get("id") == mid and panel.acked == mid)
         timer = window.findChild(QObject, "answerTimer")
@@ -107,7 +120,13 @@ def run(panel, out, spin, wait, call, remote):
                 },
             ),
         )
-        clip(out / (profile + "-update.mp4"), 2, overlay_frame, spin)
+        clip(
+            out / (profile + "-update.mp4"),
+            2,
+            overlay_frame,
+            spin,
+            until=lambda: panel.message.get("stream", {}).get("revision") == 2,
+        )
         assert not pending.result()["isError"]
         wait(lambda: panel.message.get("stream", {}).get("revision") == 2)
         spin(0.4)
@@ -131,7 +150,9 @@ def run(panel, out, spin, wait, call, remote):
             assert window.grabWindow().save(
                 str(out / (profile + "-response-" + name + ".png"))
             )
-        y = body.property("contentY")
+        distance_from_end = (
+            body.property("contentHeight") - body.height() - body.property("contentY")
+        )
         update(
             3,
             dict(
@@ -144,8 +165,22 @@ def run(panel, out, spin, wait, call, remote):
         wait(lambda: panel.message.get("stream", {}).get("state") == "complete")
         assert (
             window.property("pinned")
-            and abs(body.property("contentY") - y) < 3
+            and abs(
+                body.property("contentHeight")
+                - body.height()
+                - body.property("contentY")
+                - distance_from_end
+            )
+            < 3
             and window.position() == position
+        ), (
+            window.property("pinned"),
+            window.position(),
+            position,
+            distance_from_end,
+            body.property("contentY"),
+            body.property("contentHeight"),
+            body.height(),
         )
         click(window, "copyAnswer")
         assert "p95" in panel.app.clipboard().text()
@@ -173,9 +208,7 @@ def run(panel, out, spin, wait, call, remote):
 
     remote(
         "system_prepare_probe_markers",
-        dict(
-            idempotency_key="visual-approval", scope="user", slots=["A", "B"], value=1
-        ),
+        dict(idempotency_key="visual-approval", scope="user", slots=["A"], value=1),
     )
     wait(lambda: panel.dialog.get("kind") == "plan" and panel.presented)
     details = panel.consent.findChild(QObject, "planDetails")

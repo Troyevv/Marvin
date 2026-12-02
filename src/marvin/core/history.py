@@ -62,14 +62,22 @@ class History:
 
         return self.store.run(read)
 
-    def message(self, mid=None, revision=None, state=None):
+    def message(self, mid=None, revision=None, state=None, resume=False):
         def read(db):
             sql = (
                 "SELECT id,payload,delivery FROM messages WHERE id=?"
                 if mid
                 else "SELECT id,payload,delivery FROM messages WHERE delivery='queued' ORDER BY rowid LIMIT 1"
             )
-            row = db.execute(sql, (mid,) if mid else ()).fetchone()
+            if resume and not mid:
+                sql = """SELECT id,payload,delivery FROM messages
+                         WHERE delivery='queued' OR (delivery='displayed'
+                             AND json_extract(payload,'$.stream.state')='open'
+                             AND json_extract(payload,'$.stream.deadline')>?)
+                         ORDER BY delivery='displayed' DESC,rowid LIMIT 1"""
+                row = db.execute(sql, (time.time(),)).fetchone()
+            else:
+                row = db.execute(sql, (mid,) if mid else ()).fetchone()
             if row is None:
                 return {}
             payload = json.loads(row["payload"])

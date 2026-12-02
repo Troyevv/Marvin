@@ -27,6 +27,7 @@ from PySide6.QtCore import (
     QTimer,
     QUrl,
     QBuffer,
+    QPoint,
     QByteArray,
     QIODevice,
 )
@@ -62,6 +63,7 @@ class RuntimePanel(QObject):
     messageChanged = Signal()
     taskPage = Signal("QVariantMap")
     historyReady = Signal("QVariantMap")
+    answerWillUpdate = Signal(str)
     recentChanged = Signal()
     navigate = Signal(str)
     completed = Signal(str, object, object)
@@ -89,6 +91,7 @@ class RuntimePanel(QObject):
         self.completed.connect(self.finish, Qt.ConnectionType.QueuedConnection)
         self.snapshot, self.metrics, self.recent = {}, {}, []
         self.dialog, self.message, self.capture_request = {}, {}, None
+        self.resume_stream = True
         self.current_plan, self.submitted, self.follow_id = None, None, None
         self.paint_candidate = self.presented = ""
         self.module_transition = {}
@@ -130,6 +133,7 @@ class RuntimePanel(QObject):
         self.overlay = self.window.findChild(QQuickWindow, "answerWindow")
         self.fixture = self.window.findChild(QQuickWindow, "probeFixture")
         self.consent = self.window.findChild(QQuickWindow, "decisionWindow")
+        self.consent.screenChanged.connect(self.request_dialog_fit)
         self.consent.afterAnimating.connect(self.before_consent_frame)
         self.consent.frameSwapped.connect(
             self.after_consent_frame, Qt.ConnectionType.QueuedConnection
@@ -313,7 +317,7 @@ class RuntimePanel(QObject):
             stream = self.message.get("stream", {})
             watch = self.message.get("id", "")
             self.request(
-                "panel_events", dict(watch_id=watch, revision=stream.get("revision", 0), state=stream.get("state", "")), callback=self.events, key="events", trusted=True
+                "panel_events", dict(watch_id=watch, revision=stream.get("revision", 0), state=stream.get("state", ""), resume=self.resume_stream and not self.prefs.dnd), callback=self.events, key="events", trusted=True
             )
         if t - self.last_status >= (
             3 if self.window.isVisible() or self.follow_id else 12
@@ -642,13 +646,17 @@ class RuntimePanel(QObject):
             ):
                 self.set_dialog(dict(op, kind="plan"))
         msg = data["message"]
+        resumed = data.get("resumed", False)
+        if resumed:
+            self.resume_stream = False
         if msg and msg.get("stream") and msg["id"] == self.message.get("id"):
+            self.answerWillUpdate.emit(msg["id"])
             self.message = msg
             self.messageChanged.emit()
             return
         if (
             msg
-            and msg["delivery"] == "queued"
+            and (msg["delivery"] == "queued" or resumed and msg.get("stream") and msg["delivery"] == "displayed")
             and not self.message
             and not self.prefs.dnd
             and "paint-" + msg["id"] not in self.pending
@@ -1041,9 +1049,33 @@ class RuntimePanel(QObject):
             if screen not in self.screens_connected:
                 self.screens_connected.add(screen)
                 screen.availableGeometryChanged.connect(self.place_overlay)
+                screen.availableGeometryChanged.connect(self.request_dialog_fit)
                 screen.logicalDotsPerInchChanged.connect(self.place_overlay)
         self.preferencesChanged.emit()
         self.place_overlay()
+
+    def request_dialog_fit(self, *_):
+        if self.consent.isVisible():
+            QTimer.singleShot(0, self.consent.fitContent)
+
+    @Slot(int, int)
+    def fitDecision(self, preferred_width, natural_height):
+        window = self.consent
+        screen = window.screen() or self.app.primaryScreen()
+        if not screen:
+            return
+        area = screen.availableGeometry()
+        margins = window.frameMargins()
+        width = min(max(window.minimumWidth(), preferred_width), area.width() - margins.left() - margins.right())
+        height = min(max(window.minimumHeight(), natural_height), area.height() - margins.top() - margins.bottom())
+        window.resize(max(1, width), max(1, height))
+        frame = window.frameGeometry()
+        location = QPoint(
+            max(area.left(), min(frame.x(), area.right() - frame.width() + 1)),
+            max(area.top(), min(frame.y(), area.bottom() - frame.height() + 1)),
+        )
+        if location != frame.topLeft():
+            window.setFramePosition(location)
 
     def place_overlay(self, *_):
         screen = next(

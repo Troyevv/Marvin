@@ -80,6 +80,7 @@ Rectangle {
             rich: card.message.rich_response || ({})
             messageKey: card.message.id || ""
             markdown: card.message.content_markdown || ""
+            streamDetail: card.message.stream?.detail || ""
         }
         Rectangle {
             id: divider

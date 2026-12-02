@@ -26,21 +26,26 @@ Window {
     title: Theme.profile.toUpperCase() + " · " + heading
     color: Theme.surface
     visible: false
-    readonly property int fitWidth: Math.max(1, Math.min(operation ? 716 : 636, Screen.desktopAvailableWidth - 24))
-    readonly property int fitHeight: Math.max(minimumHeight, Math.min(Screen.desktopAvailableHeight - 54,
-        Math.ceil(contents.implicitHeight + header.implicitHeight + actions.implicitHeight + 2 + sheet.spacing * 4 + 44)))
-    width: fitWidth
-    height: fitHeight
-    property int lastFit: 0
+    readonly property int fitWidth: operation && steps.length > 1 ? 724 : kind === "capture" ? 582 : 650
+    readonly property int naturalHeight: Math.ceil(contents.implicitHeight + header.implicitHeight +
+                                                  actions.implicitHeight + 2 + sheet.spacing * 4 + 44)
+    width: 650
+    height: 400
+    property size lastAuto: Qt.size(0,0)
+    property bool fitting: false
     property bool manualHeight: false
+    property bool manualWidth: false
     function fitContent() {
-        if (!visible || manualHeight) return;
-        height = fitHeight;
-        lastFit = height;
-        y = Math.max(screen.virtualY, Math.min(y, screen.virtualY + Screen.desktopAvailableHeight - height - 38));
+        if (!visible || fitting) return;
+        fitting = true;
+        panel.fitDecision(manualWidth ? width : fitWidth, manualHeight ? height : naturalHeight);
+        lastAuto = Qt.size(width,height);
+        fitting = false;
     }
-    onFitHeightChanged: Qt.callLater(fitContent)
-    onHeightChanged: if (visible && lastFit && height !== lastFit && height !== fitHeight) manualHeight = true
+    onFitWidthChanged: Qt.callLater(fitContent)
+    onNaturalHeightChanged: Qt.callLater(fitContent)
+    onWidthChanged: if (visible && !fitting && lastAuto.width && width !== lastAuto.width) manualWidth = true
+    onHeightChanged: if (visible && !fitting && lastAuto.height && height !== lastAuto.height) manualHeight = true
     minimumWidth: Math.min(360, Screen.desktopAvailableWidth)
     minimumHeight: 220
     function val(v) {
@@ -260,6 +265,7 @@ Window {
                         Layout.fillWidth: true
                         Layout.preferredHeight: Math.min(350, Math.max(60, naturalHeight + 6))
                         rich: dialog.d.rich_response || ({})
+                        streamDetail: dialog.d.stream?.detail || ""
                         markdown: dialog.d.content_markdown || ""
                     }
                     Pair {
@@ -337,7 +343,8 @@ Window {
         animateVisibility();
         if (visible) {
             manualHeight = false;
-            lastFit = 0;
+            manualWidth = false;
+            lastAuto = Qt.size(0,0);
             Qt.callLater(fitContent);
             scroll.contentY = 0;
             deny.forceActiveFocus();

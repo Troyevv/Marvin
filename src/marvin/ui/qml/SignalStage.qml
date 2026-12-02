@@ -119,7 +119,7 @@ Rectangle {
             ctx.scale(scale,scale);
             const elapsed=stage.moving ? stage.age : 1;
             const dt=stage.moving ? Math.min(.12,Math.max(.001,elapsed-stage.last)) : 1;
-            Motion.paint(ctx,width/scale,390,stage.profile,stage.shownMode,elapsed,elapsed,panel.preferences.effectIntensity/100,stage.scene,dt);
+            Motion.paint(ctx,width/scale,390,stage.profile,stage.shownMode,elapsed,elapsed,panel.preferences.effectIntensity/100 * (stage.compact && stage.shownMode !== "boot" ? 1.65 : 1),stage.scene,dt);
             stage.last=elapsed;
             stage.paintedFrames++;
         }
@@ -144,13 +144,15 @@ Rectangle {
                 loops: Animation.Infinite
                 running: stage.accelerated && stage.moving
             }
-            property real amplitude: (({work:34, listen:25, answer:28, done:17, alert:14, offline:4})[stage.shownMode] ?? (stage.mar ? 18 : 13)) * panel.preferences.effectIntensity / 100
+            property real amplitude: (({work:34, listen:25, answer:28, done:17, alert:14, offline:4})[stage.shownMode] ?? (stage.mar ? 33 : 25)) * panel.preferences.effectIntensity / 100
             Behavior on amplitude { NumberAnimation { duration: Theme.motion(stage,true); easing.type: Theme.easing } }
             property real organic: stage.mar ? 1 : 0
             property real band: (index - 2) / 2
             property vector2d extent: Qt.vector2d(width, height)
             property real dpr: Screen.devicePixelRatio
-            property color ink: stage.accent
+            property color ink: stage.shownMode === "offline" ? Theme.muted : stage.shownMode === "alert" ? Theme.amber
+                : stage.shownMode === "done" ? Theme.green : stage.accent
+            Behavior on ink { ColorAnimation { duration: Theme.motion(stage,true) } }
             vertexShader: "signal.vert.qsb"
             fragmentShader: "signal.frag.qsb"
         }

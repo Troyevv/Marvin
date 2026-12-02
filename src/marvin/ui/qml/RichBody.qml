@@ -7,9 +7,36 @@ Flickable {
     property string markdown: ""
     property int textSize: 16
     property var rich: ({})
+    property string streamDetail: ""
     property string messageKey: ""
     readonly property var blocks: panel.responseBlocks(rich, markdown)
-    onMessageKeyChanged: contentY = 0
+    property var readingAnchor: null
+    function rememberReadingPosition() {
+        let index = 0;
+        for (let i = 1; i < delegates.count; i++) {
+            if (delegates.itemAt(i).y > contentY) break;
+            index = i;
+        }
+        readingAnchor = {index:index, offset:contentY - (delegates.itemAt(index)?.y || 0),
+                         bottom:contentHeight > height && atYEnd};
+    }
+    function restoreReadingPosition() {
+        if (!readingAnchor || dragging) { readingAnchor = null; return; }
+        blocksColumn.ensurePolished();
+        const anchor = readingAnchor;
+        readingAnchor = null;
+        const limit = Math.max(0, contentHeight - height);
+        contentY = anchor.bottom ? limit : Math.min(limit, Math.max(0,
+            (delegates.itemAt(anchor.index)?.y || 0) + anchor.offset));
+    }
+    Connections {
+        target: panel
+        function onAnswerWillUpdate(mid) {
+            if (mid === view.messageKey) view.rememberReadingPosition();
+        }
+        function onMessageChanged() { if (view.readingAnchor) Qt.callLater(view.restoreReadingPosition); }
+    }
+    onMessageKeyChanged: { readingAnchor = null; contentY = 0; }
     readonly property real naturalHeight: Math.ceil(blocksColumn.implicitHeight) + 4
     contentWidth: width
     contentHeight: naturalHeight
@@ -51,6 +78,7 @@ Flickable {
         width: Math.max(1, view.width - 9)
         spacing: 12
         Repeater {
+            id: delegates
             model: view.blocks.length
             Loader {
                 id: block
@@ -68,9 +96,11 @@ Flickable {
                                   })[modelData.type] || textBlock
                 Component { id: chartBlock; ResponseChart { dataBlock: block.modelData; textSize: view.textSize } }
                 Component { id: structured; ResponseFacts { dataBlock: block.modelData; textSize: view.textSize } }
-                OpacityAnimator {
-                    target: block; from: 0; to: 1; duration: Theme.warm ? Theme.micro : Theme.transition
+                SequentialAnimation {
                     running: !!block.item && Theme.motion(block) > 0
+                    PropertyAction { target: block; property: "opacity"; value: 0 }
+                    PauseAnimation { duration: Math.min(block.index, 4) * (Theme.warm ? 12 : 18) }
+                    OpacityAnimator { target: block; from: 0; to: 1; duration: Theme.warm ? Theme.micro : Theme.transition }
                 }
                 Component {
                     id: textBlock
@@ -177,9 +207,19 @@ Flickable {
                         Layout.fillWidth: true
                         id: table
                         property var rows: block.modelData.rows
-                        property real cellWidth: Math.max(132, Math.floor((width - 2) / Math.max(1, rows[0]?.length
-                                                                                                 || 1)))
-                        contentWidth: Math.max(width, cellWidth * (rows[0]?.length || 1))
+                        FontMetrics { id: cellMeasure; font.family: Theme.family; font.pixelSize: view.textSize }
+                        readonly property var cellWidths: {
+                            const n = rows?.[0]?.length || 0;
+                            if (!n) return [];
+                            const minimum = Math.max(74, view.textSize * 4.5);
+                            const desired = rows[0].map((_, i) => Math.min(340, Math.max(minimum, ...rows.map(row =>
+                                cellMeasure.advanceWidth(String(row[i] ?? "").replace(/<[^>]*>/g, "")) + 24))));
+                            const sum = desired.reduce((a,b)=>a+b,0);
+                            const extra = Math.max(0,width - sum) / n;
+                            const flex = Math.max(0,Math.min(1,(width - n * minimum) / Math.max(1,sum - n * minimum)));
+                            return desired.map(w => minimum + (w-minimum) * flex + extra);
+                        }
+                        contentWidth: Math.max(width, cellWidths.reduce((a,b)=>a+b,0))
                         contentHeight: tableRows.implicitHeight
                         implicitHeight: contentHeight + (contentWidth > width ? 10 : 0)
                         clip: true
@@ -199,7 +239,8 @@ Flickable {
                                         model: tr.modelData
                                         Rectangle {
                                             required property string modelData
-                                            Layout.preferredWidth: table.cellWidth
+                                            required property int index
+                                            Layout.preferredWidth: table.cellWidths[index] || 74
                                             Layout.fillHeight: true
                                             implicitHeight: cell.implicitHeight + 16
                                             color: tr.index === 0 ? Theme.selected : tr.index % 2 ? Theme.bg : Theme.surface
@@ -225,6 +266,11 @@ Flickable {
                     }
                 }
             }
+        }
+        Notice {
+            visible: !!view.streamDetail
+            Layout.fillWidth: true
+            message: view.streamDetail
         }
     }
 }

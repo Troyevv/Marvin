@@ -210,6 +210,7 @@ def update_message(store, mid, revision, change, authorize, clock=time.time):
 
     def commit(db):
         authorize()
+        db.execute("BEGIN IMMEDIATE")
         moment = clock()
         row = db.execute(
             "SELECT payload, delivery FROM messages WHERE id=?", (mid,)
