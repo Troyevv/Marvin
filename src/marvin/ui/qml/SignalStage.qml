@@ -8,6 +8,7 @@ Rectangle {
     property string mode: "idle"
     property bool allowSound: true
     property bool demonstration: false
+    property bool showCaption: true
     property bool compact: false
     property bool finishedBoot: false
     readonly property bool moving: panel.preferences.animations && exposed && active
@@ -17,13 +18,31 @@ Rectangle {
     readonly property color accent: mar ? "#a6d4ff" : "#ffb55e"
     readonly property string shownMode: mode === "boot" && (finishedBoot || !panel.preferences.animations) ? "idle" : mode
     readonly property real duration: mar ? 6.4 : 6.2
-    readonly property bool accelerated: GraphicsInfo.api !== GraphicsInfo.Software && GraphicsInfo.api !== GraphicsInfo.Unknown && ["idle","work"].includes(shownMode)
+    readonly property bool accelerated: GraphicsInfo.api !== GraphicsInfo.Software && GraphicsInfo.api !== GraphicsInfo.Unknown && (["idle","work"].includes(shownMode) || (!demonstration && shownMode !== "boot"))
     readonly property int frameInterval: shownMode === "idle" ? 140 : 42
-    readonly property var labels: ({boot:"Запуск", idle:"Ожидание",listen:"Приём запроса",work:"Анализ",answer:"Ответ",voice:"Голосовой вывод",done:"Завершено",alert:"Требуется внимание",offline:"Нет связи"})
+    readonly property var labels: ({boot:"Запуск", idle:"Ожидание",listen:"Приём запроса",work: demonstration ? "Анализ" : "Выполнение",answer:"Ответ",voice:"Голосовой вывод",done:"Завершено",alert:"Требуется внимание",offline:"Нет связи"})
     property double start: Date.now()
     property double age: 0
     property double last: 0
     property int paintedFrames: 0
+    property bool economize: false
+    property double pacingEpoch: 0
+    property int pacingFrames: 0
+    function observeFrame() {
+        paintedFrames++;
+        const now = Date.now();
+        if (!pacingEpoch || now - pacingEpoch > 4000) {
+            pacingFrames = 0; pacingEpoch = now;
+        }
+        pacingFrames++;
+        const elapsed = now - pacingEpoch;
+        if (elapsed >= 2000) {
+            const fps = 1000 * pacingFrames / elapsed;
+            if (fps < 42) economize = true;
+            if (fps > 57) economize = false;
+            pacingFrames = 0; pacingEpoch = now;
+        }
+    }
     property var scene
     signal skip()
     color: mar ? "#090e15" : "#100e0b"
@@ -62,7 +81,7 @@ Rectangle {
     Component.onCompleted: prepare()
     Component.onDestruction: IdentityAudio.stop(stage)
     Timer {
-        running: stage.moving
+        running: stage.moving && !stage.accelerated
         interval: stage.frameInterval
         repeat: true
         onTriggered: {
@@ -113,9 +132,20 @@ Rectangle {
         ShaderEffect {
             required property int index
             anchors.fill: parent
-            mesh: GridMesh { resolution: Qt.size(192, 1) }
-            property real phase: stage.moving ? stage.age : 1
-            property real amplitude: (stage.shownMode === "work" ? 30 : stage.mar ? 18 : 13) * panel.preferences.effectIntensity / 100
+            mesh: GridMesh { resolution: Qt.size(stage.economize ? 96 : 192, 1) }
+            id: ribbon
+            property real phase: 1
+            UniformAnimator {
+                target: ribbon
+                uniform: "phase"
+                from: 0
+                to: 6000
+                duration: 6000000
+                loops: Animation.Infinite
+                running: stage.accelerated && stage.moving
+            }
+            property real amplitude: (({work:34, listen:25, answer:28, done:17, alert:14, offline:4})[stage.shownMode] ?? (stage.mar ? 18 : 13)) * panel.preferences.effectIntensity / 100
+            Behavior on amplitude { NumberAnimation { duration: Theme.motion(stage,true); easing.type: Theme.easing } }
             property real organic: stage.mar ? 1 : 0
             property real band: (index - 2) / 2
             property vector2d extent: Qt.vector2d(width, height)
@@ -128,9 +158,10 @@ Rectangle {
     Connections {
         target: stage.Window.window
         enabled: stage.accelerated && stage.moving
-        function onFrameSwapped() { stage.paintedFrames++; }
+        function onFrameSwapped() { stage.observeFrame(); }
     }
     Txt {
+        visible: stage.showCaption
         anchors.top: parent.top; anchors.left: parent.left; anchors.margins: 14
         color: stage.accent; size:12; strong:true; font.letterSpacing:1.25
         text: stage.profile.toUpperCase() + (stage.demonstration ? "  /  ПРЕДПРОСМОТР" : "")

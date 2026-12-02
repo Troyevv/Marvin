@@ -130,6 +130,15 @@ def measure(panel, stage, seconds=5):
         gpu_engine_percent=gpu.read(),
         painted_frames=stage.property("paintedFrames") - count,
     )
+    intervals = sorted(1000 * (b-a) for a,b in zip(swaps, swaps[1:]))
+    from math import ceil
+    result["interval_ms"] = {
+        f"p{p}": round(intervals[ceil(len(intervals)*p/100)-1], 2) if intervals else None
+        for p in (50, 95, 99)
+    }
+    result["intervals_over_25_ms"] = sum(ms > 25 for ms in intervals)
+    result["estimated_missed_60hz_slots"] = sum(max(0, round(ms*60/1000)-1) for ms in intervals)
+    result["sample_count"] = len(intervals)
     gpu.close()
     return result
 

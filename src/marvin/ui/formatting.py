@@ -136,12 +136,21 @@ def markdown_blocks(text):
         part = tokens[start:index]
         if token.type == "table_open":
             rows = []
+            plain_rows = []
             for cell in part:
                 if cell.type == "tr_open":
                     rows.append([])
+                    plain_rows.append([])
                 elif cell.type == "inline":
                     rows[-1].append(render(cell.children or []))
-            blocks.append({"type": "table", "rows": rows})
+                    plain_rows[-1].append(cell.content)
+            blocks.append(
+                {
+                    "type": "table",
+                    "rows": rows,
+                    "tsv": "\n".join("\t".join(row) for row in plain_rows),
+                }
+            )
         elif token.type in {"fence", "code_block"}:
             blocks.append(
                 {
@@ -167,3 +176,107 @@ def markdown_blocks(text):
         else:
             blocks.append({"type": "text", "html": render(part)})
     return blocks
+
+
+def display_number(value):
+    if value is None:
+        return "—"
+    return (
+        str(int(value))
+        if isinstance(value, float) and value.is_integer()
+        else str(value)
+    )
+
+
+def response_blocks(rich, fallback):
+    """Only HTML produced here or by the inert Markdown renderer reaches rich text controls."""
+    import html
+
+    blocks = []
+    if rich.get("version") == 1:
+        for block in rich["blocks"]:
+            kind = block["type"]
+            if kind == "markdown":
+                blocks.extend(markdown_blocks(block["text"]))
+            elif kind == "heading":
+                blocks.append(dict(block, html=html.escape(block["text"])))
+            elif kind == "table":
+                plain = [
+                    block["columns"],
+                    *[[display_number(v) for v in row] for row in block["rows"]],
+                ]
+                blocks.append(
+                    dict(
+                        type="table",
+                        rows=[[html.escape(v) for v in row] for row in plain],
+                        tsv="\n".join("\t".join(row) for row in plain),
+                    )
+                )
+            else:
+                blocks.append(dict(block))
+    else:
+        blocks = markdown_blocks(fallback)
+    for block in blocks:
+        if block["type"] == "code":
+            block["highlight"] = highlight_code(block["text"])
+    return blocks
+
+
+def highlight_code(text):
+    import html
+    import re
+
+    pattern = r"""(\#[^\n]*|//[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\b\d+(?:\.\d+)?\b|\b(?:def|function|return|import|from|class|if|else|for|in|const|let|true|false|null|None|True|False)\b)"""
+    parts = re.split(pattern, text)
+    for i in range(1, len(parts), 2):
+        token = parts[i]
+        color = (
+            "#9cabb9"
+            if token.startswith(("#", "//"))
+            else "#a2d4ba"
+            if token[0] in "\"'"
+            else "#d8b3ef"
+        )
+        parts[i] = f'<span style="color:{color}">{html.escape(token)}</span>'
+    parts[::2] = [html.escape(s) for s in parts[::2]]
+    return '<pre style="margin:0">' + "".join(parts) + "</pre>"
+
+
+def response_text(message):
+    rich = message.get("rich_response")
+    if not rich:
+        return message.get("content_markdown", "")
+    parts = []
+    for block in rich["blocks"]:
+        kind = block["type"]
+        if kind == "metrics":
+            parts.extend(
+                f"{m['label']}: {display_number(m['value'])} {m['unit']}".rstrip()
+                for m in block["items"]
+            )
+        elif kind == "table":
+            parts.extend(
+                "\t".join(map(display_number, row))
+                for row in [block["columns"], *block["rows"]]
+            )
+        elif kind == "chart":
+            parts.append(block["title"] + " " + block["unit"])
+            parts.append("\t".join(["", *block["labels"]]))
+            parts.extend(
+                "\t".join([s["name"], *map(display_number, s["values"])])
+                for s in block["series"]
+            )
+        elif kind == "progress":
+            parts.append(f"{block['label']}: {block['value']:g}%")
+        elif kind == "steps":
+            parts.extend(
+                f"{s['label']} ({s['state']}) {s['detail']}".rstrip()
+                for s in block["items"]
+            )
+        elif kind == "comparison":
+            parts.append(
+                f"{block['label']}: {block['before']} → {block['after']} {block['unit']}".rstrip()
+            )
+        else:
+            parts.append(block.get("text", "────"))
+    return "\n".join(parts)

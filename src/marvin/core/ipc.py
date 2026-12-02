@@ -69,6 +69,9 @@ class Retention(RetryComponent):
 
 class PanelRead(RetryComponent):
     op: Literal["panel_events"]
+    watch_id: Annotated[str, Field(max_length=80)] = ""
+    revision: Annotated[int, Field(ge=0, le=256)] = 0
+    state: str = ""
 
 
 class TaskList(RetryComponent):

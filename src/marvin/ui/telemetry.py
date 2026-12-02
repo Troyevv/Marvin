@@ -110,9 +110,10 @@ class Telemetry:
         timestamp = time.monotonic()
         self.open_gpu()
         ram = psutil.virtual_memory()
-        cpu = psutil.cpu_percent()
         gap = not self.points or timestamp - self.points[-1]["time"] > 8
-        cpu = None if gap else cpu  # cpu_percent needs two observations
+        # Prime a real interval on the sensor worker, including after a hidden-window gap.
+        cpu = psutil.cpu_percent(interval=0.1 if gap else None)
+        timestamp = time.monotonic()
         if timestamp - self.last_inventory >= 30 or not self.inventory:
             self.inventory = {"disks": self.disks(), "processes": len(psutil.pids())}
             self.last_inventory = timestamp

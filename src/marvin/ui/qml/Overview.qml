@@ -47,22 +47,38 @@ ColumnLayout {
             onClicked: shell.go("settings","",needsConnection ? 0 : 2)
         }
     }
-    GridLayout {
-        Layout.fillWidth:true
-        columns:overview.width<800 ? 1 : 2
-        columnSpacing:16;rowSpacing:12
-    SignalStage {
-        objectName: "liveAssistant"
+    Card {
         Layout.fillWidth: true
-        Layout.fillHeight: overview.width >= 800
-        Layout.preferredWidth: 550
-        Layout.preferredHeight: overview.compact ? 90 : 115
-        compact:true
-        mode: shell.liveSignal
-    }
-        ConnectionStatus {
-            Layout.preferredWidth: 392
-            Layout.alignment: Qt.AlignTop
+        pad: overview.compact ? 14 : 20
+        spacing: 12
+        RowLayout {
+            Layout.fillWidth: true
+            Brand { implicitWidth: 142; implicitHeight: 30 }
+            Item { Layout.fillWidth: true }
+            Badge {
+                text: panel.state.mcp === "listening" ? "Ядро доступно" : "Ожидание ядра"
+                ink: panel.state.mcp === "listening" ? Theme.green : Theme.muted
+            }
+        }
+        GridLayout {
+            Layout.fillWidth: true
+            columns: overview.width < 670 ? 1 : 2
+            columnSpacing: 22
+            rowSpacing: 8
+            SignalStage {
+                objectName: "liveAssistant"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.preferredWidth: 500
+                Layout.minimumHeight: overview.compact ? 100 : 144
+                compact: true
+                mode: shell.liveSignal
+                showCaption: false
+            }
+            ConnectionStatus {
+                embedded: true
+                Layout.preferredWidth: 340
+            }
         }
     }
     GridLayout {

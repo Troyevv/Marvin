@@ -1,0 +1,25 @@
+{
+  "message_id":"example-telemetry-01",
+  "title":"Сводка измерений",
+  "source":"Приёмочный стенд",
+  "content_markdown":"Демонстрационный набор измерений для проверки отображения.",
+  "rich_response":{
+    "version":1,
+    "blocks":[
+      {"type":"heading","level":1,"text":"Время кадра"},
+      {"type":"metrics","items":[{"label":"Медиана","value":16.7,"unit":"мс"},{"label":"p95","value":19.4,"unit":"мс"}]},
+      {"type":"chart","kind":"line","title":"Две серии измерений","unit":"мс","labels":["0 с","1 с","2 с","3 с","4 с"],"series":[{"name":"Обзор","values":[18,16.7,null,19.4,17]},{"name":"Ответ","values":[23,21,20,17,16]}]},
+      {"type":"markdown","text":"Пропуск во второй секунде означает отсутствие показания."},
+      {"type":"table","columns":["Сценарий","p50, мс","p95, мс"],"rows":[["Обзор",16.7,19.4],["Ответ",20,23]]},
+      {"type":"chart","kind":"bar","title":"Изменение относительно медианы","unit":"мс","labels":["A","B","C"],"series":[{"name":"Отклонение","values":[-2,0,3]}]},
+      {"type":"chart","kind":"horizontal","title":"Длительность этапов","unit":"мс","labels":["Подготовка","Отрисовка"],"series":[{"name":"Время","values":[5,12]}]},
+      {"type":"chart","kind":"donut","title":"Полученные образцы","unit":"шт.","labels":["Полные","Пропуск"],"series":[{"name":"Образцы","values":[9,1]}]},
+      {"type":"comparison","label":"Интервал","before":23,"after":17,"unit":"мс"},
+      {"type":"progress","label":"Разбор набора","value":100},
+      {"type":"steps","items":[{"label":"Сбор","state":"success"},{"label":"Сверка","state":"success"}]},
+      {"type":"status","tone":"warning","text":"Один образец отсутствует"},
+      {"type":"divider"},
+      {"type":"code","language":"json","text":"{\n  \"samples\": 10,\n  \"missing\": 1\n}"}
+    ]
+  }
+}

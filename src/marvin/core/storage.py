@@ -36,6 +36,7 @@ SCHEMAS = {
                 "CREATE INDEX audit_event_object ON audit(event,object_id)",
                 "CREATE INDEX messages_delivery ON messages(delivery)",
             ),
+            ("CREATE TABLE message_revisions (id TEXT NOT NULL, revision INTEGER NOT NULL, digest TEXT NOT NULL, PRIMARY KEY(id, revision))",),
         ),
     ),
     "edgpt": (

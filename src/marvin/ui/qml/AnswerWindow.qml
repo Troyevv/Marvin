@@ -21,6 +21,7 @@ Window {
         NumberAnimation { duration: Theme.micro; easing.type: Theme.easing }
     }
     Timer { id: resizeEnd; interval: Theme.transition; onTriggered: overlay.contentResize=false }
+    property string showingId: ""
     property string closeReason: ""
     function finish(reason) {
         if (closeReason)
@@ -58,6 +59,9 @@ Window {
             overlay.contentResize=overlay.visible && !!panel.answer.title;
             if (overlay.contentResize) resizeEnd.restart();
 
+            const nextId = panel.answer.id || "";
+            if (nextId && nextId === overlay.showingId) return;
+            overlay.showingId = nextId;
             fadeOut.stop();
             overlay.closeReason = "";
             overlay.pinned = !!panel.answer.persistent;
@@ -72,13 +76,13 @@ Window {
         objectName: "answerEntrance"
         from: panel.preferences.animations ? 0.55 : 1
         to: 1
-        duration: panel.preferences.animations ? Theme.micro : 0
-        easing.type: Theme.easing
+        duration: panel.preferences.animations ? (Theme.warm ? Theme.micro : Theme.micro + 20) : 0
+        easing.type: Theme.warm ? Easing.OutQuad : Easing.OutCubic
     }
     Timer {
         objectName: "answerTimer"
         interval: panel.preferences.duration * 1000
-        running: overlay.visible && !overlay.pinned && !box.hovered
+        running: overlay.visible && panel.answer.stream?.state !== "open" && !overlay.pinned && !box.hovered && !box.interacting
         onTriggered: overlay.finish("expired")
     }
     AnswerCard {

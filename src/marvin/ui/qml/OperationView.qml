@@ -93,7 +93,8 @@ ColumnLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
             label: "Повышение прав"
-            value: op.plan.elevation ? "Потребуется согласие UAC" : "Не требуется"
+            value: op.review ? (op.plan.elevation ? "Потребуется согласие UAC" : "Не требуется")
+                    : (op.plan.elevation ? "План требовал повышения прав" : "Повышение не требовалось")
             glyph: "lock-simple"
             ink: op.plan.elevation ? Theme.amber : Theme.green
         }

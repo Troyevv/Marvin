@@ -6,13 +6,16 @@ Flickable {
     id: view
     property string markdown: ""
     property int textSize: 16
-    readonly property var blocks: panel.markdown(markdown)
+    property var rich: ({})
+    property string messageKey: ""
+    readonly property var blocks: panel.responseBlocks(rich, markdown)
+    onMessageKeyChanged: contentY = 0
     readonly property real naturalHeight: Math.ceil(blocksColumn.implicitHeight) + 4
     contentWidth: width
     contentHeight: naturalHeight
     boundsBehavior: Flickable.StopAtBounds
     clip: true
-    onMarkdownChanged: contentY = 0
+    onMarkdownChanged: if (!messageKey) contentY = 0
     WheelHandler {
         target: null
         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
@@ -48,18 +51,27 @@ Flickable {
         width: Math.max(1, view.width - 9)
         spacing: 12
         Repeater {
-            model: view.blocks
+            model: view.blocks.length
             Loader {
                 id: block
-                required property var modelData
+                required property int index
+                readonly property var modelData: view.blocks[index] || ({})
                 Layout.fillWidth: true
                 Layout.preferredHeight: item ? item.implicitHeight : 0
                 sourceComponent: ({
+                                      chart: chartBlock, metrics: structured, progress: structured, status: structured,
+                                      steps: structured, comparison: structured, divider: ruleBlock,
                                       table: tableBlock,
                                       code: codeBlock,
                                       quote: quoteBlock,
                                       rule: ruleBlock
                                   })[modelData.type] || textBlock
+                Component { id: chartBlock; ResponseChart { dataBlock: block.modelData; textSize: view.textSize } }
+                Component { id: structured; ResponseFacts { dataBlock: block.modelData; textSize: view.textSize } }
+                OpacityAnimator {
+                    target: block; from: 0; to: 1; duration: Theme.warm ? Theme.micro : Theme.transition
+                    running: !!block.item && Theme.motion(block) > 0
+                }
                 Component {
                     id: textBlock
                     Formatted {
@@ -137,8 +149,8 @@ Flickable {
                             boundsBehavior: Flickable.StopAtBounds
                             TextEdit {
                                 id: code
-                                textFormat: TextEdit.PlainText
-                                text: block.modelData.text
+                                textFormat: TextEdit.RichText
+                                text: block.modelData.highlight || ""
                                 wrapMode: TextEdit.NoWrap
                                 color: Theme.text
                                 readOnly: true
@@ -154,7 +166,15 @@ Flickable {
                 }
                 Component {
                     id: tableBlock
-                    Flickable {
+                    ColumnLayout {
+                        spacing: 4
+                        MarvinButton {
+                            text: "Скопировать таблицу"; glyph: "copy"; variant: "link"; typeSize: 12
+                            Layout.alignment: Qt.AlignRight
+                            onClicked: panel.copy(block.modelData.tsv || "")
+                        }
+                        Flickable {
+                        Layout.fillWidth: true
                         id: table
                         property var rows: block.modelData.rows
                         property real cellWidth: Math.max(132, Math.floor((width - 2) / Math.max(1, rows[0]?.length
@@ -190,6 +210,7 @@ Flickable {
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 width: parent.width - 18
                                                 font.weight: tr.index === 0 ? Font.DemiBold : Font.Normal
+                                                horizontalAlignment: tr.index && /^[-+−]?[\d., %]+$/.test(parent.modelData) ? TextEdit.AlignRight : TextEdit.AlignLeft
                                                 text: parent.modelData
                                             }
                                         }
@@ -199,6 +220,7 @@ Flickable {
                         }
                         ScrollBar.horizontal: MarvinScrollBar {
                             policy: table.contentWidth > table.width ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
+                        }
                         }
                     }
                 }

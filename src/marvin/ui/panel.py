@@ -40,7 +40,7 @@ from marvin.core import ipc
 from marvin.core.models import now
 from marvin.mcp.access import GRANTS, OWNERS
 from marvin.mcp.window import PanelRequest, PanelReply, MAX_PNG
-from .formatting import GRANT_LABELS, markdown_blocks, history_rows, module_rows
+from .formatting import response_blocks, response_text, GRANT_LABELS, markdown_blocks, history_rows, module_rows
 from .identity import ASSETS, contours
 from .hotkey import EmergencyKey
 from .preferences import Preferences
@@ -310,8 +310,10 @@ class RuntimePanel(QObject):
             self.set_dialog({})
         if t - self.last_events >= 0.8:
             self.last_events = t
+            stream = self.message.get("stream", {})
+            watch = self.message.get("id", "")
             self.request(
-                "panel_events", callback=self.events, key="events", trusted=True
+                "panel_events", dict(watch_id=watch, revision=stream.get("revision", 0), state=stream.get("state", "")), callback=self.events, key="events", trusted=True
             )
         if t - self.last_status >= (
             3 if self.window.isVisible() or self.follow_id else 12
@@ -338,7 +340,14 @@ class RuntimePanel(QObject):
                 self.update_metrics,
                 sensor=True,
             )
-        self.sync_grants()
+        # A concurrent policy change can hold this shared lock during durable I/O.
+        # Keep security checks authoritative at the Gateway and never wait to paint a frame.
+        lock = self.access.state.get_lock()
+        if lock.acquire(False):
+            try:
+                self.sync_grants()
+            finally:
+                lock.release()
 
     def system_on(self):
         return any(
@@ -633,8 +642,13 @@ class RuntimePanel(QObject):
             ):
                 self.set_dialog(dict(op, kind="plan"))
         msg = data["message"]
+        if msg and msg.get("stream") and msg["id"] == self.message.get("id"):
+            self.message = msg
+            self.messageChanged.emit()
+            return
         if (
             msg
+            and msg["delivery"] == "queued"
             and not self.message
             and not self.prefs.dnd
             and "paint-" + msg["id"] not in self.pending
@@ -1001,6 +1015,14 @@ class RuntimePanel(QObject):
     @Slot(str, result="QVariantList")
     def markdown(self, content):
         return markdown_blocks(content)
+
+    @Slot("QVariantMap", str, result="QVariantList")
+    def responseBlocks(self, rich, fallback):
+        return response_blocks(rich, fallback)
+
+    @Slot("QVariantMap")
+    def copyResponse(self, message):
+        self.copy(response_text(message))
 
     @Slot(str)
     def link(self, href):

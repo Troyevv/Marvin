@@ -40,7 +40,7 @@ ApplicationWindow {
     property string liveSignal: {
         const recent = shell.eventClock - Date.parse(tunnel.last_remote_request || "") < 5000;
         if (["degraded","disconnected"].includes(channel)) return "offline";
-        if (panel.errorText || panel.state.pending_operation || recent && tunnel.last_remote_outcome === "permission_denied") return "alert";
+        if (panel.errorText || recent && tunnel.last_remote_outcome === "failed" || panel.state.pending_operation || recent && tunnel.last_remote_outcome === "permission_denied") return "alert";
         if (panel.answer.id && answerPopup.visible) return "answer";
         if (shell.working) return "work";
         if (recent && tunnel.last_remote_outcome === "received") return "listen";

@@ -26,8 +26,21 @@ Window {
     title: Theme.profile.toUpperCase() + " · " + heading
     color: Theme.surface
     visible: false
-    width: Math.min(660, Screen.desktopAvailableWidth - 24)
-    height: Math.min(Screen.desktopAvailableHeight - 45, 760)
+    readonly property int fitWidth: Math.max(1, Math.min(operation ? 716 : 636, Screen.desktopAvailableWidth - 24))
+    readonly property int fitHeight: Math.max(minimumHeight, Math.min(Screen.desktopAvailableHeight - 54,
+        Math.ceil(contents.implicitHeight + header.implicitHeight + actions.implicitHeight + 2 + sheet.spacing * 4 + 44)))
+    width: fitWidth
+    height: fitHeight
+    property int lastFit: 0
+    property bool manualHeight: false
+    function fitContent() {
+        if (!visible || manualHeight) return;
+        height = fitHeight;
+        lastFit = height;
+        y = Math.max(screen.virtualY, Math.min(y, screen.virtualY + Screen.desktopAvailableHeight - height - 38));
+    }
+    onFitHeightChanged: Qt.callLater(fitContent)
+    onHeightChanged: if (visible && lastFit && height !== lastFit && height !== fitHeight) manualHeight = true
     minimumWidth: Math.min(360, Screen.desktopAvailableWidth)
     minimumHeight: 220
     function val(v) {
@@ -67,6 +80,7 @@ Window {
         anchors.margins: 22
         spacing: 14
         RowLayout {
+            id: header
             Layout.fillWidth: true
             ColumnLayout {
                 Layout.fillWidth: true
@@ -245,6 +259,7 @@ Window {
                     RichBody {
                         Layout.fillWidth: true
                         Layout.preferredHeight: Math.min(350, Math.max(60, naturalHeight + 6))
+                        rich: dialog.d.rich_response || ({})
                         markdown: dialog.d.content_markdown || ""
                     }
                     Pair {
@@ -266,6 +281,7 @@ Window {
             color: Theme.border
         }
         RowLayout {
+            id: actions
             Layout.fillWidth: true
             Item {
                 Layout.fillWidth: true
@@ -274,7 +290,7 @@ Window {
                 text: "Скопировать"
                 visible: dialog.kind === "message"
                 glyph: "copy"
-                onClicked: panel.copy(dialog.d.content_markdown)
+                onClicked: panel.copyResponse(dialog.d)
             }
             MarvinButton {
                 visible: dialog.kind === "result" && (dialog.d.steps || []).includes("applied") && !dialog.rollback
@@ -320,11 +336,11 @@ Window {
     onVisibleChanged: {
         animateVisibility();
         if (visible) {
-                          height = Math.min(Screen.desktopAvailableHeight - 45, Math.min(760, Math.max(360,
-                                                                                                       contents.implicitHeight
-                                                                                                       + 160)));
-                          scroll.contentY = 0;
-                          deny.forceActiveFocus();
-                      }
+            manualHeight = false;
+            lastFit = 0;
+            Qt.callLater(fitContent);
+            scroll.contentY = 0;
+            deny.forceActiveFocus();
+        }
     }
 }

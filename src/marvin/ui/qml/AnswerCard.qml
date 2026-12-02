@@ -6,6 +6,7 @@ Rectangle {
     property var message: ({})
     property bool pinned: false
     property bool interactive: true
+    readonly property bool interacting: body.moving
     readonly property bool hovered: hover.hovered
     readonly property bool compactChrome: (panel.overlayGeometry.maxHeight || 510) < 200
     readonly property int inset: compactChrome ? 6 : 16
@@ -37,7 +38,8 @@ Rectangle {
             Layout.fillWidth: true
             Brand { implicitWidth: card.compactChrome ? 83 : 105; implicitHeight: card.compactChrome ? 20 : 25 }
             Badge {
-                text: "Ответ"
+                text: ({"open":"Обновляется", "error":"Ошибка", "cancelled":"Отменено", "timeout":"Обновление прервано"})[card.message.stream?.state] || "Ответ"
+                ink: ["error","timeout"].includes(card.message.stream?.state) ? Theme.amber : Theme.blue
             }
             Item {
                 Layout.fillWidth: true
@@ -75,6 +77,8 @@ Rectangle {
             Layout.minimumHeight: 0
             Layout.fillHeight: true
             textSize: panel.preferences.font
+            rich: card.message.rich_response || ({})
+            messageKey: card.message.id || ""
             markdown: card.message.content_markdown || ""
         }
         Rectangle {
@@ -99,7 +103,7 @@ Rectangle {
                 glyph: "copy"
                 hint: "Скопировать ответ"
                 variant: "ghost"
-                onClicked: panel.copy(card.message.content_markdown)
+                onClicked: panel.copyResponse(card.message)
             }
             Action {
                 enabled: card.interactive

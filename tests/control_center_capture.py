@@ -164,6 +164,11 @@ def capture_panel(channel, access, profile, focus, shutdown, token, opened=None)
 
     try:
         wait(lambda: panel.metrics.get("cpu") is not None and panel.recent)
+        if os.environ.get("MARVIN_RESPONSE_EVIDENCE"):
+            from response_evidence import run
+            run(panel, out, spin, wait, call, remote)
+            (out / "verified.txt").write_text("Rich Response / Qt / Gateway OK")
+            return
         if os.environ.get("MARVIN_DPI_EVIDENCE"):
             for page, module, tab in [
                 ("overview", "", 0),

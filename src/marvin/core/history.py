@@ -2,6 +2,9 @@
 
 import json
 import hashlib
+import time
+
+from .rich_response import effective_state
 from datetime import datetime, UTC, timedelta
 
 
@@ -59,7 +62,7 @@ class History:
 
         return self.store.run(read)
 
-    def message(self, mid=None):
+    def message(self, mid=None, revision=None, state=None):
         def read(db):
             sql = (
                 "SELECT id,payload,delivery FROM messages WHERE id=?"
@@ -67,13 +70,16 @@ class History:
                 else "SELECT id,payload,delivery FROM messages WHERE delivery='queued' ORDER BY rowid LIMIT 1"
             )
             row = db.execute(sql, (mid,) if mid else ()).fetchone()
-            return (
-                {}
-                if row is None
-                else dict(
-                    json.loads(row["payload"]), id=row["id"], delivery=row["delivery"]
-                )
-            )
+            if row is None:
+                return {}
+            payload = json.loads(row["payload"])
+            if "stream" in payload:
+                payload["stream"]["state"] = effective_state(payload, time.time())
+            if revision is not None:
+                stream = payload.get("stream", {})
+                if (stream.get("revision", 0), stream.get("state", "")) == (revision, state):
+                    return {}
+            return dict(payload, id=row["id"], delivery=row["delivery"])
 
         return self.store.run(read)
 
@@ -125,6 +131,7 @@ class History:
                     "INSERT OR IGNORE INTO expired_messages VALUES (?,?,?)",
                     (mid, hashlib.sha256(payload.encode()).hexdigest(), delivery),
                 )
+                db.execute("DELETE FROM message_revisions WHERE id=?", (mid,))
                 db.execute("DELETE FROM messages WHERE id=?", (mid,))
                 db.execute(
                     "DELETE FROM audit WHERE event='message.accept' AND object_id=?",

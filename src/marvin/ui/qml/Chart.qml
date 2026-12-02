@@ -103,6 +103,7 @@ Canvas {
             ctx.setLineDash([]);
         }
         for (const key of keys) {
+            const isolated = [];
             let active = false, px = 0, py = 0;
             ctx.beginPath();
             ctx.strokeStyle = colors[key];
@@ -120,13 +121,20 @@ Canvas {
                     ctx.lineTo(px + (x - px) * lastSegment, py + (y - py) * lastSegment);
                 else if (active && !p.gap)
                     ctx.lineTo(x, y);
-                else
+                else {
                     ctx.moveTo(x, y);
+                    if (index + 1 === points.length || points[index+1].gap || points[index+1][key] == null)
+                        isolated.push([x, y]);
+                }
                 active = true;
                 px = x;
                 py = y;
             }
             ctx.stroke();
+            ctx.fillStyle = colors[key];
+            for (const dot of isolated) {
+                ctx.beginPath(); ctx.arc(Math.max(2, Math.min(width-2,dot[0])), dot[1], grid ? 3 : 2, 0, Math.PI*2); ctx.fill();
+            }
         }
     }
 }

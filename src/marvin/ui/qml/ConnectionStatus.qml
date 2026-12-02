@@ -3,6 +3,9 @@ import QtQuick.Layouts
 
 Card {
     id: status
+    property bool embedded: false
+    color: embedded ? "transparent" : Theme.surface
+    border.width: embedded ? 0 : 1
     property bool detailed: false
     readonly property var tunnel: shell.tunnel
     readonly property bool denied: tunnel.last_remote_outcome === "permission_denied"
@@ -24,7 +27,7 @@ Card {
     }
     Layout.fillWidth: true
     spacing: detailed ? 14 : 8
-    pad: detailed ? 20 : 14
+    pad: embedded ? 0 : detailed ? 20 : 14
     RowLayout {
         Layout.fillWidth: true
         Tile {
@@ -76,8 +79,8 @@ Card {
     }
     MarvinButton {
         objectName: "connectionNextAction"
-        visible: status.denied || (!status.detailed && !!panel.state.settings?.tunnel_id && !shell.connected)
-        text: status.denied ? "Открыть разрешения" : "Настроить подключение"
+        visible: status.embedded || status.denied || (!status.detailed && !!panel.state.settings?.tunnel_id && !shell.connected)
+        text: status.denied ? "Открыть разрешения" : "Диагностика подключения"
         glyph: status.denied ? "shield-check" : "gear-six"
         variant: "normal"
         onClicked: shell.go("settings", "", status.denied ? 1 : 0)

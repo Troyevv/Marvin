@@ -99,7 +99,7 @@ jobs:
         env:
           QT_QPA_PLATFORM: windows
         run: |
-          $reference = '22170b9f9113608c64a895adbd03956adc2d300e'
+          $reference = 'f375d7c452dc4ef7f18d7ffeb41ebeff814a5d4c'
           $baseline = Join-Path $env:RUNNER_TEMP 'before-polish'
           git fetch --depth=1 origin $reference
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -165,3 +165,22 @@ jobs:
           name: R1.4-Windows-first-open-DPI
           path: ${{ runner.temp }}/desktop
           if-no-files-found: warn
+
+  response-windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    env:
+      QT_QPA_PLATFORM: windows
+      MARVIN_RESPONSE_EVIDENCE: "1"
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync --locked --python 3.12
+      - name: Record both native profiles and exercise progressive MCP delivery
+        run: uv run --no-sync --with pillow --with imageio-ffmpeg python tests/control_center_capture.py "${{ runner.temp }}/response"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Windows-Rich-Response
+          path: ${{ runner.temp }}/response
