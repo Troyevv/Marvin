@@ -6,7 +6,7 @@ from pydantic import TypeAdapter, ValidationError
 from marvin.core.history import History
 from marvin.core.rich_response import RichResponse, Update, update_message
 from marvin.core.storage import Store, Outbox
-from marvin.ui.formatting import response_blocks, response_text
+from marvin.ui.formatting import display_number, response_blocks, response_text
 
 CHANGES = TypeAdapter(Update)
 EXAMPLE = Path(__file__).parents[1] / "docs/integration/rich-example.json"
@@ -38,6 +38,20 @@ class RichResponseTest(unittest.TestCase):
             authorize,
             lambda: self.now,
         )
+
+    def test_russian_numbers_across_table_kpis_chart_and_copy(self):
+        self.assertEqual(display_number(-12345.75), "−12 345,75")
+        self.assertEqual(display_number(-0.0), "0")
+        self.assertEqual(display_number(None), "—")
+        self.assertEqual(display_number("001.05"), "001.05")
+        report = {
+            "version": 1,
+            "blocks": [{"type": "table", "columns": ["p95"], "rows": [[-12345.75]]}],
+        }
+        table = response_blocks(report, "")[0]
+        self.assertEqual(table["rows"][1][0], "−12 345,75")
+        self.assertIn("−12 345,75", table["tsv"])
+        self.assertEqual(response_text({"rich_response": report}), table["tsv"])
 
     def test_resume_and_conflicting_replay(self):
         self.send(1, self.create)

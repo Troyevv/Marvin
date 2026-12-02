@@ -178,14 +178,24 @@ def markdown_blocks(text):
     return blocks
 
 
-def display_number(value):
+def display_number(value, precision=15):
+    """Russian display notation for typed values. The persisted payload stays numeric."""
+    from decimal import Decimal
+
     if value is None:
         return "—"
-    return (
-        str(int(value))
-        if isinstance(value, float) and value.is_integer()
-        else str(value)
-    )
+    if not isinstance(value, (float, int)):
+        return str(value)
+    if value == 0:
+        return "0"
+    rounded = Decimal(format(value, f".{max(1, min(16, precision))}g"))
+    if abs(rounded) < Decimal("0.000001"):
+        mantissa, exponent = format(rounded.normalize(), "E").split("E")
+        return (mantissa.replace(".", ",") + "e" + str(int(exponent))).replace("-", "−")
+    grouped = format(rounded, ",f")
+    if "." in grouped:
+        grouped = grouped.rstrip("0").rstrip(".")
+    return grouped.translate(str.maketrans({",": " ", ".": ",", "-": "−"}))
 
 
 def response_blocks(rich, fallback):

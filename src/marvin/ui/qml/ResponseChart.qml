@@ -7,6 +7,7 @@ ColumnLayout {
     id: chart
     required property var dataBlock
     required property int textSize
+    property bool paintPlot: true
     readonly property var series: dataBlock.series || []
     readonly property var labels: dataBlock.labels || []
     readonly property bool ring: dataBlock.kind === "donut"
@@ -30,8 +31,9 @@ ColumnLayout {
         const ticks=Array.from({length:Math.min(7,1+Math.round((upper-lower)/step))},(_,i)=>lower+i*step);
         return {lo:lower,hi:upper,span:upper-lower,ticks:ticks,count:count,total:total};
     }
-    function number(v) { return v == null ? "—" : Number(v.toPrecision(6)).toLocaleString(Qt.locale("ru_RU"),"g",6); }
-    function valueText(v) { return number(v) + (v!=null && dataBlock.unit ? " "+dataBlock.unit : ""); }
+    function number(v) { return v == null ? "—" : panel.formatNumber(v,6); }
+    readonly property bool signedBars: (bars || horizontal) && series.some(s=>s.values.some(v=>v!=null && v<0))
+    function valueText(v) { return (signedBars && v>0 ? "+" : "") + number(v) + (v!=null && dataBlock.unit ? " "+dataBlock.unit : ""); }
     function tint(c, alpha) { return Qt.rgba(c.r,c.g,c.b,alpha); }
     spacing: 8
     RowLayout {
@@ -71,7 +73,7 @@ ColumnLayout {
         function groups(values) {
             const result=[]; let run=[];
             for (let i=0;i<values.length;i++) {
-                if (values[i]!=null) run.push({x:px(i),y:py(values[i])});
+                if (values[i]!=null) run.push({sample:i,value:values[i]});
                 else if (run.length) {result.push(run);run=[];}
             }
             if (run.length) result.push(run);
@@ -83,7 +85,7 @@ ColumnLayout {
                 required property real modelData
                 y: plot.py(modelData)
                 width: plot.width
-                Rectangle { x:plot.inset; width:plot.span; height:1; color:Theme.border; opacity: .65 }
+                Rectangle { x:plot.inset; width:plot.span; height:chart.signedBars && parent.modelData===0 ? 1.5 : 1; color:chart.signedBars && parent.modelData===0 ? Theme.muted : Theme.border; opacity: .7 }
                 Txt { width: plot.inset-9; anchors.verticalCenter: parent.top; horizontalAlignment: Text.AlignRight;
                     text:chart.number(parent.modelData); size:measure.font.pixelSize; color:Theme.muted }
             }
@@ -101,7 +103,7 @@ ColumnLayout {
             }
         }
         Repeater {
-            model: plot.visible ? chart.series.length : 0
+            model: plot.visible && chart.paintPlot ? chart.series.length : 0
             Item {
                 id: lineSeries
                 required property int index
@@ -111,6 +113,7 @@ ColumnLayout {
                 Repeater {
                     model: chart.bars ? lineSeries.values.length : 0
                     Rectangle {
+                        id: columnBar
                         required property int index
                         readonly property var value: lineSeries.values[index]
                         readonly property real zeroY: plot.py(0)
@@ -120,9 +123,11 @@ ColumnLayout {
                         y: Math.min(zeroY,plot.py(value??0))
                         height: Math.max(1.5,Math.abs(zeroY-plot.py(value??0)))
                         radius: Math.min(Theme.warm ? 3 : 6,height/2,width/2); antialiasing: true
+                        readonly property bool negative: value!=null && value<0
+                        border.width: negative ? 1.4 : 0; border.color:lineSeries.ink
                         gradient: Gradient {
-                            GradientStop { position: 0; color: lineSeries.ink }
-                            GradientStop { position: 1; color: chart.tint(lineSeries.ink,.52) }
+                            GradientStop { position: 0; color: columnBar.negative ? chart.tint(lineSeries.ink,.09) : lineSeries.ink }
+                            GradientStop { position: 1; color: chart.tint(lineSeries.ink,columnBar.negative ? .24 : .52) }
                         }
                     }
                 }
@@ -132,7 +137,7 @@ ColumnLayout {
                         id: segment
                         required property var modelData
                         anchors.fill: parent
-                        readonly property string line: modelData.map((p,i)=>(i?"L":"M")+p.x+" "+p.y).join(" ")
+                        readonly property string line: modelData.map((p,i)=>(i?"L":"M")+plot.px(p.sample)+" "+plot.py(p.value)).join(" ")
                         Shape {
                             anchors.fill: parent; preferredRendererType: Shape.CurveRenderer
                             ShapePath {
@@ -142,7 +147,7 @@ ColumnLayout {
                                     GradientStop { position:0; color: chart.tint(lineSeries.ink,Theme.warm ? .21 : .28) }
                                     GradientStop { position:1; color: chart.tint(lineSeries.ink,.015) }
                                 }
-                                PathSvg { path: segment.line + " L"+segment.modelData[segment.modelData.length-1].x+" "+plot.bottomY+" L"+segment.modelData[0].x+" "+plot.bottomY+" Z" }
+                                PathSvg { path: segment.line + " L"+plot.px(segment.modelData[segment.modelData.length-1].sample)+" "+plot.bottomY+" L"+plot.px(segment.modelData[0].sample)+" "+plot.bottomY+" Z" }
                             }
                             ShapePath {
                                 fillColor: "transparent"; strokeColor: lineSeries.ink
@@ -154,7 +159,7 @@ ColumnLayout {
                             model: chart.labels.length<18 || segment.modelData.length===1 ? segment.modelData : []
                             Rectangle {
                                 required property var modelData
-                                x:modelData.x-width/2; y:modelData.y-height/2; width:6; height:6
+                                x:plot.px(modelData.sample)-width/2; y:plot.py(modelData.value)-height/2; width:6; height:6
                                 color: Theme.surface; border.color: lineSeries.ink; border.width: 1.6
                                 radius: Theme.warm ? 1 : 3; rotation: Theme.warm ? 45 : 0; antialiasing: true
                             }
@@ -192,8 +197,13 @@ ColumnLayout {
             const a=(Math.atan2(dy,dx)*180/Math.PI+450)%360;
             return weights.findIndex((v,i)=>v>0 && angle(i+1)>a);
         }
+        Rectangle {
+            anchors.centerIn: parent
+            width: 2*ringPlot.r+14; height: width; radius: width/2
+            color:"transparent"; border.color:Theme.border; border.width:14; antialiasing:true
+        }
         Repeater {
-            model: ringPlot.visible ? ringPlot.weights.length : 0
+            model: ringPlot.visible && chart.paintPlot ? ringPlot.weights.length : 0
             Shape {
                 id: slice
                 required property int index
@@ -231,12 +241,14 @@ ColumnLayout {
                     id: line
                     required property var modelData;required property int index
                     readonly property var value: modelData.values[row.index]
+                    readonly property color seriesInk: chart.colors[index]
                     Layout.fillWidth: true
                     Rectangle {
                         Layout.fillWidth:true;implicitHeight:9;radius:4; color: Theme.raised
                         Rectangle { x: parent.width*(Math.min(line.value ?? 0,0)-chart.range.lo)/chart.range.span
                             width: line.value == null ? 0 : Math.max(1,parent.width*Math.abs(line.value)/chart.range.span)
-                            height:parent.height;radius:Math.min(width/2,4); color:chart.colors[line.index];antialiasing:true }
+                            height:parent.height;radius:Math.min(width/2,4); color:line.value<0 ? chart.tint(line.seriesInk,.22) : line.seriesInk;antialiasing:true
+                            border.width:line.value<0 ? 1 : 0; border.color:chart.colors[line.index] }
                     }
                     Txt { text: chart.valueText(line.value); size:chart.textSize-2; horizontalAlignment:Text.AlignRight; Layout.minimumWidth:64 }
                     HoverHandler { id: barHover }

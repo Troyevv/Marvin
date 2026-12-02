@@ -11,7 +11,7 @@ Rectangle {
     readonly property bool compactChrome: (panel.overlayGeometry.maxHeight || 510) < 200
     readonly property int inset: compactChrome ? 6 : width >= 610 ? 25 : 17
     readonly property int gap: compactChrome ? 2 : 9
-    readonly property real chromeHeight: 2 * inset + 4 * gap + header.implicitHeight + titleLabel.implicitHeight + divider.implicitHeight + footer.implicitHeight
+    readonly property real chromeHeight: 2 * inset + 5 * gap + signalStrip.implicitHeight + header.implicitHeight + titleLabel.implicitHeight + divider.implicitHeight + footer.implicitHeight
     readonly property real naturalHeight: Math.ceil(chromeHeight + body.naturalHeight)
     function boundedHeight(limit) {
         const minimum = Math.ceil(chromeHeight + panel.preferences.font * 1.45);
@@ -35,9 +35,10 @@ Rectangle {
         spacing: card.gap
         RowLayout {
             id: header
+            z: 2
             objectName: "answerHeader"
             Layout.fillWidth: true
-            Brand { implicitWidth: card.compactChrome ? 83 : 105; implicitHeight: card.compactChrome ? 20 : 25 }
+            Brand { implicitWidth: card.compactChrome ? 92 : 122; implicitHeight: card.compactChrome ? 22 : 29 }
             Rectangle {
                 visible: !!card.life; width: 5; height: 5; radius: Theme.warm ? 0 : 3
                 color: ["error","timeout"].includes(card.message.stream?.state) ? Theme.amber : Theme.blue
@@ -65,8 +66,49 @@ Rectangle {
                 onClicked: card.closeRequested("dismissed")
             }
         }
+        SignalStage {
+            id: signalStrip
+            objectName: "answerSignal"
+            z: 2
+            Layout.fillWidth: true; implicitHeight: card.compactChrome ? 24 : 28
+            Layout.preferredHeight: implicitHeight
+            strip: true; integrated: true; compact: true; showCaption: false; allowSound: false
+            readonly property string eventKey: (card.message.id || card.message.title || "") + "/" +
+                (card.message.stream?.revision || 0) + "/" + (card.message.stream?.state || "")
+            readonly property bool receiving: card.message.stream?.state === "open"
+            readonly property bool failed: ["error","timeout","cancelled"].includes(card.message.stream?.state)
+            property bool awake: false
+            property bool impulse: false
+            active: awake && !!card.message.title
+            mode: failed ? "alert" : receiving && impulse ? "work" : "idle"
+            energy: impulse ? (receiving ? 1.45 : 1.1) : receiving ? .72 : failed ? .55 : .44
+            signalColor: card.message.stream?.state === "error" ? Theme.danger : failed ? Theme.amber : Theme.blue
+            fadeColor: card.color
+            function observe() {
+                decay.stop(); rest.stop();
+                awake = exposed && !!card.message.title && panel.preferences.animations;
+                impulse = awake;
+                if (awake) decay.start();
+            }
+            onEventKeyChanged: observe()
+            onExposedChanged: observe()
+            Connections {
+                target: panel
+                function onPreferencesChanged() {
+                    if (!panel.preferences.animations) {
+                        decay.stop(); rest.stop(); signalStrip.awake=false; signalStrip.impulse=false;
+                    } else if (signalStrip.receiving && signalStrip.exposed) signalStrip.awake=true;
+                }
+            }
+            Timer { id: decay; interval: Theme.micro; onTriggered: {
+                signalStrip.impulse=false;
+                if (!signalStrip.receiving) rest.start();
+            } }
+            Timer { id: rest; interval: Theme.transition+20; onTriggered: signalStrip.awake=false }
+        }
         Txt {
             id: titleLabel
+            z: 2
             text: card.message.title || ""
             strong: true
             size: card.compactChrome ? 18 : card.width >= 610 ? panel.preferences.font+11 : panel.preferences.font+7
@@ -95,6 +137,7 @@ Rectangle {
         }
         RowLayout {
             id: footer
+            z: 2
             objectName: "answerFooter"
             Layout.fillWidth: true
             Txt {

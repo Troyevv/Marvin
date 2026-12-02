@@ -41,7 +41,7 @@ from marvin.core import ipc
 from marvin.core.models import now
 from marvin.mcp.access import GRANTS, OWNERS
 from marvin.mcp.window import PanelRequest, PanelReply, MAX_PNG
-from .formatting import response_blocks, response_text, GRANT_LABELS, markdown_blocks, history_rows, module_rows
+from .formatting import display_number, response_blocks, response_text, GRANT_LABELS, markdown_blocks, history_rows, module_rows
 from .identity import ASSETS, contours
 from .hotkey import EmergencyKey
 from .preferences import Preferences
@@ -1021,6 +1021,10 @@ class RuntimePanel(QObject):
                 self.error("Не удалось сохранить appearance.json в профиле Marvin.")
                 return False
         return True
+
+    @Slot(float, int, result=str)
+    def formatNumber(self, value, precision):
+        return display_number(value, precision)
 
     @Slot(str, result="QVariantList")
     def markdown(self, content):

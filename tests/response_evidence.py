@@ -4,8 +4,8 @@ import json
 import time
 from pathlib import Path
 
-from PIL import Image
-from PySide6.QtCore import QObject
+from PIL import Image, ImageChops
+from PySide6.QtCore import QObject, QPointF
 from control_center_capture import click, visual_item
 from identity_evidence import bitmap
 
@@ -47,6 +47,54 @@ def clip(path, seconds, snapshot, spin, rate=30, until=None):
                 index += 1
     finally:
         writer.close()
+
+
+def verify_scroll_chrome(window, spin):
+    """Compare rendered bands while content is actively flicking, with a settled one-shot signal."""
+    body = visual_item(window, "answerMarkdown")
+    header = visual_item(window, "answerHeader")
+    footer = visual_item(window, "answerFooter")
+    strip = visual_item(window, "answerSignal")
+    origin = QPointF(0, 0)
+
+    def positions():
+        return [
+            round(item.mapToScene(origin).y(), 2)
+            for item in (header, strip, body, footer)
+        ]
+
+    original = positions()
+    assert not strip.property("awake") and 24 <= strip.height() <= 32
+    count = strip.property("paintedFrames")
+    body.setProperty("contentY", 0)
+    spin(0.12)
+    reference = bitmap(window.grabWindow())
+    ratio = reference.width / window.width()
+    upper = int(original[2] * ratio) - 1
+    lower = round((original[2] + body.height()) * ratio) + 1
+    bands = [
+        (0, 0, reference.width, upper),
+        (0, lower, reference.width, reference.height),
+    ]
+    body.flick(0.0, -1600.0)
+    offsets = []
+    for _ in range(9):
+        spin(0.025)
+        current = bitmap(window.grabWindow())
+        offsets.append(round(body.property("contentY"), 1))
+        assert positions() == original, (original, positions())
+        for band in bands:
+            diff = ImageChops.difference(reference.crop(band), current.crop(band))
+            assert diff.getbbox() is None, (band, diff.getbbox(), offsets)
+    assert max(offsets) > 10 and strip.property("paintedFrames") == count, offsets
+    body.cancelFlick()
+    return dict(
+        band_positions=original,
+        scroll_offsets=offsets,
+        signal_height=strip.height(),
+        protected_pixel_differences=0,
+        settled_signal_frames=strip.property("paintedFrames") - count,
+    )
 
 
 def run(panel, out, spin, wait, call, remote):
@@ -123,6 +171,21 @@ def run(panel, out, spin, wait, call, remote):
         window.grabWindow().save(str(out / (profile + "-stream-open.png")))
         position = window.position()
         click(window, "pinAnswer")
+        trajectory = []
+        resize_start = time.perf_counter()
+
+        def record_size(*_):
+            trajectory.append(
+                [
+                    round((time.perf_counter() - resize_start) * 1000, 1),
+                    window.width(),
+                    window.height(),
+                ]
+            )
+
+        window.widthChanged.connect(record_size)
+        window.heightChanged.connect(record_size)
+        record_size()
         pending = remote(
             "marvin_update_message",
             dict(
@@ -149,6 +212,12 @@ def run(panel, out, spin, wait, call, remote):
             and window.height() > small
             and window.property("pinned")
             and window.position() == position
+        )
+        window.widthChanged.disconnect(record_size)
+        window.heightChanged.disconnect(record_size)
+        assert len({w for _, w, _ in trajectory}) >= 3, trajectory
+        (out / (profile + "-resize.json")).write_text(
+            json.dumps(trajectory), encoding="utf8"
         )
         body = visual_item(window, "answerMarkdown")
         for name, fraction in (
@@ -235,6 +304,10 @@ def run(panel, out, spin, wait, call, remote):
             spin(0.45)
             assert window.grabWindow().save(str(out / (profile + "-" + kind + ".png")))
             if kind == "mixed":
+                checked = verify_scroll_chrome(window, spin)
+                (out / (profile + "-clipping.json")).write_text(
+                    json.dumps(checked), encoding="utf8"
+                )
                 body = visual_item(window, "answerMarkdown")
                 for i, block in enumerate(sample["rich_response"]["blocks"]):
                     # Capture the beginning of each actual delegate, at native window size.
@@ -264,6 +337,40 @@ def run(panel, out, spin, wait, call, remote):
                     )
             panel.closeAnswer("dismissed")
             spin(0.1)
+        error_id = profile + "-terminal-check"
+        call(
+            "marvin_update_message",
+            dict(message_id=error_id, revision=1, update=initial),
+        )
+        wait(lambda: panel.acked == error_id)
+        strip = visual_item(window, "answerSignal")
+        assert strip.property("receiving") and strip.property("moving")
+        panel.preference("animations", False)
+        spin(0.08)
+        assert not strip.property("moving")
+        panel.preference("animations", True)
+        spin(0.08)
+        assert strip.property("moving")
+        remote(
+            "marvin_update_message",
+            dict(
+                message_id=error_id,
+                revision=2,
+                update={"op": "error", "detail": "Источник прекратил обновление."},
+            ),
+        )
+        clip(
+            out / (profile + "-stream-error.mp4"),
+            1.6,
+            overlay_frame,
+            spin,
+            until=lambda: panel.message.get("stream", {}).get("state") == "error",
+        )
+        wait(lambda: strip.property("failed") and not strip.property("awake"))
+        assert not strip.property("receiving")
+        window.grabWindow().save(str(out / (profile + "-stream-error.png")))
+        panel.closeAnswer("dismissed")
+        spin(0.13)
     geom = []
 
     def decision_frame():

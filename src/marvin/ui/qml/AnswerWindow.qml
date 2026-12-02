@@ -17,16 +17,16 @@ Window {
     onTargetWidthChanged: width = targetWidth
     Behavior on width {
         enabled: overlay.contentResize && overlay.visible && panel.preferences.animations
-        NumberAnimation { duration: Theme.micro; easing.type: Theme.easing }
+        NumberAnimation { duration: Theme.transition; easing.type: Easing.InOutSine }
     }
     height: box.boundedHeight(availableHeight)
     opacity: panel.preferences.opacity / 100
     property bool contentResize: false
     Behavior on height {
         enabled: overlay.contentResize && overlay.visible && panel.preferences.animations
-        NumberAnimation { duration: Theme.micro; easing.type: Theme.easing }
+        NumberAnimation { duration: Theme.transition; easing.type: Easing.InOutSine }
     }
-    Timer { id: resizeEnd; interval: Theme.transition; onTriggered: overlay.contentResize=false }
+    Timer { id: resizeEnd; interval: Theme.transition + 32; onTriggered: overlay.contentResize=false }
     property string showingId: ""
     property string closeReason: ""
     function finish(reason) {

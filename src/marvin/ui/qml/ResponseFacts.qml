@@ -34,7 +34,7 @@ ColumnLayout {
                 Txt { Layout.fillWidth: true; text: modelData.label; size: facts.textSize - 1; color: Theme.muted }
                 RowLayout {
                     Layout.fillWidth: true; spacing: 6
-                    Txt { Layout.maximumWidth: Math.max(70,metric.width-unitLabel.implicitWidth-6); text: metric.numeric ? Number(metric.amount.toPrecision(7)).toLocaleString(Qt.locale("ru_RU"),"g",7) : String(metric.modelData.value ?? "");
+                    Txt { Layout.maximumWidth: Math.max(70,metric.width-unitLabel.implicitWidth-6); text: metric.numeric ? panel.formatNumber(metric.amount, metric.amount===metric.modelData.value ? 15 : 4) : String(metric.modelData.value ?? "");
                         size: facts.textSize + (facts.kind==="metrics" ? 17 : 10); font.letterSpacing: -.8; strong:true; color: metric.index===0 && facts.kind==="metrics" ? Theme.blue : Theme.text }
                     Txt { id: unitLabel; Layout.alignment:Qt.AlignBaseline; text:metric.modelData.unit || ""; size:facts.textSize-1; color:Theme.muted }
                     Item { Layout.fillWidth:true }
@@ -47,7 +47,7 @@ ColumnLayout {
         visible: facts.kind === "progress" || facts.kind === "status"
         Glyph { symbol: facts.kind === "progress" ? "arrows-clockwise" : "info"; color: facts.ink }
         Txt { Layout.fillWidth: true; text: facts.dataBlock.label || facts.dataBlock.text || ""; size: facts.textSize; strong: true; color: facts.ink }
-        Txt { visible: facts.kind === "progress"; text: (facts.dataBlock.value ?? "") + "%"; size: facts.textSize }
+        Txt { visible: facts.kind === "progress"; text: facts.kind==="progress" ? panel.formatNumber(facts.dataBlock.value,15) + "%" : ""; size: facts.textSize }
     }
     Bar { Layout.fillWidth: true; visible: facts.kind === "progress"; value: facts.dataBlock.value || 0 }
     Repeater {

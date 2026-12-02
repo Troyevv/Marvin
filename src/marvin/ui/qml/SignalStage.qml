@@ -8,6 +8,7 @@ Rectangle {
     property string mode: "idle"
     property bool allowSound: true
     property bool demonstration: false
+    property bool strip: false
     property bool integrated: false
     property color fadeColor: color
     property color signalColor: accent
@@ -24,7 +25,7 @@ Rectangle {
     readonly property string shownMode: mode === "boot" && (finishedBoot || !panel.preferences.animations) ? "idle" : mode
     readonly property real duration: mar ? 6.4 : 6.2
     readonly property bool accelerated: GraphicsInfo.api !== GraphicsInfo.Software && GraphicsInfo.api !== GraphicsInfo.Unknown && (["idle","work"].includes(shownMode) || (!demonstration && shownMode !== "boot"))
-    readonly property bool cached: !accelerated && ["idle","work"].includes(shownMode)
+    readonly property bool cached: !accelerated && (strip || ["idle","work"].includes(shownMode))
     property string caption: labels[shownMode] || ""
     readonly property int frameInterval: shownMode === "idle" ? 140 : 42
     readonly property var labels: ({boot:"Запуск", idle:"Ожидание",listen:"Приём запроса",work: demonstration ? "Анализ" : "Выполнение",answer:"Ответ",voice:"Голосовой вывод",done:"Завершено",alert:"Требуется внимание",offline:"Нет связи"})
@@ -91,7 +92,7 @@ Rectangle {
             if (surface.available) surface.requestPaint();
         }
     }
-    Component.onCompleted: prepare()
+    Component.onCompleted: if (!strip) prepare()
     Component.onDestruction: IdentityAudio.stop(stage)
     Timer {
         running: stage.moving && !stage.accelerated && !stage.cached
@@ -145,15 +146,16 @@ Rectangle {
         anchors.fill: parent
         anchors.margins: 2
         active: stage.cached
+        transform: Scale { origin.y: stage.height / 2; yScale: stage.energy }
         sourceComponent: CachedWave {
             organic: stage.mar; ink: stage.signalColor; background: stage.fadeColor; moving: stage.moving
             integrated: stage.integrated
-            intensity: panel.preferences.effectIntensity / 100 * stage.energy; working: stage.shownMode === "work"
+            intensity: panel.preferences.effectIntensity / 100; working: stage.shownMode === "work"
         }
     }
     Repeater {
         id: ribbons
-        model: stage.accelerated ? (stage.integrated && !stage.economize ? (stage.mar ? 9 : 7) : 5) : 0
+        model: stage.accelerated ? (stage.integrated && !stage.strip && !stage.economize ? (stage.mar ? 9 : 7) : 5) : 0
         ShaderEffect {
             required property int index
             anchors.fill: parent
@@ -169,7 +171,7 @@ Rectangle {
                 loops: Animation.Infinite
                 running: stage.accelerated && stage.moving
             }
-            property real amplitude: (({work:34, listen:25, answer:28, done:17, alert:14, offline:4})[stage.shownMode] ?? (stage.mar ? 33 : 25)) * panel.preferences.effectIntensity / 100 * (stage.integrated ? 3.2 * stage.energy : 1)
+            property real amplitude: (({work:34, listen:25, answer:28, done:17, alert:14, offline:4})[stage.shownMode] ?? (stage.mar ? 33 : 25)) * panel.preferences.effectIntensity / 100 * (stage.integrated ? (stage.strip ? 2.5 : 3.2) * stage.energy : 1)
             Behavior on amplitude { NumberAnimation { duration: Theme.motion(stage,true); easing.type: Theme.easing } }
             property real organic: stage.mar ? 1 : 0
             property real band: 2 * index / Math.max(1,ribbons.count - 1) - 1

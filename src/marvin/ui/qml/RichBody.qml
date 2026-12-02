@@ -42,9 +42,8 @@ Flickable {
     contentHeight: naturalHeight
     boundsBehavior: Flickable.StopAtBounds
     clip: true
-    // Qt's software Shape render nodes can draw beyond a Flickable's scissor.
-    // Bound that backend to the visible viewport, without caching the full report.
-    layer.enabled: GraphicsInfo.api === GraphicsInfo.Software && !!rich.blocks?.some(b => b.type === "chart")
+    // Isolate vector render nodes inside the viewport during flicks and window resizes.
+    layer.enabled: !!rich.blocks?.some(b => b.type === "chart")
     layer.smooth: true
     onMarkdownChanged: if (!messageKey) contentY = 0
     WheelHandler {
@@ -99,7 +98,15 @@ Flickable {
                                       quote: quoteBlock,
                                       rule: ruleBlock
                                   })[modelData.type] || textBlock
-                Component { id: chartBlock; ResponseChart { dataBlock: block.modelData; textSize: view.textSize } }
+                Component {
+                    id: chartBlock
+                    ResponseChart {
+                        dataBlock: block.modelData; textSize: view.textSize
+                        paintPlot: view.visible && !!view.Window.window?.visible
+                                   && block.y < view.contentY + view.height + 160
+                                   && block.y + block.height > view.contentY - 160
+                    }
+                }
                 Component { id: structured; ResponseFacts { dataBlock: block.modelData; textSize: view.textSize } }
                 SequentialAnimation {
                     running: !!block.item && Theme.motion(block) > 0
@@ -222,7 +229,7 @@ Flickable {
                             const flex = Math.max(0,Math.min(1,(width - n * minimum) / Math.max(1,sum - n * minimum)));
                             return desired.map(w => minimum + (w-minimum) * flex + extra);
                         }
-                        readonly property var numericColumns: (rows?.[0] || []).map((_,i) => rows.length>1 && rows.slice(1).every(row => row[i]==="—" || /^[-+−]?[\d., %]+$/.test(row[i])))
+                        readonly property var numericColumns: (rows?.[0] || []).map((_,i) => rows.length>1 && rows.slice(1).every(row => row[i]==="—" || /^[-+−]?[\d.,\s%]+$/.test(row[i])))
                         contentWidth: Math.max(width, cellWidths.reduce((a,b)=>a+b,0))
                         contentHeight: tableRows.implicitHeight
                         implicitHeight: contentHeight + (contentWidth > width ? 10 : 0)
