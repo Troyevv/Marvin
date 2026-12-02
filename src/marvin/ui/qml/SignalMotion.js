@@ -377,5 +377,5 @@ function paint(ctx, w, h, profile, mode, t, clock, intensity, model, dt, sharedA
         ctx.strokeStyle = `rgba(${c},${.2+.15*Math.sin(t*4)})`;
         ctx.strokeRect(18, 18, Math.max(0, w - 36), Math.max(0, h - 36))
     }
-    if (boot || hold) drawIdentity(ctx, model, w, h, mar, t, hold, mr, wr, sharedArtwork ? .62 + .38 * fade : fade);
+    if (boot || hold) drawIdentity(ctx, model, w, h, mar, t, hold, mr, wr, sharedArtwork ? .36 + .64 * fade : fade);
 }

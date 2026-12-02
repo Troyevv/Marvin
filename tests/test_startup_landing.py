@@ -20,7 +20,7 @@ class LandingTest(unittest.TestCase):
 def measure(destination):
     import psutil
     from unittest.mock import Mock, patch
-    from PySide6.QtCore import QPointF, QRectF, QEventLoop, QTimer
+    from PySide6.QtCore import QRectF, QEventLoop, QTimer, Qt
     from PySide6.QtWidgets import QApplication
     from control_center_capture import visual_item
     from marvin.mcp.access import LocalAccess
@@ -53,14 +53,16 @@ def measure(destination):
                 assert window.property("booting") and wave.property("formation") > .98
                 parent = wave.parentItem()
                 assert abs(rect(wave).width()-rect(parent).width()) < 1 and abs(rect(wave).height()-rect(parent).height()) < 1, (rect(wave), rect(parent), window.property("landing"))
-                samples, swaps = [], []
+                samples, swaps, landing_times = [], [], []
                 process = psutil.Process()
                 cpu_start = process.cpu_times()
                 start = time.perf_counter()
                 def frame():
-                    if 0 < window.property("landing") < 1:
-                        swaps.append(time.perf_counter())
-                window.frameSwapped.connect(frame)
+                    swaps.append(time.perf_counter())
+                def progress_changed():
+                    landing_times.append(time.perf_counter())
+                window.frameSwapped.connect(frame, Qt.ConnectionType.DirectConnection)
+                window.landingChanged.connect(progress_changed)
                 resized = False
                 while window.property("booting") and time.perf_counter()-start < 3.5:
                     spin(22)
@@ -72,13 +74,21 @@ def measure(destination):
                         resized = True
                     if wave.parentItem() == parent:
                         samples.append([progress, rect(wave).width(), rect(wave).height()])
+                window.landingChanged.disconnect(progress_changed)
                 window.frameSwapped.disconnect(frame)
+                swaps = [t for t in swaps if landing_times[0] <= t <= landing_times[-1]]
                 cpu_end = process.cpu_times()
                 assert not window.property("booting") and len(samples) >= 3 and resized, samples
+                steady = []
+                def steady_frame():
+                    steady.append(time.perf_counter())
+                window.frameSwapped.connect(steady_frame, Qt.ConnectionType.DirectConnection)
+                spin(1120)
+                window.frameSwapped.disconnect(steady_frame)
                 assert wave == visual_item(window, "liveAssistant")
                 slot = visual_item(window, "assistantWaveSlot")
                 assert wave.parentItem() == slot and rect(wave) == rect(slot)
-                assert not art or not visual_item(window, "openingScreen").property("active")
+                assert not visual_item(window, "openingScreen").property("active")
                 window.hide()
                 spin(40)
                 p.reveal()
@@ -94,10 +104,12 @@ def measure(destination):
                 p.preference("animations", False)
                 assert not window.property("booting") and rect(wave) == rect(slot)
                 timings = sorted((b-a)*1000 for a,b in zip(swaps,swaps[1:]))
-                def percentile(f):
-                    return round(timings[round((len(timings)-1)*f)],2) if timings else None
+                def percentile(f, series=timings):
+                    return round(series[round((len(series)-1)*f)],2) if series else None
+                steady_intervals = sorted((b-a)*1000 for a,b in zip(steady, steady[1:]))
                 report[name] = dict(renderer=window.rendererInterface().graphicsApi().name, samples=samples,
-                    frame_intervals=len(timings), p50_ms=percentile(.5), p95_ms=percentile(.95), p99_ms=percentile(.99),
+                    elapsed_landing_ms=round(1000*(landing_times[-1]-landing_times[0]),1), frame_intervals=len(timings), p50_ms=percentile(.5), p95_ms=percentile(.95), p99_ms=percentile(.99),
+                    steady_p95_ms=percentile(.95, steady_intervals), steady_frame_intervals=len(steady_intervals),
                     process_cpu_seconds=round(cpu_end.user+cpu_end.system-cpu_start.user-cpu_start.system,3),
                     dock_rect=list(rect(slot).getRect()), scale=p.prefs.scale)
             finally:

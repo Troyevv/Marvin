@@ -138,7 +138,7 @@ ApplicationWindow {
     }
     Item {
         id: frame
-        visible: !shell.firstExposure
+        visible: !shell.firstExposure && (!shell.booting || shell.landing > 0)
         opacity: shell.booting ? shell.landing : 1
         enabled: !shell.booting
         width: shell.width / shell.zoom

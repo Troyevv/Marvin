@@ -10,7 +10,7 @@ Rectangle {
     property bool demonstration: false
     property bool sharedArtwork: false
     property double openingEpoch: 0
-    property real openingMix: 1
+    property real openingShape: 1
     property real openingAmplitude: 0
     property real strokeScale: 1
     property real ribbonAmplitude: 0
@@ -161,7 +161,7 @@ Rectangle {
         anchors.fill: parent
         anchors.margins: 2
         active: stage.cached
-        transform: Scale { origin.y: stage.height / 2; yScale: stage.energy * stage.openingMix + (1 - stage.openingMix) * Math.max(.04, stage.openingAmplitude / 72) }
+        transform: Scale { origin.y: stage.height / 2; yScale: stage.energy * stage.openingShape / stage.strokeScale + (1 - stage.openingShape) * Math.max(.04, stage.openingAmplitude / 72) }
         sourceComponent: CachedWave {
             organic: stage.mar; ink: stage.signalColor; background: stage.fadeColor; moving: stage.moving
             integrated: stage.integrated
@@ -194,7 +194,7 @@ Rectangle {
                 running: ribbon.ready && stage.accelerated && !stage.strip && stage.moving
             }
             property real liveAmplitude: (({work:34, listen:25, answer:28, done:17, alert:14, offline:4})[stage.shownMode] ?? (stage.mar ? 33 : 25)) * panel.preferences.effectIntensity / 100 * (stage.integrated ? (stage.strip ? 2.5 : 3.2) * stage.energy : 1)
-            property real amplitude: liveAmplitude * stage.openingMix + stage.openingAmplitude * (1 - stage.openingMix)
+            property real amplitude: liveAmplitude * stage.openingShape / stage.strokeScale + stage.openingAmplitude * (1 - stage.openingShape)
             Behavior on liveAmplitude { NumberAnimation { duration: stage.strip && stage.moving ? 420 : Theme.motion(stage,true); easing.type: Theme.easing } }
             property real organic: stage.mar ? 1 : 0
             property real band: 2 * index / Math.max(1,ribbons.count - 1) - 1

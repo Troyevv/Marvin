@@ -79,7 +79,7 @@ Rectangle {
                 readonly property real formation: flying ? (art?.ribbonFormation || 0) : 1
                 readonly property rect destination: {
                     // Mapping on each landing frame includes page margins, zoom, scroll and window resizes.
-                    if (!flying || !mix) return Qt.rect(0, 0, berth.width, berth.height);
+                    if (!flying) return Qt.rect(0, 0, berth.width, berth.height);
                     return berth.mapToItem(shell.flightLayer, 0, 0, berth.width, berth.height);
                 }
                 parent: flying ? shell.flightLayer : berth
@@ -95,12 +95,14 @@ Rectangle {
                 mode: face.activity
                 openingEpoch: art?.start || 0
                 openingAmplitude: art?.ribbonAmplitude || 0
-                openingMix: mix
-                strokeScale: flightY
+                // Finish forming at the docked amplitude before the page is revealed.
+                readonly property real settle: flying ? Math.max(0, Math.min(1, ((art?.age || 0) - (art?.duration || 6.4) + .68) / .68)) : 1
+                openingShape: settle * settle * (3 - 2 * settle)
+                strokeScale: flying && destination.height > 0 ? flightY * height / destination.height : 1
                 signalColor: flying ? Qt.rgba(accent.r + (face.signalInk.r-accent.r)*mix,
                                               accent.g + (face.signalInk.g-accent.g)*mix,
                                               accent.b + (face.signalInk.b-accent.b)*mix, 1) : face.signalInk
-                fadeColor: face.field
+                fadeColor: Qt.rgba(face.field.r, face.field.g, face.field.b, mix)
                 energy: face.strength
             }
         }
