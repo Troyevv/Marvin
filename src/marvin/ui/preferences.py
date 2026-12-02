@@ -17,6 +17,7 @@ class Preferences(Model):
     duration: int = Field(18, ge=3, le=120)
     heightMode: Literal["auto", "fixed"] = "auto"
     maxHeightPercent: int = Field(60, ge=20, le=90)
+    widthMode: Literal["fixed", "adaptive"] = "fixed"
     width: int = Field(490, ge=320, le=800)
     offset: int = Field(20, ge=0, le=100)
     opacity: int = Field(96, ge=60, le=100)

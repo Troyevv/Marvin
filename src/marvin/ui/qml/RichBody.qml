@@ -42,6 +42,10 @@ Flickable {
     contentHeight: naturalHeight
     boundsBehavior: Flickable.StopAtBounds
     clip: true
+    // Qt's software Shape render nodes can draw beyond a Flickable's scissor.
+    // Bound that backend to the visible viewport, without caching the full report.
+    layer.enabled: GraphicsInfo.api === GraphicsInfo.Software && !!rich.blocks?.some(b => b.type === "chart")
+    layer.smooth: true
     onMarkdownChanged: if (!messageKey) contentY = 0
     WheelHandler {
         target: null
@@ -76,12 +80,13 @@ Flickable {
     ColumnLayout {
         id: blocksColumn
         width: Math.max(1, view.width - 9)
-        spacing: 12
+        spacing: view.rich.version === 1 ? 18 : 11
         Repeater {
             id: delegates
             model: view.blocks.length
             Loader {
                 id: block
+                objectName: "responseBlock-" + index
                 required property int index
                 readonly property var modelData: view.blocks[index] || ({})
                 Layout.fillWidth: true
@@ -106,9 +111,7 @@ Flickable {
                     id: textBlock
                     Formatted {
                         text: block.modelData.html || ""
-                        font.pixelSize: block.modelData.type === "heading" ? view.textSize + Math.max(2, 9
-                                                                                                      - block.modelData.level
-                                                                                                      * 2) : view.textSize
+                        font.pixelSize: block.modelData.type === "heading" ? view.textSize + Math.max(2, 12 - block.modelData.level * 3) : view.textSize
                         font.weight: block.modelData.type === "heading" ? Font.DemiBold : Font.Normal
                     }
                 }
@@ -146,7 +149,7 @@ Flickable {
                     id: codeBlock
                     Rectangle {
                         color: Theme.bg
-                        border.color: Theme.border
+                        border.width: 0
                         radius: 7
                         implicitHeight: code.implicitHeight + 55
                         RowLayout {
@@ -219,6 +222,7 @@ Flickable {
                             const flex = Math.max(0,Math.min(1,(width - n * minimum) / Math.max(1,sum - n * minimum)));
                             return desired.map(w => minimum + (w-minimum) * flex + extra);
                         }
+                        readonly property var numericColumns: (rows?.[0] || []).map((_,i) => rows.length>1 && rows.slice(1).every(row => row[i]==="—" || /^[-+−]?[\d., %]+$/.test(row[i])))
                         contentWidth: Math.max(width, cellWidths.reduce((a,b)=>a+b,0))
                         contentHeight: tableRows.implicitHeight
                         implicitHeight: contentHeight + (contentWidth > width ? 10 : 0)
@@ -242,16 +246,17 @@ Flickable {
                                             required property int index
                                             Layout.preferredWidth: table.cellWidths[index] || 74
                                             Layout.fillHeight: true
-                                            implicitHeight: cell.implicitHeight + 16
-                                            color: tr.index === 0 ? Theme.selected : tr.index % 2 ? Theme.bg : Theme.surface
-                                            border.color: Theme.border
+                                            implicitHeight: cell.implicitHeight + (tr.index === 0 ? 18 : 21)
+                                            color: tr.index === 0 ? Theme.raised : tr.index % 2 ? "transparent" : Qt.rgba(Theme.blue.r,Theme.blue.g,Theme.blue.b,.035)
+                                            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height:1; color:Theme.border; opacity:.65 }
                                             Formatted {
                                                 id: cell
-                                                x: 9
+                                                x: 12
                                                 anchors.verticalCenter: parent.verticalCenter
-                                                width: parent.width - 18
+                                                width: parent.width - 24
                                                 font.weight: tr.index === 0 ? Font.DemiBold : Font.Normal
-                                                horizontalAlignment: tr.index && /^[-+−]?[\d., %]+$/.test(parent.modelData) ? TextEdit.AlignRight : TextEdit.AlignLeft
+                                                font.pixelSize: tr.index === 0 ? Math.max(14, view.textSize - 1) : view.textSize
+                                                horizontalAlignment: table.numericColumns[parent.index] ? TextEdit.AlignRight : TextEdit.AlignLeft
                                                 text: parent.modelData
                                             }
                                         }

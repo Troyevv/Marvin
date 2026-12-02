@@ -9,8 +9,8 @@ Rectangle {
     readonly property bool interacting: body.moving
     readonly property bool hovered: hover.hovered
     readonly property bool compactChrome: (panel.overlayGeometry.maxHeight || 510) < 200
-    readonly property int inset: compactChrome ? 6 : 16
-    readonly property int gap: compactChrome ? 2 : 8
+    readonly property int inset: compactChrome ? 6 : width >= 610 ? 25 : 17
+    readonly property int gap: compactChrome ? 2 : 9
     readonly property real chromeHeight: 2 * inset + 4 * gap + header.implicitHeight + titleLabel.implicitHeight + divider.implicitHeight + footer.implicitHeight
     readonly property real naturalHeight: Math.ceil(chromeHeight + body.naturalHeight)
     function boundedHeight(limit) {
@@ -22,6 +22,7 @@ Rectangle {
     radius: 12
     color: Theme.surface
     border.color: Theme.border
+    readonly property string life: ({"open":"Обновляется", "complete":"Обновление завершено", "error":"Ошибка", "cancelled":"Отменено", "timeout":"Обновление прервано"})[message.stream?.state] || ""
     component Action: MarvinButton {
         implicitHeight: card.compactChrome ? 28 : 37
     }
@@ -37,9 +38,12 @@ Rectangle {
             objectName: "answerHeader"
             Layout.fillWidth: true
             Brand { implicitWidth: card.compactChrome ? 83 : 105; implicitHeight: card.compactChrome ? 20 : 25 }
-            Badge {
-                text: ({"open":"Обновляется", "error":"Ошибка", "cancelled":"Отменено", "timeout":"Обновление прервано"})[card.message.stream?.state] || "Ответ"
-                ink: ["error","timeout"].includes(card.message.stream?.state) ? Theme.amber : Theme.blue
+            Rectangle {
+                visible: !!card.life; width: 5; height: 5; radius: Theme.warm ? 0 : 3
+                color: ["error","timeout"].includes(card.message.stream?.state) ? Theme.amber : Theme.blue
+            }
+            Txt {
+                visible: !!card.life && card.width>385; text: card.life; size: 13; color: Theme.muted
             }
             Item {
                 Layout.fillWidth: true
@@ -65,7 +69,8 @@ Rectangle {
             id: titleLabel
             text: card.message.title || ""
             strong: true
-            size: 18
+            size: card.compactChrome ? 18 : card.width >= 610 ? panel.preferences.font+11 : panel.preferences.font+7
+            font.letterSpacing: -.45
             Layout.fillWidth: true
             maximumLineCount: card.compactChrome ? 1 : 2
             elide: Text.ElideRight
@@ -93,7 +98,8 @@ Rectangle {
             objectName: "answerFooter"
             Layout.fillWidth: true
             Txt {
-                text: card.pinned ? "Закреплено" : card.message.id ? "Сохранено в истории" : "Предпросмотр"
+                text: card.message.id ? (card.message.source || (card.pinned ? "Закреплено" : "Сохранено в истории")) : "Предпросмотр"
+                maximumLineCount: 1; elide: Text.ElideRight
                 size: 13
                 color: Theme.muted
                 Layout.fillWidth: true
@@ -103,6 +109,8 @@ Rectangle {
                 objectName: "copyAnswer"
                 glyph: "copy"
                 hint: "Скопировать ответ"
+                text: card.width>=515 ? "Копировать" : ""
+                typeSize: 13
                 variant: "ghost"
                 onClicked: panel.copyResponse(card.message)
             }
@@ -110,7 +118,8 @@ Rectangle {
                 enabled: card.interactive
                 objectName: "openAnswerHistory"
                 glyph: "arrow-square-out"
-                text: "История"
+                text: card.width >= 385 ? "История" : ""
+                hint: "Открыть в истории"
                 typeSize: 13
                 variant: "ghost"
                 onClicked: card.closeRequested("history")

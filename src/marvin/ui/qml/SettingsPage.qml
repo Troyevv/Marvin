@@ -73,6 +73,17 @@ ColumnLayout {
                 }
                 SettingRow {
                     Layout.fillWidth: true
+                    title: "Ширина окна"
+                    description: panel.preferences.widthMode === "adaptive" ? "Отчёт расширяется для таблиц и графиков" : "Одинаковая для любого ответа"
+                    Choice {
+                        objectName: "overlay-widthMode"
+                        model: ["Фиксированная", "По содержимому"]
+                        currentIndex: panel.preferences.widthMode === "adaptive" ? 1 : 0
+                        onActivated: index => panel.preference("widthMode", index ? "adaptive" : "fixed")
+                    }
+                }
+                SettingRow {
+                    Layout.fillWidth: true
                     title: "Высота окна"
                     description: panel.preferences.heightMode === "fixed" ? "Одинаковая для любого ответа" : "По длине ответа до заданного предела"
                     Choice {
@@ -83,7 +94,7 @@ ColumnLayout {
                     }
                 }
                 Repeater {
-                    model: [["width", "Ширина карточки", 320, 800, " px"], ["maxHeightPercent", panel.preferences.heightMode === "fixed" ? "Высота окна" : "Максимальная высота", 20, 90, "%"], ["font", "Размер текста", 15, 24, " px"],
+                    model: [["width", panel.preferences.widthMode === "adaptive" ? "Ширина простого ответа" : "Ширина карточки", 320, 800, " px"], ["maxHeightPercent", panel.preferences.heightMode === "fixed" ? "Высота окна" : "Максимальная высота", 20, 90, "%"], ["font", "Размер текста", 15, 24, " px"],
                         ["opacity", "Непрозрачность", 60, 100, "%"], ["offset", "Отступ от края", 0, 100, " px"], ["duration",
                                                                                                                    "Время показа",
                                                                                                                    3, 120, " сек"]]
@@ -142,7 +153,7 @@ ColumnLayout {
                             readonly property real margin: panel.overlayGeometry.margin ?? panel.preferences.offset
                             readonly property real fit: Math.min(1, (stage.width - 16) / Math.max(490,width+2*margin))
                             visible: !stage.dismissed
-                            width: panel.overlayGeometry.width || panel.preferences.width
+                            width: panel.widthForAnswer(message, panel.preferences.widthMode, panel.preferences.width, panel.preferences.font, panel.overlayGeometry.availableWidth || panel.preferences.width)
                             height: boundedHeight(panel.overlayGeometry.maxHeight || 510)
                             scale: fit
                             transformOrigin: Item.TopLeft

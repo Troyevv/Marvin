@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 import psutil
 from PIL import Image
-from PySide6.QtCore import QPointF, QRect, QEventLoop, QTimer
+from PySide6.QtCore import Qt, QPointF, QRect, QEventLoop, QTimer
 from PySide6.QtGui import QImage
 from PySide6.QtTest import QTest
 from control_center_capture import click, visual_item
@@ -109,7 +109,7 @@ def measure(panel, stage, seconds=5):
     def swapped():
         swaps.append(time.perf_counter())
 
-    panel.window.frameSwapped.connect(swapped)
+    panel.window.frameSwapped.connect(swapped, Qt.ConnectionType.DirectConnection)
     initial = cpu()
     started = time.monotonic()
     loop = QEventLoop()

@@ -47,40 +47,7 @@ ColumnLayout {
             onClicked: shell.go("settings","",needsConnection ? 0 : 2)
         }
     }
-    Card {
-        Layout.fillWidth: true
-        pad: overview.compact ? 14 : 20
-        spacing: 12
-        RowLayout {
-            Layout.fillWidth: true
-            Brand { implicitWidth: 142; implicitHeight: 30 }
-            Item { Layout.fillWidth: true }
-            Badge {
-                text: panel.state.mcp === "listening" ? "Ядро доступно" : "Ожидание ядра"
-                ink: panel.state.mcp === "listening" ? Theme.green : Theme.muted
-            }
-        }
-        GridLayout {
-            Layout.fillWidth: true
-            columns: overview.width < 670 ? 1 : 2
-            columnSpacing: 22
-            rowSpacing: 8
-            SignalStage {
-                objectName: "liveAssistant"
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                Layout.preferredWidth: 500
-                Layout.minimumHeight: overview.compact ? 100 : 144
-                compact: true
-                mode: shell.liveSignal
-                showCaption: false
-            }
-            ConnectionStatus {
-                embedded: true
-                Layout.preferredWidth: 340
-            }
-        }
-    }
+    AssistantSurface { Layout.fillWidth: true }
     GridLayout {
         Layout.fillWidth: true
         columns: overview.width < 975 ? 2 : 4
@@ -90,7 +57,7 @@ ColumnLayout {
         Repeater {
             model: 4
             MetricCard {
-                selected: overview.metric === index
+                selected: overview.metric === index && value != null
                 Layout.fillWidth: true
                 onPicked: overview.metric = index
             }

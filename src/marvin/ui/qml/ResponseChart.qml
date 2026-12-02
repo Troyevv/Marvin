@@ -1,151 +1,249 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Shapes
 import QtQuick.Controls.Basic
 
-Card {
+ColumnLayout {
     id: chart
     required property var dataBlock
     required property int textSize
     readonly property var series: dataBlock.series || []
     readonly property var labels: dataBlock.labels || []
     readonly property bool ring: dataBlock.kind === "donut"
+    readonly property bool bars: dataBlock.kind === "bar"
     readonly property bool horizontal: dataBlock.kind === "horizontal"
-    readonly property var seriesColors: [Theme.blue, "#91d4b3", "#c49de7", "#e9a498", "#99a9ed", "#cdd48a", "#a6d6d9", "#d6b997", "#ecadb9", "#9ea79a", "#c5bae1", "#f0d699"]
-    readonly property var domain: {
-        let lo=0, hi=0, total=0, count=0;
-        for (const s of series) for (const value of s.values) {
-            if (value == null) continue;
-            lo=Math.min(lo,value); hi=Math.max(hi,value); total+=value; count++;
+    readonly property var colors: Theme.warm
+        ? ["#ffc275","#88cbd4","#cfb0ea","#e89b95","#a3ce91","#92a9d9","#dbb5b0","#b0a6de","#89d5bb","#adcada","#b5bd83","#d6a285"]
+        : ["#8dcaff","#91dfc1","#c3a8f1","#f3b78e","#99a9ed","#db9faf","#9adbd4","#d9c994","#a5b4ce","#c9abd0","#b3cf8d","#dc9e84"]
+    readonly property var range: {
+        let lo=Infinity,hi=-Infinity,total=0,count=0;
+        for (const s of series) for (const v of s.values) if (v!=null) {
+            lo=Math.min(lo,v); hi=Math.max(hi,v); total+=v; count++;
         }
-        return {lo:lo, hi:hi, span:hi-lo || 1, total:total, count:count};
+        if (!count) return {lo:0,hi:1,span:1,ticks:[],count:0,total:0};
+        if (bars || horizontal) {lo=Math.min(0,lo);hi=Math.max(0,hi);}
+        if (lo===hi) {const pad=Math.max(1,Math.abs(lo)*.1);lo-=pad;hi+=pad;}
+        const rough=Math.max(Number.MIN_VALUE,(hi-lo)/3);
+        const base=Math.pow(10,Math.floor(Math.log10(rough))) || rough;
+        const step=([1,2,2.5,5,10].find(v=>v*base>=rough) || 10)*base;
+        const lower=Math.floor(lo/step)*step, upper=Math.ceil(hi/step)*step;
+        const ticks=Array.from({length:Math.min(7,1+Math.round((upper-lower)/step))},(_,i)=>lower+i*step);
+        return {lo:lower,hi:upper,span:upper-lower,ticks:ticks,count:count,total:total};
     }
-    property int inspection: -1
-    function valueText(value) { return value == null ? "—" : value.toLocaleString(Qt.locale("ru_RU"),"g",6) + (dataBlock.unit ? " " + dataBlock.unit : ""); }
-    function inspectAt(x,y) {
-        if (!ring) return Math.max(0,Math.min(labels.length-1,Math.floor((x-plot.axisInset)/plot.drawWidth*labels.length)));
-        const dx=x-plot.width/2, dy=y-plot.height/2, radius=Math.hypot(dx,dy);
-        if (radius < plot.radius*.58 || radius > plot.radius || domain.total<=0) return -1;
-        let fraction=((Math.atan2(dy,dx)+Math.PI*2.5)%(Math.PI*2))/(2*Math.PI)*domain.total;
-        for (let i=0;i<labels.length;i++) {fraction-=series[0].values[i] || 0; if (fraction<0) return i;}
-        return -1;
+    function number(v) { return v == null ? "—" : Number(v.toPrecision(6)).toLocaleString(Qt.locale("ru_RU"),"g",6); }
+    function valueText(v) { return number(v) + (v!=null && dataBlock.unit ? " "+dataBlock.unit : ""); }
+    function tint(c, alpha) { return Qt.rgba(c.r,c.g,c.b,alpha); }
+    spacing: 8
+    RowLayout {
+        Layout.fillWidth: true
+        Txt { Layout.fillWidth: true; text: chart.dataBlock.title || ""; size: chart.textSize+3; strong: true }
+        Txt { text: chart.dataBlock.unit || ""; size: chart.textSize-2; color: Theme.muted }
     }
-    pad: 12; spacing: 8; color: Theme.bg
-    onDataBlockChanged: { inspection=-1; if (plot.available) plot.requestPaint(); }
-    Txt { Layout.fillWidth: true; size: chart.textSize + 1; strong: true; text: chart.dataBlock.title || "" }
     Flow {
-        Layout.fillWidth: true; Layout.preferredHeight: childrenRect.height; spacing: 10
+        Layout.fillWidth: true; Layout.preferredHeight: childrenRect.height
+        spacing: 13
         Repeater {
             model: chart.ring ? chart.labels : chart.series.map(s=>s.name)
             Row {
                 required property int index; required property string modelData
-                spacing: 5
-                Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: 3; color: chart.seriesColors[index] }
-                Txt { width: Math.min(implicitWidth,chart.width-52); text: modelData; size: chart.textSize-2; color: Theme.muted }
+                spacing: 6
+                Rectangle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: chart.ring ? 8 : 16; height: chart.ring ? 8 : 3
+                    radius: Theme.warm ? 1 : height/2; color: chart.colors[index]
+                }
+                Txt { width: Math.min(implicitWidth,chart.width-40); text: modelData; size: Math.max(13,chart.textSize-2); color: Theme.muted }
             }
         }
     }
-    Canvas {
+    Item {
         id: plot
-        visible: !chart.horizontal && chart.domain.count>0
-        Layout.fillWidth: true; implicitHeight: 160
-        antialiasing: true
-        readonly property int axisInset: Math.min(84,Math.max(42,width*.2))
-        readonly property real drawWidth: Math.max(1,width-axisInset-12)
-        readonly property real radius: Math.min(width*.42,height*.46)
-        onWidthChanged: requestPaint()
-        onHeightChanged: requestPaint()
-        onVisibleChanged: if (visible) requestPaint()
-        Connections { target: chart; function onSeriesColorsChanged() { plot.requestPaint(); } }
-        HoverHandler {
-            id: pointer
-            onPointChanged: if (hovered) chart.inspection=chart.inspectAt(point.position.x,point.position.y)
-            onHoveredChanged: if (!hovered) chart.inspection=-1
+        visible: !chart.ring && !chart.horizontal && chart.range.count>0
+        Layout.fillWidth: true; implicitHeight: Math.min(235,Math.max(168,width*.33))
+        FontMetrics { id: measure; font.family: Theme.family; font.pixelSize: Math.max(12,chart.textSize-3) }
+        readonly property real inset: Math.max(34,...chart.range.ticks.map(v=>measure.advanceWidth(chart.number(v))+12))
+        readonly property real span: Math.max(1,width-inset-14)
+        readonly property real topPad: 9
+        readonly property real bottomY: height-30
+        readonly property real step: span / Math.max(1,chart.labels.length)
+        function px(i) { return inset+(i+.5)*step; }
+        function py(v) { return bottomY-(v-chart.range.lo)/chart.range.span*(bottomY-topPad); }
+        function groups(values) {
+            const result=[]; let run=[];
+            for (let i=0;i<values.length;i++) {
+                if (values[i]!=null) run.push({x:px(i),y:py(values[i])});
+                else if (run.length) {result.push(run);run=[];}
+            }
+            if (run.length) result.push(run);
+            return result;
         }
-        onPaint: {
-            const ctx=getContext("2d"); ctx.reset();
-            if (!chart.series.length || !visible) return;
-            const d=chart.domain;
-            ctx.font="12px '" + Theme.family + "'";
-            if (chart.ring) {
-                let angle=-Math.PI/2;
-                ctx.lineWidth=radius*.40;
-                ctx.strokeStyle=Theme.border;ctx.beginPath();ctx.arc(width/2,height/2,radius*.79,0,Math.PI*2);ctx.stroke();
-                chart.series[0].values.forEach((v,i)=>{
-                    if (v==null || v<=0) return;
-                    const next=angle+2*Math.PI*v/d.total;ctx.beginPath();ctx.strokeStyle=chart.seriesColors[i];
-                    ctx.arc(width/2,height/2,radius*.79,angle,next);ctx.stroke();angle=next;
-                });
-                ctx.fillStyle=Theme.text;ctx.textAlign="center";ctx.fillText(chart.valueText(d.total),width/2,height/2+4);
-                return;
+        Repeater {
+            model: chart.range.ticks
+            Item {
+                required property real modelData
+                y: plot.py(modelData)
+                width: plot.width
+                Rectangle { x:plot.inset; width:plot.span; height:1; color:Theme.border; opacity: .65 }
+                Txt { width: plot.inset-9; anchors.verticalCenter: parent.top; horizontalAlignment: Text.AlignRight;
+                    text:chart.number(parent.modelData); size:measure.font.pixelSize; color:Theme.muted }
             }
-            const n=chart.labels.length, bottom=height-28, top=12, h=bottom-top;
-            const y=v=>bottom-(v-d.lo)/d.span*h;
-            for (let j=0;j<3;j++) {
-                const value=d.lo+d.span*j/2, py=y(value);
-                ctx.strokeStyle=Theme.border;ctx.beginPath();ctx.moveTo(axisInset,py);ctx.lineTo(width-9,py);ctx.stroke();
-                ctx.fillStyle=Theme.muted;ctx.textAlign="right";ctx.fillText(chart.valueText(value),axisInset-6,py+4,axisInset-8);
+        }
+        Repeater {
+            model: chart.labels.length
+            Txt {
+                required property int index
+                readonly property int stride: Math.max(1,Math.ceil(chart.labels.length / Math.max(1,Math.floor(plot.span/72))))
+                visible: index % stride===0
+                width: Math.min(plot.span,Math.max(48,plot.step*stride))
+                x: Math.max(plot.inset,Math.min(plot.width-width,plot.px(index)-width/2)); y: plot.bottomY+8
+                horizontalAlignment: Text.AlignHCenter; wrapMode: Text.NoWrap; elide: Text.ElideRight
+                text: chart.labels[index]; size: measure.font.pixelSize; color: Theme.muted
             }
-            const step=drawWidth/n, x=i=>axisInset+(i+.5)*step;
-            chart.series.forEach((s,k)=>{
-                ctx.strokeStyle=chart.seriesColors[k];ctx.fillStyle=chart.seriesColors[k];ctx.lineWidth=2;
-                let previous=null;
-                for (let i=0;i<n;i++) {
-                    const v=s.values[i]; if (v==null) {previous=null;continue;}
-                    if (chart.dataBlock.kind==="bar") {
-                        const w=step*.8/chart.series.length;
-                        ctx.fillRect(x(i)-.4*step+k*w,Math.min(y(0),y(v)),Math.max(.65,w*.9),Math.max(1,Math.abs(y(v)-y(0))));
-                    } else {
-                        if (previous!==null) {ctx.beginPath();ctx.moveTo(x(i-1),y(previous));ctx.lineTo(x(i),y(v));ctx.stroke();}
-                        if (n<24 || previous===null || i===n-1) {ctx.beginPath();ctx.arc(x(i),y(v),2.5,0,Math.PI*2);ctx.fill();}
+        }
+        Repeater {
+            model: plot.visible ? chart.series.length : 0
+            Item {
+                id: lineSeries
+                required property int index
+                anchors.fill: parent
+                readonly property var values: chart.series[index]?.values || []
+                readonly property color ink: chart.colors[index]
+                Repeater {
+                    model: chart.bars ? lineSeries.values.length : 0
+                    Rectangle {
+                        required property int index
+                        readonly property var value: lineSeries.values[index]
+                        readonly property real zeroY: plot.py(0)
+                        visible: value!=null
+                        width: Math.max(1,Math.min(64,plot.step*.75/chart.series.length)*.90)
+                        x: plot.px(index)+(lineSeries.index-(chart.series.length-1)/2)*(width/.90)-width/2
+                        y: Math.min(zeroY,plot.py(value??0))
+                        height: Math.max(1.5,Math.abs(zeroY-plot.py(value??0)))
+                        radius: Math.min(Theme.warm ? 3 : 6,height/2,width/2); antialiasing: true
+                        gradient: Gradient {
+                            GradientStop { position: 0; color: lineSeries.ink }
+                            GradientStop { position: 1; color: chart.tint(lineSeries.ink,.52) }
+                        }
                     }
-                    previous=v;
                 }
-            });
-            const stride=Math.ceil(n/Math.max(1,Math.floor(drawWidth/70)));
-            ctx.fillStyle=Theme.muted;ctx.textAlign="center";
-            for(let i=0;i<n;i+=stride) ctx.fillText(chart.labels[i],Math.max(axisInset+20,Math.min(width-25,x(i))),height-6,Math.min(80,drawWidth));
+                Repeater {
+                    model: chart.bars ? [] : plot.groups(lineSeries.values)
+                    Item {
+                        id: segment
+                        required property var modelData
+                        anchors.fill: parent
+                        readonly property string line: modelData.map((p,i)=>(i?"L":"M")+p.x+" "+p.y).join(" ")
+                        Shape {
+                            anchors.fill: parent; preferredRendererType: Shape.CurveRenderer
+                            ShapePath {
+                                strokeWidth: -1
+                                fillGradient: LinearGradient {
+                                    x1: 0;y1: plot.topPad;x2:0;y2:plot.bottomY
+                                    GradientStop { position:0; color: chart.tint(lineSeries.ink,Theme.warm ? .21 : .28) }
+                                    GradientStop { position:1; color: chart.tint(lineSeries.ink,.015) }
+                                }
+                                PathSvg { path: segment.line + " L"+segment.modelData[segment.modelData.length-1].x+" "+plot.bottomY+" L"+segment.modelData[0].x+" "+plot.bottomY+" Z" }
+                            }
+                            ShapePath {
+                                fillColor: "transparent"; strokeColor: lineSeries.ink
+                                strokeWidth: Theme.warm ? 2.2 : 2.6; joinStyle: ShapePath.RoundJoin; capStyle: ShapePath.RoundCap
+                                PathSvg { path: segment.line }
+                            }
+                        }
+                        Repeater {
+                            model: chart.labels.length<18 || segment.modelData.length===1 ? segment.modelData : []
+                            Rectangle {
+                                required property var modelData
+                                x:modelData.x-width/2; y:modelData.y-height/2; width:6; height:6
+                                color: Theme.surface; border.color: lineSeries.ink; border.width: 1.6
+                                radius: Theme.warm ? 1 : 3; rotation: Theme.warm ? 45 : 0; antialiasing: true
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        HoverHandler { id:pointer }
+        readonly property int inspected: pointer.hovered && pointer.point.position.x>=inset
+            ? Math.max(0,Math.min(chart.labels.length-1,Math.floor((pointer.point.position.x-inset)/step))) : -1
+        Rectangle {
+            visible: plot.inspected>=0; x:plot.px(plot.inspected);y:plot.topPad;width:1;height:plot.bottomY-y
+            color:Theme.muted; opacity:.75
         }
         Rectangle {
-            visible: chart.inspection>=0 && pointer.hovered
-            color: Theme.raised; border.color: Theme.border; radius: 5
-            width: Math.min(plot.width,tip.implicitWidth+16); height: tip.implicitHeight+10
-            x: Math.max(0,Math.min(plot.width-width,pointer.point.position.x+8))
-            y: Math.max(0,Math.min(plot.height-height,pointer.point.position.y-height))
-            Txt {
-                id: tip; anchors.centerIn: parent; width: parent.width-16; size: 12
-                text: chart.inspection<0 ? "" : chart.labels[chart.inspection]+"\n"+chart.series.map(s=>s.name+"  "+chart.valueText(s.values[chart.inspection])).join("\n")
+            visible: plot.inspected>=0
+            width: Math.min(plot.width,caption.implicitWidth+20); height: caption.implicitHeight+12
+            x: Math.max(0,Math.min(plot.width-width,plot.px(plot.inspected)+10));y:4
+            color: Theme.raised; border.color: Theme.border; radius: 7
+            Txt { id:caption; width:parent.width-20; anchors.centerIn:parent; size:13
+                text:plot.inspected<0 ? "" : chart.labels[plot.inspected]+"\n"+chart.series.map(s=>s.name+"   "+chart.valueText(s.values[plot.inspected])).join("\n") }
+        }
+    }
+    Item {
+        id: ringPlot
+        visible: chart.ring && chart.range.count>0
+        Layout.fillWidth: true; implicitHeight: 160
+        readonly property real r: Math.min(64,width*.32)
+        readonly property var weights: chart.series[0]?.values || []
+        function angle(i) { return weights.slice(0,i).reduce((a,v)=>a+(v??0),0)/Math.max(Number.MIN_VALUE,chart.range.total)*360; }
+        function category(x,y) {
+            const dx=x-width/2,dy=y-height/2,d=Math.hypot(dx,dy);
+            if (d<r-10 || d>r+10 || !chart.range.total) return -1;
+            const a=(Math.atan2(dy,dx)*180/Math.PI+450)%360;
+            return weights.findIndex((v,i)=>v>0 && angle(i+1)>a);
+        }
+        Repeater {
+            model: ringPlot.visible ? ringPlot.weights.length : 0
+            Shape {
+                id: slice
+                required property int index
+                anchors.fill: parent
+                preferredRendererType: Shape.CurveRenderer
+                ShapePath {
+                    strokeWidth: ringPlot.chosen===slice.index ? 18 : 14; strokeColor: chart.colors[slice.index]
+                    fillColor:"transparent"; capStyle: ShapePath.FlatCap
+                    PathAngleArc { centerX:ringPlot.width/2;centerY:ringPlot.height/2;radiusX:ringPlot.r;radiusY:ringPlot.r
+                        startAngle:ringPlot.angle(slice.index)-90; sweepAngle:Math.max(0,ringPlot.angle(slice.index+1)-ringPlot.angle(slice.index)-.8) }
+                }
             }
         }
+        HoverHandler { id:ringHover }
+        readonly property int chosen:ringHover.hovered?category(ringHover.point.position.x,ringHover.point.position.y):-1
+        Column {
+            anchors.centerIn:parent
+            Txt { width:2*ringPlot.r-20; horizontalAlignment:Text.AlignHCenter; strong:true;size:chart.textSize+6;
+                text:chart.number(ringPlot.chosen<0?chart.range.total:ringPlot.weights[ringPlot.chosen]) }
+            Txt { width:2*ringPlot.r-20; horizontalAlignment:Text.AlignHCenter;size:13;color:Theme.muted;
+                text:ringPlot.chosen<0 ? "Всего" : chart.labels[ringPlot.chosen]; elide:Text.ElideRight; maximumLineCount:1 }
+        }
+        ToolTip.visible:ringPlot.chosen>=0;ToolTip.text:ringPlot.chosen<0?"":chart.labels[ringPlot.chosen]+" · "+chart.valueText(ringPlot.weights[ringPlot.chosen])
     }
     Repeater {
         model: chart.horizontal ? chart.labels.length : 0
         ColumnLayout {
             id: row
             required property int index
-            Layout.fillWidth: true; spacing: 3
-            Txt { Layout.fillWidth: true; text: chart.labels[row.index]; strong: true; size: chart.textSize-1 }
+            Layout.fillWidth: true; spacing: 4
+            Txt { Layout.fillWidth: true; text: chart.labels[row.index]; size: chart.textSize-1 }
             Repeater {
                 model: chart.series
                 RowLayout {
                     id: line
-                    required property var modelData
-                    required property int index
+                    required property var modelData;required property int index
                     readonly property var value: modelData.values[row.index]
                     Layout.fillWidth: true
-                    Item {
-                        Layout.fillWidth: true; implicitHeight: 10
-                        Rectangle { x: parent.width*(Math.min(line.value ?? 0,0)-chart.domain.lo)/chart.domain.span
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: line.value == null ? 0 : Math.max(1,parent.width*Math.abs(line.value)/chart.domain.span)
-                            height: 6; radius: 2; color: chart.seriesColors[line.index] }
+                    Rectangle {
+                        Layout.fillWidth:true;implicitHeight:9;radius:4; color: Theme.raised
+                        Rectangle { x: parent.width*(Math.min(line.value ?? 0,0)-chart.range.lo)/chart.range.span
+                            width: line.value == null ? 0 : Math.max(1,parent.width*Math.abs(line.value)/chart.range.span)
+                            height:parent.height;radius:Math.min(width/2,4); color:chart.colors[line.index];antialiasing:true }
                     }
-                    Txt { text: chart.valueText(line.value); size: chart.textSize-2; color: Theme.muted }
+                    Txt { text: chart.valueText(line.value); size:chart.textSize-2; horizontalAlignment:Text.AlignRight; Layout.minimumWidth:64 }
                     HoverHandler { id: barHover }
-                    ToolTip.visible: barHover.hovered
-                    ToolTip.text: line.modelData.name + " · " + chart.valueText(line.value)
+                    ToolTip.visible: barHover.hovered; ToolTip.text: line.modelData.name+" · "+chart.valueText(line.value)
                 }
             }
         }
     }
-    Txt { visible: !chart.domain.count; text: "Нет измерений"; color: Theme.muted; size: chart.textSize-1 }
+    Txt { visible:!chart.range.count; text:"Нет измерений";color:Theme.muted;size:chart.textSize-1 }
 }

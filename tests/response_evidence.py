@@ -57,7 +57,8 @@ def run(panel, out, spin, wait, call, remote):
     out = Path(out)
     panel.preference("animations", True)
     panel.setNumber("maxHeightPercent", 80)
-    panel.setNumber("width", 590)
+    panel.setNumber("width", 475)
+    panel.preference("widthMode", "adaptive")
     sample = json.loads(
         (Path(__file__).parents[1] / "docs/integration/rich-example.json").read_text(
             "utf8"
@@ -70,6 +71,17 @@ def run(panel, out, spin, wait, call, remote):
         win.go("overview", "", 0)
         spin(0.45)
         win.grabWindow().save(str(out / (profile + "-overview.png")))
+        click(win, "assistantDiagnostics")
+        spin(0.35)
+        assert visual_item(win, "assistantConnectionAction").isVisible()
+        win.grabWindow().save(str(out / (profile + "-diagnostics.png")))
+        click(win, "assistantDiagnostics")
+        spin(0.35)
+        win.resize(768, 650)
+        spin(0.3)
+        win.grabWindow().save(str(out / (profile + "-overview-compact.png")))
+        win.resize(1272, 890)
+        spin(0.45)
         clip(
             out / (profile + "-wave.mp4"), 3, lambda: bitmap(win.grabWindow()), spin, 60
         )
@@ -87,7 +99,7 @@ def run(panel, out, spin, wait, call, remote):
             )
 
         def overlay_frame():
-            frame = Image.new("RGB", (640, 800), "#0c121a")
+            frame = Image.new("RGB", (980, 900), "#0c121a")
             if window.isVisible():
                 frame.paste(bitmap(window.grabWindow()), (12, 12))
             return frame
@@ -107,6 +119,8 @@ def run(panel, out, spin, wait, call, remote):
         timer = window.findChild(QObject, "answerTimer")
         assert not timer.property("running")
         small = window.height()
+        small_width = window.width()
+        window.grabWindow().save(str(out / (profile + "-stream-open.png")))
         position = window.position()
         click(window, "pinAnswer")
         pending = remote(
@@ -131,7 +145,8 @@ def run(panel, out, spin, wait, call, remote):
         wait(lambda: panel.message.get("stream", {}).get("revision") == 2)
         spin(0.4)
         assert (
-            window.height() > small
+            window.width() > small_width
+            and window.height() > small
             and window.property("pinned")
             and window.position() == position
         )
@@ -189,6 +204,66 @@ def run(panel, out, spin, wait, call, remote):
         wait(lambda: not window.isVisible())
         state = call("marvin_get_stream_status", dict(message_id=mid))
         assert state["revision"] == 4 and state["stream_state"] == "complete"
+        for kind, message in (
+            (
+                "short",
+                {
+                    "title": "Результат проверки",
+                    "content_markdown": "Проверка завершена. Обе серии измерений сохранены.",
+                },
+            ),
+            (
+                "long",
+                {
+                    "title": "Протокол измерений",
+                    "content_markdown": panel.longPreviewContent["content_markdown"],
+                },
+            ),
+            ("mixed", sample),
+        ):
+            one_id = profile + "-oneshot-" + kind
+            call(
+                "marvin_show_message",
+                dict(
+                    message,
+                    source="Приёмочный стенд",
+                    message_id=one_id,
+                    persistent=True,
+                ),
+            )
+            wait(lambda: panel.acked == one_id and window.isExposed())
+            spin(0.45)
+            assert window.grabWindow().save(str(out / (profile + "-" + kind + ".png")))
+            if kind == "mixed":
+                body = visual_item(window, "answerMarkdown")
+                for i, block in enumerate(sample["rich_response"]["blocks"]):
+                    # Capture the beginning of each actual delegate, at native window size.
+                    item = visual_item(window, "responseBlock-" + str(i))
+                    body.setProperty(
+                        "contentY",
+                        max(
+                            0,
+                            min(
+                                item.y(), body.property("contentHeight") - body.height()
+                            ),
+                        ),
+                    )
+                    spin(0.10)
+                    assert window.grabWindow().save(
+                        str(
+                            out
+                            / (
+                                profile
+                                + "-"
+                                + str(i + 1).zfill(2)
+                                + "-"
+                                + block.get("kind", block["type"])
+                                + ".png"
+                            )
+                        )
+                    )
+            panel.closeAnswer("dismissed")
+            spin(0.1)
     geom = []
 
     def decision_frame():

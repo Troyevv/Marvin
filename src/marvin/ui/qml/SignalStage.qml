@@ -8,6 +8,11 @@ Rectangle {
     property string mode: "idle"
     property bool allowSound: true
     property bool demonstration: false
+    property bool integrated: false
+    property color fadeColor: color
+    property color signalColor: accent
+    property real energy: 1
+    Behavior on energy { NumberAnimation { duration: Theme.motion(stage,true); easing.type: Theme.easing } }
     property bool showCaption: true
     property bool compact: false
     property bool finishedBoot: false
@@ -19,6 +24,8 @@ Rectangle {
     readonly property string shownMode: mode === "boot" && (finishedBoot || !panel.preferences.animations) ? "idle" : mode
     readonly property real duration: mar ? 6.4 : 6.2
     readonly property bool accelerated: GraphicsInfo.api !== GraphicsInfo.Software && GraphicsInfo.api !== GraphicsInfo.Unknown && (["idle","work"].includes(shownMode) || (!demonstration && shownMode !== "boot"))
+    readonly property bool cached: !accelerated && ["idle","work"].includes(shownMode)
+    property string caption: labels[shownMode] || ""
     readonly property int frameInterval: shownMode === "idle" ? 140 : 42
     readonly property var labels: ({boot:"Запуск", idle:"Ожидание",listen:"Приём запроса",work: demonstration ? "Анализ" : "Выполнение",answer:"Ответ",voice:"Голосовой вывод",done:"Завершено",alert:"Требуется внимание",offline:"Нет связи"})
     property double start: Date.now()
@@ -28,24 +35,30 @@ Rectangle {
     property bool economize: false
     property double pacingEpoch: 0
     property int pacingFrames: 0
+    property int lateFrames: 0
+    property double previousPresentation: 0
     function observeFrame() {
         paintedFrames++;
         const now = Date.now();
         if (!pacingEpoch || now - pacingEpoch > 4000) {
             pacingFrames = 0; pacingEpoch = now;
         }
+        if (previousPresentation && now-previousPresentation > 26) lateFrames++;
+        previousPresentation = now;
         pacingFrames++;
         const elapsed = now - pacingEpoch;
         if (elapsed >= 2000) {
             const fps = 1000 * pacingFrames / elapsed;
-            if (fps < 42) economize = true;
-            if (fps > 57) economize = false;
+            if (fps < 45 || lateFrames > pacingFrames * .10) economize = true;
+            if (fps > 57 && lateFrames < pacingFrames * .025) economize = false;
+            lateFrames = 0;
             pacingFrames = 0; pacingEpoch = now;
         }
     }
     property var scene
     signal skip()
-    color: mar ? "#090e15" : "#100e0b"
+    color: integrated ? "transparent" : mar ? "#090e15" : "#100e0b"
+    border.width: integrated ? 0 : 1
     border.color: mar ? "#2b4053" : "#4b3823"
     radius: 12
     clip: true
@@ -81,7 +94,7 @@ Rectangle {
     Component.onCompleted: prepare()
     Component.onDestruction: IdentityAudio.stop(stage)
     Timer {
-        running: stage.moving && !stage.accelerated
+        running: stage.moving && !stage.accelerated && !stage.cached
         interval: stage.frameInterval
         repeat: true
         onTriggered: {
@@ -92,10 +105,11 @@ Rectangle {
     }
     Canvas {
         id: halo
+        visible: !stage.integrated
         anchors.fill: parent
         opacity: stage.shownMode === "boot" ? .82 : 1
         onPaint: {
-            if (!available || width <= 0 || !stage.exposed) return;
+            if (!visible || !available || width <= 0 || !stage.exposed) return;
             const ctx = getContext("2d");
             ctx.reset();
             Motion.glow(ctx, width/2, height/2, width*.62,
@@ -109,11 +123,11 @@ Rectangle {
     }
     Canvas {
         id: surface
-        visible: !stage.accelerated
+        visible: !stage.accelerated && !stage.cached
         antialiasing: true
         anchors.fill: parent
         onPaint: {
-            if (stage.accelerated || !stage.scene || !stage.exposed || width<2 || height<2) return;
+            if (stage.cached || stage.accelerated || !stage.scene || !stage.exposed || width<2 || height<2) return;
             const ctx=getContext("2d"); ctx.reset();
             const scale=height/390;
             ctx.scale(scale,scale);
@@ -127,8 +141,19 @@ Rectangle {
         onWidthChanged: requestPaint()
         onHeightChanged: requestPaint()
     }
+    Loader {
+        anchors.fill: parent
+        anchors.margins: 2
+        active: stage.cached
+        sourceComponent: CachedWave {
+            organic: stage.mar; ink: stage.signalColor; background: stage.fadeColor; moving: stage.moving
+            integrated: stage.integrated
+            intensity: panel.preferences.effectIntensity / 100 * stage.energy; working: stage.shownMode === "work"
+        }
+    }
     Repeater {
-        model: stage.accelerated ? 5 : 0
+        id: ribbons
+        model: stage.accelerated ? (stage.integrated && !stage.economize ? (stage.mar ? 9 : 7) : 5) : 0
         ShaderEffect {
             required property int index
             anchors.fill: parent
@@ -144,13 +169,13 @@ Rectangle {
                 loops: Animation.Infinite
                 running: stage.accelerated && stage.moving
             }
-            property real amplitude: (({work:34, listen:25, answer:28, done:17, alert:14, offline:4})[stage.shownMode] ?? (stage.mar ? 33 : 25)) * panel.preferences.effectIntensity / 100
+            property real amplitude: (({work:34, listen:25, answer:28, done:17, alert:14, offline:4})[stage.shownMode] ?? (stage.mar ? 33 : 25)) * panel.preferences.effectIntensity / 100 * (stage.integrated ? 3.2 * stage.energy : 1)
             Behavior on amplitude { NumberAnimation { duration: Theme.motion(stage,true); easing.type: Theme.easing } }
             property real organic: stage.mar ? 1 : 0
-            property real band: (index - 2) / 2
+            property real band: 2 * index / Math.max(1,ribbons.count - 1) - 1
             property vector2d extent: Qt.vector2d(width, height)
             property real dpr: Screen.devicePixelRatio
-            property color ink: stage.shownMode === "offline" ? Theme.muted : stage.shownMode === "alert" ? Theme.amber
+            property color ink: stage.integrated ? stage.signalColor : stage.shownMode === "offline" ? Theme.muted : stage.shownMode === "alert" ? Theme.amber
                 : stage.shownMode === "done" ? Theme.green : stage.accent
             Behavior on ink { ColorAnimation { duration: Theme.motion(stage,true) } }
             vertexShader: "signal.vert.qsb"
@@ -159,7 +184,7 @@ Rectangle {
     }
     Connections {
         target: stage.Window.window
-        enabled: stage.accelerated && stage.moving
+        enabled: (stage.accelerated || stage.cached) && stage.moving
         function onFrameSwapped() { stage.observeFrame(); }
     }
     Txt {
@@ -170,7 +195,7 @@ Rectangle {
     }
     Txt {
         anchors.bottom: parent.bottom; anchors.horizontalCenter: parent.horizontalCenter; anchors.bottomMargin: 14
-        size: 14; color: stage.accent; text: stage.labels[stage.shownMode] || ""
+        size: 14; color: stage.accent; visible: !stage.integrated; text: stage.caption
     }
     MarvinButton {
         visible: stage.mode==="boot" && !stage.finishedBoot && panel.preferences.animations

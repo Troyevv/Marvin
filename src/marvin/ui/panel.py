@@ -653,6 +653,7 @@ class RuntimePanel(QObject):
             self.answerWillUpdate.emit(msg["id"])
             self.message = msg
             self.messageChanged.emit()
+            self.place_overlay()
             return
         if (
             msg
@@ -959,6 +960,7 @@ class RuntimePanel(QObject):
                 "width",
                 "maxHeightPercent",
                 "heightMode",
+                "widthMode",
                 "font",
                 "offset",
                 "duration",
@@ -1077,6 +1079,28 @@ class RuntimePanel(QObject):
         if location != frame.topLeft():
             window.setFramePosition(location)
 
+    @Slot("QVariantMap", str, int, int, int, result=int)
+    def widthForAnswer(self, message, mode, base, font_size, available):
+        target = base
+        if mode == "adaptive":
+            rich = message.get("rich_response", {})
+            blocks = rich.get("blocks") if rich.get("version") == 1 else markdown_blocks(message.get("content_markdown", ""))
+            for block in blocks:
+                kind = block["type"]
+                if kind == "chart":
+                    target = max(target, font_size * (40 + 3 * min(4, len(block["series"]))))
+                elif kind == "table":
+                    columns = len(block.get("columns") or next(iter(block["rows"]), []))
+                    target = max(target, font_size * min(58, 12 + 9 * columns))
+                elif kind == "metrics":
+                    target = max(target, min(3, len(block["items"])) * font_size * 12)
+                elif kind == "code":
+                    longest = max((len(line) for line in block["text"].splitlines()), default=0)
+                    target = max(target, round(min(82, longest) * font_size * .61 + 64))
+            if len(message.get("content_markdown", "")) > 600:
+                target = max(target, 39 * font_size)
+        return max(1, min(target, available))
+
     def place_overlay(self, *_):
         screen = next(
             (s for s in self.app.screens() if s.name() == self.prefs.screen),
@@ -1097,14 +1121,15 @@ class RuntimePanel(QObject):
                 area.height() - 2 * margin,
             ),
         )
-        width = max(1, min(self.prefs.width, area.width() - 2 * margin))
+        available_width = max(1, area.width() - 2 * margin)
+        width = self.widthForAnswer(self.message, self.prefs.widthMode, self.prefs.width, self.prefs.font, available_width)
         self.overlay.setProperty("availableHeight", cap)
-        self.overlay.setWidth(width)
+        self.overlay.setProperty("targetWidth", width)
         self.overlay.setPosition(area.x() + margin, area.y() + margin)
         if self.overlay.screen() != screen:
             self.overlay.setScreen(screen)
         placement = dict(
-            width=width, maxHeight=cap, margin=margin, screen=screen.name()
+            width=width, availableWidth=available_width, maxHeight=cap, margin=margin, screen=screen.name()
         )
         if placement != self.placement:
             self.placement = placement

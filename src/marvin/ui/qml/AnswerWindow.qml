@@ -12,7 +12,13 @@ Window {
     color: "transparent"
     property int availableHeight: 510
     property bool pinned: !!panel.answer.persistent
+    property int targetWidth: 490
     width: 490
+    onTargetWidthChanged: width = targetWidth
+    Behavior on width {
+        enabled: overlay.contentResize && overlay.visible && panel.preferences.animations
+        NumberAnimation { duration: Theme.micro; easing.type: Theme.easing }
+    }
     height: box.boundedHeight(availableHeight)
     opacity: panel.preferences.opacity / 100
     property bool contentResize: false
@@ -55,6 +61,9 @@ Window {
     Connections {
         target: panel
         function onPreferencesChanged() { overlay.contentResize=false; }
+        function onAnswerWillUpdate(mid) {
+            if (overlay.visible && mid === overlay.showingId) overlay.contentResize = true;
+        }
         function onMessageChanged() {
             overlay.contentResize=overlay.visible && !!panel.answer.title;
             if (overlay.contentResize) resizeEnd.restart();

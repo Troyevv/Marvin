@@ -3,6 +3,7 @@ layout(location=0) in vec4 qt_Vertex;
 layout(location=1) in vec2 qt_MultiTexCoord0;
 layout(location=0) out float distancePx;
 layout(location=1) out float pulse;
+layout(location=2) out float along;
 layout(std140, binding=0) uniform buf {
     mat4 qt_Matrix;
     float qt_Opacity;
@@ -17,6 +18,7 @@ layout(std140, binding=0) uniform buf {
 
 void main() {
     float u = qt_MultiTexCoord0.x;
+    along = u;
     float envelope = pow(max(0., sin(3.14159*u)), 1.5);
     float signal = organic > .5
         ? sin(u*36. - phase*4. + band)*.62 + sin(u*81. + phase*5. + band*.7)*.23 + sin(u*13. - phase*2.)*.25

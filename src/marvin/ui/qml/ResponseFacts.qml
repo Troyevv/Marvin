@@ -11,19 +11,34 @@ ColumnLayout {
     GridLayout {
         Layout.fillWidth: true
         visible: facts.kind === "metrics" || facts.kind === "comparison"
-        columns: width >= 305 ? 2 : 1
+        columns: width >= 565 && facts.kind === "metrics" && (facts.dataBlock.items?.length || 0) >= 3 ? 3 : width >= 305 ? 2 : 1
         uniformCellWidths: true
         columnSpacing: 8; rowSpacing: 8
         Repeater {
-            model: facts.kind === "metrics" ? facts.dataBlock.items : facts.kind === "comparison" ?
+            id: metrics
+            model: entries.length
+            readonly property var entries: facts.kind === "metrics" ? facts.dataBlock.items : facts.kind === "comparison" ?
                 [{label:facts.dataBlock.label + " · До", value:facts.dataBlock.before, unit:facts.dataBlock.unit},
                  {label:facts.dataBlock.label + " · После", value:facts.dataBlock.after, unit:facts.dataBlock.unit}] : []
-            Card {
-                required property var modelData
+            ColumnLayout {
+                id: metric
+                required property int index
+                readonly property var modelData: metrics.entries[index] || ({})
+                readonly property bool numeric: typeof modelData.value === "number"
+                property real amount: numeric ? modelData.value : 0
+                property bool initialized: false
+                Component.onCompleted: initialized = true
+                Behavior on amount { enabled: metric.initialized && metric.numeric; NumberAnimation { duration: Theme.motion(metric); easing.type: Theme.easing } }
                 Layout.fillWidth: true; Layout.fillHeight: true
-                color: Theme.raised; pad: 12; spacing: 3
+                spacing: 4
                 Txt { Layout.fillWidth: true; text: modelData.label; size: facts.textSize - 1; color: Theme.muted }
-                Txt { Layout.fillWidth: true; text: modelData.value + (modelData.unit ? " " + modelData.unit : ""); size: facts.textSize + 7; strong: true }
+                RowLayout {
+                    Layout.fillWidth: true; spacing: 6
+                    Txt { Layout.maximumWidth: Math.max(70,metric.width-unitLabel.implicitWidth-6); text: metric.numeric ? Number(metric.amount.toPrecision(7)).toLocaleString(Qt.locale("ru_RU"),"g",7) : String(metric.modelData.value ?? "");
+                        size: facts.textSize + (facts.kind==="metrics" ? 17 : 10); font.letterSpacing: -.8; strong:true; color: metric.index===0 && facts.kind==="metrics" ? Theme.blue : Theme.text }
+                    Txt { id: unitLabel; Layout.alignment:Qt.AlignBaseline; text:metric.modelData.unit || ""; size:facts.textSize-1; color:Theme.muted }
+                    Item { Layout.fillWidth:true }
+                }
             }
         }
     }

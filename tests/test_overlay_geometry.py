@@ -31,7 +31,15 @@ class OverlayGeometryTests(unittest.TestCase):
             ]
             config = directory / "screens.json"
             config.write_text(json.dumps(dict(screens=screens)), encoding="utf8")
-            for stage in ("apply", "reopen", "height", "height125", "height150"):
+            for stage in (
+                "apply",
+                "reopen",
+                "height",
+                "height125",
+                "height150",
+                "adaptive",
+                "adaptiveReopen",
+            ):
                 run = subprocess.run(
                     [sys.executable, __file__, stage, temp],
                     cwd=directory,
@@ -101,6 +109,36 @@ def exercise(stage, directory):
         inline = visual_item(w, "inlineAnswerPreview")
         entrance = pop.findChild(QObject, "answerEntrance")
         timer = pop.findChild(QObject, "answerTimer")
+        if stage.startswith("adaptive"):
+            if stage == "adaptive":
+                p.resetOverlay()
+                click(w, "overlay-widthMode")
+                QTest.qWait(100)
+                click(w, "overlay-widthMode-option-1")
+            assert p.prefs.widthMode == "adaptive"
+            p.previewAnswer()
+            QTest.qWait(240)
+            compact = pop.width()
+            assert compact == p.prefs.width
+            example = json.loads(
+                (
+                    Path(__file__).parents[1] / "docs/integration/rich-example.json"
+                ).read_text("utf8")
+            )
+            p.show_message(example)
+            QTest.qWait(300)
+            assert (
+                compact
+                < pop.width()
+                <= pop.screen().availableGeometry().width() - 2 * p.prefs.offset
+            )
+            if stage == "adaptiveReopen":
+                p.preference("widthMode", "fixed")
+                QTest.qWait(200)
+                assert pop.width() == compact
+                p.resetOverlay()
+                assert p.prefs.widthMode == "fixed"
+            return
         if stage.startswith("height"):
             from PySide6.QtCore import QPoint, QCoreApplication
             from PySide6.QtGui import QWheelEvent

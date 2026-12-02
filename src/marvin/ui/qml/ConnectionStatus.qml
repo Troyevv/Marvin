@@ -3,9 +3,6 @@ import QtQuick.Layouts
 
 Card {
     id: status
-    property bool embedded: false
-    color: embedded ? "transparent" : Theme.surface
-    border.width: embedded ? 0 : 1
     property bool detailed: false
     readonly property var tunnel: shell.tunnel
     readonly property bool denied: tunnel.last_remote_outcome === "permission_denied"
@@ -27,7 +24,7 @@ Card {
     }
     Layout.fillWidth: true
     spacing: detailed ? 14 : 8
-    pad: embedded ? 0 : detailed ? 20 : 14
+    pad: detailed ? 20 : 14
     RowLayout {
         Layout.fillWidth: true
         Tile {
@@ -79,7 +76,7 @@ Card {
     }
     MarvinButton {
         objectName: "connectionNextAction"
-        visible: status.embedded || status.denied || (!status.detailed && !!panel.state.settings?.tunnel_id && !shell.connected)
+        visible: status.denied || (!status.detailed && !!panel.state.settings?.tunnel_id && !shell.connected)
         text: status.denied ? "Открыть разрешения" : "Диагностика подключения"
         glyph: status.denied ? "shield-check" : "gear-six"
         variant: "normal"
@@ -89,41 +86,7 @@ Card {
         visible: status.detailed
         Layout.fillWidth: true
         title: "Диагностика соединения"
-        Repeater {
-            model: [
-                ["Локальный MCP", panel.state.mcp === "listening" ? "Доступен" : "Ожидание"],
-                ["Управляемый клиент", Theme.status(status.tunnel.process)],
-                ["Версия клиента", status.tunnel.client_version || "—"],
-                ["Маршрут", Theme.status(panel.state.settings?.route?.mode)],
-                ["Автоподключение", panel.state.settings?.connect_at_start ? "Включено" : "Выключено"],
-                ["Диагностический endpoint", status.tunnel.admin_probe || "—"],
-                ["PID клиента", status.tunnel.pid || "—"],
-                ["Адрес прокси", panel.state.settings?.route?.mode === "direct" ? "Напрямую" : (panel.state.settings?.route?.host || "") + ":" + (panel.state.settings?.route?.port || "")],
-                ["Порт прокси", Theme.status(status.tunnel.proxy)],
-                ["Удалённый транспорт", shell.connectionLabel],
-                ["Успешный опрос OpenAI", Theme.observationTime(status.tunnel.last_transport_poll)],
-                ["Обращение ChatGPT", status.tunnel.last_remote_request ? "Получено" : "Пока не поступало"],
-                ["Ответ диагностики клиента", Theme.status(status.tunnel.control_plane)],
-                ["Готовность клиента", Theme.status(status.tunnel.client_readiness)],
-                ["Проверка MCP клиентом", Theme.status(status.tunnel.mcp_probe)],
-                ["Результат последнего запроса", Theme.outcome(status.tunnel.last_remote_outcome)],
-                ["ID последнего запроса", status.tunnel.last_remote_request_id || "—"],
-                ["Успешный удалённый вызов", Theme.observationTime(status.tunnel.last_remote_call)],
-                ["Успешный вызов Gateway любого клиента", Theme.observationTime(panel.state.last_call)]
-            ]
-            Pair {
-                required property var modelData
-                Layout.fillWidth: true
-                label: modelData[0]
-                value: modelData[1]
-            }
-        }
-        Txt {
-            visible: !!status.tunnel.notice
-            Layout.fillWidth: true
-            text: status.tunnel.notice || ""
-            color: Theme.muted
-        }
+        TransportDetails { Layout.fillWidth: true }
     }
     Txt {
         visible: !!status.tunnel.stage
