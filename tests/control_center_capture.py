@@ -146,7 +146,11 @@ def capture_panel(channel, access, profile, focus, shutdown, token):
 
     try:
         wait(lambda: panel.metrics.get("cpu") is not None and panel.recent)
+        wait(lambda: len(panel.metrics.get("series", [])) >= 6, 20)
         shot("overview")
+        page_scroll = visual_item(win, "pageScroll")
+        shot("overview-more", scroll_to_end=page_scroll)
+        page_scroll.setProperty("contentY", 0)
         if panel.tray:
             win.close()
             spin()
@@ -165,14 +169,19 @@ def capture_panel(channel, access, profile, focus, shutdown, token):
         )
         win.inspect(audit_row)
         shot("audit-detail")
-        QTest.keyClick(win, Qt.Key.Key_Escape)
+        click(win, "closeAuditDetail")
+        wait(lambda: not win.findChild(QObject, "auditDetails").property("visible"))
         for key in ["modules", "tasks", "history", "settings"]:
             click(win, "nav-" + key)
-            spin(0.3)
+            wait(lambda: win.property("page") == key)
             shot(key)
         for i in range(5):
             click(win, "tab-" + str(i))
+            assert win.property("settingsTab") == i
             shot("settings-" + str(i))
+            if i in (0, 2):
+                shot("settings-" + str(i) + "-more", scroll_to_end=page_scroll)
+                page_scroll.setProperty("contentY", 0)
         for name, total in [("system", 8), ("edgpt", 7), ("desktop", 0)]:
             win.go("modules", name, 0)
             shot(name)

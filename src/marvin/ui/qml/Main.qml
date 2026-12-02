@@ -217,6 +217,7 @@ ApplicationWindow {
             }
             Flickable {
                 id: scroller
+                objectName: "pageScroll"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 clip: true
@@ -344,6 +345,8 @@ ApplicationWindow {
     }
     Popup {
         id: auditDetail
+        objectName: "auditDetails"
+        focus: true
         property var entry: ({})
         anchors.centerIn: parent
         width: Math.min(shell.width - 45, 490)
@@ -373,6 +376,7 @@ ApplicationWindow {
             }
             MarvinButton {
                 text: "Закрыть"
+                objectName: "closeAuditDetail"
                 onClicked: auditDetail.close()
             }
         }

@@ -34,7 +34,7 @@ Card {
         Txt {
             visible: percent && metricCard.width > 245
             text: h[index === 0 ? "cpuTemp" : "gpuTemp"] != null ? Theme.metric(h[index === 0 ? "cpuTemp" : "gpuTemp"])
-                                                                   + " °C" : "Нет датчика"
+                                                                   + " °C" : "Темп. —"
             size: 12
             color: Theme.muted
         }
