@@ -14,7 +14,7 @@ ColumnLayout {
     }
     MarvinButton {
         text: section.title
-        glyph: "caret-right"
+        glyph: section.expanded ? "caret-down" : "caret-right"
         variant: "link"
         ink: expanded ? Theme.blue : Theme.muted
         hint: expanded ? "Свернуть" : "Раскрыть"
@@ -22,6 +22,8 @@ ColumnLayout {
     }
     ColumnLayout {
         id: inner
+        onVisibleChanged: if (visible && Theme.motion(section)) appear.restart()
+        NumberAnimation { id: appear; target: inner; property: "opacity"; from: 0.65; to: 1; duration: Theme.motion(section); easing.type: Theme.easing }
         visible: section.expanded
         Layout.fillWidth: true
         spacing: 9

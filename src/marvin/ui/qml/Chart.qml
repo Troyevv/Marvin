@@ -38,20 +38,48 @@ Canvas {
     property bool grid: true
     property int period: 60
     readonly property var colors: ({
-                                       cpu: "#91aaff",
-                                       gpu: "#b8a2e3",
-                                       ram: "#85b5aa",
-                                       vram: "#dab48b"
-                                   })
-    onPointsChanged: requestPaint()
+            cpu: "#91aaff",
+            gpu: "#b8a2e3",
+            ram: "#85b5aa",
+            vram: "#dab48b"
+        })
+    property real lastSegment: 1
+    onLastSegmentChanged: requestPaint()
+    NumberAnimation {
+        id: segment
+        target: graph
+        property: "lastSegment"
+        from: 0
+        to: 1
+        duration: Theme.motion(graph, true)
+        easing.type: Theme.easing
+    }
+    readonly property bool shown: visible && !!graph.Window.window?.visible
+    onShownChanged: {
+        if (shown)
+            requestPaint();
+        else
+            segment.stop();
+    }
+    onPointsChanged: {
+        if (!shown)
+            return;
+        if (grid && points.length > 1 && Theme.motion(graph, true))
+            segment.restart();
+        else {
+            segment.stop();
+            lastSegment = 1;
+            requestPaint();
+        }
+    }
+
     onKeysChanged: requestPaint()
     onWidthChanged: requestPaint()
     onHeightChanged: requestPaint()
     onPaint: {
         const ctx = getContext("2d");
         ctx.reset();
-        const left = grid ? 41 : 0, top = grid ? 12 : 2, right = width - (grid ? 24 : 0), bottom = height - (grid ? 29 :
-                                                                                                                    2);
+        const left = grid ? 41 : 0, top = grid ? 12 : 2, right = width - (grid ? 24 : 0), bottom = height - (grid ? 29 : 2);
         if (right <= left || bottom <= top)
             return;
         if (grid) {
@@ -69,17 +97,17 @@ Canvas {
                 ctx.lineTo(right, y);
                 ctx.stroke();
                 ctx.textAlign = "center";
-                ctx.fillText(i === 4 ? "сейчас" : "−" + (period * (4 - i) / 4) + " с", left + (right - left) * i / 4,
-                             bottom + 20);
+                ctx.fillText(i === 4 ? "сейчас" : "−" + (period * (4 - i) / 4) + " с", left + (right - left) * i / 4, bottom + 20);
             }
             ctx.setLineDash([]);
         }
         for (const key of keys) {
-            let active = false;
+            let active = false, px = 0, py = 0;
             ctx.beginPath();
             ctx.strokeStyle = colors[key];
             ctx.lineWidth = grid ? 2 : 1.6;
-            for (const p of points) {
+            for (let index = 0; index < points.length; index++) {
+                const p = points[index];
                 if (p[key] === null || p[key] === undefined) {
                     active = false;
                     continue;
@@ -87,11 +115,15 @@ Canvas {
                 const start = points[0].x;
                 const fraction = grid ? p.x : (p.x - start) / Math.max(0.00001, 1 - start);
                 const x = left + (right - left) * fraction, y = bottom - (bottom - top) * p[key] / 100;
-                if (active && !p.gap)
+                if (active && !p.gap && index === points.length - 1)
+                    ctx.lineTo(px + (x - px) * lastSegment, py + (y - py) * lastSegment);
+                else if (active && !p.gap)
                     ctx.lineTo(x, y);
                 else
                     ctx.moveTo(x, y);
                 active = true;
+                px = x;
+                py = y;
             }
             ctx.stroke();
         }

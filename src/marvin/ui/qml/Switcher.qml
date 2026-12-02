@@ -23,7 +23,7 @@ Switch {
             color: toggle.checked ? "#f3f6ff" : "#a5adba"
             Behavior on x {
                 NumberAnimation {
-                    duration: panel.preferences.animations ? 150 : 0
+                    duration: Theme.motion(toggle); easing.type: Theme.easing
                 }
             }
         }

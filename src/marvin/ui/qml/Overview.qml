@@ -39,10 +39,11 @@ ColumnLayout {
             }
         }
         MarvinButton {
-            text: overview.width > 670 ? "Показать окно ответов" : ""
-            hint: "Показать окно ответов"
-            glyph: "monitor"
-            onClicked: panel.previewAnswer()
+            readonly property bool needsConnection: !panel.state.settings?.tunnel_id
+            text: needsConnection ? "Подключить ChatGPT" : "Окно ответов"
+            glyph: needsConnection ? "plug" : "monitor"
+            variant: needsConnection ? "primary" : "normal"
+            onClicked: shell.go("settings","",needsConnection ? 0 : 2)
         }
     }
     GridLayout {
@@ -157,82 +158,9 @@ ColumnLayout {
                 }
             }
         }
-        Card {
-            Layout.fillWidth: true
+        ConnectionStatus {
             Layout.preferredWidth: 392
-            spacing: 10
-            RowLayout {
-                Layout.fillWidth: true
-                Txt {
-                    text: "Подключение"
-                    size: 17
-                    strong: true
-                    Layout.fillWidth: true
-                }
-                Glyph {
-                    symbol: "plugs-connected"
-                }
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 12
-                Tile {
-                    glyph: shell.connected ? "plugs-connected" : shell.channel === "degraded" ? "warning" : "pulse"
-                    ink: shell.connectionInk
-                }
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 3
-                    Txt {
-                        text: shell.channel === "connected" ? "ChatGPT подключён" : shell.channel === "recent_activity"
-                                                              ? "Получен вызов через туннель" : "Канал OpenAI · "
-                                                                + shell.connectionLabel
-                        strong: true
-                        size: 15
-                        Layout.fillWidth: true
-                    }
-                    Txt {
-                        text: shell.channel === "unknown" && panel.state.last_call ? "Последний вызов Gateway · " + Theme.stamp(panel.state.last_call) : "Secure MCP Tunnel"
-                        size: 13
-                        color: Theme.muted
-                    }
-                }
-            }
-            Repeater {
-                model: [["Локальный runtime", panel.state.pid ? "Работает" : "Ожидание", panel.state.pid ? Theme.green :
-                                                                                                           Theme.amber],
-                    ["MCP на компьютере", panel.state.mcp === "listening" ? "Доступен" : "Ожидание", panel.state.mcp
-                     === "listening" ? Theme.green : Theme.amber], ["Процесс туннеля", Theme.status(
-                                                                        shell.tunnel.process), Theme.text],
-                    ["Канал с OpenAI", shell.connectionLabel, shell.connectionInk], ["Маршрут", Theme.status(
-                                                                                         panel.state.settings?.route
-                                                                                         ?.mode), Theme.text],
-                    ["Последний удалённый вызов", Theme.stamp(shell.tunnel.last_remote_call), Theme.text]]
-                Pair {
-                    required property var modelData
-                    Layout.fillWidth: true
-                    label: modelData[0]
-                    value: modelData[1]
-                    ink: modelData[2]
-                }
-            }
-            Txt {
-                text: "Изменения требуют подтверждения"
-                size: 13
-                color: Theme.muted
-            }
-            Rectangle {
-                Layout.fillWidth: true
-                height: 1
-                color: Theme.border
-            }
-            MarvinButton {
-                text: "Настроить подключение"
-                glyph: "caret-right"
-                variant: "link"
-                typeSize: 13
-                onClicked: shell.go("settings")
-            }
+            Layout.alignment: Qt.AlignTop
         }
     }
     RowLayout {

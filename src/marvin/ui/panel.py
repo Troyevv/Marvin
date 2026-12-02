@@ -786,6 +786,8 @@ class RuntimePanel(QObject):
                     "channel",
                     "channel_source",
                     "last_remote_call",
+                    "last_remote_request",
+                    "last_remote_outcome",
                     "control_http_status",
                 )
             },
@@ -873,6 +875,7 @@ class RuntimePanel(QObject):
             include={
                 "width",
                 "maxHeightPercent",
+                "heightMode",
                 "font",
                 "offset",
                 "duration",
@@ -1044,6 +1047,13 @@ class RuntimePanel(QObject):
             + "\n```"
         )
         return sample
+
+    @Slot(bool)
+    def updateOpenPreview(self, long_example):
+        if self.overlay.isVisible() and self.message and not self.message.get("id"):
+            self.show_message(
+                self.longPreviewContent if long_example else self.previewContent
+            )
 
     @Slot()
     def previewLongAnswer(self):

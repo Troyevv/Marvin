@@ -11,6 +11,7 @@ class Preferences(Model):
     dnd: bool = False
     animations: bool = True
     duration: int = Field(18, ge=3, le=120)
+    heightMode: Literal["auto", "fixed"] = "auto"
     maxHeightPercent: int = Field(60, ge=20, le=90)
     width: int = Field(490, ge=320, le=800)
     offset: int = Field(20, ge=0, le=100)

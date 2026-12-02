@@ -13,8 +13,8 @@ Item {
         anchors.centerIn: parent
         width: Math.min(420, parent.width - 24)
         spacing: 10
-        Glyph { symbol: empty.glyph; color: Theme.muted; Layout.alignment: Qt.AlignHCenter; Layout.preferredWidth: 30; Layout.preferredHeight: 30 }
-        Txt { text: empty.title; horizontalAlignment: Text.AlignHCenter; Layout.fillWidth: true; size: 17; strong: true }
+        Tile { glyph: empty.glyph; ink: Theme.blue; Layout.alignment: Qt.AlignHCenter; implicitWidth: 48; implicitHeight: 48 }
+        Txt { text: empty.title; horizontalAlignment: Text.AlignHCenter; Layout.fillWidth: true; size: 20; strong: true }
         Txt { text: empty.detail; horizontalAlignment: Text.AlignHCenter; Layout.fillWidth: true; size: 14; color: Theme.muted }
         MarvinButton { visible: empty.filters; Layout.alignment: Qt.AlignHCenter; text: "Сбросить фильтры"; onClicked: empty.resetRequested() }
     }

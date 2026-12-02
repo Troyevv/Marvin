@@ -2,17 +2,33 @@ pragma Singleton
 import QtQuick
 
 QtObject {
-    readonly property color bg: "#111214"
-    readonly property color surface: "#191b20"
-    readonly property color raised: "#22252c"
-    readonly property color border: "#2b2e35"
+    readonly property color bg: "#101318"
+    readonly property color surface: "#1a1e25"
+    readonly property color raised: "#262c36"
+    readonly property color border: "#363e49"
     readonly property color text: "#e9ecf2"
-    readonly property color muted: "#adb5c2"
+    readonly property color muted: "#b4bfce"
     readonly property color blue: "#92aaff"
     readonly property color green: "#8dceb1"
     readonly property color amber: "#dfbb83"
     readonly property color danger: "#eea0ab"
     readonly property string family: Qt.platform.os === "windows" ? "Segoe UI" : "Liberation Sans"
+    readonly property int micro: 130
+    readonly property int transition: 200
+    readonly property int easing: Easing.OutCubic
+    function motion(item, major) {
+        return panel.preferences.animations && item.visible && item.Window.window?.visible ? (major ? transition : micro) : 0;
+    }
+    function observationTime(value) {
+        if (!value) return "—";
+        const d = new Date(value);
+        return d.toDateString() === new Date().toDateString()
+            ? d.toLocaleTimeString(Qt.locale("ru_RU"), "HH:mm:ss")
+            : d.toLocaleString(Qt.locale("ru_RU"), "dd.MM.yy HH:mm:ss");
+    }
+    function outcome(s) {
+        return ({received:"Получен", succeeded:"Выполнен", failed:"Ошибка инструмента",permission_denied:"Доступ закрыт"})[s] || (s ? error(s) : "—");
+    }
     function metric(n) {
         return n === null || n === undefined ? "—" : Math.round(n).toString();
     }
@@ -30,8 +46,8 @@ QtObject {
     function channel(s) {
         return ({
                     connected: "Подключено",
-                    recent_activity: "Есть обмен",
-                    disconnected: "Отключено",
+                    recent_activity: "Обращение подтверждено",
+                    disconnected: "Туннель отключён",
                     degraded: "Ошибка канала",
                     connecting: "Подключение…"
                 })[s] || "Нет сведений";

@@ -16,6 +16,8 @@ Button {
     implicitWidth: contentItem.implicitWidth + (variant === "link" ? 6 : 24)
     horizontalPadding: variant === "link" ? 3 : 12
     hoverEnabled: true
+    scale: down ? 0.975 : 1
+    Behavior on scale { NumberAnimation { duration: Theme.motion(control); easing.type: Theme.easing } }
     Accessible.name: text || hint
     opacity: enabled ? 1 : 0.5
     contentItem: RowLayout {
@@ -59,7 +61,7 @@ Button {
         border.color: control.visualFocus ? Theme.blue : control.variant === "primary" ? Theme.blue : "#353942"
         Behavior on color {
             ColorAnimation {
-                duration: panel.preferences.animations ? 130 : 0
+                duration: Theme.motion(control); easing.type: Theme.easing
             }
         }
     }

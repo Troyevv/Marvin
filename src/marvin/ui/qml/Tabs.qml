@@ -36,7 +36,8 @@ Item {
                     anchors.bottom: parent.bottom
                     width: parent.width
                     height: 2
-                    visible: parent.selected
+                    opacity: parent.selected ? 1 : 0
+                    Behavior on opacity { NumberAnimation { duration: Theme.motion(tabs); easing.type: Theme.easing } }
                     color: Theme.blue
                 }
             }

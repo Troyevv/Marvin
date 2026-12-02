@@ -33,7 +33,7 @@ Card {
             color: Theme.text
         }
         Txt {
-            visible: percent && metricCard.width > 245
+            visible: percent && metricCard.width > 245 && h[index === 0 ? "cpuTemp" : "gpuTemp"] != null
             text: h[index === 0 ? "cpuTemp" : "gpuTemp"] != null ? Theme.metric(h[index === 0 ? "cpuTemp" : "gpuTemp"])
                                                                    + " °C" : "Темп. —"
             size: 12
@@ -55,7 +55,7 @@ Card {
     }
     Txt {
         text: index === 0 ? (h.cpuName || "Нет данных") : index === 1 ? (h.gpuName || "Датчик GPU недоступен") : value
-                                                                        == null ? "Нет данных от провайдера" :
+                                                                        == null ? "Измерение недоступно" :
                                                                                   Theme.metric(value)
                                                                                   + "% памяти используется"
         size: 13
@@ -71,7 +71,7 @@ Card {
         ink: index === 2 ? "#85b5aa" : "#dab48b"
     }
     Chart {
-        visible: spark
+        visible: spark && metricCard.value != null
         Layout.fillWidth: true
         Layout.fillHeight: true
         Layout.minimumHeight: 30

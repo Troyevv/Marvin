@@ -184,7 +184,8 @@ ApplicationWindow {
                                 width: parent.width
                                 height: 2
                                 color: Theme.blue
-                                visible: shell.page === modelData[0]
+                                opacity: shell.page === modelData[0] ? 1 : 0
+                                Behavior on opacity { NumberAnimation { duration: Theme.motion(navBtn); easing.type: Theme.easing } }
                             }
                         }
                     }
@@ -236,34 +237,6 @@ ApplicationWindow {
                     y: frame.width < 700 ? 23 : frame.width < 1150 ? 25 : 30
                     width: scroller.width - 2 * x
                     spacing: 18
-                    Card {
-                        visible: ["stopped", "exited"].includes(shell.tunnel.process) && !shell.tunnel.stage && !!panel.state.pid
-                        objectName: "remoteOfflineBanner"
-                        Layout.fillWidth: true
-                        Layout.minimumHeight: 70
-                        pad: 14
-                        color: "#2c2720"
-                        border.color: "#4b4030"
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: 12
-                            Glyph {
-                                symbol: "shield-check"
-                                color: Theme.amber
-                            }
-                            Txt {
-                                Layout.fillWidth: true
-                                text: "Управляемый туннель остановлен. Локальные модули продолжают работу."
-                                color: Theme.amber
-                            }
-                            MarvinButton {
-                                text: "Подключение"
-                                variant: "ghost"
-                                visible: shell.page !== "settings" || shell.settingsTab !== 0
-                                onClicked: shell.go("settings", "", 0)
-                            }
-                        }
-                    }
                     Notice {
                         Layout.fillWidth: true
                         visible: !!panel.errorText
@@ -277,6 +250,8 @@ ApplicationWindow {
                     }
                     Loader {
                         id: mainLoader
+                        onLoaded: if (Theme.motion(mainLoader,true)) pageEnter.restart()
+                        NumberAnimation { id: pageEnter; target: mainLoader; property: "opacity"; from: 0.65; to: 1; duration: Theme.motion(mainLoader,true); easing.type: Theme.easing }
                         Layout.fillWidth: true
                         Layout.preferredHeight: item ? item.implicitHeight : 0
                         source: ({
@@ -305,7 +280,7 @@ ApplicationWindow {
                         color: panel.state.pid ? Theme.green : Theme.amber
                     }
                     Txt {
-                        text: panel.state.pid ? "Runtime работает" : "Ожидание runtime"
+                        text: panel.state.pid ? "Сервис работает" : "Запуск сервиса…"
                         color: Theme.muted
                         size: 13
                     }

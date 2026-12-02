@@ -231,14 +231,40 @@ class ClientTest(unittest.TestCase):
         settings = Settings(connect_at_start=True)
         self.assertEqual(runtime.status(settings)["channel"], "unknown")
         for tag in (None, "", "wrong-process", "неверный"):
-            runtime.observed_call(tag)
+            runtime.request_received(tag, "local")
         self.assertIsNone(runtime.status(settings)["last_remote_call"])
-        runtime.observed_call("child-tag")
+        runtime.request_received("child-tag", "first")
+        self.assertIsNone(runtime.status(settings)["last_remote_call"])
+        runtime.request_finished("child-tag", "first", "succeeded")
         self.assertEqual(runtime.status(settings)["channel"], "recent_activity")
         runtime.last_remote_tick -= 121
         stale = runtime.status(settings)
         self.assertEqual(stale["channel"], "unknown")
         self.assertIsNotNone(stale["last_remote_call"])
+
+    def test_latest_delivery_and_older_completions_across_reconnect(self):
+        tunnel = Tunnel(self.profile, 8765, "")
+        settings = Settings()
+        tunnel.transport_tag = "first-child"
+        tunnel.request_received("first-child", "a")
+        tunnel.request_received("first-child", "b")
+        tunnel.request_finished("first-child", "b", "permission_denied")
+        tunnel.request_finished("first-child", "a", "succeeded")
+        observed = tunnel.status(settings)
+        self.assertEqual(observed["last_remote_request_id"], "b")
+        self.assertEqual(observed["last_remote_outcome"], "permission_denied")
+        self.assertIsNotNone(observed["last_remote_call"])
+        tunnel.stop()
+        tunnel.user_disconnected = True
+        self.assertEqual(tunnel.status(settings)["channel"], "disconnected")
+        tunnel.user_disconnected = False
+        tunnel.transport_tag = "second-child"
+        tunnel.request_received("first-child", "stale")
+        tunnel.request_finished("first-child", "b", "succeeded")
+        state = tunnel.status(settings)
+        self.assertEqual(state["channel"], "unknown")
+        self.assertEqual(state["last_remote_request_id"], "b")
+        self.assertEqual(state["last_remote_outcome"], "permission_denied")
 
     def test_connection_denial_and_recovery(self):
         runtime = Tunnel(self.profile, 8765, "")
@@ -266,7 +292,11 @@ class ClientTest(unittest.TestCase):
                 component("control-plane", "ok", "idle"),
                 mcp,
             ]
-            self.assertIn("HTTP 403", runtime.status(settings)["error"])
+            runtime.transport_tag = "child"
+            runtime.request_received("child", "before-outage")
+            failed = runtime.status(settings)
+            self.assertEqual(failed["channel"], "degraded")
+            self.assertIn("HTTP 403", failed["error"])
             self.assertIsNone(runtime.status(settings)["error"])
 
     @unittest.skipUnless(

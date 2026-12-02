@@ -98,7 +98,6 @@ def drive_panel(channel, access, profile, focus, shutdown, token):
                 and p.snapshot["tunnel"].get("pid") != previous
             )
         )
-        p.grant("read", True)
         (root / ("ready-" + stage)).write_text(
             json.dumps(
                 {
@@ -114,6 +113,20 @@ def drive_panel(channel, access, profile, focus, shutdown, token):
                 }
             )
         )
+        wait(
+            lambda: (
+                p.snapshot["tunnel"].get("last_remote_outcome") == "permission_denied"
+                and w.property("channel") in ("recent_activity", "connected")
+            )
+        )
+        assert (
+            p.snapshot["tunnel"]["last_remote_request"]
+            and not p.snapshot["tunnel"]["last_remote_call"]
+        )
+        status_id = p.snapshot["tunnel"]["last_remote_request_id"]
+        assert visual_item(w, "lastRemoteRequest").property("text") != "—"
+        p.grant("read", True)
+        (root / ("granted-" + stage)).write_text(status_id)
         wait(
             lambda: (
                 p.snapshot["tunnel"].get("last_remote_call")
@@ -152,6 +165,7 @@ def drive_panel(channel, access, profile, focus, shutdown, token):
                 item.forceActiveFocus()
                 QTest.keyClick(w, Qt.Key.Key_Left)
                 QTest.keyClick(w, Qt.Key.Key_Left)
+            p.preference("heightMode", "fixed")
             p.setNumber("maxHeightPercent", 30)
             click(w, "overlay-animations")
             click(w, "overlay-dnd")

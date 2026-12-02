@@ -15,6 +15,12 @@ Window {
     width: 490
     height: box.boundedHeight(availableHeight)
     opacity: panel.preferences.opacity / 100
+    property bool contentResize: false
+    Behavior on height {
+        enabled: overlay.contentResize && overlay.visible && panel.preferences.animations
+        NumberAnimation { duration: Theme.micro; easing.type: Theme.easing }
+    }
+    Timer { id: resizeEnd; interval: Theme.transition; onTriggered: overlay.contentResize=false }
     property string closeReason: ""
     function finish(reason) {
         if (closeReason)
@@ -27,7 +33,7 @@ Window {
         target: box
         property: "opacity"
         to: 0
-        duration: panel.preferences.animations ? 120 : 0
+        duration: Theme.motion(box)
         onFinished: panel.closeAnswer(overlay.closeReason)
     }
     onClosing: function (event) {
@@ -36,7 +42,11 @@ Window {
     }
     Connections {
         target: panel
+        function onPreferencesChanged() { overlay.contentResize=false; }
         function onMessageChanged() {
+            overlay.contentResize=overlay.visible && !!panel.answer.title;
+            if (overlay.contentResize) resizeEnd.restart();
+
             fadeOut.stop();
             overlay.closeReason = "";
             overlay.pinned = !!panel.answer.persistent;
@@ -51,7 +61,7 @@ Window {
         objectName: "answerEntrance"
         from: panel.preferences.animations ? 0.55 : 1
         to: 1
-        duration: panel.preferences.animations ? 140 : 0
+        duration: Theme.motion(box)
     }
     Timer {
         objectName: "answerTimer"

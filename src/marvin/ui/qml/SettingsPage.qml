@@ -74,8 +74,19 @@ ColumnLayout {
                         onActivated: index => panel.preference("screen", index ? model[index] : "")
                     }
                 }
+                SettingRow {
+                    Layout.fillWidth: true
+                    title: "Высота окна"
+                    description: panel.preferences.heightMode === "fixed" ? "Одинаковая для любого ответа" : "По длине ответа до заданного предела"
+                    Choice {
+                        objectName: "overlay-heightMode"
+                        model: ["Автоматическая", "Фиксированная"]
+                        currentIndex: panel.preferences.heightMode === "fixed" ? 1 : 0
+                        onActivated: index => panel.preference("heightMode", index ? "fixed" : "auto")
+                    }
+                }
                 Repeater {
-                    model: [["width", "Ширина карточки", 320, 800, " px"], ["maxHeightPercent", "Максимальная высота окна", 20, 90, "%"], ["font", "Размер текста", 15, 24, " px"],
+                    model: [["width", "Ширина карточки", 320, 800, " px"], ["maxHeightPercent", panel.preferences.heightMode === "fixed" ? "Высота окна" : "Максимальная высота", 20, 90, "%"], ["font", "Размер текста", 15, 24, " px"],
                         ["opacity", "Непрозрачность", 60, 100, "%"], ["offset", "Отступ от края", 0, 100, " px"], ["duration",
                                                                                                                    "Время показа",
                                                                                                                    3, 120, " сек"]]
@@ -171,7 +182,7 @@ ColumnLayout {
                         text: stage.longExample ? "Короткий пример" : "Пример длинного ответа"
                         glyph: "file-text"
                         objectName: "toggleLongPreview"
-                        onClicked: { stage.longExample = !stage.longExample; stage.dismissed = false }
+                        onClicked: { stage.longExample = !stage.longExample; stage.dismissed = false; panel.updateOpenPreview(stage.longExample) }
                     }
                 }
                 Card {
@@ -189,10 +200,10 @@ ColumnLayout {
                     }
                     SettingRow {
                         Layout.fillWidth: true
-                        title: "Плавное появление"
+                        title: "Анимации интерфейса"
                         Switcher {
                             objectName: "overlay-animations"
-                            label: "Плавное появление"
+                            label: "Анимации интерфейса"
                             checked: panel.preferences.animations
                             onClicked: panel.preference("animations", checked)
                         }
@@ -370,6 +381,16 @@ ColumnLayout {
                         Layout.fillWidth: true
                         label: "Закрытие окна"
                         value: "Скрывать в трей"
+                    }
+                    SettingRow {
+                        Layout.fillWidth: true
+                        title: "Анимации интерфейса"
+                        description: "Переходы, индикаторы и окно ответов"
+                        Switcher {
+                            label: "Анимации интерфейса"
+                            checked: panel.preferences.animations
+                            onClicked: panel.preference("animations", checked)
+                        }
                     }
                     SettingRow {
                         Layout.fillWidth: true

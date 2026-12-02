@@ -31,7 +31,7 @@ class OverlayGeometryTests(unittest.TestCase):
             ]
             config = directory / "screens.json"
             config.write_text(json.dumps(dict(screens=screens)), encoding="utf8")
-            for stage in ("apply", "reopen", "height", "height125"):
+            for stage in ("apply", "reopen", "height", "height125", "height150"):
                 run = subprocess.run(
                     [sys.executable, __file__, stage, temp],
                     cwd=directory,
@@ -43,7 +43,10 @@ class OverlayGeometryTests(unittest.TestCase):
                         "QT_QPA_PLATFORM": "offscreen:configfile=screens.json",
                         "QT_QUICK_BACKEND": "software",
                         "PYTHONFAULTHANDLER": "1",
-                        "QT_SCALE_FACTOR": "1.25" if stage == "height125" else "1",
+                        "QT_SCALE_FACTOR": {
+                            "height125": "1.25",
+                            "height150": "1.5",
+                        }.get(stage, "1"),
                     },
                 )
                 self.assertEqual(
@@ -106,7 +109,51 @@ def exercise(stage, directory):
             p.setNumber("maxHeightPercent", 90)
             p.previewAnswer()
             QTest.qWait(100)
+            for width, font in ((320, 24), (490, 16), (650, 19)):
+                p.setNumber("width", width)
+                p.setNumber("font", font)
+                QTest.qWait(90)
+                for win in (pop, w):
+                    body = visual_item(win, "answerMarkdown")
+                    foot = visual_item(win, "answerFooter")
+                    assert body.height() + 1 >= body.property("contentHeight"), (
+                        width,
+                        font,
+                        body.height(),
+                        body.property("contentHeight"),
+                    )
+                    assert (
+                        body.mapToScene(QPointF(0, body.height())).y()
+                        <= foot.mapToScene(QPointF(0, 0)).y()
+                    )
+            p.setNumber("width", 490)
+            p.setNumber("font", 16)
+            QTest.qWait(80)
             small_height = pop.height()
+            click(w, "overlay-heightMode")
+            QTest.qWait(100)
+            click(w, "overlay-heightMode-option-1")
+            QTest.qWait(130)
+            assert p.prefs.heightMode == "fixed"
+            fixed = round(pop.screen().availableGeometry().height() * 0.9)
+            assert pop.height() == fixed == inline.height() and fixed > small_height
+            click(w, "toggleLongPreview")
+            QTest.qWait(240)
+            assert (
+                pop.height() == fixed
+                and "Параметры окна" in p.message["content_markdown"]
+            )
+            click(w, "toggleLongPreview")
+            QTest.qWait(240)
+            assert (
+                pop.height() == fixed
+                and "Параметры окна" not in p.message["content_markdown"]
+            )
+            click(w, "overlay-heightMode")
+            QTest.qWait(100)
+            click(w, "overlay-heightMode-option-0")
+            QTest.qWait(120)
+            assert p.prefs.heightMode == "auto" and pop.height() == small_height
             assert pop.screen() == app.primaryScreen()
             click(w, "toggleLongPreview")
             click(w, "previewOverlay")
@@ -127,7 +174,7 @@ def exercise(stage, directory):
             QTest.qWait(100)
             actual_area = pop.screen().availableGeometry()
             assert (
-                abs(pop.devicePixelRatio() - (1.25 if stage == "height125" else 1))
+                abs(pop.devicePixelRatio() - float(os.environ["QT_SCALE_FACTOR"]))
                 < 0.01
             )
             # The settings slider is a production control. Inspect a real second window
@@ -136,6 +183,10 @@ def exercise(stage, directory):
 
             def check_height():
                 expected = round(actual_area.height() * p.prefs.maxHeightPercent / 100)
+                expected = max(
+                    expected,
+                    int(inline.property("chromeHeight") + p.prefs.font * 1.45 + 0.999),
+                )
                 assert pop.height() == expected and inline.height() == expected, (
                     pop.height(),
                     inline.height(),
@@ -184,6 +235,18 @@ def exercise(stage, directory):
                 )
 
             scroll(pop, markdown)
+            for _ in range(40):
+                if markdown.property("atYEnd"):
+                    break
+                scroll(pop, markdown)
+            assert (
+                markdown.property("atYEnd")
+                and markdown.property("contentY") + markdown.height()
+                >= markdown.property("contentHeight") - 1
+            ), [
+                markdown.property(k)
+                for k in ("contentY", "originY", "height", "contentHeight", "atYEnd")
+            ]
             assert before == (bounds(header), bounds(footer))
             click(pop, "pinAnswer")
             assert pop.property("pinned")

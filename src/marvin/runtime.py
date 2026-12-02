@@ -231,6 +231,7 @@ class Management:
                 await self.configure(
                     self.settings.model_copy(update={"connect_at_start": False})
                 )
+                self.tunnel.user_disconnected = True
             case "audit":
                 return await asyncio.to_thread(
                     self.jobs.operations.history, cmd.cursor, cmd.limit

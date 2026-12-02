@@ -41,16 +41,28 @@ Window {
         scroll.contentY = 0;
         deny.forceActiveFocus();
     }
+    function dismiss() {
+        if (consentKey || !panel.preferences.animations) { panel.closeDialog(); return; }
+        if (!dismissal.running) dismissal.start();
+    }
+    onDChanged: { dismissal.stop(); sheet.opacity = 1; }
+    function animateVisibility() {
+        if (visible && panel.preferences.animations) entrance.restart();
+        else { entrance.stop(); dismissal.stop(); sheet.opacity=1; }
+    }
+    NumberAnimation { id: entrance; target: sheet; property: "opacity"; from: 0.86; to: 1; duration: Theme.transition; easing.type: Theme.easing }
+    NumberAnimation { id: dismissal; target: sheet; property: "opacity"; to: 0.55; duration: Theme.micro; easing.type: Theme.easing; onFinished: panel.closeDialog() }
     onClosing: function (event) {
         event.accepted = false;
-        panel.closeDialog();
+        dismiss();
     }
     Shortcut {
         sequence: "Escape"
         enabled: dialog.visible
-        onActivated: panel.closeDialog()
+        onActivated: dialog.dismiss()
     }
     ColumnLayout {
+        id: sheet
         anchors.fill: parent
         anchors.margins: 22
         spacing: 14
@@ -74,7 +86,7 @@ Window {
                 glyph: "x"
                 hint: "Закрыть"
                 variant: "ghost"
-                onClicked: panel.closeDialog()
+                onClicked: dialog.dismiss()
             }
         }
         Rectangle {
@@ -282,7 +294,7 @@ Window {
                 id: deny
                 objectName: "declineDecision"
                 text: ["plan", "capture"].includes(dialog.kind) ? "Отклонить" : "Закрыть"
-                onClicked: panel.closeDialog()
+                onClicked: dialog.dismiss()
             }
             MarvinButton {
                 objectName: "approveDecision"
@@ -305,11 +317,14 @@ Window {
             }
         }
     }
-    onVisibleChanged: if (visible) {
+    onVisibleChanged: {
+        animateVisibility();
+        if (visible) {
                           height = Math.min(Screen.desktopAvailableHeight - 45, Math.min(760, Math.max(360,
                                                                                                        contents.implicitHeight
                                                                                                        + 160)));
                           scroll.contentY = 0;
                           deny.forceActiveFocus();
                       }
+    }
 }

@@ -83,6 +83,30 @@ class ProfileRelaunchTests(unittest.TestCase):
                             if failure.exists()
                             else "UI did not start"
                         )
+                        denied = command_for(
+                            "tools/call", dict(name="marvin_get_status", arguments={})
+                        )
+                        denied["request_id"] = "denied-" + stage
+                        inbox.put(denied)
+                        refused = outbox.get(timeout=32)["resp_json"]["result"]
+                        self.assertTrue(refused["isError"])
+                        error = refused["structuredContent"]
+                        self.assertEqual(error["code"], "permission_denied")
+                        marker = base / ("granted-" + stage)
+                        end = time.monotonic() + 32
+                        while (
+                            not marker.exists()
+                            and time.monotonic() < end
+                            and not failure.exists()
+                        ):
+                            time.sleep(0.04)
+                        self.assertTrue(
+                            marker.exists(),
+                            failure.read_text(encoding="utf8")
+                            if failure.exists()
+                            else "No QML evidence for denial",
+                        )
+                        self.assertEqual(marker.read_text(), error["request_id"])
                         command = command_for(
                             "tools/call", dict(name="probe_get_state", arguments={})
                         )
@@ -118,6 +142,13 @@ class ProfileRelaunchTests(unittest.TestCase):
                     ),
                     json.loads((base / "expected.json").read_text()),
                 )
+                import pysqlite3
+                from contextlib import closing
+
+                with closing(pysqlite3.connect(profile / "core.sqlite")) as db:
+                    self.assertEqual(
+                        db.execute("SELECT count(*) FROM messages").fetchone()[0], 0
+                    )
                 persisted = Settings.model_validate_json(
                     (profile / "settings.json").read_bytes()
                 )

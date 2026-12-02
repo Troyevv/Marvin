@@ -1,0 +1,108 @@
+import QtQuick
+import QtQuick.Layouts
+
+Card {
+    id: status
+    property bool detailed: false
+    readonly property var tunnel: shell.tunnel
+    readonly property bool denied: tunnel.last_remote_outcome === "permission_denied"
+    Behavior on statusInk { ColorAnimation { duration: Theme.motion(status, true); easing.type: Theme.easing } }
+    property color statusInk: shell.connectionInk
+    Layout.fillWidth: true
+    spacing: 14
+    RowLayout {
+        Layout.fillWidth: true
+        Tile {
+            glyph: shell.connected ? "plugs-connected" : shell.channel === "degraded" ? "warning" : "plug"
+            ink: status.statusInk
+        }
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 3
+            Txt {
+                text: "Связь с ChatGPT"
+                color: Theme.muted
+                size: 14
+            }
+            Txt {
+                Layout.fillWidth: true
+                text: shell.connectionLabel
+                strong: true
+                size: 20
+            }
+        }
+    }
+    Txt {
+        Layout.fillWidth: true
+        text: !panel.state.settings ? "Получаем состояние локального сервиса…" : shell.channel === "disconnected" ? "Туннель остановлен. Чтобы возобновить обмен, подключитесь снова." : shell.channel === "degraded" ? tunnel.error || "Клиент сообщил об ошибке соединения." : denied ? "Последний запрос доставлен. Для выполнения требовалось локальное разрешение." : !panel.state.settings.tunnel_id ? "Для первого подключения укажите Tunnel ID и ключ из ChatGPT." : shell.channel === "unknown" ? "Пока нет подтверждения от канала. Время появится после обращения из ChatGPT." : shell.channel === "connecting" ? "Клиент устанавливает соединение." : "Канал принимает запросы из ChatGPT."
+        size: 15
+        color: Theme.muted
+    }
+    Rectangle {
+        Layout.fillWidth: true
+        implicitHeight: 1
+        color: Theme.border
+    }
+    RowLayout {
+        Layout.fillWidth: true
+        Txt {
+            text: "Последнее обращение"
+            size: 14
+            color: Theme.muted
+            Layout.fillWidth: true
+        }
+        Txt {
+            objectName: "lastRemoteRequest"
+            text: Theme.observationTime(status.tunnel.last_remote_request)
+            size: 15
+            strong: true
+        }
+    }
+    MarvinButton {
+        visible: status.denied || !status.detailed
+        text: status.denied ? "Открыть разрешения" : "Настроить подключение"
+        glyph: status.denied ? "shield-check" : "gear-six"
+        variant: "normal"
+        onClicked: shell.go("settings", "", status.denied ? 1 : 0)
+    }
+    Disclosure {
+        visible: status.detailed
+        Layout.fillWidth: true
+        title: "Диагностика соединения"
+        Repeater {
+            model: [["Локальный MCP", panel.state.mcp === "listening" ? "Доступен" : "Ожидание"], ["Управляемый клиент", Theme.status(status.tunnel.process)], ["Версия клиента", status.tunnel.client_version || "—"], ["Маршрут", Theme.status(panel.state.settings?.route?.mode)], ["Порт прокси", Theme.status(status.tunnel.proxy)], ["Канал OpenAI", shell.connectionLabel], ["Ответ диагностики клиента", Theme.status(status.tunnel.control_plane)], ["Готовность клиента", Theme.status(status.tunnel.client_readiness)], ["Проверка MCP клиентом", Theme.status(status.tunnel.mcp_probe)], ["Результат последнего запроса", Theme.outcome(status.tunnel.last_remote_outcome)], ["ID последнего запроса", status.tunnel.last_remote_request_id || "—"], ["Успешный удалённый вызов", Theme.observationTime(status.tunnel.last_remote_call)], ["Успешный вызов Gateway любого клиента", Theme.observationTime(panel.state.last_call)]]
+            Pair {
+                required property var modelData
+                Layout.fillWidth: true
+                label: modelData[0]
+                value: modelData[1]
+            }
+        }
+        Txt {
+            visible: !!status.tunnel.notice
+            Layout.fillWidth: true
+            text: status.tunnel.notice || ""
+            color: Theme.muted
+        }
+    }
+    Txt {
+        visible: !!status.tunnel.stage
+        Layout.fillWidth: true
+        text: status.tunnel.stage || ""
+        color: Theme.blue
+    }
+    Notice {
+        visible: !!status.tunnel.error && shell.channel !== "degraded"
+        Layout.fillWidth: true
+        warning: true
+        message: status.tunnel.error || ""
+    }
+    MarvinButton {
+        visible: status.detailed && (status.tunnel.process === "running" || !!status.tunnel.stage)
+        text: "Отключить и отозвать доступ"
+        glyph: "link-break"
+        variant: "link"
+        enabled: !panel.action
+        onClicked: panel.stopAccess()
+    }
+}

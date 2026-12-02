@@ -7,23 +7,32 @@ Rectangle {
     property bool pinned: false
     property bool interactive: true
     readonly property bool hovered: hover.hovered
-    readonly property bool compactChrome: height < 200
-    function boundedHeight(limit) { return Math.min(limit, Math.max(170, naturalHeight)); }
-    readonly property real naturalHeight: body.naturalHeight + 155
+    readonly property bool compactChrome: (panel.overlayGeometry.maxHeight || 510) < 200
+    readonly property int inset: compactChrome ? 6 : 16
+    readonly property int gap: compactChrome ? 2 : 8
+    readonly property real chromeHeight: 2 * inset + 4 * gap + header.implicitHeight + titleLabel.implicitHeight + divider.implicitHeight + footer.implicitHeight
+    readonly property real naturalHeight: Math.ceil(chromeHeight + body.naturalHeight)
+    function boundedHeight(limit) {
+        const minimum = Math.ceil(chromeHeight + panel.preferences.font * 1.45);
+        return Math.max(minimum, panel.preferences.heightMode === "fixed" ? limit : Math.min(limit, naturalHeight));
+    }
     signal pinRequested
     signal closeRequested(string reason)
     radius: 12
     color: "#1e222b"
     border.color: "#424b5f"
-    component Action: MarvinButton { implicitHeight: card.compactChrome ? 28 : 37 }
+    component Action: MarvinButton {
+        implicitHeight: card.compactChrome ? 28 : 37
+    }
     HoverHandler {
         id: hover
     }
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: card.compactChrome ? 6 : 16
-        spacing: card.compactChrome ? 2 : 8
+        anchors.margins: card.inset
+        spacing: card.gap
         RowLayout {
+            id: header
             objectName: "answerHeader"
             Layout.fillWidth: true
             Glyph {
@@ -59,6 +68,7 @@ Rectangle {
             }
         }
         Txt {
+            id: titleLabel
             text: card.message.title || ""
             strong: true
             size: 18
@@ -76,11 +86,13 @@ Rectangle {
             markdown: card.message.content_markdown || ""
         }
         Rectangle {
+            id: divider
             Layout.fillWidth: true
-            height: 1
-            color: "#363c47"
+            implicitHeight: 1
+            color: Theme.border
         }
         RowLayout {
+            id: footer
             objectName: "answerFooter"
             Layout.fillWidth: true
             Txt {

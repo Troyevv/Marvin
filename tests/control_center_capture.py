@@ -231,6 +231,43 @@ def capture_panel(channel, access, profile, focus, shutdown, token):
         shot("connection-error")
         assert panel.problem
         panel.clearError()
+        # Measure the real top-level popup in every content/mode combination.
+        # A visual sample never enters the runtime message queue.
+        popup = panel.overlay
+        panel.setNumber("maxHeightPercent", 70)
+        heights = {}
+        native_windows = os.name == "nt" and app.platformName() == "windows"
+        for mode in ("auto", "fixed"):
+            panel.preference("heightMode", mode)
+            heights[mode] = {}
+            for name, preview in (
+                ("short", panel.previewAnswer),
+                ("long", panel.previewLongAnswer),
+            ):
+                preview()
+                spin(0.35)
+                body = visual_item(popup, "answerMarkdown")
+                if name == "short":
+                    assert body.height() + 1 >= body.property("contentHeight")
+                assert popup.isVisible()
+                if native_windows:
+                    import win32gui
+
+                    _, y1, _, y2 = win32gui.GetWindowRect(int(popup.winId()))
+                    height = y2 - y1
+                    assert (
+                        abs(height - round(popup.height() * popup.devicePixelRatio()))
+                        <= 1
+                    )
+                else:
+                    height = popup.height()
+                heights[mode][name] = height
+                shot("preview-" + mode + "-" + name, popup)
+        assert heights["auto"]["short"] < heights["auto"]["long"], heights
+        assert heights["fixed"]["short"] == heights["fixed"]["long"], heights
+        (out / "overlay-modes.json").write_text(json.dumps(heights), encoding="utf8")
+        panel.closeAnswer("dismissed")
+        panel.resetOverlay()
         panel.grant("message", True)
         payload = dict(
             message_id="acceptance-message",

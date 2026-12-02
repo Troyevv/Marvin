@@ -270,6 +270,10 @@ class Tunnel:
         self.health = None
         self.observation_lock = threading.Lock()
         self.transport_tag = None
+        self.user_disconnected = False
+        self.last_request = None
+        self.last_request_id = None
+        self.last_outcome = None
         self.last_remote = None
         self.last_remote_tick = None
         self.error = None
@@ -288,6 +292,7 @@ class Tunnel:
             return
         if cancel is None:
             cancel = threading.Event()
+        self.user_disconnected = False
         self.stage = "Проверка совместимости tunnel-client…"
         try:
             if not settings.tunnel_id:
@@ -331,16 +336,30 @@ class Tunnel:
         finally:
             self.stage = None
 
-    def observed_call(self, tag):
+    def current_transport(self, tag):
+        return bool(
+            isinstance(tag, str)
+            and tag.isascii()
+            and self.transport_tag
+            and secrets.compare_digest(tag, self.transport_tag)
+        )
+
+    def request_received(self, tag, request_id):
         with self.observation_lock:
-            if (
-                isinstance(tag, str)
-                and tag.isascii()
-                and self.transport_tag
-                and secrets.compare_digest(tag, self.transport_tag)
-            ):
-                self.last_remote = now()
+            if self.current_transport(tag):
+                self.last_request = now()
+                self.last_request_id = request_id
+                self.last_outcome = "received"
                 self.last_remote_tick = time.monotonic()
+
+    def request_finished(self, tag, request_id, outcome):
+        with self.observation_lock:
+            if not self.current_transport(tag):
+                return
+            if outcome == "succeeded":
+                self.last_remote = now()
+            if request_id == self.last_request_id:
+                self.last_outcome = outcome
 
     def status(self, settings):
         route = settings.route
@@ -408,11 +427,19 @@ class Tunnel:
                 )
         health = result["control_plane"]
         with self.observation_lock:
-            result["last_remote_call"] = self.last_remote
+            result.update(
+                last_remote_call=self.last_remote,
+                last_remote_request=self.last_request,
+                last_remote_request_id=self.last_request_id,
+                last_remote_outcome=self.last_outcome,
+            )
             tick = self.last_remote_tick
         result["channel_source"] = "no_observation"
         if result["process"] == "running" and health.startswith("ok/"):
             channel = "connected"
+            result["channel_source"] = "health"
+        elif health.startswith(("error/", "degraded/", "warning/")):
+            channel = "degraded"
             result["channel_source"] = "health"
         elif (
             result["process"] == "running"
@@ -420,10 +447,10 @@ class Tunnel:
             and time.monotonic() - tick < 120
         ):
             channel = "recent_activity"
-            result["channel_source"] = "successful_call"
-        elif health.startswith(("error/", "degraded/", "warning/")):
-            channel = "degraded"
-            result["channel_source"] = "health"
+            result["channel_source"] = "delivered_request"
+        elif self.user_disconnected or result["process"] == "exited":
+            channel = "disconnected"
+            result["channel_source"] = "managed_transport"
         elif self.stage:
             channel = "connecting"
             result["channel_source"] = "startup"

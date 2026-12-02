@@ -7,12 +7,29 @@ Flickable {
     property string markdown: ""
     property int textSize: 16
     readonly property var blocks: panel.markdown(markdown)
-    readonly property real naturalHeight: blocksColumn.implicitHeight
+    readonly property real naturalHeight: Math.ceil(blocksColumn.implicitHeight) + 4
     contentWidth: width
-    contentHeight: blocksColumn.implicitHeight + 4
+    contentHeight: naturalHeight
     boundsBehavior: Flickable.StopAtBounds
     clip: true
     onMarkdownChanged: contentY = 0
+    WheelHandler {
+        target: null
+        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+        onWheel: event => {
+            const horizontal = event.pixelDelta.x || event.angleDelta.x;
+            const vertical = event.pixelDelta.y || event.angleDelta.y;
+            const previous = view.contentY;
+            if (Math.abs(horizontal) > Math.abs(vertical) || !vertical) {
+                event.accepted = false;
+                return;
+            }
+            view.cancelFlick();
+            const delta = event.pixelDelta.y || event.angleDelta.y / 120 * 3 * view.textSize;
+            view.contentY = Math.max(view.originY, Math.min(view.originY + Math.max(0, view.contentHeight - view.height), previous - delta));
+            event.accepted = previous !== view.contentY;
+        }
+    }
     ScrollBar.vertical: MarvinScrollBar {}
     component Formatted: TextEdit {
         readOnly: true
