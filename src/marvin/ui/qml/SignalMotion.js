@@ -48,6 +48,7 @@ function create(profile, source, count) {
         p: rand() * 6.283,
         r: .35 + rand() * .85
     }));
+    for (const particle of particles) particle.envelope = env(particle.u);
     const dust = Array.from({
         length: 65
     }, () => ({
@@ -92,6 +93,7 @@ function create(profile, source, count) {
         dust: dust,
         paths: paths,
         samples: samples,
+        envelope: Array.from({length: 145}, (_, i) => env(i/144)),
         rgb: profile === 'marvin' ? [166, 212, 255] : [255, 181, 94],
         amp: 0,
         scatter: 0
@@ -181,16 +183,16 @@ function paint(ctx, w, h, profile, mode, t, clock, intensity, model, dt) {
         scale = Math.min(1, w / 440),
         ls = Math.min(w * .76 / 340, 1);
     ctx.clearRect(0, 0, w, h);
-    glow(ctx, w / 2, cy, w * .62, c, .055 + amp * .001);
+    if (boot) glow(ctx, w / 2, cy, w * .62, c, .055 + amp * .001);
     for (const p of model.dust) {
         ctx.fillStyle = `rgba(${c},${(.025+p.z*.085)*(.6+.4*Math.sin(clock+p.p))})`;
         ctx.fillRect(p.x * w, mar ? (p.y * h - clock * (2 + p.z * 6) % h + h) % h : p.y * h, .7 + p.z, .7 + p.z)
     }
 
-    function wave(u, k = 0) {
+    function wave(u, k = 0, envelope = env(u)) {
         let v = mar ? Math.sin(u * 36 - clock * 4 + k) * .62 + Math.sin(u * 81 + clock * 5 + k * .7) * .23 + Math.sin(u * 13 - clock * 2) * .25 : Math.round((Math.sin(u * 48 - clock * 5 + k) * .7 + Math.sin(u * 96 + clock * 6 + k) * .3) * 7) / 7;
         if (mode === 'listen') v *= mar ? Math.exp(-Math.pow((u - .5) * 3, 2)) : .5 + .5 * Math.sin(u * 20 - clock * 4);
-        return f(amp * scale * env(u) * v)
+        return amp * scale * envelope * v
     }
     if (boot && t < 1.5) {
         const q = ease(t / 1.5),
@@ -202,12 +204,15 @@ function paint(ctx, w, h, profile, mode, t, clock, intensity, model, dt) {
         }
     }
     ctx.globalCompositeOperation = 'lighter';
-    model.particles.forEach((p, i) => {
-        const e = env(p.u),
+    // Group tiny particles by opacity to submit a handful of paths to QPainter.
+    const shades = Array.from({length: 16}, () => []);
+    const stride = boot ? 1 : mode === 'idle' ? 4 : 2;
+    for (let i = 0; i < model.particles.length; i += stride) {
+        const p = model.particles[i], e = p.envelope,
             depth = p.z * 2 - 1,
             twist = depth * Math.cos(p.u * 9 - clock * .65) - p.v * Math.sin(p.u * 9 - clock * .65);
         let wx = left + p.u * span + (mar ? depth * e * 12 : 0),
-            wy = cy + wave(p.u, depth * .8) + (mar ? twist : p.v) * e * (7 + amp * (mar ? .7 : .4)) * scale;
+            wy = cy + wave(p.u, depth * .8, e) + (mar ? twist : p.v) * e * (7 + amp * (mar ? .7 : .4)) * scale;
         if (!mar) {
             wx = left + Math.round(p.u * 90) / 90 * span;
             wy = cy + Math.round((wy - cy) / 3) * 3
@@ -236,33 +241,52 @@ function paint(ctx, w, h, profile, mode, t, clock, intensity, model, dt) {
             x += (p.u - .5) * spread * w * .9;
             y += Math.sign(p.v) * spread * (35 + p.z * 80)
         }
-        if (![x, y].every(Number.isFinite)) return;
-        ctx.fillStyle = `rgba(${c},${cl((.08+p.z*.43)*(.75+.25*Math.sin(clock*1.5+p.p))*(1-scatter*.75)*(1-fade*(s.kind==='mark'?mr:wr)*.86)*(boot?ease(t/.6):1))})`;
-        if (mar) {
-            ctx.beginPath();
-            ctx.arc(x, y, p.r * (.7 + p.z * .55), 0, 6.283);
-            ctx.fill()
-        } else ctx.fillRect(x, y, p.r * 1.6, p.r * .85)
-    });
+        const alpha = (.08 + p.z * .43) * (.75 + .25 * Math.sin(clock * 1.5 + p.p))
+            * (1 - scatter * .75) * (1 - fade * (s.kind === 'mark' ? mr : wr) * .86)
+            * (boot ? ease(t / .6) : 1);
+        const bucket = Math.min(15, Math.round(alpha * 30));
+        if (bucket > 0) shades[bucket].push(x, y, p.r * (mar ? .7 + p.z * .55 : 1));
+    }
+    for (let bucket = 1; bucket < shades.length; ++bucket) {
+        const points = shades[bucket];
+        if (!points.length) continue;
+        ctx.fillStyle = 'rgba(' + c + ',' + bucket / 30 + ')';
+        ctx.beginPath();
+        for (let j = 0; j < points.length; j += 3) {
+            const x = points[j], y = points[j+1], r = points[j+2];
+            if (mar) {
+                ctx.moveTo(x+r, y);
+                ctx.arc(x, y, r, 0, 6.283);
+            } else {
+                ctx.rect(x, y, r * 1.6, r * .85);
+            }
+        }
+        ctx.fill();
+    }
     ctx.globalCompositeOperation = 'source-over';
     if (morph > .01)
         for (let k = 0; k < (mar ? 9 : 5); k++) {
             const center = mar ? 4 : 2,
                 z = (k - center) / center;
             ctx.beginPath();
-            for (let i = 0; i <= 180; i++) {
-                const u = i / 180,
+            const pointStep = mode === 'idle' ? 2 : 1;
+            for (let i = 0; i <= 144; i += pointStep) {
+                const u = i / 144, envelope = model.envelope[i],
                     x = left + u * span,
-                    y = cy + wave(u, z * .8) + z * env(u) * (6 + amp * .48) * (mar ? Math.cos(u * 8 - clock * .7) : 1);
+                    y = cy + wave(u, z * .8, envelope) + z * envelope * (6 + amp * .48) * (mar ? Math.cos(u * 8 - clock * .7) : 1);
                 if (!i) ctx.moveTo(x, y);
                 else ctx.lineTo(x, y)
             }
+            // Reuse the wave path for its luminous rim. A full-surface blur of
+            // the centre stroke is particularly expensive in Qt's raster backend.
+            if (k === center) {
+                ctx.strokeStyle = 'rgba(' + c + ',' + .09 * morph * (1-scatter) + ')';
+                ctx.lineWidth = mar ? 7 : 4;
+                ctx.stroke();
+            }
             ctx.strokeStyle = `rgba(${c},${(k===center?.92:.12)*morph*(1-scatter)})`;
             ctx.lineWidth = k === center ? 1.6 : .65;
-            ctx.shadowBlur = k === center ? (mar ? 11 : 4) : 0;
-            ctx.shadowColor = `rgba(${c},.65)`;
             ctx.stroke();
-            ctx.shadowBlur = 0
         }
     if (boot && t > 2.2 && t < ms) {
         const q = ease((t - 2.2) / (ms - 2.2)),

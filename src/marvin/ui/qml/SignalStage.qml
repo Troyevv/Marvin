@@ -17,7 +17,7 @@ Rectangle {
     readonly property color accent: mar ? "#a6d4ff" : "#ffb55e"
     readonly property string shownMode: mode === "boot" && (finishedBoot || !panel.preferences.animations) ? "idle" : mode
     readonly property real duration: mar ? 6.4 : 6.2
-    readonly property int frameInterval: shownMode === "idle" ? 100 : 42
+    readonly property int frameInterval: shownMode === "idle" ? 125 : 42
     readonly property var labels: ({boot:"Запуск", idle:"Ожидание",listen:"Приём запроса",work:"Анализ",answer:"Ответ",voice:"Голосовой вывод",done:"Завершено",alert:"Требуется внимание",offline:"Нет связи"})
     property double start: Date.now()
     property double age: 0
@@ -68,6 +68,23 @@ Rectangle {
             stage.age=(Date.now()-stage.start)/1000;
             if (stage.mode==="boot" && stage.age>=stage.duration) stage.finishedBoot=true;
             surface.requestPaint();
+        }
+    }
+    Canvas {
+        id: halo
+        anchors.fill: parent
+        visible: stage.shownMode !== "boot"
+        onPaint: {
+            if (!available || width <= 0 || !stage.exposed) return;
+            const ctx = getContext("2d");
+            ctx.reset();
+            Motion.glow(ctx, width/2, height/2, width*.62,
+                        stage.mar ? "166,212,255" : "255,181,94", .067);
+        }
+        Connections {
+            target: stage
+            function onProfileChanged() { if (halo.available) halo.requestPaint(); }
+            function onExposedChanged() { if (stage.exposed && halo.available) halo.requestPaint(); }
         }
     }
     Canvas {
