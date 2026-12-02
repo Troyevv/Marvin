@@ -10,7 +10,7 @@ Card {
     readonly property var observed: observation || ({})
     readonly property var shownRows: (observed.rows || []).filter(matches)
     readonly property string kind: spec.kind
-    readonly property bool hasRows: Array.isArray(observed.rows)
+    readonly property bool hasRows: observed.rows != null
     readonly property string unavailable: !moduleEnabled ? "Модуль выключен" : "Сбор этих данных появится в " + stage
     readonly property bool hero: kind === "hero"
     readonly property bool tiny: width < (["processes","applications","materials"].includes(spec.id) ? 820 : 650)

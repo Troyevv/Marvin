@@ -294,6 +294,7 @@ ApplicationWindow {
                     }
                     MarvinButton {
                         glyph: "tray"
+                        objectName: "openLocalMenu"
                         hint: "Меню Marvin"
                         variant: "ghost"
                         onClicked: localMenu.open()
@@ -301,21 +302,43 @@ ApplicationWindow {
                 }
                 Menu {
                     id: localMenu
+                    objectName: "localActions"
+                    width: Math.min(310, frame.width - 16)
+                    padding: 6
+                    background: Rectangle { color: Theme.surface; radius: 9; border.color: Theme.border }
+                    component LocalAction: MenuItem {
+                        id: action
+                        implicitHeight: 41
+                        leftPadding: 12
+                        rightPadding: 12
+                        contentItem: Txt {
+                            text: action.text
+                            size: 15
+                            color: action.enabled ? Theme.text : Theme.muted
+                            opacity: action.enabled ? 1 : 0.7
+                            verticalAlignment: Text.AlignVCenter
+                        }
+                        background: Rectangle {
+                            radius: 6
+                            color: action.highlighted ? Theme.raised : "transparent"
+                            border.color: action.visualFocus ? Theme.blue : "transparent"
+                        }
+                    }
                     x: parent.width - width - 8
                     y: -height
-                    MenuItem {
+                    LocalAction {
                         text: "Скрыть центр управления"
                         onTriggered: panel.hideCenter()
                     }
-                    MenuItem {
+                    LocalAction {
                         text: "Приостановить ввод · нет сеанса"
                         enabled: false
                     }
-                    MenuItem {
+                    LocalAction {
                         text: "Отключить удалённый доступ"
                         onTriggered: panel.stopAccess()
                     }
-                    MenuItem {
+                    LocalAction {
                         text: "Завершить Marvin"
                         onTriggered: panel.quitRuntime()
                     }
@@ -353,6 +376,8 @@ ApplicationWindow {
     }
     Popup {
         id: auditDetail
+        enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.motion(frame,true); easing.type: Theme.easing } }
+        exit: Transition { NumberAnimation { property: "opacity"; to: 0; duration: Theme.motion(frame); easing.type: Theme.easing } }
         objectName: "auditDetails"
         focus: true
         property var entry: ({})

@@ -10,11 +10,7 @@ ColumnLayout {
         Layout.fillWidth: true
         title: "Настройки"
         subtitle: "Подключение, разрешения, окно ответов и хранение данных."
-        Badge {
-            visible: settings.width > 620
-            text: "Локальный профиль"
-            ink: Theme.green
-        }
+
     }
     Tabs {
         Layout.fillWidth: true

@@ -8,6 +8,18 @@ Card {
     readonly property bool denied: tunnel.last_remote_outcome === "permission_denied"
     Behavior on statusInk { ColorAnimation { duration: Theme.motion(status, true); easing.type: Theme.easing } }
     property color statusInk: shell.connectionInk
+    readonly property string explanation: {
+        if (!panel.state.settings) return "Получаем состояние локального сервиса…";
+        if (shell.channel === "disconnected") return "Туннель остановлен. Чтобы возобновить обмен, подключитесь снова.";
+        if (shell.channel === "degraded") return tunnel.error || "Клиент сообщил об ошибке соединения.";
+        if (shell.channel === "connecting") return "Клиент устанавливает соединение.";
+        if (denied) return "Последний запрос доставлен. Для выполнения требовалось локальное разрешение.";
+        if (!panel.state.settings.tunnel_id) return "Для первого подключения укажите Tunnel ID и ключ из ChatGPT.";
+        if (shell.channel === "unknown") return tunnel.last_remote_request
+            ? "Новых сведений о канале пока нет. Ниже указано время последнего обращения."
+            : "Ожидаем сведений от клиента или первого запроса из ChatGPT.";
+        return "Канал принимает запросы из ChatGPT.";
+    }
     Layout.fillWidth: true
     spacing: 14
     RowLayout {
@@ -34,7 +46,7 @@ Card {
     }
     Txt {
         Layout.fillWidth: true
-        text: !panel.state.settings ? "Получаем состояние локального сервиса…" : shell.channel === "disconnected" ? "Туннель остановлен. Чтобы возобновить обмен, подключитесь снова." : shell.channel === "degraded" ? tunnel.error || "Клиент сообщил об ошибке соединения." : denied ? "Последний запрос доставлен. Для выполнения требовалось локальное разрешение." : !panel.state.settings.tunnel_id ? "Для первого подключения укажите Tunnel ID и ключ из ChatGPT." : shell.channel === "unknown" ? "Пока нет подтверждения от канала. Время появится после обращения из ChatGPT." : shell.channel === "connecting" ? "Клиент устанавливает соединение." : "Канал принимает запросы из ChatGPT."
+        text: status.explanation
         size: 15
         color: Theme.muted
     }
@@ -59,6 +71,7 @@ Card {
         }
     }
     MarvinButton {
+        objectName: "connectionNextAction"
         visible: status.denied || !status.detailed
         text: status.denied ? "Открыть разрешения" : "Настроить подключение"
         glyph: status.denied ? "shield-check" : "gear-six"
@@ -70,7 +83,21 @@ Card {
         Layout.fillWidth: true
         title: "Диагностика соединения"
         Repeater {
-            model: [["Локальный MCP", panel.state.mcp === "listening" ? "Доступен" : "Ожидание"], ["Управляемый клиент", Theme.status(status.tunnel.process)], ["Версия клиента", status.tunnel.client_version || "—"], ["Маршрут", Theme.status(panel.state.settings?.route?.mode)], ["Порт прокси", Theme.status(status.tunnel.proxy)], ["Канал OpenAI", shell.connectionLabel], ["Ответ диагностики клиента", Theme.status(status.tunnel.control_plane)], ["Готовность клиента", Theme.status(status.tunnel.client_readiness)], ["Проверка MCP клиентом", Theme.status(status.tunnel.mcp_probe)], ["Результат последнего запроса", Theme.outcome(status.tunnel.last_remote_outcome)], ["ID последнего запроса", status.tunnel.last_remote_request_id || "—"], ["Успешный удалённый вызов", Theme.observationTime(status.tunnel.last_remote_call)], ["Успешный вызов Gateway любого клиента", Theme.observationTime(panel.state.last_call)]]
+            model: [
+                ["Локальный MCP", panel.state.mcp === "listening" ? "Доступен" : "Ожидание"],
+                ["Управляемый клиент", Theme.status(status.tunnel.process)],
+                ["Версия клиента", status.tunnel.client_version || "—"],
+                ["Маршрут", Theme.status(panel.state.settings?.route?.mode)],
+                ["Порт прокси", Theme.status(status.tunnel.proxy)],
+                ["Канал OpenAI", shell.connectionLabel],
+                ["Ответ диагностики клиента", Theme.status(status.tunnel.control_plane)],
+                ["Готовность клиента", Theme.status(status.tunnel.client_readiness)],
+                ["Проверка MCP клиентом", Theme.status(status.tunnel.mcp_probe)],
+                ["Результат последнего запроса", Theme.outcome(status.tunnel.last_remote_outcome)],
+                ["ID последнего запроса", status.tunnel.last_remote_request_id || "—"],
+                ["Успешный удалённый вызов", Theme.observationTime(status.tunnel.last_remote_call)],
+                ["Успешный вызов Gateway любого клиента", Theme.observationTime(panel.state.last_call)]
+            ]
             Pair {
                 required property var modelData
                 Layout.fillWidth: true
@@ -99,6 +126,7 @@ Card {
     }
     MarvinButton {
         visible: status.detailed && (status.tunnel.process === "running" || !!status.tunnel.stage)
+        objectName: "disconnectTunnel"
         text: "Отключить и отозвать доступ"
         glyph: "link-break"
         variant: "link"

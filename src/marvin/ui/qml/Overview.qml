@@ -39,6 +39,7 @@ ColumnLayout {
             }
         }
         MarvinButton {
+            objectName: "overviewPrimary"
             readonly property bool needsConnection: !panel.state.settings?.tunnel_id
             text: needsConnection ? "Подключить ChatGPT" : "Окно ответов"
             glyph: needsConnection ? "plug" : "monitor"

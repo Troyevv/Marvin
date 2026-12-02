@@ -33,6 +33,14 @@ def drive_panel(channel, access, profile, focus, shutdown, token):
             f"Timeout {stage}: {p.problem}, tunnel={p.snapshot.get('tunnel', {})}, configured={p.snapshot.get('settings', {}).get('connect_at_start')}"
         )
 
+    def capture(state):
+        target = os.environ.get("MARVIN_TEST_CAPTURE_CONNECTION")
+        if target and stage == "restore":
+            directory = Path(target)
+            directory.mkdir(parents=True, exist_ok=True)
+            QTest.qWait(230)
+            assert w.grabWindow().save(str(directory / (state + ".png")))
+
     try:
         wait(lambda: p.snapshot.get("settings"))
         if stage == "pending":
@@ -125,7 +133,11 @@ def drive_panel(channel, access, profile, focus, shutdown, token):
         )
         status_id = p.snapshot["tunnel"]["last_remote_request_id"]
         assert visual_item(w, "lastRemoteRequest").property("text") != "—"
-        p.grant("read", True)
+        capture("permission-denied")
+        click(w, "connectionNextAction")
+        QTest.qWait(120)
+        click(w, "grant-read")
+        wait(lambda: any(row["name"] == "read" and row["enabled"] for row in p.grants))
         (root / ("granted-" + stage)).write_text(status_id)
         wait(
             lambda: (
@@ -182,6 +194,25 @@ def drive_panel(channel, access, profile, focus, shutdown, token):
                 p.prefs.model_dump_json(), encoding="utf8"
             )
         else:
+            w.go("settings", "", 0)
+            QTest.qWait(120)
+            capture("succeeded")
+            observed = p.snapshot["tunnel"]["last_remote_request"]
+            previous_pid = p.snapshot["tunnel"]["pid"]
+            click(w, "disconnectTunnel")
+            wait(lambda: w.property("channel") == "disconnected" and not p.action)
+            assert not any(row["enabled"] for row in p.grants)
+            assert observed == p.snapshot["tunnel"]["last_remote_request"]
+            capture("disconnected")
+            click(w, "saveConnection")
+            wait(
+                lambda: (
+                    p.snapshot["tunnel"].get("pid") not in (None, previous_pid)
+                    and not p.action
+                )
+            )
+            assert p.snapshot["tunnel"]["channel_source"] != "delivered_request"
+            assert p.snapshot["tunnel"]["last_remote_request"] == observed
             w.go("settings", "", 4)
             QTest.qWait(80)
         click(w, "quitRuntime")

@@ -166,6 +166,19 @@ def capture_panel(channel, access, profile, focus, shutdown, token):
         wait(lambda: panel.metrics.get("cpu") is not None and panel.recent)
         wait(lambda: len(panel.metrics.get("series", [])) >= 6, 20)
         shot("overview")
+        click(win, "overviewPrimary")
+        wait(
+            lambda: (
+                win.property("page") == "settings" and win.property("settingsTab") == 0
+            )
+        )
+        click(win, "nav-overview")
+        click(win, "openLocalMenu")
+        wait(lambda: win.findChild(QObject, "localActions").property("visible"))
+        shot("local-menu")
+        QTest.keyClick(win, Qt.Key.Key_Escape)
+        wait(lambda: not win.findChild(QObject, "localActions").property("visible"))
+
         page_scroll = visual_item(win, "pageScroll")
         shot("overview-more", scroll_to_end=page_scroll)
         page_scroll.setProperty("contentY", 0)
@@ -197,6 +210,10 @@ def capture_panel(channel, access, profile, focus, shutdown, token):
             click(win, "tab-" + str(i))
             assert win.property("settingsTab") == i
             shot("settings-" + str(i))
+            if i == 2:
+                click(win, "overlay-heightMode")
+                shot("height-choice")
+                QTest.keyClick(win, Qt.Key.Key_Escape)
             if i in (0, 2):
                 shot("settings-" + str(i) + "-more", scroll_to_end=page_scroll)
                 page_scroll.setProperty("contentY", 0)
