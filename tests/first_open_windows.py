@@ -11,9 +11,38 @@ import time
 
 import win32con
 import win32gui
+import pywintypes
+from pywinauto import Desktop
 from PIL import ImageGrab
 from PySide6.QtCore import QCoreApplication
 from marvin.core import ipc
+
+
+def open_from_notification_area(assistant):
+    desktop = Desktop(backend="uia")
+    taskbars = desktop.windows(class_name="Shell_TrayWnd")
+    if not taskbars:
+        return False
+
+    def activate(window):
+        for button in window.descendants(control_type="Button"):
+            if button.window_text().upper().startswith(assistant.upper()) and button.is_visible():
+                button.double_click_input()
+                return True
+        return False
+
+    if activate(taskbars[0]):
+        return True
+    for button in taskbars[0].descendants(control_type="Button"):
+        if "hidden icons" in button.window_text().lower():
+            button.click_input()
+            time.sleep(.25)
+            for klass in ("NotifyIconOverflowWindow", "TopLevelWindowForOverflowXamlIsland"):
+                if any(activate(window) for window in desktop.windows(class_name=klass)):
+                    return True
+            button.click_input()
+            break
+    return False
 
 
 def record(profile, target, assistant):
@@ -28,7 +57,10 @@ def record(profile, target, assistant):
     proc = subprocess.Popen(args, creationflags=subprocess.CREATE_NO_WINDOW)
 
     def visible():
-        hwnd = win32gui.FindWindow(None, assistant.upper() + " · Центр управления")
+        try:
+            hwnd = win32gui.FindWindow(None, assistant.upper() + " · Центр управления")
+        except pywintypes.error:
+            return None
         return hwnd if hwnd and win32gui.IsWindowVisible(hwnd) else None
 
     try:
@@ -49,7 +81,9 @@ def record(profile, target, assistant):
             return image
 
         shots = [frame()]
-        subprocess.Popen(args, creationflags=subprocess.CREATE_NO_WINDOW)
+        tray_icon = open_from_notification_area(assistant)
+        if not tray_icon:
+            subprocess.Popen(args, creationflags=subprocess.CREATE_NO_WINDOW)
         end = time.monotonic() + 25
         while not visible() and time.monotonic() < end:
             time.sleep(0.04)
@@ -59,6 +93,7 @@ def record(profile, target, assistant):
         for i in range(78):
             time.sleep(max(0, start + i * 0.1 - time.monotonic()))
             shots.append(frame())
+        assert len({shot.resize((96,64)).tobytes() for shot in shots[2:56]}) > 10
         win32gui.PostMessage(hwnd, win32con.WM_CLOSE, 0, 0)
         time.sleep(0.45)
         assert not visible()
@@ -66,7 +101,14 @@ def record(profile, target, assistant):
         ipc.request(profile, "open_ui")
         time.sleep(0.55)
         assert visible()
-        shots.extend(frame() for _ in range(2))
+        for _ in range(8):
+            shots.append(frame())
+            time.sleep(.1)
+        (target / (assistant + "-scenario.json")).write_text(json.dumps({
+            "entry": "explorer-notification-icon" if tray_icon else "second-BAT",
+            "hidden_first_seconds": 7, "reopened": True
+        }, indent=2))
+        shots[30].save(target / (assistant + "-opening.png"))
         shots[0].save(
             target / (assistant + "-first-open.gif"),
             save_all=True,

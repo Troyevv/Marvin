@@ -42,7 +42,7 @@ ColumnLayout {
         Layout.minimumHeight: 68
         Tile {
             glyph: m.icon || "cube"
-            ink: ed ? Theme.amber : Theme.blue
+            ink: Theme.moduleStyle(shell.moduleId).ink
             implicitWidth: 58
             implicitHeight: 58
         }
@@ -136,7 +136,7 @@ ColumnLayout {
         Txt {
             Layout.fillWidth: true
             text: detail.system ? "system.sqlite" : detail.ed ? "edgpt.sqlite · Journal / Status.json" :
-                                                                "Windows · рабочий стол"
+              detail.desktop ? "Windows · рабочий стол" : ""
             size: 13
             color: Theme.muted
         }

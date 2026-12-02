@@ -18,9 +18,9 @@ from marvin.ui.panel import RuntimePanel
 from control_center_capture import click, visual_item
 
 
-def drive_panel(channel, access, profile, focus, shutdown, token):
+def drive_panel(channel, access, profile, focus, shutdown, token, opened=None):
     app = QApplication([])
-    p = RuntimePanel(channel, access, profile, focus, shutdown, token)
+    p = RuntimePanel(channel, access, profile, focus, shutdown, token, opened)
     w = p.window
     root = Path(os.environ["MARVIN_RELAUNCH_DIR"])
     stage = os.environ["MARVIN_RELAUNCH_STAGE"]

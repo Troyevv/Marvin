@@ -22,9 +22,9 @@ from marvin.core.markers import MarkerRegistry
 from marvin.ui.panel import RuntimePanel
 
 
-def operate_panel(channel, access, profile, focus, shutdown, token):
+def operate_panel(channel, access, profile, focus, shutdown, token, opened=None):
     app = QApplication([])
-    panel = RuntimePanel(channel, access, profile, focus, shutdown, token)
+    panel = RuntimePanel(channel, access, profile, focus, shutdown, token, opened)
 
     def text_tree(item):
         if not item.isVisible():

@@ -238,10 +238,20 @@ def performance(panel, folder, spin):
         "renderer": w.rendererInterface().graphicsApi().name,
         "dpi": w.devicePixelRatio(),
     }
-    stage = visual_item(w, "profilePreview")
     for name in ("marvin", "covas"):
         click(w, "profile-" + name)
-        for mode in ("boot", "work", "idle"):
+        w.go("overview", "", 0)
+        w.setProperty("firstExposure", True)
+        w.firstOpen()
+        spin(0.18)
+        opening = visual_item(w, "openingScreen").property("item")
+        assert opening.width() == w.width() and opening.height() == w.height()
+        perf[name + "-boot"] = measure(panel, opening)
+        w.finishStartup()
+        w.go("settings", "", 5)
+        spin(0.35)
+        stage = visual_item(w, "profilePreview")
+        for mode in ("work", "idle"):
             click(w, "sample-" + mode)
             spin(0.3)
             result = measure(panel, stage)

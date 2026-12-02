@@ -99,7 +99,7 @@ jobs:
         env:
           QT_QPA_PLATFORM: windows
         run: |
-          uv run --no-sync --with pillow python tests/first_open_windows.py "$env:RUNNER_TEMP/control-center/first-open"
+          uv run --no-sync --with pillow --with pywinauto python tests/first_open_windows.py "$env:RUNNER_TEMP/control-center/first-open"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $env:MARVIN_DPI_EVIDENCE = "1"
           foreach ($scale in @("1","1.25","1.5","1.75","2")) {

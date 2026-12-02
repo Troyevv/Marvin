@@ -69,7 +69,7 @@ class RuntimePanel(QObject):
     connectionSaved = Signal()
     info = Signal(str)
 
-    def __init__(self, channel, access, profile, focus, shutdown, panel_token):
+    def __init__(self, channel, access, profile, focus, shutdown, panel_token, opened=None):
         super().__init__()
         self.channel, self.access, self.profile = channel, access, profile
         self.focus_event, self.shutdown_event, self.token = focus, shutdown, panel_token
@@ -124,6 +124,9 @@ class RuntimePanel(QObject):
         if not self.engine.rootObjects():
             raise RuntimeError("Не удалось загрузить центр управления QML")
         self.window = self.engine.rootObjects()[0]
+        self.opened = opened
+        if opened is not None and opened.is_set():
+            self.window.setProperty("firstExposure", False)
         self.overlay = self.window.findChild(QQuickWindow, "answerWindow")
         self.fixture = self.window.findChild(QQuickWindow, "probeFixture")
         self.consent = self.window.findChild(QQuickWindow, "decisionWindow")
@@ -178,7 +181,7 @@ class RuntimePanel(QObject):
             window.setIcon(icon)
         if self.tray:
             self.tray.setIcon(icon)
-            self.tray.setToolTip(name.upper() + " · Центр управления")
+            self.tray.setToolTip(name.upper() + " · " + self.window.property("connectionLabel"))
 
     state = Property("QVariantMap", lambda s: s.snapshot, notify=changed)
     hardware = Property("QVariantMap", lambda s: s.metrics, notify=metricsChanged)
@@ -292,6 +295,8 @@ class RuntimePanel(QObject):
             and self.window.visibility() != QQuickWindow.Visibility.Minimized
             and self.window.property("firstExposure")
         ):
+            if self.opened is not None:
+                self.opened.set()
             self.window.firstOpen()
         self.dispatch_capture()
         t = time.monotonic()
@@ -1189,7 +1194,7 @@ class RuntimePanel(QObject):
         delete(self.engine)
 
 
-def run_panel(channel, access, profile, focus, shutdown, panel_token):
+def run_panel(channel, access, profile, focus, shutdown, panel_token, opened=None):
     if os.name == "nt":
         import ctypes
 
@@ -1198,7 +1203,7 @@ def run_panel(channel, access, profile, focus, shutdown, panel_token):
         )
     app = QApplication([])
     app.setApplicationName("Marvin")
-    panel = RuntimePanel(channel, access, profile, focus, shutdown, panel_token)
+    panel = RuntimePanel(channel, access, profile, focus, shutdown, panel_token, opened)
     try:
         app.exec()
     finally:

@@ -80,10 +80,10 @@ def click(window, name):
     )
 
 
-def capture_panel(channel, access, profile, focus, shutdown, token):
+def capture_panel(channel, access, profile, focus, shutdown, token, opened=None):
     out = Path(os.environ["MARVIN_CAPTURE_DEST"])
     app = QApplication([])
-    panel = RuntimePanel(channel, access, profile, focus, shutdown, token)
+    panel = RuntimePanel(channel, access, profile, focus, shutdown, token, opened)
     win = panel.window
     win.resize(1272, 890)
     pool = ThreadPoolExecutor(max_workers=2)
@@ -179,6 +179,15 @@ def capture_panel(channel, access, profile, focus, shutdown, token):
             panel.previewLongAnswer()
             spin(0.4)
             assert panel.overlay.grabWindow().save(str(out / "overlay.png"))
+            screens = []
+            for screen in app.screens():
+                win.setScreen(screen)
+                win.setPosition(screen.availableGeometry().topLeft())
+                spin(0.25)
+                screens.append({"screen": screen.name(), "screen_dpr": screen.devicePixelRatio(),
+                                "window_dpr": win.devicePixelRatio()})
+                assert win.screen() == screen and abs(win.devicePixelRatio() - screen.devicePixelRatio()) < .01
+            (out / "displays.json").write_text(json.dumps(screens, indent=2))
             (out / "verified.txt").write_text(str(win.devicePixelRatio()))
             return
         if os.environ.get("MARVIN_MEASURE_ONLY"):

@@ -49,6 +49,14 @@ QtObject {
     function stamp(s) {
         return s ? new Date(s).toLocaleTimeString(Qt.locale("ru_RU"), "HH:mm:ss") : "—";
     }
+    readonly property var moduleStyles: ({
+        system: {ink: "#8ccaff", instrument: "hardware"},
+        edgpt: {ink: "#efb369", instrument: "navigation"},
+        desktop: {ink: "#c2a9ff", instrument: "display"}
+    })
+    function moduleStyle(name) {
+        return moduleStyles[name] || {ink: blue, instrument: ""};
+    }
     function channel(s) {
         return ({
                     unconfigured: "Подключение не настроено",

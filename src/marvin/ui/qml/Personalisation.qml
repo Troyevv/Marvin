@@ -28,25 +28,54 @@ ColumnLayout {
             }
         }
     }
-    SignalStage {
-        id: preview
-        objectName:"profilePreview"
-        Layout.fillWidth:true; Layout.preferredHeight: Math.min(315,Math.max(195,editor.width*.29))
-        mode:editor.sample; demonstration:true
-        onSkip: editor.sample="idle"
-    }
-    Txt { text:"Состояния предпросмотра"; strong:true; size:17 }
-    Flow {
-        Layout.fillWidth:true; Layout.preferredHeight:childrenRect.height; spacing:7
-        Repeater {
-            model:editor.states
-            MarvinButton {
-                required property string modelData
-                required property int index
-                objectName:"sample-"+modelData
-                text:editor.stateNames[index]
-                selected:editor.sample===modelData
-                onClicked: { if (editor.sample===modelData) preview.reset(); else editor.sample=modelData; }
+    GridLayout {
+        Layout.fillWidth: true
+        columns: editor.width >= 780 ? 2 : 1
+        columnSpacing: 14
+        rowSpacing: 12
+        SignalStage {
+            id: preview
+            objectName: "profilePreview"
+            Layout.fillWidth: true
+            Layout.preferredWidth: 520
+            Layout.preferredHeight: Math.max(195, Math.min(275, width * .48))
+            mode: editor.sample
+            demonstration: true
+            onSkip: editor.sample = "idle"
+        }
+        ColumnLayout {
+            Layout.fillWidth: true
+            Layout.preferredWidth: 300
+            spacing: 9
+            RowLayout {
+                Layout.fillWidth: true
+                Txt { text: "Предпросмотр"; strong: true; size: 17; Layout.fillWidth: true }
+                MarvinButton {
+                    objectName: "sample-boot"
+                    glyph: "play"
+                    text: "Запуск"
+                    selected: editor.sample === "boot"
+                    onClicked: { if (editor.sample === "boot") preview.reset(); else editor.sample = "boot"; }
+                }
+            }
+            Flow {
+                Layout.fillWidth: true
+                Layout.preferredHeight: childrenRect.height
+                spacing: 5
+                Repeater {
+                    model: editor.states.slice(1)
+                    MarvinButton {
+                        required property string modelData
+                        required property int index
+                        objectName: "sample-" + modelData
+                        text: editor.stateNames[index + 1]
+                        typeSize: 14
+                        glyph: ["clock", "link", "cpu", "chat-text", "pulse", "check", "warning", "link-break"][index]
+                        variant: "ghost"
+                        selected: editor.sample === modelData
+                        onClicked: { if (editor.sample === modelData) preview.reset(); else editor.sample = modelData; }
+                    }
+                }
             }
         }
     }

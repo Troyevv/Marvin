@@ -43,6 +43,7 @@ class PanelHost:
 
     def __init__(self, profile, access):
         self.profile, self.access = profile, access
+        self.opened = multiprocessing.get_context("spawn").Event()
         self.current = None
 
     @property
@@ -65,7 +66,7 @@ class PanelHost:
             self.current = ProbeWindow(
                 self.access,
                 run_panel,
-                (self.profile, self.focus, self.shutdown, self.panel_token),
+                (self.profile, self.focus, self.shutdown, self.panel_token, self.opened),
             )
 
     def call(self, *args):

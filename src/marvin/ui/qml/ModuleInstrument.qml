@@ -4,9 +4,9 @@ import QtQuick.Layouts
 Rectangle {
     id: instrument
     required property var module
-    readonly property string kind: module.name || ""
+    readonly property string kind: Theme.moduleStyle(module.name).instrument
     readonly property bool running: module.state === "running"
-    readonly property color ink: ({system:"#8ccaff", edgpt:"#efb369", desktop:"#c2a9ff"})[kind] || Theme.blue
+    readonly property color ink: Theme.moduleStyle(module.name).ink
     implicitHeight: 72
     color: Qt.tint(Theme.bg, Qt.rgba(ink.r,ink.g,ink.b,.065))
     border.color: Qt.tint(Theme.border, Qt.rgba(ink.r,ink.g,ink.b,.18))
@@ -14,7 +14,7 @@ Rectangle {
     Loader {
         anchors.fill: parent
         anchors.margins: 10
-        sourceComponent: instrument.kind === "system" ? hardware : instrument.kind === "edgpt" ? navigation : instrument.kind === "desktop" ? display : generic
+        sourceComponent: instrument.kind === "hardware" ? hardware : instrument.kind === "navigation" ? navigation : instrument.kind === "display" ? display : generic
     }
     Component {
         id: hardware
