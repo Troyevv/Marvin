@@ -92,21 +92,6 @@ jobs:
           uv run --no-sync --with pillow python tests/control_center_capture.py --measure-only "$env:RUNNER_TEMP/control-center/performance"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Copy-Item "$env:RUNNER_TEMP/display.json" "$env:RUNNER_TEMP/control-center/identity/display.json"
-      - name: Record first opening from BAT and Windows DPI samples
-        if: runner.os == 'Windows' && matrix.client == '0.0.21'
-        working-directory: 'Marvin исходники'
-        shell: pwsh
-        env:
-          QT_QPA_PLATFORM: windows
-        run: |
-          uv run --no-sync --with pillow --with pywinauto python tests/first_open_windows.py "$env:RUNNER_TEMP/control-center/first-open"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $env:MARVIN_DPI_EVIDENCE = "1"
-          foreach ($scale in @("1","1.25","1.5","1.75","2")) {
-            $env:QT_SCALE_FACTOR = $scale
-            uv run --no-sync --with pillow python tests/control_center_capture.py "$env:RUNNER_TEMP/control-center/dpi/$scale"
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          }
       - name: Publish Windows visual evidence
         if: always() && runner.os == 'Windows' && matrix.client == '0.0.21'
         uses: actions/upload-artifact@v4
@@ -126,3 +111,40 @@ jobs:
       - name: Build wheel and sdist
         working-directory: 'Marvin исходники'
         run: uv build
+
+  first-opening:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    env:
+      PYTHONUTF8: '1'
+      QT_QPA_PLATFORM: windows
+      MARVIN_NO_PAUSE: '1'
+    defaults:
+      run:
+        working-directory: 'Marvin исходники'
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: 'Marvin исходники'
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync --locked --python 3.12
+      - name: Record first opening from the Windows notification area
+        run: uv run --no-sync --with pillow --with pywinauto python tests/first_open_windows.py "$env:RUNNER_TEMP/desktop/first-open"
+      - name: Capture Windows DPI samples
+        if: success() || failure()
+        env:
+          MARVIN_DPI_EVIDENCE: "1"
+        run: |
+          foreach ($scale in @("1","1.25","1.5","1.75","2")) {
+            $env:QT_SCALE_FACTOR = $scale
+            uv run --no-sync --with pillow python tests/control_center_capture.py "$env:RUNNER_TEMP/desktop/dpi/$scale"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+      - name: Publish desktop recordings and original DPI captures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: R1.4-Windows-first-open-DPI
+          path: ${{ runner.temp }}/desktop
+          if-no-files-found: warn

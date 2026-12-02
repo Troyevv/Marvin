@@ -11,7 +11,7 @@ import time
 
 import win32con
 import win32gui
-import pywintypes
+import win32process
 from pywinauto import Desktop
 from PIL import ImageGrab
 from PySide6.QtCore import QCoreApplication
@@ -56,22 +56,32 @@ def record(profile, target, assistant):
     args = [str(bat), "--profile", str(profile), "--port", port]
     proc = subprocess.Popen(args, creationflags=subprocess.CREATE_NO_WINDOW)
 
+    ui_pid = None
+
+    def windows():
+        result = []
+        def observe(hwnd, _):
+            if win32process.GetWindowThreadProcessId(hwnd)[1] == ui_pid:
+                result.append((hwnd, win32gui.GetWindowText(hwnd), bool(win32gui.IsWindowVisible(hwnd))))
+            return True
+        win32gui.EnumWindows(observe, None)
+        return result
+
     def visible():
-        try:
-            hwnd = win32gui.FindWindow(None, assistant.upper() + " · Центр управления")
-        except pywintypes.error:
-            return None
-        return hwnd if hwnd and win32gui.IsWindowVisible(hwnd) else None
+        return next((hwnd for hwnd, title, shown in windows()
+                     if shown and title.startswith(assistant.upper() + " · Центр управления")), None)
 
     try:
         end = time.monotonic() + 55
         while time.monotonic() < end:
             try:
-                if ipc.request(profile, "status").get("ui_pid"):
+                ui_pid = ipc.request(profile, "status").get("ui_pid")
+                if ui_pid:
                     break
             except (OSError, ValueError):
                 pass
             time.sleep(0.15)
+        assert ui_pid, "BAT did not start the production UI"
         time.sleep(7)
         assert not visible(), "Hidden launch unexpectedly exposed the centre"
 
@@ -88,7 +98,7 @@ def record(profile, target, assistant):
         while not visible() and time.monotonic() < end:
             time.sleep(0.04)
         hwnd = visible()
-        assert hwnd
+        assert hwnd, (ui_pid, windows())
         start = time.monotonic()
         for i in range(78):
             time.sleep(max(0, start + i * 0.1 - time.monotonic()))
@@ -116,6 +126,10 @@ def record(profile, target, assistant):
             duration=100,
             loop=0,
         )
+    except BaseException:
+        ImageGrab.grab().save(target / (assistant + "-failure.png"))
+        print("Owned windows", windows(), flush=True)
+        raise
     finally:
         ipc.request(profile, "shutdown")
         proc.wait(timeout=25)
