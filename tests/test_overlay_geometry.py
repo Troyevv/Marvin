@@ -277,6 +277,16 @@ def exercise(stage, directory):
             )
             return
 
+        # Observe the animation itself on a newly shown real window.
+        p.closeAnswer("dismissed")
+        p.previewAnswer()
+        assert entrance.property("running")
+        QTest.qWait(210)
+        assert not entrance.property("running")
+        p.closeAnswer("dismissed")
+        assert not timer.property("running")
+        p.previewAnswer()
+
         def check_width():
             assert pop.width() == p.prefs.width == inline.width()
 

@@ -92,6 +92,49 @@ def check():
             assert "Beta" in visible_text(section) and "Alpha" not in visible_text(
                 section
             )
+            disks = [
+                dict(
+                    path="C:/",
+                    label="Система",
+                    type="NTFS",
+                    system=True,
+                    used=160 * 2**30,
+                    free=96 * 2**30,
+                    total=256 * 2**30,
+                    percent=62.5,
+                ),
+                dict(
+                    path="D:/",
+                    label="Архив",
+                    type="NTFS",
+                    system=False,
+                    used=128 * 2**30,
+                    free=896 * 2**30,
+                    total=1024 * 2**30,
+                    percent=12.5,
+                ),
+            ]
+            p.update_metrics({"disks": disks})
+            click(w, "tab-1")
+            QTest.qWait(100)
+            detail = visual_item(w, "moduleDetail")
+            assert detail.property("drive") == "C:/"
+            click(w, "choose-drive-1")
+            QTest.qWait(120)
+            assert detail.property("drive") == "D:/"
+            assert "896 ГБ" in visible_text(visual_item(w, "choose-drive-1"))
+            target = os.environ.get("MARVIN_TEST_CAPTURE_DRIVES")
+            if target:
+                dest = Path(target)
+                dest.mkdir(exist_ok=True, parents=True)
+                for name, width, height in [
+                    ("wide", 1440, 960),
+                    ("medium", 1100, 800),
+                    ("compact", 768, 650),
+                ]:
+                    w.resize(width, height)
+                    QTest.qWait(230)
+                    assert w.grabWindow().save(str(dest / (name + ".png")))
             w.go("modules", "edgpt", 0)
             QTest.qWait(60)
             assert visual_item(w, "section-location").isVisible()

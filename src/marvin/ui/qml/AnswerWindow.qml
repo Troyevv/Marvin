@@ -36,6 +36,17 @@ Window {
         duration: Theme.motion(box)
         onFinished: panel.closeAnswer(overlay.closeReason)
     }
+    onVisibleChanged: {
+        if (visible && panel.answer.title) {
+            anim.restart();
+        } else if (!visible) {
+            anim.stop();
+            fadeOut.stop();
+            resizeEnd.stop();
+            contentResize = false;
+            box.opacity = 1;
+        }
+    }
     onClosing: function (event) {
         event.accepted = false;
         overlay.finish("dismissed");
@@ -50,7 +61,7 @@ Window {
             fadeOut.stop();
             overlay.closeReason = "";
             overlay.pinned = !!panel.answer.persistent;
-            if (panel.answer.title)
+            if (overlay.visible && panel.answer.title)
                 anim.restart();
         }
     }
@@ -61,7 +72,8 @@ Window {
         objectName: "answerEntrance"
         from: panel.preferences.animations ? 0.55 : 1
         to: 1
-        duration: Theme.motion(box)
+        duration: panel.preferences.animations ? Theme.micro : 0
+        easing.type: Theme.easing
     }
     Timer {
         objectName: "answerTimer"
