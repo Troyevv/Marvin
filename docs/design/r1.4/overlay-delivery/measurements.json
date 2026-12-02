@@ -1,0 +1,164 @@
+{
+  "marvin": {
+    "duration_s": 34.708333,
+    "video_size": [
+      880,
+      720
+    ],
+    "fps": "24/1",
+    "measured_samples_steady": 84,
+    "distinct_wave_images_steady": 84,
+    "steady_seconds": 3.5,
+    "distinct_hwnd_sizes": 17,
+    "initial_size_px": [
+      460,
+      238
+    ],
+    "table_size_px": [
+      624,
+      547
+    ],
+    "fixed_corner_px": [
+      1004,
+      700
+    ],
+    "stream_receipts": [
+      "open",
+      "open",
+      "open",
+      "open",
+      "complete",
+      "open",
+      "error",
+      "open",
+      "cancelled"
+    ],
+    "visible_phases_s": {
+      "ready": {
+        "first": 7.578,
+        "last": 11.875
+      },
+      "create": {
+        "first": 12.641,
+        "last": 14.032
+      },
+      "open-no-updates": {
+        "first": 14.063,
+        "last": 17.563
+      },
+      "append": {
+        "first": 17.625,
+        "last": 19.063
+      },
+      "structured": {
+        "first": 19.125,
+        "last": 20.735
+      },
+      "replace": {
+        "first": 20.782,
+        "last": 22.266
+      },
+      "finish": {
+        "first": 22.328,
+        "last": 25.641
+      },
+      "error-open": {
+        "first": 25.922,
+        "last": 26.75
+      },
+      "error": {
+        "first": 26.797,
+        "last": 30.172
+      },
+      "cancel-open": {
+        "first": 30.485,
+        "last": 31.219
+      },
+      "cancel": {
+        "first": 31.282,
+        "last": 34.688
+      }
+    }
+  },
+  "covas": {
+    "duration_s": 28.875,
+    "video_size": [
+      880,
+      720
+    ],
+    "fps": "24/1",
+    "measured_samples_steady": 84,
+    "distinct_wave_images_steady": 84,
+    "steady_seconds": 3.47,
+    "distinct_hwnd_sizes": 16,
+    "initial_size_px": [
+      460,
+      238
+    ],
+    "table_size_px": [
+      624,
+      547
+    ],
+    "fixed_corner_px": [
+      1004,
+      700
+    ],
+    "stream_receipts": [
+      "open",
+      "open",
+      "open",
+      "open",
+      "complete",
+      "open",
+      "error",
+      "open",
+      "cancelled"
+    ],
+    "visible_phases_s": {
+      "ready": {
+        "first": 1.609,
+        "last": 5.844
+      },
+      "create": {
+        "first": 6.672,
+        "last": 8.109
+      },
+      "open-no-updates": {
+        "first": 8.172,
+        "last": 11.64
+      },
+      "append": {
+        "first": 11.656,
+        "last": 13.39
+      },
+      "structured": {
+        "first": 13.422,
+        "last": 14.953
+      },
+      "replace": {
+        "first": 14.984,
+        "last": 16.422
+      },
+      "finish": {
+        "first": 16.453,
+        "last": 19.781
+      },
+      "error-open": {
+        "first": 20.047,
+        "last": 20.875
+      },
+      "error": {
+        "first": 20.906,
+        "last": 24.344
+      },
+      "cancel-open": {
+        "first": 24.625,
+        "last": 25.406
+      },
+      "cancel": {
+        "first": 25.469,
+        "last": 28.875
+      }
+    }
+  }
+}

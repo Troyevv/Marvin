@@ -139,7 +139,9 @@ def exercise(profile, out, name):
 
             wait_for(connected, 80)
             catalogue = {t["name"]: t["inputSchema"] for t in rpc("tools/list", {})["tools"] if t["name"] in TOOLS}
+            published = ROOT / "docs/integration/message-tools.schema.json"
             assert set(catalogue) == set(TOOLS)
+            assert catalogue == json.loads(published.read_text(encoding="utf8")), "Published tools/list schemas changed"
             (out/"tools-list.json").write_text(json.dumps(catalogue, ensure_ascii=False, indent=2), encoding="utf8")
 
             def call(tool, **args):
