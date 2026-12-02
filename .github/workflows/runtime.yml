@@ -8,9 +8,11 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest]
+        client: ['0.0.13', '0.0.21']
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     env:
+      TEST_CLIENT_VERSION: ${{ matrix.client }}
       QT_QPA_PLATFORM: offscreen
       MARVIN_NO_PAUSE: '1'
       MARVIN_TEST_LIVE_DOWNLOAD: '1'
@@ -30,9 +32,12 @@ jobs:
         shell: pwsh
         run: |
           $platform = if ($IsWindows) { 'windows' } else { 'linux' }
-          $digest = if ($IsWindows) { '2faf80ae62b58485fcef534cd3f78cd8b82e71cb04d14c2a5c73dbb4eb6c575a' } else { '9e91a539e3ae1c436d499f216a1d7514b3c86cc7779032f41b2a05821d74b03a' }
+          $version = $env:TEST_CLIENT_VERSION
+          $digest = if ($version -eq '0.0.13') {
+            if ($IsWindows) { '17113162b353906bbb884c3ed7620facba5cc72b5fdc94fd54fd7208c7166edb' } else { 'e71f37b424126513173d5e3590687c0b5ccf6e8ef3fba900104d1f8c60dad906' }
+          } elseif ($IsWindows) { '2faf80ae62b58485fcef534cd3f78cd8b82e71cb04d14c2a5c73dbb4eb6c575a' } else { '9e91a539e3ae1c436d499f216a1d7514b3c86cc7779032f41b2a05821d74b03a' }
           $archive = Join-Path $env:RUNNER_TEMP 'tunnel.zip'
-          Invoke-WebRequest "https://github.com/openai/tunnel-client/releases/download/v0.0.21/tunnel-client-v0.0.21-$platform-amd64.zip" -OutFile $archive
+          Invoke-WebRequest "https://github.com/openai/tunnel-client/releases/download/v$version/tunnel-client-v$version-$platform-amd64.zip" -OutFile $archive
           if ((Get-FileHash $archive).Hash -ne $digest) { throw 'tunnel-client checksum mismatch' }
           $dest = Join-Path $env:RUNNER_TEMP 'official-client'
           Expand-Archive $archive $dest

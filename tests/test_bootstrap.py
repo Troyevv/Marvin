@@ -2,15 +2,19 @@
 
 import json
 import os
+import queue
 import shutil
 import signal
 import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from contextlib import closing
+from datetime import UTC, datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
 from uuid import uuid4
@@ -297,7 +301,107 @@ class BootstrapTest(unittest.TestCase):
 
     @unittest.skipUnless(
         os.environ.get("MARVIN_TEST_TUNNEL_CLIENT"),
-        "requires official tunnel-client 0.0.21",
+        "requires official tunnel-client",
+    )
+    def test_forward_tools_list(self):
+        # Only the OpenAI poll endpoint is emulated. The executable and Marvin's
+        # Streamable HTTP endpoint perform the real JSON-RPC exchange.
+        command = {
+            "request_id": "catalog",
+            "shard_token": "catalog",
+            "command_type": "jsonrpc",
+            "created_at": datetime.now(UTC).isoformat(),
+            "headers": {
+                "Accept": ["application/json, text/event-stream"],
+                "Content-Type": ["application/json"],
+                "Mcp-Protocol-Version": ["2025-11-25"],
+            },
+            "jsonrpc": {
+                "jsonrpc": "2.0",
+                "id": 42,
+                "method": "tools/list",
+                "params": {},
+            },
+        }
+        requests = queue.Queue()
+        requests.put(command)
+        replies = queue.Queue()
+
+        class Backend(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def reply(self, data):
+                body = json.dumps(data).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                try:
+                    self.wfile.write(body)
+                except ConnectionError:
+                    pass  # Poll cancelled during client shutdown.
+
+            def do_GET(self):
+                if self.path.split("?")[0].endswith("/poll"):
+                    try:
+                        commands = [requests.get(timeout=0.1)]
+                    except queue.Empty:
+                        commands = []
+                    self.reply({"commands": commands})
+                else:
+                    self.send_error(404)
+
+            def do_POST(self):
+                if self.path.split("?")[0].endswith("/response"):
+                    data = json.loads(
+                        self.rfile.read(int(self.headers["Content-Length"]))
+                    )
+                    self.reply({})
+                    replies.put(data)
+                else:
+                    self.send_error(404)
+
+        with ThreadingHTTPServer(("127.0.0.1", 0), Backend) as backend:
+            worker = threading.Thread(target=backend.serve_forever, daemon=True)
+            worker.start()
+            client = tunnel.Tunnel(self.profile, self.port, "local-test-only")
+            settings = Settings(
+                client_path=os.environ["MARVIN_TEST_TUNNEL_CLIENT"],
+                tunnel_id="tunnel_" + "1" * 32,
+                connect_at_start=True,
+            )
+            spec = tunnel.launch_spec
+
+            def local_backend(*args):
+                cmd, env = spec(*args)
+                env["CONTROL_PLANE_BASE_URL"] = (
+                    f"http://127.0.0.1:{backend.server_port}"
+                )
+                return cmd, env
+
+            try:
+                with (
+                    patch.object(tunnel, "launch_spec", side_effect=local_backend),
+                    patch(
+                        "marvin.core.tunnel_client.install",
+                        side_effect=AssertionError("Unexpected replacement"),
+                    ),
+                ):
+                    client.start(settings)
+                self.assertIsNone(client.error)
+                response = replies.get(timeout=12)
+                self.assertEqual(response["request_id"], "catalog")
+                self.assertEqual(response["resp_json"]["id"], 42)
+                tools = response["resp_json"]["result"]["tools"]
+                self.assertIn("probe_get_state", {tool["name"] for tool in tools})
+            finally:
+                client.stop()
+                backend.shutdown()
+                worker.join()
+
+    @unittest.skipUnless(
+        os.environ.get("MARVIN_TEST_TUNNEL_CLIENT"), "requires official tunnel-client"
     )
     def test_wire_routes(self):
         client = tunnel.Tunnel(self.profile, self.port, "test-only")
@@ -340,22 +444,28 @@ class BootstrapTest(unittest.TestCase):
                 self.assertEqual(
                     client.client.path, Path(settings.client_path).resolve()
                 )
-                with observer.accept()[0] as conn:
-                    conn.settimeout(2)
-                    wire = conn.recv(500)
                 prefix = {
                     "direct": b"\x16\x03",
                     "http": b"CONNECT marvin-check.invalid:443 HTTP/1.",
                     "socks5": b"\x05\x01\x00",
                 }[mode]
-                self.assertTrue(wire.startswith(prefix))
+                # The client's connectivity check can open and close a TCP socket
+                # without sending protocol data. Inspect the first actual handshake.
+                for _ in range(12):
+                    with observer.accept()[0] as conn:
+                        conn.settimeout(2)
+                        with conn.makefile("rb") as stream:
+                            wire = stream.read(len(prefix))
+                    if wire:
+                        break
+                self.assertEqual(wire, prefix)
                 state = client.status(settings)
                 self.assertEqual(state["process"], "running")
                 self.assertIn(state["proxy"], ["direct", "reachable"])
                 self.assertNotEqual(
                     eventually(
                         lambda settings=settings: (
-                            client.status(settings)["mcp_probe"] != "unknown"
+                            client.status(settings)["client_readiness"] != "unknown"
                         )
                     ),
                     False,

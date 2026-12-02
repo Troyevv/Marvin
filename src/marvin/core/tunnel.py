@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 from .config import Route, read_key
-from .tunnel_client import check_cancelled, resolve
+from .tunnel_client import SOCKS_TESTED, check_cancelled, cli, digest, resolve
 
 # Windows process creation flags from processthreadsapi.h.
 CREATE_SUSPENDED = 0x00000004
@@ -47,22 +47,47 @@ def client_environment():
     return {k: v for k, v in os.environ.items() if k.upper() in allowed}
 
 
-def launch_spec(settings, binary, key, health, port):
+def init_client_profile(binary, settings, port, profile):
+    # Let the client generate its own schema. Publish a complete profile atomically
+    # so a changed MCP port or tunnel ID cannot reuse stale EDGPT settings.
+    directory = profile / "tunnel-profiles"
+    directory.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=directory) as staging:
+        env = client_environment()
+        env["TUNNEL_CLIENT_PROFILE_DIR"] = staging
+        code, _ = cli(
+            binary,
+            [
+                "init",
+                "--profile",
+                "marvin",
+                "--tunnel-id",
+                settings.tunnel_id,
+                "--mcp-server-url",
+                f"http://127.0.0.1:{port}/mcp",
+                "--health-listen-addr",
+                "127.0.0.1:0",
+            ],
+            env,
+        )
+        generated = Path(staging) / "marvin.yaml"
+        if code or not generated.is_file():
+            raise ValueError(
+                f"Команда init не создала профиль Marvin (код {code}). Проверьте Tunnel ID и права записи в профиль."
+            )
+        os.replace(generated, directory / "marvin.yaml")
+    return directory
+
+
+def launch_spec(settings, binary, key, health, directory):
     env = client_environment()
-    env.update(CONTROL_PLANE_API_KEY=key, NO_PROXY="127.0.0.1,localhost,::1")
-    args = [
-        binary,
-        "run",
-        "--control-plane.tunnel-id",
-        settings.tunnel_id,
-        "--mcp.server-url",
-        f"http://127.0.0.1:{port}/mcp",
-        "--mcp.oauth-discovery=disabled",
-        "--health.listen-addr",
-        "127.0.0.1:0",
-        "--health.url-file",
-        str(health),
-    ]
+    env.update(
+        CONTROL_PLANE_API_KEY=key,
+        NO_PROXY="127.0.0.1,localhost,::1",
+        TUNNEL_CLIENT_PROFILE_DIR=str(directory),
+        HEALTH_URL_FILE=str(health),
+    )
+    args = [binary, "run", "--profile", "marvin", "--health.listen-addr", "127.0.0.1:0"]
     if settings.route.mode == "http":
         args.extend(["--control-plane.http-proxy", settings.route.url()])
     elif settings.route.mode == "socks5":
@@ -153,6 +178,18 @@ def component(port, name):
     return "unknown", None
 
 
+def readiness(port):
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=0.6)
+    try:
+        conn.request("GET", "/readyz")
+        status = conn.getresponse().status
+        return {200: "ready", 503: "not_ready"}.get(status, "unknown")
+    except (OSError, http.client.HTTPException):
+        return "unknown"
+    finally:
+        conn.close()
+
+
 def spawn(args, env, profile):
     if os.name == "nt":
         return WindowsChild(args, env, profile)
@@ -178,7 +215,7 @@ def terminate(child):
             child.wait()
 
 
-def verify_socks(binary, settings, port, profile, cancel):
+def verify_socks(binary, settings, directory, profile, cancel):
     # HTTPS_PROXY is an environment capability, absent from the CLI flag list.
     # Observe a greeting on loopback before giving this executable the actual key.
     with socket.socket() as listener, tempfile.TemporaryDirectory(dir=profile) as tmp:
@@ -187,14 +224,13 @@ def verify_socks(binary, settings, port, profile, cancel):
         listener.settimeout(0.25)
         probe = settings.model_copy(
             update={
-                "tunnel_id": "tunnel_" + "0" * 32,
                 "route": Route(mode="socks5", port=listener.getsockname()[1]),
             }
         )
         args, env = launch_spec(
-            probe, str(binary), "local-probe-only", Path(tmp) / "health", port
+            probe, str(binary), "local-probe-only", Path(tmp) / "health", directory
         )
-        args.extend(["--control-plane.base-url", "https://marvin-route-check.invalid"])
+        env["CONTROL_PLANE_BASE_URL"] = "https://marvin-route-check.invalid"
         check_cancelled(cancel)
         child = spawn(args, env, tmp)
         try:
@@ -257,14 +293,22 @@ class Tunnel:
                 client_environment(),
                 self.progress,
                 cancel,
-                lambda path: verify_socks(
-                    path, settings, self.port, self.profile, cancel
-                ),
             )
+            check_cancelled(cancel)
+            directory = init_client_profile(
+                self.client.path, settings, self.port, self.profile
+            )
+            if (
+                settings.route.mode == "socks5"
+                and digest(self.client.path) not in SOCKS_TESTED
+            ):
+                verify_socks(
+                    self.client.path, settings, directory, self.profile, cancel
+                )
             check_cancelled(cancel)
             self.health = self.profile / ("health-" + uuid4().hex + ".url")
             args, env = launch_spec(
-                settings, str(self.client.path), key, self.health, self.port
+                settings, str(self.client.path), key, self.health, directory
             )
             self.child = spawn(args, env, self.profile)
         except InterruptedError:
@@ -297,6 +341,7 @@ class Tunnel:
             "control_plane": "unknown",
             "control_http_status": None,
             "mcp_probe": "unknown",
+            "client_readiness": "unknown",
             "error": self.error,
         }
         if self.child:
@@ -316,6 +361,7 @@ class Tunnel:
                         and url.hostname == "127.0.0.1"
                         and url.port
                     ):
+                        result["client_readiness"] = readiness(url.port)
                         result["control_plane"], result["control_http_status"] = (
                             component(url.port, "control-plane")
                         )

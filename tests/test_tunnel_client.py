@@ -22,16 +22,13 @@ class ClientTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.profile = Path(tmp.name).resolve()
         self.cancel = threading.Event()
-        self.check_socks = Mock()
         self.env = client_environment()
         self.assertNotIn("CONTROL_PLANE_API_KEY", self.env)
         self.name = "tunnel-client.exe" if os.name == "nt" else "tunnel-client"
         self.system = "windows" if os.name == "nt" else "linux"
 
     def resolve(self, settings):
-        return tc.resolve(
-            settings, self.profile, self.env, Mock(), self.cancel, self.check_socks
-        )
+        return tc.resolve(settings, self.profile, self.env, Mock(), self.cancel)
 
     def test_select_edgpt_by_features_and_report_rejected_version(self):
         old = self.profile / "manual" / self.name
@@ -43,53 +40,53 @@ class ClientTest(unittest.TestCase):
 
         def inspect(path, args, env):
             if args == ["--version"]:
-                return 0, "tunnel-client " + ("0.0.20" if path == old else "1.2.0-beta")
-            flags = set(tc.BASE_FLAGS)
-            if path == old:
-                flags.remove("--mcp.oauth-discovery")
-                flags.add("--mcp.oauth-discovery-mode")
-            return 0, "\n".join("  " + flag + " string" for flag in flags)
+                return 0, "0.0.13"
+            if args == ["init", "--help"]:
+                return (
+                    0,
+                    "--profile\n--tunnel-id\n--mcp-server-url\n--health-listen-addr",
+                )
+            return 0, "--profile\n--health.listen-addr" + (
+                "" if path == old else "\n--control-plane.http-proxy"
+            )
 
         with (
             patch.object(tc, "cli", side_effect=inspect),
             patch.object(tc, "edgpt_dirs", return_value=[edgpt.parent]),
             patch.object(tc, "install", side_effect=AssertionError),
         ):
-            selected, reasons = self.resolve(Settings(client_path=str(old)))
-        self.assertEqual(selected, tc.Client(edgpt, "1.2.0-beta", "EDGPT"))
+            selected, reasons = self.resolve(
+                Settings(client_path=str(old), route=Route(mode="http"))
+            )
+        self.assertEqual(selected, tc.Client(edgpt, "0.0.13", "EDGPT"))
         self.assertEqual(len(reasons), 1)
-        self.assertIn("0.0.20", reasons[0])
-        self.assertIn("отсутствуют параметры --mcp.oauth-discovery", reasons[0])
+        self.assertIn("0.0.13", reasons[0])
+        self.assertIn("отсутствуют параметры --control-plane.http-proxy", reasons[0])
 
     def test_required_options_follow_the_route(self):
-        help_text = "\n".join(tc.BASE_FLAGS | {"--control-plane.base-url"})
-
         def cli(path, args, env):
-            return (0, "0.0.21") if args == ["--version"] else (0, help_text)
+            if args == ["--version"]:
+                return 0, "0.0.13"
+            if args == ["init", "--help"]:
+                return (
+                    0,
+                    "--profile\n--tunnel-id\n--mcp-server-url\n--health-listen-addr",
+                )
+            return 0, "--profile\n--health.listen-addr"
 
         with patch.object(tc, "cli", side_effect=cli):
-            tc.inspect_client(
-                Path(self.name), "direct", self.env, "PATH", self.check_socks
-            )
+            for mode in ("direct", "socks5"):
+                with self.subTest(mode=mode):
+                    self.assertEqual(
+                        tc.inspect_client(
+                            Path(self.name), mode, self.env, "EDGPT"
+                        ).version,
+                        "0.0.13",
+                    )
             with self.assertRaisesRegex(
-                ValueError, r"0\.0\.21.*--control-plane.http-proxy"
+                ValueError, r"0\.0\.13.*--control-plane.http-proxy"
             ):
-                tc.inspect_client(
-                    Path(self.name), "http", self.env, "PATH", self.check_socks
-                )
-            self.check_socks.side_effect = ValueError("SOCKS5 недоступен")
-            with self.assertRaisesRegex(ValueError, r"0\.0\.21.*SOCKS5"):
-                tc.inspect_client(
-                    Path(self.name), "socks5", self.env, "PATH", self.check_socks
-                )
-        self.check_socks.assert_called_once()
-        with (
-            patch.object(tc, "cli", side_effect=[(0, "2.1"), (2, "unknown command")]),
-            self.assertRaisesRegex(ValueError, r"2\.1.*run --help.*2"),
-        ):
-            tc.inspect_client(
-                Path(self.name), "direct", self.env, "EDGPT", self.check_socks
-            )
+                tc.inspect_client(Path(self.name), "http", self.env, "EDGPT")
 
     def test_verified_fallback_cache_and_failed_replacement(self):
         data = b"test binary"
@@ -115,7 +112,7 @@ class ClientTest(unittest.TestCase):
             patch.object(
                 tc,
                 "inspect_client",
-                side_effect=lambda path, mode, env, source, check: tc.Client(
+                side_effect=lambda path, mode, env, source: tc.Client(
                     path, "test", source
                 ),
             ) as inspect,

@@ -50,11 +50,29 @@ class ProfileTest(unittest.TestCase):
                 },
             ):
                 args, env = launch_spec(
-                    settings, "client", "sample", self.profile / "health", 8765
+                    settings,
+                    "client",
+                    "sample",
+                    self.profile / "health",
+                    self.profile / "tunnel-profiles",
                 )
                 self.assertNotIn("old", env.values())
                 self.assertNotIn("sample", args)
-                self.assertIn("http://127.0.0.1:8765/mcp", args)
+                self.assertEqual(
+                    args[:6],
+                    [
+                        "client",
+                        "run",
+                        "--profile",
+                        "marvin",
+                        "--health.listen-addr",
+                        "127.0.0.1:0",
+                    ],
+                )
+                self.assertEqual(
+                    env["TUNNEL_CLIENT_PROFILE_DIR"],
+                    str(self.profile / "tunnel-profiles"),
+                )
                 self.assertEqual("--control-plane.http-proxy" in args, mode == "http")
                 self.assertEqual(
                     env.get("HTTPS_PROXY"),

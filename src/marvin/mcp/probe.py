@@ -301,18 +301,21 @@ async def serve(profile: Path, tunnel_id: str | None, key: str):
             async with sdk_lifespan(app):
                 tunnel = None
                 if tunnel_id:
-                    tunnel = await asyncio.create_subprocess_exec(
-                        "tunnel-client",
-                        "run",
-                        "--control-plane.tunnel-id",
-                        tunnel_id,
-                        "--mcp.server-url",
-                        f"http://127.0.0.1:{port}/mcp",
-                        "--mcp.oauth-discovery=disabled",
-                        "--health.listen-addr",
-                        "127.0.0.1:0",
-                        env={**os.environ, "CONTROL_PLANE_API_KEY": key},
+                    from marvin.core.config import Settings
+                    from marvin.core.tunnel import init_client_profile, launch_spec
+
+                    settings = Settings(tunnel_id=tunnel_id)
+                    directory = await asyncio.to_thread(
+                        init_client_profile, "tunnel-client", settings, port, profile
                     )
+                    args, env = launch_spec(
+                        settings,
+                        "tunnel-client",
+                        key,
+                        profile / "probe-health.url",
+                        directory,
+                    )
+                    tunnel = await asyncio.create_subprocess_exec(*args, env=env)
 
                 async def monitor():
                     nonlocal tunnel_error

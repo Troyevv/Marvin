@@ -51,6 +51,13 @@ class RuntimePanel(LocalPanel):
         self.alert.hide()
         self.layout().insertWidget(0, self.alert)
         self.form_error = ""
+        self.client_notice = QLabel()
+        self.client_notice.setWordWrap(True)
+        self.client_notice.setTextFormat(Qt.TextFormat.PlainText)
+        self.client_notice.setStyleSheet(
+            "padding: 6px; background: #735400; color: white"
+        )
+        self.client_notice.hide()
         self.binary = QLineEdit()
         self.binary.setPlaceholderText(
             "Автоматически · EDGPT или проверенный клиент Marvin"
@@ -61,6 +68,7 @@ class RuntimePanel(LocalPanel):
         row.addWidget(self.binary)
         row.addWidget(browse)
         form.addRow("Официальный tunnel-client", row)
+        form.addRow(self.client_notice)
         self.tunnel_id = QLineEdit()
         form.addRow("Tunnel ID", self.tunnel_id)
         self.key = QLineEdit()
@@ -246,17 +254,14 @@ class RuntimePanel(LocalPanel):
         self.pending = self.executor.submit(ipc.request, self.profile, "status")
         self.poll.setInterval(700)
 
-    def banner(self, message, warning=False):
-        text = (
-            ("Подключение · " if warning else "Ошибка · ") + message if message else ""
-        )
+    def banner(self, message):
+        text = "Ошибка · " + message if message else ""
         if self.alert.text() == text:
             return
         self.alert.setText(text)
         self.alert.setVisible(bool(text))
         self.alert.setStyleSheet(
-            "padding: 8px; font-weight: bold; color: white; background: "
-            + ("#735400" if warning else "#952929")
+            "padding: 8px; font-weight: bold; color: white; background: #952929"
         )
         if text and self.tray and not self.isVisible():
             self.tray.showMessage(
@@ -277,8 +282,8 @@ class RuntimePanel(LocalPanel):
         tunnel = data["tunnel"]
         lines = [
             f"Локальный MCP · {data['mcp']}   Прокси · {tunnel['proxy']}",
-            f"tunnel-client · {tunnel['process']}   MCP через клиент · {tunnel['mcp_probe']}",
-            f"Связь с OpenAI · {tunnel['control_plane']}",
+            f"tunnel-client · {tunnel['process']}   Готовность · {tunnel['client_readiness']}",
+            f"MCP через клиент · {tunnel['mcp_probe']}   Связь с OpenAI · {tunnel['control_plane']}",
             "   ".join(f"{m['name']} · {m['state']}" for m in data["modules"]),
         ]
         if tunnel["stage"]:
@@ -288,9 +293,9 @@ class RuntimePanel(LocalPanel):
                 f"Клиент {tunnel['client_version']} · {tunnel['client_source']}"
             )
         errors = list(filter(None, [self.form_error, tunnel["error"]]))
-        if tunnel["notice"] and tunnel["notice"] not in (tunnel["error"] or ""):
-            errors.append(tunnel["notice"])
-        self.banner("\n".join(errors), warning=not (self.form_error or tunnel["error"]))
+        self.client_notice.setText("Выбор клиента · " + tunnel["notice"])
+        self.client_notice.setVisible(bool(tunnel["notice"]))
+        self.banner("\n".join(errors))
         self.info.setText("\n".join(lines))
         if data["jobs"] != self.jobs:
             self.jobs = data["jobs"]

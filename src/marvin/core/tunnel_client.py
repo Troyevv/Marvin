@@ -27,12 +27,12 @@ DIGESTS = {
         "4919b37dc9da3dc6e39a78e271a6b6984c11b6f16b481d603b976f538a9ed87d",
     ),
 }
-BASE_FLAGS = {
-    "--control-plane.tunnel-id",
-    "--mcp.server-url",
-    "--mcp.oauth-discovery",
-    "--health.listen-addr",
-    "--health.url-file",
+# Official binaries whose SOCKS5 wire behavior is exercised in the CI matrix.
+# Other binaries are eligible; only their local handshake needs observation.
+SOCKS_TESTED = {
+    "7a686d9e156dfe461d9751de6d0e7296c14040a4b3638f1b1527a2fa153e2196",
+    "83f08fb39b1c154747debd31b81b65dd4ee834cacf5a073b6301b2688699bc76",
+    *(binary_hash for _, binary_hash in DIGESTS.values()),
 }
 LIMIT = 128 * 1024 * 1024
 
@@ -64,36 +64,47 @@ def cli(binary, args, env):
     )
 
 
-def inspect_client(path, mode, env, source, check_socks):
+def inspect_client(path, mode, env, source):
     version = "версия не сообщена"
     try:
-        code, output = cli(path, ["--version"], env)
+        try:
+            code, output = cli(path, ["--version"], env)
+        except subprocess.TimeoutExpired:
+            code, output = 1, ""  # The version string is diagnostic only.
         if code == 0 and re.fullmatch(r"[A-Za-z0-9._+-]{1,80}", output.strip()):
             version = output.strip()
         elif code == 0 and (
             match := re.search(r"(?<![\w.])v?\d+\.\d+[.\w+-]*", output)
         ):
             version = match.group()[:80]
-        code, help_text = cli(path, ["run", "--help"], env)
-        if code:
-            raise ValueError(f"команда run --help завершилась с кодом {code}")
-        flags = set(
-            re.findall(
-                r"^\s*(?:-\w,\s*)?(--[\w.-]+)(?=[\s=]|$)", help_text, re.MULTILINE
-            )
-        )
-        required = BASE_FLAGS.copy()
+        run_flags = {"--profile", "--health.listen-addr"}
         if mode == "http":
-            required.add("--control-plane.http-proxy")
-        if mode == "socks5":
-            required.add("--control-plane.base-url")
-        missing = sorted(required - flags)
-        if missing:
-            raise ValueError(
-                "в команде run отсутствуют параметры " + ", ".join(missing)
+            run_flags.add("--control-plane.http-proxy")
+        for command, required in [
+            (
+                "init",
+                {
+                    "--profile",
+                    "--tunnel-id",
+                    "--mcp-server-url",
+                    "--health-listen-addr",
+                },
+            ),
+            ("run", run_flags),
+        ]:
+            code, help_text = cli(path, [command, "--help"], env)
+            if code:
+                raise ValueError(f"команда {command} --help завершилась с кодом {code}")
+            flags = set(
+                re.findall(
+                    r"^\s*(?:-\w,\s*)?(--[\w.-]+)(?=[\s=]|$)", help_text, re.MULTILINE
+                )
             )
-        if mode == "socks5":
-            check_socks(path)
+            missing = sorted(required - flags)
+            if missing:
+                raise ValueError(
+                    f"в команде {command} отсутствуют параметры " + ", ".join(missing)
+                )
     except InterruptedError:
         raise
     except (ValueError, OSError, subprocess.SubprocessError) as exc:
@@ -208,7 +219,7 @@ def install(dest, system, route, cancel):
         os.replace(staged, dest)
 
 
-def resolve(settings, profile, env, progress, cancel, check_socks):
+def resolve(settings, profile, env, progress, cancel):
     system = platform.system().lower()
     name = "tunnel-client.exe" if system == "windows" else "tunnel-client"
     managed = profile / "clients" / RELEASE / name
@@ -227,11 +238,10 @@ def resolve(settings, profile, env, progress, cancel, check_socks):
         try:
             if system == "windows" and path.suffix.lower() != ".exe":
                 raise ValueError("Выберите исполняемый файл .exe.")
-            return inspect_client(
-                path, settings.route.mode, env, source, check_socks
-            ), reasons
+            return inspect_client(path, settings.route.mode, env, source), reasons
         except ValueError as exc:
             reasons.append(str(exc))
+    progress("Проверка клиента Marvin…", reasons)
     source = "кэш Marvin"
     try:
         if not (
@@ -244,10 +254,8 @@ def resolve(settings, profile, env, progress, cancel, check_socks):
             install(managed, system, settings.route, cancel)
             source = "загрузка Marvin"
         check_cancelled(cancel)
-        return inspect_client(
-            managed, settings.route.mode, env, source, check_socks
-        ), reasons
+        return inspect_client(managed, settings.route.mode, env, source), reasons
     except InterruptedError:
         raise
     except (ValueError, OSError, zipfile.BadZipFile, KeyError) as exc:
-        raise ValueError("\n".join([*reasons, f"Клиент Marvin: {exc}"])) from exc
+        raise ValueError(f"Клиент Marvin: {exc}") from exc
