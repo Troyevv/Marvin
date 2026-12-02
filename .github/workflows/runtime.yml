@@ -92,6 +92,23 @@ jobs:
           uv run --no-sync --with pillow python tests/control_center_capture.py --measure-only "$env:RUNNER_TEMP/control-center/performance"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Copy-Item "$env:RUNNER_TEMP/display.json" "$env:RUNNER_TEMP/control-center/identity/display.json"
+      - name: Measure pre-iteration baseline on the same Windows desktop
+        if: runner.os == 'Windows' && matrix.client == '0.0.21' && github.event.pull_request.number == 27
+        working-directory: 'Marvin исходники'
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: windows
+        run: |
+          $reference = '22170b9f9113608c64a895adbd03956adc2d300e'
+          $baseline = Join-Path $env:RUNNER_TEMP 'before-polish'
+          git fetch --depth=1 origin $reference
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git worktree add --detach $baseline $reference
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item tests/identity_evidence.py "$baseline/tests/identity_evidence.py" -Force
+          $env:PYTHONPATH = "$baseline/src"
+          uv run --no-sync --with pillow python "$baseline/tests/control_center_capture.py" --measure-only "$env:RUNNER_TEMP/control-center/baseline"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Publish Windows visual evidence
         if: always() && runner.os == 'Windows' && matrix.client == '0.0.21'
         uses: actions/upload-artifact@v4

@@ -241,13 +241,20 @@ def performance(panel, folder, spin):
     for name in ("marvin", "covas"):
         click(w, "profile-" + name)
         w.go("overview", "", 0)
-        w.setProperty("firstExposure", True)
-        w.firstOpen()
-        spin(0.18)
-        opening = visual_item(w, "openingScreen").property("item")
-        assert opening.width() == w.width() and opening.height() == w.height()
+        if w.metaObject().indexOfProperty("firstExposure") >= 0:
+            w.setProperty("firstExposure", True)
+            w.firstOpen()
+            spin(0.18)
+            opening = visual_item(w, "openingScreen").property("item")
+            assert opening.width() == w.width() and opening.height() == w.height()
+            perf["startup_surface"] = "window"
+        else:
+            # The previous release drew its opening inside the overview card.
+            w.setProperty("booting", True)
+            spin(0.18)
+            opening = visual_item(w, "liveAssistant")
+            perf["startup_surface"] = "card"
         perf[name + "-boot"] = measure(panel, opening)
-        w.finishStartup()
         w.go("settings", "", 5)
         spin(0.35)
         stage = visual_item(w, "profilePreview")

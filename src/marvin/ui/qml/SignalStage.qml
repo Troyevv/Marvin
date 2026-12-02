@@ -74,7 +74,7 @@ Rectangle {
     Canvas {
         id: halo
         anchors.fill: parent
-        visible: stage.shownMode !== "boot"
+        opacity: stage.shownMode === "boot" ? .82 : 1
         onPaint: {
             if (!available || width <= 0 || !stage.exposed) return;
             const ctx = getContext("2d");

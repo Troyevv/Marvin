@@ -90,6 +90,7 @@ function create(profile, source, count) {
     }
     return {
         particles: particles,
+        shades: Array.from({length: 16}, () => []),
         dust: dust,
         paths: paths,
         samples: samples,
@@ -183,7 +184,6 @@ function paint(ctx, w, h, profile, mode, t, clock, intensity, model, dt) {
         scale = Math.min(1, w / 440),
         ls = Math.min(w * .76 / 340, 1);
     ctx.clearRect(0, 0, w, h);
-    if (boot) glow(ctx, w / 2, cy, w * .62, c, .055 + amp * .001);
     for (const p of model.dust) {
         ctx.fillStyle = `rgba(${c},${(.025+p.z*.085)*(.6+.4*Math.sin(clock+p.p))})`;
         ctx.fillRect(p.x * w, mar ? (p.y * h - clock * (2 + p.z * 6) % h + h) % h : p.y * h, .7 + p.z, .7 + p.z)
@@ -205,7 +205,8 @@ function paint(ctx, w, h, profile, mode, t, clock, intensity, model, dt) {
     }
     ctx.globalCompositeOperation = 'lighter';
     // Group tiny particles by opacity to submit a handful of paths to QPainter.
-    const shades = Array.from({length: 16}, () => []);
+    const shades = model.shades;
+    for (const bucket of shades) bucket.length = 0;
     const stride = boot ? 1 : mode === 'idle' ? 4 : 2;
     for (let i = 0; i < model.particles.length; i += stride) {
         const p = model.particles[i], e = p.envelope,
