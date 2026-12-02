@@ -1,6 +1,7 @@
 """One catalogue and authorization boundary for every runtime tool."""
 
 import asyncio
+import inspect
 from uuid import uuid4
 
 from mcp.server.fastmcp import FastMCP
@@ -40,10 +41,12 @@ class Gateway(FastMCP):
     def __init__(self, *args, probe, **kwargs):
         self.probe = probe
         self.grants = {}
+        self.parameters = {}
         super().__init__(*args, **kwargs)
 
     def guarded(self, grant, **kwargs):
         def register(fn):
+            self.parameters[fn.__name__] = frozenset(inspect.signature(fn).parameters)
             self.grants[fn.__name__] = grant
             return self.tool(**kwargs)(fn)
 
@@ -51,7 +54,11 @@ class Gateway(FastMCP):
 
     async def list_tools(self):
         return [
-            tool
+            tool.model_copy(
+                update={
+                    "inputSchema": {**tool.inputSchema, "additionalProperties": False}
+                }
+            )
             for tool in await super().list_tools()
             if tool.name in self.grants
             and self.probe.access.enabled(OWNERS[self.grants[tool.name]])
@@ -66,6 +73,8 @@ class Gateway(FastMCP):
             if journal is not None:
                 await asyncio.to_thread(journal.record)
             epoch = self.probe.check(grant)
+            if arguments and arguments.keys() - self.parameters[name]:
+                raise ValueError("invalid_argument")
             async with asyncio.timeout(40):
                 reply = await super().call_tool(name, arguments)
             self.probe.check(grant, epoch)

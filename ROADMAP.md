@@ -19,9 +19,9 @@
 
 | Задача | Результат | Зависимости | Статус |
 |---|---|---|---|
-| [R1.1 · #2](https://github.com/Troyevv/Marvin/issues/2) | Аудит EDGPT и сквозной MCP probe | — | Запись и доставка текста подтверждены в ChatGPT. PNG прочитан в Codex. Открыта проверка двух форматов в обычном ChatGPT. [Отчёт](docs/integration/R1.1-results.md) |
+| [R1.1 · #2](https://github.com/Troyevv/Marvin/issues/2) | Аудит EDGPT и сквозной MCP probe | — | Запись и доставка текста подтверждены в ChatGPT. PNG прочитан в Codex. Оба варианта PNG проверены в обычном ChatGPT, пиксели модели недоступны. A02 открыт. [Отчёт](docs/integration/R1.1-results.md) |
 | [R1.2 · #3](https://github.com/Troyevv/Marvin/issues/3) | Runtime, модули, задачи, IPC, SQLite и start_dev.bat | [R1.1](https://github.com/Troyevv/Marvin/issues/2) | На ПК подтверждены BAT, Amnezia HTTP, задача и сохранение после перезапуска. [Запуск и приёмка на ПК](docs/integration/R1.2.md) |
-| [R1.3 · #4](https://github.com/Troyevv/Marvin/issues/4) | Gateway, разрешения, операции и helper | [R1.1](https://github.com/Troyevv/Marvin/issues/2), [R1.2](https://github.com/Troyevv/Marvin/issues/3) | Запланировано |
+| [R1.3 · #4](https://github.com/Troyevv/Marvin/issues/4) | Gateway, разрешения, операции и helper | [R1.1](https://github.com/Troyevv/Marvin/issues/2), [R1.2](https://github.com/Troyevv/Marvin/issues/3) | Gateway и ограниченный исполнитель реализованы. Интерактивная приёмка Windows/ChatGPT открыта. [Протокол](docs/integration/R1.3.md) |
 | [R1.4 · #5](https://github.com/Troyevv/Marvin/issues/5) | Overlay, трей, обзор с переключателями и отдельный каталог модулей | [R1.2](https://github.com/Troyevv/Marvin/issues/3), [R1.3](https://github.com/Troyevv/Marvin/issues/4) | Запланировано |
 | [R2.1 · #6](https://github.com/Troyevv/Marvin/issues/6) | Сбор, исторический импорт и raw-хранилище | [R1.1](https://github.com/Troyevv/Marvin/issues/2), [R1.2](https://github.com/Troyevv/Marvin/issues/3) | Запланировано |
 | [R2.2 · #7](https://github.com/Troyevv/Marvin/issues/7) | Игровое состояние, проекции и история | [R2.1](https://github.com/Troyevv/Marvin/issues/6) | Запланировано |

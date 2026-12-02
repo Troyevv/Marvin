@@ -172,7 +172,8 @@ class LocalPanel(QWidget):
         dialog.setTextFormat(Qt.TextFormat.PlainText)
         dialog.setText(
             f"Передать вызывающему клиенту снимок окна «Marvin R1.1 · Тестовое окно» "
-            f"вместе с видимым текстом?\n\nЗапрос {request_id}\nРазрешение действует один раз."
+            f"вместе с видимым текстом? Один PNG, ширина 480 пикселей, до {MAX_PNG // 1024} КиБ.\n\n"
+            f"Запрос {request_id}\nРазрешение действует один раз. На ответ до {max(0, int(deadline - time.monotonic()))} с."
         )
         allow = dialog.addButton(
             "Передать один снимок", QMessageBox.ButtonRole.AcceptRole

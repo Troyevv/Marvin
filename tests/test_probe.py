@@ -187,6 +187,11 @@ class RuntimeJobWireTest(WireHarness):
             )
             self.assertTrue(bad.isError)
             self.assertNotIn("untrusted-secret-path", str(bad.content))
+            extra = await session.call_tool(
+                "system_prepare_probe_markers",
+                {**args, "registry_path": "untrusted-secret-path"},
+            )
+            self.assertEqual(extra.structuredContent["code"], "invalid_argument")
             p = (
                 await session.call_tool("system_prepare_probe_markers", args)
             ).structuredContent["data"]

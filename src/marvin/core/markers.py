@@ -12,7 +12,7 @@ Scope = Literal["user", "machine"]
 Value = Annotated[int, Field(strict=True, ge=0, le=1)]
 
 
-class Step(Model):
+class Step(Model, frozen=True):
     slot: Slot
     before: Value | None
     after: Value | None

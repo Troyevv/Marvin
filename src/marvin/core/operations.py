@@ -29,7 +29,7 @@ SAFE_ERRORS = {
 }
 
 
-class Plan(Model):
+class Plan(Model, frozen=True):
     version: Literal[1] = 1
     operation_id: Id
     profile: Digest
@@ -270,6 +270,7 @@ class Operations:
             if op.state != "awaiting_approval" or op.digest != digest:
                 raise ValueError("conflict")
             if not allow:
+                audit(db, "operation.denied", oid)
                 self._finish(db, oid, "cancelled", "permission_denied")
                 return
             epoch = db.execute(

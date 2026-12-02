@@ -1,0 +1,150 @@
+"""Disposable Windows runner: drive the real native dialog, IPC and MCP endpoint."""
+
+import multiprocessing
+import os
+import socket
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import httpx
+from PySide6.QtCore import QCoreApplication, QTimer
+from PySide6.QtWidgets import QApplication, QMessageBox
+
+from marvin import runtime
+from marvin.core import ipc
+from marvin.core.markers import MarkerRegistry
+from marvin.ui.panel import RuntimePanel
+
+
+def operate_panel(channel, access, profile, focus, shutdown, token):
+    app = QApplication([])
+    panel = RuntimePanel(channel, access, profile, focus, shutdown, token)
+
+    def tick():
+        if panel.initial or panel.busy_action:
+            return
+        if not panel.boxes["operations"].isChecked():
+            panel.boxes["operations"].setChecked(True)
+        if panel.review_button.isEnabled():
+            panel.review_button.click()
+        dialog = panel.plan_dialog
+        if dialog and dialog.isVisible():
+            for button in dialog.buttons():
+                if dialog.buttonRole(button) == QMessageBox.ButtonRole.AcceptRole:
+                    button.click()
+                    break
+
+    timer = QTimer(panel)
+    timer.timeout.connect(tick)
+    timer.start(50)
+    try:
+        app.exec()
+    finally:
+        panel.disable()
+        panel.executor.shutdown(wait=False, cancel_futures=True)
+        channel.close()
+
+
+def run_test_runtime(profile, port):
+    with (
+        patch.object(runtime, "run_panel", operate_panel),
+        patch.object(
+            sys, "argv", ["marvin", "--profile", str(profile), "--port", str(port)]
+        ),
+    ):
+        runtime.main()
+
+
+@unittest.skipUnless(
+    os.name == "nt" and os.getenv("MARVIN_TEST_MACHINE_MARKER") == "1",
+    "disposable Windows runner",
+)
+class NativeApprovalTest(unittest.TestCase):
+    def test_mcp_dialog_queue_registry_and_rollback(self):
+        app = QCoreApplication.instance() or QCoreApplication([])
+        self.assertIsNotNone(app)
+        backend = MarkerRegistry()
+        self.assertIsNone(backend.read("user", "B"))
+        profile = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            port = listener.getsockname()[1]
+        proc = multiprocessing.get_context("spawn").Process(
+            target=run_test_runtime, args=(profile, port)
+        )
+        proc.start()
+
+        def shutdown():
+            if proc.is_alive():
+                try:
+                    ipc.request(profile, "shutdown")
+                finally:
+                    proc.join(12)
+                    if proc.is_alive():
+                        proc.terminate()
+                        proc.join(3)
+
+        self.addCleanup(shutdown)
+        client = self.enterContext(httpx.Client(trust_env=False, timeout=5))
+
+        def call(name, args):
+            response = client.post(
+                f"http://127.0.0.1:{port}/mcp",
+                headers={"Accept": "application/json, text/event-stream"},
+                json={
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "tools/call",
+                    "params": {"name": name, "arguments": args},
+                },
+            )
+            return response.json()["result"]
+
+        def wait(fn):
+            end = time.monotonic() + 30
+            while time.monotonic() < end:
+                self.assertTrue(proc.is_alive())
+                try:
+                    value = fn()
+                    if value:
+                        return value
+                except httpx.ConnectError:
+                    pass
+                time.sleep(0.1)
+            self.fail("Timed out waiting for the native approval flow")
+
+        ready = lambda: not call("operations_list", {})["isError"]
+        wait(ready)
+
+        def execute(name, args):
+            reply = call(name, args)
+            self.assertFalse(reply["isError"], reply)
+            oid = reply["structuredContent"]["data"]["plan"]["operation_id"]
+
+            def done():
+                op = call("operations_get", {"operation_id": oid})["structuredContent"][
+                    "data"
+                ]
+                self.assertIn(
+                    op["state"],
+                    ("awaiting_approval", "approved", "running", "succeeded"),
+                )
+                return op["state"] == "succeeded"
+
+            wait(done)
+            return oid
+
+        oid = execute(
+            "system_prepare_probe_markers",
+            {"scope": "user", "slots": ["B"], "value": 1, "idempotency_key": "dialog"},
+        )
+        self.assertEqual(backend.read("user", "B"), 1)
+        execute(
+            "operations_prepare_rollback",
+            {"operation_id": oid, "idempotency_key": "undo"},
+        )
+        self.assertIsNone(backend.read("user", "B"))
