@@ -64,17 +64,45 @@ Rectangle {
                 onClicked: details.expanded = !details.expanded
             }
         }
-        SignalStage {
-            id: wave
-            objectName: "liveAssistant"
+        Item {
+            id: berth
+            objectName: "assistantWaveSlot"
             Layout.fillWidth: true
             Layout.preferredHeight: face.narrow ? 110 : 132
             Layout.topMargin: 4
-            integrated: true; compact: true; showCaption: false
-            mode: face.activity
-            signalColor: face.signalInk
-            fadeColor: face.field
-            energy: face.strength
+            SignalStage {
+                id: wave
+                objectName: "liveAssistant"
+                readonly property bool flying: shell.booting && !!shell.openingArt
+                readonly property real mix: flying ? shell.landing : 1
+                readonly property var art: shell.openingArt
+                readonly property real formation: flying ? (art?.ribbonFormation || 0) : 1
+                readonly property rect destination: {
+                    // Mapping on each landing frame includes page margins, zoom, scroll and window resizes.
+                    if (!flying || !mix) return Qt.rect(0, 0, berth.width, berth.height);
+                    return berth.mapToItem(shell.flightLayer, 0, 0, berth.width, berth.height);
+                }
+                parent: flying ? shell.flightLayer : berth
+                x: flying ? destination.x * mix : 0
+                y: flying ? destination.y * mix : 0
+                width: berth.width; height: berth.height
+                readonly property real flightX: flying ? (shell.flightLayer.width * (1-mix) + destination.width * mix) / Math.max(1,width) : 1
+                readonly property real flightY: flying ? (shell.flightLayer.height * (1-mix) + destination.height * mix) / Math.max(1,height) : 1
+                transform: Scale { xScale: wave.flightX; yScale: wave.flightY }
+                visible: !flying || formation > 0
+                opacity: formation
+                integrated: true; compact: true; showCaption: false
+                mode: face.activity
+                openingEpoch: art?.start || 0
+                openingAmplitude: art?.ribbonAmplitude || 0
+                openingMix: mix
+                strokeScale: flightY
+                signalColor: flying ? Qt.rgba(accent.r + (face.signalInk.r-accent.r)*mix,
+                                              accent.g + (face.signalInk.g-accent.g)*mix,
+                                              accent.b + (face.signalInk.b-accent.b)*mix, 1) : face.signalInk
+                fadeColor: face.field
+                energy: face.strength
+            }
         }
         Txt {
             id: statusLine

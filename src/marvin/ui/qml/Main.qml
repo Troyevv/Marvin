@@ -25,15 +25,29 @@ ApplicationWindow {
     palette.windowText: Theme.text
     property bool booting: false
     property bool firstExposure: true
+    property real landing: 0
+    readonly property alias flightLayer: flight
+    readonly property var openingArt: opening.item
+    NumberAnimation {
+        id: dock
+        objectName: "startupLanding"
+        target: shell; property: "landing"; from: 0; to: 1
+        duration: 1120; easing.type: Easing.BezierSpline
+        easing.bezierCurve: [0.34, 0, 0.13, 1, 1, 1]
+        onFinished: shell.finishStartup()
+    }
     function firstOpen() {
         if (!firstExposure) return;
-        firstExposure = false;
+        landing = 0;
         booting = panel.preferences.animations && page === "overview";
+        firstExposure = false;
     }
     // The entry route can be extended when the briefing provider ships.
     function afterStartup() { go("overview"); }
     function finishStartup() {
         if (!booting) return;
+        dock.stop();
+        landing = 1;
         booting = false;
         afterStartup();
     }
@@ -59,16 +73,16 @@ ApplicationWindow {
         objectName: "openingScreen"
         anchors.fill: parent
         z: 1
-        active: shell.booting || opacity > 0
-        opacity: shell.booting ? 1 : 0
+        active: shell.booting
+        opacity: shell.booting ? 1 - shell.landing : 0
         enabled: shell.booting
-        Behavior on opacity { NumberAnimation { duration: panel.preferences.animations ? Theme.transition : 0 } }
         sourceComponent: SignalStage {
-            mode: "boot"
+            mode: "boot"; sharedArtwork: true
             onSkip: shell.finishStartup()
-            onFinishedBootChanged: if (finishedBoot) shell.finishStartup()
+            onFinishedBootChanged: if (finishedBoot && shell.booting) dock.start()
         }
     }
+    Item { id: flight; anchors.fill: parent; z: 2 }
     property string page: "overview"
     property string moduleId: ""
     property int settingsTab: 0
@@ -86,6 +100,7 @@ ApplicationWindow {
                                                        ? Theme.amber : Theme.muted
     property real zoom: panel.preferences.scale / 100
     function go(dest, module, tab) {
+        dock.stop();
         firstExposure = false;
         booting = false;
         moduleId = module || "";
@@ -123,7 +138,9 @@ ApplicationWindow {
     }
     Item {
         id: frame
-        visible: !shell.booting && !shell.firstExposure
+        visible: !shell.firstExposure
+        opacity: shell.booting ? shell.landing : 1
+        enabled: !shell.booting
         width: shell.width / shell.zoom
         height: shell.height / shell.zoom
         scale: shell.zoom

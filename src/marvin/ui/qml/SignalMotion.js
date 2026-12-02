@@ -153,14 +153,18 @@ function glow(ctx, x, y, r, c, a) {
     ctx.fillRect(x - r, y - r, r * 2, r * 2)
 }
 
-function paint(ctx, w, h, profile, mode, t, clock, intensity, model, dt) {
+function formation(profile, t) {
+    return ease((t - 3.65) / (profile === 'marvin' ? 1.9 : 1.65));
+}
+
+function paint(ctx, w, h, profile, mode, t, clock, intensity, model, dt, sharedArtwork) {
     const mar = profile === 'marvin',
         duration = mar ? 6.4 : 6.2,
         ms = 3.65,
         md = mar ? 1.9 : 1.65;
     const boot = mode === 'boot',
         hold = mode === 'hold',
-        morph = boot ? ease((t - ms) / md) : hold ? 0 : 1,
+        morph = boot ? formation(profile,t) : hold ? 0 : 1,
         gather = boot ? 1 - ease((t - (mar ? .35 : .6)) / (mar ? 1.5 : 1.3)) : 0,
         fade = boot ? 1 - ease((t - ms) / (mar ? .75 : .65)) : hold ? 1 : 0,
         mr = boot ? ease((t - .65) / 1.1) : hold ? 1 : 0,
@@ -244,7 +248,7 @@ function paint(ctx, w, h, profile, mode, t, clock, intensity, model, dt) {
         }
         const alpha = (.08 + p.z * .43) * (.75 + .25 * Math.sin(clock * 1.5 + p.p))
             * (1 - scatter * .75) * (1 - fade * (s.kind === 'mark' ? mr : wr) * .86)
-            * (boot ? ease(t / .6) : 1);
+            * (boot ? ease(t / .6) : 1) * (sharedArtwork ? cl((duration - t) / .42) : 1);
         const bucket = Math.min(15, Math.round(alpha * 30));
         if (bucket > 0) shades[bucket].push(x, y, p.r * (mar ? .7 + p.z * .55 : 1));
     }
@@ -265,7 +269,7 @@ function paint(ctx, w, h, profile, mode, t, clock, intensity, model, dt) {
         ctx.fill();
     }
     ctx.globalCompositeOperation = 'source-over';
-    if (morph > .01)
+    if (morph > .01 && !sharedArtwork)
         for (let k = 0; k < (mar ? 9 : 5); k++) {
             const center = mar ? 4 : 2,
                 z = (k - center) / center;
@@ -373,5 +377,5 @@ function paint(ctx, w, h, profile, mode, t, clock, intensity, model, dt) {
         ctx.strokeStyle = `rgba(${c},${.2+.15*Math.sin(t*4)})`;
         ctx.strokeRect(18, 18, Math.max(0, w - 36), Math.max(0, h - 36))
     }
-    if (boot || hold) drawIdentity(ctx, model, w, h, mar, t, hold, mr, wr, fade);
+    if (boot || hold) drawIdentity(ctx, model, w, h, mar, t, hold, mr, wr, sharedArtwork ? .62 + .38 * fade : fade);
 }

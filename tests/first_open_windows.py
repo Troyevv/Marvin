@@ -3,6 +3,7 @@
 import ctypes
 from ctypes import wintypes
 import json
+import imageio_ffmpeg
 import os
 from pathlib import Path
 import socket
@@ -95,13 +96,29 @@ def record(profile, target, assistant):
     stop = threading.Event()
 
     def film():
-        while not stop.is_set():
-            started = time.monotonic()
-            image = ImageGrab.grab().convert("RGB")
-            image.thumbnail((850, 560))
-            shots.append(image)
-            ticks.append(started)
-            stop.wait(max(0, .1 - (time.monotonic() - started)))
+        first = ImageGrab.grab().convert("RGB")
+        size = tuple(v // 2 * 2 for v in first.size)
+        writer = imageio_ffmpeg.write_frames(str(target / (assistant + "-first-open.mp4")),
+            size, fps=24, codec="libx264", quality=8, macro_block_size=1, ffmpeg_log_level="error")
+        writer.send(None)
+        epoch = time.monotonic()
+        written = 0
+        try:
+            while not stop.is_set():
+                image = ImageGrab.grab().convert("RGB")
+                now = time.monotonic()
+                target_frame = max(written + 1, round((now - epoch) * 24))
+                data = image.crop((0, 0, *size)).tobytes()
+                while written < target_frame:
+                    writer.send(data)
+                    written += 1
+                if not ticks or now - ticks[-1] >= .09:
+                    image.thumbnail((850, 560))
+                    shots.append(image)
+                    ticks.append(now)
+                stop.wait(max(0, epoch + written / 24 - time.monotonic()))
+        finally:
+            writer.close()
 
     camera = threading.Thread(target=film, daemon=True)
     camera.start()
@@ -148,7 +165,7 @@ def record(profile, target, assistant):
 
         hwnd = open_and_wait()
         start = time.monotonic()
-        time.sleep(7.8)
+        time.sleep(9.6)
         boot_frames = [shot for tick, shot in zip(ticks, shots) if start + .1 < tick < start + 5.6]
         assert len({shot.resize((96,64)).tobytes() for shot in boot_frames}) > 10
         boot_frames[len(boot_frames)//2].save(target / (assistant + "-opening.png"))

@@ -8,6 +8,13 @@ Rectangle {
     property string mode: "idle"
     property bool allowSound: true
     property bool demonstration: false
+    property bool sharedArtwork: false
+    property double openingEpoch: 0
+    property real openingMix: 1
+    property real openingAmplitude: 0
+    property real strokeScale: 1
+    property real ribbonAmplitude: 0
+    readonly property real ribbonFormation: Motion.formation(profile, age)
     property bool strip: false
     property bool calm: false
     property real stripPhase: 0
@@ -25,7 +32,7 @@ Rectangle {
     readonly property bool exposed: visible && !!stage.Window.window?.visible && stage.Window.window.visibility !== Window.Minimized
     readonly property bool mar: profile === "marvin"
     readonly property color accent: mar ? "#a6d4ff" : "#ffb55e"
-    readonly property string shownMode: mode === "boot" && (finishedBoot || !panel.preferences.animations) ? "idle" : mode
+    readonly property string shownMode: mode === "boot" && !sharedArtwork && (finishedBoot || !panel.preferences.animations) ? "idle" : mode
     readonly property real duration: mar ? 6.4 : 6.2
     readonly property bool accelerated: GraphicsInfo.api !== GraphicsInfo.Software && GraphicsInfo.api !== GraphicsInfo.Unknown && (["idle","work"].includes(shownMode) || (!demonstration && shownMode !== "boot"))
     readonly property bool cached: !accelerated && (strip || ["idle","work"].includes(shownMode))
@@ -98,7 +105,7 @@ Rectangle {
     Component.onCompleted: if (!strip) prepare()
     Component.onDestruction: IdentityAudio.stop(stage)
     Timer {
-        running: stage.moving && (stage.strip || (!stage.accelerated && !stage.cached))
+        running: stage.moving && !(stage.sharedArtwork && stage.finishedBoot) && (stage.strip || (!stage.accelerated && !stage.cached))
         interval: stage.strip ? (stage.calm ? 100 : 32) : stage.frameInterval
         repeat: true
         onTriggered: {
@@ -141,7 +148,8 @@ Rectangle {
             ctx.scale(scale,scale);
             const elapsed=stage.moving ? stage.age : 1;
             const dt=stage.moving ? Math.min(.12,Math.max(.001,elapsed-stage.last)) : 1;
-            Motion.paint(ctx,width/scale,390,stage.profile,stage.shownMode,elapsed,elapsed,panel.preferences.effectIntensity/100 * (stage.compact && stage.shownMode !== "boot" ? 1.65 : 1),stage.scene,dt);
+            Motion.paint(ctx,width/scale,390,stage.profile,stage.shownMode,elapsed,elapsed,panel.preferences.effectIntensity/100 * (stage.compact && stage.shownMode !== "boot" ? 1.65 : 1),stage.scene,dt,stage.sharedArtwork);
+            if (stage.sharedArtwork) stage.ribbonAmplitude = stage.scene.amp * Math.min(1,width / scale / 440);
             stage.last=elapsed;
             stage.paintedFrames++;
         }
@@ -153,7 +161,7 @@ Rectangle {
         anchors.fill: parent
         anchors.margins: 2
         active: stage.cached
-        transform: Scale { origin.y: stage.height / 2; yScale: stage.energy }
+        transform: Scale { origin.y: stage.height / 2; yScale: stage.energy * stage.openingMix + (1 - stage.openingMix) * Math.max(.04, stage.openingAmplitude / 72) }
         sourceComponent: CachedWave {
             organic: stage.mar; ink: stage.signalColor; background: stage.fadeColor; moving: stage.moving
             integrated: stage.integrated
@@ -163,28 +171,35 @@ Rectangle {
     }
     Repeater {
         id: ribbons
-        model: stage.accelerated ? (stage.integrated && !stage.strip && !stage.economize ? (stage.mar ? 9 : 7) : 5) : 0
+        model: stage.accelerated && (!stage.openingEpoch || stage.visible) ? (stage.integrated && !stage.strip && !stage.economize ? (stage.mar ? 9 : 7) : 5) : 0
         ShaderEffect {
             required property int index
             anchors.fill: parent
             mesh: GridMesh { resolution: Qt.size(stage.economize ? 96 : 192, 1) }
             id: ribbon
             property real phase: stage.strip ? stage.stripPhase : 1
+            property real startPhase: 0
+            property bool ready: false
+            Component.onCompleted: {
+                startPhase = stage.openingEpoch ? Math.max(0, (Date.now() - stage.openingEpoch) / 1000) : 0;
+                ready = true;
+            }
             UniformAnimator {
                 target: ribbon
                 uniform: "phase"
-                from: 0
-                to: 6000
+                from: ribbon.startPhase
+                to: ribbon.startPhase + 6000
                 duration: 6000000
                 loops: Animation.Infinite
-                running: stage.accelerated && !stage.strip && stage.moving
+                running: ribbon.ready && stage.accelerated && !stage.strip && stage.moving
             }
-            property real amplitude: (({work:34, listen:25, answer:28, done:17, alert:14, offline:4})[stage.shownMode] ?? (stage.mar ? 33 : 25)) * panel.preferences.effectIntensity / 100 * (stage.integrated ? (stage.strip ? 2.5 : 3.2) * stage.energy : 1)
-            Behavior on amplitude { NumberAnimation { duration: stage.strip && stage.moving ? 420 : Theme.motion(stage,true); easing.type: Theme.easing } }
+            property real liveAmplitude: (({work:34, listen:25, answer:28, done:17, alert:14, offline:4})[stage.shownMode] ?? (stage.mar ? 33 : 25)) * panel.preferences.effectIntensity / 100 * (stage.integrated ? (stage.strip ? 2.5 : 3.2) * stage.energy : 1)
+            property real amplitude: liveAmplitude * stage.openingMix + stage.openingAmplitude * (1 - stage.openingMix)
+            Behavior on liveAmplitude { NumberAnimation { duration: stage.strip && stage.moving ? 420 : Theme.motion(stage,true); easing.type: Theme.easing } }
             property real organic: stage.mar ? 1 : 0
             property real band: 2 * index / Math.max(1,ribbons.count - 1) - 1
             property vector2d extent: Qt.vector2d(width, height)
-            property real dpr: Screen.devicePixelRatio
+            property real dpr: Screen.devicePixelRatio * stage.strokeScale
             property color ink: stage.integrated ? stage.signalColor : stage.shownMode === "offline" ? Theme.muted : stage.shownMode === "alert" ? Theme.amber
                 : stage.shownMode === "done" ? Theme.green : stage.accent
             Behavior on ink { ColorAnimation { duration: Theme.motion(stage,true) } }
