@@ -1063,7 +1063,7 @@ class RuntimePanel(QObject):
         "QVariantMap",
         lambda s: dict(
             title="Предпросмотр ответа",
-            content_markdown="**Marvin** · Текст сообщения на выбранном мониторе.\n\nРазмер, положение и оформление меняются вместе с настройками.",
+            content_markdown="**Короткий ответ** на выбранном мониторе.\n\nРазмер, положение и оформление меняются вместе с настройками.",
             persistent=False,
         ),
         constant=True,

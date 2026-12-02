@@ -422,16 +422,29 @@ class BootstrapTest(unittest.TestCase):
                     "http": b"CONNECT marvin-check.invalid:443 HTTP/1.",
                     "socks5": b"\x05\x01\x00",
                 }[mode]
-                # The client's connectivity check can open and close a TCP socket
-                # without sending protocol data. Inspect the first actual handshake.
+                # 0.0.13 can issue an HTTP CONNECT probe concurrently with its
+                # real SOCKS connection. Match the protocol and verify the target.
+                seen = []
                 for _ in range(12):
                     with observer.accept()[0] as conn:
                         conn.settimeout(2)
                         with conn.makefile("rb") as stream:
                             wire = stream.read(len(prefix))
-                    if wire:
-                        break
-                self.assertEqual(wire, prefix)
+                            seen.append(wire)
+                            if wire != prefix:
+                                continue
+                            if mode == "socks5":
+                                conn.sendall(b"\x05\x00")
+                                self.assertEqual(stream.read(4), b"\x05\x01\x00\x03")
+                                length = stream.read(1)[0]
+                                self.assertEqual(
+                                    stream.read(length), b"marvin-check.invalid"
+                                )
+                                self.assertEqual(
+                                    int.from_bytes(stream.read(2), "big"), 443
+                                )
+                            break
+                self.assertIn(prefix, seen)
                 state = client.status(settings)
                 self.assertEqual(state["process"], "running")
                 self.assertIn(state["proxy"], ["direct", "reachable"])

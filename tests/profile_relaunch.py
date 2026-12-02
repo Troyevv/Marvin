@@ -207,10 +207,27 @@ def drive_panel(channel, access, profile, focus, shutdown, token):
                 item.forceActiveFocus()
                 QTest.keyClick(w, Qt.Key.Key_Left)
                 QTest.keyClick(w, Qt.Key.Key_Left)
-            p.preference("assistant", "covas")
-            p.preference("sound", True)
-            p.setNumber("volume", 35)
-            p.setNumber("effectIntensity", 80)
+            w.go("settings", "", 5)
+            QTest.qWait(180)
+            click(w, "profile-covas")
+            click(w, "profile-sound")
+            for control, expected in (("volume", 35), ("intensity", 80)):
+                slider = visual_item(w, "profile-" + control)
+                slider.forceActiveFocus()
+                delta = expected - round(slider.property("value"))
+                for _ in range(abs(delta)):
+                    QTest.keyClick(
+                        w, Qt.Key.Key_Left if delta < 0 else Qt.Key.Key_Right
+                    )
+            assert (
+                p.prefs.sound and p.prefs.volume == 35 and p.prefs.effectIntensity == 80
+            )
+            click(w, "sample-boot")
+            QTest.qWait(250)
+            click(w, "skipStartup")
+            assert visual_item(w, "profilePreview").property("shownMode") == "idle"
+            w.go("settings", "", 2)
+            QTest.qWait(120)
             p.preference("heightMode", "fixed")
             p.setNumber("maxHeightPercent", 30)
             click(w, "overlay-animations")
