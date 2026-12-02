@@ -53,6 +53,8 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cmake --build "$env:RUNNER_TEMP/helper-build" --config Release
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          uv run --no-sync python native/build_msi.py "$env:RUNNER_TEMP/helper-build/Release/MarvinMarkerHelper.exe" "$env:RUNNER_TEMP/helper-build/Release/MarvinMarkerHelper.msi"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $dest = Join-Path $env:ProgramFiles MarvinMarkerHelper
           New-Item -ItemType Directory -Path $dest -ErrorAction Stop
           Copy-Item "$env:RUNNER_TEMP/helper-build/Release/MarvinMarkerHelper.exe" $dest
@@ -67,7 +69,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: MarvinMarkerHelper-x64
-          path: ${{ runner.temp }}/helper-build/Release/MarvinMarkerHelper.exe
+          path: |
+            ${{ runner.temp }}/helper-build/Release/MarvinMarkerHelper.exe
+            ${{ runner.temp }}/helper-build/Release/MarvinMarkerHelper.msi
           if-no-files-found: error
       - name: Build wheel and sdist
         working-directory: 'Marvin исходники'
