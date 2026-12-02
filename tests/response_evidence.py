@@ -49,7 +49,7 @@ def clip(path, seconds, snapshot, spin, rate=30, until=None):
         writer.close()
 
 
-def verify_scroll_chrome(window, spin):
+def verify_scroll_chrome(window, spin, out, profile):
     """Compare rendered bands while content is actively flicking, with a settled one-shot signal."""
     body = visual_item(window, "answerMarkdown")
     header = visual_item(window, "answerHeader")
@@ -97,21 +97,36 @@ def verify_scroll_chrome(window, spin):
         assert time.perf_counter() < deadline, "Terminal chrome did not settle"
     body.flick(0.0, -1600.0)
     offsets = []
+    peak_delta = changed = 0
     for _ in range(9):
         spin(0.025)
         current = bitmap(window.grabWindow())
         offsets.append(round(body.property("contentY"), 1))
         assert positions() == original, (original, positions())
         for band in bands:
-            diff = ImageChops.difference(reference.crop(band), current.crop(band))
-            assert diff.getbbox() is None, (band, diff.getbbox(), offsets)
+            expected, actual = reference.crop(band), current.crop(band)
+            diff = ImageChops.difference(expected, actual)
+            if diff.getbbox():
+                channels = diff.convert("RGB").split()
+                magnitude = ImageChops.lighter(channels[0], ImageChops.lighter(channels[1], channels[2]))
+                delta = magnitude.getextrema()[1]
+                changed += sum(magnitude.histogram()[1:])
+                peak_delta = max(peak_delta, delta)
+                # D3D can round antialiased glyph coverage differently when allocating
+                # an atlas during a flick. Keep original evidence on a visible change.
+                if delta > 3:
+                    expected.save(out / (profile + "-failed-band-reference.png"))
+                    actual.save(out / (profile + "-failed-band-current.png"))
+                    diff.point(lambda v: min(255, v*8)).save(out / (profile + "-failed-band-difference.png"))
+                    raise AssertionError((band, diff.getbbox(), offsets, delta, changed))
     assert max(offsets) > 10 and strip.property("paintedFrames") == count, offsets
     body.cancelFlick()
     return dict(
         band_positions=original,
         scroll_offsets=offsets,
         signal_height=strip.height(),
-        protected_pixel_differences=0,
+        protected_pixel_differences=changed,
+        peak_channel_difference=peak_delta,
         settled_signal_frames=strip.property("paintedFrames") - count,
     )
 
@@ -371,7 +386,7 @@ def run(panel, out, spin, wait, call, remote):
             spin(0.45)
             assert window.grabWindow().save(str(out / (profile + "-" + kind + ".png")))
             if kind == "mixed":
-                checked = verify_scroll_chrome(window, spin)
+                checked = verify_scroll_chrome(window, spin, out, profile)
                 (out / (profile + "-clipping.json")).write_text(
                     json.dumps(checked), encoding="utf8"
                 )
