@@ -13,7 +13,8 @@ Rectangle {
     property color fadeColor: color
     property color signalColor: accent
     property real energy: 1
-    Behavior on energy { NumberAnimation { duration: Theme.motion(stage,true); easing.type: Theme.easing } }
+    // The hardware path already interpolates amplitude in each ribbon.
+    Behavior on energy { enabled: stage.cached; NumberAnimation { duration: Theme.motion(stage,true); easing.type: Theme.easing } }
     property bool showCaption: true
     property bool compact: false
     property bool finishedBoot: false

@@ -83,6 +83,18 @@ def verify_scroll_chrome(window, spin):
         (0, 0, reference.width, upper),
         (0, lower, reference.width, reference.height),
     ]
+    # The render thread publishes the terminal frame independently of the QML timer.
+    # Establish a stable pixel baseline before measuring motion caused by scrolling.
+    stable_since = time.perf_counter()
+    deadline = stable_since + 3
+    while time.perf_counter() - stable_since < .22:
+        window.update()
+        spin(.03)
+        current = bitmap(window.grabWindow())
+        if any(ImageChops.difference(reference.crop(b), current.crop(b)).getbbox() for b in bands):
+            stable_since = time.perf_counter()
+        reference = current
+        assert time.perf_counter() < deadline, "Terminal chrome did not settle"
     body.flick(0.0, -1600.0)
     offsets = []
     for _ in range(9):
