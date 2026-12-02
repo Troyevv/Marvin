@@ -56,6 +56,23 @@ def visual_item(window, name):
 def click(window, name):
     item = visual_item(window, name)
     assert item.isEnabled(), name
+    center = QPointF(item.width() / 2, item.height() / 2)
+    parent = item.parentItem()
+    while parent is not None:
+        # isVisible() includes items outside a clipped Flickable. Bring the
+        # control into its viewport the way a user scrolls before clicking.
+        if parent.clip() and parent.metaObject().indexOfProperty("contentY") >= 0:
+            local = item.mapToItem(parent, center)
+            for axis, point, span, extent in (
+                ("contentX", local.x(), parent.width(), "contentWidth"),
+                ("contentY", local.y(), parent.height(), "contentHeight"),
+            ):
+                if not 0 <= point < span:
+                    end = max(0, parent.property(extent) - span)
+                    parent.setProperty(
+                        axis, min(end, max(0, parent.property(axis) + point - span / 2))
+                    )
+        parent = parent.parentItem()
     pos = item.mapToScene(QPointF(item.width() / 2, item.height() / 2)).toPoint()
     QTest.mouseClick(
         window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, pos
