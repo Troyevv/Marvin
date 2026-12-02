@@ -1,25 +1,69 @@
-"""Real MCP/HTTP and Qt widget; only the external OAuth introspection endpoint is simulated."""
+"""Real Streamable HTTP and spawned Qt. Test-only input drives the local controls."""
 
 import asyncio
 import base64
 import json
+import multiprocessing as mp
 import socket
 import struct
 import tempfile
-import time
 import unittest
 from contextlib import asynccontextmanager
+from functools import partial
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 import httpx
 import uvicorn
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
+from PySide6.QtCore import QTimer
+from PySide6.QtWidgets import QApplication, QMessageBox
 
-from marvin.mcp.access import Access, Settings
+from marvin.mcp.access import LocalAccess
 from marvin.mcp.fixture import Fixture
 from marvin.mcp.probe import Probe, create_server
-from marvin.mcp.window import ProbeWindow
+from marvin.mcp.window import LocalPanel, ProbeWindow
+
+
+def drive_panel(driver, channel, access):
+    app = QApplication([])
+    panel = LocalPanel(channel, access)
+    captures = Mock(wraps=panel.fixture.grab)
+    panel.fixture.grab = captures
+
+    def act():
+        if not driver.poll():
+            return
+        command, value = driver.recv()
+        if command == "grants":
+            for name, box in panel.boxes.items():
+                box.setChecked(name in value)
+        elif command == "disable":
+            panel.disable()
+        elif command == "close_fixture":
+            panel.fixture.close()
+        elif command == "capture_count":
+            driver.send(captures.call_count)
+            return
+        elif command == "prompt":
+            driver.send(panel.prompt.text() if panel.prompt else None)
+            return
+        elif command in {"allow", "deny"}:
+            role = (
+                QMessageBox.ButtonRole.AcceptRole
+                if command == "allow"
+                else QMessageBox.ButtonRole.RejectRole
+            )
+            next(
+                b for b in panel.prompt.buttons() if panel.prompt.buttonRole(b) == role
+            ).click()
+        driver.send(True)
+
+    timer = QTimer(panel)
+    timer.timeout.connect(act)
+    timer.start(10)
+    app.exec()
 
 
 class WireTest(unittest.IsolatedAsyncioTestCase):
@@ -31,50 +75,17 @@ class WireTest(unittest.IsolatedAsyncioTestCase):
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
         self.url = f"http://127.0.0.1:{port}/mcp"
-        self.settings = Settings.model_validate_json(
-            (
-                Path(__file__).resolve().parents[1]
-                / "docs/integration/config.example.json"
-            ).read_bytes()
-        ).model_copy(update={"port": port})
-        self.claims = {
-            "active": True,
-            "token_type": "Bearer",
-            "client_id": self.settings.chatgpt_client_id,
-            "sub": self.settings.subject,
-            "scope": "marvin.probe",
-            "exp": int(time.time()) + 3600,
-            "aud": str(self.settings.resource),
-            "iss": str(self.settings.issuer),
-        }
-
-        def introspect(request):
-            assert request.url == str(self.settings.introspection_url)
-            assert request.headers["Authorization"].startswith("Basic ")
-            payload = (
-                self.claims
-                if b"token=fixture-owner&" in request.content
-                else {"active": False}
-            )
-            return httpx.Response(200, json=payload)
-
-        client = httpx.AsyncClient(
-            transport=httpx.MockTransport(introspect), auth=("fixture", "test-only")
-        )
-        self.addAsyncCleanup(client.aclose)
-        self.grants = self.profile / "grants.json"
-        self.grants.write_text('["read","image","write","message"]')
-        access = Access(self.settings, self.grants, client)
-        self.window = ProbeWindow(self.grants)
+        self.port = port
+        self.access = LocalAccess()
+        self.driver, child = mp.get_context("spawn").Pipe()
+        with patch("marvin.mcp.window.run_window", partial(drive_panel, child)):
+            self.window = ProbeWindow(self.access)
+        child.close()
+        self.addCleanup(self.driver.close)
         self.addCleanup(self.window.close)
-        self.owner = (
-            str(self.settings.issuer),
-            self.settings.subject,
-            str(self.settings.resource),
-        )
-        self.fixture = Fixture(self.profile, self.owner)
+        self.fixture = Fixture(self.profile)
         app = create_server(
-            Probe(self.fixture, self.window, access)
+            Probe(self.fixture, self.window, self.access), port
         ).streamable_http_app()
         server = uvicorn.Server(uvicorn.Config(app, log_level="error"))
         task = asyncio.create_task(server.serve(sockets=[listener]))
@@ -91,57 +102,105 @@ class WireTest(unittest.IsolatedAsyncioTestCase):
     @asynccontextmanager
     async def connect(self):
         async with (
-            httpx.AsyncClient(
-                headers={"Authorization": "Bearer fixture-owner"}
-            ) as client,
-            streamable_http_client(self.url, http_client=client) as (
-                read,
-                write,
-                _,
-            ),
+            streamable_http_client(self.url) as (read, write, _),
             ClientSession(read, write) as session,
         ):
             handshake = await session.initialize()
             self.assertEqual(handshake.protocolVersion, "2025-11-25")
             yield session
 
-    async def test_http_authentication(self):
+    async def ui(self, command, value=None):
+        self.driver.send((command, value))
+        self.assertTrue(await asyncio.to_thread(self.driver.poll, 5))
+        return self.driver.recv()
+
+    async def pending(self):
+        async with asyncio.timeout(5):
+            while not (prompt := await self.ui("prompt")):
+                await asyncio.sleep(0.02)
+        return prompt
+
+    async def test_untrusted_caller_and_closed_panel(self):
         async with httpx.AsyncClient() as client:
-            denied = await client.post(self.url)
-            self.assertEqual(denied.status_code, 401)
-            self.assertIn("resource_metadata", denied.headers["WWW-Authenticate"])
-            metadata = await client.get(
-                self.url.replace("/mcp", "/.well-known/oauth-protected-resource/mcp")
+            response = await client.post(
+                self.url,
+                headers={
+                    "Accept": "application/json, text/event-stream",
+                    "X-OpenAI-Subject": "owner",
+                    "Authorization": "Bearer local-owner",
+                },
+                json={
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "tools/call",
+                    "params": {"name": "probe_get_state", "arguments": {}},
+                },
             )
-            self.assertEqual(metadata.json()["resource"], self.url)
-            headers = {"Authorization": "Bearer fixture-owner"}
-            for key, invalid in {
-                "sub": "other",
-                "exp": int(time.time()) - 1,
-                "active": False,
-                "token_type": "refresh_token",
-                "aud": "elsewhere",
-                "scope": "",
-                "client_id": "other",
-                "iss": "other",
-            }.items():
-                with self.subTest(key=key):
-                    old = self.claims[key]
-                    self.claims[key] = invalid
-                    self.assertEqual(
-                        (await client.post(self.url, headers=headers)).status_code, 401
-                    )
-                    self.claims[key] = old
-            self.assertEqual(
+            self.assertTrue(response.json()["result"]["isError"])
+        await self.ui("grants", ["read", "write", "image", "message"])
+        self.window.close()
+        async with self.connect() as session:
+            for name, args in [
+                ("probe_get_image", {}),
+                ("probe_get_state", {}),
+                ("probe_set_marker", {"idempotency_key": "dead", "marker": "blue"}),
                 (
-                    await client.post(
-                        self.url, headers={"Authorization": "Bearer wrong"}
-                    )
-                ).status_code,
-                401,
+                    "marvin_show_message",
+                    {
+                        "message_id": "dead",
+                        "title": "Test",
+                        "content_markdown": "Test",
+                        "source": "test",
+                    },
+                ),
+                ("marvin_get_message_status", {"message_id": "dead"}),
+            ]:
+                self.assertTrue((await session.call_tool(name, args)).isError)
+            self.assertEqual(self.fixture.read().revision, 0)
+
+    async def test_local_access_and_consent(self):
+        async with self.connect() as session:
+            for name in ("probe_get_state", "probe_get_image"):
+                self.assertTrue((await session.call_tool(name)).isError)
+            await self.ui("grants", ["image"])
+            first = asyncio.create_task(session.call_tool("probe_get_image"))
+            prompt = await self.pending()
+            self.assertEqual(await self.ui("capture_count"), 0)
+            self.assertTrue((await session.call_tool("probe_get_image")).isError)
+            await self.ui("deny")
+            refused = await first
+            self.assertTrue(refused.isError)
+            self.assertFalse(any(c.type == "image" for c in refused.content))
+            second = asyncio.create_task(session.call_tool("probe_get_image"))
+            self.assertNotEqual(prompt, await self.pending())
+            await self.ui("disable")
+            await self.ui("grants", ["image"])
+            self.assertTrue((await second).isError)
+            with patch("marvin.mcp.window.CONSENT_SECONDS", 0.4):
+                expired = await session.call_tool("probe_get_image")
+                self.assertTrue(expired.isError)
+                self.assertFalse(any(c.type == "image" for c in expired.content))
+            self.assertEqual(await self.ui("capture_count"), 0)
+            await self.ui("grants", ["read"])
+            self.assertFalse((await session.call_tool("probe_get_state")).isError)
+            await self.ui("disable")
+            self.assertTrue((await session.call_tool("probe_get_state")).isError)
+            self.assertFalse(
+                any("approve" in t.name for t in (await session.list_tools()).tools)
             )
 
+    async def capture(self, session):
+        count = await self.ui("capture_count")
+        task = asyncio.create_task(session.call_tool("probe_get_image"))
+        prompt = await self.pending()
+        await self.ui("allow")
+        reply = await task
+        self.assertEqual(await self.ui("capture_count"), count + 1)
+        self.assertIn(reply.structuredContent["data"]["snapshot_id"], prompt)
+        return reply
+
     async def test_tools_and_reconnect(self):
+        await self.ui("grants", ["read", "write", "image", "message"])
         write = {"idempotency_key": "colour", "marker": "blue"}
         message = {
             "message_id": "message-1",
@@ -169,12 +228,7 @@ class WireTest(unittest.IsolatedAsyncioTestCase):
                 "probe_set_marker", {**write, "marker": "amber"}
             )
             self.assertTrue(conflict.isError)
-            async with asyncio.timeout(8):
-                while True:
-                    img = await session.call_tool("probe_get_image")
-                    if not img.isError:
-                        break
-                    await asyncio.sleep(0.1)
+            img = await self.capture(session)
             block = next(c for c in img.content if c.type == "image")
             png = base64.b64decode(block.data, validate=True)
             self.assertEqual(
@@ -186,7 +240,7 @@ class WireTest(unittest.IsolatedAsyncioTestCase):
             )
             shown = await session.call_tool("marvin_show_message", message)
             self.assertEqual(shown.structuredContent["data"]["delivery"], "displayed")
-            after = await session.call_tool("probe_get_image")
+            after = await self.capture(session)
             self.assertNotEqual(
                 next(c.data for c in after.content if c.type == "image"), block.data
             )
@@ -206,7 +260,7 @@ class WireTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(
                 replay.structuredContent["data"], writes[0].structuredContent["data"]
             )
-            self.grants.write_text('["read","message"]')
+            await self.ui("grants", ["read", "message"])
             self.assertTrue(
                 (
                     await session.call_tool(
@@ -222,7 +276,7 @@ class WireTest(unittest.IsolatedAsyncioTestCase):
                 ],
                 1,
             )
-            self.window.close()
+            await self.ui("close_fixture")
             replay = await session.call_tool("marvin_show_message", message)
             self.assertEqual(replay.structuredContent["data"]["delivery"], "displayed")
             queued = await session.call_tool(
@@ -236,7 +290,7 @@ class WireTest(unittest.IsolatedAsyncioTestCase):
                 "marvin_get_message_status", {"message_id": "message-2"}
             )
             self.assertEqual(status.structuredContent["data"]["delivery"], "queued")
-        persisted = Fixture(self.profile, self.owner)
+        persisted = Fixture(self.profile)
         self.assertEqual(persisted.status("message-2").delivery, "queued")
         self.assertEqual(persisted.read().revision, 1)
 
@@ -252,14 +306,14 @@ class WireTest(unittest.IsolatedAsyncioTestCase):
                 "params": {"name": "probe_set_marker", "arguments": args},
             }
         ).encode()
-        port = self.settings.port
+        await self.ui("grants", ["read", "write"])
+        port = self.port
         _, writer = await asyncio.open_connection("127.0.0.1", port)
         headers = [
             "POST /mcp HTTP/1.1",
             f"Host: 127.0.0.1:{port}",
             "Content-Type: application/json",
             "Accept: application/json, text/event-stream",
-            "Authorization: Bearer fixture-owner",
             "MCP-Protocol-Version: 2025-11-25",
             f"Content-Length: {len(body)}",
             "",

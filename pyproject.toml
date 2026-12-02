@@ -5,7 +5,7 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "mcp==1.30.0",
     "PySide6-Essentials==6.11.3",
-    "httpx>=0.28,<0.29",
+    "uvicorn>=0.31,<1",
     "anyio>=4,<5",
     "pydantic>=2,<3",
 ]

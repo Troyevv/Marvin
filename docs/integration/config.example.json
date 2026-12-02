@@ -1,9 +1,0 @@
-{
-  "issuer": "https://id.example.org/realms/marvin",
-  "resource": "https://marvin-resource.example.org/mcp",
-  "introspection_url": "https://id.example.org/realms/marvin/protocol/openid-connect/token/introspect",
-  "introspection_client_id": "marvin-resource-server",
-  "chatgpt_client_id": "marvin-chatgpt",
-  "subject": "replace-with-your-issuer-sub",
-  "port": 8765
-}

@@ -1,7 +1,5 @@
 """Single-owner synthetic fixture and message receipts. No caller-selected paths."""
 
-import hashlib
-import json
 import sqlite3
 from collections.abc import Callable
 from contextlib import closing
@@ -34,10 +32,9 @@ class Receipt(BaseModel):
 
 
 class Fixture:
-    def __init__(self, directory: Path, owner: tuple[str, str, str]):
+    def __init__(self, directory: Path):
         directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-        namespace = hashlib.sha256(json.dumps(owner).encode()).hexdigest()
-        self.path = directory / (namespace + ".sqlite")
+        self.path = directory / "probe.sqlite"
         with closing(sqlite3.connect(self.path)) as db, db:
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS state (

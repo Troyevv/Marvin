@@ -5,21 +5,22 @@ import asyncio
 import base64
 import json
 import os
-import ssl
+import signal
+import socket
+from contextlib import asynccontextmanager
+from getpass import getpass
 from pathlib import Path
 from typing import Annotated, Literal
 from uuid import uuid4
 
 import anyio
-import httpx
-from mcp.server.auth.middleware.auth_context import get_access_token
-from mcp.server.auth.settings import AuthSettings
+import uvicorn
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import CallToolResult, ImageContent, TextContent, ToolAnnotations
 from pydantic import BaseModel, Field
 
-from .access import SCOPE, Access, Grant, Settings, require_grant
+from .access import Grant, LocalAccess
 from .fixture import Fixture, FixtureState, Marker, Receipt, now
 from .window import ProbeWindow
 
@@ -75,34 +76,30 @@ def result(data, source, observed_at=None, revision=None):
 
 
 class Probe:
-    def __init__(self, fixture: Fixture, window: ProbeWindow, access: Access):
+    def __init__(self, fixture: Fixture, window: ProbeWindow, access: LocalAccess):
         self.fixture = fixture
         self.window = window
         self.access = access
         self.message_lock = asyncio.Lock()
 
-    def check(self, grant: Grant) -> int:
-        token = get_access_token()
-        if (
-            not token
-            or token.subject != self.access.settings.subject
-            or token.expires_at is None
-        ):
+    def check(self, grant: Grant, epoch: int | None = None) -> int:
+        if not self.window.process.is_alive():
             raise ValueError("permission_denied")
-        require_grant(self.access.grants_file, grant, token.expires_at)
-        return token.expires_at
+        return self.access.require(grant, epoch)
 
-    def state(self, key=None, marker=None):
-        self.check("write" if key else "read")
+    def state(self, epoch, key=None, marker=None):
+        grant = "write" if key else "read"
+        self.check(grant, epoch)
         data = (
-            self.fixture.write(key, marker, lambda: self.check("write"))
+            self.fixture.write(key, marker, lambda: self.check(grant, epoch))
             if key
             else self.fixture.read()
         )
         return result(data, "probe_fixture", data.changed_at, str(data.revision))
 
-    def capture(self):
-        png, metadata = self.window.call("image", self.check("image"))
+    def capture(self, epoch):
+        png, metadata = self.window.call("image", epoch)
+        self.check("image", epoch)
         snapshot = Snapshot(**metadata)
         response = result(
             snapshot, snapshot.source, snapshot.captured_at, snapshot.snapshot_id
@@ -119,55 +116,45 @@ class Probe:
             structuredContent=response.model_dump(),
         )
 
-    def show(self, message_id, payload):
-        expiry = self.check("message")
+    def show(self, epoch, message_id, payload):
+        self.check("message", epoch)
         receipt = self.fixture.accept(
             message_id,
             json.dumps(payload, sort_keys=True),
-            lambda: self.check("message"),
+            lambda: self.check("message", epoch),
         )
         if receipt.delivery == "queued":
             try:
-                self.window.call("message", expiry, payload)
+                self.window.call("message", epoch, payload)
             except ValueError as exc:
-                if str(exc) not in {"timeout", "source_unavailable"}:
+                if str(exc) not in {"timeout", "source_unavailable", "busy"}:
                     raise
             else:
                 self.fixture.acknowledge(message_id)
                 receipt.delivery = "displayed"
         return result(receipt, "probe_outbox")
 
-    def status(self, message_id):
-        self.check("message")
+    def status(self, epoch, message_id):
+        self.check("message", epoch)
         return result(self.fixture.status(message_id), "probe_outbox")
 
 
-def create_server(probe: Probe) -> FastMCP:
-    settings = probe.access.settings
+def create_server(probe: Probe, port: int = 8765) -> FastMCP:
     # Preserve the upstream SDK, registration model, response mode and transport.
     mcp = FastMCP(
         "Marvin R1.1",
         stateless_http=True,
         json_response=True,
         host="127.0.0.1",
-        port=settings.port,
+        port=port,
         log_level="WARNING",
         max_request_body_size=64 * 1024,
-        # The tunnel fetches metadata from this origin and rewrites its resource
-        # to the hosted URL. Access.verify_token checks exactly that hosted audience.
-        auth=AuthSettings(
-            issuer_url=settings.issuer,
-            resource_server_url=f"http://127.0.0.1:{settings.port}/mcp",
-            required_scopes=[SCOPE],
-            validate_token_resource=False,
-        ),
-        token_verifier=probe.access,
         transport_security=TransportSecuritySettings(
             enable_dns_rebinding_protection=True,
-            allowed_hosts=[f"127.0.0.1:{settings.port}", f"localhost:{settings.port}"],
+            allowed_hosts=[f"127.0.0.1:{port}", f"localhost:{port}"],
             allowed_origins=[
-                f"http://127.0.0.1:{settings.port}",
-                f"http://localhost:{settings.port}",
+                f"http://127.0.0.1:{port}",
+                f"http://localhost:{port}",
             ],
         ),
         instructions="Use the tools only for the Marvin test fixture. To show requested text locally, "
@@ -177,19 +164,24 @@ def create_server(probe: Probe) -> FastMCP:
     @mcp.tool(annotations=READ)
     async def probe_get_state() -> Result[FixtureState]:
         """Read the marker and revision of the isolated R1.1 fixture."""
-        return await anyio.to_thread.run_sync(probe.state)
+        return await anyio.to_thread.run_sync(probe.state, probe.check("read"))
 
     @mcp.tool(annotations=WRITE)
     async def probe_set_marker(
         idempotency_key: Key, marker: Marker
     ) -> Result[FixtureState]:
         """Set the marker in the probe fixture. Reuse the same key only for identical retries."""
-        return await anyio.to_thread.run_sync(probe.state, idempotency_key, marker)
+        return await anyio.to_thread.run_sync(
+            probe.state, probe.check("write"), idempotency_key, marker
+        )
 
     @mcp.tool(annotations=READ)
     async def probe_get_image() -> Annotated[CallToolResult, Result[Snapshot]]:
         """Capture only the probe window. Read its visual code from the PNG."""
-        return await anyio.to_thread.run_sync(probe.capture)
+        epoch = probe.check("image")
+        reply = await anyio.to_thread.run_sync(probe.capture, epoch)
+        probe.check("image", epoch)
+        return reply
 
     @mcp.tool(annotations=WRITE)
     async def marvin_show_message(
@@ -208,53 +200,117 @@ def create_server(probe: Probe) -> FastMCP:
             "related_task_id": related_task_id,
             "persistent": persistent,
         }
+        epoch = probe.check("message")
         async with probe.message_lock:
-            # Requests may have waited behind another UI operation. Check online revocation again.
-            token = get_access_token()
-            if not token or not await probe.access.verify_token(token.token):
-                raise ValueError("permission_denied")
-            return await anyio.to_thread.run_sync(probe.show, message_id, payload)
+            return await anyio.to_thread.run_sync(
+                probe.show, epoch, message_id, payload
+            )
 
     @mcp.tool(annotations=READ)
     async def marvin_get_message_status(message_id: Key) -> Result[Receipt]:
         """Read the local paint acknowledgement for a previously accepted message."""
-        return await anyio.to_thread.run_sync(probe.status, message_id)
+        return await anyio.to_thread.run_sync(
+            probe.status, probe.check("message"), message_id
+        )
 
     return mcp
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--config", required=True, type=Path)
+    parser.add_argument(
+        "--profile",
+        type=Path,
+        default=Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Marvin-R11-Probe",
+    )
+    parser.add_argument(
+        "--tunnel-id",
+        help="Run the official EDGPT-compatible tunnel-client alongside the probe",
+    )
     args = parser.parse_args()
-    settings = Settings.model_validate_json(args.config.read_bytes())
-    profile = args.config.resolve().parent
-    secret = os.environ.pop("MARVIN_INTROSPECTION_SECRET", "")
-    if not secret:
-        parser.error("MARVIN_INTROSPECTION_SECRET is required")
-    asyncio.run(serve(settings, profile, secret))
+    key = os.environ.pop("CONTROL_PLANE_API_KEY", "")
+    if args.tunnel_id and not key:
+        key = getpass("Secure MCP Tunnel runtime key: ")
+        if not key:
+            parser.error("A tunnel runtime key is required")
+    asyncio.run(serve(args.profile, args.tunnel_id, key))
 
 
-async def serve(settings: Settings, profile: Path, secret: str):
-    async with httpx.AsyncClient(
-        auth=(settings.introspection_client_id, secret),
-        verify=ssl.create_default_context(),
-        timeout=4,
-        trust_env=False,
-    ) as client:
-        access = Access(settings, profile / "grants.json", client)
-        fixture = Fixture(
-            profile / "fixture",
-            (str(settings.issuer), settings.subject, str(settings.resource)),
-        )
-        window = ProbeWindow(access.grants_file)
+async def serve(profile: Path, tunnel_id: str | None, key: str):
+    port = 8765
+    with socket.socket() as listener:
+        if os.name == "nt":
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        else:
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        listener.bind(("127.0.0.1", port))
+        listener.listen()
+        access = LocalAccess()
+        fixture = Fixture(profile / "fixture")
+        window = ProbeWindow(access)
+        app = create_server(Probe(fixture, window, access), port).streamable_http_app()
+        sdk_lifespan = app.router.lifespan_context
+        server = uvicorn.Server(uvicorn.Config(app, log_level="warning"))
+        tunnel_error = None
+
+        @asynccontextmanager
+        async def lifespan(app):
+            nonlocal tunnel_error
+            async with sdk_lifespan(app):
+                tunnel = None
+                if tunnel_id:
+                    tunnel = await asyncio.create_subprocess_exec(
+                        "tunnel-client",
+                        "run",
+                        "--control-plane.tunnel-id",
+                        tunnel_id,
+                        "--mcp.server-url",
+                        f"http://127.0.0.1:{port}/mcp",
+                        "--mcp.oauth-discovery=disabled",
+                        "--health.listen-addr",
+                        "127.0.0.1:0",
+                        env={**os.environ, "CONTROL_PLANE_API_KEY": key},
+                    )
+
+                async def monitor():
+                    nonlocal tunnel_error
+                    while window.process.is_alive():
+                        if tunnel and tunnel.returncode is not None:
+                            tunnel_error = tunnel.returncode
+                            break
+                        await asyncio.sleep(0.2)
+                    server.should_exit = True
+
+                async with asyncio.TaskGroup() as group:
+                    watcher = group.create_task(monitor())
+                    try:
+                        yield
+                    finally:
+                        watcher.cancel()
+                        window.close()
+                        if tunnel and tunnel.returncode is None:
+                            tunnel.terminate()
+                            try:
+                                await asyncio.wait_for(tunnel.wait(), 3)
+                            except TimeoutError:
+                                tunnel.kill()
+                                await tunnel.wait()
+
+        app.router.lifespan_context = lifespan
         try:
-            await create_server(
-                Probe(fixture, window, access)
-            ).run_streamable_http_async()
+            await server.serve(sockets=[listener])
+            if not server.started or tunnel_error:
+                raise SystemExit(
+                    f"Probe startup or tunnel failed (tunnel exit: {tunnel_error})"
+                )
         finally:
             window.close()
 
 
 if __name__ == "__main__":
-    main()
+    # Let the interpreter release spawned-process resources after server shutdown.
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    try:
+        main()
+    except KeyboardInterrupt:
+        pass
