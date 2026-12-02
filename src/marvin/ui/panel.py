@@ -1,0 +1,260 @@
+"""Local management client. Network and disk work never runs on the Qt thread."""
+
+import multiprocessing
+from concurrent.futures import ThreadPoolExecutor
+from uuid import uuid4
+
+from PySide6.QtCore import QTimer
+from PySide6.QtWidgets import (
+    QApplication,
+    QCheckBox,
+    QComboBox,
+    QFileDialog,
+    QFormLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMenu,
+    QPushButton,
+    QSpinBox,
+    QStyle,
+    QSystemTrayIcon,
+    QWidget,
+)
+
+from marvin.core import ipc
+from marvin.core.config import Settings, remember_key
+from marvin.mcp.window import LocalPanel
+
+
+class RuntimePanel(LocalPanel):
+    def __init__(self, channel, access, profile):
+        super().__init__(channel, access)
+        self.setWindowTitle("Marvin · Подключение и разрешения")
+        self.boxes["jobs"] = QCheckBox("Проверка хранилищ и чтение результата задачи")
+        self.boxes["jobs"].toggled.connect(self.apply_grants)
+        self.layout().addWidget(self.boxes["jobs"])
+        self.profile = profile
+        self.executor = ThreadPoolExecutor(max_workers=1)
+        self.pending = None
+        self.busy_action = False
+        self.initial = True
+        self.jobs = []
+        self.tray = None
+        self.config = QWidget()
+        form = QFormLayout(self.config)
+        self.binary = QLineEdit()
+        browse = QPushButton("Обзор…")
+        browse.clicked.connect(self.browse)
+        row = QHBoxLayout()
+        row.addWidget(self.binary)
+        row.addWidget(browse)
+        form.addRow("Официальный tunnel-client", row)
+        self.tunnel_id = QLineEdit()
+        form.addRow("Tunnel ID", self.tunnel_id)
+        self.key = QLineEdit()
+        self.key.setEchoMode(QLineEdit.EchoMode.Password)
+        self.key.setPlaceholderText(
+            "Оставьте пустым, чтобы использовать сохранённый ключ"
+        )
+        form.addRow("Ключ туннеля", self.key)
+        self.mode = QComboBox()
+        self.mode.addItems(["direct", "http", "socks5"])
+        form.addRow("Маршрут", self.mode)
+        self.host = QLineEdit()
+        self.port = QSpinBox()
+        self.port.setRange(1, 65535)
+        form.addRow("Адрес прокси", self.host)
+        form.addRow("Порт прокси", self.port)
+        self.mode.currentTextChanged.connect(self.route_changed)
+        self.route_changed(self.mode.currentText())
+        buttons = QHBoxLayout()
+        for label, fn in [
+            ("Сохранить и подключить", self.connect_client),
+            ("Отключить туннель", self.disconnect_client),
+        ]:
+            b = QPushButton(label)
+            b.clicked.connect(fn)
+            buttons.addWidget(b)
+        form.addRow(buttons)
+        self.info = QLabel("Соединение с runtime…")
+        self.info.setWordWrap(True)
+        form.addRow(self.info)
+        actions = QHBoxLayout()
+        for title, kind in [
+            ("Проверить БД", "verify_storage"),
+            ("Резервная копия", "backup"),
+        ]:
+            b = QPushButton(title)
+            b.clicked.connect(
+                lambda _, k=kind: self.command("job_start", kind=k, key=uuid4().hex)
+            )
+            actions.addWidget(b)
+        form.addRow(actions)
+        self.job_list = QComboBox()
+        cancel = QPushButton("Отменить задачу")
+        cancel.clicked.connect(self.cancel)
+        form.addRow(self.job_list, cancel)
+        stop = QPushButton("Завершить Marvin")
+        stop.clicked.connect(lambda: self.command("shutdown"))
+        form.addRow(stop)
+        self.layout().insertWidget(0, self.config)
+        if QSystemTrayIcon.isSystemTrayAvailable():
+            self.tray = QSystemTrayIcon(
+                self.style().standardIcon(QStyle.StandardPixmap.SP_ComputerIcon), self
+            )
+            menu = QMenu(self)
+            menu.addAction("Открыть Marvin", self.reveal)
+            menu.addAction("Завершить Marvin", lambda: self.command("shutdown"))
+            self.tray.setContextMenu(menu)
+            self.tray.activated.connect(
+                lambda why: (
+                    self.reveal()
+                    if why == QSystemTrayIcon.ActivationReason.DoubleClick
+                    else None
+                )
+            )
+            self.tray.show()
+        self.config.setEnabled(False)
+        self.poll = QTimer(self)
+        self.poll.timeout.connect(self.refresh)
+        self.poll.start(300)
+        self.refresh()
+
+    def route_changed(self, mode):
+        for widget in (self.host, self.port):
+            widget.setEnabled(mode != "direct")
+
+    def browse(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Выберите официальный tunnel-client"
+        )
+        if path:
+            self.binary.setText(path)
+
+    def command(self, op, **fields):
+        if not self.busy_action:
+            self.schedule(ipc.request, self.profile, op, **fields)
+
+    def schedule(self, fn, *args, **fields):
+        self.config.setEnabled(False)
+        self.busy_action = True
+        self.pending = self.executor.submit(fn, *args, **fields)
+
+    def connect_client(self):
+        if self.busy_action:
+            return
+        try:
+            settings = Settings(
+                client_path=self.binary.text().strip(),
+                tunnel_id=self.tunnel_id.text().strip(),
+                route={
+                    "mode": self.mode.currentText(),
+                    "host": self.host.text().strip(),
+                    "port": self.port.value(),
+                },
+                connect_at_start=True,
+            )
+            if not settings.tunnel_id:
+                raise ValueError()
+        except ValueError:
+            self.info.setText("Проверьте Tunnel ID, путь к клиенту, адрес и порт.")
+            return
+
+        def apply(key):
+            remember_key(self.profile, settings.tunnel_id, key)
+            return ipc.request(
+                self.profile, "configure", settings=settings.model_dump()
+            )
+
+        self.disable()
+        self.schedule(apply, self.key.text())
+        self.key.clear()
+
+    def disconnect_client(self):
+        self.disable()
+        self.command("disconnect")
+
+    def cancel(self):
+        id_ = self.job_list.currentData()
+        if id_:
+            self.command("job_cancel", id=id_)
+
+    def reveal(self):
+        self.fixture.show()
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
+
+    def closeEvent(self, event):
+        if self.tray:
+            self.disable()
+            self.fixture.hide()
+            self.hide()
+            event.ignore()
+        else:
+            super().closeEvent(event)
+
+    def refresh(self):
+        if not multiprocessing.parent_process().is_alive():
+            QApplication.quit()
+            return
+        if self.pending:
+            if not self.pending.done():
+                return
+            try:
+                data = self.pending.result()
+                if "settings" in data:
+                    self.display(data)
+            except Exception as exc:
+                self.info.setText(f"Ошибка локального управления · {exc}")
+                self.poll.setInterval(3500)
+            self.pending = None
+            self.busy_action = False
+            self.config.setEnabled(not self.initial)
+            return
+        # Polls should leave all editable fields and buttons usable.
+        self.pending = self.executor.submit(ipc.request, self.profile, "status")
+        self.poll.setInterval(700)
+
+    def display(self, data):
+        settings = Settings.model_validate(data["settings"])
+        if self.initial:
+            self.binary.setText(settings.client_path)
+            self.tunnel_id.setText(settings.tunnel_id)
+            self.mode.setCurrentText(settings.route.mode)
+            self.host.setText(settings.route.host)
+            self.port.setValue(settings.route.port)
+            self.initial = False
+        tunnel = data["tunnel"]
+        lines = [
+            f"Локальный MCP · {data['mcp']}   Прокси · {tunnel['proxy']}",
+            f"tunnel-client · {tunnel['process']}   MCP через клиент · {tunnel['mcp_probe']}",
+            f"Связь с OpenAI · {tunnel['control_plane']}",
+            "   ".join(f"{m['name']} · {m['state']}" for m in data["modules"]),
+        ]
+        if tunnel["error"]:
+            lines.append(tunnel["error"])
+        self.info.setText("\n".join(lines))
+        if data["jobs"] != self.jobs:
+            self.jobs = data["jobs"]
+            selected = self.job_list.currentData()
+            self.job_list.clear()
+            for job in self.jobs:
+                self.job_list.addItem(
+                    f"{job['kind']} · {job['state']} · {job['checkpoint']}/3", job["id"]
+                )
+            index = self.job_list.findData(selected)
+            if index >= 0:
+                self.job_list.setCurrentIndex(index)
+
+
+def run_panel(channel, access, profile):
+    app = QApplication([])
+    panel = RuntimePanel(channel, access, profile)
+    try:
+        app.exec()
+    finally:
+        panel.disable()
+        panel.executor.shutdown(wait=False, cancel_futures=True)
+        channel.close()

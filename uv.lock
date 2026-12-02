@@ -185,7 +185,7 @@ wheels = [
 ]
 
 [[package]]
-name = "marvin-r11-probe"
+name = "marvin"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
@@ -193,6 +193,8 @@ dependencies = [
     { name = "mcp" },
     { name = "pydantic" },
     { name = "pyside6-essentials" },
+    { name = "pysqlite3" },
+    { name = "pywin32", marker = "sys_platform == 'win32'" },
     { name = "uvicorn" },
 ]
 
@@ -202,6 +204,8 @@ requires-dist = [
     { name = "mcp", specifier = "==1.30.0" },
     { name = "pydantic", specifier = ">=2,<3" },
     { name = "pyside6-essentials", specifier = "==6.11.3" },
+    { name = "pysqlite3", specifier = "==0.6.2" },
+    { name = "pywin32", marker = "sys_platform == 'win32'", specifier = ">=311" },
     { name = "uvicorn", specifier = ">=0.31,<1" },
 ]
 
@@ -308,6 +312,17 @@ dependencies = [
 wheels = [
     { url = "https://files.pythonhosted.org/packages/91/23/9692f9b9a7cf89c0e8b99da228a728064aa827dc115b5dc974156bcf14fc/pyside6_essentials-6.11.3-cp310-abi3-manylinux_2_34_x86_64.whl", hash = "sha256:c6a5c3b58bf55aef6e09a7de690ff6133335014ab81a7f22f56363ea08e8f6a3", size = 80292754, upload-time = "2026-10-26T12:51:07.435Z" },
     { url = "https://files.pythonhosted.org/packages/10/02/24eeb84caf10de98e366a2e536abf8e66b23a90c72553ccb3d77acef2dfd/pyside6_essentials-6.11.3-cp310-abi3-win_amd64.whl", hash = "sha256:ea61687d2c27f8cc7a851c259481be1001dbffa3bebacea4491d9905e7a5d0cf", size = 77104971, upload-time = "2026-10-26T12:51:20.911Z" },
+]
+
+[[package]]
+name = "pysqlite3"
+version = "0.6.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/a8/a5/4987f812f5dc6e7d37c333e889586aa2b01cba9c86b1dd7f712c871f5d88/pysqlite3-0.6.2.tar.gz", hash = "sha256:67b4a2c3e0f3b780cc8e5ac0efdc55a2bb99a63027070b4541eb8acd3dfb55ff", size = 41074, upload-time = "2026-11-05T14:55:47.763Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/a0/c2/f08f611ba449397c99741b33472f7b2023b684a0aa17ab61ae223fcbce31/pysqlite3-0.6.2-cp312-cp312-manylinux_2_28_x86_64.whl", hash = "sha256:ec394252d5bc7936fb8f8338d35a7c9b2d65a8bfedfd285be9ba469a31769f82", size = 4647734, upload-time = "2026-11-05T14:55:17.907Z" },
+    { url = "https://files.pythonhosted.org/packages/96/45/fe8104174eb1e357f00ffcb95e5e12ffe6c4a3e98e3b6e77a844956cb293/pysqlite3-0.6.2-cp312-cp312-musllinux_1_2_x86_64.whl", hash = "sha256:5fd1a3631cd4cfbad5ec8adfac42a551b10d939cf083f4610dc4ff6bba1619c3", size = 4644060, upload-time = "2026-11-05T14:55:19.084Z" },
+    { url = "https://files.pythonhosted.org/packages/4b/1d/7647edeae4573731f84fd1351f8060f6571a09e80a6e1d71599f1a3b7eab/pysqlite3-0.6.2-cp312-cp312-win_amd64.whl", hash = "sha256:2002e06f965e44e47359f4a8cf243e4630b387eedbc293875c4a3c41f31ffa1b", size = 954506, upload-time = "2026-11-05T14:55:21.643Z" },
 ]
 
 [[package]]

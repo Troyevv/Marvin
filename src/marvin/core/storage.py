@@ -1,0 +1,196 @@
+"""One serialized connection per store. Online backups include committed WAL pages."""
+
+import os
+import tempfile
+import threading
+from contextlib import closing
+from pathlib import Path
+
+import pysqlite3 as sql
+
+from marvin.mcp.fixture import Receipt, now
+
+SCHEMAS = {
+    "core": (
+        0x4D5601,
+        (
+            (
+                "CREATE TABLE jobs (id TEXT PRIMARY KEY, owner TEXT NOT NULL, kind TEXT NOT NULL, params TEXT NOT NULL, state TEXT NOT NULL, checkpoint INTEGER NOT NULL DEFAULT 0, result TEXT, error TEXT, cancel_requested INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL, updated TEXT NOT NULL)",
+                "CREATE TABLE audit (id INTEGER PRIMARY KEY, at TEXT NOT NULL, event TEXT NOT NULL, object_id TEXT NOT NULL)",
+                "CREATE TABLE messages (id TEXT PRIMARY KEY, payload TEXT NOT NULL, delivery TEXT NOT NULL)",
+            ),
+            (
+                "ALTER TABLE jobs ADD COLUMN request_key TEXT",
+                "CREATE UNIQUE INDEX job_retry ON jobs(owner,request_key)",
+            ),
+        ),
+    ),
+    "edgpt": (
+        0x4D5602,
+        (
+            (
+                "CREATE TABLE source_health (source TEXT PRIMARY KEY, available INTEGER NOT NULL, modified_ns INTEGER, size INTEGER, observed TEXT NOT NULL, revision INTEGER NOT NULL)",
+            ),
+        ),
+    ),
+    "system": (
+        0x4D5603,
+        (
+            (
+                "CREATE TABLE module_health (module TEXT PRIMARY KEY, started TEXT NOT NULL)",
+            ),
+        ),
+    ),
+}
+
+
+def verified(db):
+    if db.execute("pragma quick_check").fetchall()[0][0] != "ok":
+        raise ValueError("Ошибка целостности SQLite")
+
+
+def snapshot(db, path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
+    os.close(fd)
+    try:
+        with closing(sql.connect(name)) as dst:
+            db.backup(dst, pages=256)
+            verified(dst)
+        os.replace(name, path)
+    finally:
+        Path(name).unlink(missing_ok=True)
+
+
+class Store:
+    def __init__(self, profile: Path, name: str):
+        if sql.sqlite_version_info < (3, 51, 3):
+            raise RuntimeError(
+                f"Требуется SQLite 3.51.3+; обнаружена {sql.sqlite_version}"
+            )
+        self.name = name
+        self.path = profile / (name + ".sqlite")
+        self.lock = threading.RLock()
+        self.db = sql.connect(str(self.path), check_same_thread=False, timeout=3)
+        self.db.row_factory = sql.Row
+        ident, migrations = SCHEMAS[name]
+        try:
+            version = self.db.execute("pragma user_version").fetchone()[0]
+            actual = self.db.execute("pragma application_id").fetchone()[0]
+            populated = self.db.execute(
+                "SELECT 1 FROM sqlite_master LIMIT 1"
+            ).fetchone()
+            if (
+                actual != ident
+                and (actual or version or populated)
+                or version > len(migrations)
+            ):
+                raise ValueError(f"Несовместимая схема {name}; исходная БД сохранена")
+            if self.db.execute("pragma journal_mode=WAL").fetchone()[0] != "wal":
+                raise RuntimeError("Для профиля требуется поддержка SQLite WAL")
+            self.db.execute("pragma synchronous=FULL")
+            if version and version < len(migrations):
+                snapshot(
+                    self.db,
+                    profile
+                    / "backups"
+                    / ("before-v" + str(version))
+                    / (name + ".sqlite"),
+                )
+            with self.db:
+                self.db.execute("BEGIN IMMEDIATE")
+                for idx, statements in enumerate(migrations[version:], version + 1):
+                    for statement in statements:
+                        self.db.execute(statement)
+                    self.db.execute(f"pragma user_version={idx}")
+                self.db.execute(f"pragma application_id={ident}")
+        except BaseException:
+            self.db.close()
+            raise
+
+    def run(self, fn, *args):
+        with self.lock, self.db:
+            return fn(self.db, *args)
+
+    def backup(self, dest):
+        with self.lock:
+            snapshot(self.db, dest)
+
+    def restore(self, source):
+        # Work on a private staged copy before touching the live database.
+        if not source.is_file():
+            raise ValueError("Копия не найдена")
+        with self.lock, tempfile.TemporaryDirectory(dir=self.path.parent) as tmp:
+            with closing(
+                sql.connect(source.resolve().as_uri() + "?mode=ro", uri=True)
+            ) as src:
+                ident, migrations = SCHEMAS[self.name]
+                if (
+                    src.execute("pragma application_id").fetchone()[0],
+                    src.execute("pragma user_version").fetchone()[0],
+                ) != (ident, len(migrations)):
+                    raise ValueError("Копия другой БД или версии схемы")
+                snapshot(src, Path(tmp) / "stage")
+            with closing(sql.connect(str(Path(tmp) / "stage"))) as stage:
+                if self.name == "core":
+                    with stage:
+                        stage.execute(
+                            "UPDATE jobs SET state='needs_review',error='restored' WHERE state IN ('queued','running')"
+                        )
+                snapshot(
+                    self.db,
+                    self.path.parent / "backups" / "before-restore" / self.path.name,
+                )
+                stage.backup(self.db)
+
+    def close(self):
+        with self.lock:
+            self.db.close()
+
+
+def audit(db, event, object_id):
+    db.execute(
+        "INSERT INTO audit(at,event,object_id) VALUES (?,?,?)",
+        (now(), event, object_id),
+    )
+
+
+class Outbox:
+    def __init__(self, core):
+        self.core = core
+
+    def accept(self, message_id, payload, authorize):
+        def apply(db):
+            authorize()
+            added = db.execute(
+                "INSERT OR IGNORE INTO messages VALUES (?,?,'queued')",
+                (message_id, payload),
+            ).rowcount
+            stored, delivery = db.execute(
+                "SELECT payload,delivery FROM messages WHERE id=?", (message_id,)
+            ).fetchone()
+            if stored != payload:
+                raise ValueError("conflict")
+            if added:
+                audit(db, "message.accept", message_id)
+            return Receipt(message_id=message_id, status="accepted", delivery=delivery)
+
+        return self.core.run(apply)
+
+    def acknowledge(self, message_id):
+        self.core.run(
+            lambda db: db.execute(
+                "UPDATE messages SET delivery='displayed' WHERE id=?", (message_id,)
+            )
+        )
+
+    def status(self, message_id):
+        def read(db):
+            row = db.execute(
+                "SELECT delivery FROM messages WHERE id=?", (message_id,)
+            ).fetchone()
+            if row is None:
+                raise ValueError("source_unavailable")
+            return Receipt(message_id=message_id, status="accepted", delivery=row[0])
+
+        return self.core.run(read)

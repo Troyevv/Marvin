@@ -1,11 +1,15 @@
 """Local controls and the only widget the probe may capture."""
 
+import base64
 import multiprocessing as mp
 import secrets
 import threading
 import time
 from multiprocessing.connection import Connection
 from uuid import uuid4
+from typing import Literal
+from pydantic import Field
+from marvin.core.config import Model
 
 from PySide6.QtCore import QBuffer, QByteArray, QIODevice, Qt, QTimer
 from PySide6.QtWidgets import (
@@ -24,6 +28,23 @@ from .fixture import now
 
 MAX_PNG = 256 * 1024
 CONSENT_SECONDS = 30
+
+
+class PanelRequest(Model):
+    version: Literal[1]
+    id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    deadline: float
+    grant: Literal["image", "message", "focus"]
+    epoch: int
+    payload: dict[str, str | bool | None] | None
+
+
+class PanelReply(Model):
+    version: Literal[1]
+    id: str
+    png: str | None = None
+    metadata: dict | None = None
+    error: str | None = None
 
 
 class MessageView(QPlainTextEdit):
@@ -134,8 +155,12 @@ class LocalPanel(QWidget):
 
     def reply(self, request_id, value=None, error=None):
         try:
-            self.channel.send((request_id, value, error))
-        except (OSError, EOFError):
+            reply = PanelReply(version=1, id=request_id, error=error)
+            if isinstance(value, tuple):
+                reply.png = base64.b64encode(value[0]).decode("ascii")
+                reply.metadata = value[1]
+            self.channel.send_bytes(reply.model_dump_json().encode())
+        except (ValueError, OSError, EOFError):
             self.close()
 
     def ask_capture(self, request_id, epoch, deadline):
@@ -178,7 +203,23 @@ class LocalPanel(QWidget):
         try:
             if not self.channel.poll():
                 return
-            request_id, deadline, grant, epoch, payload = self.channel.recv()
+            request = PanelRequest.model_validate_json(
+                self.channel.recv_bytes(8192 + 8192)
+            )
+            request_id, deadline, grant, epoch, payload = (
+                request.id,
+                request.deadline,
+                request.grant,
+                request.epoch,
+                request.payload,
+            )
+            if grant == "focus":
+                self.fixture.show()
+                self.showNormal()
+                self.raise_()
+                self.activateWindow()
+                self.reply(request_id, True)
+                return
             try:
                 self.check(grant, epoch, deadline)
                 if grant == "image" and self.prompt is None:
@@ -195,7 +236,7 @@ class LocalPanel(QWidget):
                     raise ValueError("busy")
             except ValueError as exc:
                 self.reply(request_id, error=str(exc))
-        except (OSError, EOFError):
+        except (ValueError, OSError, EOFError):
             self.close()
 
 
@@ -210,11 +251,11 @@ def run_window(channel, access):
 
 
 class ProbeWindow:
-    def __init__(self, access: LocalAccess):
+    def __init__(self, access: LocalAccess, target=None, extra=()):
         context = mp.get_context("spawn")
         self.channel, child = context.Pipe()
         self.process = context.Process(
-            target=run_window, args=(child, access), daemon=True
+            target=target or run_window, args=(child, access, *extra), daemon=True
         )
         self.process.start()
         child.close()
@@ -227,13 +268,28 @@ class ProbeWindow:
         try:
             request_id = uuid4().hex
             deadline = time.monotonic() + (CONSENT_SECONDS if grant == "image" else 3)
-            self.channel.send((request_id, deadline, grant, epoch, payload))
+            self.channel.send_bytes(
+                PanelRequest(
+                    version=1,
+                    id=request_id,
+                    deadline=deadline,
+                    grant=grant,
+                    epoch=epoch,
+                    payload=payload,
+                )
+                .model_dump_json()
+                .encode()
+            )
             while self.channel.poll(max(0, deadline - time.monotonic())):
-                reply_id, value, error = self.channel.recv()
-                if reply_id == request_id:
-                    if error:
-                        raise ValueError(error)
-                    return value
+                reply = PanelReply.model_validate_json(self.channel.recv_bytes(360000))
+                if reply.id == request_id:
+                    if reply.error:
+                        raise ValueError(reply.error)
+                    if reply.png is not None:
+                        return base64.b64decode(
+                            reply.png, validate=True
+                        ), reply.metadata
+                    return True
             raise ValueError("timeout")
         except (EOFError, OSError):
             raise ValueError("source_unavailable") from None

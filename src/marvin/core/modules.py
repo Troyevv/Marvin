@@ -1,0 +1,156 @@
+"""Built-in modules own their stores; notifications can be reconciled from SQLite."""
+
+import asyncio
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+from marvin.mcp.fixture import now
+
+
+class EventBus:
+    def __init__(self):
+        self.subscribers = set()
+
+    def subscribe(self):
+        queue = asyncio.Queue(maxsize=64)
+        self.subscribers.add(queue)
+        return queue
+
+    def publish(self, module, revision):
+        for queue in self.subscribers:
+            if queue.full():
+                queue.get_nowait()
+            queue.put_nowait((module, revision))
+
+
+@dataclass(frozen=True)
+class Manifest:
+    name: str
+    version: int
+    capabilities: tuple[str, ...]
+    api_version: int = 1
+    dependencies: tuple[str, ...] = ()
+    tools: tuple[str, ...] = ()
+
+
+class Module:
+    def __init__(self, manifest, settings):
+        self.manifest = manifest
+        self.settings = settings
+        self.state = "stopped"
+        self.error = None
+
+    async def start(self):
+        self.state = "running"
+        self.error = None
+
+    async def stop(self):
+        self.state = "stopped"
+
+    def health(self):
+        return {
+            "name": self.manifest.name,
+            "version": self.manifest.version,
+            "api_version": self.manifest.api_version,
+            "capabilities": self.manifest.capabilities,
+            "settings": self.settings,
+            "state": self.state,
+            "error": self.error,
+        }
+
+
+class EDGPT(Module):
+    def __init__(self, store, bus, source, interval=5):
+        super().__init__(
+            Manifest("edgpt", 1, ("journal_source_health",)), {"interval": interval}
+        )
+        self.store, self.bus, self.source = store, bus, Path(source) / "Status.json"
+        self.task = None
+        self.available = None
+
+    def observe(self):
+        try:
+            stat = self.source.stat()
+            values = (1, stat.st_mtime_ns, stat.st_size)
+        except FileNotFoundError:
+            values = (0, None, None)
+
+        def commit(db):
+            old = db.execute(
+                "SELECT available,modified_ns,size,revision FROM source_health WHERE source='Status.json'"
+            ).fetchone()
+            if old is not None and tuple(old)[:3] == values:
+                return None
+            revision = old[3] + 1 if old else 1
+            db.execute(
+                "INSERT OR REPLACE INTO source_health VALUES ('Status.json',?,?,?,?,?)",
+                (*values, now(), revision),
+            )
+            return revision
+
+        return bool(values[0]), self.store.run(commit)
+
+    async def collect(self):
+        while True:
+            try:
+                self.available, revision = await asyncio.to_thread(self.observe)
+                self.state, self.error = "running", None
+                if revision is not None:
+                    self.bus.publish("edgpt", revision)
+            except Exception as exc:
+                self.state, self.error = "degraded", type(exc).__name__
+            await asyncio.sleep(self.settings["interval"])
+
+    async def start(self):
+        if self.task is None:
+            await super().start()
+            self.task = asyncio.create_task(self.collect())
+
+    async def stop(self):
+        if self.task:
+            self.task.cancel()
+            await asyncio.gather(self.task, return_exceptions=True)
+            self.task = None
+        await super().stop()
+
+    def health(self):
+        return {**super().health(), "source_available": self.available}
+
+
+class System(Module):
+    def __init__(self, store):
+        super().__init__(Manifest("system", 1, ("module_health",)), {})
+        self.store = store
+
+    async def start(self):
+        if self.state != "running":
+            await asyncio.to_thread(
+                self.store.run,
+                lambda db: db.execute(
+                    "INSERT OR REPLACE INTO module_health VALUES ('system',?)", (now(),)
+                ),
+            )
+            await super().start()
+
+
+class Registry:
+    def __init__(self, stores, bus):
+        source = os.environ.get(
+            "ELITE_JOURNAL_DIR",
+            Path.home() / "Saved Games" / "Frontier Developments" / "Elite Dangerous",
+        )
+        modules = [
+            EDGPT(stores["edgpt"], bus, source),
+            System(stores["system"]),
+            Module(Manifest("desktop", 1, ()), {}),
+        ]
+        self.modules = {m.manifest.name: m for m in modules}
+
+    async def change(self, name, running):
+        module = self.modules[name]
+        try:
+            await (module.start() if running else module.stop())
+        except Exception as exc:
+            module.state, module.error = "degraded", type(exc).__name__
+        return module.health()

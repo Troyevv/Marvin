@@ -1,0 +1,30 @@
+name: Runtime
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  runtime:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    env:
+      QT_QPA_PLATFORM: offscreen
+      MARVIN_NO_PAUSE: '1'
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: 'Marvin исходники'
+      - uses: astral-sh/setup-uv@v7
+      - name: Install locked environment
+        working-directory: 'Marvin исходники'
+        run: uv sync --locked --python 3.12
+      - name: Integration tests
+        working-directory: 'Marvin исходники'
+        run: uv run --no-sync python -m unittest discover -s tests -v
+      - name: Build wheel and sdist
+        working-directory: 'Marvin исходники'
+        run: uv build

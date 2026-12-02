@@ -76,8 +76,11 @@ def result(data, source, observed_at=None, revision=None):
 
 
 class Probe:
-    def __init__(self, fixture: Fixture, window: ProbeWindow, access: LocalAccess):
+    def __init__(
+        self, fixture: Fixture, window: ProbeWindow, access: LocalAccess, outbox=None
+    ):
         self.fixture = fixture
+        self.outbox = outbox or fixture
         self.window = window
         self.access = access
         self.message_lock = asyncio.Lock()
@@ -118,7 +121,7 @@ class Probe:
 
     def show(self, epoch, message_id, payload):
         self.check("message", epoch)
-        receipt = self.fixture.accept(
+        receipt = self.outbox.accept(
             message_id,
             json.dumps(payload, sort_keys=True),
             lambda: self.check("message", epoch),
@@ -130,19 +133,19 @@ class Probe:
                 if str(exc) not in {"timeout", "source_unavailable", "busy"}:
                     raise
             else:
-                self.fixture.acknowledge(message_id)
+                self.outbox.acknowledge(message_id)
                 receipt.delivery = "displayed"
         return result(receipt, "probe_outbox")
 
     def status(self, epoch, message_id):
         self.check("message", epoch)
-        return result(self.fixture.status(message_id), "probe_outbox")
+        return result(self.outbox.status(message_id), "probe_outbox")
 
 
-def create_server(probe: Probe, port: int = 8765) -> FastMCP:
+def create_server(probe: Probe, port: int = 8765, jobs=None) -> FastMCP:
     # Preserve the upstream SDK, registration model, response mode and transport.
     mcp = FastMCP(
-        "Marvin R1.1",
+        "Marvin" if jobs else "Marvin R1.1",
         stateless_http=True,
         json_response=True,
         host="127.0.0.1",
@@ -212,6 +215,34 @@ def create_server(probe: Probe, port: int = 8765) -> FastMCP:
         return await anyio.to_thread.run_sync(
             probe.status, probe.check("message"), message_id
         )
+
+    if jobs:
+
+        @mcp.tool(annotations=WRITE)
+        async def marvin_verify_storage(idempotency_key: Key) -> Result[dict]:
+            """Queue a local integrity check; poll its task ID after reconnecting."""
+            epoch = probe.check("jobs")
+
+            def submit():
+                return jobs.submit(
+                    "verify_storage",
+                    "mcp-" + idempotency_key,
+                    lambda: probe.check("jobs", epoch),
+                )
+
+            task_id = await anyio.to_thread.run_sync(submit)
+            jobs.wake.set()
+            return result({"task_id": task_id}, "task_manager")
+
+        @mcp.tool(annotations=READ)
+        async def marvin_get_task(
+            task_id: Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")],
+        ) -> Result[dict]:
+            """Read progress and result of a storage check submitted through MCP."""
+            epoch = probe.check("jobs")
+            task = await anyio.to_thread.run_sync(jobs.get, task_id, True)
+            probe.check("jobs", epoch)
+            return result(task, "task_manager", task["updated"])
 
     return mcp
 

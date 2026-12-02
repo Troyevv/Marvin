@@ -1,5 +1,5 @@
 [project]
-name = "marvin-r11-probe"
+name = "marvin"
 version = "0.1.0"
 requires-python = ">=3.12,<3.13"
 dependencies = [
@@ -8,6 +8,8 @@ dependencies = [
     "uvicorn>=0.31,<1",
     "anyio>=4,<5",
     "pydantic>=2,<3",
+    "pysqlite3==0.6.2",
+    "pywin32>=311; sys_platform == 'win32'",
 ]
 
 [build-system]
