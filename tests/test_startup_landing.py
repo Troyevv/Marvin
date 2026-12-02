@@ -41,7 +41,8 @@ def measure(destination):
             p = RuntimePanel(Mock(), LocalAccess(), path, Mock(), Mock(), "")
             try:
                 window = p.window
-                window.resize(930 + index*160, 700)
+                area = window.screen().availableGeometry()
+                window.resize(min(area.width(), 930 + index*160), min(area.height(), 700))
                 window.firstOpen()
                 spin(200)
                 art = visual_item(window, "openingScreen").property("item")
@@ -70,7 +71,8 @@ def measure(destination):
                     if not 0 < progress < 1:
                         continue
                     if progress > .22 and not resized:
-                        window.resize(window.width()-110, window.height()+40)
+                        window.resize(max(window.minimumWidth(),window.width()-110),
+                                      max(window.minimumHeight(),window.height()-40))
                         resized = True
                     if wave.parentItem() == parent:
                         samples.append([progress, rect(wave).width(), rect(wave).height()])
@@ -112,7 +114,7 @@ def measure(destination):
                     elapsed_landing_ms=round(1000*(landing_times[-1]-landing_times[0]),1), frame_intervals=len(timings), p50_ms=percentile(.5), p95_ms=percentile(.95), p99_ms=percentile(.99),
                     steady_p95_ms=percentile(.95, steady_intervals), steady_frame_intervals=len(steady_intervals),
                     process_cpu_seconds=round(cpu_end.user+cpu_end.system-cpu_start.user-cpu_start.system,3),
-                    dock_rect=list(rect(slot).getRect()), scale=p.prefs.scale)
+                    dock_rect=list(rect(slot).getRect()), scale=p.prefs.scale, dpr=window.devicePixelRatio())
             finally:
                 p.close()
     destination.write_text(json.dumps(report,indent=2))

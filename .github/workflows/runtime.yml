@@ -150,7 +150,13 @@ jobs:
         run: uv run --no-sync --with pillow --with pywinauto --with imageio-ffmpeg python tests/first_open_windows.py "$env:RUNNER_TEMP/desktop/first-open"
       - name: Measure the shared wave on the native Windows scene graph
         if: success() || failure()
-        run: uv run --no-sync python tests/test_startup_landing.py "$env:RUNNER_TEMP/desktop/first-open/landing.json"
+        run: |
+          foreach ($factor in @("1","1.25","1.5","1.75","2")) {
+            $env:QT_SCALE_FACTOR = $factor
+            $file = if ($factor -eq "1") { "landing.json" } else { "landing-$factor.json" }
+            uv run --no-sync python tests/test_startup_landing.py "$env:RUNNER_TEMP/desktop/first-open/$file"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
       - name: Publish native first-opening videos and geometry measurements
         if: always()
         uses: actions/upload-artifact@v4
