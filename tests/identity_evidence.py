@@ -1,0 +1,235 @@
+"""Capture production windows on the Runtime acceptance runner. Pillow is a QA dependency."""
+
+import json
+import os
+import time
+from pathlib import Path
+import psutil
+from PIL import Image
+from PySide6.QtCore import QPointF, QRect
+from PySide6.QtGui import QImage
+from PySide6.QtTest import QTest
+from control_center_capture import click, visual_item
+
+
+def bitmap(image):
+    image = image.convertToFormat(QImage.Format.Format_RGBA8888)
+    return Image.frombytes(
+        "RGBA", (image.width(), image.height()), bytes(image.constBits())
+    ).convert("RGB")
+
+
+def frames(duration, capture, spin, rate=10):
+    result = []
+    started = time.monotonic()
+    for index in range(round(duration * rate)):
+        wait = started + index / rate - time.monotonic()
+        spin(max(0.001, wait))
+        result.append(capture())
+    return result
+
+
+def save_clip(images, path, ms=100):
+    images[0].save(
+        path,
+        save_all=True,
+        append_images=images[1:],
+        duration=ms,
+        loop=0,
+        optimize=False,
+        disposal=2,
+    )
+
+
+class GpuCounters:
+    """Read Windows per-process engine counters if the display driver publishes them."""
+
+    def __init__(self, pids):
+        self.query = None
+        self.counters = []
+        if os.name != "nt":
+            return
+        import win32pdh as pdh
+
+        try:
+            _, instances = pdh.EnumObjectItems(
+                None, None, "GPU Engine", pdh.PERF_DETAIL_WIZARD
+            )
+            matches = [
+                i
+                for i in set(instances)
+                if any(i.startswith(f"pid_{pid}_") for pid in pids)
+            ]
+            self.query = pdh.OpenQuery()
+            for instance in matches:
+                path = pdh.MakeCounterPath(
+                    (None, "GPU Engine", instance, None, 0, "Utilization Percentage")
+                )
+                self.counters.append(pdh.AddCounter(self.query, path))
+            pdh.CollectQueryData(self.query)
+        except Exception:
+            self.close()
+
+    def read(self):
+        if not self.query or not self.counters:
+            return None
+        import win32pdh as pdh
+
+        try:
+            pdh.CollectQueryData(self.query)
+            return round(
+                sum(
+                    pdh.GetFormattedCounterValue(c, pdh.PDH_FMT_DOUBLE)[1]
+                    for c in self.counters
+                ),
+                2,
+            )
+        except Exception:
+            return None
+
+    def close(self):
+        if self.query:
+            import win32pdh as pdh
+
+            pdh.CloseQuery(self.query)
+            self.query = None
+
+
+def measure(panel, stage, spin, seconds=3.5):
+    # Runtime and native UI are separate processes. Capture both; frame recording is stopped.
+    procs = [psutil.Process(pid) for pid in {os.getpid(), panel.state["pid"]}]
+    gpu = GpuCounters([p.pid for p in procs])
+
+    def cpu():
+        return sum(p.cpu_times().user + p.cpu_times().system for p in procs)
+
+    count = stage.property("paintedFrames")
+    initial = cpu()
+    started = time.monotonic()
+    spin(seconds)
+    elapsed = time.monotonic() - started
+    result = dict(
+        seconds=round(elapsed, 2),
+        cpu_one_core_percent=round((cpu() - initial) / elapsed * 100, 1),
+        rss_mib=round(sum(p.memory_info().rss for p in procs) / 2**20, 1),
+        gpu_engine_percent=gpu.read(),
+        painted_frames=stage.property("paintedFrames") - count,
+    )
+    gpu.close()
+    return result
+
+
+def capture(panel, folder, spin):
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    w = panel.window
+    w.resize(1120, 840)
+    w.go("settings", "", 5)
+    spin(0.35)
+    perf = {
+        "platform": panel.app.platformName(),
+        "renderer": w.rendererInterface().graphicsApi().name,
+        "dpi": w.devicePixelRatio(),
+    }
+    stage = visual_item(w, "profilePreview")
+    scroll = visual_item(w, "pageScroll")
+
+    def bring_stage():
+        top = stage.mapToItem(scroll, QPointF(0, 0)).y()
+        scroll.setProperty("contentY", max(0, scroll.property("contentY") + top - 20))
+        spin(0.05)
+
+    def stage_image():
+        top = stage.mapToScene(QPointF(0, 0))
+        d = w.devicePixelRatio()
+        rect = QRect(
+            round(top.x() * d),
+            round(top.y() * d),
+            round(stage.width() * d),
+            round(stage.height() * d),
+        )
+        return bitmap(w.grabWindow().copy(rect))
+
+    for name in ("marvin", "covas"):
+        click(w, "profile-" + name)
+        spin(0.15)
+        assert panel.prefs.assistant == name and name.upper() in w.title()
+        click(w, "sample-boot")
+        bring_stage()
+        boot = frames(6.6, stage_image, spin, rate=10)
+        for im in boot:
+            im.thumbnail((650, 320))
+        assert len({im.resize((20, 10)).tobytes() for im in boot}) > 15
+        save_clip(boot, folder / (name + "-startup.gif"))
+        boot[30].save(folder / (name + "-identity.png"))
+        captures = []
+        for state in [
+            "idle",
+            "listen",
+            "work",
+            "answer",
+            "voice",
+            "done",
+            "alert",
+            "offline",
+        ]:
+            click(w, "sample-" + state)
+            assert stage.property("shownMode") == state
+            bring_stage()
+            spin(0.25)
+            photo = stage_image()
+            photo.thumbnail((650, 320))
+            photo.save(folder / (name + "-" + state + ".png"))
+            captures.extend(frames(0.5, stage_image, spin, rate=8))
+        for im in captures:
+            im.thumbnail((650, 320))
+        save_clip(captures, folder / (name + "-states.gif"), 125)
+        click(w, "sample-work")
+        bring_stage()
+        perf[name + "-active"] = measure(panel, stage, spin)
+        assert 0 < perf[name + "-active"]["painted_frames"] <= int(3.7 * 25)
+    click(w, "profile-motion")
+    spin(0.4)
+    before = stage.property("paintedFrames")
+    spin(0.6)
+    assert stage.property("paintedFrames") == before
+    click(w, "profile-motion")
+    bring_stage()
+    w.hide()
+    spin(0.2)
+    perf["tray"] = measure(panel, stage, spin)
+    assert perf["tray"]["painted_frames"] == 0
+    panel.reveal()
+    spin(0.15)
+    click(w, "profile-marvin")
+    shots = []
+    for page in ["overview", "modules", "tasks", "history", "settings"]:
+        click(w, "nav-" + page)
+        shots.extend(frames(0.45, lambda: bitmap(w.grabWindow()), spin, rate=12))
+    for im in shots:
+        im.thumbnail((740, 560))
+    save_clip(shots, folder / "navigation.gif", 84)
+    panel.previewAnswer()
+    pop = panel.overlay
+    short = pop.height()
+    shots = frames(0.45, lambda: bitmap(pop.grabWindow()), spin, rate=12)
+    panel.previewLongAnswer()
+    shots += frames(0.8, lambda: bitmap(pop.grabWindow()), spin, rate=12)
+    panel.previewAnswer()
+    shots += frames(0.55, lambda: bitmap(pop.grabWindow()), spin, rate=12)
+    # Compose real window crops on a constant-size background for the resize recording.
+    canvas = []
+    for im in shots:
+        bg = Image.new(
+            "RGB",
+            (max(x.width for x in shots) + 12, max(x.height for x in shots) + 12),
+            "#0b1015",
+        )
+        bg.paste(im, (6, 6))
+        canvas.append(bg)
+    assert max(im.height for im in shots) > short
+    save_clip(canvas, folder / "overlay.gif", 84)
+    panel.closeAnswer("dismissed")
+    (folder / "performance.json").write_text(
+        json.dumps(perf, ensure_ascii=False, indent=2), encoding="utf8"
+    )

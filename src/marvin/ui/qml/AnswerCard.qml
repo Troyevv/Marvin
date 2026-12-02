@@ -19,8 +19,8 @@ Rectangle {
     signal pinRequested
     signal closeRequested(string reason)
     radius: 12
-    color: "#1e222b"
-    border.color: "#424b5f"
+    color: Theme.surface
+    border.color: Theme.border
     component Action: MarvinButton {
         implicitHeight: card.compactChrome ? 28 : 37
     }
@@ -35,15 +35,7 @@ Rectangle {
             id: header
             objectName: "answerHeader"
             Layout.fillWidth: true
-            Glyph {
-                symbol: "circuitry"
-                color: Theme.blue
-            }
-            Txt {
-                text: "marvin"
-                strong: true
-                size: 19
-            }
+            Brand { implicitWidth: card.compactChrome ? 83 : 105; implicitHeight: card.compactChrome ? 20 : 25 }
             Badge {
                 text: "Ответ"
             }

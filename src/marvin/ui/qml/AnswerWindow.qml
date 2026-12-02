@@ -5,7 +5,7 @@ import QtQuick.Layouts
 Window {
     id: overlay
     objectName: "answerWindow"
-    title: "Marvin · Ответ"
+    title: Theme.profile.toUpperCase() + " · Ответ"
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
     transientParent: null
     visible: false

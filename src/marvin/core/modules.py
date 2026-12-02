@@ -242,6 +242,7 @@ class Registry:
         if name not in self.modules:
             raise ValueError("unsupported")
         if self.access and name in MODULES and not running:
+            await asyncio.to_thread(self.access.revoke_policy, name)
             self.access.module(name, False)
 
         def save(db):

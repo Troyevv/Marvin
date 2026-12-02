@@ -58,48 +58,6 @@ ColumnLayout {
     }
     Card {
         Layout.fillWidth: true
-        Layout.minimumHeight: 65
-        pad: 16
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 12
-            Repeater {
-                model: [["chat-text", "Ответы", "message", Theme.blue], ["check-circle", "Действия", "action",
-                                                                         Theme.green], ["shield-check", "Аудит", "audit",
-                                                                                        Theme.amber]]
-                RowLayout {
-                    required property var modelData
-                    spacing: 6
-                    Glyph {
-                        symbol: modelData[0]
-                        color: modelData[3]
-                        implicitWidth: 18
-                        implicitHeight: 18
-                    }
-                    Txt {
-                        text: modelData[1]
-                        size: 14
-                        color: Theme.muted
-                    }
-                    Txt {
-                        text: String(history.counts[modelData[2]] || 0)
-                        strong: true
-                    }
-                }
-            }
-            Item {
-                Layout.fillWidth: true
-            }
-            Txt {
-                visible: history.width > 620
-                text: "Сохраняется локально"
-                color: Theme.muted
-                size: 13
-            }
-        }
-    }
-    Card {
-        Layout.fillWidth: true
         pad: 18
         spacing: 14
         GridLayout {
@@ -109,7 +67,7 @@ ColumnLayout {
             Tabs {
                 Layout.fillWidth: true
                 Layout.preferredWidth: 400
-                labels: ["Всё", "Ответы", "Действия", "Аудит"]
+                labels: ["Всё", "Ответы · " + (history.counts.message || 0), "Действия · " + (history.counts.action || 0), "Аудит · " + (history.counts.audit || 0)]
                 selected: history.category
                 onPick: index => {
                     history.category = index;

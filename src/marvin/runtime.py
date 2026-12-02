@@ -61,6 +61,7 @@ class PanelHost:
             self.focus = context.Event()
             self.shutdown = context.Event()
             self.panel_token = secrets.token_hex(32)
+            self.access.restore_policy()
             self.current = ProbeWindow(
                 self.access,
                 run_panel,
@@ -91,26 +92,55 @@ class Management:
         self.active = asyncio.Lock()
         self.connecting = None
         self.cancel = threading.Event()
+        self.wake_monitor = asyncio.Event()
+        self.observed = None
 
     def connect(self):
         if self.settings.connect_at_start:
             self.cancel.clear()
-            self.connecting = asyncio.create_task(
-                asyncio.to_thread(self.tunnel.start, self.settings, self.cancel)
-            )
+            self.wake_monitor.clear()
+            self.connecting = asyncio.create_task(self.supervise())
+
+    async def supervise(self):
+        backoff = 2
+        while not self.cancel.is_set():
+            await asyncio.to_thread(self.tunnel.start, self.settings, self.cancel)
+            while not self.cancel.is_set():
+                self.observed = await asyncio.to_thread(
+                    self.tunnel.status, self.settings
+                )
+                running = self.observed["process"] == "running"
+                if self.observed["channel"] == "connected":
+                    backoff = 2
+                delay = 4 if running else backoff
+                if not running:
+                    self.observed["retry_seconds"] = delay
+                    backoff = min(60, backoff * 2)
+                try:
+                    await asyncio.wait_for(self.wake_monitor.wait(), delay)
+                except TimeoutError:
+                    pass
+                if not running:
+                    break
 
     async def disconnect(self):
         self.cancel.set()
+        self.wake_monitor.set()
         if self.connecting:
             await self.connecting
             self.connecting = None
         await asyncio.to_thread(self.tunnel.stop)
+        self.observed = None
 
     async def configure(self, settings):
+        if settings.tunnel_id != self.settings.tunnel_id:
+            await asyncio.to_thread(self.windows.access.revoke_policy)
         self.windows.access.configure(set())
         await self.disconnect()
         await asyncio.to_thread(save, self.profile, settings)
         self.settings = settings
+        if settings.connect_at_start:
+            self.windows.access.restore_policy()
         self.connect()
 
     async def handle(self, cmd):
@@ -135,7 +165,11 @@ class Management:
                 self.components.start(retry=True)
             case "status":
                 await asyncio.to_thread(self.windows.journal.record)
-                tunnel = await asyncio.to_thread(self.tunnel.status, self.settings)
+                tunnel = (
+                    self.tunnel.describe(self.observed)
+                    if self.observed
+                    else await asyncio.to_thread(self.tunnel.status, self.settings)
+                )
                 history = History(self.jobs.core)
                 if time.monotonic() - self.last_prune > 3600:
                     await asyncio.to_thread(history.prune)
@@ -228,6 +262,7 @@ class Management:
             case "configure":
                 await self.configure(cmd.settings)
             case "disconnect":
+                await asyncio.to_thread(self.windows.access.revoke_policy)
                 await self.configure(
                     self.settings.model_copy(update={"connect_at_start": False})
                 )
@@ -278,7 +313,7 @@ async def run(profile, headless, port):
                 )
             else:
                 stack.callback(stores[name].close)
-        access = LocalAccess()
+        access = LocalAccess(profile)
         windows = PanelHost(profile, access)
         windows.journal = PermissionJournal(stores["core"], access)
         await asyncio.to_thread(windows.journal.record)

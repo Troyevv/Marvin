@@ -1,5 +1,6 @@
 """Own the official EDGPT-compatible client. Only its control plane uses the route."""
 
+from datetime import datetime, timezone
 import http.client
 import json
 import os
@@ -178,6 +179,30 @@ def component(port, name):
     finally:
         conn.close()
     return "unknown", None
+
+
+def successful_poll(port):
+    """Both official health --require-control-plane-poll commands use this gauge."""
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=0.6)
+    try:
+        conn.request("GET", "/metrics")
+        reply = conn.getresponse()
+        if reply.status != 200:
+            return None
+        match = re.search(
+            rb"^(?:[a-zA-Z0-9_]+_)?commands_poll_last_successful_timestamp_seconds(?:\{[^}]*\})?\s+([0-9.eE+-]+)\s*$",
+            reply.read(512 * 1024),
+            re.MULTILINE,
+        )
+        if match:
+            stamp = float(match[1])
+            if 0 < stamp <= time.time() + 2:
+                return datetime.fromtimestamp(stamp, timezone.utc).isoformat()
+    except (OSError, ValueError, http.client.HTTPException, OverflowError):
+        pass
+    finally:
+        conn.close()
+    return None
 
 
 def readiness(port):
@@ -379,6 +404,7 @@ class Tunnel:
             "client_version": self.client.version if self.client else None,
             "client_source": self.client.source if self.client else None,
             "control_plane": "unknown",
+            "last_transport_poll": None,
             "control_http_status": None,
             "mcp_probe": "unknown",
             "client_readiness": "unknown",
@@ -406,6 +432,7 @@ class Tunnel:
                             component(url.port, "control-plane")
                         )
                         result["mcp_probe"], _ = component(url.port, "mcp")
+                        result["last_transport_poll"] = successful_poll(url.port)
                 except (OSError, ValueError):
                     pass
         if not result["error"] and settings.connect_at_start:
@@ -425,6 +452,10 @@ class Tunnel:
                 result["error"] = (
                     "Клиент не смог подключиться к локальному MCP. Проверьте адрес и состояние runtime."
                 )
+        return self.describe(result)
+
+    def describe(self, observed):
+        result = dict(observed)
         health = result["control_plane"]
         with self.observation_lock:
             result.update(
@@ -435,12 +466,21 @@ class Tunnel:
             )
             tick = self.last_remote_tick
         result["channel_source"] = "no_observation"
+        polled = result.get("last_transport_poll")
+        fresh = polled and time.time() - datetime.fromisoformat(polled).timestamp() < 90
         if result["process"] == "running" and health.startswith("ok/"):
             channel = "connected"
             result["channel_source"] = "health"
         elif health.startswith(("error/", "degraded/", "warning/")):
             channel = "degraded"
             result["channel_source"] = "health"
+        elif (
+            result["process"] == "running"
+            and fresh
+            and result["proxy"] != "unreachable"
+        ):
+            channel = "connected"
+            result["channel_source"] = "control_plane_poll"
         elif (
             result["process"] == "running"
             and tick is not None

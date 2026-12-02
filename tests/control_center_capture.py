@@ -206,7 +206,7 @@ def capture_panel(channel, access, profile, focus, shutdown, token):
             click(win, "nav-" + key)
             wait(lambda: win.property("page") == key)
             shot(key)
-        for i in range(5):
+        for i in range(6):
             click(win, "tab-" + str(i))
             assert win.property("settingsTab") == i
             shot("settings-" + str(i))
@@ -484,6 +484,9 @@ def capture_panel(channel, access, profile, focus, shutdown, token):
         win.go("history", "", 0)
         spin(0.4)
         shot("history-completed")
+        if os.environ.get("MARVIN_CAPTURE_MOTION"):
+            from identity_evidence import capture
+            capture(panel, out / "identity", spin)
         (out / "verified.txt").write_text(
             "Проверки QML и loopback MCP пройдены. Реестр для планов изолирован.",
             encoding="utf8",

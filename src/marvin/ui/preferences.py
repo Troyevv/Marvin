@@ -7,6 +7,10 @@ from marvin.core.config import Model
 
 class Preferences(Model):
     version: Literal[1] = 1
+    assistant: Literal["marvin", "covas"] = "marvin"
+    effectIntensity: int = Field(100, ge=30, le=150)
+    sound: bool = False
+    volume: int = Field(60, ge=0, le=100)
     startHidden: bool = False
     dnd: bool = False
     animations: bool = True

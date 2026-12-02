@@ -2,13 +2,15 @@ pragma Singleton
 import QtQuick
 
 QtObject {
-    readonly property color bg: "#101318"
-    readonly property color surface: "#1a1e25"
-    readonly property color raised: "#262c36"
-    readonly property color border: "#363e49"
+    readonly property string profile: panel.preferences.assistant || "marvin"
+    readonly property bool warm: profile === "covas"
+    readonly property color bg: warm ? "#15120f" : "#0c121a"
+    readonly property color surface: warm ? "#201c18" : "#151e29"
+    readonly property color raised: warm ? "#332b22" : "#222e3e"
+    readonly property color border: warm ? "#443a30" : "#304154"
     readonly property color text: "#e9ecf2"
     readonly property color muted: "#b4bfce"
-    readonly property color blue: "#92aaff"
+    readonly property color blue: warm ? "#ffb55e" : "#a6d4ff"
     readonly property color green: "#8dceb1"
     readonly property color amber: "#dfbb83"
     readonly property color danger: "#eea0ab"
@@ -45,7 +47,7 @@ QtObject {
     }
     function channel(s) {
         return ({
-                    connected: "Подключено",
+                    connected: "Транспорт готов",
                     recent_activity: "Обращение подтверждено",
                     disconnected: "Туннель отключён",
                     degraded: "Ошибка канала",

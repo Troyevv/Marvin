@@ -20,12 +20,20 @@ ColumnLayout {
         hint: expanded ? "Свернуть" : "Раскрыть"
         onClicked: section.expanded = !section.expanded
     }
-    ColumnLayout {
-        id: inner
-        onVisibleChanged: if (visible && Theme.motion(section)) appear.restart()
-        NumberAnimation { id: appear; target: inner; property: "opacity"; from: 0.65; to: 1; duration: Theme.motion(section); easing.type: Theme.easing }
-        visible: section.expanded
+    Item {
+        id: viewport
         Layout.fillWidth: true
-        spacing: 9
+        Layout.preferredHeight: inner.implicitHeight * reveal
+        property real reveal: section.expanded ? 1 : 0
+        clip: true
+        Behavior on reveal { NumberAnimation { duration: Theme.motion(section,true); easing.type: Theme.easing } }
+        ColumnLayout {
+            id: inner
+            width:parent.width
+            visible:viewport.reveal>0
+            enabled:section.expanded
+            opacity:viewport.reveal
+            spacing:9
+        }
     }
 }

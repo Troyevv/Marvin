@@ -7,7 +7,7 @@ import "."
 ApplicationWindow {
     id: shell
     objectName: "controlCenter"
-    title: "Marvin · Центр управления"
+    title: Theme.profile.toUpperCase() + " · Центр управления"
     visible: true
     flags: Qt.Window | Qt.FramelessWindowHint | Qt.WindowMinMaxButtonsHint
     width: Math.min(1272, Screen.desktopAvailableWidth)
@@ -23,6 +23,22 @@ ApplicationWindow {
     palette.buttonText: Theme.text
     palette.highlight: "#536aab"
     palette.windowText: Theme.text
+    property bool booting: panel.preferences.animations && !panel.preferences.startHidden
+    property string liveSignal: {
+        const recent = shell.eventClock - Date.parse(tunnel.last_remote_request || "") < 5000;
+        if (["degraded","disconnected"].includes(channel)) return "offline";
+        if (panel.errorText || panel.state.pending_operation || recent && tunnel.last_remote_outcome === "permission_denied") return "alert";
+        if (panel.answer.id && answerPopup.visible) return "answer";
+        if (shell.working) return "work";
+        if (recent && tunnel.last_remote_outcome === "received") return "listen";
+        if (recent && tunnel.last_remote_outcome === "succeeded") return "done";
+        return "idle";
+    }
+    property double eventClock: Date.now()
+    Timer { interval: 1000; running: shell.visible && shell.visibility !== Window.Minimized && shell.page === "overview"; repeat:true; onTriggered:shell.eventClock=Date.now() }
+    Timer { running: shell.booting; interval: Theme.warm ? 6200 : 6400; onTriggered: shell.booting=false }
+    onPageChanged: if (page !== "overview") booting=false
+    onVisibilityChanged: if (shell.visibility === Window.Hidden || shell.visibility === Window.Minimized) booting=false
     property string page: "overview"
     property string moduleId: ""
     property int settingsTab: 0
@@ -100,21 +116,7 @@ ApplicationWindow {
                     anchors.leftMargin: 23
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 8
-                    Glyph {
-                        symbol: "circuitry"
-                        color: "#b5c5fc"
-                        width: 24
-                        height: 24
-                    }
-                    Txt {
-                        text: "marvin"
-                        size: 22
-                        strong: true
-                        font.letterSpacing: -.6
-                    }
-                    Badge {
-                        text: "v1"
-                    }
+                    Brand { implicitWidth: 147; implicitHeight: 31 }
                 }
                 Txt {
                     anchors.centerIn: parent
@@ -145,87 +147,76 @@ ApplicationWindow {
                     }
                 }
             }
-            Rectangle {
-                Layout.fillWidth: true
-                Layout.preferredHeight: frame.width < 640 ? 60 : 67
-                color: "#15171b"
-                Row {
-                    id: navigation
-                    x: frame.width < 760 ? 8 : 24
-                    y: 0
-                    height: parent.height
-                    spacing: frame.width < 900 ? 1 : 13
-                    Repeater {
-                        model: [["overview", "Обзор", "squares-four"], ["modules", "Модули", "cube"], ["tasks", "Задачи",
-                                                                                                       "stack"], ["history",
-                                                                                                                  "История",
-                                                                                                                  "clock-counter-clockwise"],
-                            ["settings", "Настройки", "gear-six"]]
-                        Item {
-                            required property var modelData
-                            height: navigation.height
-                            width: navBtn.implicitWidth
+            Item {
+                id: workspace
+                Layout.fillWidth:true; Layout.fillHeight:true
+                readonly property bool rail: width >= 1090
+                Rectangle {
+                    id: nav
+                    color: Theme.surface
+                    width: workspace.rail ? 180 : workspace.width
+                    height: workspace.rail ? workspace.height : 52
+                    Grid {
+                        id: navItems
+                        x: workspace.rail ? 10 : 6; y: workspace.rail ? 18 : 4
+                        columns: workspace.rail ? 1 : 5; spacing:workspace.rail ? 6 : 2
+                        Repeater {
+                            model: [["overview","Обзор","squares-four"],["modules","Модули","cube"],["tasks","Задачи","stack"],["history","История","clock-counter-clockwise"],["settings","Настройки","gear-six"]]
                             MarvinButton {
-                                id: navBtn
-                                objectName: "nav-" + modelData[0]
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: frame.width < 570 ? "" : modelData[1] + (modelData[0] === "tasks" && shell.working
-                                                                               ? "  " + shell.working : "")
-                                glyph: frame.width < 600 && frame.width >= 460 ? "" : modelData[2]
-                                hint: frame.width < 460 ? modelData[1] : ""
-                                variant: "ghost"
-                                selected: shell.page === modelData[0]
-                                typeSize: 14
-                                ink: selected ? "#b4c5ff" : Theme.muted
-                                onClicked: shell.go(modelData[0])
-                            }
-                            Rectangle {
-                                anchors.bottom: parent.bottom
-                                width: parent.width
-                                height: 2
-                                color: Theme.blue
-                                opacity: shell.page === modelData[0] ? 1 : 0
-                                Behavior on opacity { NumberAnimation { duration: Theme.motion(navBtn); easing.type: Theme.easing } }
+                                id: link
+                                required property var modelData
+                                objectName:"nav-"+modelData[0]
+                                width: workspace.rail ? nav.width-20 : implicitWidth
+                                height:43
+                                text: frame.width<585 ? "" : modelData[1]
+                                glyph: modelData[2]; hint:modelData[1]
+                                selected:shell.page===modelData[0]; variant:"ghost"
+                                ink:selected ? Theme.blue : Theme.muted
+                                onClicked:shell.go(modelData[0])
+                                contentItem: RowLayout {
+                                    spacing:10
+                                    Glyph { symbol:link.glyph;color:link.ink;implicitWidth:18;implicitHeight:18 }
+                                    Txt { visible:!!link.text;text:link.text;size:15;strong:link.selected;color:link.ink }
+                                    Item { visible:workspace.rail; Layout.fillWidth:true }
+                                }
+                                Rectangle {
+                                    x:workspace.rail ? 0 : 4; y:workspace.rail ? 8 : parent.height-2
+                                    width:workspace.rail ? 3 : parent.width-8; height:workspace.rail ? parent.height-16 : 2
+                                    radius:2;color:Theme.blue;opacity:link.selected ? 1 : 0
+                                    Behavior on opacity {NumberAnimation{duration:Theme.motion(link);easing.type:Theme.easing}}
+                                }
                             }
                         }
                     }
-                }
-                RowLayout {
-                    anchors.right: parent.right
-                    anchors.rightMargin: frame.width < 800 ? 6 : 24
-                    y: 0
-                    height: parent.height
-                    spacing: 5
-                    MarvinButton {
-                        visible: frame.width > 855
-                        text: "●  " + shell.connectionLabel
-                        typeSize: 13
-                        variant: "ghost"
-                        ink: shell.connectionInk
-                        onClicked: shell.go("settings")
+                    Grid {
+                        anchors.right:parent.right; anchors.rightMargin:workspace.rail ? 10 : 6
+                        anchors.bottom:parent.bottom;anchors.bottomMargin:workspace.rail ? 16 : 5
+                        columns:workspace.rail ? 1 : 2;spacing:5
+                        MarvinButton {
+                            visible:workspace.rail || frame.width>850
+                            width:workspace.rail ? nav.width-20 : implicitWidth
+                            text:shell.connectionLabel;typeSize:13;glyph:"plug";variant:"ghost";ink:shell.connectionInk
+                            onClicked:shell.go("settings")
+                        }
+                        MarvinButton {
+                            width:workspace.rail ? nav.width-20 : implicitWidth
+                            glyph:"stop-circle"; text:workspace.rail ? "Отозвать доступ" : frame.width<585 ? "" : "Стоп"
+                            typeSize:13;ink:Theme.danger;variant:"ghost";hint:"Немедленно отключить удалённый доступ"
+                            onClicked:panel.stopAccess()
+                        }
                     }
-                    MarvinButton {
-                        glyph: "stop-circle"
-                        text: frame.width < 570 ? "" : "Стоп"
-                        typeSize: 13
-                        ink: "#d09a9f"
-                        variant: "ghost"
-                        hint: "Немедленно отключить удалённый доступ"
-                        onClicked: panel.stopAccess()
+                    Rectangle {
+                        anchors.bottom:parent.bottom; anchors.right:parent.right
+                        width:workspace.rail ? 1 : parent.width;height:workspace.rail ? parent.height : 1;color:Theme.border
                     }
                 }
-                Rectangle {
-                    anchors.bottom: parent.bottom
-                    width: parent.width
-                    height: 1
-                    color: Theme.border
-                }
-            }
             Flickable {
                 id: scroller
                 objectName: "pageScroll"
-                Layout.fillWidth: true
-                Layout.fillHeight: true
+                x: workspace.rail ? nav.width : 0
+                y: workspace.rail ? 0 : nav.height
+                width: workspace.width-x
+                height: workspace.height-y
                 clip: true
                 contentWidth: width
                 contentHeight: content.implicitHeight + 2 * content.y
@@ -251,7 +242,12 @@ ApplicationWindow {
                     Loader {
                         id: mainLoader
                         onLoaded: if (Theme.motion(mainLoader,true)) pageEnter.restart()
-                        NumberAnimation { id: pageEnter; target: mainLoader; property: "opacity"; from: 0.65; to: 1; duration: Theme.motion(mainLoader,true); easing.type: Theme.easing }
+                        transform: Translate { id: pageOffset }
+                        ParallelAnimation {
+                            id: pageEnter
+                            NumberAnimation { target: mainLoader; property:"opacity"; from:.35; to:1; duration:Theme.motion(mainLoader,true); easing.type: Theme.easing }
+                            NumberAnimation { target:pageOffset; property:"y";from:14;to:0;duration:Theme.motion(mainLoader,true);easing.type:Theme.easing }
+                        }
                         Layout.fillWidth: true
                         Layout.preferredHeight: item ? item.implicitHeight : 0
                         source: ({
@@ -263,6 +259,7 @@ ApplicationWindow {
                                  })[shell.page]
                     }
                 }
+            }
             }
             Rectangle {
                 Layout.fillWidth: true
@@ -347,7 +344,10 @@ ApplicationWindow {
         }
         Badge {
             id: toast
-            visible: toastTimer.running
+            visible: opacity > 0
+            opacity: toastTimer.running ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: panel.preferences.animations && shell.visible ? Theme.micro : 0; easing.type: Theme.easing } }
+            transform: Translate { y: (1-toast.opacity)*8 }
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 44
@@ -414,7 +414,7 @@ ApplicationWindow {
             }
         }
     }
-    AnswerWindow {}
+    AnswerWindow { id: answerPopup }
     DecisionWindow {}
     Window {
         id: fixtureWindow

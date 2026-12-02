@@ -47,6 +47,14 @@ ColumnLayout {
             onClicked: shell.go("settings","",needsConnection ? 0 : 2)
         }
     }
+    SignalStage {
+        objectName: "liveAssistant"
+        Layout.fillWidth: true
+        Layout.preferredHeight: shell.booting ? (overview.width < 750 ? 232 : 274) : (overview.width < 750 ? 118 : 144)
+        compact:true
+        mode: shell.booting ? "boot" : shell.liveSignal
+        onSkip: shell.booting=false
+    }
     GridLayout {
         Layout.fillWidth: true
         columns: overview.width < 975 ? 2 : 4

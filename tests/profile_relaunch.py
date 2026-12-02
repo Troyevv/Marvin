@@ -69,6 +69,7 @@ def drive_panel(channel, access, profile, focus, shutdown, token):
         if stage == "restore":
             expected = json.loads((root / "expected.json").read_text(encoding="utf8"))
             assert p.preferences == expected
+            assert p.prefs.assistant == "covas" and w.title().startswith("COVAS")
             assert round(w.property("zoom") * 100) == expected["scale"] == 110
             assert not p.access.enabled("edgpt")
             assert p.snapshot["retention"] == {"messages": 90, "audit": 365}
@@ -93,6 +94,15 @@ def drive_panel(channel, access, profile, focus, shutdown, token):
         QTest.qWait(80)
         if stage == "restore":
             wait(lambda: p.snapshot["tunnel"].get("pid"))
+        if stage == "restore":
+            # No test command has been enqueued for this process.
+            wait(
+                lambda: (
+                    p.snapshot["tunnel"].get("last_transport_poll")
+                    and w.property("channel") == "connected"
+                )
+            )
+            assert not p.snapshot["tunnel"].get("last_remote_request")
         previous = p.snapshot["tunnel"].get("pid")
         saved = []
         p.connectionSaved.connect(lambda: saved.append(True))
@@ -106,6 +116,13 @@ def drive_panel(channel, access, profile, focus, shutdown, token):
                 and p.snapshot["tunnel"].get("pid") != previous
             )
         )
+        wait(
+            lambda: (
+                p.snapshot["tunnel"].get("last_transport_poll")
+                and w.property("channel") == "connected"
+            )
+        )
+        assert p.snapshot["tunnel"]["last_remote_request"] is None
         (root / ("ready-" + stage)).write_text(
             json.dumps(
                 {
@@ -137,6 +154,8 @@ def drive_panel(channel, access, profile, focus, shutdown, token):
         click(w, "connectionNextAction")
         QTest.qWait(120)
         click(w, "grant-read")
+        QTest.qWait(80)
+        click(w, "grant-read-option-1")
         wait(lambda: any(row["name"] == "read" and row["enabled"] for row in p.grants))
         (root / ("granted-" + stage)).write_text(status_id)
         wait(
@@ -177,6 +196,10 @@ def drive_panel(channel, access, profile, focus, shutdown, token):
                 item.forceActiveFocus()
                 QTest.keyClick(w, Qt.Key.Key_Left)
                 QTest.keyClick(w, Qt.Key.Key_Left)
+            p.preference("assistant", "covas")
+            p.preference("sound", True)
+            p.setNumber("volume", 35)
+            p.setNumber("effectIntensity", 80)
             p.preference("heightMode", "fixed")
             p.setNumber("maxHeightPercent", 30)
             click(w, "overlay-animations")

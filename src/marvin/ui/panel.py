@@ -41,6 +41,7 @@ from marvin.core.models import now
 from marvin.mcp.access import GRANTS, OWNERS
 from marvin.mcp.window import PanelRequest, PanelReply, MAX_PNG
 from .formatting import GRANT_LABELS, markdown_blocks, history_rows, module_rows
+from .identity import ASSETS, contours
 from .hotkey import EmergencyKey
 from .preferences import Preferences
 from .telemetry import Telemetry
@@ -142,7 +143,7 @@ class RuntimePanel(QObject):
         self.screen_changed()
         self.tray = None
         if QSystemTrayIcon.isSystemTrayAvailable():
-            self.tray = QSystemTrayIcon(QIcon(str(QML / "icons/circuitry.svg")), self)
+            self.tray = QSystemTrayIcon(self)
             self.menu = QMenu()
             self.menu.addAction("Открыть центр управления", self.reveal)
             self.menu.addAction("Скрыть центр управления", self.window.hide)
@@ -156,10 +157,28 @@ class RuntimePanel(QObject):
             self.tray.show()
             if self.prefs.startHidden:
                 self.window.hide()
+        self.apply_identity()
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.tick)
         self.timer.start(140)
         self.tick()
+
+    assetRoot = Property(str, lambda self: ASSETS.as_uri() + "/", constant=True)
+
+    @Slot(str, result=str)
+    def identityPaths(self, profile):
+        return contours(profile)
+
+    def apply_identity(self):
+        name = self.prefs.assistant
+        icon = QIcon(str(QML.parent / "art" / (name + ".ico")))
+        self.app.setWindowIcon(icon)
+        self.app.setApplicationDisplayName(name.upper())
+        for window in (self.window, self.overlay, self.consent):
+            window.setIcon(icon)
+        if self.tray:
+            self.tray.setIcon(icon)
+            self.tray.setToolTip(name.upper() + " · Центр управления")
 
     state = Property("QVariantMap", lambda s: s.snapshot, notify=changed)
     hardware = Property("QVariantMap", lambda s: s.metrics, notify=metricsChanged)
@@ -353,6 +372,11 @@ class RuntimePanel(QObject):
                     enabled=bool(self.access.state[i]),
                     available=self.access.enabled(OWNERS[g]),
                     owner=OWNERS[g],
+                    scope="always"
+                    if self.access.permanent[i - 1]
+                    else "session"
+                    if self.access.state[i]
+                    else "denied",
                 )
                 for i, g in enumerate(GRANTS, 1)
             ]
@@ -372,9 +396,26 @@ class RuntimePanel(QObject):
             self.sync_grants()
             self.last_events = self.last_recent = 0
 
+    @Slot(str, str)
+    def grantPolicy(self, name, scope):
+        try:
+            self.access.set_policy(name, scope)
+        except (OSError, ValueError):
+            self.error(
+                "Не удалось сохранить правило доступа. Проверьте доступ к профилю и повторите действие."
+            )
+        self.sync_grants()
+        self.accessChanged.emit()
+        self.last_events = self.last_recent = 0
+
     @Slot()
     def stopAccess(self):
-        self.access.configure(set())
+        try:
+            self.access.revoke_policy()
+        except OSError:
+            self.error(
+                "Доступ остановлен в этом сеансе. Не удалось записать отзыв в профиль."
+            )
         self.sync_grants()
         self.current_plan = None
         self.set_dialog({})
@@ -860,6 +901,8 @@ class RuntimePanel(QObject):
     def setNumber(self, key, value):
         if key in {
             "width",
+            "volume",
+            "effectIntensity",
             "maxHeightPercent",
             "font",
             "offset",
@@ -903,6 +946,8 @@ class RuntimePanel(QObject):
         if old == updated:
             return
         self.prefs = updated
+        if old.assistant != updated.assistant:
+            self.apply_identity()
         if old.hotkey != updated.hotkey:
             self.key_error = self.hotkey.install(updated.hotkey)
         if updated.dnd and not old.dnd and self.overlay.isVisible():

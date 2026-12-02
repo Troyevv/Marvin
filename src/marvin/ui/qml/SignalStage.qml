@@ -1,0 +1,101 @@
+import QtQuick
+import "."
+import "SignalMotion.js" as Motion
+
+Rectangle {
+    id: stage
+    property string profile: Theme.profile
+    property string mode: "idle"
+    property bool allowSound: true
+    property bool demonstration: false
+    property bool compact: false
+    property bool finishedBoot: false
+    readonly property bool moving: panel.preferences.animations && exposed && active
+    property bool active: true
+    readonly property bool exposed: visible && !!stage.Window.window?.visible && stage.Window.window.visibility !== Window.Minimized
+    readonly property bool mar: profile === "marvin"
+    readonly property color accent: mar ? "#a6d4ff" : "#ffb55e"
+    readonly property string shownMode: mode === "boot" && (finishedBoot || !panel.preferences.animations) ? "idle" : mode
+    readonly property real duration: mar ? 6.4 : 6.2
+    readonly property int frameInterval: shownMode === "idle" ? 100 : 42
+    readonly property var labels: ({boot:"Запуск", idle:"Ожидание",listen:"Приём запроса",work:"Анализ",answer:"Ответ",voice:"Голосовой вывод",done:"Завершено",alert:"Требуется внимание",offline:"Нет связи"})
+    property double start: Date.now()
+    property double age: 0
+    property double last: 0
+    property int paintedFrames: 0
+    property var scene
+    signal skip()
+    color: mar ? "#090e15" : "#100e0b"
+    border.color: mar ? "#2b4053" : "#4b3823"
+    radius: 12
+    clip: true
+    function reset() {
+        start = Date.now(); age=0; last=0; finishedBoot=false;
+        if (surface.available) surface.requestPaint();
+        if (mode==="boot" && moving && panel.preferences.sound && allowSound) IdentityAudio.start(stage);
+        else IdentityAudio.stop(stage);
+    }
+    function prepare() { scene=Motion.create(profile,panel.identityPaths(profile), compact ? 480 : 960); reset(); }
+    onProfileChanged: if (scene) prepare()
+    onModeChanged: if (scene) reset()
+    onMovingChanged: {
+        if (!moving) IdentityAudio.stop(stage);
+        if (surface.available) surface.requestPaint();
+    }
+    Connections {
+        target: panel
+        function onPreferencesChanged() {
+            if (!panel.preferences.sound) IdentityAudio.stop(stage);
+            if (surface.available) surface.requestPaint();
+        }
+    }
+    Component.onCompleted: prepare()
+    Component.onDestruction: IdentityAudio.stop(stage)
+    Timer {
+        running: stage.moving
+        interval: stage.frameInterval
+        repeat: true
+        onTriggered: {
+            stage.age=(Date.now()-stage.start)/1000;
+            if (stage.mode==="boot" && stage.age>=stage.duration) stage.finishedBoot=true;
+            surface.requestPaint();
+        }
+    }
+    Canvas {
+        id: surface
+        anchors.fill: parent
+        onPaint: {
+            if (!stage.scene || !stage.exposed || width<2 || height<2) return;
+            const ctx=getContext("2d"); ctx.reset();
+            const scale=height/390;
+            ctx.scale(scale,scale);
+            const elapsed=stage.moving ? stage.age : 1;
+            const dt=stage.moving ? Math.min(.12,Math.max(.001,elapsed-stage.last)) : 1;
+            Motion.paint(ctx,width/scale,390,stage.profile,stage.shownMode,elapsed,elapsed,panel.preferences.effectIntensity/100,stage.scene,dt);
+            stage.last=elapsed;
+            stage.paintedFrames++;
+        }
+        onAvailableChanged: if (available) requestPaint()
+        onWidthChanged: requestPaint()
+        onHeightChanged: requestPaint()
+    }
+    Txt {
+        anchors.top: parent.top; anchors.left: parent.left; anchors.margins: 14
+        color: stage.accent; size:12; strong:true; font.letterSpacing:1.25
+        text: stage.profile.toUpperCase() + (stage.demonstration ? "  /  ПРЕДПРОСМОТР" : "")
+    }
+    Txt {
+        anchors.bottom: parent.bottom; anchors.horizontalCenter: parent.horizontalCenter; anchors.bottomMargin: 14
+        size: 14; color: stage.accent; text: stage.labels[stage.shownMode] || ""
+    }
+    MarvinButton {
+        visible: stage.mode==="boot" && !stage.finishedBoot && panel.preferences.animations
+        anchors.right: parent.right; anchors.top:parent.top; anchors.margins:8
+        text: "Пропустить"; objectName:"skipStartup"; variant:"ghost"; typeSize:13
+        onClicked: { stage.finishedBoot=true; IdentityAudio.stop(stage); stage.skip(); }
+    }
+    Rectangle {
+        visible: stage.shownMode==="boot"; anchors.bottom: parent.bottom
+        height:2; width: stage.width * Math.min(1,stage.age/stage.duration); color:stage.accent
+    }
+}

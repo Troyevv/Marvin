@@ -69,12 +69,13 @@ jobs:
       - name: Capture native Windows control center and verify MCP delivery
         if: runner.os == 'Windows' && matrix.client == '0.0.21'
         working-directory: 'Marvin исходники'
-        timeout-minutes: 4
+        timeout-minutes: 7
         shell: pwsh
         env:
+          MARVIN_CAPTURE_MOTION: "1"
           QT_QPA_PLATFORM: windows
           QT_QUICK_BACKEND: software
-        run: uv run --no-sync python tests/control_center_capture.py "${{ runner.temp }}/control-center"
+        run: uv run --no-sync --with pillow python tests/control_center_capture.py "${{ runner.temp }}/control-center"
       - name: Publish Windows visual evidence
         if: always() && runner.os == 'Windows' && matrix.client == '0.0.21'
         uses: actions/upload-artifact@v4

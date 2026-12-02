@@ -213,6 +213,7 @@ dependencies = [
     { name = "nvidia-ml-py" },
     { name = "psutil" },
     { name = "pydantic" },
+    { name = "pyside6-addons" },
     { name = "pyside6-essentials" },
     { name = "pysqlite3" },
     { name = "pywin32", marker = "sys_platform == 'win32'" },
@@ -228,6 +229,7 @@ requires-dist = [
     { name = "nvidia-ml-py", specifier = ">=12,<14" },
     { name = "psutil", specifier = ">=6,<8" },
     { name = "pydantic", specifier = ">=2,<3" },
+    { name = "pyside6-addons", specifier = "==6.11.3" },
     { name = "pyside6-essentials", specifier = "==6.11.3" },
     { name = "pysqlite3", specifier = "==0.6.2" },
     { name = "pywin32", marker = "sys_platform == 'win32'", specifier = ">=311" },
@@ -354,6 +356,19 @@ wheels = [
 [package.optional-dependencies]
 crypto = [
     { name = "cryptography" },
+]
+
+[[package]]
+name = "pyside6-addons"
+version = "6.11.3"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "pyside6-essentials" },
+    { name = "shiboken6" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/00/f1/d1313576cb6ee71d02d4d5762401f70310319ffe3b2a650b8d3101e4b07f/pyside6_addons-6.11.3-cp310-abi3-manylinux_2_34_x86_64.whl", hash = "sha256:5cab663fbff1b7a1fa7e641754de3ca1ea410407fc70bd4e240144b42d09a69c", size = 175307424, upload-time = "2026-10-26T12:49:26.626Z" },
+    { url = "https://files.pythonhosted.org/packages/a6/46/e4985ec7414d5e9892c819b60eb11a4facd2ab9f603bb6651f318d1a4545/pyside6_addons-6.11.3-cp310-abi3-win_amd64.whl", hash = "sha256:94a17b92bd9285e4044b11e78c18d4b452c5ed637906dabd383a11836f24f86f", size = 168414110, upload-time = "2026-10-26T12:49:49.514Z" },
 ]
 
 [[package]]

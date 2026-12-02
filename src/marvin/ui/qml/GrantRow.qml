@@ -5,12 +5,18 @@ SettingRow {
     required property string grantName
     readonly property var permission: panel.grants.find(item => item.name === grantName) || ({})
     title: permission.title || grantName
-    description: permission.available ? "На текущий сеанс" : "Модуль выключен"
-    Switcher {
+    description: permission.available ? "" : "Модуль выключен"
+    Choice {
+        id: policy
         objectName: "grant-" + grantName
-        label: permission.title || grantName
-        checked: !!permission.enabled
+        Accessible.name: permission.title || grantName
+        model: ["Запрещено", "До выхода", "Постоянно"]
+        readonly property var scopes: ["denied", "session", "always"]
+        currentIndex: Math.max(0, scopes.indexOf(permission.scope))
         enabled: !!permission.available
-        onClicked: panel.grant(grantName, !permission.enabled)
+        onActivated: index => {
+            panel.grantPolicy(grantName, scopes[index]);
+            currentIndex = Qt.binding(() => Math.max(0, scopes.indexOf(permission.scope)));
+        }
     }
 }

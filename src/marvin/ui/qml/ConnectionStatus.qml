@@ -11,6 +11,7 @@ Card {
     readonly property string explanation: {
         if (!panel.state.settings) return "Получаем состояние локального сервиса…";
         if (shell.channel === "disconnected") return "Туннель остановлен. Чтобы возобновить обмен, подключитесь снова.";
+        if (tunnel.retry_seconds) return "Клиент остановился. Следующая попытка через " + tunnel.retry_seconds + " с.";
         if (shell.channel === "degraded") return tunnel.error || "Клиент сообщил об ошибке соединения.";
         if (shell.channel === "connecting") return "Клиент устанавливает соединение.";
         if (denied) return "Последний запрос доставлен. Для выполнения требовалось локальное разрешение.";
@@ -18,7 +19,7 @@ Card {
         if (shell.channel === "unknown") return tunnel.last_remote_request
             ? "Новых сведений о канале пока нет. Ниже указано время последнего обращения."
             : "Ожидаем сведений от клиента или первого запроса из ChatGPT.";
-        return "Канал принимает запросы из ChatGPT.";
+        return tunnel.last_remote_request ? "Канал принимает запросы из ChatGPT." : "Туннель готов принимать запросы. Обращений ChatGPT в этом сеансе ещё не было.";
     }
     Layout.fillWidth: true
     spacing: 14
@@ -89,7 +90,9 @@ Card {
                 ["Версия клиента", status.tunnel.client_version || "—"],
                 ["Маршрут", Theme.status(panel.state.settings?.route?.mode)],
                 ["Порт прокси", Theme.status(status.tunnel.proxy)],
-                ["Канал OpenAI", shell.connectionLabel],
+                ["Удалённый транспорт", shell.connectionLabel],
+                ["Успешный опрос OpenAI", Theme.observationTime(status.tunnel.last_transport_poll)],
+                ["Обращение ChatGPT", status.tunnel.last_remote_request ? "Получено" : "Пока не поступало"],
                 ["Ответ диагностики клиента", Theme.status(status.tunnel.control_plane)],
                 ["Готовность клиента", Theme.status(status.tunnel.client_readiness)],
                 ["Проверка MCP клиентом", Theme.status(status.tunnel.mcp_probe)],
