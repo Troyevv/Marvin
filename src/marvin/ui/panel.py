@@ -1178,6 +1178,12 @@ class RuntimePanel(QObject):
 
 
 def run_panel(channel, access, profile, focus, shutdown, panel_token):
+    if os.name == "nt":
+        import ctypes
+
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
+            "Troyevv.Marvin.ControlCenter"
+        )
     app = QApplication([])
     app.setApplicationName("Marvin")
     panel = RuntimePanel(channel, access, profile, focus, shutdown, panel_token)

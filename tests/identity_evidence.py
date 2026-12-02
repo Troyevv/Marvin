@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 import psutil
 from PIL import Image
-from PySide6.QtCore import QPointF, QRect
+from PySide6.QtCore import QPointF, QRect, QEventLoop, QTimer
 from PySide6.QtGui import QImage
 from PySide6.QtTest import QTest
 from control_center_capture import click, visual_item
@@ -95,7 +95,7 @@ class GpuCounters:
             self.query = None
 
 
-def measure(panel, stage, spin, seconds=3.5):
+def measure(panel, stage, seconds=5):
     # Runtime and native UI are separate processes. Capture both; frame recording is stopped.
     procs = [psutil.Process(pid) for pid in {os.getpid(), panel.state["pid"]}]
     gpu = GpuCounters([p.pid for p in procs])
@@ -106,7 +106,9 @@ def measure(panel, stage, spin, seconds=3.5):
     count = stage.property("paintedFrames")
     initial = cpu()
     started = time.monotonic()
-    spin(seconds)
+    loop = QEventLoop()
+    QTimer.singleShot(round(seconds * 1000), loop.quit)
+    loop.exec()
     elapsed = time.monotonic() - started
     result = dict(
         seconds=round(elapsed, 2),
@@ -126,11 +128,6 @@ def capture(panel, folder, spin):
     w.resize(1120, 840)
     w.go("settings", "", 5)
     spin(0.35)
-    perf = {
-        "platform": panel.app.platformName(),
-        "renderer": w.rendererInterface().graphicsApi().name,
-        "dpi": w.devicePixelRatio(),
-    }
     stage = visual_item(w, "profilePreview")
     scroll = visual_item(w, "pageScroll")
 
@@ -184,26 +181,6 @@ def capture(panel, folder, spin):
         for im in captures:
             im.thumbnail((650, 320))
         save_clip(captures, folder / (name + "-states.gif"), 125)
-        click(w, "sample-work")
-        bring_stage()
-        perf[name + "-active"] = measure(panel, stage, spin)
-        assert 0 < perf[name + "-active"]["painted_frames"] <= int(3.7 * 25)
-        click(w, "sample-idle")
-        bring_stage()
-        perf[name + "-idle"] = measure(panel, stage, spin)
-    click(w, "profile-motion")
-    spin(0.4)
-    before = stage.property("paintedFrames")
-    spin(0.6)
-    assert stage.property("paintedFrames") == before
-    click(w, "profile-motion")
-    bring_stage()
-    w.hide()
-    spin(0.2)
-    perf["tray"] = measure(panel, stage, spin)
-    assert perf["tray"]["painted_frames"] == 0
-    panel.reveal()
-    spin(0.15)
     click(w, "profile-marvin")
     shots = []
     for page in ["overview", "modules", "tasks", "history", "settings"]:
@@ -235,6 +212,40 @@ def capture(panel, folder, spin):
     assert max(im.height for im in shots) > short
     save_clip(canvas, folder / "overlay.gif", 84)
     panel.closeAnswer("dismissed")
+
+
+def performance(panel, folder, spin):
+    """Measure an independent, fresh UI and runtime without screenshot buffers."""
+    w = panel.window
+    w.resize(1120, 840)
+    w.go("settings", "", 5)
+    spin(0.45)
+    perf = {
+        "platform": panel.app.platformName(),
+        "renderer": w.rendererInterface().graphicsApi().name,
+        "dpi": w.devicePixelRatio(),
+    }
+    stage = visual_item(w, "profilePreview")
+    for name in ("marvin", "covas"):
+        click(w, "profile-" + name)
+        for mode in ("work", "idle"):
+            click(w, "sample-" + mode)
+            spin(0.3)
+            result = measure(panel, stage)
+            assert 0 < result["painted_frames"] <= (result["seconds"] + 0.2) * 25, (
+                result
+            )
+            perf[name + "-" + mode] = result
+    click(w, "profile-motion")
+    spin(0.4)
+    before = stage.property("paintedFrames")
+    spin(0.6)
+    assert stage.property("paintedFrames") == before
+    click(w, "profile-motion")
+    w.hide()
+    spin(0.4)
+    perf["tray"] = measure(panel, stage)
+    assert perf["tray"]["painted_frames"] == 0
     (folder / "performance.json").write_text(
         json.dumps(perf, ensure_ascii=False, indent=2), encoding="utf8"
     )

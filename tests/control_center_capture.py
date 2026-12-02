@@ -118,7 +118,7 @@ def capture_panel(channel, access, profile, focus, shutdown, token):
                 window.resize(width, height)
             else:
                 window.setWidth(width)
-            spin(0.12)
+            spin(0.26)
             if scroll_to_end is not None:
                 scroll_to_end.setProperty(
                     "contentY",
@@ -164,6 +164,12 @@ def capture_panel(channel, access, profile, focus, shutdown, token):
 
     try:
         wait(lambda: panel.metrics.get("cpu") is not None and panel.recent)
+        if os.environ.get("MARVIN_MEASURE_ONLY"):
+            from identity_evidence import performance
+
+            performance(panel, out, spin)
+            (out / "verified.txt").write_text("Замер завершён.", encoding="utf8")
+            return
         wait(lambda: len(panel.metrics.get("series", [])) >= 6, 20)
         shot("overview")
         click(win, "overviewPrimary")
@@ -486,6 +492,7 @@ def capture_panel(channel, access, profile, focus, shutdown, token):
         shot("history-completed")
         if os.environ.get("MARVIN_CAPTURE_MOTION"):
             from identity_evidence import capture
+
             capture(panel, out / "identity", spin)
         (out / "verified.txt").write_text(
             "Проверки QML и loopback MCP пройдены. Реестр для планов изолирован.",
@@ -517,7 +524,11 @@ def launch(profile, port):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("directory", type=Path)
-    dest = parser.parse_args().directory.resolve()
+    parser.add_argument("--measure-only", action="store_true")
+    args = parser.parse_args()
+    dest = args.directory.resolve()
+    if args.measure_only:
+        os.environ["MARVIN_MEASURE_ONLY"] = "1"
     dest.mkdir(parents=True, exist_ok=True)
     if any(dest.iterdir()):
         raise SystemExit("Для снимков нужен пустой каталог.")

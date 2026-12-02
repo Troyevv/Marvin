@@ -23,7 +23,7 @@ Window {
                                            message: "Ответ ChatGPT",
                                            job: "Подробности задачи"
                                        })[kind] || "Marvin"
-    title: "Marvin · " + heading
+    title: Theme.profile.toUpperCase() + " · " + heading
     color: Theme.surface
     visible: false
     width: Math.min(660, Screen.desktopAvailableWidth - 24)

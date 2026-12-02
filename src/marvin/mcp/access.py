@@ -63,6 +63,7 @@ class LocalAccess:
                 # Revoke the live right even if persistence subsequently fails.
                 self.set_grant(grant, False)
                 allowed.discard(grant)
+                self.permanent[GRANTS.index(grant)] = False
             self.write_policy(allowed)
             self.set_grant(grant, scope != "denied")
 
@@ -72,6 +73,7 @@ class LocalAccess:
             for index, grant in enumerate(GRANTS):
                 if module is None or module == OWNERS[grant]:
                     self.set_grant(grant, False)
+                    self.permanent[index] = False
                 elif self.permanent[index]:
                     keep.add(grant)
             self.write_policy(keep)

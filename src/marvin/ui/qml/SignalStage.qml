@@ -29,17 +29,26 @@ Rectangle {
     border.color: mar ? "#2b4053" : "#4b3823"
     radius: 12
     clip: true
+    property bool soundStarted: false
+    function playBootIfReady() {
+        if (!soundStarted && mode === "boot" && !finishedBoot && moving && scene && allowSound && panel.preferences.sound) {
+            soundStarted = true;
+            IdentityAudio.start(stage);
+        }
+    }
     function reset() {
         start = Date.now(); age=0; last=0; finishedBoot=false;
         if (surface.available) surface.requestPaint();
-        if (mode==="boot" && moving && panel.preferences.sound && allowSound) IdentityAudio.start(stage);
-        else IdentityAudio.stop(stage);
+        IdentityAudio.stop(stage);
+        soundStarted = false;
+        playBootIfReady();
     }
     function prepare() { scene=Motion.create(profile,panel.identityPaths(profile), compact ? 480 : 960); reset(); }
     onProfileChanged: if (scene) prepare()
     onModeChanged: if (scene) reset()
     onMovingChanged: {
-        if (!moving) IdentityAudio.stop(stage);
+        if (moving) playBootIfReady();
+        else IdentityAudio.stop(stage);
         if (surface.available) surface.requestPaint();
     }
     Connections {

@@ -147,6 +147,15 @@ class PersistentAccessTest(unittest.TestCase):
                 access.set_policy("read", "always")
             with self.assertRaisesRegex(ValueError, "permission_denied"):
                 access.require("read")
+            access.set_policy("read", "always")
+            with (
+                patch("marvin.mcp.access.atomic_write", side_effect=OSError("full")),
+                self.assertRaises(OSError),
+            ):
+                access.set_policy("read", "denied")
+            access.restore_policy()
+            with self.assertRaisesRegex(ValueError, "permission_denied"):
+                access.require("read")
 
 
 if __name__ == "__main__":

@@ -79,6 +79,9 @@ jobs:
           Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion | ConvertTo-Json | Out-File "$env:RUNNER_TEMP/display.json"
           uv run --no-sync --with pillow python tests/control_center_capture.py "$env:RUNNER_TEMP/control-center"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Remove-Item Env:QT_QUICK_BACKEND -ErrorAction SilentlyContinue
+          uv run --no-sync --with pillow python tests/control_center_capture.py --measure-only "$env:RUNNER_TEMP/control-center/performance"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Copy-Item "$env:RUNNER_TEMP/display.json" "$env:RUNNER_TEMP/control-center/identity/display.json"
       - name: Publish Windows visual evidence
         if: always() && runner.os == 'Windows' && matrix.client == '0.0.21'
