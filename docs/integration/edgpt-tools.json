@@ -1,0 +1,40 @@
+{
+  "get_elite_state": {
+    "inputSchema": {
+      "properties": {},
+      "title": "get_elite_stateArguments",
+      "type": "object"
+    },
+    "outputSchema": null
+  },
+  "get_navroute": {
+    "inputSchema": {
+      "properties": {},
+      "title": "get_navrouteArguments",
+      "type": "object"
+    },
+    "outputSchema": null
+  },
+  "get_status": {
+    "inputSchema": {
+      "properties": {},
+      "title": "get_statusArguments",
+      "type": "object"
+    },
+    "outputSchema": null
+  },
+  "get_recent_events": {
+    "inputSchema": {
+      "properties": {
+        "count": {
+          "default": 250,
+          "title": "Count",
+          "type": "integer"
+        }
+      },
+      "title": "get_recent_eventsArguments",
+      "type": "object"
+    },
+    "outputSchema": null
+  }
+}

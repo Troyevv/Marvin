@@ -1,0 +1,24 @@
+[project]
+name = "marvin-r11-probe"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "mcp==1.30.0",
+    "PySide6-Essentials==6.11.3",
+    "httpx>=0.28,<0.29",
+    "anyio>=4,<5",
+    "pydantic>=2,<3",
+]
+
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/marvin"]
+
+[tool.uv]
+environments = [
+    "sys_platform == 'win32' and platform_machine == 'AMD64'",
+    "sys_platform == 'linux' and platform_machine == 'x86_64'",
+]
