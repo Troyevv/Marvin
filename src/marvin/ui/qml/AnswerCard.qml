@@ -72,6 +72,7 @@ Rectangle {
             z: 2
             Layout.fillWidth: true; implicitHeight: card.compactChrome ? 24 : 28
             Layout.preferredHeight: implicitHeight
+            Layout.minimumHeight: implicitHeight; Layout.maximumHeight: implicitHeight
             strip: true; integrated: true; compact: true; showCaption: false; allowSound: false
             readonly property string eventKey: (card.message.id || card.message.title || "") + "/" +
                 (card.message.stream?.revision || 0) + "/" + (card.message.stream?.state || "")

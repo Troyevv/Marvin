@@ -63,8 +63,15 @@ def verify_scroll_chrome(window, spin):
             for item in (header, strip, body, footer)
         ]
 
+    # The first composition of a mixed report may still be uploading resources.
+    # Start the pixel comparison only after the delivery impulse actually settles.
+    start = time.perf_counter()
+    while strip.property("awake") and time.perf_counter()-start < 3:
+        spin(.03)
     original = positions()
-    assert not strip.property("awake") and 24 <= strip.height() <= 32
+    assert not strip.property("awake") and 24 <= strip.height() <= 32, (
+        strip.height(), strip.property("awake"), strip.property("receiving"), positions()
+    )
     count = strip.property("paintedFrames")
     body.setProperty("contentY", 0)
     spin(0.12)
