@@ -16,6 +16,11 @@ QtObject {
     function metric(n) {
         return n === null || n === undefined ? "—" : Math.round(n).toString();
     }
+    function diskSize(bytes) {
+        if (bytes == null) return "—";
+        const size = Math.round(bytes / 1073741824 * 10) / 10;
+        return size.toLocaleString(Qt.locale("ru_RU"),"f",Number.isInteger(size) ? 0 : 1) + " ГБ";
+    }
     function gb(n) {
         return n === null || n === undefined ? "—" : (n / 1073741824).toLocaleString(Qt.locale("ru_RU"), "f", 1);
     }

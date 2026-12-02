@@ -76,7 +76,7 @@ class PanelHost:
         self.access.configure(set())
         if self.current:
             self.shutdown.set()
-            self.current.close()
+            self.current.close(grace=12)
             self.current = None
 
 

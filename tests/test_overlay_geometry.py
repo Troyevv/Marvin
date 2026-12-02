@@ -31,7 +31,7 @@ class OverlayGeometryTests(unittest.TestCase):
             ]
             config = directory / "screens.json"
             config.write_text(json.dumps(dict(screens=screens)), encoding="utf8")
-            for stage in ("apply", "reopen"):
+            for stage in ("apply", "reopen", "height", "height125"):
                 run = subprocess.run(
                     [sys.executable, __file__, stage, temp],
                     cwd=directory,
@@ -43,6 +43,7 @@ class OverlayGeometryTests(unittest.TestCase):
                         "QT_QPA_PLATFORM": "offscreen:configfile=screens.json",
                         "QT_QUICK_BACKEND": "software",
                         "PYTHONFAULTHANDLER": "1",
+                        "QT_SCALE_FACTOR": "1.25" if stage == "height125" else "1",
                     },
                 )
                 self.assertEqual(
@@ -97,6 +98,102 @@ def exercise(stage, directory):
         inline = visual_item(w, "inlineAnswerPreview")
         entrance = pop.findChild(QObject, "answerEntrance")
         timer = pop.findChild(QObject, "answerTimer")
+        if stage.startswith("height"):
+            from PySide6.QtCore import QPoint, QCoreApplication
+            from PySide6.QtGui import QWheelEvent
+
+            click(w, "resetOverlay")
+            p.setNumber("maxHeightPercent", 90)
+            p.previewAnswer()
+            QTest.qWait(100)
+            small_height = pop.height()
+            assert pop.screen() == app.primaryScreen()
+            click(w, "toggleLongPreview")
+            click(w, "previewOverlay")
+            QTest.qWait(180)
+            assert pop.height() > small_height and inline.height() == pop.height()
+            click(w, "pinAnswer")
+            assert inline.property("pinned")
+            p.preference("screen", "Second")
+            QTest.qWait(100)
+            assert pop.screen().name() == "Second", (
+                p.prefs.screen,
+                pop.screen().name(),
+                pop.geometry(),
+                p.placement,
+                [(s.name(), s.availableGeometry()) for s in app.screens()],
+            )
+            visual_item(w, "pageScroll").setProperty("contentY", 0)
+            QTest.qWait(100)
+            actual_area = pop.screen().availableGeometry()
+            assert (
+                abs(pop.devicePixelRatio() - (1.25 if stage == "height125" else 1))
+                < 0.01
+            )
+            # The settings slider is a production control. Inspect a real second window
+            # while the mouse is still down and cross-check the embedded card.
+            seen = set()
+
+            def check_height():
+                expected = round(actual_area.height() * p.prefs.maxHeightPercent / 100)
+                assert pop.height() == expected and inline.height() == expected, (
+                    pop.height(),
+                    inline.height(),
+                    expected,
+                )
+                seen.add(p.prefs.maxHeightPercent)
+
+            drag("maxHeightPercent", [1, 0.55, 0, 0.85, 1], check_height)
+            assert min(seen) == 20 and max(seen) == 90, seen
+            p.setNumber("maxHeightPercent", 20)
+            QTest.qWait(80)
+            header, footer = (
+                visual_item(pop, x) for x in ("answerHeader", "answerFooter")
+            )
+
+            def bounds(item):
+                return (
+                    item.mapToScene(QPointF(0, 0)).y(),
+                    item.mapToScene(QPointF(0, item.height())).y(),
+                )
+
+            before = bounds(header), bounds(footer)
+            assert (
+                before[0][0] >= 0
+                and before[1][1] <= pop.height() + 1
+                and markdown.height() > 0
+            ), (before, pop.height())
+
+            def scroll(window, body):
+                pos = body.mapToScene(QPointF(body.width() / 2, body.height() / 2))
+                event = QWheelEvent(
+                    pos,
+                    window.mapToGlobal(pos.toPoint()),
+                    QPoint(),
+                    QPoint(0, -600),
+                    Qt.MouseButton.NoButton,
+                    Qt.KeyboardModifier.NoModifier,
+                    Qt.ScrollPhase.ScrollUpdate,
+                    False,
+                )
+                QCoreApplication.sendEvent(window, event)
+                QTest.qWait(200)
+                assert body.property("contentY") > 0, (
+                    body.height(),
+                    body.property("contentHeight"),
+                )
+
+            scroll(pop, markdown)
+            assert before == (bounds(header), bounds(footer))
+            click(pop, "pinAnswer")
+            assert pop.property("pinned")
+            click(pop, "copyAnswer")
+            assert "Параметры окна" in app.clipboard().text()
+            # Reveal the preview on the scrollable settings page before sending a wheel event.
+            click(w, "pinAnswer")
+            scroll(w, visual_item(w, "answerMarkdown"))
+            return
+
         if stage == "reopen":
             expected = json.loads((directory / "expected.json").read_text())
             assert p.prefs.model_dump() == expected

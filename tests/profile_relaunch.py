@@ -1,0 +1,159 @@
+"""Test driver for a full dev runtime and its separately spawned production UI."""
+
+import json
+import os
+import sys
+import time
+import traceback
+from pathlib import Path
+from unittest.mock import patch
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+from marvin import runtime
+from marvin.core import tunnel
+from marvin.ui.panel import RuntimePanel
+from control_center_capture import click, visual_item
+
+
+def drive_panel(channel, access, profile, focus, shutdown, token):
+    app = QApplication([])
+    p = RuntimePanel(channel, access, profile, focus, shutdown, token)
+    w = p.window
+    root = Path(os.environ["MARVIN_RELAUNCH_DIR"])
+    stage = os.environ["MARVIN_RELAUNCH_STAGE"]
+
+    def wait(predicate, timeout=22):
+        until = time.monotonic() + timeout
+        while time.monotonic() < until:
+            QTest.qWait(35)
+            if predicate():
+                return
+        raise AssertionError(
+            f"Timeout {stage}: {p.problem}, tunnel={p.snapshot.get('tunnel', {})}, configured={p.snapshot.get('settings', {}).get('connect_at_start')}"
+        )
+
+    try:
+        wait(lambda: p.snapshot.get("settings"))
+        if stage == "pending":
+            # Simulate an unrelated, slow runtime response occupying the normal IPC queue.
+            p.schedule("pending-ipc", lambda: time.sleep(6))
+            assert p.preferences["width"] == 402
+            p.setNumber("width", 611)
+            assert p.preference_timer.isActive()
+            (root / "ready-pending").touch()
+            app.exec()
+            return
+        w.resize(1272, 880)
+        w.go("settings", "", 0)
+        QTest.qWait(100)
+        assert visual_item(w, "connection-tunnelId").property("text") == (
+            "tunnel_" + "1" * 32
+        )
+        assert (
+            visual_item(w, "connection-port").property("text")
+            == os.environ["MARVIN_RELAUNCH_PORT"]
+        )
+        assert visual_item(w, "connection-key").property("text") == ""
+        assert not any(row["enabled"] for row in p.grants), (
+            "A session grant survived a full restart"
+        )
+        if stage == "restore":
+            expected = json.loads((root / "expected.json").read_text(encoding="utf8"))
+            assert p.preferences == expected
+            assert not p.access.enabled("edgpt")
+            p.previewLongAnswer()
+            wait(p.overlay.isExposed)
+            assert p.overlay.width() == expected["width"]
+            assert p.overlay.height() == round(
+                p.app.primaryScreen().availableGeometry().height()
+                * expected["maxHeightPercent"]
+                / 100
+            )
+            w.go("settings", "", 2)
+            QTest.qWait(100)
+            assert (
+                round(visual_item(w, "overlay-maxHeightPercent").property("value"))
+                == expected["maxHeightPercent"]
+            )
+            p.closeAnswer("dismissed")
+        w.go("settings", "", 0)
+        QTest.qWait(80)
+        click(w, "saveConnection")
+        wait(
+            lambda: (
+                p.snapshot.get("settings", {}).get("connect_at_start")
+                and not p.busy
+                and p.snapshot["tunnel"].get("process") == "running"
+            )
+        )
+        p.grant("read", True)
+        (root / ("ready-" + stage)).touch()
+        wait(
+            lambda: (
+                p.snapshot["tunnel"].get("last_remote_call")
+                and w.property("channel") in ("connected", "recent_activity")
+            )
+        )
+        assert (
+            p.snapshot["tunnel"]["proxy"] == "reachable"
+            and p.snapshot["mcp"] == "listening"
+        )
+        if stage == "write":
+            p.module("edgpt", False)
+            wait(lambda: not p.access.enabled("edgpt") and not p.busy)
+            w.go("settings", "", 2)
+            QTest.qWait(100)
+            for name in (
+                "width",
+                "maxHeightPercent",
+                "font",
+                "opacity",
+                "offset",
+                "duration",
+            ):
+                item = visual_item(w, "overlay-" + name)
+                item.forceActiveFocus()
+                QTest.keyClick(w, Qt.Key.Key_Left)
+                QTest.keyClick(w, Qt.Key.Key_Left)
+            p.setNumber("maxHeightPercent", 30)
+            click(w, "overlay-animations")
+            click(w, "overlay-dnd")
+            # Closing through the actual UI immediately after the last edit
+            # exercises the debounce and the parent/child shutdown order.
+            w.go("settings", "", 4)
+            QTest.qWait(70)
+            p.preference("startHidden", True)
+            p.setNumber("width", 518)
+            assert p.preference_timer.isActive()
+            (root / "expected.json").write_text(
+                p.prefs.model_dump_json(), encoding="utf8"
+            )
+        else:
+            w.go("settings", "", 4)
+            QTest.qWait(80)
+        click(w, "quitRuntime")
+        wait(shutdown.is_set)
+        (root / ("done-" + stage)).write_text(str(os.getpid()))
+    except BaseException:
+        (root / ("failure-" + stage)).write_text(
+            traceback.format_exc(), encoding="utf8"
+        )
+        p.quitRuntime()
+    finally:
+        p.close()
+
+
+if __name__ == "__main__":
+    original = tunnel.launch_spec
+
+    def local_backend(*args):
+        cmd, env = original(*args)
+        env["CONTROL_PLANE_BASE_URL"] = "http://marvin-control.invalid"
+        return cmd, env
+
+    with (
+        patch.object(runtime, "run_panel", drive_panel),
+        patch.object(tunnel, "launch_spec", local_backend),
+    ):
+        runtime.main()

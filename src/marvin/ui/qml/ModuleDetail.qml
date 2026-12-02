@@ -76,12 +76,20 @@ ColumnLayout {
         onPick: index => detail.tab = index
         Layout.fillWidth: true
     }
+    readonly property var volumeCards: observation("disks").cards || []
+    readonly property var volume: volumeCards.find(row=>row.path === drive) || volumeCards[0] || ({})
     DriveCards {
         visible: detail.system && detail.tab === 1
         Layout.fillWidth: true
-        volumes: detail.observation("disks").cards || []
+        volumes: detail.volumeCards
         selected: detail.drive
         onChoose: path => detail.selectedDisk = path
+    }
+    StorageAnalysis {
+        visible: detail.system && detail.tab === 1
+        Layout.fillWidth: true
+        volume: detail.volume
+        observation: detail.m.sections?.analyses?.[detail.drive] || ({})
     }
     Repeater {
         model: (system || ed) && !(ed && tab === 6) ? Pages.groups(shell.moduleId, detail.tab) : []

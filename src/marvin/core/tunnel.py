@@ -400,7 +400,7 @@ class Tunnel:
                 )
             elif result["control_plane"].startswith(("degraded/", "error/")):
                 result["error"] = (
-                    "Нет связи с OpenAI. Проверьте соединение, Tunnel ID и ключ туннеля."
+                    "Диагностика control-plane сообщает об ошибке. Проверьте маршрут и параметры туннеля."
                 )
             elif result["mcp_probe"].startswith(("degraded/", "error/")):
                 result["error"] = (
@@ -410,23 +410,27 @@ class Tunnel:
         with self.observation_lock:
             result["last_remote_call"] = self.last_remote
             tick = self.last_remote_tick
-        result["channel_source"] = "process"
-        if self.stage:
-            channel = "connecting"
-        elif result["process"] in {"stopped", "exited"}:
-            channel = "disconnected"
+        result["channel_source"] = "no_observation"
+        if result["process"] == "running" and health.startswith("ok/"):
+            channel = "connected"
+            result["channel_source"] = "health"
+        elif (
+            result["process"] == "running"
+            and tick is not None
+            and time.monotonic() - tick < 120
+        ):
+            channel = "recent_activity"
+            result["channel_source"] = "successful_call"
         elif health.startswith(("error/", "degraded/", "warning/")):
             channel = "degraded"
             result["channel_source"] = "health"
-        elif health.startswith("ok/"):
-            channel = "connected"
-            result["channel_source"] = "health"
-        elif tick is not None and time.monotonic() - tick < 120:
-            channel = "recent_activity"
-            result["channel_source"] = "successful_call"
+        elif self.stage:
+            channel = "connecting"
+            result["channel_source"] = "startup"
         else:
+            # Stopping our child is observable. Other clients reaching this
+            # gateway cannot be attributed to OpenAI from loopback alone.
             channel = "unknown"
-            result["channel_source"] = "no_observation"
         result["channel"] = channel
         return result
 

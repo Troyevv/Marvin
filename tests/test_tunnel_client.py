@@ -107,6 +107,39 @@ class ClientTest(unittest.TestCase):
         ):
             self.resolve(Settings(client_path=str(path)))
 
+    def test_connection_validation_reports_field_without_secret(self):
+        fields = Settings(
+            tunnel_id="tunnel_test", route=Route(mode="http", port=9090)
+        ).model_dump()
+        options = [
+            ({"tunnel_id": "secret-value"}, "Tunnel ID"),
+            ({"route": {**fields["route"], "port": 9090.5}}, "Порт прокси"),
+            ({"route": {**fields["route"], "port": "65536"}}, "Порт прокси"),
+            ({"route": {**fields["route"], "port": ""}}, "Порт прокси"),
+            (
+                {"route": {**fields["route"], "host": "http://secret-value"}},
+                "Адрес прокси",
+            ),
+            ({"route": "secret-value"}, "Параметры подключения"),
+        ]
+        for invalid, label in options:
+            with self.subTest(label=label):
+                panel = Mock()
+                RuntimePanel.connectTunnel(panel, fields | invalid, "private-key")
+                message = panel.error.call_args.args[0]
+                self.assertIn(label, message)
+                self.assertNotIn("secret-value", message)
+                self.assertNotIn("private-key", message)
+                panel.start_action.assert_not_called()
+        for port in ("9090", 9090.0):
+            panel = Mock()
+            panel.start_action.return_value = False
+            RuntimePanel.connectTunnel(
+                panel, fields | {"route": fields["route"] | {"port": port}}, ""
+            )
+            panel.error.assert_not_called()
+            panel.start_action.assert_called_once_with("connect")
+
     def test_panel_keeps_selection_notice_separate_through_recovery(self):
         view = SimpleNamespace(
             snapshot={},

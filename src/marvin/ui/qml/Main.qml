@@ -237,7 +237,7 @@ ApplicationWindow {
                     width: scroller.width - 2 * x
                     spacing: 18
                     Card {
-                        visible: shell.channel === "disconnected" && !!panel.state.pid
+                        visible: ["stopped", "exited"].includes(shell.tunnel.process) && !shell.tunnel.stage && !!panel.state.pid
                         objectName: "remoteOfflineBanner"
                         Layout.fillWidth: true
                         Layout.minimumHeight: 70
@@ -253,7 +253,7 @@ ApplicationWindow {
                             }
                             Txt {
                                 Layout.fillWidth: true
-                                text: "Удалённый доступ отключён. Локальные модули продолжают работу."
+                                text: "Управляемый туннель остановлен. Локальные модули продолжают работу."
                                 color: Theme.amber
                             }
                             MarvinButton {

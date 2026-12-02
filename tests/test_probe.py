@@ -414,7 +414,8 @@ class WireTest(WireHarness):
                     await session.call_tool("probe_get_state", {"unexpected": True})
                 self.assertEqual(previous, client.last_remote)
                 client.stop()
-                self.assertEqual(client.status(Settings())["channel"], "disconnected")
+                self.assertEqual(client.status(Settings())["process"], "stopped")
+                self.assertEqual(client.status(Settings())["channel"], "unknown")
 
     @unittest.skipUnless(
         os.environ.get("MARVIN_TEST_TUNNEL_CLIENT"), "requires official tunnel-client"

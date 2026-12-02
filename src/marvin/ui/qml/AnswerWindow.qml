@@ -13,7 +13,7 @@ Window {
     property int availableHeight: 510
     property bool pinned: !!panel.answer.persistent
     width: 490
-    height: Math.min(availableHeight, Math.max(170, box.naturalHeight))
+    height: box.boundedHeight(availableHeight)
     opacity: panel.preferences.opacity / 100
     property string closeReason: ""
     function finish(reason) {

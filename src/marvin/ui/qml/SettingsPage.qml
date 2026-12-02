@@ -75,7 +75,7 @@ ColumnLayout {
                     }
                 }
                 Repeater {
-                    model: [["width", "Ширина карточки", 320, 800, " px"], ["font", "Размер текста", 15, 24, " px"],
+                    model: [["width", "Ширина карточки", 320, 800, " px"], ["maxHeightPercent", "Максимальная высота окна", 20, 90, "%"], ["font", "Размер текста", 15, 24, " px"],
                         ["opacity", "Непрозрачность", 60, 100, "%"], ["offset", "Отступ от края", 0, 100, " px"], ["duration",
                                                                                                                    "Время показа",
                                                                                                                    3, 120, " сек"]]
@@ -121,26 +121,38 @@ ColumnLayout {
                     }
                     Rectangle {
                         id: stage
+                        property bool longExample: false
+                        property bool dismissed: false
                         Layout.fillWidth: true
-                        implicitHeight: Math.max(292, Math.min(490, preview.height * preview.scale + 2 * preview.y
-                                                               + 12))
-
+                        implicitHeight: Math.max(175, preview.height * preview.scale + preview.y + 12)
                         color: "#111317"
                         radius: 9
                         clip: true
                         AnswerCard {
                             id: preview
                             objectName: "inlineAnswerPreview"
-                            readonly property real fit: Math.min(1, (stage.width - 32) / 490)
-                            width: panel.preferences.width
-                            height: Math.max(170, naturalHeight)
+                            readonly property real margin: panel.overlayGeometry.margin ?? panel.preferences.offset
+                            readonly property real fit: Math.min(1, (stage.width - 16) / Math.max(490,width+2*margin))
+                            visible: !stage.dismissed
+                            width: panel.overlayGeometry.width || panel.preferences.width
+                            height: boundedHeight(panel.overlayGeometry.maxHeight || 510)
                             scale: fit
                             transformOrigin: Item.TopLeft
-                            x: 8 + panel.preferences.offset * fit
-                            y: 8 + panel.preferences.offset * fit
+                            x: 8 + margin * fit
+                            y: 6 + margin * fit
                             opacity: panel.preferences.opacity / 100
-                            message: panel.previewContent
-                            interactive: false
+                            message: stage.longExample ? panel.longPreviewContent : panel.previewContent
+                            onPinRequested: pinned = !pinned
+                            onCloseRequested: reason => {
+                                if (reason === "history") shell.go("history")
+                                else stage.dismissed = true
+                            }
+                        }
+                        MarvinButton {
+                            visible: stage.dismissed
+                            anchors.centerIn: parent
+                            text: "Открыть предпросмотр"
+                            onClicked: stage.dismissed = false
                         }
                     }
                     Txt {
@@ -152,13 +164,14 @@ ColumnLayout {
                         objectName: "previewOverlay"
                         text: "Показать окно ответов"
                         glyph: "monitor"
-                        onClicked: panel.previewAnswer()
+                        onClicked: stage.longExample ? panel.previewLongAnswer() : panel.previewAnswer()
                     }
                     MarvinButton {
                         Layout.fillWidth: true
-                        text: "Пример длинного ответа"
+                        text: stage.longExample ? "Короткий пример" : "Пример длинного ответа"
                         glyph: "file-text"
-                        onClicked: panel.previewLongAnswer()
+                        objectName: "toggleLongPreview"
+                        onClicked: { stage.longExample = !stage.longExample; stage.dismissed = false }
                     }
                 }
                 Card {
@@ -368,6 +381,7 @@ ColumnLayout {
                         }
                     }
                     MarvinButton {
+                        objectName: "quitRuntime"
                         text: "Завершить Marvin"
                         glyph: "power"
                         onClicked: panel.quitRuntime()

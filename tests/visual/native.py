@@ -16,6 +16,9 @@ from PySide6.QtCore import QObject, QPointF, qInstallMessageHandler
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from control_center_capture import click, visual_item
+
 from marvin.mcp.access import LocalAccess
 from marvin.ui.panel import RuntimePanel
 
@@ -101,10 +104,7 @@ def capture(dest, size):
             modules[-1].update(source["desktop"])
             modules[1]["source_available"] = True
             counters_snapshot = counters()
-            counters_snapshot["disks"] = [
-                dict(path=d["path"], percent=d["percent"])
-                for d in source["system"]["disks"]["cards"]
-            ]
+            counters_snapshot["disks"] = source["system"]["disks"]["cards"]
             p.display(
                 dict(
                     pid=1,
@@ -119,15 +119,28 @@ def capture(dest, size):
                         client_path="tunnel-client",
                         route=dict(mode="direct", host="127.0.0.1", port=1080),
                     ),
-                    tunnel=dict(
-                        process="stopped", channel="disconnected", proxy="direct"
-                    ),
+                    tunnel=dict(process="stopped", channel="unknown", proxy="direct"),
                 )
             )
             p.update_metrics(counters_snapshot)
             geometry = {}
 
-            def shot(name):
+            def shot(name, anchor=None):
+                scroll = visual_item(win, "pageScroll")
+                scroll.setProperty("contentY", 0)
+                QTest.qWait(80)
+                if anchor:
+                    target = visual_item(win, anchor)
+                    top = target.mapToItem(scroll, QPointF(0, 0)).y() - 10
+                    scroll.setProperty(
+                        "contentY",
+                        max(
+                            0,
+                            min(
+                                top, scroll.property("contentHeight") - scroll.height()
+                            ),
+                        ),
+                    )
                 QTest.qWait(140)
                 img = win.grabWindow()
                 assert (
@@ -158,10 +171,13 @@ def capture(dest, size):
                 visit(win.contentItem())
                 assert entries and not issues, (name, issues)
                 geometry[name] = entries
+                scroll.setProperty("contentY", 0)
 
             for page in ("overview", "modules", "tasks", "history"):
                 win.go(page, "", 0)
                 shot("catalog" if page == "modules" else page)
+                if page == "overview":
+                    shot("overview-disks", "overviewDisks")
             for name, count in [("system", 8), ("edgpt", 7), ("desktop", 0)]:
                 win.go("modules", name, 0)
                 QTest.qWait(80)
@@ -170,6 +186,13 @@ def capture(dest, size):
                     tab = win.findChild(QObject, "moduleDetail")
                     tab.setProperty("tab", idx)
                     shot(f"{name}-{idx}")
+                    if name == "system" and idx == 1:
+                        shot("system-1-storage", "section-storage")
+                        click(win, "choose-drive-1")
+                        assert tab.property("drive") == "D:"
+                        shot("system-1-d")
+                        shot("system-1-d-storage", "section-storage")
+                        click(win, "choose-drive-0")
                 if count == 0:
                     shot(name)
             for idx in range(5):
@@ -193,6 +216,19 @@ def capture(dest, size):
             )
             QTest.qWait(180)
             assert p.overlay.grabWindow().save(str(out / "answer.png"))
+            p.previewLongAnswer()
+            p.show_message(
+                dict(
+                    title="Длинный ответ",
+                    content_markdown=("1. Параметры выбранного монитора\n" * 100),
+                    persistent=True,
+                )
+            )
+            for percent in (20, 60, 90):
+                p.setNumber("maxHeightPercent", percent)
+                QTest.qWait(100)
+                assert p.overlay.height() == round(h * percent / 100)
+                assert p.overlay.grabWindow().save(str(out / f"height-{percent}.png"))
             p.closeAnswer("dismissed")
             spec = scenarios["plan"]
             plan = dict(

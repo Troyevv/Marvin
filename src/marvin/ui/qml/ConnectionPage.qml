@@ -8,17 +8,20 @@ GridLayout {
     columnSpacing: 20
     rowSpacing: 16
     property bool loaded: false
+    property bool edited: false
+    property string savedSignature: ""
     property string mode: "direct"
     function fill() {
         const s = panel.state.settings;
-        if (!s || loaded)
+        if (!s || !s.route || edited || savedSignature === JSON.stringify(s))
             return;
-        loaded = true;
         mode = s.route.mode;
         host.text = s.route.host;
         port.text = String(s.route.port);
         tunnelId.text = s.tunnel_id;
         client.text = s.client_path === "tunnel-client" ? "" : s.client_path;
+        savedSignature = JSON.stringify(s);
+        loaded = true;
     }
     Component.onCompleted: fill()
     Connections {
@@ -26,8 +29,10 @@ GridLayout {
         function onChanged() {
             connection.fill();
         }
+        function onConnectionSaved() { key.clear(); connection.edited = false; connection.savedSignature = ""; }
         function onSelectedFile(path) {
             client.text = path;
+            connection.edited = true;
         }
     }
     Card {
@@ -67,7 +72,7 @@ GridLayout {
                         variant: "link"
                         typeSize: 14
                         selected: connection.mode === modelData[0]
-                        onClicked: connection.mode = modelData[0]
+                        onClicked: { connection.mode = modelData[0]; connection.edited = true; }
                     }
                     Txt {
                         text: modelData[2]
@@ -75,7 +80,7 @@ GridLayout {
                         size: 12
                     }
                     TapHandler {
-                        onTapped: connection.mode = modelData[0]
+                        onTapped: { connection.mode = modelData[0]; connection.edited = true; }
                     }
                 }
             }
@@ -85,11 +90,15 @@ GridLayout {
             Layout.fillWidth: true
             Entry {
                 id: host
+                onTextEdited: connection.edited = true
+                objectName: "connection-host"
                 Layout.fillWidth: true
                 placeholderText: "Адрес прокси"
             }
             Entry {
                 id: port
+                onTextEdited: connection.edited = true
+                objectName: "connection-port"
                 Layout.preferredWidth: 78
                 placeholderText: "Порт"
                 validator: IntValidator {
@@ -118,21 +127,21 @@ GridLayout {
                 onClicked: panel.testRoute(connection.mode, host.text, Number(port.text))
             }
             MarvinButton {
+                objectName: "saveConnection"
                 text: "Сохранить и подключить"
                 variant: "primary"
-                enabled: connection.loaded && !panel.action
+                enabled: connection.loaded && !!panel.state.settings && !panel.action
                 onClicked: {
                     panel.connectTunnel({
                                             tunnel_id: tunnelId.text.trim(),
                                             client_path: client.text.trim() || "tunnel-client",
                                             route: {
                                                 mode: connection.mode,
-                                                host: host.text.trim() || "127.0.0.1",
-                                                port: Number(port.text) || 1080
+                                                host: host.text.trim(),
+                                                port: port.text.trim()
                                             },
                                             connect_at_start: true
                                         }, key.text);
-                    key.clear();
                 }
             }
         }
@@ -159,7 +168,7 @@ GridLayout {
                                                                                 shell.tunnel.control_plane)],
                     ["Процесс клиента", Theme.status(shell.tunnel.process)], ["Готовность", Theme.status(
                                                                                   shell.tunnel.client_readiness)],
-                    ["Канал OpenAI", shell.connectionLabel], ["Последний удалённый вызов", Theme.stamp(
+                    ["Канал OpenAI", shell.connectionLabel], ["Успешный вызов MCP (любой клиент)", Theme.stamp(panel.state.last_call)], ["Последний удалённый вызов", Theme.stamp(
                                                                   shell.tunnel.last_remote_call)], ["MCP через клиент",
                                                                                                     Theme.status(
                                                                                                         shell.tunnel.mcp_probe)]]
@@ -199,12 +208,16 @@ GridLayout {
             }
             Entry {
                 id: tunnelId
+                onTextEdited: connection.edited = true
+                objectName: "connection-tunnelId"
                 Layout.fillWidth: true
                 placeholderText: "Tunnel ID · tunnel_…"
                 Accessible.name: "Tunnel ID"
             }
             Entry {
                 id: key
+                onTextEdited: connection.edited = true
+                objectName: "connection-key"
                 Layout.fillWidth: true
                 placeholderText: "Ключ туннеля · пусто для сохранённого ключа"
                 echoMode: TextInput.Password
@@ -219,6 +232,8 @@ GridLayout {
                 Layout.fillWidth: true
                 Entry {
                     id: client
+                onTextEdited: connection.edited = true
+                objectName: "connection-client"
                     placeholderText: "Автоматический подбор клиента"
                     Layout.fillWidth: true
                 }

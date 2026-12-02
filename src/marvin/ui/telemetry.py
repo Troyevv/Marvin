@@ -78,9 +78,25 @@ class Telemetry:
                 usage = psutil.disk_usage(volume.mountpoint)
             except (PermissionError, OSError):
                 continue
+            label = ""
+            system = False
+            if os.name == "nt":
+                import win32api
+                import pywintypes
+
+                system = (
+                    os.path.splitdrive(volume.mountpoint)[0].casefold()
+                    == os.environ.get("SystemDrive", "").casefold()
+                )
+                try:
+                    label = win32api.GetVolumeInformation(volume.mountpoint)[0]
+                except pywintypes.error:
+                    pass
             rows.append(
                 {
                     "path": volume.mountpoint,
+                    "label": label,
+                    "system": system,
                     "type": volume.fstype,
                     "used": usage.used,
                     "total": usage.total,

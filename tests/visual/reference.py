@@ -83,8 +83,12 @@ def main(dest, chrome=None):
             nav = page.locator(".main-nav button")
             data, measurements = {}, {}
 
-            def save(route):
+            def save(route, anchor=None):
                 page.locator("main").evaluate("el=>el.scrollTop=0")
+                if anchor:
+                    page.locator(anchor).first.evaluate(
+                        "e=>{const main=e.closest('main');main.scrollTop=e.getBoundingClientRect().top-main.getBoundingClientRect().top-10}"
+                    )
                 page.wait_for_timeout(150)
                 page.locator(".app-window").screenshot(path=str(out / (route + ".png")))
                 measurements[route] = page.locator("main .card,main h1").evaluate_all(
@@ -94,6 +98,8 @@ def main(dest, chrome=None):
             for i, route in enumerate(["overview", "catalog", "tasks", "history"]):
                 nav.nth(i).click()
                 save(route)
+                if route == "overview":
+                    save("overview-disks", ".disk-panel")
             for i, route in enumerate(["system", "edgpt", "desktop"]):
                 nav.nth(1).click()
                 page.get_by_role("button", name="Открыть", exact=False).filter(
@@ -125,6 +131,19 @@ def main(dest, chrome=None):
                     ids = mapping.split()
                     assert len(cards) == len(ids), (name, len(cards), ids)
                     sections.update(zip(ids, cards, strict=True))
+                    if name == "system-1":
+                        save("system-1-storage", "section:has(> .module-storage-list)")
+                        sections["analyses"] = {"C:": sections["storage"]}
+                        page.locator(".module-disk").nth(1).click()
+                        save("system-1-d")
+                        save(
+                            "system-1-d-storage", "section:has(> .module-storage-list)"
+                        )
+                        alternate = page.locator(
+                            "main .module-content .card"
+                        ).evaluate_all(adapter)
+                        sections["analyses"]["D:"] = alternate[2]
+                        page.locator(".module-disk").first.click()
                 if route == "system":
                     sections["disks"] = {
                         "cards": [sections.pop(k)["drive"] for k in ("disk0", "disk1")]

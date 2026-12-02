@@ -15,11 +15,10 @@ from marvin.core import tunnel
 from marvin.core.config import Route, Settings
 
 
-@contextmanager
-def forward(profile, port, method, params, *, proxy=False, on_client=None):
+def command_for(method, params):
     # Only the OpenAI poll endpoint is emulated. The executable and Marvin's
     # Streamable HTTP endpoint perform the real JSON-RPC exchange.
-    command = {
+    return {
         "request_id": method,
         "shard_token": "test",
         "command_type": "jsonrpc",
@@ -36,8 +35,11 @@ def forward(profile, port, method, params, *, proxy=False, on_client=None):
             "params": params,
         },
     }
+
+
+@contextmanager
+def endpoint(proxy):
     requests = queue.Queue()
-    requests.put(command)
     replies = queue.Queue()
 
     class Backend(BaseHTTPRequestHandler):
@@ -77,13 +79,7 @@ def forward(profile, port, method, params, *, proxy=False, on_client=None):
         backend = servers.enter_context(ThreadingHTTPServer(("127.0.0.1", 0), Backend))
         worker = threading.Thread(target=backend.serve_forever, daemon=True)
         worker.start()
-        client = tunnel.Tunnel(profile, port, "local-test-only")
-        name = "tunnel-client.exe" if os.name == "nt" else "tunnel-client"
-        edgpt_dir = profile / "Programs" / "EDGPT" / "bin"
-        edgpt_dir.mkdir(parents=True, exist_ok=True)
-        binary = edgpt_dir / name
-        shutil.copy2(os.environ["MARVIN_TEST_TUNNEL_CLIENT"], binary)
-        settings = Settings(tunnel_id="tunnel_" + "1" * 32, connect_at_start=True)
+        proxy_port = None
         if proxy:
             # Fixed local upstream only. An absolute-form request proves actual proxy use.
             class TestProxy(BaseHTTPRequestHandler):
@@ -124,16 +120,37 @@ def forward(profile, port, method, params, *, proxy=False, on_client=None):
             )
             threading.Thread(target=http_proxy.serve_forever, daemon=True).start()
             servers.callback(http_proxy.shutdown)
-            settings.route = Route(mode="http", port=http_proxy.server_port)
-        spec = tunnel.launch_spec
-
-        def local_backend(*args):
-            cmd, env = spec(*args)
-            env["CONTROL_PLANE_BASE_URL"] = (
+            proxy_port = http_proxy.server_port
+        try:
+            url = (
                 "http://marvin-control.invalid"
                 if proxy
                 else f"http://127.0.0.1:{backend.server_port}"
             )
+            yield url, proxy_port, requests, replies
+        finally:
+            backend.shutdown()
+            worker.join()
+
+
+@contextmanager
+def forward(profile, port, method, params, *, proxy=False, on_client=None):
+    with endpoint(proxy) as (url, port_proxy, requests, replies):
+        requests.put(command_for(method, params))
+        client = tunnel.Tunnel(profile, port, "local-test-only")
+        name = "tunnel-client.exe" if os.name == "nt" else "tunnel-client"
+        edgpt_dir = profile / "Programs" / "EDGPT" / "bin"
+        edgpt_dir.mkdir(parents=True, exist_ok=True)
+        binary = edgpt_dir / name
+        shutil.copy2(os.environ["MARVIN_TEST_TUNNEL_CLIENT"], binary)
+        settings = Settings(tunnel_id="tunnel_" + "1" * 32, connect_at_start=True)
+        if proxy:
+            settings.route = Route(mode="http", port=port_proxy)
+        spec = tunnel.launch_spec
+
+        def local_backend(*args):
+            cmd, env = spec(*args)
+            env["CONTROL_PLANE_BASE_URL"] = url
             return cmd, env
 
         try:
@@ -151,5 +168,3 @@ def forward(profile, port, method, params, *, proxy=False, on_client=None):
             yield client, binary, replies
         finally:
             client.stop()
-            backend.shutdown()
-            worker.join()

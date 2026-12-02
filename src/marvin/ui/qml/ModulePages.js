@@ -8,8 +8,7 @@ const system = [
     [[kpi("cpu", "Процессор", "cpu"), kpi("gpu", "Видеокарта", "graphics-card"), kpi("ram", "Оперативная память", "memory"), kpi("temperature", "Температура CPU", "thermometer")],
      [part("workstation","pairs","Рабочая станция",{labels:["Операционная система","Процессор","Видеокарта","Видеопамять","Оперативная память","Хранилище"]}),
       part("health","pairs","Состояние системы",{labels:["Время работы","Температура GPU","Сеть","Последнее сканирование"],callout:true})]],
-    [[part("storage","bars","Распределение места",{labels:["Приложения","Windows и системные файлы","Документы и загрузки","Игры","Прочее","Временные файлы"],actions:["Сканировать диск","Посмотреть план очистки"]})],
-     [table("files","Файлы для проверки",["Файл / папка","Размер","Последнее изменение","Доступ"])]],
+    [[table("files","Файлы для проверки",["Файл / папка","Размер","Последнее изменение","Доступ"])]],
     [[table("processes","Процессы",["Процесс","CPU","Память","Категория",""],{search:"Поиск процесса",subtitle:"Завершение процесса может привести к потере несохранённых данных.",rowAction:"Завершить"})]],
     [[table("startup","Запускаются вместе с Windows",["Приложение","Издатель","Влияние","Состояние",""],{subtitle:"Изменение применяется при следующем входе в Windows.",rowAction:"Отключить"})]],
     [[table("services","Службы Windows",["Служба","Состояние","Тип запуска","Доступ",""],{search:"Поиск службы",rowAction:"Остановить"})],
@@ -49,8 +48,13 @@ function measurement(key, h, module, disks, drive, state) {
     case "temperature": return {value:temp(h.cpuTemp), detail:h.cpuTemp == null ? "Нет показаний датчика" : "Датчик доступен"};
     case "workstation": return {badge:"Локальный профиль", fields:fields([h.osName, h.cpuName, h.gpuName, size(h.vramTotal), size(h.ramTotal), disks.map(d => d.path).join(", ")])};
     case "health": return {fields:fields([h.uptime,temp(h.gpuTemp),"—","—"]), callout:state.helper?.message};
-    case "disks": return {cards:disks.map(d => ({title:d.path,path:d.path,detail:d.type,percent:d.percent,foot:size(d.free) + " свободно · " + size(d.used) + " занято"}))};
-    case "storage": return {title:"Распределение места" + (drive ? " на " + drive : "")};
+    case "disks": return {cards:disks.map(d => {
+        const mount = d.path.replace(/\\$/, "");
+        return Object.assign({}, d, {
+            title: d.label ? d.label + " (" + mount + ")" : mount,
+            detail: [d.type, d.system ? "системный" : ""].filter(Boolean).join(" · ")
+        });
+    })};
     case "sources": return {rows:[["Status.json",module.source_time || "—",module.revision ? "Ревизия " + module.revision : "—",{text:module.source_available == null ? "Нет наблюдения" : module.source_available ? "Доступен" : "Нет источника",badge:true,tone:module.source_available ? "success" : "warning"}]]};
     case "journal": return {path:module.source_directory};
     default: return {};

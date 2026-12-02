@@ -13,6 +13,11 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from uuid import uuid4
 
+from pydantic import ValidationError
+
+# Load the settings schema before Qt installs its import introspection in a spawned UI.
+from marvin.core.config import Route, Settings, atomic_write, remember_key
+
 from PySide6.QtCore import (
     QObject,
     Property,
@@ -32,7 +37,6 @@ from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QSystemTrayIcon
 
 from marvin.core import ipc
-from marvin.core.config import Route, Settings, atomic_write, remember_key
 from marvin.core.models import now
 from marvin.mcp.access import GRANTS, OWNERS
 from marvin.mcp.window import PanelRequest, PanelReply, MAX_PNG
@@ -48,6 +52,7 @@ class RuntimePanel(QObject):
     changed = Signal()
     metricsChanged = Signal()
     preferencesChanged = Signal()
+    overlayGeometryChanged = Signal()
     accessChanged = Signal()
     errorChanged = Signal()
     busyChanged = Signal()
@@ -60,6 +65,7 @@ class RuntimePanel(QObject):
     navigate = Signal(str)
     completed = Signal(str, object, object)
     selectedFile = Signal(str)
+    connectionSaved = Signal()
     info = Signal(str)
 
     def __init__(self, channel, access, profile, focus, shutdown, panel_token):
@@ -97,6 +103,11 @@ class RuntimePanel(QObject):
                 )
             except (OSError, ValueError):
                 self.problem = "Параметры оформления повреждены. Использованы значения по умолчанию."
+        # Disk writes must not queue behind IPC, exports, or tunnel diagnostics.
+        self.preference_worker = ThreadPoolExecutor(
+            max_workers=1, thread_name_prefix="appearance"
+        )
+        self.preference_write = None
         self.preference_timer = QTimer(self)
         self.preference_timer.setSingleShot(True)
         self.preference_timer.setInterval(160)
@@ -105,6 +116,7 @@ class RuntimePanel(QObject):
         self.key_error = self.hotkey.install(self.prefs.hotkey)
         self.app.installNativeEventFilter(self.hotkey)
         self.flags = self.read_grants()
+        self.placement = {}
         self.engine = QQmlApplicationEngine()
         self.engine.rootContext().setContextProperty("panel", self)
         self.engine.load(QUrl.fromLocalFile(str(QML / "Main.qml")))
@@ -159,6 +171,9 @@ class RuntimePanel(QObject):
         lambda s: [m.name() for m in s.app.screens() if m.name()],
         notify=preferencesChanged,
     )
+    overlayGeometry = Property(
+        "QVariantMap", lambda s: s.placement, notify=overlayGeometryChanged
+    )
     keyError = Property(str, lambda s: s.key_error, notify=preferencesChanged)
     grants = Property("QVariantList", lambda s: s.flags, notify=accessChanged)
     errorText = Property(str, lambda s: s.problem, notify=errorChanged)
@@ -210,6 +225,8 @@ class RuntimePanel(QObject):
         try:
             value = future.result()
         except Exception as exc:
+            if key in {"status", "events"} and str(exc) == "runtime_busy":
+                return
             if key in {"status", "events"}:
                 if self.snapshot:
                     self.snapshot = {}
@@ -217,6 +234,8 @@ class RuntimePanel(QObject):
                 if self.dialog.get("kind") == "plan":
                     self.set_dialog({})
                 self.error("Нет связи с локальным runtime · " + str(exc))
+            elif key == "appearance":
+                self.error("Не удалось сохранить appearance.json в профиле Marvin.")
             elif not key.startswith("paint-"):
                 self.error(str(exc))
             if key.startswith("paint-"):
@@ -381,12 +400,51 @@ class RuntimePanel(QObject):
 
     @Slot("QVariantMap", str)
     def connectTunnel(self, fields, secret):
+        # A JS object in QVariantMap carries Number as double even for 9090.
+        # Convert only the UI representation. Keep the runtime IPC schema strict.
+        fields = dict(fields)
+        route = fields.get("route")
+        port = route.get("port") if isinstance(route, dict) else None
+        if (
+            isinstance(port, str)
+            and port.isascii()
+            and port.isdecimal()
+            and len(port) <= 5
+        ):
+            route["port"] = int(port)
+        elif isinstance(port, float) and port.is_integer() and 1 <= port <= 65535:
+            route["port"] = int(port)
         try:
             settings = Settings.model_validate(fields)
-            if not settings.tunnel_id:
-                raise ValueError()
-        except ValueError:
-            self.error("Проверьте Tunnel ID, путь к клиенту, адрес и порт прокси.")
+        except ValidationError as exc:
+            labels = {
+                "tunnel_id": "Tunnel ID",
+                "client_path": "Путь к клиенту",
+                "route.port": "Порт прокси",
+                "route.host": "Адрес прокси",
+                "route.mode": "Маршрут",
+            }
+            reasons = {
+                "tunnel_id": "ожидается идентификатор вида tunnel_…",
+                "client_path": "нужна строка от 1 до 1024 символов",
+                "route.port": "введите целое число от 1 до 65535",
+                "route.host": "введите IP-адрес или имя узла без схемы и пути",
+                "route.mode": "выберите прямое подключение, HTTP или SOCKS5",
+            }
+            fields_in_error = [
+                ".".join(map(str, e["loc"])) for e in exc.errors(include_input=False)
+            ]
+            self.error(
+                "\n".join(
+                    f"{labels.get(k, 'Параметры подключения')} — {reasons.get(k, 'неподдерживаемое поле или значение')}."
+                    for k in fields_in_error
+                )
+            )
+            return
+        if not settings.tunnel_id:
+            self.error(
+                "Tunnel ID — в сохранённом профиле нет идентификатора. Введите Tunnel ID."
+            )
             return
         if self.start_action("connect"):
             self.access.configure(set())
@@ -398,7 +456,7 @@ class RuntimePanel(QObject):
                     self.profile, "configure", settings=settings.model_dump()
                 )
 
-            self.schedule("connect", connect)
+            self.schedule("connect", connect, lambda _: self.connectionSaved.emit())
 
     @Slot()
     def browseClient(self):
@@ -793,7 +851,15 @@ class RuntimePanel(QObject):
 
     @Slot(str, int)
     def setNumber(self, key, value):
-        if key in {"width", "font", "offset", "duration", "opacity", "scale"}:
+        if key in {
+            "width",
+            "maxHeightPercent",
+            "font",
+            "offset",
+            "duration",
+            "opacity",
+            "scale",
+        }:
             self.preference(key, value)
 
     @Slot()
@@ -801,6 +867,7 @@ class RuntimePanel(QObject):
         defaults = Preferences().model_dump(
             include={
                 "width",
+                "maxHeightPercent",
                 "font",
                 "offset",
                 "duration",
@@ -839,9 +906,26 @@ class RuntimePanel(QObject):
 
     def persist_preferences(self):
         snapshot = self.prefs.model_dump_json(indent=2).encode()
-        self.schedule(
-            "prefs-" + uuid4().hex, lambda: atomic_write(self.prefs_path, snapshot)
+        self.preference_write = self.preference_worker.submit(
+            atomic_write, self.prefs_path, snapshot
         )
+        self.preference_write.add_done_callback(
+            lambda future: self.completed.emit("appearance", future, None)
+        )
+
+    def flush_preferences(self):
+        if self.preference_timer.isActive():
+            self.preference_timer.stop()
+            self.persist_preferences()
+        if self.preference_write is not None:
+            try:
+                self.preference_write.result()
+            except OSError:
+                # A later quit can retry the current snapshot after a transient lock.
+                self.preference_timer.start()
+                self.error("Не удалось сохранить appearance.json в профиле Marvin.")
+                return False
+        return True
 
     @Slot(str, result="QVariantList")
     def markdown(self, content):
@@ -881,13 +965,25 @@ class RuntimePanel(QObject):
             max(0, (area.width() - 200) // 2),
             max(0, (area.height() - 120) // 2),
         )
-        self.overlay.setScreen(screen)
-        self.overlay.setProperty(
-            "availableHeight",
-            max(110, min(int(area.height() * 0.60), area.height() - 2 * margin)),
+        cap = max(
+            1,
+            min(
+                round(area.height() * self.prefs.maxHeightPercent / 100),
+                area.height() - 2 * margin,
+            ),
         )
-        self.overlay.setWidth(max(1, min(self.prefs.width, area.width() - 2 * margin)))
+        width = max(1, min(self.prefs.width, area.width() - 2 * margin))
+        self.overlay.setProperty("availableHeight", cap)
+        self.overlay.setWidth(width)
         self.overlay.setPosition(area.x() + margin, area.y() + margin)
+        if self.overlay.screen() != screen:
+            self.overlay.setScreen(screen)
+        placement = dict(
+            width=width, maxHeight=cap, margin=margin, screen=screen.name()
+        )
+        if placement != self.placement:
+            self.placement = placement
+            self.overlayGeometryChanged.emit()
 
     def show_message(self, message):
         self.message = message
@@ -929,11 +1025,8 @@ class RuntimePanel(QObject):
             detail=f"{Path(sys.executable).name} · Тестовое окно · {self.fixture.width()} × {self.fixture.height()}",
         )
 
-    @Slot()
-    def previewLongAnswer(self):
-        if self.message.get("id"):
-            self.overlay.show()
-            return
+    @Property("QVariantMap", notify=preferencesChanged)
+    def longPreviewContent(self):
         sample = dict(self.previewContent)
         sample["content_markdown"] = (
             "## Параметры окна\n\n| Параметр | Значение |\n| --- | --- |\n"
@@ -945,11 +1038,18 @@ class RuntimePanel(QObject):
             + self.prefs.model_dump_json(indent=2)
             + "\n```"
         )
-        self.show_message(sample)
+        return sample
+
+    @Slot()
+    def previewLongAnswer(self):
+        if self.message.get("id"):
+            self.overlay.show()
+        else:
+            self.show_message(self.longPreviewContent)
 
     @Slot()
     def previewAnswer(self):
-        if self.message:
+        if self.message.get("id"):
             self.overlay.show()
         else:
             self.show_message(self.previewContent)
@@ -995,13 +1095,14 @@ class RuntimePanel(QObject):
 
     @Slot()
     def quitRuntime(self):
+        if not self.flush_preferences():
+            return
         self.access.configure(set())
         self.request("shutdown")
 
     def close(self):
-        if self.preference_timer.isActive():
-            self.preference_timer.stop()
-            self.persist_preferences()
+        self.flush_preferences()
+        self.preference_worker.shutdown(wait=True)
         self.closed = True
         self.timer.stop()
         self.access.configure(set())

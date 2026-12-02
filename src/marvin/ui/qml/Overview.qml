@@ -257,7 +257,7 @@ ColumnLayout {
     }
     GridLayout {
         Layout.fillWidth: true
-        columns: overview.width < 640 ? 1 : overview.width < 960 ? 2 : 3
+        columns: shell.width <= 700 ? 1 : 3
         uniformCellWidths: true
         columnSpacing: 17
         rowSpacing: 12
@@ -273,7 +273,7 @@ ColumnLayout {
     }
     GridLayout {
         Layout.fillWidth: true
-        columns: overview.compact ? 1 : 2
+        columns: shell.width <= 700 ? 1 : 2
         uniformCellWidths: true
         columnSpacing: 20
         rowSpacing: 16
@@ -340,6 +340,7 @@ ColumnLayout {
                 text: "Событий пока нет"
                 color: Theme.muted
             }
+            Item { Layout.fillHeight: true }
         }
     }
 }

@@ -35,7 +35,12 @@ cards => cards.map(card => {
         return strong && detail ? {text:text(strong),detail:text(detail)} : text(td);
     }));
     data.missions=all(".module-mission").map(el=>({title:text(el.querySelector("h3")), detail:text(el.querySelector("p")),percent:bar(el.querySelector(".progress")),reward:text(el.querySelector(".module-mission-right strong")),deadline:text(el.querySelector(".module-mission-right > span")),progress:text(el.querySelector(".module-mission-progress > span"))}));
-    if (card.matches(".module-disk")) data.drive={title:get("strong"),detail:get("p"),path:get("strong"),percent:bar(card.querySelector(".progress")),foot:text(card.lastElementChild)};
+    if (card.matches(".module-disk")) {
+        const title=get("strong"), path=title.match(/\(([A-Z]:)\)/)[1];
+        const bytes=el=>Math.round(parseFloat(text(el).replace(/\s/g,"").replace(",","."))*2**30);
+        const used=bytes(card.lastElementChild.firstElementChild), free=bytes(card.lastElementChild.lastElementChild);
+        data.drive={title,path,detail:get("p"),type:"NTFS",system:path==="C:",label:title.slice(0,title.indexOf(" (")),overviewLabel:path==="C:"?"Система":"Игры",percent:bar(card.querySelector(".progress")),used,free,total:used+free};
+    }
     if (card.matches(".module-note")) data.note={title:get("h3"),category:get(".badge"),detail:get("p"),foot:get(".module-note-footer")};
     if (card.querySelector(".module-path-input")) data.path=card.querySelector(".module-path-input").value;
     return data;
