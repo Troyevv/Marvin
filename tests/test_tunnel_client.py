@@ -1,0 +1,232 @@
+"""Selection, capability diagnostics and the trust boundary for automatic installs."""
+
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import threading
+import unittest
+import zipfile
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+from marvin.core import tunnel_client as tc
+from marvin.core.config import Route, Settings
+from marvin.core.tunnel import Tunnel, client_environment
+from marvin.ui.panel import RuntimePanel
+
+
+class ClientTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.profile = Path(tmp.name).resolve()
+        self.cancel = threading.Event()
+        self.env = client_environment()
+        self.assertNotIn("CONTROL_PLANE_API_KEY", self.env)
+        self.name = "tunnel-client.exe" if os.name == "nt" else "tunnel-client"
+        self.system = "windows" if os.name == "nt" else "linux"
+
+    def resolve(self, settings):
+        return tc.resolve(settings, self.profile, self.env, Mock(), self.cancel)
+
+    def test_select_edgpt_by_features_and_report_rejected_version(self):
+        old = self.profile / "manual" / self.name
+        old.parent.mkdir()
+        old.touch()
+        edgpt = self.profile / "Programs" / "EDGPT" / "bin" / self.name
+        edgpt.parent.mkdir(parents=True)
+        edgpt.touch()
+
+        def inspect(path, args, env):
+            if args == ["--version"]:
+                return 0, "0.0.13"
+            if args == ["init", "--help"]:
+                return (
+                    0,
+                    "--profile\n--tunnel-id\n--mcp-server-url\n--health-listen-addr",
+                )
+            return 0, "--profile\n--health.listen-addr" + (
+                "" if path == old else "\n--control-plane.http-proxy"
+            )
+
+        with (
+            patch.object(tc, "cli", side_effect=inspect),
+            patch.object(tc, "edgpt_dirs", return_value=[edgpt.parent]),
+            patch.object(tc, "install", side_effect=AssertionError),
+        ):
+            selected, reasons = self.resolve(
+                Settings(client_path=str(old), route=Route(mode="http"))
+            )
+        self.assertEqual(selected, tc.Client(edgpt, "0.0.13", "EDGPT"))
+        self.assertEqual(len(reasons), 1)
+        self.assertIn("0.0.13", reasons[0])
+        self.assertIn("отсутствуют параметры --control-plane.http-proxy", reasons[0])
+
+    def test_required_options_follow_the_route(self):
+        def cli(path, args, env):
+            if args == ["--version"]:
+                return 0, "0.0.13"
+            if args == ["init", "--help"]:
+                return (
+                    0,
+                    "--profile\n--tunnel-id\n--mcp-server-url\n--health-listen-addr",
+                )
+            return 0, "--profile\n--health.listen-addr"
+
+        with patch.object(tc, "cli", side_effect=cli):
+            for mode in ("direct", "socks5"):
+                with self.subTest(mode=mode):
+                    self.assertEqual(
+                        tc.inspect_client(
+                            Path(self.name), mode, self.env, "EDGPT"
+                        ).version,
+                        "0.0.13",
+                    )
+            with self.assertRaisesRegex(
+                ValueError, r"0\.0\.13.*--control-plane.http-proxy"
+            ):
+                tc.inspect_client(Path(self.name), "http", self.env, "EDGPT")
+
+    def test_slow_help_preserves_selected_client(self):
+        path = self.profile / self.name
+        path.touch()
+        with (
+            patch.object(
+                tc,
+                "cli",
+                side_effect=[(0, "0.0.13"), subprocess.TimeoutExpired("init", 4)],
+            ),
+            patch.object(
+                tc, "install", side_effect=AssertionError("unexpected download")
+            ),
+            self.assertRaisesRegex(RuntimeError, r"0\.0\.13.*init --help"),
+        ):
+            self.resolve(Settings(client_path=str(path)))
+
+    def test_panel_keeps_selection_notice_separate_through_recovery(self):
+        view = SimpleNamespace(
+            initial=False,
+            banner=Mock(),
+            client_notice=Mock(),
+            info=Mock(),
+            jobs=[],
+            form_error="",
+        )
+        tunnel = {
+            "stage": None,
+            "notice": "Первый кандидат пропущен",
+            "error": "HTTP 403",
+            "proxy": "direct",
+            "client_source": "EDGPT",
+            "client_version": "0.0.13",
+            "process": "running",
+            "client_readiness": "ready",
+            "mcp_probe": "unknown",
+            "control_plane": "unknown",
+        }
+        data = {
+            "tunnel": tunnel,
+            "settings": Settings().model_dump(),
+            "jobs": [],
+            "modules": [],
+            "mcp": "listening",
+        }
+        RuntimePanel.display(view, data)
+        view.banner.assert_called_once_with("HTTP 403")
+        view.client_notice.setVisible.assert_called_with(True)
+        self.assertIn(tunnel["notice"], view.client_notice.setText.call_args.args[0])
+        tunnel["error"] = None
+        RuntimePanel.display(view, data)
+        view.banner.assert_called_with("")
+        view.client_notice.setVisible.assert_called_with(True)
+
+    def test_verified_fallback_cache_and_failed_replacement(self):
+        data = b"test binary"
+        archive = self.profile / "package.zip"
+        with zipfile.ZipFile(archive, "w") as bundle:
+            bundle.writestr(self.name, data)
+        pins = {self.system: (tc.digest(archive), hashlib.sha256(data).hexdigest())}
+        settings = Settings(route=Route(mode="http", port=3128))
+
+        def fetch(url, route, dest, cancel):
+            self.assertTrue(
+                url.startswith(
+                    "https://github.com/openai/tunnel-client/releases/download/"
+                )
+            )
+            self.assertEqual(route, settings.route)
+            shutil.copyfile(archive, dest)
+
+        with (
+            patch.object(tc, "DIGESTS", pins),
+            patch.object(tc, "candidates", return_value=[]),
+            patch.object(tc, "download", side_effect=fetch) as get,
+            patch.object(
+                tc,
+                "inspect_client",
+                side_effect=lambda path, mode, env, source: tc.Client(
+                    path, "test", source
+                ),
+            ) as inspect,
+        ):
+            selected, _ = self.resolve(settings)
+            self.assertEqual(selected.source, "загрузка Marvin")
+            self.assertEqual(selected.path.read_bytes(), data)
+            self.assertEqual(self.resolve(settings)[0].source, "кэш Marvin")
+            get.assert_called_once()
+            selected.path.write_bytes(b"damaged")
+            archive.write_bytes(b"damaged archive")
+            with self.assertRaisesRegex(ValueError, "SHA-256"):
+                self.resolve(settings)
+            self.assertEqual(inspect.call_count, 2)
+            self.assertEqual(list(selected.path.parent.iterdir()), [selected.path])
+            self.cancel.set()
+            with self.assertRaises(InterruptedError):
+                self.resolve(settings)
+            self.assertEqual(get.call_count, 2)
+
+    def test_connection_denial_and_recovery(self):
+        runtime = Tunnel(self.profile, 8765, "")
+        runtime.child = Mock(pid=123)
+        runtime.child.poll.return_value = None
+        runtime.health = self.profile / "health.url"
+        runtime.health.write_text("http://127.0.0.1:12345")
+        settings = Settings(connect_at_start=True)
+
+        def component(name, status, state, code=None):
+            return json.dumps(
+                {
+                    "component": name,
+                    "state": state,
+                    "status": status,
+                    "details": {"http_status": code},
+                }
+            ).encode()
+
+        mcp = component("mcp", "ok", "ready")
+        with patch("marvin.core.tunnel.http.client.HTTPConnection") as conn:
+            conn.return_value.getresponse.return_value.read.side_effect = [
+                component("control-plane", "degraded", "backoff", 403),
+                mcp,
+                component("control-plane", "ok", "idle"),
+                mcp,
+            ]
+            self.assertIn("HTTP 403", runtime.status(settings)["error"])
+            self.assertIsNone(runtime.status(settings)["error"])
+
+    @unittest.skipUnless(
+        os.environ.get("MARVIN_TEST_LIVE_DOWNLOAD"), "online official release download"
+    )
+    def test_download_real_client_and_reuse_offline(self):
+        with patch.object(tc, "candidates", return_value=[]):
+            selected, _ = self.resolve(Settings())
+            self.assertEqual(selected.source, "загрузка Marvin")
+            self.assertEqual(tc.digest(selected.path), tc.DIGESTS[self.system][1])
+            with patch.object(tc, "download", side_effect=AssertionError):
+                cached, _ = self.resolve(Settings())
+                self.assertEqual(cached.source, "кэш Marvin")
+                self.assertEqual(cached.version, selected.version)

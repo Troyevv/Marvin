@@ -1,0 +1,287 @@
+"""Per-profile bootstrap shared by development and packaged entry points."""
+
+import argparse
+import asyncio
+import json
+import logging
+import multiprocessing
+import os
+import re
+import socket
+import threading
+import time
+from contextlib import AsyncExitStack, closing
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
+
+import pysqlite3
+import uvicorn
+from PySide6.QtCore import QCoreApplication, QLockFile
+
+from .core import ipc
+from .core.config import load, prepare_profile, save
+from .core.jobs import Jobs
+from .core.modules import EventBus, Registry
+from .core.storage import SCHEMAS, Outbox, Store
+from .core.tunnel import Tunnel
+from .mcp.access import LocalAccess
+from .mcp.fixture import Fixture
+from .mcp.probe import Probe, create_server
+from .mcp.window import ProbeWindow
+from .ui.panel import run_panel
+
+logger = logging.getLogger(__name__)
+
+
+class PanelHost:
+    def __init__(self, profile, access):
+        self.profile, self.access = profile, access
+        self.current = None
+
+    @property
+    def process(self):
+        return self
+
+    def is_alive(self):
+        return bool(self.current and self.current.process.is_alive())
+
+    def open(self):
+        if self.is_alive():
+            self.focus.set()
+        else:
+            self.close()
+            context = multiprocessing.get_context("spawn")
+            self.focus = context.Event()
+            self.shutdown = context.Event()
+            self.current = ProbeWindow(
+                self.access, run_panel, (self.profile, self.focus, self.shutdown)
+            )
+
+    def call(self, *args):
+        if not self.is_alive():
+            raise ValueError("source_unavailable")
+        return self.current.call(*args)
+
+    def close(self):
+        self.access.configure(set())
+        if self.current:
+            self.shutdown.set()
+            self.current.close()
+            self.current = None
+
+
+class Management:
+    def __init__(self, profile, server, windows, tunnel, registry, jobs):
+        self.profile, self.server, self.windows = profile, server, windows
+        self.tunnel, self.registry, self.jobs = tunnel, registry, jobs
+        self.settings = load(profile)
+        self.closing = False
+        self.active = asyncio.Lock()
+        self.connecting = None
+        self.cancel = threading.Event()
+
+    def connect(self):
+        if self.settings.connect_at_start:
+            self.cancel.clear()
+            self.connecting = asyncio.create_task(
+                asyncio.to_thread(self.tunnel.start, self.settings, self.cancel)
+            )
+
+    async def disconnect(self):
+        self.cancel.set()
+        if self.connecting:
+            await self.connecting
+            self.connecting = None
+        await asyncio.to_thread(self.tunnel.stop)
+
+    async def configure(self, settings):
+        self.windows.access.configure(set())
+        await self.disconnect()
+        await asyncio.to_thread(save, self.profile, settings)
+        self.settings = settings
+        self.connect()
+
+    async def handle(self, cmd):
+        if self.closing:
+            raise ValueError("runtime_stopping")
+        if self.active.locked():
+            raise ValueError("runtime_busy")
+        async with self.active:
+            return await self.dispatch(cmd)
+
+    async def dispatch(self, cmd):
+        match cmd.op:
+            case "open_ui":
+                await asyncio.to_thread(self.windows.open)
+            case "status":
+                tunnel = await asyncio.to_thread(self.tunnel.status, self.settings)
+                return {
+                    "pid": os.getpid(),
+                    "ui_pid": self.windows.current.process.pid
+                    if self.windows.is_alive()
+                    else None,
+                    "settings": self.settings.model_dump(),
+                    "sqlite": pysqlite3.sqlite_version,
+                    "mcp": "listening"
+                    if self.server.started and not self.server.should_exit
+                    else "starting",
+                    "tunnel": tunnel,
+                    "modules": [m.health() for m in self.registry.modules.values()],
+                    "jobs": await asyncio.to_thread(self.jobs.recent),
+                }
+            case "configure":
+                await self.configure(cmd.settings)
+            case "disconnect":
+                await self.configure(
+                    self.settings.model_copy(update={"connect_at_start": False})
+                )
+            case "module":
+                return await self.registry.change(cmd.name, cmd.running)
+            case "job_start":
+                id_ = await asyncio.to_thread(self.jobs.submit, cmd.kind, cmd.key)
+                self.jobs.wake.set()
+                return {"task_id": id_}
+            case "job_get":
+                return await asyncio.to_thread(self.jobs.get, cmd.id)
+            case "job_cancel":
+                return await asyncio.to_thread(self.jobs.cancel, cmd.id)
+            case "shutdown":
+                self.server.should_exit = True
+        return {}
+
+
+async def run(profile, headless, port):
+    async with AsyncExitStack() as stack:
+        listener = stack.enter_context(closing(socket.socket()))
+        if os.name == "nt":
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        else:
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        listener.bind(("127.0.0.1", port))
+        listener.listen()
+        stores = {}
+        for name in SCHEMAS:
+            try:
+                stores[name] = Store(profile, name)
+            except (pysqlite3.Error, OSError, ValueError) as exc:
+                if name == "core":
+                    raise
+                logger.error(
+                    "Module storage unavailable: %s (%s)", name, type(exc).__name__
+                )
+            else:
+                stack.callback(stores[name].close)
+        access = LocalAccess()
+        windows = PanelHost(profile, access)
+        stack.push_async_callback(asyncio.to_thread, windows.close)
+        probe = Probe(
+            Fixture(profile / "fixture"), windows, access, Outbox(stores["core"])
+        )
+        jobs = Jobs(stores, profile)
+        app = create_server(probe, port, jobs=jobs).streamable_http_app()
+        server = uvicorn.Server(
+            uvicorn.Config(
+                app, log_level="warning", access_log=False, timeout_graceful_shutdown=4
+            )
+        )
+        bus = EventBus()
+        registry = Registry(stores, bus)
+        for name in registry.modules:
+            await registry.change(name, True)
+            stack.push_async_callback(registry.change, name, False)
+        await jobs.start()
+        stack.push_async_callback(jobs.stop)
+        tunnel = Tunnel(profile, port, os.environ.pop("CONTROL_PLANE_API_KEY", ""))
+        management = Management(profile, server, windows, tunnel, registry, jobs)
+        stack.push_async_callback(management.disconnect)
+        ipc_server = ipc.Server(profile, management.handle)
+        serving = asyncio.create_task(server.serve(sockets=[listener]))
+        try:
+            while not server.started and not serving.done():
+                await asyncio.sleep(0.02)
+            if not server.started:
+                raise RuntimeError("MCP startup failed")
+            management.connect()
+            if not headless:
+                await asyncio.to_thread(windows.open)
+            await asyncio.to_thread(ipc_server.start)
+            stack.push_async_callback(ipc_server.close)
+            logger.info("Runtime ready; SQLite %s", pysqlite3.sqlite_version)
+            await serving
+        finally:
+            management.closing = True
+            server.should_exit = True
+            await serving
+            # A caller timeout must not tear down storage while its native operation is in flight.
+            async with management.active:
+                pass
+
+
+def default_profile(dev):
+    return (
+        Path(os.environ.get("LOCALAPPDATA", Path.home() / ".local" / "share"))
+        / "Marvin"
+        / ("dev" if dev else "user")
+    )
+
+
+def main():
+    multiprocessing.freeze_support()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--dev", action="store_true")
+    parser.add_argument("--profile", type=Path)
+    parser.add_argument("--headless", action="store_true")
+    parser.add_argument("--port", type=int, default=8765)
+    actions = parser.add_mutually_exclusive_group()
+    actions.add_argument("--status", action="store_true")
+    actions.add_argument("--stop", action="store_true")
+    actions.add_argument("--restore", nargs=2, metavar=("DATABASE", "BACKUP_ID"))
+    args = parser.parse_args()
+    if not 1 <= args.port <= 65535:
+        parser.error("invalid MCP port")
+    profile = (args.profile or default_profile(args.dev)).resolve()
+    app = QCoreApplication.instance() or QCoreApplication([])
+    prepare_profile(profile)
+    if args.status or args.stop:
+        print(
+            json.dumps(
+                ipc.request(profile, "status" if args.status else "shutdown"),
+                ensure_ascii=True,
+            )
+        )
+        return
+    lock = QLockFile(str(profile / "runtime.lock"))
+    lock.setStaleLockTime(0)
+    if not lock.tryLock(0):
+        if args.restore:
+            raise ValueError("Перед восстановлением завершите Marvin")
+        for attempt in range(30):
+            try:
+                ipc.request(profile, "status" if args.headless else "open_ui")
+                return
+            except (ConnectionError, FileNotFoundError):
+                time.sleep(0.1)
+        raise RuntimeError("Профиль занят, но runtime не ответил")
+    try:
+        handler = RotatingFileHandler(
+            profile / "runtime.log", maxBytes=512000, backupCount=3, encoding="utf8"
+        )
+        logging.basicConfig(
+            level=logging.INFO,
+            handlers=[handler, logging.StreamHandler()],
+            format="%(asctime)s %(levelname)s %(message)s",
+        )
+        if args.restore:
+            name, backup = args.restore
+            if name not in SCHEMAS or not re.fullmatch(
+                "[0-9a-f]{32}|before-restore|before-v[1-9][0-9]*", backup
+            ):
+                parser.error("Укажите имя БД и ID резервной копии")
+            with closing(Store(profile, name)) as store:
+                store.restore(profile / "backups" / backup / store.path.name)
+            logger.info("Restored %s", name)
+        else:
+            asyncio.run(run(profile, args.headless, args.port))
+    finally:
+        lock.unlock()
+        del app

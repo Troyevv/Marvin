@@ -1,0 +1,222 @@
+"""Local management protocol. Each short-lived connection starts with a challenge."""
+
+import asyncio
+import hmac
+import secrets
+import threading
+import time
+from concurrent.futures import TimeoutError as FutureTimeout
+from pathlib import Path
+from typing import Annotated, Literal
+from uuid import uuid4
+
+from pydantic import Field
+from PySide6.QtNetwork import QLocalServer, QLocalSocket
+
+from .config import Model, Settings, atomic_write
+
+LIMIT = 32768
+Id = Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
+
+
+class Basic(Model):
+    op: Literal["status", "open_ui", "disconnect", "shutdown"]
+
+
+class Configure(Model):
+    op: Literal["configure"]
+    settings: Settings
+
+
+class Submit(Model):
+    op: Literal["job_start"]
+    kind: Literal["verify_storage", "backup"]
+    key: Id
+
+
+class JobRequest(Model):
+    op: Literal["job_get", "job_cancel"]
+    id: Id
+
+
+class ModuleRequest(Model):
+    op: Literal["module"]
+    name: Literal["edgpt", "system", "desktop"]
+    running: bool
+
+
+Command = Annotated[
+    Basic | Configure | Submit | JobRequest | ModuleRequest, Field(discriminator="op")
+]
+
+
+class Endpoint(Model):
+    name: str = Field(pattern=r"^marvin-[a-f0-9]{32}$")
+    instance: Id
+
+
+def proof(endpoint, role, nonce):
+    return hmac.digest(
+        bytes.fromhex(endpoint.instance), (role + nonce).encode(), "sha256"
+    ).hex()
+
+
+class Hello(Model):
+    version: Literal[1]
+    proof: str = Field(pattern=r"^[0-9a-f]{64}$")
+    nonce: Id
+
+
+class Request(Hello):
+    id: Id
+    command: Command
+
+
+class Reply(Model):
+    version: Literal[1]
+    id: Id
+    result: dict | None = None
+    error: str | None = None
+
+
+def send(sock, obj):
+    data = obj.model_dump_json().encode()
+    if len(data) > LIMIT:
+        raise ValueError("ipc_size")
+    frame = len(data).to_bytes(4, "big") + data
+    if sock.write(frame) != len(frame):
+        raise ConnectionError("ipc_write")
+    sock.flush()
+    while sock.bytesToWrite():
+        if not sock.waitForBytesWritten(1500):
+            raise ConnectionError("ipc_write")
+
+
+def receive(sock, model, timeout):
+    until = time.monotonic() + timeout
+
+    def exact(count):
+        data = bytearray()
+        while len(data) < count:
+            ms = int((until - time.monotonic()) * 1000)
+            if ms <= 0 or (not sock.bytesAvailable() and not sock.waitForReadyRead(ms)):
+                raise ConnectionError("ipc_timeout")
+            data.extend(sock.read(count - len(data)))
+        return data
+
+    length = int.from_bytes(exact(4), "big")
+    if not 0 < length <= LIMIT:
+        raise ValueError("ipc_size")
+    return model.model_validate_json(bytes(exact(length)))
+
+
+def request(profile: Path, op, **fields):
+    endpoint = Endpoint.model_validate_json((profile / "instance.json").read_bytes())
+    sock = QLocalSocket()
+    sock.setReadBufferSize(LIMIT + 4)
+    try:
+        sock.connectToServer(endpoint.name)
+        if not sock.waitForConnected(1500):
+            raise ConnectionError("runtime_unavailable")
+        hello = receive(sock, Hello, 3)
+        if not secrets.compare_digest(
+            hello.proof, proof(endpoint, "server", hello.nonce)
+        ):
+            raise ConnectionError("instance_changed")
+        item = Request(
+            version=1,
+            nonce=hello.nonce,
+            proof=proof(endpoint, "client", hello.nonce),
+            id=uuid4().hex,
+            command={"op": op, **fields},
+        )
+        send(sock, item)
+        reply = receive(sock, Reply, 12)
+        if reply.id != item.id:
+            raise ValueError("ipc_correlation")
+        if reply.error:
+            raise ValueError(reply.error)
+        return reply.result
+    finally:
+        sock.abort()
+
+
+class Server:
+    def __init__(self, profile, handler):
+        self.profile, self.handler = profile, handler
+        self.endpoint = Endpoint(name="marvin-" + uuid4().hex, instance=uuid4().hex)
+        self.loop = asyncio.get_running_loop()
+        self.stop_event = threading.Event()
+        self.ready = threading.Event()
+        self.failure = None
+        self.thread = threading.Thread(target=self.run, name="local-ipc")
+
+    def start(self):
+        self.thread.start()
+        if not self.ready.wait(5) or self.failure:
+            raise RuntimeError("Ошибка запуска локального IPC") from self.failure
+
+    def run(self):
+        server = QLocalServer()
+        server.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
+        server.setMaxPendingConnections(12)
+        try:
+            if not server.listen(self.endpoint.name):
+                raise RuntimeError(server.errorString())
+            atomic_write(
+                self.profile / "instance.json", self.endpoint.model_dump_json().encode()
+            )
+            self.ready.set()
+            while not self.stop_event.is_set():
+                if not server.hasPendingConnections():
+                    server.waitForNewConnection(150)
+                sock = server.nextPendingConnection()
+                if sock is None:
+                    # Qt's blocking wait can retain the GIL. Give connection workers a turn.
+                    self.stop_event.wait(0.01)
+                    continue
+                try:
+                    sock.setReadBufferSize(LIMIT + 4)
+                    nonce = uuid4().hex
+                    hello = Hello(
+                        version=1,
+                        nonce=nonce,
+                        proof=proof(self.endpoint, "server", nonce),
+                    )
+                    send(sock, hello)
+                    item = receive(sock, Request, 2)
+                    if item.nonce != hello.nonce or not secrets.compare_digest(
+                        item.proof, proof(self.endpoint, "client", hello.nonce)
+                    ):
+                        continue
+                    future = asyncio.run_coroutine_threadsafe(
+                        self.handler(item.command), self.loop
+                    )
+                    try:
+                        result = future.result(10)
+                        reply = Reply(version=1, id=item.id, result=result)
+                    except FutureTimeout:
+                        reply = Reply(
+                            version=1, id=item.id, error="runtime_request_pending"
+                        )
+                    except ValueError as exc:
+                        reply = Reply(version=1, id=item.id, error=str(exc)[:180])
+                    except Exception:  # noqa: BLE001 - isolate a failed management request
+                        reply = Reply(version=1, id=item.id, error="runtime_error")
+                    send(sock, reply)
+                except (OSError, ValueError):
+                    pass
+                finally:
+                    sock.disconnectFromServer()
+                    sock.setParent(None)
+                    del sock
+        except (OSError, ValueError, RuntimeError) as exc:
+            self.failure = exc
+        finally:
+            server.close()
+            (self.profile / "instance.json").unlink(missing_ok=True)
+            self.ready.set()
+
+    async def close(self):
+        self.stop_event.set()
+        await asyncio.to_thread(self.thread.join)

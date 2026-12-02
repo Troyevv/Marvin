@@ -3,8 +3,8 @@
 import multiprocessing as mp
 from typing import Literal
 
-Grant = Literal["read", "image", "write", "message"]
-GRANTS = ("read", "image", "write", "message")
+Grant = Literal["read", "image", "write", "message", "jobs"]
+GRANTS = ("read", "image", "write", "message", "jobs")
 
 
 class LocalAccess:

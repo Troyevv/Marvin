@@ -1,0 +1,52 @@
+name: Runtime
+on: [pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  runtime:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+        client: ['0.0.13', '0.0.21']
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    env:
+      TEST_CLIENT_VERSION: ${{ matrix.client }}
+      QT_QPA_PLATFORM: offscreen
+      MARVIN_NO_PAUSE: '1'
+      MARVIN_TEST_LIVE_DOWNLOAD: '1'
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: 'Marvin исходники'
+      - uses: astral-sh/setup-uv@v7
+      - name: Install locked environment
+        working-directory: 'Marvin исходники'
+        run: uv sync --locked --python 3.12
+      - name: Qt libraries for offscreen Linux tests
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1
+      - name: Fetch verified official client for loopback wire tests
+        shell: pwsh
+        run: |
+          $platform = if ($IsWindows) { 'windows' } else { 'linux' }
+          $version = $env:TEST_CLIENT_VERSION
+          $digest = if ($version -eq '0.0.13') {
+            if ($IsWindows) { '17113162b353906bbb884c3ed7620facba5cc72b5fdc94fd54fd7208c7166edb' } else { 'e71f37b424126513173d5e3590687c0b5ccf6e8ef3fba900104d1f8c60dad906' }
+          } elseif ($IsWindows) { '2faf80ae62b58485fcef534cd3f78cd8b82e71cb04d14c2a5c73dbb4eb6c575a' } else { '9e91a539e3ae1c436d499f216a1d7514b3c86cc7779032f41b2a05821d74b03a' }
+          $archive = Join-Path $env:RUNNER_TEMP 'tunnel.zip'
+          Invoke-WebRequest "https://github.com/openai/tunnel-client/releases/download/v$version/tunnel-client-v$version-$platform-amd64.zip" -OutFile $archive
+          if ((Get-FileHash $archive).Hash -ne $digest) { throw 'tunnel-client checksum mismatch' }
+          $dest = Join-Path $env:RUNNER_TEMP 'official-client'
+          Expand-Archive $archive $dest
+          $binary = Join-Path $dest $(if ($IsWindows) { 'tunnel-client.exe' } else { 'tunnel-client' })
+          if (!$IsWindows) { chmod +x $binary }
+          "MARVIN_TEST_TUNNEL_CLIENT=$binary" >> $env:GITHUB_ENV
+      - name: Integration tests
+        working-directory: 'Marvin исходники'
+        run: uv run --no-sync python -m unittest discover -s tests -v
+      - name: Build wheel and sdist
+        working-directory: 'Marvin исходники'
+        run: uv build

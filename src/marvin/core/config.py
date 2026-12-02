@@ -1,0 +1,123 @@
+"""Versioned profile settings. Only the runtime replaces settings.json."""
+
+import ipaddress
+import os
+import re
+import tempfile
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+class Model(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True)
+
+
+class Route(Model):
+    mode: Literal["direct", "http", "socks5"] = "direct"
+    host: str = "127.0.0.1"
+    port: int = Field(1080, ge=1, le=65535)
+
+    @field_validator("host")
+    @classmethod
+    def valid_host(cls, value):
+        try:
+            return str(ipaddress.ip_address(value))
+        except ValueError:
+            if len(value) > 253 or not all(
+                re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", label)
+                for label in value.split(".")
+            ):
+                raise ValueError("Введите IP-адрес или имя узла без схемы и пути")
+            return value
+
+    def url(self):
+        host = f"[{self.host}]" if ":" in self.host else self.host
+        return f"{self.mode}://{host}:{self.port}"
+
+
+class Settings(Model):
+    version: Literal[1] = 1
+    tunnel_id: str = Field("", pattern=r"^(?:tunnel_[a-zA-Z0-9_-]{1,128})?$")
+    client_path: str = Field("tunnel-client", min_length=1, max_length=1024)
+    route: Route = Field(default_factory=Route)
+    connect_at_start: bool = False
+
+
+def atomic_write(path: Path, data: bytes):
+    fd, name = tempfile.mkstemp(dir=path.parent, prefix="." + path.name)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(name, path)
+    finally:
+        Path(name).unlink(missing_ok=True)
+
+
+def load(profile: Path):
+    try:
+        return Settings.model_validate_json((profile / "settings.json").read_bytes())
+    except FileNotFoundError:
+        return Settings()
+
+
+def save(profile: Path, settings: Settings):
+    atomic_write(profile / "settings.json", settings.model_dump_json(indent=2).encode())
+
+
+def prepare_profile(profile: Path):
+    profile.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if os.name != "nt":
+        if profile.stat().st_uid != os.getuid():
+            raise PermissionError("Профиль принадлежит другому пользователю")
+        profile.chmod(0o700)
+        return
+    import ntsecuritycon
+    import win32api
+    import win32con
+    import win32security as sec
+
+    token = sec.OpenProcessToken(win32api.GetCurrentProcess(), win32con.TOKEN_QUERY)
+    sid = sec.GetTokenInformation(token, sec.TokenUser)[0]
+    acl = sec.ACL()
+    acl.AddAccessAllowedAceEx(sec.ACL_REVISION, 3, ntsecuritycon.FILE_ALL_ACCESS, sid)
+    sec.SetNamedSecurityInfo(
+        str(profile),
+        sec.SE_FILE_OBJECT,
+        sec.DACL_SECURITY_INFORMATION | sec.PROTECTED_DACL_SECURITY_INFORMATION,
+        None,
+        None,
+        acl,
+        None,
+    )
+
+
+def key_path(profile, tunnel_id):
+    return profile / ("key-" + tunnel_id + ".dpapi")
+
+
+def remember_key(profile, tunnel_id, key):
+    if not key:
+        return
+    if os.name != "nt":
+        raise ValueError("На этом стенде задайте CONTROL_PLANE_API_KEY до запуска")
+    import win32crypt
+
+    blob = win32crypt.CryptProtectData(key.encode(), "Marvin", None, None, None, 1)
+    atomic_write(key_path(profile, tunnel_id), blob)
+
+
+def read_key(profile, tunnel_id, fallback):
+    path = key_path(profile, tunnel_id)
+    if os.name == "nt" and path.exists():
+        import win32crypt
+
+        return win32crypt.CryptUnprotectData(path.read_bytes(), None, None, None, 1)[
+            1
+        ].decode()
+    if not fallback:
+        raise ValueError("Введите ключ туннеля в настройках")
+    return fallback

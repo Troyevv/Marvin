@@ -20,6 +20,9 @@ from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import CallToolResult, ImageContent, TextContent, ToolAnnotations
 from pydantic import BaseModel, Field
 
+from marvin.core.config import Settings
+from marvin.core.tunnel import init_client_profile, launch_spec
+
 from .access import Grant, LocalAccess
 from .fixture import Fixture, FixtureState, Marker, Receipt, now
 from .window import ProbeWindow
@@ -76,8 +79,11 @@ def result(data, source, observed_at=None, revision=None):
 
 
 class Probe:
-    def __init__(self, fixture: Fixture, window: ProbeWindow, access: LocalAccess):
+    def __init__(
+        self, fixture: Fixture, window: ProbeWindow, access: LocalAccess, outbox=None
+    ):
         self.fixture = fixture
+        self.outbox = outbox or fixture
         self.window = window
         self.access = access
         self.message_lock = asyncio.Lock()
@@ -97,9 +103,16 @@ class Probe:
         )
         return result(data, "probe_fixture", data.changed_at, str(data.revision))
 
-    def capture(self, epoch):
+    def capture(self, epoch, response_format):
         png, metadata = self.window.call("image", epoch)
         self.check("image", epoch)
+        image = ImageContent(
+            type="image",
+            mimeType="image/png",
+            data=base64.b64encode(png).decode("ascii"),
+        )
+        if response_format == "image":
+            return CallToolResult(content=[image])
         snapshot = Snapshot(**metadata)
         response = result(
             snapshot, snapshot.source, snapshot.captured_at, snapshot.snapshot_id
@@ -107,18 +120,14 @@ class Probe:
         return CallToolResult(
             content=[
                 TextContent(type="text", text=response.model_dump_json()),
-                ImageContent(
-                    type="image",
-                    mimeType="image/png",
-                    data=base64.b64encode(png).decode("ascii"),
-                ),
+                image,
             ],
             structuredContent=response.model_dump(),
         )
 
     def show(self, epoch, message_id, payload):
         self.check("message", epoch)
-        receipt = self.fixture.accept(
+        receipt = self.outbox.accept(
             message_id,
             json.dumps(payload, sort_keys=True),
             lambda: self.check("message", epoch),
@@ -130,19 +139,19 @@ class Probe:
                 if str(exc) not in {"timeout", "source_unavailable", "busy"}:
                     raise
             else:
-                self.fixture.acknowledge(message_id)
+                self.outbox.acknowledge(message_id)
                 receipt.delivery = "displayed"
         return result(receipt, "probe_outbox")
 
     def status(self, epoch, message_id):
         self.check("message", epoch)
-        return result(self.fixture.status(message_id), "probe_outbox")
+        return result(self.outbox.status(message_id), "probe_outbox")
 
 
-def create_server(probe: Probe, port: int = 8765) -> FastMCP:
+def create_server(probe: Probe, port: int = 8765, jobs=None) -> FastMCP:
     # Preserve the upstream SDK, registration model, response mode and transport.
     mcp = FastMCP(
-        "Marvin R1.1",
+        "Marvin" if jobs else "Marvin R1.1",
         stateless_http=True,
         json_response=True,
         host="127.0.0.1",
@@ -176,10 +185,18 @@ def create_server(probe: Probe, port: int = 8765) -> FastMCP:
         )
 
     @mcp.tool(annotations=READ)
-    async def probe_get_image() -> Annotated[CallToolResult, Result[Snapshot]]:
-        """Capture only the probe window. Read its visual code from the PNG."""
+    async def probe_get_image(
+        response_format: Literal["with_metadata", "image"] = "with_metadata",
+    ) -> CallToolResult:
+        """Capture the probe window after local consent. Read the code only from pixels.
+
+        Find the image block in result.content and pass that block to the host's
+        image viewer (in Code Mode: image(block)). structuredContent contains
+        capture metadata only. Set response_format="image" for a PNG-only result.
+        If pixels are unavailable, say so without guessing the code.
+        """
         epoch = probe.check("image")
-        reply = await anyio.to_thread.run_sync(probe.capture, epoch)
+        reply = await anyio.to_thread.run_sync(probe.capture, epoch, response_format)
         probe.check("image", epoch)
         return reply
 
@@ -212,6 +229,45 @@ def create_server(probe: Probe, port: int = 8765) -> FastMCP:
         return await anyio.to_thread.run_sync(
             probe.status, probe.check("message"), message_id
         )
+
+    if jobs:
+
+        @mcp.tool(annotations=WRITE)
+        async def marvin_verify_storage(idempotency_key: Key) -> Result[dict]:
+            """Queue a local integrity check; poll its task ID after reconnecting."""
+            epoch = probe.check("jobs")
+
+            def submit():
+                return jobs.submit(
+                    "verify_storage",
+                    "mcp-" + idempotency_key,
+                    lambda: probe.check("jobs", epoch),
+                )
+
+            task_id = await anyio.to_thread.run_sync(submit)
+            jobs.wake.set()
+            return result({"task_id": task_id}, "task_manager")
+
+        @mcp.tool(annotations=READ)
+        async def marvin_get_task(
+            task_id: Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")],
+        ) -> Result[dict]:
+            """Read progress and result of a storage check submitted through MCP."""
+            epoch = probe.check("jobs")
+            task = await anyio.to_thread.run_sync(jobs.get, task_id, True)
+            probe.check("jobs", epoch)
+            return result(task, "task_manager", task["updated"])
+
+        @mcp.tool(annotations=WRITE)
+        async def marvin_cancel_task(
+            task_id: Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")],
+        ) -> Result[dict]:
+            """Request cancellation of a storage check submitted through MCP."""
+            epoch = probe.check("jobs")
+            task = await anyio.to_thread.run_sync(
+                jobs.cancel, task_id, True, lambda: probe.check("jobs", epoch)
+            )
+            return result(task, "task_manager", task["updated"])
 
     return mcp
 
@@ -259,18 +315,18 @@ async def serve(profile: Path, tunnel_id: str | None, key: str):
             async with sdk_lifespan(app):
                 tunnel = None
                 if tunnel_id:
-                    tunnel = await asyncio.create_subprocess_exec(
-                        "tunnel-client",
-                        "run",
-                        "--control-plane.tunnel-id",
-                        tunnel_id,
-                        "--mcp.server-url",
-                        f"http://127.0.0.1:{port}/mcp",
-                        "--mcp.oauth-discovery=disabled",
-                        "--health.listen-addr",
-                        "127.0.0.1:0",
-                        env={**os.environ, "CONTROL_PLANE_API_KEY": key},
+                    settings = Settings(tunnel_id=tunnel_id)
+                    directory = await asyncio.to_thread(
+                        init_client_profile, "tunnel-client", settings, port, profile
                     )
+                    args, env = launch_spec(
+                        settings,
+                        "tunnel-client",
+                        key,
+                        profile / "probe-health.url",
+                        directory,
+                    )
+                    tunnel = await asyncio.create_subprocess_exec(*args, env=env)
 
                 async def monitor():
                     nonlocal tunnel_error

@@ -139,6 +139,11 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/2a/39/e50c7c3a983047577ee07d2a9e53faf5a69493943ec3f6a384bdc792deb2/httpx-0.28.1-py3-none-any.whl", hash = "sha256:d909fcccc110f8c7faf814ca82a9a4d816bc5a6dbfea25d6591d6985b8ba59ad", size = 73517, upload-time = "2024-12-06T15:37:21.509Z" },
 ]
 
+[package.optional-dependencies]
+socks = [
+    { name = "socksio" },
+]
+
 [[package]]
 name = "httpx-sse"
 version = "0.4.3"
@@ -185,23 +190,29 @@ wheels = [
 ]
 
 [[package]]
-name = "marvin-r11-probe"
+name = "marvin"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "anyio" },
+    { name = "httpx", extra = ["socks"] },
     { name = "mcp" },
     { name = "pydantic" },
     { name = "pyside6-essentials" },
+    { name = "pysqlite3" },
+    { name = "pywin32", marker = "sys_platform == 'win32'" },
     { name = "uvicorn" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "anyio", specifier = ">=4,<5" },
+    { name = "httpx", extras = ["socks"], specifier = ">=0.27,<1" },
     { name = "mcp", specifier = "==1.30.0" },
     { name = "pydantic", specifier = ">=2,<3" },
     { name = "pyside6-essentials", specifier = "==6.11.3" },
+    { name = "pysqlite3", specifier = "==0.6.2" },
+    { name = "pywin32", marker = "sys_platform == 'win32'", specifier = ">=311" },
     { name = "uvicorn", specifier = ">=0.31,<1" },
 ]
 
@@ -311,6 +322,17 @@ wheels = [
 ]
 
 [[package]]
+name = "pysqlite3"
+version = "0.6.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/a8/a5/4987f812f5dc6e7d37c333e889586aa2b01cba9c86b1dd7f712c871f5d88/pysqlite3-0.6.2.tar.gz", hash = "sha256:67b4a2c3e0f3b780cc8e5ac0efdc55a2bb99a63027070b4541eb8acd3dfb55ff", size = 41074, upload-time = "2026-11-05T14:55:47.763Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/a0/c2/f08f611ba449397c99741b33472f7b2023b684a0aa17ab61ae223fcbce31/pysqlite3-0.6.2-cp312-cp312-manylinux_2_28_x86_64.whl", hash = "sha256:ec394252d5bc7936fb8f8338d35a7c9b2d65a8bfedfd285be9ba469a31769f82", size = 4647734, upload-time = "2026-11-05T14:55:17.907Z" },
+    { url = "https://files.pythonhosted.org/packages/96/45/fe8104174eb1e357f00ffcb95e5e12ffe6c4a3e98e3b6e77a844956cb293/pysqlite3-0.6.2-cp312-cp312-musllinux_1_2_x86_64.whl", hash = "sha256:5fd1a3631cd4cfbad5ec8adfac42a551b10d939cf083f4610dc4ff6bba1619c3", size = 4644060, upload-time = "2026-11-05T14:55:19.084Z" },
+    { url = "https://files.pythonhosted.org/packages/4b/1d/7647edeae4573731f84fd1351f8060f6571a09e80a6e1d71599f1a3b7eab/pysqlite3-0.6.2-cp312-cp312-win_amd64.whl", hash = "sha256:2002e06f965e44e47359f4a8cf243e4630b387eedbc293875c4a3c41f31ffa1b", size = 954506, upload-time = "2026-11-05T14:55:21.643Z" },
+]
+
+[[package]]
 name = "python-dotenv"
 version = "1.2.4"
 source = { registry = "https://pypi.org/simple" }
@@ -370,6 +392,15 @@ source = { registry = "https://pypi.org/simple" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/7c/4a/696e3a9ed26436b1b41ca22dd21e7bce214ba1a1e1dea5c84b5627444c65/shiboken6-6.11.3-cp310-abi3-manylinux_2_34_x86_64.whl", hash = "sha256:e601c957011345c741b88f661a12486f478db881d6777bdf37e3dc7a8d3387c6", size = 272494, upload-time = "2026-10-26T12:51:37.61Z" },
     { url = "https://files.pythonhosted.org/packages/ec/f7/db1cb2ce128d5b7d5397cafdf666520db4466cf41d9c04aa7cb299341051/shiboken6-6.11.3-cp310-abi3-win_amd64.whl", hash = "sha256:1d38919492d08417b7579ad077bc81110d05183d21eb21d66316bc556140a8a3", size = 1226691, upload-time = "2026-10-26T12:51:40.517Z" },
+]
+
+[[package]]
+name = "socksio"
+version = "1.0.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/f8/5c/48a7d9495be3d1c651198fd99dbb6ce190e2274d0f28b9051307bdec6b85/socksio-1.0.0.tar.gz", hash = "sha256:f88beb3da5b5c38b9890469de67d0cb0f9d494b78b106ca1845f96c10b91c4ac", size = 19055, upload-time = "2020-04-17T15:50:34.664Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/37/c3/6eeb6034408dac0fa653d126c9204ade96b819c936e136c5e8a6897eee9c/socksio-1.0.0-py3-none-any.whl", hash = "sha256:95dc1f15f9b34e8d7b16f06d74b8ccf48f609af32ab33c608d08761c5dcbb1f3", size = 12763, upload-time = "2020-04-17T15:50:31.878Z" },
 ]
 
 [[package]]
