@@ -3,6 +3,8 @@
 import base64
 import json
 import multiprocessing
+import os
+import tempfile
 import secrets
 import socket
 import time
@@ -70,6 +72,9 @@ class RuntimePanel(QObject):
         )
         self.sensor_worker = ThreadPoolExecutor(
             max_workers=1, thread_name_prefix="panel-counters"
+        )
+        self.export_worker = ThreadPoolExecutor(
+            max_workers=1, thread_name_prefix="panel-export"
         )
         self.sensors = Telemetry()
         self.pending = {}
@@ -173,6 +178,8 @@ class RuntimePanel(QObject):
         if key in self.pending or self.closed:
             return
         worker = self.sensor_worker if sensor else self.executor
+        if key == "export":
+            worker = self.export_worker
         self.pending[key] = callback
         job = worker.submit(fn)
         job.add_done_callback(lambda done: self.completed.emit(key, done, None))
@@ -730,28 +737,46 @@ class RuntimePanel(QObject):
             return
 
         def export():
-            rows, cursor = [], 0
-            while True:
-                page = history_rows(
-                    ipc.request(
-                        self.profile, "history", before=cursor, panel_token=self.token
-                    )
-                )
-                for row in page["items"]:
-                    if row["kind"] == "message":
-                        row["message"] = ipc.request(
-                            self.profile,
-                            "message_get",
-                            id=row["object_id"],
-                            panel_token=self.token,
-                        )
-                rows.extend(page["items"])
-                cursor = page["next"]
-                if not cursor:
-                    break
-            atomic_write(
-                Path(dest), json.dumps(rows, ensure_ascii=False, indent=2).encode()
+            target = Path(dest)
+            cursor, first = 0, True
+            fd, temporary = tempfile.mkstemp(
+                dir=target.parent, prefix="." + target.name
             )
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as file:
+                    file.write("[")
+                    while not self.closed:
+                        page = history_rows(
+                            ipc.request(
+                                self.profile,
+                                "history",
+                                before=cursor,
+                                panel_token=self.token,
+                            )
+                        )
+                        for row in page["items"]:
+                            if row["kind"] == "message":
+                                row["message"] = ipc.request(
+                                    self.profile,
+                                    "message_get",
+                                    id=row["object_id"],
+                                    panel_token=self.token,
+                                )
+                            if not first:
+                                file.write(",")
+                            json.dump(row, file, ensure_ascii=False, indent=2)
+                            first = False
+                        cursor = page["next"]
+                        if not cursor:
+                            break
+                    if self.closed:
+                        return
+                    file.write("]\n")
+                    file.flush()
+                    os.fsync(file.fileno())
+                os.replace(temporary, target)
+            finally:
+                Path(temporary).unlink(missing_ok=True)
 
         self.schedule(
             "export", export, lambda _: self.info.emit("История экспортирована")
@@ -907,6 +932,7 @@ class RuntimePanel(QObject):
         self.hotkey.close()
         self.sensor_worker.submit(self.sensors.close)
         self.sensor_worker.shutdown(wait=True)
+        self.export_worker.shutdown(wait=True)
         self.executor.shutdown(wait=True)
         self.channel.close()
         delete(self.engine)

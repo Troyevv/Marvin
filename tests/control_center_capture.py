@@ -84,7 +84,7 @@ def capture_panel(channel, access, profile, focus, shutdown, token):
                 return
         raise AssertionError("Ожидание: " + str(check))
 
-    def shot(name, window=win):
+    def shot(name, window=win, *, scroll_to_end=None):
         # Each image is a render at its target geometry, never a scaled screenshot.
         original = window.size()
         if window is win:
@@ -101,6 +101,16 @@ def capture_panel(channel, access, profile, focus, shutdown, token):
             else:
                 window.setWidth(width)
             spin(0.12)
+            if scroll_to_end is not None:
+                scroll_to_end.setProperty(
+                    "contentY",
+                    max(
+                        0,
+                        scroll_to_end.property("contentHeight")
+                        - scroll_to_end.height(),
+                    ),
+                )
+                spin(0.08)
             img = window.grabWindow()
             assert not img.isNull() and img.width() > 100
             directory = out / folder
@@ -233,11 +243,14 @@ def capture_panel(channel, access, profile, focus, shutdown, token):
             )
         shot("answer", panel.overlay)
         body = visual_item(panel.overlay, "answerMarkdown")
-        body.setProperty(
-            "contentY", max(0, body.property("contentHeight") - body.height())
-        )
-        shot("answer-code", panel.overlay)
-        panel.closeAnswer("history")
+        shot("answer-code", panel.overlay, scroll_to_end=body)
+        click(panel.overlay, "pinAnswer")
+        assert not panel.overlay.property("pinned")
+        click(panel.overlay, "pinAnswer")
+        assert panel.overlay.property("pinned")
+        click(panel.overlay, "copyAnswer")
+        assert app.clipboard().text() == payload["content_markdown"]
+        click(panel.overlay, "openAnswerHistory")
         wait(lambda: panel.dialog.get("kind") == "message")
         shot("message-history", panel.consent)
         panel.closeDialog()
@@ -279,7 +292,7 @@ def capture_panel(channel, access, profile, focus, shutdown, token):
         scroll.setProperty(
             "contentY", scroll.property("contentHeight") - scroll.height()
         )
-        shot("plan-details", panel.consent)
+        shot("plan-details", panel.consent, scroll_to_end=scroll)
         details.setProperty("expanded", False)
         scroll.setProperty("contentY", 0)
         click(panel.consent, "approveDecision")

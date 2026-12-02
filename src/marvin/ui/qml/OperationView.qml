@@ -77,7 +77,7 @@ ColumnLayout {
     }
     GridLayout {
         Layout.fillWidth: true
-        columns: op.width < 460 ? 1 : 2
+        columns: op.width < 360 ? 1 : 2
         uniformCellWidths: true
         columnSpacing: 10
         rowSpacing: 8

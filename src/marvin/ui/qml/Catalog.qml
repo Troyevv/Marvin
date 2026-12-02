@@ -77,7 +77,7 @@ ColumnLayout {
             MarvinButton {
                 text: "Подключение"
                 variant: "ghost"
-                onClicked: shell.go("overview")
+                onClicked: shell.go("settings", "", 0)
             }
         }
     }

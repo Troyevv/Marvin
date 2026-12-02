@@ -190,7 +190,7 @@ Window {
                         value: 100 * (dialog.d.checkpoint || 0) / Math.max(1, dialog.d.total || 0)
                     }
                     Repeater {
-                        model: dialog.d.result?.databases || []
+                        model: dialog.d.result?.verified || dialog.d.result?.databases || []
                         Fact {
                             required property string modelData
                             Layout.fillWidth: true

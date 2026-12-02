@@ -88,6 +88,7 @@ Window {
                     Layout.fillWidth: true
                 }
                 MarvinButton {
+                    objectName: "pinAnswer"
                     glyph: "push-pin"
                     hint: overlay.pinned ? "Открепить" : "Закрепить"
                     selected: overlay.pinned
@@ -131,12 +132,14 @@ Window {
                     Layout.fillWidth: true
                 }
                 MarvinButton {
+                    objectName: "copyAnswer"
                     glyph: "copy"
                     hint: "Скопировать ответ"
                     variant: "ghost"
                     onClicked: panel.copy(panel.answer.content_markdown)
                 }
                 MarvinButton {
+                    objectName: "openAnswerHistory"
                     glyph: "arrow-square-out"
                     text: "История"
                     typeSize: 13
