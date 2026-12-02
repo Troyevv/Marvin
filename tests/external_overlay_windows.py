@@ -158,6 +158,18 @@ def exercise(profile, out, name):
                 return update(mid, 1, "create", title=title, source="Внешний MCP-клиент",
                               response={"version":1,"blocks":[{"type":"markdown","text":"Окно открыто. Ожидается следующий блок."}]})
 
+            # HTTP starts before the UI supervisor restores this private profile's grant.
+            # An absent message returns source_unavailable only after the real grant check.
+            def ready_to_deliver():
+                result = rpc("tools/call", dict(name=TOOLS[3], arguments={"message_id":"never-created"}))
+                code = result["structuredContent"].get("code")
+                if code == "permission_denied":
+                    time.sleep(.25)
+                    return False
+                assert code == "source_unavailable", result
+                return True
+
+            wait_for(ready_to_deliver, 45)
             # Hide the CI runner console on this disposable desktop before capturing pixels.
             def hide_console(hwnd, _):
                 if win32gui.GetClassName(hwnd) in ("CASCADIA_HOSTING_WINDOW_CLASS", "ConsoleWindowClass"):
