@@ -5,7 +5,7 @@ set "MARVIN_PY=.venv\Scripts\python.exe"
 if not exist "%MARVIN_PY%" goto setup
 set "PYTHONPATH=%CD%\src"
 set "PYTHONNOUSERSITE=1"
-"%MARVIN_PY%" -c "import sys, struct; assert sys.version_info[:2]==(3,12) and struct.calcsize('P')==8; import marvin.runtime, win32job, win32security, win32crypt"
+"%MARVIN_PY%" -c "import sys, struct; assert sys.version_info[:2]==(3,12) and struct.calcsize('P')==8; import marvin.runtime, socksio, win32job, win32security, win32crypt"
 if errorlevel 1 goto setup
 "%MARVIN_PY%" -m marvin --dev %*
 set "MARVIN_EXIT=%errorlevel%"

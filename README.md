@@ -7,7 +7,7 @@
 ## Первый запуск на Windows
 
 1. В корне репозитория выполните `uv sync --locked --python 3.12` с Python 3.12 x64 и uv.
-2. Дважды щёлкните **start_dev.bat**. В панели выберите официальный tunnel-client 0.0.21, введите Tunnel ID и ключ Marvin. Выберите direct, HTTP или SOCKS5, затем **Сохранить и подключить**.
+2. Дважды щёлкните **start_dev.bat**. Введите Tunnel ID и ключ Marvin. Панель автоматически найдёт совместимый клиент EDGPT или загрузит проверенный официальный клиент. Выберите direct, HTTP или SOCKS5, затем **Сохранить и подключить**.
 3. В ChatGPT выберите **Connection → Tunnel → No authentication**, разрешите чтение маркера в локальном окне и вызовите `probe_get_state`. [Подключение, Amnezia, диагностика и приёмка](docs/integration/R1.2.md)
 
 ## Что входит в v1

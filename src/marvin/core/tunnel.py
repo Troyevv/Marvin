@@ -4,14 +4,16 @@ import http.client
 import json
 import os
 import re
-import shutil
 import socket
 import subprocess
+import tempfile
+import threading
 from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import uuid4
 
-from .config import read_key
+from .config import Route, read_key
+from .tunnel_client import check_cancelled, resolve
 
 # Windows process creation flags from processthreadsapi.h.
 CREATE_SUSPENDED = 0x00000004
@@ -23,7 +25,7 @@ else:
     NativeError = OSError
 
 
-def launch_spec(settings, binary, key, health, port):
+def client_environment():
     # Whitelist OS essentials. In particular neither EDGPT profiles, MCP proxy
     # variables nor machine-wide proxy environment overrides cross this boundary.
     allowed = {
@@ -41,7 +43,11 @@ def launch_spec(settings, binary, key, health, port):
         "SSL_CERT_FILE",
         "SSL_CERT_DIR",
     }
-    env = {k: v for k, v in os.environ.items() if k.upper() in allowed}
+    return {k: v for k, v in os.environ.items() if k.upper() in allowed}
+
+
+def launch_spec(settings, binary, key, health, port):
+    env = client_environment()
     env.update(CONTROL_PLANE_API_KEY=key, NO_PROXY="127.0.0.1,localhost,::1")
     args = [
         binary,
@@ -143,6 +149,65 @@ def component(port, name):
     return "unknown"
 
 
+def spawn(args, env, profile):
+    if os.name == "nt":
+        return WindowsChild(args, env, profile)
+    return subprocess.Popen(
+        args,
+        env=env,
+        cwd=profile,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+
+def terminate(child):
+    if os.name == "nt":
+        child.stop()
+    elif child.poll() is None:
+        child.terminate()
+        try:
+            child.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            child.kill()
+            child.wait()
+
+
+def verify_socks(binary, settings, port, profile, cancel):
+    # HTTPS_PROXY is an environment capability, absent from the CLI flag list.
+    # Observe a greeting on loopback before giving this executable the actual key.
+    with socket.socket() as listener, tempfile.TemporaryDirectory(dir=profile) as tmp:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        listener.settimeout(4)
+        probe = settings.model_copy(
+            update={
+                "tunnel_id": "tunnel_" + "0" * 32,
+                "route": Route(mode="socks5", port=listener.getsockname()[1]),
+            }
+        )
+        args, env = launch_spec(
+            probe, str(binary), "local-probe-only", Path(tmp) / "health", port
+        )
+        args.extend(["--control-plane.base-url", "https://marvin-route-check.invalid"])
+        check_cancelled(cancel)
+        child = spawn(args, env, tmp)
+        try:
+            with listener.accept()[0] as peer:
+                peer.settimeout(2)
+                with peer.makefile("rb") as stream:
+                    if stream.read(1) == b"\x05":
+                        count = int.from_bytes(stream.read(1))
+                        if count and 0 in stream.read(count):
+                            return
+        except TimeoutError:
+            pass
+        finally:
+            terminate(child)
+        raise ValueError("не подтверждена передача через HTTPS_PROXY по SOCKS5")
+
+
 class Tunnel:
     """All methods are serialized by the runtime management dispatcher."""
 
@@ -152,55 +217,50 @@ class Tunnel:
         self.health = None
         self.error = None
 
-    def start(self, settings):
+        self.client = None
+        self.stage = None
+        self.notices = []
+
+    def progress(self, stage, notices):
+        self.stage = stage
+        self.notices = list(notices)
+
+    def start(self, settings, cancel=None):
         self.stop()
         if not settings.connect_at_start:
             return
+        if cancel is None:
+            cancel = threading.Event()
+        self.stage = "Проверка совместимости tunnel-client…"
         try:
             if not settings.tunnel_id:
                 raise ValueError("Укажите Tunnel ID")
-            binary = shutil.which(settings.client_path)
-            if not binary:
-                raise ValueError("Укажите путь к официальному tunnel-client")
-
-            binary = str(Path(binary).resolve())
+            key = read_key(self.profile, settings.tunnel_id, self.fallback_key)
+            self.client, self.notices = resolve(
+                settings,
+                self.profile,
+                client_environment(),
+                self.progress,
+                cancel,
+                lambda path: verify_socks(
+                    path, settings, self.port, self.profile, cancel
+                ),
+            )
+            check_cancelled(cancel)
             self.health = self.profile / ("health-" + uuid4().hex + ".url")
             args, env = launch_spec(
-                settings,
-                binary,
-                read_key(self.profile, settings.tunnel_id, self.fallback_key),
-                self.health,
-                self.port,
+                settings, str(self.client.path), key, self.health, self.port
             )
-            version = subprocess.run(
-                [binary, "--version"],
-                check=False,
-                env={k: v for k, v in env.items() if k != "CONTROL_PLANE_API_KEY"},
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
-                timeout=3,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            )
-            if version.returncode or not re.match(
-                rb"^0\.0\.21(?:\+|\s|$)", version.stdout
-            ):
-                raise ValueError("Требуется проверенный tunnel-client 0.0.21")
-            if os.name == "nt":
-                self.child = WindowsChild(args, env, self.profile)
-            else:
-                self.child = subprocess.Popen(
-                    args,
-                    env=env,
-                    cwd=self.profile,
-                    stdin=subprocess.DEVNULL,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                )
+            self.child = spawn(args, env, self.profile)
+        except InterruptedError:
+            return
         except ValueError as exc:
             self.error = str(exc)
         except (NativeError, OSError, subprocess.SubprocessError) as exc:
             self.error = f"Ошибка запуска tunnel-client ({type(exc).__name__})"
+
+        finally:
+            self.stage = None
 
     def status(self, settings):
         route = settings.route
@@ -215,6 +275,10 @@ class Tunnel:
             "proxy": proxy,
             "process": "stopped",
             "pid": None,
+            "stage": self.stage,
+            "notice": "\n".join(self.notices),
+            "client_version": self.client.version if self.client else None,
+            "client_source": self.client.source if self.client else None,
             "control_plane": "unknown",
             "mcp_probe": "unknown",
             "error": self.error,
@@ -223,7 +287,8 @@ class Tunnel:
             code = self.child.poll()
             if code is not None:
                 result.update(
-                    process="exited", error=f"tunnel-client завершился с кодом {code}"
+                    process="exited",
+                    error=f"tunnel-client {self.client.version} завершился с кодом {code}. Проверьте Tunnel ID, ключ и выбранный маршрут, затем повторите подключение.",
                 )
             else:
                 result["process"] = "running"
@@ -241,20 +306,28 @@ class Tunnel:
                         )
                 except (OSError, ValueError):
                     pass
+        if not result["error"] and settings.connect_at_start:
+            if proxy == "unreachable":
+                result["error"] = (
+                    f"Прокси {route.host}:{route.port} недоступен. Запустите прокси и проверьте порт в настройках."
+                )
+            elif result["control_plane"].startswith(("degraded/", "error/")):
+                result["error"] = (
+                    "Нет связи с OpenAI. Проверьте соединение, Tunnel ID и ключ туннеля."
+                )
+            elif result["mcp_probe"].startswith(("degraded/", "error/")):
+                result["error"] = (
+                    "Клиент не смог подключиться к локальному MCP. Проверьте адрес и состояние runtime."
+                )
         return result
 
     def stop(self):
         if self.child:
-            if os.name == "nt":
-                self.child.stop()
-            elif self.child.poll() is None:
-                self.child.terminate()
-                try:
-                    self.child.wait(timeout=2)
-                except subprocess.TimeoutExpired:
-                    self.child.kill()
-                    self.child.wait()
+            terminate(self.child)
             self.child = None
         if self.health:
             self.health.unlink(missing_ok=True)
         self.error = None
+        self.client = None
+        self.notices = []
+        self.stage = None

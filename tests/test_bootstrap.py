@@ -243,8 +243,17 @@ class BootstrapTest(unittest.TestCase):
                             return
                 self.fail("No CONNECT from the configured tunnel-client")
 
+            def wait_for_client():
+                def running():
+                    state = self.ready()
+                    self.assertIsNone(state["tunnel"]["error"], state["tunnel"])
+                    return state if state["tunnel"]["process"] == "running" else None
+
+                return eventually(running)
+
             launch()
             ipc.request(self.profile, "configure", settings=settings.model_dump())
+            wait_for_client()
             confirm_route()
             self.stop()
             # Discard pending connections from the first process before restarting it.
@@ -257,7 +266,7 @@ class BootstrapTest(unittest.TestCase):
             observer.settimeout(6)
             state = launch()
             self.assertEqual(state["settings"], settings.model_dump())
-            self.assertEqual(state["tunnel"]["process"], "running")
+            state = wait_for_client()
             confirm_route()
             if os.name == "nt":
                 import win32api

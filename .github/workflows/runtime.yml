@@ -13,6 +13,7 @@ jobs:
     env:
       QT_QPA_PLATFORM: offscreen
       MARVIN_NO_PAUSE: '1'
+      MARVIN_TEST_LIVE_DOWNLOAD: '1'
       PYTHONUTF8: '1'
     steps:
       - uses: actions/checkout@v6

@@ -8,6 +8,7 @@ import multiprocessing
 import os
 import re
 import socket
+import threading
 import time
 from contextlib import AsyncExitStack, closing
 from logging.handlers import RotatingFileHandler
@@ -76,13 +77,29 @@ class Management:
         self.settings = load(profile)
         self.closing = False
         self.active = asyncio.Lock()
+        self.connecting = None
+        self.cancel = threading.Event()
+
+    def connect(self):
+        if self.settings.connect_at_start:
+            self.cancel.clear()
+            self.connecting = asyncio.create_task(
+                asyncio.to_thread(self.tunnel.start, self.settings, self.cancel)
+            )
+
+    async def disconnect(self):
+        self.cancel.set()
+        if self.connecting:
+            await self.connecting
+            self.connecting = None
+        await asyncio.to_thread(self.tunnel.stop)
 
     async def configure(self, settings):
         self.windows.access.configure(set())
-        await asyncio.to_thread(self.tunnel.stop)
+        await self.disconnect()
         await asyncio.to_thread(save, self.profile, settings)
         self.settings = settings
-        await asyncio.to_thread(self.tunnel.start, settings)
+        self.connect()
 
     async def handle(self, cmd):
         if self.closing:
@@ -175,8 +192,8 @@ async def run(profile, headless, port):
         await jobs.start()
         stack.push_async_callback(jobs.stop)
         tunnel = Tunnel(profile, port, os.environ.pop("CONTROL_PLANE_API_KEY", ""))
-        stack.push_async_callback(asyncio.to_thread, tunnel.stop)
         management = Management(profile, server, windows, tunnel, registry, jobs)
+        stack.push_async_callback(management.disconnect)
         ipc_server = ipc.Server(profile, management.handle)
         serving = asyncio.create_task(server.serve(sockets=[listener]))
         try:
@@ -184,7 +201,7 @@ async def run(profile, headless, port):
                 await asyncio.sleep(0.02)
             if not server.started:
                 raise RuntimeError("MCP startup failed")
-            await asyncio.to_thread(tunnel.start, management.settings)
+            management.connect()
             if not headless:
                 await asyncio.to_thread(windows.open)
             await asyncio.to_thread(ipc_server.start)

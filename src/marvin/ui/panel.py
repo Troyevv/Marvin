@@ -4,7 +4,7 @@ import multiprocessing
 from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -44,7 +44,17 @@ class RuntimePanel(LocalPanel):
         self.tray = None
         self.config = QWidget()
         form = QFormLayout(self.config)
+        self.alert = QLabel()
+        self.alert.setTextFormat(Qt.TextFormat.PlainText)
+        self.alert.setWordWrap(True)
+        self.alert.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.alert.hide()
+        self.layout().insertWidget(0, self.alert)
+        self.form_error = ""
         self.binary = QLineEdit()
+        self.binary.setPlaceholderText(
+            "Автоматически · EDGPT или проверенный клиент Marvin"
+        )
         browse = QPushButton("Обзор…")
         browse.clicked.connect(self.browse)
         row = QHBoxLayout()
@@ -105,7 +115,7 @@ class RuntimePanel(LocalPanel):
         stop = QPushButton("Завершить Marvin")
         stop.clicked.connect(lambda: self.command("shutdown"))
         form.addRow(stop)
-        self.layout().insertWidget(0, self.config)
+        self.layout().insertWidget(1, self.config)
         if QSystemTrayIcon.isSystemTrayAvailable():
             self.tray = QSystemTrayIcon(
                 self.style().standardIcon(QStyle.StandardPixmap.SP_ComputerIcon), self
@@ -153,7 +163,7 @@ class RuntimePanel(LocalPanel):
             return
         try:
             settings = Settings(
-                client_path=self.binary.text().strip(),
+                client_path=self.binary.text().strip() or "tunnel-client",
                 tunnel_id=self.tunnel_id.text().strip(),
                 route={
                     "mode": self.mode.currentText(),
@@ -165,7 +175,8 @@ class RuntimePanel(LocalPanel):
             if not settings.tunnel_id:
                 raise ValueError()
         except ValueError:
-            self.info.setText("Проверьте Tunnel ID, путь к клиенту, адрес и порт.")
+            self.form_error = "Проверьте Tunnel ID, путь к клиенту, адрес и порт."
+            self.banner(self.form_error)
             return
 
         def apply(key):
@@ -174,12 +185,15 @@ class RuntimePanel(LocalPanel):
                 self.profile, "configure", settings=settings.model_dump()
             )
 
+        self.form_error = ""
+        self.banner("")
         self.disable()
         self.schedule(apply, self.key.text())
         self.key.clear()
 
     def disconnect_client(self):
         self.disable()
+        self.form_error = ""
         self.command("disconnect")
 
     def cancel(self):
@@ -220,7 +234,9 @@ class RuntimePanel(LocalPanel):
                 if "settings" in data:
                     self.display(data)
             except Exception as exc:  # noqa: BLE001 - surface native DPAPI and IPC diagnostics
-                self.info.setText(f"Ошибка локального управления · {exc}")
+                if self.busy_action:
+                    self.form_error = str(exc)
+                self.banner(f"Ошибка локального управления · {exc}")
                 self.poll.setInterval(3500)
             self.pending = None
             self.busy_action = False
@@ -230,10 +246,29 @@ class RuntimePanel(LocalPanel):
         self.pending = self.executor.submit(ipc.request, self.profile, "status")
         self.poll.setInterval(700)
 
+    def banner(self, message, warning=False):
+        text = (
+            ("Подключение · " if warning else "Ошибка · ") + message if message else ""
+        )
+        if self.alert.text() == text:
+            return
+        self.alert.setText(text)
+        self.alert.setVisible(bool(text))
+        self.alert.setStyleSheet(
+            "padding: 8px; font-weight: bold; color: white; background: "
+            + ("#735400" if warning else "#952929")
+        )
+        if text and self.tray and not self.isVisible():
+            self.tray.showMessage(
+                "Marvin · Подключение", text, QSystemTrayIcon.MessageIcon.Warning
+            )
+
     def display(self, data):
         settings = Settings.model_validate(data["settings"])
         if self.initial:
-            self.binary.setText(settings.client_path)
+            self.binary.setText(
+                "" if settings.client_path == "tunnel-client" else settings.client_path
+            )
             self.tunnel_id.setText(settings.tunnel_id)
             self.mode.setCurrentText(settings.route.mode)
             self.host.setText(settings.route.host)
@@ -246,8 +281,16 @@ class RuntimePanel(LocalPanel):
             f"Связь с OpenAI · {tunnel['control_plane']}",
             "   ".join(f"{m['name']} · {m['state']}" for m in data["modules"]),
         ]
-        if tunnel["error"]:
-            lines.append(tunnel["error"])
+        if tunnel["stage"]:
+            lines.insert(0, tunnel["stage"])
+        if tunnel["client_version"]:
+            lines.append(
+                f"Клиент {tunnel['client_version']} · {tunnel['client_source']}"
+            )
+        errors = list(filter(None, [self.form_error, tunnel["error"]]))
+        if tunnel["notice"] and tunnel["notice"] not in (tunnel["error"] or ""):
+            errors.append(tunnel["notice"])
+        self.banner("\n".join(errors), warning=not (self.form_error or tunnel["error"]))
         self.info.setText("\n".join(lines))
         if data["jobs"] != self.jobs:
             self.jobs = data["jobs"]

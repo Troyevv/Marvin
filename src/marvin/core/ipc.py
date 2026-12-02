@@ -172,6 +172,8 @@ class Server:
                     server.waitForNewConnection(150)
                 sock = server.nextPendingConnection()
                 if sock is None:
+                    # Qt's blocking wait can retain the GIL. Give connection workers a turn.
+                    self.stop_event.wait(0.01)
                     continue
                 try:
                     sock.setReadBufferSize(LIMIT + 4)
