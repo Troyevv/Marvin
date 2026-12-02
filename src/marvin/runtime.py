@@ -29,8 +29,7 @@ from .mcp.probe import Probe, create_server
 from .mcp.window import ProbeWindow
 from .ui.panel import run_panel
 
-
-logger=logging.getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 
 class PanelHost:
@@ -50,10 +49,12 @@ class PanelHost:
             self.focus.set()
         else:
             self.close()
-            context=multiprocessing.get_context("spawn")
-            self.focus=context.Event()
-            self.shutdown=context.Event()
-            self.current=ProbeWindow(self.access,run_panel,(self.profile,self.focus,self.shutdown))
+            context = multiprocessing.get_context("spawn")
+            self.focus = context.Event()
+            self.shutdown = context.Event()
+            self.current = ProbeWindow(
+                self.access, run_panel, (self.profile, self.focus, self.shutdown)
+            )
 
     def call(self, *args):
         if not self.is_alive():

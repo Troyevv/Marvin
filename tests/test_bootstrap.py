@@ -97,8 +97,7 @@ class BootstrapTest(unittest.TestCase):
         self.assertTrue(ui)
         self.assertEqual(
             subprocess.run(
-                check=False,
-                self.args, cwd=self.profile, env=self.env, timeout=20
+                self.args, check=False, cwd=self.profile, env=self.env, timeout=20
             ).returncode,
             0,
         )
@@ -226,7 +225,7 @@ class BootstrapTest(unittest.TestCase):
                 )
                 spec = tunnel.launch_spec
 
-                def local_control_plane(*args,mode=mode,port=port,spec=spec):
+                def local_control_plane(*args, mode=mode, port=port, spec=spec):
                     command, env = spec(*args)
                     authority = (
                         f"127.0.0.1:{port}"
@@ -261,7 +260,9 @@ class BootstrapTest(unittest.TestCase):
                 self.assertIn(state["proxy"], ["direct", "reachable"])
                 self.assertNotEqual(
                     eventually(
-                        lambda settings=settings: client.status(settings)["mcp_probe"] != "unknown"
+                        lambda settings=settings: (
+                            client.status(settings)["mcp_probe"] != "unknown"
+                        )
                     ),
                     False,
                 )
@@ -276,8 +277,8 @@ class BatErrorTest(unittest.TestCase):
             bat = Path(tmp) / "start_dev.bat"
             shutil.copy(ROOT / bat.name, bat)
             run = subprocess.run(
-                check=False,
                 [str(bat)],
+                check=False,
                 cwd=ROOT,
                 env={**os.environ, "MARVIN_NO_PAUSE": "1"},
                 capture_output=True,

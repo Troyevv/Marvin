@@ -13,6 +13,15 @@ from uuid import uuid4
 
 from .config import read_key
 
+# Windows process creation flags from processthreadsapi.h.
+CREATE_SUSPENDED = 0x00000004
+CREATE_UNICODE_ENVIRONMENT = 0x00000400
+
+if os.name == "nt":
+    from pywintypes import error as NativeError
+else:
+    NativeError = OSError
+
 
 def launch_spec(settings, binary, key, health, port):
     # Whitelist OS essentials. In particular neither EDGPT profiles, MCP proxy
@@ -78,7 +87,7 @@ class WindowsChild:
             None,
             None,
             False,
-            subprocess.CREATE_NO_WINDOW | win32process.CREATE_SUSPENDED | win32process.CREATE_UNICODE_ENVIRONMENT,
+            subprocess.CREATE_NO_WINDOW | CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT,
             env,
             str(cwd),
             win32process.STARTUPINFO(),
@@ -164,8 +173,8 @@ class Tunnel:
                 self.port,
             )
             version = subprocess.run(
-                check=False,
                 [binary, "--version"],
+                check=False,
                 env={k: v for k, v in env.items() if k != "CONTROL_PLANE_API_KEY"},
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
@@ -190,7 +199,7 @@ class Tunnel:
                 )
         except ValueError as exc:
             self.error = str(exc)
-        except (OSError, subprocess.SubprocessError) as exc:
+        except (NativeError, OSError, subprocess.SubprocessError) as exc:
             self.error = f"Ошибка запуска tunnel-client ({type(exc).__name__})"
 
     def status(self, settings):

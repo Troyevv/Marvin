@@ -35,7 +35,7 @@ class RuntimePanel(LocalPanel):
         self.boxes["jobs"].toggled.connect(self.apply_grants)
         self.layout().addWidget(self.boxes["jobs"])
         self.profile = profile
-        self.focus_event,self.shutdown_event=focus,shutdown
+        self.focus_event, self.shutdown_event = focus, shutdown
         self.executor = ThreadPoolExecutor(max_workers=1)
         self.pending = None
         self.busy_action = False
@@ -197,7 +197,10 @@ class RuntimePanel(LocalPanel):
             super().closeEvent(event)
 
     def refresh(self):
-        if self.shutdown_event.is_set() or not multiprocessing.parent_process().is_alive():
+        if (
+            self.shutdown_event.is_set()
+            or not multiprocessing.parent_process().is_alive()
+        ):
             QApplication.quit()
             return
         if self.focus_event.is_set():
@@ -210,7 +213,7 @@ class RuntimePanel(LocalPanel):
                 data = self.pending.result()
                 if "settings" in data:
                     self.display(data)
-            except (RuntimeError,OSError,ValueError) as exc:
+            except (RuntimeError, OSError, ValueError) as exc:
                 self.info.setText(f"Ошибка локального управления · {exc}")
                 self.poll.setInterval(3500)
             self.pending = None

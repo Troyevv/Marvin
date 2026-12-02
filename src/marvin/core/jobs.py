@@ -171,7 +171,7 @@ class Jobs:
                 error = type(exc).__name__
                 await asyncio.to_thread(
                     self.core.run,
-                    lambda db,error=error,job_id=job_id: db.execute(
+                    lambda db, error=error, job_id=job_id: db.execute(
                         "UPDATE jobs SET state='failed',error=?,updated=? WHERE id=?",
                         (error, now(), job_id),
                     ),

@@ -207,7 +207,7 @@ class Server:
                     sock.disconnectFromServer()
                     sock.setParent(None)
                     del sock
-        except (OSError,ValueError,RuntimeError) as exc:
+        except (OSError, ValueError, RuntimeError) as exc:
             self.failure = exc
         finally:
             server.close()
