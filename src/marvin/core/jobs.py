@@ -7,9 +7,8 @@ from uuid import uuid4
 
 import pysqlite3
 
-from marvin.mcp.fixture import now
-
-from .storage import audit, verified
+from .models import now
+from .storage import audit
 
 DB_ORDER = ("edgpt", "system", "core")
 KINDS = ("verify_storage", "backup")
@@ -78,31 +77,39 @@ class Jobs:
             lambda db: [
                 dict(r)
                 for r in db.execute(
-                    "SELECT id,kind,state,checkpoint FROM jobs WHERE owner=? ORDER BY created DESC LIMIT 12",
+                    "SELECT id,kind,state,checkpoint,error FROM jobs WHERE owner=? ORDER BY created DESC LIMIT 12",
                     (self.owner,),
                 )
             ]
         )
 
-    def cancel(self, job_id):
+    def cancel(self, job_id, remote=False, authorize=None):
         def update(db):
+            if authorize:
+                authorize()
             changed = db.execute(
-                "UPDATE jobs SET cancel_requested=1,state=CASE WHEN state='queued' THEN 'cancelled' ELSE state END,updated=? WHERE id=? AND owner=? AND state IN ('queued','running')",
-                (now(), job_id, self.owner),
+                "UPDATE jobs SET cancel_requested=1,state=CASE WHEN state='queued' THEN 'cancelled' ELSE state END,updated=? WHERE id=? AND owner=? AND (?=0 OR request_key LIKE 'mcp-%') AND state IN ('queued','running')",
+                (now(), job_id, self.owner, remote),
             ).rowcount
             if changed:
                 audit(db, "job.cancel", job_id)
 
         self.core.run(update)
-        return self.get(job_id)
+        return self.get(job_id, remote)
 
     def recover(self, db):
         db.execute(
-            "UPDATE jobs SET state='cancelled',updated=? WHERE state IN ('queued','running') AND cancel_requested=1",
+            "UPDATE jobs SET state='cancelled',updated=? WHERE cancel_requested=1 AND "
+            "(state='queued' OR (state='running' AND kind='verify_storage'))",
             (now(),),
         )
         db.execute(
-            "UPDATE jobs SET state=CASE WHEN kind='verify_storage' THEN 'queued' ELSE 'needs_review' END,updated=? WHERE state='running'",
+            "UPDATE jobs SET state='queued',updated=? WHERE state='running' AND kind='verify_storage'",
+            (now(),),
+        )
+        db.execute(
+            "UPDATE jobs SET state='interrupted',error='needs_review',updated=? "
+            "WHERE state IN ('running','needs_review')",
             (now(),),
         )
 
@@ -156,9 +163,11 @@ class Jobs:
                     )
                     if state != "running":
                         break
-                    store = self.stores[DB_ORDER[step]]
+                    store = self.stores.get(DB_ORDER[step])
+                    if store is None:
+                        raise ValueError("storage_unavailable")
                     if kind == "verify_storage":
-                        await asyncio.to_thread(store.run, verified)
+                        await asyncio.to_thread(store.verify)
                     elif kind == "backup":
                         await asyncio.to_thread(
                             store.backup,

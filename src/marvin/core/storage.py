@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pysqlite3 as sql
 
-from marvin.mcp.fixture import Receipt, now
+from .models import Receipt, now
 
 SCHEMAS = {
     "core": (
@@ -80,11 +80,8 @@ class Store:
             populated = self.db.execute(
                 "SELECT 1 FROM sqlite_master LIMIT 1"
             ).fetchone()
-            if (
-                actual != ident
-                and (actual or version or populated)
-                or version > len(migrations)
-            ):
+            foreign = actual != ident and (actual or version or populated)
+            if foreign or version > len(migrations):
                 raise ValueError(f"Несовместимая схема {name}; исходная БД сохранена")
             if self.db.execute("pragma journal_mode=WAL").fetchone()[0] != "wal":
                 raise RuntimeError("Для профиля требуется поддержка SQLite WAL")
@@ -112,9 +109,19 @@ class Store:
         with self.lock, self.db:
             return fn(self.db, *args)
 
+    def reader(self):
+        return closing(
+            sql.connect(self.path.resolve().as_uri() + "?mode=ro", uri=True, timeout=3)
+        )
+
+    def verify(self):
+        # A slow integrity scan must not hold the single writer or block cancellation.
+        with self.reader() as db:
+            verified(db)
+
     def backup(self, dest):
-        with self.lock:
-            snapshot(self.db, dest)
+        with self.reader() as db:
+            snapshot(db, dest)
 
     def restore(self, source):
         # Work on a private staged copy before touching the live database.
@@ -125,17 +132,19 @@ class Store:
                 sql.connect(source.resolve().as_uri() + "?mode=ro", uri=True)
             ) as src:
                 ident, migrations = SCHEMAS[self.name]
-                if (
-                    src.execute("pragma application_id").fetchone()[0],
-                    src.execute("pragma user_version").fetchone()[0],
-                ) != (ident, len(migrations)):
-                    raise ValueError("Копия другой БД или версии схемы")
-                snapshot(src, Path(tmp) / "stage")
-            with closing(sql.connect(str(Path(tmp) / "stage"))) as stage:
+                version = src.execute("pragma user_version").fetchone()[0]
+                if src.execute("pragma application_id").fetchone()[
+                    0
+                ] != ident or not 1 <= version <= len(migrations):
+                    raise ValueError("Копия другой БД или неизвестной версии схемы")
+                snapshot(src, Path(tmp) / self.path.name)
+            # Reuse the normal migration path on the staged copy.
+            with closing(Store(Path(tmp), self.name)) as staged:
+                stage = staged.db
                 if self.name == "core":
                     with stage:
                         stage.execute(
-                            "UPDATE jobs SET state='needs_review',error='restored' WHERE state IN ('queued','running')"
+                            "UPDATE jobs SET state='interrupted',error='restored_needs_review' WHERE state IN ('queued','running')"
                         )
                 snapshot(
                     self.db,

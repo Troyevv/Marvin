@@ -6,7 +6,7 @@ import stat as statmod
 from dataclasses import dataclass
 from pathlib import Path
 
-from marvin.mcp.fixture import now
+from .models import now
 
 
 class EventBus:
@@ -17,6 +17,9 @@ class EventBus:
         queue = asyncio.Queue(maxsize=64)
         self.subscribers.add(queue)
         return queue
+
+    def unsubscribe(self, queue):
+        self.subscribers.discard(queue)
 
     def publish(self, module, revision):
         for queue in self.subscribers:
@@ -54,6 +57,8 @@ class Module:
             "name": self.manifest.name,
             "version": self.manifest.version,
             "api_version": self.manifest.api_version,
+            "dependencies": self.manifest.dependencies,
+            "tools": self.manifest.tools,
             "capabilities": self.manifest.capabilities,
             "settings": self.settings,
             "state": self.state,
@@ -69,6 +74,7 @@ class EDGPT(Module):
         self.store, self.bus, self.source = store, bus, Path(source) / "Status.json"
         self.task = None
         self.available = None
+        self.revision = None
 
     def observe(self):
         try:
@@ -84,7 +90,7 @@ class EDGPT(Module):
                 "SELECT available,modified_ns,size,revision FROM source_health WHERE source='Status.json'"
             ).fetchone()
             if old is not None and tuple(old)[:3] == values:
-                return None
+                return old[3]
             revision = old[3] + 1 if old else 1
             db.execute(
                 "INSERT OR REPLACE INTO source_health VALUES ('Status.json',?,?,?,?,?)",
@@ -95,30 +101,42 @@ class EDGPT(Module):
         return bool(values[0]), self.store.run(commit)
 
     async def collect(self):
-        while True:
+        while not self.stopping.is_set():
             try:
                 self.available, revision = await asyncio.to_thread(self.observe)
                 self.state, self.error = "running", None
-                if revision is not None:
+                if revision != self.revision:
+                    self.revision = revision
                     self.bus.publish("edgpt", revision)
             except Exception as exc:  # noqa: BLE001 - isolate built-in module failures
+                self.available = None
                 self.state, self.error = "degraded", type(exc).__name__
-            await asyncio.sleep(self.settings["interval"])
+            try:
+                await asyncio.wait_for(self.stopping.wait(), self.settings["interval"])
+            except TimeoutError:
+                pass
 
     async def start(self):
+        if self.store is None:
+            raise RuntimeError("storage_unavailable")
         if self.task is None:
             await super().start()
+            self.stopping = asyncio.Event()
             self.task = asyncio.create_task(self.collect())
 
     async def stop(self):
         if self.task:
-            self.task.cancel()
-            await asyncio.gather(self.task, return_exceptions=True)
+            self.stopping.set()
+            await self.task
             self.task = None
         await super().stop()
 
     def health(self):
-        return {**super().health(), "source_available": self.available}
+        return {
+            **super().health(),
+            "source_available": self.available,
+            "revision": self.revision,
+        }
 
 
 class System(Module):
@@ -127,6 +145,8 @@ class System(Module):
         self.store = store
 
     async def start(self):
+        if self.store is None:
+            raise RuntimeError("storage_unavailable")
         if self.state != "running":
             await asyncio.to_thread(
                 self.store.run,
@@ -144,8 +164,8 @@ class Registry:
             Path.home() / "Saved Games" / "Frontier Developments" / "Elite Dangerous",
         )
         modules = [
-            EDGPT(stores["edgpt"], bus, source),
-            System(stores["system"]),
+            EDGPT(stores.get("edgpt"), bus, source),
+            System(stores.get("system")),
             Module(Manifest("desktop", 1, ()), {}),
         ]
         self.modules = {m.manifest.name: m for m in modules}

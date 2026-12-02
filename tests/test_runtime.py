@@ -1,6 +1,7 @@
 import asyncio
 import os
 import tempfile
+import threading
 import unittest
 from contextlib import closing
 from pathlib import Path
@@ -117,6 +118,9 @@ class ProfileTest(unittest.TestCase):
             store.run(lambda db: db.execute("DELETE FROM messages"))
             store.restore(backup)
             self.assertEqual(box.status("old").delivery, "displayed")
+            store.restore(self.profile / "backups/before-v1/core.sqlite")
+            self.assertEqual(box.status("old").delivery, "queued")
+            box.acknowledge("old")
             backup.write_bytes(b"corrupt")
             with self.assertRaises((ValueError, sql.DatabaseError)):
                 store.restore(backup)
@@ -171,12 +175,42 @@ class ServicesTest(unittest.IsolatedAsyncioTestCase):
             Jobs(self.stores, self.profile).get(safe, True)["result"]["verified"],
             ["edgpt", "system", "core"],
         )
-        self.assertEqual(self.jobs.get(uncertain)["state"], "needs_review")
+        self.assertEqual(self.jobs.get(uncertain)["state"], "interrupted")
+        self.assertEqual(self.jobs.get(uncertain)["error"], "needs_review")
         self.assertEqual(self.jobs.get(cancelled)["state"], "cancelled")
         self.assertEqual(self.jobs.get(backup)["result"]["backup_id"], backup)
         self.assertEqual(
             len(list((self.profile / "backups" / backup).glob("*.sqlite"))), 3
         )
+
+    async def test_cancel_running_at_checkpoint(self):
+        entered = threading.Event()
+        release = threading.Event()
+
+        def slow_read():
+            entered.set()
+            if not release.wait(6):
+                raise ValueError("test timeout")
+
+        with patch.object(self.stores["system"], "verify", side_effect=slow_read):
+            job = self.jobs.submit("verify_storage", "local-only")
+            await self.jobs.start()
+            try:
+                self.assertTrue(await asyncio.to_thread(entered.wait, 3))
+                self.assertEqual(self.jobs.get(job)["checkpoint"], 1)
+                with self.assertRaises(ValueError):
+                    self.jobs.cancel(job, True)
+                self.assertEqual(self.jobs.cancel(job)["state"], "running")
+                release.set()
+                for _ in range(80):
+                    if self.jobs.get(job)["state"] == "cancelled":
+                        break
+                    await asyncio.sleep(0.02)
+                self.assertEqual(self.jobs.get(job)["checkpoint"], 2)
+                self.assertEqual(self.jobs.get(job)["state"], "cancelled")
+            finally:
+                release.set()
+                await self.jobs.stop()
 
     async def test_bounded_queue_and_collector(self):
         for i in range(16):

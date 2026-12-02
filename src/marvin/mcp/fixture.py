@@ -3,19 +3,15 @@
 import sqlite3
 from collections.abc import Callable
 from contextlib import closing
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 from uuid import uuid4
 
 from pydantic import BaseModel
 
+from marvin.core.models import Receipt, now
+
 Marker = Literal["amber", "blue"]
-Delivery = Literal["queued", "displayed"]
-
-
-def now() -> str:
-    return datetime.now(UTC).isoformat()
 
 
 class FixtureState(BaseModel):
@@ -23,12 +19,6 @@ class FixtureState(BaseModel):
     marker: Marker
     revision: int
     changed_at: str
-
-
-class Receipt(BaseModel):
-    message_id: str
-    status: Literal["accepted"]
-    delivery: Delivery
 
 
 class Fixture:

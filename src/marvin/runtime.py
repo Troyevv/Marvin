@@ -75,6 +75,7 @@ class Management:
         self.tunnel, self.registry, self.jobs = tunnel, registry, jobs
         self.settings = load(profile)
         self.closing = False
+        self.active = asyncio.Lock()
 
     async def configure(self, settings):
         self.windows.access.configure(set())
@@ -86,6 +87,12 @@ class Management:
     async def handle(self, cmd):
         if self.closing:
             raise ValueError("runtime_stopping")
+        if self.active.locked():
+            raise ValueError("runtime_busy")
+        async with self.active:
+            return await self.dispatch(cmd)
+
+    async def dispatch(self, cmd):
         match cmd.op:
             case "open_ui":
                 await asyncio.to_thread(self.windows.open)
@@ -137,8 +144,16 @@ async def run(profile, headless, port):
         listener.listen()
         stores = {}
         for name in SCHEMAS:
-            stores[name] = Store(profile, name)
-            stack.callback(stores[name].close)
+            try:
+                stores[name] = Store(profile, name)
+            except (pysqlite3.Error, OSError, ValueError) as exc:
+                if name == "core":
+                    raise
+                logger.error(
+                    "Module storage unavailable: %s (%s)", name, type(exc).__name__
+                )
+            else:
+                stack.callback(stores[name].close)
         access = LocalAccess()
         windows = PanelHost(profile, access)
         stack.push_async_callback(asyncio.to_thread, windows.close)
@@ -180,6 +195,9 @@ async def run(profile, headless, port):
             management.closing = True
             server.should_exit = True
             await serving
+            # A caller timeout must not tear down storage while its native operation is in flight.
+            async with management.active:
+                pass
 
 
 def default_profile(dev):
@@ -239,7 +257,7 @@ def main():
         if args.restore:
             name, backup = args.restore
             if name not in SCHEMAS or not re.fullmatch(
-                "[0-9a-f]{32}|before-restore", backup
+                "[0-9a-f]{32}|before-restore|before-v[1-9][0-9]*", backup
             ):
                 parser.error("Укажите имя БД и ID резервной копии")
             with closing(Store(profile, name)) as store:

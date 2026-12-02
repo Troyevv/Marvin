@@ -205,6 +205,88 @@ class BootstrapTest(unittest.TestCase):
                 win32security.RevertToSelf()
 
     @unittest.skipUnless(
+        os.environ.get("MARVIN_TEST_TUNNEL_CLIENT"), "requires official tunnel-client"
+    )
+    def test_saved_proxy_used_by_launcher(self):
+        self.stop()
+        self.env["CONTROL_PLANE_API_KEY"] = "synthetic-loopback-only"
+
+        def launch():
+            self.process = subprocess.Popen(
+                self.args + ["--headless"],
+                cwd=self.profile,
+                env=self.env,
+                stdout=self.log,
+                stderr=subprocess.STDOUT,
+            )
+            return eventually(self.ready)
+
+        with socket.socket() as observer:
+            observer.bind(("127.0.0.1", 0))
+            observer.listen()
+            observer.settimeout(6)
+            settings = Settings(
+                client_path=os.environ["MARVIN_TEST_TUNNEL_CLIENT"],
+                tunnel_id="tunnel_" + "0" * 32,
+                connect_at_start=True,
+                route=Route(mode="http", port=observer.getsockname()[1]),
+            )
+
+            def confirm_route():
+                # A diagnostic TCP probe carries no bytes. Only the real client sends CONNECT.
+                for _ in range(12):
+                    with observer.accept()[0] as conn:
+                        conn.settimeout(2)
+                        if conn.recv(512).startswith(
+                            b"CONNECT api.openai.com:443 HTTP/1."
+                        ):
+                            return
+                self.fail("No CONNECT from the configured tunnel-client")
+
+            launch()
+            ipc.request(self.profile, "configure", settings=settings.model_dump())
+            confirm_route()
+            self.stop()
+            # Discard pending connections from the first process before restarting it.
+            observer.settimeout(0.1)
+            try:
+                while True:
+                    observer.accept()[0].close()
+            except TimeoutError:
+                pass
+            observer.settimeout(6)
+            state = launch()
+            self.assertEqual(state["settings"], settings.model_dump())
+            self.assertEqual(state["tunnel"]["process"], "running")
+            confirm_route()
+            if os.name == "nt":
+                import win32api
+                import win32con
+                import win32event
+
+                handle = win32api.OpenProcess(
+                    win32con.SYNCHRONIZE, False, state["tunnel"]["pid"]
+                )
+                try:
+                    os.kill(state["pid"], signal.SIGTERM)
+                    self.assertEqual(
+                        win32event.WaitForSingleObject(handle, 5000),
+                        win32event.WAIT_OBJECT_0,
+                    )
+                finally:
+                    handle.Close()
+                self.process.wait(10)
+            else:
+                ipc.request(self.profile, "disconnect")
+                self.assertEqual(
+                    ipc.request(self.profile, "status")["tunnel"]["process"], "stopped"
+                )
+            for name in ("settings.json", "runtime.log"):
+                self.assertNotIn(
+                    self.env["CONTROL_PLANE_API_KEY"], (self.profile / name).read_text()
+                )
+
+    @unittest.skipUnless(
         os.environ.get("MARVIN_TEST_TUNNEL_CLIENT"),
         "requires official tunnel-client 0.0.21",
     )

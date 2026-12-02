@@ -81,7 +81,7 @@ class WindowsChild:
         win32job.SetInformationJobObject(
             self.job, win32job.JobObjectExtendedLimitInformation, info
         )
-        process, thread, _, _ = win32process.CreateProcess(
+        process, thread, self.pid, _ = win32process.CreateProcess(
             args[0],
             subprocess.list2cmdline(args),
             None,
@@ -214,6 +214,7 @@ class Tunnel:
         result = {
             "proxy": proxy,
             "process": "stopped",
+            "pid": None,
             "control_plane": "unknown",
             "mcp_probe": "unknown",
             "error": self.error,
@@ -226,6 +227,7 @@ class Tunnel:
                 )
             else:
                 result["process"] = "running"
+                result["pid"] = self.child.pid
                 try:
                     url = urlsplit(self.health.read_text().strip())
                     if (

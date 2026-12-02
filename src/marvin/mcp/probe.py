@@ -244,6 +244,17 @@ def create_server(probe: Probe, port: int = 8765, jobs=None) -> FastMCP:
             probe.check("jobs", epoch)
             return result(task, "task_manager", task["updated"])
 
+        @mcp.tool(annotations=WRITE)
+        async def marvin_cancel_task(
+            task_id: Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")],
+        ) -> Result[dict]:
+            """Request cancellation of a storage check submitted through MCP."""
+            epoch = probe.check("jobs")
+            task = await anyio.to_thread.run_sync(
+                jobs.cancel, task_id, True, lambda: probe.check("jobs", epoch)
+            )
+            return result(task, "task_manager", task["updated"])
+
     return mcp
 
 

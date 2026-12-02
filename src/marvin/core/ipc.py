@@ -194,8 +194,9 @@ class Server:
                         result = future.result(10)
                         reply = Reply(version=1, id=item.id, result=result)
                     except FutureTimeout:
-                        future.cancel()
-                        reply = Reply(version=1, id=item.id, error="ipc_timeout")
+                        reply = Reply(
+                            version=1, id=item.id, error="runtime_request_pending"
+                        )
                     except ValueError as exc:
                         reply = Reply(version=1, id=item.id, error=str(exc)[:180])
                     except Exception:  # noqa: BLE001 - isolate a failed management request

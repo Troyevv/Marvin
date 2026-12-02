@@ -66,7 +66,9 @@ def drive_panel(driver, channel, access):
     app.exec()
 
 
-class WireTest(unittest.IsolatedAsyncioTestCase):
+class WireHarness(unittest.IsolatedAsyncioTestCase):
+    runtime_jobs = False
+
     async def asyncSetUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -84,8 +86,19 @@ class WireTest(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(self.driver.close)
         self.addCleanup(self.window.close)
         self.fixture = Fixture(self.profile)
+        jobs = None
+        if self.runtime_jobs:
+            from marvin.core.jobs import Jobs
+            from marvin.core.storage import SCHEMAS, Store
+
+            stores = {name: Store(self.profile, name) for name in SCHEMAS}
+            for store in stores.values():
+                self.addCleanup(store.close)
+            jobs = Jobs(stores, self.profile)
+            await jobs.start()
+            self.addAsyncCleanup(jobs.stop)
         app = create_server(
-            Probe(self.fixture, self.window, self.access), port
+            Probe(self.fixture, self.window, self.access), port, jobs=jobs
         ).streamable_http_app()
         server = uvicorn.Server(uvicorn.Config(app, log_level="error"))
         task = asyncio.create_task(server.serve(sockets=[listener]))
@@ -120,6 +133,41 @@ class WireTest(unittest.IsolatedAsyncioTestCase):
                 await asyncio.sleep(0.02)
         return prompt
 
+
+class RuntimeJobWireTest(WireHarness):
+    runtime_jobs = True
+
+    async def test_remote_task_reconnect(self):
+        params = {"idempotency_key": "wire-test"}
+        async with self.connect() as session:
+            self.assertTrue(
+                (await session.call_tool("marvin_verify_storage", params)).isError
+            )
+            self.access.configure({"jobs"})
+            created = await session.call_tool("marvin_verify_storage", params)
+            self.assertFalse(created.isError)
+            task_id = created.structuredContent["data"]["task_id"]
+        async with self.connect() as session:
+            repeat = await session.call_tool("marvin_verify_storage", params)
+            self.assertEqual(repeat.structuredContent["data"]["task_id"], task_id)
+            async with asyncio.timeout(4):
+                while True:
+                    answer = await session.call_tool(
+                        "marvin_get_task", {"task_id": task_id}
+                    )
+                    if answer.structuredContent["data"]["state"] == "succeeded":
+                        break
+                    await asyncio.sleep(0.03)
+            self.assertEqual(answer.structuredContent["data"]["checkpoint"], 3)
+            self.access.configure(set())
+            self.assertTrue(
+                (
+                    await session.call_tool("marvin_cancel_task", {"task_id": task_id})
+                ).isError
+            )
+
+
+class WireTest(WireHarness):
     async def test_untrusted_caller_and_closed_panel(self):
         async with httpx.AsyncClient() as client:
             response = await client.post(

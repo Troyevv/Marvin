@@ -96,6 +96,12 @@ class RuntimePanel(LocalPanel):
         cancel = QPushButton("Отменить задачу")
         cancel.clicked.connect(self.cancel)
         form.addRow(self.job_list, cancel)
+        self.job_id = QLineEdit()
+        self.job_id.setReadOnly(True)
+        self.job_list.currentIndexChanged.connect(
+            lambda: self.job_id.setText(self.job_list.currentData() or "")
+        )
+        form.addRow("ID задачи / копии", self.job_id)
         stop = QPushButton("Завершить Marvin")
         stop.clicked.connect(lambda: self.command("shutdown"))
         form.addRow(stop)
@@ -213,7 +219,7 @@ class RuntimePanel(LocalPanel):
                 data = self.pending.result()
                 if "settings" in data:
                     self.display(data)
-            except (RuntimeError, OSError, ValueError) as exc:
+            except Exception as exc:  # noqa: BLE001 - surface native DPAPI and IPC diagnostics
                 self.info.setText(f"Ошибка локального управления · {exc}")
                 self.poll.setInterval(3500)
             self.pending = None
@@ -249,7 +255,8 @@ class RuntimePanel(LocalPanel):
             self.job_list.clear()
             for job in self.jobs:
                 self.job_list.addItem(
-                    f"{job['kind']} · {job['state']} · {job['checkpoint']}/3", job["id"]
+                    f"{job['kind']} · {job['state']} · {job['checkpoint']}/3 {job['error'] or ''}".rstrip(),
+                    job["id"],
                 )
             index = self.job_list.findData(selected)
             if index >= 0:
