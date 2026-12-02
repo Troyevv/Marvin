@@ -20,7 +20,7 @@
 | Задача | Результат | Зависимости | Статус |
 |---|---|---|---|
 | [R1.1 · #2](https://github.com/Troyevv/Marvin/issues/2) | Аудит EDGPT и сквозной MCP probe | — | Запланировано |
-| [R1.2 · #3](https://github.com/Troyevv/Marvin/issues/3) | Runtime, модули, задачи, IPC и SQLite | [R1.1](https://github.com/Troyevv/Marvin/issues/2) | Запланировано |
+| [R1.2 · #3](https://github.com/Troyevv/Marvin/issues/3) | Runtime, модули, задачи, IPC, SQLite и start_dev.bat | [R1.1](https://github.com/Troyevv/Marvin/issues/2) | Запланировано |
 | [R1.3 · #4](https://github.com/Troyevv/Marvin/issues/4) | Gateway, разрешения, операции и helper | [R1.1](https://github.com/Troyevv/Marvin/issues/2), [R1.2](https://github.com/Troyevv/Marvin/issues/3) | Запланировано |
 | [R1.4 · #5](https://github.com/Troyevv/Marvin/issues/5) | Overlay, трей и центр управления | [R1.2](https://github.com/Troyevv/Marvin/issues/3), [R1.3](https://github.com/Troyevv/Marvin/issues/4) | Запланировано |
 | [R2.1 · #6](https://github.com/Troyevv/Marvin/issues/6) | Сбор, исторический импорт и raw-хранилище | [R1.1](https://github.com/Troyevv/Marvin/issues/2), [R1.2](https://github.com/Troyevv/Marvin/issues/3) | Запланировано |
@@ -32,7 +32,7 @@
 | [R3.4 · #12](https://github.com/Troyevv/Marvin/issues/12) | Процессы и приложения | [R3.1](https://github.com/Troyevv/Marvin/issues/9), [R1.3](https://github.com/Troyevv/Marvin/issues/4), [R1.4](https://github.com/Troyevv/Marvin/issues/5) | Запланировано |
 | [R4.1 · #13](https://github.com/Troyevv/Marvin/issues/13) | Окна, снимки, UIA и координаты | [R1.1](https://github.com/Troyevv/Marvin/issues/2), [R1.2](https://github.com/Troyevv/Marvin/issues/3), [R1.3](https://github.com/Troyevv/Marvin/issues/4) | Запланировано |
 | [R4.2 · #14](https://github.com/Troyevv/Marvin/issues/14) | Ввод, управление и экстренная остановка | [R4.1](https://github.com/Troyevv/Marvin/issues/13), [R1.3](https://github.com/Troyevv/Marvin/issues/4), [R1.4](https://github.com/Troyevv/Marvin/issues/5) | Запланировано |
-| [R4.3 · #15](https://github.com/Troyevv/Marvin/issues/15) | Стабилизация, приёмка и Windows-релиз | Все предыдущие задачи | Запланировано |
+| [R4.3 · #15](https://github.com/Troyevv/Marvin/issues/15) | Стабилизация, приёмка и Windows-релиз (Marvin.exe) | Все предыдущие задачи | Запланировано |
 
 Каждая issue содержит цель, объём, критерии приёмки и ссылки на профильные требования. Допустимо несколько связных PR для одной крупной задачи; issue закрывается после всей приёмки, а не после первого каркаса.
 
@@ -67,7 +67,7 @@
 | DESK-02 | [R4.2 · #14](https://github.com/Troyevv/Marvin/issues/14) |
 | REL-01 | [R4.3 · #15](https://github.com/Troyevv/Marvin/issues/15) |
 
-Матрица A01–A37 в [ACCEPTANCE.md](docs/ACCEPTANCE.md) связывает результат с проверкой. До фактического испытания пункты не считаются выполненными. Ограничение исходных данных игры отличается от отсутствия реализации обработчика.
+Матрица A01–A37 (включая оба способа запуска в A04/A35) в [ACCEPTANCE.md](docs/ACCEPTANCE.md) связывает результат с проверкой. До фактического испытания пункты не считаются выполненными. Ограничение исходных данных игры отличается от отсутствия реализации обработчика.
 
 ## Входные условия
 
