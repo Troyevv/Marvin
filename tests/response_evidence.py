@@ -163,6 +163,7 @@ def record_placement(panel, profile, out, spin, wait):
         return [x,y,right,bottom]
 
     samples = []
+    picker_images = []
     for index in range(9):
         click(panel.window, "anchor-" + str(index))
         mini = visual_item(panel.window, "placementThumbnail")
@@ -175,6 +176,16 @@ def record_placement(panel, profile, out, spin, wait):
         actual = (mini.x(), mini.y(), mini.width(), mini.height())
         assert max(abs(a-b) for a,b in zip(expected,actual)) <= 1, (expected, actual)
         samples.append(dict(anchor=index, answer=rect, miniature=list(actual)))
+        page = bitmap(panel.window.grabWindow())
+        ratio = page.width / panel.window.width()
+        origin = display.mapToScene(QPointF(0, 0))
+        bounds = (origin.x(), origin.y(), origin.x() + display.width(), origin.y() + display.height())
+        picker_images.append(page.crop(tuple(round(v * ratio) for v in bounds)))
+    width, height = picker_images[0].size
+    gallery = Image.new("RGB", (3 * width + 16, 3 * height + 16), "#101214")
+    for index, shot in enumerate(picker_images):
+        gallery.paste(shot, ((index % 3) * (width + 8), (index // 3) * (height + 8)))
+    gallery.save(out / (profile + "-nine-positions.png"))
     assert panel.window.grabWindow().save(str(out / (profile + "-picker.png")))
     panel.updateOpenPreview(True)
     spin(.35)

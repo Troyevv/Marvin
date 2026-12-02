@@ -20,6 +20,7 @@ import httpx
 import imageio_ffmpeg
 from PIL import ImageGrab
 import win32api
+import win32con
 import win32gui
 
 from marvin.mcp.access import LocalAccess
@@ -50,8 +51,12 @@ class DesktopRecording:
         self.thread = threading.Thread(target=self.record)
 
     def window(self):
-        hwnd = win32gui.FindWindow(None, self.title)
-        return hwnd if hwnd and win32gui.IsWindowVisible(hwnd) else None
+        visible = []
+        def inspect(hwnd, _):
+            if win32gui.IsWindowVisible(hwnd) and win32gui.GetWindowText(hwnd).startswith(self.title):
+                visible.append(hwnd)
+        win32gui.EnumWindows(inspect, None)
+        return next(iter(visible), None)
 
     def record(self):
         writer = None
@@ -151,6 +156,11 @@ def exercise(profile, out, name):
                 return update(mid, 1, "create", title=title, source="Внешний MCP-клиент",
                               response={"version":1,"blocks":[{"type":"markdown","text":"Окно открыто. Ожидается следующий блок."}]})
 
+            # Hide the CI runner console on this disposable desktop before capturing pixels.
+            def hide_console(hwnd, _):
+                if win32gui.GetClassName(hwnd) in ("CASCADIA_HOSTING_WINDOW_CLASS", "ConsoleWindowClass"):
+                    win32gui.ShowWindow(hwnd, win32con.SW_MINIMIZE)
+            win32gui.EnumWindows(hide_console, None)
             win32api.SetCursorPos((3, 3))
             camera.thread.start()
             camera.phase = "ready"
@@ -188,14 +198,28 @@ def exercise(profile, out, name):
                 camera.phase = end
                 assert update(end, 2, end, detail=label)["stream_state"] == state
                 wait_for(lambda: not camera.window(), 15)
+    except Exception:
+        # Include only Marvin window identities and this isolated profile's delivery receipt.
+        def describe(hwnd, _):
+            title = win32gui.GetWindowText(hwnd)
+            if any(word in title.upper() for word in ("MARVIN", "COVAS")):
+                print("Marvin window", repr(title), bool(win32gui.IsWindowVisible(hwnd)))
+        win32gui.EnumWindows(describe, None)
+        if trace:
+            with httpx.Client(base_url=f"http://127.0.0.1:{port}", trust_env=False,
+                              headers={"Accept":"application/json, text/event-stream"}) as client:
+                print("Last one-shot receipt", rpc("tools/call", dict(name=TOOLS[3], arguments={"message_id":"ready"})).get("structuredContent"))
+        raise
     finally:
+        camera.stop.set()
         if camera.thread.ident:
-            camera.close()
+            camera.thread.join(12)
         if proc.poll() is None:
             subprocess.run(command + ["--stop"], cwd=ROOT, env=env, timeout=25, check=False)
             proc.wait(timeout=20)
         (out/(name+"-receipts.json")).write_text(json.dumps(trace, ensure_ascii=False, indent=2), encoding="utf8")
         (out/(name+"-frames.json")).write_text(json.dumps(camera.samples), encoding="utf8")
+    camera.close()
     steady = [s for s in camera.samples if s["phase"] == "open-no-updates"]
     assert len({s["wave"] for s in steady}) >= 6, "Static wave in the actual overlay"
     assert len({tuple(s["rect"]) for s in steady}) == 1
