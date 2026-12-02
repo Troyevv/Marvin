@@ -63,12 +63,15 @@ ColumnLayout {
                 SettingRow {
                     Layout.fillWidth: true
                     title: "Монитор"
-                    description: "Левый верхний угол рабочей области"
+                    description: panel.preferences.screen && panel.preferences.screen !== "@active" && !panel.screens.includes(panel.preferences.screen)
+                        ? "Дисплей отключён. Используется основной" : panel.overlayGeometry.screen || ""
                     Choice {
                         objectName: "overlay-monitor"
-                        model: ["Основной"].concat(panel.screens)
-                        currentIndex: Math.max(0, model.indexOf(panel.preferences.screen))
-                        onActivated: index => panel.preference("screen", index ? model[index] : "")
+                        readonly property var ids: [""].concat(panel.screens, ["@active"],
+                            panel.preferences.screen && panel.preferences.screen !== "@active" && !panel.screens.includes(panel.preferences.screen) ? [panel.preferences.screen] : [])
+                        model: ids.map(id => id === "" ? "Основной" : id === "@active" ? "Активное приложение" : id)
+                        currentIndex: Math.max(0, ids.indexOf(panel.preferences.screen))
+                        onActivated: index => panel.preference("screen", ids[index])
                     }
                 }
                 SettingRow {
@@ -143,7 +146,7 @@ ColumnLayout {
                         property bool longExample: false
                         property bool dismissed: false
                         Layout.fillWidth: true
-                        implicitHeight: Math.max(175, preview.height * preview.scale + preview.y + 12)
+                        implicitHeight: Math.max(175, (preview.height + 2*preview.margin) * preview.scale + 18)
                         color: "#111317"
                         radius: 9
                         clip: true
@@ -157,8 +160,8 @@ ColumnLayout {
                             height: boundedHeight(panel.overlayGeometry.maxHeight || 510)
                             scale: fit
                             transformOrigin: Item.TopLeft
-                            x: 8 + margin * fit
-                            y: 6 + margin * fit
+                            x: 8 + margin * fit + Math.max(0,stage.width-16-(width+2*margin)*fit) * (panel.preferences.anchor % 3)/2
+                            y: 6 + margin * fit + Math.max(0,stage.height - 12 - (height + 2*margin)*fit) * Math.floor(panel.preferences.anchor / 3)/2
                             opacity: panel.preferences.opacity / 100
                             message: stage.longExample ? panel.longPreviewContent : panel.previewContent
                             onPinRequested: pinned = !pinned
@@ -174,10 +177,12 @@ ColumnLayout {
                             onClicked: stage.dismissed = false
                         }
                     }
-                    Txt {
-                        text: "Левый верхний угол"
-                        color: Theme.muted
-                        size: 13
+                    Pair { Layout.fillWidth: true; label: "Ответы и уведомления"; value: picker.selectedLabel }
+                    PositionPicker {
+                        id: picker
+                        Layout.fillWidth: true
+                        popupWidth: preview.width
+                        popupHeight: preview.height
                     }
                     MarvinButton {
                         objectName: "previewOverlay"

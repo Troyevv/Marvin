@@ -19,6 +19,7 @@ Window {
         enabled: overlay.contentResize && overlay.visible && panel.preferences.animations
         NumberAnimation { duration: Theme.transition; easing.type: Easing.InOutSine }
     }
+    readonly property int controlMinimum: box.controlMinimum
     height: box.boundedHeight(availableHeight)
     opacity: panel.preferences.opacity / 100
     property bool contentResize: false
@@ -97,6 +98,7 @@ Window {
     AnswerCard {
         id: box
         anchors.fill: parent
+        transform: PopupOffset { exposure: box.opacity }
         message: panel.answer
         pinned: overlay.pinned
         onPinRequested: overlay.pinned = !overlay.pinned

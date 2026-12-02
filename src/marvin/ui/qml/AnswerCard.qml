@@ -13,8 +13,9 @@ Rectangle {
     readonly property int gap: compactChrome ? 2 : 9
     readonly property real chromeHeight: 2 * inset + 5 * gap + signalStrip.implicitHeight + header.implicitHeight + titleLabel.implicitHeight + divider.implicitHeight + footer.implicitHeight
     readonly property real naturalHeight: Math.ceil(chromeHeight + body.naturalHeight)
+    readonly property int controlMinimum: Math.ceil(chromeHeight + panel.preferences.font * 1.45)
     function boundedHeight(limit) {
-        const minimum = Math.ceil(chromeHeight + panel.preferences.font * 1.45);
+        const minimum = controlMinimum;
         return Math.max(minimum, panel.preferences.heightMode === "fixed" ? limit : Math.min(limit, naturalHeight));
     }
     signal pinRequested

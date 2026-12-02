@@ -104,6 +104,53 @@ def verify_scroll_chrome(window, spin):
     )
 
 
+def record_placement(panel, profile, out, spin):
+    """Inspect real HWNDs against rcWork, including the taskbar exclusion."""
+    import win32api
+    import win32gui
+
+    window, notice = panel.overlay, panel.notification
+    panel.window.go("settings", "", 2)
+    panel.preference("screen", "@active")
+    panel.previewAnswer()
+    spin(.3)
+
+    def geometry(popup, anchor):
+        hwnd = int(popup.winId())
+        x, y, right, bottom = win32gui.GetWindowRect(hwnd)
+        work = win32api.GetMonitorInfo(win32api.MonitorFromWindow(hwnd, 2))["Work"]
+        left, top, end_x, end_y = work
+        margin = round(panel.prefs.offset * popup.devicePixelRatio())
+        extra_x, extra_y = end_x - left - (right - x), end_y - top - (bottom - y)
+        expected_x = left + (margin, extra_x // 2, extra_x - margin)[anchor % 3]
+        expected_y = top + (margin, extra_y // 2, extra_y - margin)[anchor // 3]
+        assert abs(x - expected_x) <= 2 and abs(y - expected_y) <= 2, (anchor, (x,y,right,bottom), work)
+        return [x,y,right,bottom]
+
+    samples = []
+    for index in range(9):
+        click(panel.window, "anchor-" + str(index))
+        spin(.08)
+        samples.append(dict(anchor=index, answer=geometry(window, index)))
+    panel.updateOpenPreview(True)
+    spin(.35)
+    geometry(window, 8)
+    panel.info.emit("Настройки сохранены")
+    spin(.25)
+    assert notice.isVisible() and not window.geometry().intersects(notice.geometry())
+    assert window.screen().grabWindow(0).save(str(out / (profile + "-placement.png")))
+    panel.closeAnswer("dismissed")
+    for index in range(9):
+        panel.preference("anchor", index)
+        spin(.04)
+        samples[index]["notification"] = geometry(notice, index)
+        assert notice.isVisible()
+    (out / (profile + "-placement.json")).write_text(json.dumps(samples))
+    notice.hide()
+    panel.preference("screen", "")
+    panel.preference("anchor", 0)
+
+
 def run(panel, out, spin, wait, call, remote):
     win = panel.window
     panel.grant("message", True)
@@ -378,6 +425,8 @@ def run(panel, out, spin, wait, call, remote):
         window.grabWindow().save(str(out / (profile + "-stream-error.png")))
         panel.closeAnswer("dismissed")
         spin(0.13)
+        if panel.app.platformName() == "windows":
+            record_placement(panel, profile, out, spin)
     geom = []
 
     def decision_frame():

@@ -120,10 +120,6 @@ ApplicationWindow {
         function onNavigate(dest) {
             shell.go(dest);
         }
-        function onInfo(message) {
-            toast.text = message;
-            toastTimer.restart();
-        }
     }
     Item {
         id: frame
@@ -376,22 +372,6 @@ ApplicationWindow {
                 }
             }
         }
-        Badge {
-            id: toast
-            visible: opacity > 0
-            opacity: toastTimer.running ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: panel.preferences.animations && shell.visible ? Theme.micro : 0; easing.type: Theme.easing } }
-            transform: Translate { y: (1-toast.opacity)*8 }
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: 44
-            color: Theme.raised
-            ink: Theme.text
-        }
-        Timer {
-            id: toastTimer
-            interval: 2500
-        }
     }
     Repeater {
         model: [Qt.LeftEdge, Qt.RightEdge, Qt.TopEdge, Qt.BottomEdge, Qt.LeftEdge | Qt.TopEdge, Qt.RightEdge
@@ -448,6 +428,7 @@ ApplicationWindow {
             }
         }
     }
+    NoticeWindow {}
     AnswerWindow { id: answerPopup }
     DecisionWindow {}
     Window {

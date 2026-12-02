@@ -44,6 +44,7 @@ from marvin.mcp.window import PanelRequest, PanelReply, MAX_PNG
 from .formatting import display_number, response_blocks, response_text, GRANT_LABELS, markdown_blocks, history_rows, module_rows
 from .identity import ASSETS, contours
 from .hotkey import EmergencyKey
+from .placement import anchor_point, foreground_screen, notification_point
 from .preferences import Preferences
 from .telemetry import Telemetry
 
@@ -131,6 +132,7 @@ class RuntimePanel(QObject):
         if opened is not None and opened.is_set():
             self.window.setProperty("firstExposure", False)
         self.overlay = self.window.findChild(QQuickWindow, "answerWindow")
+        self.notification = self.window.findChild(QQuickWindow, "notificationWindow")
         self.fixture = self.window.findChild(QQuickWindow, "probeFixture")
         self.consent = self.window.findChild(QQuickWindow, "decisionWindow")
         self.consent.screenChanged.connect(self.request_dialog_fit)
@@ -145,6 +147,16 @@ class RuntimePanel(QObject):
         )
         self.acked = None
         self.screens_connected = set()
+        self.popup_area = None
+        self.active_display = ""
+        self.notice_display = ""
+        self.notice_area = None
+        for popup in (self.overlay, self.notification):
+            popup.widthChanged.connect(self.position_popups)
+            popup.heightChanged.connect(self.position_popups)
+        self.overlay.visibleChanged.connect(self.position_popups)
+        self.info.connect(self.present_notification)
+        self.app.primaryScreenChanged.connect(self.screen_changed)
         self.app.screenAdded.connect(self.screen_changed)
         self.app.screenRemoved.connect(self.screen_changed)
         self.screen_changed()
@@ -181,7 +193,7 @@ class RuntimePanel(QObject):
         icon = QIcon(str(QML.parent / "art" / (name + ".ico")))
         self.app.setWindowIcon(icon)
         self.app.setApplicationDisplayName(name.upper())
-        for window in (self.window, self.overlay, self.consent):
+        for window in (self.window, self.overlay, self.notification, self.consent):
             window.setIcon(icon)
         if self.tray:
             self.tray.setIcon(icon)
@@ -963,6 +975,7 @@ class RuntimePanel(QObject):
                 "widthMode",
                 "font",
                 "offset",
+                "anchor",
                 "duration",
                 "opacity",
                 "screen",
@@ -994,6 +1007,11 @@ class RuntimePanel(QObject):
             self.key_error = self.hotkey.install(updated.hotkey)
         if updated.dnd and not old.dnd and self.overlay.isVisible():
             self.closeAnswer("dismissed")
+        if updated.dnd:
+            self.notification.hide()
+        if old.screen != updated.screen:
+            self.active_display = self.foreground_display()
+            self.notice_display = self.active_display
         self.preferencesChanged.emit()
         self.place_overlay()
         self.preference_timer.start()
@@ -1050,6 +1068,8 @@ class RuntimePanel(QObject):
         self.info.emit("Скопировано")
 
     def screen_changed(self, *_):
+        if self.closed:
+            return
         self.screens_connected.intersection_update(self.app.screens())
         for screen in self.app.screens():
             if screen not in self.screens_connected:
@@ -1059,6 +1079,8 @@ class RuntimePanel(QObject):
                 screen.logicalDotsPerInchChanged.connect(self.place_overlay)
         self.preferencesChanged.emit()
         self.place_overlay()
+        # Some platforms migrate native windows after emitting screenRemoved.
+        QTimer.singleShot(0, self, self.place_overlay)
 
     def request_dialog_fit(self, *_):
         if self.consent.isVisible():
@@ -1105,19 +1127,51 @@ class RuntimePanel(QObject):
                 target = max(target, 39 * font_size)
         return max(1, min(target, available))
 
+    def foreground_display(self):
+        screen = foreground_screen(self.app) if self.prefs.screen == "@active" else None
+        return screen.name() if screen else ""
+
+    def popup_screen(self, active_display):
+        name = active_display if self.prefs.screen == "@active" else self.prefs.screen
+        return next((screen for screen in self.app.screens() if screen.name() == name), self.app.primaryScreen())
+
+    def work_rect(self, screen):
+        area = screen.availableGeometry()
+        margin = min(self.prefs.offset, max(0, (area.width() - 200) // 2),
+                     max(0, (area.height() - 120) // 2))
+        return area.adjusted(margin, margin, -margin, -margin)
+
+    def position_popups(self, *_):
+        if self.closed or self.popup_area is None:
+            return
+        area = self.popup_area
+        point = anchor_point(area, self.overlay.size(), self.prefs.anchor)
+        if self.overlay.position() != point:
+            self.overlay.setPosition(point)
+        if self.notice_area is None:
+            return
+        occupied = self.overlay.geometry() if self.overlay.isVisible() and self.overlay.screen() == self.notification.screen() else None
+        point = notification_point(self.notice_area, self.notification.size(), self.prefs.anchor, occupied)
+        if self.notification.position() != point:
+            self.notification.setPosition(point)
+
+    def present_notification(self, message):
+        if self.closed or self.prefs.dnd or not message:
+            return
+        self.notice_display = self.foreground_display()
+        self.place_overlay()
+        self.notification.present(message)
+        self.position_popups()
+
     def place_overlay(self, *_):
-        screen = next(
-            (s for s in self.app.screens() if s.name() == self.prefs.screen),
-            self.app.primaryScreen(),
-        )
+        if self.closed:
+            return
+        screen = self.popup_screen(self.active_display)
         if not screen:
             return
         area = screen.availableGeometry()
-        margin = min(
-            self.prefs.offset,
-            max(0, (area.width() - 200) // 2),
-            max(0, (area.height() - 120) // 2),
-        )
+        self.popup_area = self.work_rect(screen)
+        margin = self.popup_area.x() - area.x()
         cap = max(
             1,
             min(
@@ -1127,19 +1181,27 @@ class RuntimePanel(QObject):
         )
         available_width = max(1, area.width() - 2 * margin)
         width = self.widthForAnswer(self.message, self.prefs.widthMode, self.prefs.width, self.prefs.font, available_width)
+        notice_screen = self.popup_screen(self.notice_display)
+        self.notice_area = self.work_rect(notice_screen)
+        self.notification.setProperty("availableWidth", self.notice_area.width())
         self.overlay.setProperty("availableHeight", cap)
         self.overlay.setProperty("targetWidth", width)
-        self.overlay.setPosition(area.x() + margin, area.y() + margin)
-        if self.overlay.screen() != screen:
-            self.overlay.setScreen(screen)
         placement = dict(
-            width=width, availableWidth=available_width, maxHeight=cap, margin=margin, screen=screen.name()
+            width=width, availableWidth=available_width, maxHeight=cap, margin=margin,
+            areaWidth=area.width(), areaHeight=area.height(), screen=screen.name(),
         )
         if placement != self.placement:
             self.placement = placement
             self.overlayGeometryChanged.emit()
+        self.position_popups()
+        for popup, target in ((self.overlay, screen), (self.notification, notice_screen)):
+            if popup.screen() != target:
+                popup.setScreen(target)
+        self.position_popups()
 
     def show_message(self, message):
+        if not self.overlay.isVisible() or message.get("id") != self.message.get("id"):
+            self.active_display = self.foreground_display()
         self.message = message
         self.acked = None
         self.messageChanged.emit()

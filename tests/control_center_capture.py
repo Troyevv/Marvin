@@ -382,7 +382,9 @@ def capture_panel(channel, access, profile, focus, shutdown, token, opened=None)
                     dpi,
                     percent,
                 )
-                assert physical <= round(panel.placement["maxHeight"] * dpi) + 1
+                limit = max(panel.placement["maxHeight"], panel.overlay.property("controlMinimum"))
+                assert physical <= round(limit * dpi) + 1, (rect, percent, limit, dpi)
+                assert panel.overlay.screen().availableGeometry().contains(panel.overlay.geometry())
                 sizes[str(percent)] = physical
             assert sizes["90"] > sizes["20"], sizes
             (out / "overlay-hwnd-height.json").write_text(

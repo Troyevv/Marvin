@@ -19,6 +19,7 @@ class Preferences(Model):
     maxHeightPercent: int = Field(60, ge=20, le=90)
     widthMode: Literal["fixed", "adaptive"] = "fixed"
     width: int = Field(490, ge=320, le=800)
+    anchor: int = Field(0, ge=0, le=8)
     offset: int = Field(20, ge=0, le=100)
     opacity: int = Field(96, ge=60, le=100)
     font: int = Field(16, ge=15, le=24)
