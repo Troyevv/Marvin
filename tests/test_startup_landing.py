@@ -22,7 +22,7 @@ def measure(destination):
     from unittest.mock import Mock, patch
     from PySide6.QtCore import QRectF, QEventLoop, QTimer, Qt
     from PySide6.QtWidgets import QApplication
-    from control_center_capture import visual_item
+    from control_center_capture import click, visual_item
     from marvin.mcp.access import LocalAccess
     from marvin.ui.panel import RuntimePanel
 
@@ -97,7 +97,8 @@ def measure(destination):
                 window.setProperty("firstExposure", True)
                 window.firstOpen()
                 spin(70)
-                window.finishStartup()
+                click(window, "skipStartup")
+                spin(24)
                 assert not window.property("booting") and rect(wave) == rect(slot)
                 window.setProperty("firstExposure", True)
                 window.firstOpen()

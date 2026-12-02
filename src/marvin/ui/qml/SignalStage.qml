@@ -223,7 +223,7 @@ Rectangle {
         size: 14; color: stage.accent; visible: !stage.integrated; text: stage.caption
     }
     MarvinButton {
-        visible: stage.mode==="boot" && !stage.finishedBoot && panel.preferences.animations
+        visible: stage.mode==="boot" && (stage.sharedArtwork || !stage.finishedBoot) && panel.preferences.animations
         anchors.right: parent.right; anchors.top:parent.top; anchors.margins:8
         text: "Пропустить"; objectName:"skipStartup"; variant:"ghost"; typeSize:13
         onClicked: { stage.finishedBoot=true; IdentityAudio.stop(stage); stage.skip(); }

@@ -42,6 +42,11 @@ ApplicationWindow {
         booting = panel.preferences.animations && page === "overview";
         firstExposure = false;
     }
+    Shortcut {
+        sequence: "Escape"; context: Qt.WindowShortcut
+        enabled: shell.booting && shell.active
+        onActivated: shell.finishStartup()
+    }
     // The entry route can be extended when the briefing provider ships.
     function afterStartup() { go("overview"); }
     function finishStartup() {
@@ -74,6 +79,9 @@ ApplicationWindow {
         anchors.fill: parent
         z: 1
         active: shell.booting
+        // Composite the stationary opening artwork as a single surface. The live
+        // overview wave is a sibling, outside this layer.
+        layer.enabled: shell.booting && !!item && item.age > item.duration - .32
         opacity: shell.booting ? 1 - shell.landing : 0
         enabled: shell.booting
         sourceComponent: SignalStage {
@@ -138,8 +146,10 @@ ApplicationWindow {
     }
     Item {
         id: frame
-        visible: !shell.firstExposure && (!shell.booting || shell.landing > 0)
-        opacity: shell.booting ? shell.landing : 1
+        // Lay out and paint under the opaque artwork before the first travelling
+        // frame. The artwork's opacity alone reveals the page.
+        visible: !shell.firstExposure && (!shell.booting || shell.landing > 0 ||
+                 (!!shell.openingArt && shell.openingArt.age > shell.openingArt.duration - .32))
         enabled: !shell.booting
         width: shell.width / shell.zoom
         height: shell.height / shell.zoom
