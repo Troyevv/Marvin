@@ -11,49 +11,74 @@ Item {
     readonly property var area: panel.overlayGeometry
     readonly property int anchorIndex: panel.preferences.anchor
     readonly property string selectedLabel: labels[anchorIndex]
-    implicitHeight: 122
+    readonly property real workWidth: Math.max(1, area.areaWidth || 1920)
+    readonly property real workHeight: Math.max(1, area.areaHeight || 1080)
+    implicitHeight: Math.min(194, Math.max(1, width - 4) * workHeight / workWidth + 4)
+
     Rectangle {
         id: screen
+        objectName: "placementMonitor"
         anchors.centerIn: parent
-        readonly property real ratio: Math.min((diagram.width - 4) / (diagram.area.areaWidth || 1920),
-                                               (diagram.height - 4) / (diagram.area.areaHeight || 1080))
-        width: ratio * (diagram.area.areaWidth || 1920)
-        height: ratio * (diagram.area.areaHeight || 1080)
-        color: Theme.bg; border.color: Theme.border; radius: 5
+        readonly property real ratio: Math.max(0, Math.min((diagram.width - 4) / diagram.workWidth,
+                                                           (diagram.height - 4) / diagram.workHeight))
+        width: ratio * diagram.workWidth
+        height: ratio * diagram.workHeight
+        color: Theme.bg
+        radius: 6
+        border.color: Theme.border
         Repeater {
             model: 9
             AbstractButton {
-                id: target
+                id: zone
                 required property int index
                 objectName: "anchor-" + index
-                x: (index % 3) * width; y: Math.floor(index / 3) * height
-                width: screen.width / 3; height: screen.height / 3
+                x: (index % 3) * width
+                y: Math.floor(index / 3) * height
+                width: screen.width / 3
+                height: screen.height / 3
                 hoverEnabled: true
+                focusPolicy: Qt.StrongFocus
+                readonly property bool chosen: diagram.anchorIndex === index
                 Accessible.name: diagram.labels[index]
                 Accessible.role: Accessible.RadioButton
-                Accessible.checked: diagram.anchorIndex === index
-                ToolTip.visible: hovered; ToolTip.text: Accessible.name; ToolTip.delay: 400
+                Accessible.checked: chosen
+                ToolTip.visible: hovered
+                ToolTip.text: Accessible.name
+                ToolTip.delay: 500
                 onClicked: panel.preference("anchor", index)
                 background: Rectangle {
-                    anchors.fill: parent; anchors.margins: 2; radius: 3
-                    color: target.hovered || target.visualFocus ? Theme.hover : "transparent"
-                    border.color: target.visualFocus ? Theme.blue : "transparent"
-                    Rectangle {
-                        anchors.centerIn: parent
-                        width: 4; height: 4; radius: 2; color: Theme.muted
-                    }
+                    anchors.fill: parent
+                    anchors.margins: 2
+                    radius: 4
+                    color: zone.down ? Theme.pressed : zone.chosen ? Theme.highlight :
+                           zone.hovered || zone.visualFocus ? Theme.hover : Theme.surface
+                    border.width: zone.chosen || zone.visualFocus ? 2 : 1
+                    border.color: zone.chosen || zone.visualFocus ? Theme.blue :
+                                  zone.hovered ? Theme.muted : Theme.border
+                    Behavior on color { ColorAnimation { duration: Theme.motion(zone); easing.type: Theme.easing } }
+                    Behavior on border.color { ColorAnimation { duration: Theme.motion(zone); easing.type: Theme.easing } }
                 }
             }
         }
         Rectangle {
-            readonly property real inset: (diagram.area.margin || 0) * screen.ratio
-            width: Math.min(screen.width - 2*inset, diagram.popupWidth * screen.ratio)
-            height: Math.min(screen.height - 2*inset, diagram.popupHeight * screen.ratio)
-            x: inset + (screen.width-2*inset-width) * (diagram.anchorIndex % 3)/2
-            y: inset + (screen.height-2*inset-height) * Math.floor(diagram.anchorIndex / 3)/2
-            radius: 2; color: Theme.selected; border.color: Theme.blue
+            id: miniature
+            objectName: "placementThumbnail"
+            readonly property real margin: diagram.area.margin || 0
+            property real column: (diagram.anchorIndex % 3) / 2
+            property real row: Math.floor(diagram.anchorIndex / 3) / 2
+            Behavior on column { NumberAnimation { duration: Theme.motion(diagram, true); easing.type: Theme.easing } }
+            Behavior on row { NumberAnimation { duration: Theme.motion(diagram, true); easing.type: Theme.easing } }
+            width: Math.min(diagram.workWidth - 2*margin, diagram.popupWidth) * screen.ratio
+            height: Math.min(diagram.workHeight - 2*margin, diagram.popupHeight) * screen.ratio
+            x: margin * screen.ratio + (screen.width - 2*margin*screen.ratio - width) * column
+            y: margin * screen.ratio + (screen.height - 2*margin*screen.ratio - height) * row
+            radius: 3
+            color: Qt.rgba(Theme.blue.r, Theme.blue.g, Theme.blue.b, .20)
+            border.color: Theme.blue
             Rectangle {
-                x: 3; y: 3; width: Math.max(0, parent.width-6); height: 2; color: Theme.blue
+                x: 2; y: 2
+                width: Math.max(0, parent.width - 4); height: Math.min(5, parent.height / 6)
+                radius: 1; color: Theme.blue
             }
         }
     }

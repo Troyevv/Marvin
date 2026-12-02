@@ -181,8 +181,8 @@ ColumnLayout {
                     PositionPicker {
                         id: picker
                         Layout.fillWidth: true
-                        popupWidth: preview.width
-                        popupHeight: preview.height
+                        popupWidth: shell.liveAnswerSize.width || preview.width
+                        popupHeight: shell.liveAnswerSize.height || preview.height
                     }
                     MarvinButton {
                         objectName: "previewOverlay"

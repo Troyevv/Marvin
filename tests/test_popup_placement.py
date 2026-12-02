@@ -29,9 +29,10 @@ class PopupPlacementTests(unittest.TestCase):
 
 def exercise(stage, directory):
     from unittest.mock import Mock, patch
+    from PySide6.QtCore import QPointF, Qt
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication
-    from control_center_capture import click
+    from control_center_capture import click, visual_item
     from marvin.mcp.access import LocalAccess
     from marvin.ui.panel import RuntimePanel
 
@@ -50,6 +51,17 @@ def exercise(stage, directory):
         assert window.isVisible() and window.screen() == screen, (box, window.screen(), screen)
         assert (box.x(), box.y()) == (area.x() + expected_x, area.y() + expected_y), (index, box, area)
 
+    def compare_preview():
+        area = answer.screen().availableGeometry()
+        monitor = visual_item(panel.window, "placementMonitor")
+        card = visual_item(panel.window, "placementThumbnail")
+        sx, sy = monitor.width() / area.width(), monitor.height() / area.height()
+        assert abs(sx - sy) < .0001
+        expected = ((answer.x()-area.x())*sx, (answer.y()-area.y())*sy,
+                    answer.width()*sx, answer.height()*sy)
+        actual = (card.x(), card.y(), card.width(), card.height())
+        assert all(abs(a-b) <= 1 for a, b in zip(actual, expected)), (actual, expected)
+
     try:
         screen = app.screens()[-1]
         if stage != "pick":
@@ -57,6 +69,9 @@ def exercise(stage, directory):
             panel.previewAnswer()
             QTest.qWait(100)
             check(answer, 8, screen)
+            panel.window.go("settings", "", 2)
+            QTest.qWait(260)
+            compare_preview()
             return
         assert panel.prefs.anchor == 0
         panel.window.resize(1250, 920)
@@ -71,12 +86,38 @@ def exercise(stage, directory):
             panel.preference("assistant", profile)
             for index in range(9):
                 click(panel.window, "anchor-" + str(index))
-                QTest.qWait(12)
+                QTest.qWait(250)
                 check(answer, index, screen)
+                compare_preview()
+            # Click near the corner of a zone rather than its center.
+            target = visual_item(panel.window, "anchor-0")
+            pos = target.mapToScene(QPointF(5, 5)).toPoint()
+            card = visual_item(panel.window, "placementThumbnail")
+            old_x = card.x()
+            QTest.mouseMove(panel.window, pos)
+            QTest.qWait(25)
+            assert target.property("hovered")
+            QTest.mouseClick(panel.window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, pos)
+            assert panel.prefs.anchor == 0 and card.x() > 0.5 * old_x
+            QTest.qWait(250)
+            compare_preview()
+            panel.preference("animations", False)
+            panel.preference("anchor", 8)
+            QTest.qWait(12)
+            compare_preview()
+            panel.setNumber("width", 535)
+            panel.setNumber("offset", 31)
+            panel.preference("heightMode", "fixed")
+            panel.setNumber("maxHeightPercent", 67)
+            QTest.qWait(20)
+            compare_preview()
+            panel.preference("heightMode", "auto")
+            panel.preference("animations", True)
             panel.previewLongAnswer()
             for _ in range(20):
                 QTest.qWait(15)
                 check(answer, 8, screen)
+                compare_preview()
             click(panel.window, "previewNotification")
             QTest.qWait(100)
             assert notice.isVisible() and not notice.geometry().intersects(answer.geometry())
