@@ -29,9 +29,10 @@ def operate_panel(channel, access, profile, focus, shutdown, token):
         if panel.initial or panel.busy_action:
             return
         if not panel.boxes["operations"].isChecked():
+            panel.showMinimized()
             panel.boxes["operations"].setChecked(True)
         dialog = panel.plan_dialog
-        if dialog and dialog.isVisible():
+        if dialog and dialog.isVisible() and not panel.isMinimized():
             actions = {b.text() for b in dialog.buttons()}
             with (profile / "test-dialogs.jsonl").open("a", encoding="utf-8") as log:
                 log.write(json.dumps([dialog.text(), sorted(actions)]) + "\n")

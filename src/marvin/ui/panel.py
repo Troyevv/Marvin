@@ -17,7 +17,6 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMenu,
-    QMessageBox,
     QPushButton,
     QSpinBox,
     QStyle,
@@ -257,11 +256,8 @@ class RuntimePanel(LocalPanel):
             else "Изменить тестовые значения реестра"
         )
         deadline = datetime.fromtimestamp(plan["expires"]).strftime("%H:%M:%S")
-        dialog = QMessageBox(self)
-        dialog.setWindowModality(Qt.WindowModality.NonModal)
-        dialog.setTextFormat(Qt.TextFormat.PlainText)
-        dialog.setWindowTitle("Marvin · Подтверждение системной операции")
-        dialog.setText(
+        dialog, approve = self.consent_dialog(
+            "Marvin · Подтверждение системной операции",
             f"{goal}\n\n{changes}\n\n"
             f"Результат: {expected}. Marvin перечитает значения для проверки.\n"
             f"Риск: изменение настроек {'всего компьютера' if machine else 'текущего пользователя'}.\n"
@@ -269,10 +265,6 @@ class RuntimePanel(LocalPanel):
             "Откат: отдельным планом, если значения не были изменены позднее.\n"
             f"Одно решение на перечисленные изменения, до {deadline}."
         )
-        approve = dialog.addButton("Разрешить", QMessageBox.ButtonRole.AcceptRole)
-        deny = dialog.addButton("Отклонить", QMessageBox.ButtonRole.RejectRole)
-        dialog.setDefaultButton(deny)
-        dialog.setEscapeButton(deny)
         self.plan_dialog = dialog
 
         def finish(_):
@@ -301,9 +293,7 @@ class RuntimePanel(LocalPanel):
         timer.setSingleShot(True)
         timer.timeout.connect(self.dismiss_plan)
         timer.start(max(1, int(1000 * (plan["expires"] - time.time()))))
-        dialog.show()
-        dialog.raise_()
-        QApplication.alert(dialog)
+        self.present_consent(dialog)
 
     def dismiss_plan(self):
         if self.plan_dialog:
