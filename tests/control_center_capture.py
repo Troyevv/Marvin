@@ -6,6 +6,7 @@ No production entry point imports this driver.
 
 import argparse
 import base64
+import json
 import os
 import socket
 import tempfile
@@ -278,6 +279,24 @@ def capture_panel(channel, access, profile, focus, shutdown, token):
             moved = win32gui.GetWindowRect(hwnd)
             assert moved[0] > initial[0] and moved[1] > initial[1], (moved, initial)
             assert moved[2] - moved[0] > initial[2] - initial[0]
+            sizes = {}
+            for percent in (20, 90):
+                panel.setNumber("maxHeightPercent", percent)
+                spin()
+                rect = win32gui.GetWindowRect(hwnd)
+                dpi = panel.overlay.devicePixelRatio()
+                physical = rect[3] - rect[1]
+                assert abs(physical - round(panel.overlay.height() * dpi)) <= 1, (
+                    physical,
+                    dpi,
+                    percent,
+                )
+                assert physical <= round(panel.placement["maxHeight"] * dpi) + 1
+                sizes[str(percent)] = physical
+            assert sizes["90"] > sizes["20"], sizes
+            (out / "overlay-hwnd-height.json").write_text(
+                json.dumps(sizes), encoding="utf8"
+            )
             panel.resetOverlay()
             spin()
             restored = win32gui.GetWindowRect(hwnd)

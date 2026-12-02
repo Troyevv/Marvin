@@ -487,14 +487,19 @@ class RuntimePanel(QObject):
     def chooseJournal(self):
         path = QFileDialog.getExistingDirectory(None, "Папка журналов Elite Dangerous")
         if path:
-            self.request("journal_folder", {"path": path}, trusted=True)
+            self.request(
+                "journal_folder",
+                {"path": path},
+                key="journal-" + uuid4().hex,
+                trusted=True,
+            )
 
     @Slot(str, int)
     def keepDays(self, category, days):
         self.request(
             "retention",
             {"category": category, "days": days},
-            key="retention-" + category,
+            key="retention-" + uuid4().hex,
             trusted=True,
         )
 

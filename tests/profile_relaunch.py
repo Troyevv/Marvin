@@ -62,6 +62,9 @@ def drive_panel(channel, access, profile, focus, shutdown, token):
             expected = json.loads((root / "expected.json").read_text(encoding="utf8"))
             assert p.preferences == expected
             assert not p.access.enabled("edgpt")
+            assert p.snapshot["retention"] == {"messages": 90, "audit": 365}
+            edgpt = next(m for m in p.snapshot["modules"] if m["name"] == "edgpt")
+            assert Path(edgpt["source_directory"]) == root / "journals"
             p.previewLongAnswer()
             wait(p.overlay.isExposed)
             assert p.overlay.width() == expected["width"]
@@ -100,6 +103,17 @@ def drive_panel(channel, access, profile, focus, shutdown, token):
             and p.snapshot["mcp"] == "listening"
         )
         if stage == "write":
+            journal = root / "journals"
+            journal.mkdir()
+            with patch(
+                "marvin.ui.panel.QFileDialog.getExistingDirectory",
+                return_value=str(journal),
+            ):
+                p.chooseJournal()
+            p.keepDays("messages", 14)
+            p.keepDays("messages", 90)
+            p.keepDays("audit", 365)
+            wait(lambda: p.snapshot.get("retention") == {"messages": 90, "audit": 365})
             p.module("edgpt", False)
             wait(lambda: not p.access.enabled("edgpt") and not p.busy)
             w.go("settings", "", 2)
@@ -123,6 +137,7 @@ def drive_panel(channel, access, profile, focus, shutdown, token):
             # exercises the debounce and the parent/child shutdown order.
             w.go("settings", "", 4)
             QTest.qWait(70)
+            p.preference("hotkey", "Ctrl+Alt+F12")
             p.preference("startHidden", True)
             p.setNumber("width", 518)
             assert p.preference_timer.isActive()

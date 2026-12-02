@@ -48,6 +48,10 @@ NAMES = {
             ["Подключение", "Доступ", "Окно ответов", "Данные", "Приложение"]
         )
     },
+    "overview-disks": "Обзор · накопители",
+    "system-1-d": "Диски · выбран D:",
+    "system-1-storage": "Распределение места · C:",
+    "system-1-d-storage": "Распределение места · D:",
     "answer": "Окно ответа · Markdown",
     "plan": "Согласие · план",
     "capture": "Согласие · снимок",
@@ -91,11 +95,19 @@ def pack(directory, target):
                 ]
                 if name == "history":
                     candidates = candidates[1:]  # reference summary is outside .card
-                if name == "system-1":
+                if name in (
+                    "system-1",
+                    "system-1-d",
+                    "system-1-storage",
+                    "system-1-d-storage",
+                ):
                     cards = cards[2:]
                     candidates = [
                         v for v in candidates if v["key"] == "section-storage"
                     ]
+                if name == "overview-disks":
+                    cards = [v for v in left[name] if v["text"] == "Накопители"]
+                    candidates = [v for v in candidates if v["key"] == "overviewDisks"]
                 if name == "edgpt-6":
                     candidates = [v for v in candidates if v["width"] > 180]
                 a, b = cards[0]["rect"], candidates[0]
@@ -117,6 +129,11 @@ def pack(directory, target):
                     )
                     + "."
                 )
+            for percent in (20, 60, 90):
+                f = folder / "qml" / f"height-{percent}.png"
+                with Image.open(f) as img:
+                    assert img.height == round(int(size.split("x")[1]) * percent / 100)
+                archive.write(f, str(f.relative_to(directory)))
             for f in folder.glob("*.json"):
                 archive.write(f, str(f.relative_to(directory)))
         archive.writestr(
