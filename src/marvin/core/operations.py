@@ -18,6 +18,7 @@ Id = Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
 Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 ACTIVE = ("awaiting_approval", "approved", "running")
 SAFE_ERRORS = {
+    "busy",
     "permission_denied",
     "expired_plan",
     "stale_target",
@@ -414,4 +415,13 @@ class Operations:
                     error, "failed"
                 )
             )
-            self.core.run(self._finish, oid, state, error)
+
+            def finish_failure(db):
+                if state != "needs_review":
+                    db.execute(
+                        "UPDATE operation_steps SET state='not_applied' WHERE operation_id=? AND state='intent'",
+                        (oid,),
+                    )
+                self._finish(db, oid, state, error)
+
+            self.core.run(finish_failure)

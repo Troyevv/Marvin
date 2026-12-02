@@ -3,6 +3,7 @@
 import os
 import subprocess
 import tempfile
+import threading
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -177,6 +178,36 @@ class OperationTest(unittest.TestCase):
         op = self.ops.get(p.plan.operation_id)
         self.assertEqual((op.state, op.steps), ("needs_review", ["applied", "pending"]))
         self.assertIsNone(read("user", "B"))
+
+    def test_late_elevation_cannot_reuse_stopped_request(self):
+        from marvin.core.elevation import wait_for_launch
+
+        waiting, answer, closed = (
+            threading.Event(),
+            threading.Event(),
+            threading.Event(),
+        )
+
+        class Handle:
+            Close = staticmethod(closed.set)
+
+        def launch():
+            waiting.set()
+            answer.wait(3)
+            return Handle()
+
+        def revoke():
+            if waiting.wait(2):
+                raise ValueError("cancelled")
+
+        try:
+            with self.assertRaisesRegex(ValueError, "cancelled"):
+                wait_for_launch(launch, revoke)
+            with self.assertRaisesRegex(ValueError, "busy"):
+                wait_for_launch(launch, lambda: None)
+        finally:
+            answer.set()
+        self.assertTrue(closed.wait(2))
 
     def test_recovery_storage_and_audit_required_before_effect(self):
         p = self.plan()
