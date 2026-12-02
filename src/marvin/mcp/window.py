@@ -6,11 +6,10 @@ import secrets
 import threading
 import time
 from multiprocessing.connection import Connection
-from uuid import uuid4
 from typing import Literal
-from pydantic import Field
-from marvin.core.config import Model
+from uuid import uuid4
 
+from pydantic import Field
 from PySide6.QtCore import QBuffer, QByteArray, QIODevice, Qt, QTimer
 from PySide6.QtWidgets import (
     QApplication,
@@ -22,6 +21,8 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+
+from marvin.core.config import Model
 
 from .access import LocalAccess
 from .fixture import now

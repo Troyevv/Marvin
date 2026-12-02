@@ -56,7 +56,9 @@ class Endpoint(Model):
 
 
 def proof(endpoint, role, nonce):
-    return hmac.digest(bytes.fromhex(endpoint.instance),(role+nonce).encode(),"sha256").hex()
+    return hmac.digest(
+        bytes.fromhex(endpoint.instance), (role + nonce).encode(), "sha256"
+    ).hex()
 
 
 class Hello(Model):
@@ -117,10 +119,16 @@ def request(profile: Path, op, **fields):
         if not sock.waitForConnected(1500):
             raise ConnectionError("runtime_unavailable")
         hello = receive(sock, Hello, 3)
-        if not secrets.compare_digest(hello.proof, proof(endpoint,"server",hello.nonce)):
+        if not secrets.compare_digest(
+            hello.proof, proof(endpoint, "server", hello.nonce)
+        ):
             raise ConnectionError("instance_changed")
         item = Request(
-            version=1,nonce=hello.nonce,proof=proof(endpoint,"client",hello.nonce), id=uuid4().hex, command={"op": op, **fields}
+            version=1,
+            nonce=hello.nonce,
+            proof=proof(endpoint, "client", hello.nonce),
+            id=uuid4().hex,
+            command={"op": op, **fields},
         )
         send(sock, item)
         reply = receive(sock, Reply, 12)
@@ -167,11 +175,17 @@ class Server:
                     continue
                 try:
                     sock.setReadBufferSize(LIMIT + 4)
-                    nonce=uuid4().hex
-                    hello=Hello(version=1,nonce=nonce,proof=proof(self.endpoint,"server",nonce))
+                    nonce = uuid4().hex
+                    hello = Hello(
+                        version=1,
+                        nonce=nonce,
+                        proof=proof(self.endpoint, "server", nonce),
+                    )
                     send(sock, hello)
                     item = receive(sock, Request, 2)
-                    if item.nonce != hello.nonce or not secrets.compare_digest(item.proof,proof(self.endpoint,"client",hello.nonce)):
+                    if item.nonce != hello.nonce or not secrets.compare_digest(
+                        item.proof, proof(self.endpoint, "client", hello.nonce)
+                    ):
                         continue
                     future = asyncio.run_coroutine_threadsafe(
                         self.handler(item.command), self.loop

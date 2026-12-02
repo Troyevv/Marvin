@@ -1,5 +1,5 @@
 name: Runtime
-on: [push, pull_request]
+on: [pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
@@ -15,13 +15,29 @@ jobs:
       MARVIN_NO_PAUSE: '1'
       PYTHONUTF8: '1'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           path: 'Marvin исходники'
       - uses: astral-sh/setup-uv@v7
       - name: Install locked environment
         working-directory: 'Marvin исходники'
         run: uv sync --locked --python 3.12
+      - name: Qt libraries for offscreen Linux tests
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1
+      - name: Fetch verified official client for loopback wire tests
+        shell: pwsh
+        run: |
+          $platform = if ($IsWindows) { 'windows' } else { 'linux' }
+          $digest = if ($IsWindows) { '2faf80ae62b58485fcef534cd3f78cd8b82e71cb04d14c2a5c73dbb4eb6c575a' } else { '9e91a539e3ae1c436d499f216a1d7514b3c86cc7779032f41b2a05821d74b03a' }
+          $archive = Join-Path $env:RUNNER_TEMP 'tunnel.zip'
+          Invoke-WebRequest "https://github.com/openai/tunnel-client/releases/download/v0.0.21/tunnel-client-v0.0.21-$platform-amd64.zip" -OutFile $archive
+          if ((Get-FileHash $archive).Hash -ne $digest) { throw 'tunnel-client checksum mismatch' }
+          $dest = Join-Path $env:RUNNER_TEMP 'official-client'
+          Expand-Archive $archive $dest
+          $binary = Join-Path $dest $(if ($IsWindows) { 'tunnel-client.exe' } else { 'tunnel-client' })
+          if (!$IsWindows) { chmod +x $binary }
+          "MARVIN_TEST_TUNNEL_CLIENT=$binary" >> $env:GITHUB_ENV
       - name: Integration tests
         working-directory: 'Marvin исходники'
         run: uv run --no-sync python -m unittest discover -s tests -v

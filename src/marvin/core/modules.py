@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+import stat as statmod
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -72,6 +73,8 @@ class EDGPT(Module):
     def observe(self):
         try:
             stat = self.source.stat()
+            if not statmod.S_ISREG(stat.st_mode):
+                raise OSError("Status.json is not a regular file")
             values = (1, stat.st_mtime_ns, stat.st_size)
         except FileNotFoundError:
             values = (0, None, None)

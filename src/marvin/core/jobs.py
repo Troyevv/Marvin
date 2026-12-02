@@ -119,14 +119,18 @@ class Jobs:
         cancelled = db.execute(
             "SELECT cancel_requested FROM jobs WHERE id=?", (job,)
         ).fetchone()[0]
-        state="running"
-        result=None
+        state = "running"
+        result = None
         if cancelled:
-            state="cancelled"
+            state = "cancelled"
         elif step == len(DB_ORDER):
-            state="succeeded"
-            summary={"verified":DB_ORDER} if kind=="verify_storage" else {"databases":DB_ORDER,"backup_id":job}
-            result=json.dumps(summary)
+            state = "succeeded"
+            summary = (
+                {"verified": DB_ORDER}
+                if kind == "verify_storage"
+                else {"databases": DB_ORDER, "backup_id": job}
+            )
+            result = json.dumps(summary)
         db.execute(
             "UPDATE jobs SET state=?,checkpoint=?,result=?,updated=? WHERE id=?",
             (state, step, result, now(), job),
