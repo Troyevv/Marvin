@@ -80,17 +80,17 @@ class BootstrapTest(unittest.TestCase):
         return ipc.request(self.profile, "status")
 
     def stop(self):
-        if self.process.poll() is None:
-            try:
-                ipc.request(self.profile, "shutdown")
-            except (ValueError, OSError):
-                pass
-            try:
-                self.process.wait(10)
-            except subprocess.TimeoutExpired:
-                self.process.kill()
-                self.process.wait(5)
-                self.fail("Runtime did not shut down")
+        if self.process.poll() is not None:
+            return
+        try:
+            # The UI may be reading status on the single management channel.
+            # Wait for an acknowledged shutdown before waiting for process exit.
+            eventually(lambda: self.process.poll() is not None or ipc.request(self.profile, "shutdown") == {}, timeout=8)
+            self.process.wait(20)
+        except (AssertionError, subprocess.TimeoutExpired):
+            self.process.kill()
+            self.process.wait(5)
+            self.fail("Runtime did not acknowledge shutdown or exit")
 
     def test_single_instance_ui_loss_and_jobs(self):
         pid = self.status["pid"]
