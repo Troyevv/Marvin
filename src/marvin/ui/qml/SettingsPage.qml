@@ -122,6 +122,29 @@ ColumnLayout {
                         }
                     }
                 }
+                SettingRow {
+                    Layout.fillWidth: true
+                    title: "Постепенное появление текста"
+                    Switcher {
+                        objectName: "overlay-typingEnabled"
+                        label: "Постепенное появление текста"
+                        checked: panel.preferences.typingEnabled
+                        onClicked: panel.preference("typingEnabled", checked)
+                    }
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    visible: panel.preferences.typingEnabled
+                    enabled: panel.preferences.animations
+                    Pair { Layout.fillWidth: true; label: "Скорость печати"; value: panel.preferences.typingSpeed + " зн./с" }
+                    RangeControl {
+                        objectName: "overlay-typingSpeed"
+                        Accessible.name: "Скорость печати"
+                        Layout.fillWidth: true; from: 20; to: 240; stepSize: 1
+                        value: panel.preferences.typingSpeed
+                        onMoved: panel.setNumber("typingSpeed", Math.round(value))
+                    }
+                }
                 MarvinButton {
                     objectName: "resetOverlay"
                     text: "Восстановить по умолчанию"

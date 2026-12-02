@@ -262,6 +262,7 @@ Window {
                         Layout.fillWidth: true
                     }
                     RichBody {
+                        objectName: "historyResponseBody"
                         Layout.fillWidth: true
                         Layout.preferredHeight: Math.min(350, Math.max(60, naturalHeight + 6))
                         rich: dialog.d.rich_response || ({})

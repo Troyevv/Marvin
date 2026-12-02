@@ -8,7 +8,7 @@ Rectangle {
     property bool interactive: true
     property bool realOverlay: false
     property bool presented: true
-    readonly property bool revealing: body.revealFraction < 1
+    readonly property bool revealing: body.revealing
     readonly property bool interacting: body.moving
     readonly property bool hovered: hover.hovered
     readonly property bool compactChrome: (panel.overlayGeometry.maxHeight || 510) < 200
@@ -54,6 +54,14 @@ Rectangle {
                 Layout.fillWidth: true
             }
             Action {
+                visible: card.revealing
+                objectName: "revealAnswer"
+                glyph: "fast-forward"
+                hint: "Показать сразу"
+                variant: "ghost"
+                onClicked: body.revealAll()
+            }
+            Action {
                 enabled: card.interactive
                 objectName: "pinAnswer"
                 glyph: "push-pin"
@@ -85,9 +93,9 @@ Rectangle {
             property bool awake: false
             property bool impulse: false
             active: card.presented && !!card.message.title && (awake || card.realOverlay)
-            calm: !awake && !receiving
+            calm: !awake && !receiving && !card.revealing
             mode: failed ? "alert" : receiving && impulse ? "work" : "idle"
-            energy: impulse ? 1.65 : receiving ? 1.15 : failed ? .62 : .48
+            energy: impulse ? 1.65 : receiving || card.revealing ? 1.15 : failed ? .62 : .48
             signalColor: card.message.stream?.state === "error" ? Theme.danger : failed ? Theme.amber : Theme.blue
             fadeColor: card.color
             function observe() {
@@ -132,7 +140,9 @@ Rectangle {
             Layout.fillHeight: true
             textSize: panel.preferences.font
             rich: card.message.rich_response || ({})
-            animateDelivery: card.realOverlay && !!card.message.id && !card.message.stream && panel.preferences.animations
+            liveDelivery: card.realOverlay && !!card.message.id
+            resumed: card.message.delivery === "displayed"
+            animateDelivery: liveDelivery && panel.preferences.animations && panel.preferences.typingEnabled
             presented: card.presented
             messageKey: card.message.id || ""
             markdown: card.message.content_markdown || ""

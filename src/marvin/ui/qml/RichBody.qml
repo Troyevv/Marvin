@@ -11,28 +11,33 @@ Flickable {
     property string messageKey: ""
     property bool animateDelivery: false
     property bool presented: true
-    property real revealClock: 0
-    readonly property real revealFraction: !animateDelivery ? 1 : presented ? revealClock : 0
-    function startReveal() {
-        reveal.stop();
-        if (presented && animateDelivery) reveal.restart();
-    }
-    onPresentedChanged: startReveal()
-    onAnimateDeliveryChanged: startReveal()
-    NumberAnimation {
-        id: reveal
-        target: view; property: "revealClock"; from: 0; to: 1
-        duration: Math.min(1550, 620 + 100 * view.blocks.length)
-        easing.type: Easing.Linear
+    property bool liveDelivery: false
+    property bool resumed: false
+    readonly property bool revealing: sequence.pending
+    function revealAll() { sequence.revealAll(); }
+    TypingSequence {
+        id: sequence
+        messageKey: view.liveDelivery ? view.messageKey : ""
+        blocks: view.blocks; presented: view.presented; effect: view.animateDelivery
+        speed: panel.preferences.typingSpeed; resumed: view.resumed
     }
     readonly property var blocks: panel.responseBlocks(rich, markdown)
     property var readingAnchor: null
+    property bool followEnd: false
+    function keepEnd() {
+        if (followEnd && !moving && !readingAnchor)
+            contentY = Math.max(originY, originY + contentHeight - height);
+    }
+    onContentHeightChanged: if (followEnd) Qt.callLater(keepEnd)
+    onHeightChanged: if (followEnd) Qt.callLater(keepEnd)
+    onMovementStarted: followEnd = false
     function rememberReadingPosition() {
         let index = 0;
         for (let i = 1; i < delegates.count; i++) {
             if (delegates.itemAt(i).y > contentY) break;
             index = i;
         }
+        followEnd = contentHeight > height && atYEnd;
         readingAnchor = {index:index, offset:contentY - (delegates.itemAt(index)?.y || 0),
                          bottom:contentHeight > height && atYEnd};
     }
@@ -52,8 +57,18 @@ Flickable {
         }
         function onMessageChanged() { if (view.readingAnchor) Qt.callLater(view.restoreReadingPosition); }
     }
-    onMessageKeyChanged: { readingAnchor = null; contentY = 0; }
-    readonly property real naturalHeight: Math.ceil(blocksColumn.implicitHeight) + 4
+    onMessageKeyChanged: { readingAnchor = null; followEnd = false; contentY = 0; }
+    readonly property real naturalHeight: {
+        const full = Math.ceil(blocksColumn.implicitHeight) + 4;
+        if (!revealing) return full;
+        // A changed earlier block must never hide already displayed later paragraphs.
+        const revision = sequence.tick;
+        for (let i = sequence.entries.length - 1; i >= 0; --i) {
+            const row = delegates.itemAt(i);
+            if (row && row.part > 0) return Math.min(full, Math.ceil(row.y + row.visibleExtent) + 4);
+        }
+        return Math.min(full, textSize * 1.45);
+    }
     contentWidth: width
     contentHeight: naturalHeight
     boundsBehavior: Flickable.StopAtBounds
@@ -73,6 +88,7 @@ Flickable {
                 event.accepted = false;
                 return;
             }
+            view.followEnd = false;
             view.cancelFlick();
             const delta = event.pixelDelta.y || event.angleDelta.y / 120 * 3 * view.textSize;
             view.contentY = Math.max(view.originY, Math.min(view.originY + Math.max(0, view.contentHeight - view.height), previous - delta));
@@ -91,6 +107,30 @@ Flickable {
         wrapMode: TextEdit.Wrap
         selectionColor: Theme.highlight
         onLinkActivated: link => panel.link(link)
+    }
+    component TypedText: Formatted {
+        id: paragraph
+        required property real fraction
+        required property int cursor
+        property color mask: Theme.surface
+        readonly property bool partial: fraction > 0 && fraction < 1
+        readonly property int safeCursor: Math.min(length, Math.max(0, cursor))
+        readonly property rect cursorRect: partial && length ? positionToRectangle(safeCursor) : Qt.rect(0, 0, 0, 0)
+        readonly property bool rtl: partial && safeCursor < length && isRightToLeft(safeCursor, safeCursor + 1)
+        readonly property real revealedHeight: partial ? cursorRect.y + cursorRect.height : implicitHeight
+        Rectangle {
+            visible: paragraph.partial
+            x: paragraph.rtl ? 0 : paragraph.cursorRect.x
+            y: paragraph.cursorRect.y
+            width: paragraph.rtl ? paragraph.cursorRect.x : Math.max(0, Math.max(paragraph.width, paragraph.contentWidth) - x)
+            height: paragraph.cursorRect.height; color: paragraph.mask
+        }
+        Rectangle {
+            visible: paragraph.partial
+            y: paragraph.cursorRect.y + paragraph.cursorRect.height
+            width: Math.max(paragraph.width, paragraph.contentWidth)
+            height: Math.max(0, paragraph.height - y); color: paragraph.mask
+        }
     }
     ColumnLayout {
         id: blocksColumn
@@ -123,29 +163,35 @@ Flickable {
                                    && block.y + block.height > view.contentY - 160
                     }
                 }
-                Component { id: structured; ResponseFacts { dataBlock: block.modelData; textSize: view.textSize } }
-                readonly property real part: Math.max(0, Math.min(1, view.revealFraction * delegates.count - index))
-                opacity: part === 0 ? 0 : modelData.html && ["text","heading"].includes(modelData.type) ? 1 : part
+                Component { id: structured; ResponseFacts { dataBlock: block.modelData; textSize: view.textSize; entrance: block.part } }
+                readonly property var entry: {
+                    const revision = sequence.tick;
+                    return sequence.entries[index];
+                }
+                readonly property real part: {
+                    const revision = sequence.tick;
+                    if (!view.animateDelivery) return 1;
+                    if (!entry) return 0;
+                    return entry.limit ? Math.min(1, entry.shown / entry.limit) : 1;
+                }
+                readonly property int cut: {
+                    const revision = sequence.tick;
+                    return entry?.ends?.[Math.floor(entry.shown) - 1] || 0;
+                }
+                readonly property real visibleExtent: {
+                    if (!item || part === 0) return 0;
+                    return part < 1 ? (item.revealedHeight ?? item.implicitHeight * part) : item.implicitHeight;
+                }
+                opacity: part === 0 ? 0 : entry?.ends ? 1 : part
+                transform: [
+                    Translate { y: block.modelData.type === "table" ? 6 * (1 - block.part) : 0 },
+                    Scale { xScale: block.modelData.type === "chart" ? .975 + .025 * block.part : 1;
+                            yScale: xScale; origin.x: block.width/2; origin.y: block.height/2 }
+                ]
                 Component {
                     id: textBlock
-                    Formatted {
-                        id: paragraph
-                        // Reveal the laid-out document without truncating markup or changing geometry.
-                        readonly property bool partial: block.part > 0 && block.part < 1
-                        readonly property int cut: Math.floor(length * block.part)
-                        readonly property rect cursorAtCut: partial ? positionToRectangle(cut) : Qt.rect(0,0,0,0)
-                        Rectangle {
-                            visible: paragraph.partial
-                            x: paragraph.isRightToLeft(0, paragraph.length) ? 0 : paragraph.cursorAtCut.x
-                            y: paragraph.cursorAtCut.y
-                            width: paragraph.isRightToLeft(0, paragraph.length) ? paragraph.cursorAtCut.x : paragraph.width - x
-                            height: paragraph.cursorAtCut.height; color: Theme.surface
-                        }
-                        Rectangle {
-                            visible: paragraph.partial
-                            y: paragraph.cursorAtCut.y + paragraph.cursorAtCut.height
-                            width: paragraph.width; height: Math.max(0, paragraph.height - y); color: Theme.surface
-                        }
+                    TypedText {
+                        cursor: block.cut; fraction: block.part
                         text: block.modelData.html || ""
                         font.pixelSize: block.modelData.type === "heading" ? view.textSize + Math.max(2, 12 - block.modelData.level * 3) : view.textSize
                         font.weight: block.modelData.type === "heading" ? Font.DemiBold : Font.Normal
@@ -163,6 +209,7 @@ Flickable {
                     Rectangle {
                         color: Theme.raised
                         radius: 5
+                        readonly property real revealedHeight: quote.revealedHeight + 20
                         implicitHeight: quote.implicitHeight + 20
                         Rectangle {
                             width: 3
@@ -171,8 +218,9 @@ Flickable {
                             radius: 2
                             color: Theme.blue
                         }
-                        Formatted {
+                        TypedText {
                             id: quote
+                            cursor: block.cut; fraction: block.part; mask: Theme.raised
                             x: 14
                             y: 10
                             width: parent.width - 26
@@ -187,6 +235,7 @@ Flickable {
                         color: Theme.bg
                         border.width: 0
                         radius: 7
+                        readonly property real revealedHeight: code.revealedHeight + 55
                         implicitHeight: code.implicitHeight + 55
                         RowLayout {
                             x: 12
@@ -216,8 +265,9 @@ Flickable {
                             clip: true
                             flickableDirection: Flickable.HorizontalFlick
                             boundsBehavior: Flickable.StopAtBounds
-                            TextEdit {
+                            TypedText {
                                 id: code
+                                cursor: block.cut; fraction: block.part; mask: Theme.bg
                                 textFormat: TextEdit.RichText
                                 text: block.modelData.highlight || ""
                                 wrapMode: TextEdit.NoWrap

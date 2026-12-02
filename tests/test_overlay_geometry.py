@@ -39,6 +39,8 @@ class OverlayGeometryTests(unittest.TestCase):
                 "height150",
                 "adaptive",
                 "adaptiveReopen",
+                "typing",
+                "typingRestore",
             ):
                 run = subprocess.run(
                     [sys.executable, __file__, stage, temp],
@@ -109,6 +111,72 @@ def exercise(stage, directory):
         inline = visual_item(w, "inlineAnswerPreview")
         entrance = pop.findChild(QObject, "answerEntrance")
         timer = pop.findChild(QObject, "answerTimer")
+        if stage == "typingRestore":
+            assert p.prefs.typingSpeed == 45 and not p.prefs.typingEnabled
+            p.resetOverlay()
+            assert p.prefs.typingEnabled and p.prefs.typingSpeed == Preferences().typingSpeed
+            return
+        if stage == "typing":
+            p.request = Mock()
+            p.closeAnswer("dismissed")
+            p.setNumber("typingSpeed", 45)
+            p.preference("anchor", 8)
+            def wait(check, seconds=2):
+                import time
+                deadline = time.monotonic() + seconds
+                while not check() and time.monotonic() < deadline:
+                    QTest.qWait(16)
+                assert check()
+            text = "Семья 👨‍👩‍👧‍👦 и текст. " * 12
+            boundaries = p.typingText("A👨‍👩‍👧‍👦Б")["ends"]
+            assert boundaries == [1, 12, 13], boundaries
+            blocks = [{"type":"markdown", "text":text}]
+            def snapshot(rev, state):
+                return dict(id="typing-check", title="Проверка", source="MCP", delivery="queued",
+                            rich_response=dict(version=1, blocks=list(blocks)),
+                            stream=dict(revision=rev, state=state))
+            p.show_message(snapshot(1, "open"))
+            first = lambda: visual_item(pop, "responseBlock-0")
+            wait(lambda: pop.property("presented") and 0 < first().property("cut") < 100)
+            initial = first().property("cut")
+            corner = pop.geometry().bottomRight()
+            blocks.append({"type":"markdown", "text":"Второй блок. " * 30})
+            p.events(dict(pending=None, message=snapshot(2, "open")))
+            QTest.qWait(90)
+            assert first().property("cut") >= initial and markdown.property("revealing")
+            assert not timer.property("running") and pop.geometry().bottomRight() == corner
+            click(pop, "revealAnswer")
+            QTest.qWait(45)
+            assert not markdown.property("revealing") and not timer.property("running")
+            seen = visual_item(pop, "responseBlock-1").property("cut")
+            blocks[1]["text"] += "Новые символы. " * 8
+            p.events(dict(pending=None, message=snapshot(3, "open")))
+            QTest.qWait(90)
+            assert seen <= visual_item(pop, "responseBlock-1").property("cut") < seen + 70
+            p.events(dict(pending=None, message=snapshot(4, "complete")))
+            QTest.qWait(80)
+            assert markdown.property("revealing") and not timer.property("running")
+            p.preference("typingEnabled", False)
+            QTest.mouseMove(w, QPointF(1,1).toPoint())
+            wait(lambda: not markdown.property("revealing"))
+            assert first().property("part") == 1
+            p.closeAnswer("dismissed")
+            p.preference("typingEnabled", True)
+            p.show_message(dict(id="ready-type", title="Готовый текст", content_markdown=text))
+            wait(lambda: pop.property("presented") and 0 < first().property("cut") < 150)
+            p.preference("animations", False)
+            wait(lambda: not markdown.property("revealing"))
+            p.preference("animations", True)
+            QTest.qWait(100)
+            assert not markdown.property("revealing")
+            p.closeAnswer("dismissed")
+            p.set_dialog(dict(snapshot(4, "complete"), kind="message"))
+            QTest.qWait(100)
+            history = visual_item(p.consent, "historyResponseBody")
+            assert history.isVisible() and not history.property("revealing")
+            p.preference("typingEnabled", False)
+            p.persist_preferences()
+            return
         if stage.startswith("adaptive"):
             if stage == "adaptive":
                 p.resetOverlay()

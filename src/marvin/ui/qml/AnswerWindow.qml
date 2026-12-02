@@ -24,7 +24,7 @@ Window {
     opacity: panel.preferences.opacity / 100
     property bool contentResize: false
     Behavior on presentedHeight {
-        enabled: overlay.contentResize && overlay.visible && panel.preferences.animations
+        enabled: (overlay.contentResize || (overlay.presented && !!panel.answer.id && panel.preferences.typingEnabled)) && overlay.visible && panel.preferences.animations
         NumberAnimation { duration: Theme.transition; easing.type: Easing.InOutSine }
     }
     Timer { id: resizeEnd; interval: Theme.transition + 32; onTriggered: overlay.contentResize=false }

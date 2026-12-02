@@ -204,7 +204,8 @@ def response_blocks(rich, fallback):
 
     blocks = []
     if rich.get("version") == 1:
-        for block in rich["blocks"]:
+        for source_index, block in enumerate(rich["blocks"]):
+            first = len(blocks)
             kind = block["type"]
             if kind == "markdown":
                 blocks.extend(markdown_blocks(block["text"]))
@@ -224,6 +225,8 @@ def response_blocks(rich, fallback):
                 )
             else:
                 blocks.append(dict(block))
+            for part in blocks[first:]:
+                part["sourceIndex"] = source_index
     else:
         blocks = markdown_blocks(fallback)
     for block in blocks:

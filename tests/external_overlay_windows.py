@@ -113,7 +113,7 @@ def exercise(profile, out, name):
     # Only the private acceptance profile grants the non-sensitive message capability.
     LocalAccess(profile).set_policy("message", "always")
     (profile / "appearance.json").write_text(json.dumps(dict(assistant=name, startHidden=True, anchor=8,
-        offset=20, width=460, widthMode="adaptive", maxHeightPercent=76, duration=3, opacity=100)))
+        typingSpeed=64, offset=20, width=460, widthMode="adaptive", maxHeightPercent=76, duration=3, opacity=100)))
     with socket.socket() as reserve:
         reserve.bind(("127.0.0.1", 0))
         port = reserve.getsockname()[1]
@@ -192,6 +192,21 @@ def exercise(profile, out, name):
             camera.phase = "finish"
             assert update(mid, 5, "finish")["stream_state"] == "complete"
             wait_for(lambda: not camera.window(), 15)
+            # Finish while a newly appended paragraph still has several seconds to reveal.
+            camera.phase = "typing-open"
+            new("typing-tail", "Завершение во время печати")
+            wait_for(lambda: call(TOOLS[1], message_id="typing-tail")["delivery"] == "displayed")
+            time.sleep(1)
+            camera.phase = "typing-append"
+            paragraph = ("Этот абзац доставлен отдельной ревизией. "
+                         "Отправитель уже может завершить поток, пока Marvin ещё раскрывает полученный текст. ")
+            update("typing-tail", 2, "append", blocks=[{"type":"markdown","text":paragraph * 4}])
+            time.sleep(.45)
+            camera.phase = "typing-finished"
+            assert update("typing-tail", 3, "finish")["stream_state"] == "complete"
+            time.sleep(3.8)
+            assert camera.window(), "The popup expired while locally revealing the final paragraph"
+            wait_for(lambda: not camera.window(), 20)
             for end, state, label in (("error","error","Ошибка источника"), ("cancel","cancelled","Отмена отправителем")):
                 camera.phase = end+"-open"
                 new(end, label)

@@ -316,6 +316,10 @@ def run(panel, out, spin, wait, call, remote):
         )
         assert not pending.result()["isError"]
         wait(lambda: panel.message.get("stream", {}).get("revision") == 2)
+        body = visual_item(window, "answerMarkdown")
+        if body.property("revealing"):
+            click(window, "revealAnswer")
+        wait(lambda: not body.property("revealing"))
         spin(0.4)
         assert (
             window.width() > small_width
@@ -411,7 +415,9 @@ def run(panel, out, spin, wait, call, remote):
                 ),
             )
             wait(lambda: panel.acked == one_id and window.isExposed())
-            spin(0.45)
+            body = visual_item(window, "answerMarkdown")
+            wait(lambda: not body.property("revealing"), timeout=45)
+            spin(0.25)
             assert window.grabWindow().save(str(out / (profile + "-" + kind + ".png")))
             if kind == "mixed":
                 checked = verify_scroll_chrome(window, spin, out, profile)

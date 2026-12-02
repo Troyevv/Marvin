@@ -5,6 +5,7 @@ ColumnLayout {
     id: facts
     required property var dataBlock
     required property int textSize
+    property real entrance: 1
     spacing: 6
     readonly property string kind: dataBlock.type
     readonly property color ink: dataBlock.tone === "error" ? Theme.danger : dataBlock.tone === "warning" ? Theme.amber : dataBlock.tone === "success" ? Theme.green : Theme.blue
@@ -24,6 +25,9 @@ ColumnLayout {
                 id: metric
                 required property int index
                 readonly property var modelData: metrics.entries[index] || ({})
+                readonly property real exposure: Math.max(0, Math.min(1, facts.entrance * 1.45 - .45 * index / Math.max(1, metrics.count - 1)))
+                opacity: exposure
+                transform: Translate { y: 5 * (1 - metric.exposure) }
                 readonly property bool numeric: typeof modelData.value === "number"
                 property real amount: numeric ? modelData.value : 0
                 property bool initialized: false

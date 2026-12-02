@@ -32,8 +32,9 @@ from PySide6.QtCore import (
     QSize,
     QByteArray,
     QIODevice,
+    QTextBoundaryFinder,
 )
-from PySide6.QtGui import QDesktopServices, QIcon
+from PySide6.QtGui import QDesktopServices, QIcon, QTextDocument
 from shiboken6 import delete
 from PySide6.QtQuick import QQuickWindow
 from PySide6.QtQml import QQmlApplicationEngine
@@ -960,6 +961,7 @@ class RuntimePanel(QObject):
             "width",
             "volume",
             "effectIntensity",
+            "typingSpeed",
             "maxHeightPercent",
             "font",
             "offset",
@@ -981,6 +983,8 @@ class RuntimePanel(QObject):
                 "offset",
                 "anchor",
                 "duration",
+                "typingSpeed",
+                "typingEnabled",
                 "opacity",
                 "screen",
                 "animations",
@@ -1055,6 +1059,17 @@ class RuntimePanel(QObject):
     @Slot("QVariantMap", str, result="QVariantList")
     def responseBlocks(self, rich, fallback):
         return response_blocks(rich, fallback)
+
+    @Slot(str, result="QVariantMap")
+    def typingText(self, html):
+        document = QTextDocument()
+        document.setHtml(html)
+        text = document.toPlainText()
+        finder = QTextBoundaryFinder(QTextBoundaryFinder.BoundaryType.Grapheme, text)
+        ends = []
+        while (end := finder.toNextBoundary()) >= 0:
+            ends.append(end)
+        return {"text": text, "ends": ends}
 
     @Slot("QVariantMap")
     def copyResponse(self, message):

@@ -14,6 +14,8 @@ class Preferences(Model):
     startHidden: bool = False
     dnd: bool = False
     animations: bool = True
+    typingEnabled: bool = True
+    typingSpeed: int = Field(90, ge=20, le=240)
     duration: int = Field(18, ge=3, le=120)
     heightMode: Literal["auto", "fixed"] = "auto"
     maxHeightPercent: int = Field(60, ge=20, le=90)
