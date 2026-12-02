@@ -366,11 +366,12 @@ class BootstrapTest(unittest.TestCase):
             worker = threading.Thread(target=backend.serve_forever, daemon=True)
             worker.start()
             client = tunnel.Tunnel(self.profile, self.port, "local-test-only")
-            settings = Settings(
-                client_path=os.environ["MARVIN_TEST_TUNNEL_CLIENT"],
-                tunnel_id="tunnel_" + "1" * 32,
-                connect_at_start=True,
-            )
+            name = "tunnel-client.exe" if os.name == "nt" else "tunnel-client"
+            edgpt_dir = self.profile / "Programs" / "EDGPT" / "bin"
+            edgpt_dir.mkdir(parents=True)
+            binary = edgpt_dir / name
+            shutil.copy2(os.environ["MARVIN_TEST_TUNNEL_CLIENT"], binary)
+            settings = Settings(tunnel_id="tunnel_" + "1" * 32, connect_at_start=True)
             spec = tunnel.launch_spec
 
             def local_backend(*args):
@@ -382,6 +383,7 @@ class BootstrapTest(unittest.TestCase):
 
             try:
                 with (
+                    patch.dict(os.environ, {"LOCALAPPDATA": str(self.profile)}),
                     patch.object(tunnel, "launch_spec", side_effect=local_backend),
                     patch(
                         "marvin.core.tunnel_client.install",
@@ -390,6 +392,9 @@ class BootstrapTest(unittest.TestCase):
                 ):
                     client.start(settings)
                 self.assertIsNone(client.error)
+                self.assertEqual(client.client.path, binary.resolve())
+                self.assertEqual(client.client.source, "EDGPT")
+                self.assertFalse(client.notices)
                 response = replies.get(timeout=12)
                 self.assertEqual(response["request_id"], "catalog")
                 self.assertEqual(response["resp_json"]["id"], 42)

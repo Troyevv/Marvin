@@ -20,6 +20,9 @@ from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import CallToolResult, ImageContent, TextContent, ToolAnnotations
 from pydantic import BaseModel, Field
 
+from marvin.core.config import Settings
+from marvin.core.tunnel import init_client_profile, launch_spec
+
 from .access import Grant, LocalAccess
 from .fixture import Fixture, FixtureState, Marker, Receipt, now
 from .window import ProbeWindow
@@ -301,9 +304,6 @@ async def serve(profile: Path, tunnel_id: str | None, key: str):
             async with sdk_lifespan(app):
                 tunnel = None
                 if tunnel_id:
-                    from marvin.core.config import Settings
-                    from marvin.core.tunnel import init_client_profile, launch_spec
-
                     settings = Settings(tunnel_id=tunnel_id)
                     directory = await asyncio.to_thread(
                         init_client_profile, "tunnel-client", settings, port, profile
