@@ -54,7 +54,8 @@ ColumnLayout {
     SignalStage {
         objectName: "liveAssistant"
         Layout.fillWidth: true
-        Layout.preferredWidth: 660
+        Layout.fillHeight: overview.width >= 800
+        Layout.preferredWidth: 550
         Layout.preferredHeight: overview.compact ? 90 : 115
         compact:true
         mode: shell.liveSignal

@@ -2,7 +2,7 @@
 // Native Qt Quick Canvas rendering of the owner-supplied signal reference.
 const amplitudes = {
     boot: 4,
-    idle: 4,
+    idle: 15,
     listen: 19,
     work: 30,
     answer: 23,

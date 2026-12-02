@@ -16,6 +16,7 @@ void main() {
     float envelope=pow(max(0.,sin(3.14159*u)),1.5);
     float y=(qt_TexCoord0.y-.5)*390.;
     float aa=max(0.5,390./max(1.,pixelHeight));
+    if(abs(y)>envelope*(amplitude*1.6+6.)+48.) {fragColor=vec4(0);return;}
     float light=0.;
     for(int i=-3;i<=3;i++) {
         float k=float(i)/3.;

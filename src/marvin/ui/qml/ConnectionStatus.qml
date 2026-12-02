@@ -23,7 +23,8 @@ Card {
         return tunnel.last_remote_request ? "Канал принимает запросы из ChatGPT." : "Туннель готов принимать запросы. Обращений ChatGPT в этом сеансе ещё не было.";
     }
     Layout.fillWidth: true
-    spacing: 14
+    spacing: detailed ? 14 : 8
+    pad: detailed ? 20 : 14
     RowLayout {
         Layout.fillWidth: true
         Tile {
@@ -54,6 +55,7 @@ Card {
     }
     Rectangle {
         Layout.fillWidth: true
+        visible: status.detailed
         implicitHeight: 1
         color: Theme.border
     }
@@ -67,14 +69,14 @@ Card {
         }
         Txt {
             objectName: "lastRemoteRequest"
-            text: Theme.observationTime(status.tunnel.last_remote_request)
+            text: status.tunnel.last_remote_request ? Theme.observationTime(status.tunnel.last_remote_request) : "Пока не поступало"
             size: 15
             strong: true
         }
     }
     MarvinButton {
         objectName: "connectionNextAction"
-        visible: status.denied || !status.detailed
+        visible: status.denied || (!status.detailed && !!panel.state.settings?.tunnel_id && !shell.connected)
         text: status.denied ? "Открыть разрешения" : "Настроить подключение"
         glyph: status.denied ? "shield-check" : "gear-six"
         variant: "normal"

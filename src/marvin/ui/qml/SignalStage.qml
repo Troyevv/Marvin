@@ -112,7 +112,7 @@ Rectangle {
         anchors.fill: parent
         visible: stage.accelerated
         property real phase: stage.moving ? stage.age : 1
-        property real amplitude: (stage.shownMode === "work" ? 30 : stage.mar ? 7 : 5) * panel.preferences.effectIntensity / 100
+        property real amplitude: (stage.shownMode === "work" ? 30 : stage.mar ? 18 : 13) * panel.preferences.effectIntensity / 100
         property real organic: stage.mar ? 1 : 0
         property real pixelHeight: height * Screen.devicePixelRatio
         property color ink: stage.accent

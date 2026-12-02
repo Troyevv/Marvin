@@ -228,7 +228,8 @@ ApplicationWindow {
                         MarvinButton {
                             visible:workspace.rail || frame.width>850
                             width:workspace.rail ? nav.width-20 : implicitWidth
-                            text:shell.connectionLabel;typeSize:13;glyph:"plug";variant:"ghost";ink:shell.connectionInk
+                            text:shell.tunnel.phase === "unconfigured" ? "Настроить связь" : shell.connectionLabel
+                            hint:shell.connectionLabel;typeSize:13;glyph:"plug";variant:"ghost";ink:shell.connectionInk
                             onClicked:shell.go("settings")
                         }
                         MarvinButton {
