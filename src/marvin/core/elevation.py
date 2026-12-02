@@ -56,44 +56,14 @@ def wait_for_launch(launch, authorize):
 
 
 def installed_helper():
-    import win32security as security
-    from win32com.shell import shell, shellcon
+    from .component import ComponentError, installed, target
 
-    root = Path(shell.SHGetFolderPath(0, shellcon.CSIDL_PROGRAM_FILES, None, 0))
-    folder = root / "MarvinMarkerHelper"
-    exe = folder / "MarvinMarkerHelper.exe"
-    # Validate the default protected deployment, including the parent directory.
-    # Reject delegated write access, writable owners, junctions and custom ACEs.
-    trusted = {
-        "S-1-5-18",
-        "S-1-5-32-544",
-        "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464",
-    }
-    for path in (root, folder, exe):
-        if path.lstat().st_file_attributes & 0x400:
-            raise ValueError("helper_unavailable")
-        sd = security.GetNamedSecurityInfo(
-            str(path),
-            security.SE_FILE_OBJECT,
-            security.OWNER_SECURITY_INFORMATION | security.DACL_SECURITY_INFORMATION,
-        )
-        acl = sd.GetSecurityDescriptorDacl()
-        if (
-            acl is None
-            or security.ConvertSidToStringSid(sd.GetSecurityDescriptorOwner())
-            not in trusted
-        ):
-            raise ValueError("helper_unavailable")
-        for i in range(acl.GetAceCount()):
-            (kind, flags), mask, *rest = acl.GetAce(i)
-            if flags & 8 or kind == 1:  # Inherit-only or deny.
-                continue
-            if kind != 0 or (
-                mask & 0x500D0156
-                and security.ConvertSidToStringSid(rest[-1]) not in trusted
-            ):
-                raise ValueError("helper_unavailable")
-    return exe
+    try:
+        if installed():
+            return target()
+    except (OSError, ComponentError) as exc:
+        raise ValueError("helper_unavailable") from exc
+    raise ValueError("helper_unavailable")
 
 
 def apply_elevated(plan, step, digest, authorize):

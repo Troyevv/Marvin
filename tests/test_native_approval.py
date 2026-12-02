@@ -29,8 +29,6 @@ def operate_panel(channel, access, profile, focus, shutdown, token):
             return
         if not panel.boxes["operations"].isChecked():
             panel.boxes["operations"].setChecked(True)
-        if panel.review_button.isEnabled():
-            panel.review_button.click()
         dialog = panel.plan_dialog
         if dialog and dialog.isVisible():
             for button in dialog.buttons():

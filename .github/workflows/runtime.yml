@@ -44,7 +44,7 @@ jobs:
           $binary = Join-Path $dest $(if ($IsWindows) { 'tunnel-client.exe' } else { 'tunnel-client' })
           if (!$IsWindows) { chmod +x $binary }
           "MARVIN_TEST_TUNNEL_CLIENT=$binary" >> $env:GITHUB_ENV
-      - name: Build and stage the native helper on the disposable Windows runner
+      - name: Build native helper and offline package on Windows
         if: runner.os == 'Windows'
         working-directory: 'Marvin исходники'
         shell: pwsh
@@ -55,16 +55,18 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           uv run --no-sync python native/build_msi.py "$env:RUNNER_TEMP/helper-build/Release/MarvinMarkerHelper.exe" "$env:RUNNER_TEMP/helper-build/Release/MarvinMarkerHelper.msi"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $dest = Join-Path $env:ProgramFiles MarvinMarkerHelper
-          New-Item -ItemType Directory -Path $dest -ErrorAction Stop
-          Copy-Item "$env:RUNNER_TEMP/helper-build/Release/MarvinMarkerHelper.exe" $dest
-          icacls $dest /setowner '*S-1-5-32-544' /T
+      - name: First BAT launch, reuse and repair on a clean Windows runner
+        if: runner.os == 'Windows'
+        working-directory: 'Marvin исходники'
+        shell: pwsh
+        run: |
+          uv run --no-sync python tests/component_acceptance.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           "MARVIN_TEST_MACHINE_MARKER=1" >> $env:GITHUB_ENV
       - name: Integration tests
         working-directory: 'Marvin исходники'
         run: uv run --no-sync python -m unittest discover -s tests -v
-      - name: Publish tested x64 helper
+      - name: Publish x64 build for maintainers
         if: runner.os == 'Windows' && matrix.client == '0.0.13'
         uses: actions/upload-artifact@v4
         with:

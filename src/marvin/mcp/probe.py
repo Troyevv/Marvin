@@ -170,7 +170,10 @@ def create_server(
                 f"http://localhost:{port}",
             ],
         ),
-        instructions="System changes require approval in the local Marvin window. To show requested text locally, "
+        instructions="Use permitted diagnostics and prepare a concrete plan for supported system changes. "
+        "Marvin shows the local approval automatically and executes after consent. Use the operation ID from the "
+        "tool result to check progress and report the verified result. Never ask the user to find IDs, run commands "
+        "or launch a helper. Sensitive reads need their own local consent. To show requested text locally, "
         "call marvin_show_message and check its delivery receipt.",
     )
 

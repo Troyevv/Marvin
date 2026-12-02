@@ -20,6 +20,7 @@ import uvicorn
 from PySide6.QtCore import QCoreApplication, QLockFile
 
 from .core import ipc
+from .core.component import Components
 from .core.config import load, prepare_profile, save
 from .core.jobs import Jobs
 from .core.modules import EventBus, Registry
@@ -79,6 +80,7 @@ class Management:
     def __init__(self, profile, server, windows, tunnel, registry, jobs):
         self.profile, self.server, self.windows = profile, server, windows
         self.tunnel, self.registry, self.jobs = tunnel, registry, jobs
+        self.components = Components(profile)
         self.settings = load(profile)
         self.closing = False
         self.active = asyncio.Lock()
@@ -118,6 +120,13 @@ class Management:
         match cmd.op:
             case "open_ui":
                 await asyncio.to_thread(self.windows.open)
+                self.components.start()
+            case "component_retry":
+                if not self.windows.is_alive() or not secrets.compare_digest(
+                    cmd.panel_token, self.windows.panel_token
+                ):
+                    raise ValueError("permission_denied")
+                self.components.start(retry=True)
             case "status":
                 await asyncio.to_thread(self.windows.journal.record)
                 tunnel = await asyncio.to_thread(self.tunnel.status, self.settings)
@@ -134,6 +143,10 @@ class Management:
                     "tunnel": tunnel,
                     "modules": [m.health() for m in self.registry.modules.values()],
                     "jobs": await asyncio.to_thread(self.jobs.recent),
+                    "helper": self.components.status(),
+                    "operation_activity": await asyncio.to_thread(
+                        self.jobs.operations.activity
+                    ),
                     "pending_operation": await asyncio.to_thread(
                         self.jobs.operations.pending
                     ),
@@ -239,6 +252,8 @@ async def run(profile, headless, port):
                 await asyncio.to_thread(windows.open)
             await asyncio.to_thread(ipc_server.start)
             stack.push_async_callback(ipc_server.close)
+            if not headless:
+                management.components.start()
             logger.info("Runtime ready; SQLite %s", pysqlite3.sqlite_version)
             await serving
         finally:

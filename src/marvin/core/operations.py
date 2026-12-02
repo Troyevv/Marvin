@@ -239,6 +239,43 @@ class Operations:
         )
         audit(db, "operation." + state, oid)
 
+    def activity(self):
+        def fetch(db):
+            rows = db.execute(
+                "SELECT id FROM operations WHERE owner=? ORDER BY (state='running') DESC, rowid DESC LIMIT 5",
+                (self.profile,),
+            )
+            items = []
+            for row in rows:
+                try:
+                    op = self._view(db, row[0])
+                except ValueError:
+                    items.append(
+                        {
+                            "title": "Системная операция",
+                            "state": "needs_review",
+                            "verified": 0,
+                            "total": None,
+                            "error": "conflict",
+                        }
+                    )
+                    continue
+                goal = "Откат" if op.plan.rollback_of else "Изменение"
+                hive = "HKLM" if op.plan.elevation else "HKCU"
+                slots = ", ".join(step.slot for step in op.plan.steps)
+                items.append(
+                    {
+                        "title": f"{goal} DWORD {hive} · {slots}",
+                        "state": op.state,
+                        "verified": op.steps.count("applied"),
+                        "total": len(op.steps),
+                        "error": op.error,
+                    }
+                )
+            return items
+
+        return self.core.run(fetch)
+
     def pending(self):
         def fetch(db):
             for row in db.execute(
@@ -366,6 +403,14 @@ class Operations:
             self._authorize(op, row[0])
             return op
 
+        def verify(scope, step):
+            try:
+                observed = self.backend.read(scope, step.slot)
+            except (OSError, ValueError) as exc:
+                raise ValueError("needs_review") from exc
+            if observed != step.after:
+                raise ValueError("needs_review")
+
         completed = 0
         try:
             op = self.core.run(check)
@@ -390,6 +435,8 @@ class Operations:
                 self.core.run(intent)
                 self.backend.apply(op.plan, s, op.digest, lambda: self.core.run(check))
 
+                verify(op.plan.scope, s)
+
                 def record(db, i=i):
                     db.execute(
                         "UPDATE operation_steps SET state='applied' WHERE operation_id=? AND ordinal=?",
@@ -403,6 +450,8 @@ class Operations:
 
                 self.core.run(record)
                 completed += 1
+            for step in op.plan.steps:
+                verify(op.plan.scope, step)
             self.core.run(self._finish, oid, "succeeded")
         except (ValueError, OSError, pysqlite3.Error) as exc:
             error = str(exc) if str(exc) in SAFE_ERRORS else "needs_review"

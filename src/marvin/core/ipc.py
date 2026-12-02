@@ -51,6 +51,11 @@ class AuditPage(Model):
     limit: Annotated[int, Field(ge=1, le=50)] = 25
 
 
+class RetryComponent(Model):
+    op: Literal["component_retry"]
+    panel_token: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+
+
 class Decision(Model):
     op: Literal["operation_decide"]
     id: Id
@@ -60,7 +65,14 @@ class Decision(Model):
 
 
 Command = Annotated[
-    Basic | Configure | Submit | JobRequest | ModuleRequest | Decision | AuditPage,
+    Basic
+    | Configure
+    | Submit
+    | JobRequest
+    | ModuleRequest
+    | Decision
+    | AuditPage
+    | RetryComponent,
     Field(discriminator="op"),
 ]
 

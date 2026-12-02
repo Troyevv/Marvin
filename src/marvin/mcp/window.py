@@ -175,10 +175,8 @@ class LocalPanel(QWidget):
             f"вместе с видимым текстом? Один PNG, ширина 480 пикселей, до {MAX_PNG // 1024} КиБ.\n\n"
             f"Запрос {request_id}\nРазрешение действует один раз. На ответ до {max(0, int(deadline - time.monotonic()))} с."
         )
-        allow = dialog.addButton(
-            "Передать один снимок", QMessageBox.ButtonRole.AcceptRole
-        )
-        deny = dialog.addButton("Отказать", QMessageBox.ButtonRole.RejectRole)
+        allow = dialog.addButton("Разрешить", QMessageBox.ButtonRole.AcceptRole)
+        deny = dialog.addButton("Отклонить", QMessageBox.ButtonRole.RejectRole)
         dialog.setDefaultButton(deny)
         dialog.setEscapeButton(deny)
         self.prompt = dialog
