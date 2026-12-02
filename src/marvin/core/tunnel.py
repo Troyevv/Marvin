@@ -8,6 +8,7 @@ import socket
 import subprocess
 import tempfile
 import threading
+import time
 from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -141,12 +142,15 @@ def component(port, name):
             and status in ("ok", "degraded", "error", "unknown", "warning")
             and re.fullmatch("[a-z_]{1,40}", state)
         ):
-            return status + "/" + state
+            code = (data.get("details") or {}).get("http_status")
+            return status + "/" + state, code if isinstance(
+                code, int
+            ) and 400 <= code <= 599 else None
     except (OSError, ValueError, http.client.HTTPException, AttributeError, TypeError):
         pass
     finally:
         conn.close()
-    return "unknown"
+    return "unknown", None
 
 
 def spawn(args, env, profile):
@@ -180,7 +184,7 @@ def verify_socks(binary, settings, port, profile, cancel):
     with socket.socket() as listener, tempfile.TemporaryDirectory(dir=profile) as tmp:
         listener.bind(("127.0.0.1", 0))
         listener.listen()
-        listener.settimeout(4)
+        listener.settimeout(0.25)
         probe = settings.model_copy(
             update={
                 "tunnel_id": "tunnel_" + "0" * 32,
@@ -194,15 +198,26 @@ def verify_socks(binary, settings, port, profile, cancel):
         check_cancelled(cancel)
         child = spawn(args, env, tmp)
         try:
-            with listener.accept()[0] as peer:
-                peer.settimeout(2)
-                with peer.makefile("rb") as stream:
-                    if stream.read(1) == b"\x05":
-                        count = int.from_bytes(stream.read(1))
-                        if count and 0 in stream.read(count):
-                            return
-        except TimeoutError:
-            pass
+            until = time.monotonic() + 8
+            while time.monotonic() < until:
+                check_cancelled(cancel)
+                code = child.poll()
+                if code is not None:
+                    raise ValueError(
+                        f"локальная проверка SOCKS5 завершилась с кодом {code}"
+                    )
+                try:
+                    peer, _ = listener.accept()
+                except TimeoutError:
+                    continue
+                with peer:
+                    peer.settimeout(2)
+                    with peer.makefile("rb") as stream:
+                        if stream.read(1) == b"\x05":
+                            count = int.from_bytes(stream.read(1))
+                            if count and 0 in stream.read(count):
+                                return
+                break
         finally:
             terminate(child)
         raise ValueError("не подтверждена передача через HTTPS_PROXY по SOCKS5")
@@ -280,6 +295,7 @@ class Tunnel:
             "client_version": self.client.version if self.client else None,
             "client_source": self.client.source if self.client else None,
             "control_plane": "unknown",
+            "control_http_status": None,
             "mcp_probe": "unknown",
             "error": self.error,
         }
@@ -300,16 +316,20 @@ class Tunnel:
                         and url.hostname == "127.0.0.1"
                         and url.port
                     ):
-                        result.update(
-                            control_plane=component(url.port, "control-plane"),
-                            mcp_probe=component(url.port, "mcp"),
+                        result["control_plane"], result["control_http_status"] = (
+                            component(url.port, "control-plane")
                         )
+                        result["mcp_probe"], _ = component(url.port, "mcp")
                 except (OSError, ValueError):
                     pass
         if not result["error"] and settings.connect_at_start:
             if proxy == "unreachable":
                 result["error"] = (
                     f"Прокси {route.host}:{route.port} недоступен. Запустите прокси и проверьте порт в настройках."
+                )
+            elif result["control_http_status"] in (401, 403):
+                result["error"] = (
+                    f"OpenAI отклонил подключение (HTTP {result['control_http_status']}). Проверьте ключ и доступ к указанному Tunnel ID."
                 )
             elif result["control_plane"].startswith(("degraded/", "error/")):
                 result["error"] = (

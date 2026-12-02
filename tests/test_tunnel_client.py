@@ -19,7 +19,7 @@ class ClientTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.profile = Path(tmp.name)
+        self.profile = Path(tmp.name).resolve()
         self.cancel = threading.Event()
         self.check_socks = Mock()
         self.env = client_environment()

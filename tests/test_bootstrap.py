@@ -337,6 +337,9 @@ class BootstrapTest(unittest.TestCase):
                 ):
                     client.start(settings)
                 self.assertIsNone(client.error)
+                self.assertEqual(
+                    client.client.path, Path(settings.client_path).resolve()
+                )
                 with observer.accept()[0] as conn:
                     conn.settimeout(2)
                     wire = conn.recv(500)
