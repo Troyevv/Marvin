@@ -2,13 +2,24 @@
   "message": {
     "id": "visual-answer",
     "title": "Проверка хранилищ",
-    "body": "## Результат проверки\n\n| Источник | Состояние |\n| --- | --- |\n| system.sqlite | Доступен |\n| edgpt.sqlite | Доступен |\n\n- **Целостность** проверена.\n- Ошибок чтения нет.\n\n> Журналы остались на диске.\n\n```text\nstatus = ok\n```"
+    "body": "## Результат проверки\n\n| Источник | Состояние |\n| --- | --- |\n| system.sqlite | Доступен |\n| edgpt.sqlite | Доступен |\n\n- **Целостность** проверена.\n- Ошибок чтения нет.\n\n> Журналы остались на диске.\n\n```text\nstatus = ok\n```\n\n### Сведения о проверке\n\n1. Открыты оба хранилища.\n2. Проверены таблицы.\n3. Результат сохранён в локальной истории."
   },
   "plan": {
     "id": "visual-plan",
     "title": "Изменить тестовые значения",
     "scope": "user",
-    "steps": [{"slot": "A", "before": null, "after": 1}, {"slot": "B", "before": null, "after": 1}],
+    "steps": [
+      {
+        "slot": "A",
+        "before": null,
+        "after": 1
+      },
+      {
+        "slot": "B",
+        "before": null,
+        "after": 1
+      }
+    ],
     "reversible": true
   }
 }

@@ -18,9 +18,10 @@ ColumnLayout {
     }
     Tabs {
         Layout.fillWidth: true
+        compact: settings.width < 820
         labels: ["Подключение", "Доступ", "Окно ответов", "Данные", "Приложение"]
         icons: ["plug", "shield-check", "desktop", "database", "gear-six"]
-        Layout.bottomMargin: settings.width > 820 ? 22 : 0
+        Layout.bottomMargin: settings.width > 820 ? 22 : 28
         selected: shell.settingsTab
         onPick: index => shell.settingsTab = index
     }

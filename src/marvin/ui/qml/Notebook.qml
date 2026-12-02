@@ -26,7 +26,7 @@ ColumnLayout {
     GridLayout {
         Layout.fillWidth: true
         Layout.topMargin: 16
-        Layout.bottomMargin: 22
+        Layout.bottomMargin: 42
         columns: notebook.width > 600 ? 2 : 1
         columnSpacing: 20
         Tabs {
@@ -61,7 +61,7 @@ ColumnLayout {
             model: notebook.selectedRows
             Card {
                 required property var modelData
-                Layout.minimumHeight: 220
+                Layout.minimumHeight: 224
                 Layout.fillWidth: true
                 RowLayout {
                     Layout.fillWidth: true

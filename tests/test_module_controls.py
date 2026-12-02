@@ -75,12 +75,16 @@ def check():
                 return words
 
             assert "Alpha" in visible_text(section) and "Beta" in visible_text(section)
-            click(w, "filter-events-1")
+            click(w, "levelFilter")
+            QTest.qWait(70)
+            click(w, "levelFilter-option-1")
             QTest.qWait(60)
             assert "Alpha" in visible_text(section) and "Beta" not in visible_text(
                 section
             )
-            click(w, "filter-events-0")
+            click(w, "levelFilter")
+            QTest.qWait(70)
+            click(w, "levelFilter-option-0")
             click(w, "filter-events")
             QTest.keyClick(w, Qt.Key.Key_B)
             QTest.keyClick(w, Qt.Key.Key_E)

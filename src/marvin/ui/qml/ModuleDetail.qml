@@ -76,6 +76,13 @@ ColumnLayout {
         onPick: index => detail.tab = index
         Layout.fillWidth: true
     }
+    DriveCards {
+        visible: detail.system && detail.tab === 1
+        Layout.fillWidth: true
+        volumes: detail.observation("disks").cards || []
+        selected: detail.drive
+        onChoose: path => detail.selectedDisk = path
+    }
     Repeater {
         model: (system || ed) && !(ed && tab === 6) ? Pages.groups(shell.moduleId, detail.tab) : []
         GridLayout {
@@ -95,8 +102,6 @@ ColumnLayout {
                     observation: detail.observation(spec.id)
                     moduleEnabled: detail.m.state === "running"
                     stage: detail.ed ? "R2" : "R3"
-                    selectedDisk: detail.drive
-                    onDiskSelected: path => detail.selectedDisk = path
                     onJournalRequested: panel.chooseJournal()
                     onOpenTab: index => detail.tab = index
                 }

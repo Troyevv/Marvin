@@ -78,6 +78,7 @@ class EDGPT(Module):
         self.store, self.bus, self.source = store, bus, Path(source) / "Status.json"
         self.task = None
         self.available = None
+        self.last_observation = None
         self.revision = None
         self.game_running = None
         self.game_checked = 0
@@ -121,6 +122,7 @@ class EDGPT(Module):
             try:
                 self.available, revision = await asyncio.to_thread(self.observe)
                 self.state, self.error = "running", None
+                self.last_observation = now()
                 if revision != self.revision:
                     self.revision = revision
                     self.bus.publish("edgpt", revision)
@@ -152,6 +154,8 @@ class EDGPT(Module):
             **super().health(),
             "source_available": self.available,
             "source_path": str(self.source),
+            "source_directory": str(self.source.parent),
+            "source_time": self.last_observation,
             "game_running": self.game_running if self.state == "running" else None,
             "revision": self.revision,
         }

@@ -5,6 +5,7 @@ Item {
     id: tabs
     property var labels: []
     property var icons: []
+    property bool compact: false
     property int selected: 0
     property int tabHeight: 46
     signal pick(int index)
@@ -26,7 +27,7 @@ Item {
                 required property string modelData
                 implicitHeight: tabs.tabHeight
                 text: modelData
-                glyph: tabs.icons[index] || ""
+                glyph: tabs.compact ? "" : tabs.icons[index] || ""
                 variant: "ghost"
                 selected: tabs.selected === index
                 objectName: "tab-" + index

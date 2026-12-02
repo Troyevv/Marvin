@@ -12,11 +12,9 @@ Card {
     readonly property string kind: spec.kind
     readonly property string unavailable: "Источник недоступен · " + stage
     readonly property bool hero: kind === "hero"
-    readonly property bool tiny: width < 520
+    readonly property bool tiny: width < (["processes","applications","materials"].includes(spec.id) ? 820 : 650)
     signal openTab(int index)
     signal journalRequested
-    signal diskSelected(string path)
-    property string selectedDisk: ""
     property bool moduleEnabled: true
     function matches(row) {
         const cells = row.map(c => typeof c === "string" ? c : (c.text || "") + " " + (c.detail || "")).join(
@@ -31,7 +29,9 @@ Card {
     }
     pad: 0
     spacing: 0
-    Layout.minimumHeight: kind === "kpi" ? 150 : kind === "hero" ? (spec.stats ? 278 : 143) : 0
+    Layout.minimumHeight: kind === "kpi" ? (detail.width < 820 ? 139 : 150)
+        : kind === "hero" ? (spec.stats ? (width < 820 ? 363 : 283) : (width < 820 ? 181 : 143))
+        : spec.id === "storage" ? (width < 820 ? 468 : 447) : 0
     color: hero ? "#202128" : Theme.surface
     objectName: "section-" + spec.id
     component Rule: Rectangle {
@@ -49,7 +49,7 @@ Card {
     }
     Inset {
         visible: section.kind === "kpi"
-        Layout.minimumHeight: 110
+        Layout.minimumHeight: detail.width < 820 ? 98 : 110
         RowLayout {
             Layout.fillWidth: true
             Txt {
@@ -77,7 +77,7 @@ Card {
         }
     }
     Inset {
-        visible: section.kind !== "kpi" && section.kind !== "drives"
+        visible: section.kind !== "kpi"
         GridLayout {
             Layout.fillWidth: true
             columns: section.tiny && section.spec.search ? 1 : 2
@@ -122,10 +122,17 @@ Card {
             }
             RowLayout {
                 Layout.alignment: Qt.AlignRight
+                Choice {
+                    visible: section.spec.id === "events"
+                    objectName: "levelFilter"
+                    model: section.spec.filters || []
+                    currentIndex: section.filter
+                    onActivated: index => section.filter = index
+                }
                 Entry {
                     id: search
                     visible: !!section.spec.search
-                    implicitWidth: Math.min(290, section.width - 70)
+                    implicitWidth: Math.min(section.spec.id === "events" ? 205 : 290,section.width - 70)
                     placeholderText: section.spec.search || ""
                     objectName: "filter-" + section.spec.id
                     Accessible.name: placeholderText
@@ -139,23 +146,20 @@ Card {
                 }
             }
         }
-        Flow {
-            visible: !!section.spec.filters
-            Layout.fillWidth: true
-            Layout.preferredHeight: childrenRect.height
-            spacing: 5
-            Repeater {
-                model: section.spec.filters || []
-                MarvinButton {
-                    required property int index
-                    required property string modelData
-                    text: modelData
-                    variant: "ghost"
-                    objectName: "filter-" + section.spec.id + "-" + index
-                    selected: index === section.filter
-                    onClicked: section.filter = index
-                }
-            }
+    }
+    Item {
+        visible: section.spec.id === "materials"
+        Layout.fillWidth: true
+        Layout.preferredHeight: 88
+        Tabs {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.leftMargin: 24
+            anchors.rightMargin: 24
+            anchors.verticalCenter: parent.verticalCenter
+            labels: section.spec.filters || []
+            selected: section.filter
+            onPick: index => section.filter = index
         }
     }
     GridLayout {
@@ -198,6 +202,7 @@ Card {
         onClicked: section.openTab(section.spec.id === "lastSession" ? 4 : 1)
     }
     ProviderTable {
+        compactRows: section.spec.id === "events"
         visible: section.kind === "table"
         Layout.fillWidth: true
         columns: section.spec.columns || []
@@ -256,80 +261,27 @@ Card {
         }
     }
     GridLayout {
-        visible: section.kind === "coverage" || section.kind === "drives" || section.kind === "notes"
-        columns: section.width < 690 ? 1 : section.kind === "coverage" ? 3 : 2
+        visible: section.kind === "coverage"
+        columns: section.width < 660 ? 1 : section.width < 820 ? 2 : 3
         uniformCellWidths: true
         Layout.fillWidth: true
-        Layout.margins: 15
-        rowSpacing: 12
-        columnSpacing: 14
+        Layout.margins: 20
+        rowSpacing: 14
+        columnSpacing: 15
         Repeater {
-            model: section.kind === "coverage" ? (section.spec.labels || []).map((t, i) => Object.assign({
-                                                                                                             title: t
-                                                                                                         }, (section.observed.cards
-                                                                                                             || [])[i])) :
-                                                 (section.observed.cards || []).filter(c => (section.kind !== "notes"
-                                                                                            || !!c.archived === (
-                                                                                                section.filter === 1))
-                                                 && (c.title + " " + c.detail).toLowerCase().includes(
-                                                     search.text.toLowerCase()))
+            model: section.kind === "coverage" ? section.spec.labels : []
             Card {
-                required property var modelData
+                required property int index
+                required property string modelData
+                readonly property var record: section.observed.cards?.[index] || ({})
                 Layout.fillWidth: true
-                Layout.fillHeight: true
-                pad: 17
-                color: section.kind === "drives" && modelData.path === section.selectedDisk ? "#202532" : "#1c1f25"
-                border.color: section.kind === "drives" && modelData.path === section.selectedDisk ? Theme.blue :
-                                                                                                     Theme.border
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    Glyph {
-                        symbol: section.kind === "drives" ? "hard-drives" : section.kind === "notes" ? "book-open" :
-                                                                                                       "database"
-
-                    }
-                    Txt {
-                        text: modelData.title || "—"
-                        strong: true
-                        size: 16
-                        Layout.fillWidth: true
-                    }
-                }
-                Txt {
-                    text: modelData.detail || section.unavailable
-                    color: Theme.muted
-                    size: 14
-                    Layout.fillWidth: true
-                }
-                Bar {
-                    visible: section.kind === "drives"
-                    Layout.fillWidth: true
-                    value: modelData.percent || 0
-                }
-                Txt {
-                    visible: !!modelData.foot
-                    text: modelData.foot || ""
-                    size: 13
-                    color: Theme.muted
-                    Layout.fillWidth: true
-                }
-                TapHandler {
-                    enabled: section.kind === "drives"
-                    onTapped: section.diskSelected(modelData.path)
-                }
-                Accessible.role: section.kind === "drives" ? Accessible.Button : Accessible.StaticText
-                Accessible.name: modelData.title || ""
-                activeFocusOnTab: section.kind === "drives"
-                Keys.onReturnPressed: if (section.kind === "drives")
-                                          section.diskSelected(modelData.path)
+                Layout.minimumHeight: 120
+                pad: 15
+                color: "#202329"
+                Txt { Layout.fillWidth: true; text: modelData; size: 14; color: Theme.muted }
+                Txt { Layout.fillWidth: true; text: record.detail || "—"; size: 16; strong: true }
+                Badge { text: record.foot || section.unavailable }
             }
-        }
-        Txt {
-            visible: section.kind !== "coverage" && !(section.observed.cards || []).length
-            text: section.unavailable
-            color: Theme.muted
-            Layout.fillWidth: true
         }
     }
     Inset {
@@ -337,7 +289,7 @@ Card {
         Repeater {
             model: section.observed.missions || []
             RowLayout {
-                Layout.minimumHeight: 126
+                Layout.minimumHeight: section.width < 820 ? 123 : 116
                 required property var modelData
                 Layout.fillWidth: true
                 spacing: 15
@@ -416,6 +368,15 @@ Card {
                 text: "Импортировать историю · R2"
                 enabled: false
             }
+        }
+    }
+    Inset {
+        visible: ["materials","missions"].includes(section.spec.id)
+        Txt {
+            Layout.fillWidth: true
+            color: Theme.muted
+            size: 14
+            text: section.spec.id === "missions" ? "Сроки и награды берутся из игрового журнала." : "Запасы материалов берутся из последнего наблюдения игрового журнала."
         }
     }
     Inset {

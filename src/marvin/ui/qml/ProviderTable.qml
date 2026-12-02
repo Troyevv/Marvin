@@ -6,7 +6,7 @@ Flickable {
     id: table
     required property var columns
     required property var rows
-    property string rowAction: ""
+    property bool compactRows: false
     property var weights: []
     property string emptyText: ""
     property real tableWidth: Math.max(width, columns.length * 91)
@@ -30,7 +30,7 @@ Flickable {
                 required property int index
                 readonly property var dataCell: cells.values[index] || ({})
                 width: table.tableWidth * (table.weights[index] || 1) / table.totalWeight
-                height: cells.header ? 45 : Math.max(51, textStack.implicitHeight + (dataCell.detail ? 39 : 29))
+                height: cells.header ? 45 : Math.max(51, textStack.implicitHeight + (table.compactRows ? 16 : dataCell.detail ? 39 : 25))
                 ColumnLayout {
                     id: textStack
                     anchors.verticalCenter: parent.verticalCenter

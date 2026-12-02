@@ -205,14 +205,19 @@ ColumnLayout {
                 }
             }
         }
-        Txt {
+        EmptyState {
             visible: !history.entries.length
-            text: "Записи не найдены"
             Layout.fillWidth: true
-            Layout.minimumHeight: 318
-            verticalAlignment: Text.AlignVCenter
-            horizontalAlignment: Text.AlignHCenter
-            color: Theme.muted
+            glyph: "magnifying-glass"
+            title: "Записи не найдены"
+            detail: "Попробуйте изменить запрос или выбрать другой фильтр."
+            filters: true
+            onResetRequested: {
+                search.text = "";
+                history.category = 0;
+                history.group = 0;
+                history.reset();
+            }
         }
         RowLayout {
             visible: history.next > 0 || history.previous.length > 0

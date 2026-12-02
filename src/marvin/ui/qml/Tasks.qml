@@ -95,33 +95,12 @@ ColumnLayout {
     Card {
         Layout.fillWidth: true
         spacing: 14
-        ColumnLayout {
+        EmptyState {
             visible: !tasks.filtered.length
             Layout.fillWidth: true
-            Layout.minimumHeight: 205
-            Item {
-                Layout.fillHeight: true
-            }
-            Glyph {
-                symbol: "stack"
-                Layout.alignment: Qt.AlignHCenter
-                width: 30
-                height: 30
-            }
-            Txt {
-                text: tasks.filter === 1 ? "Нет активных задач" : "Нет задач"
-                strong: true
-                size: 17
-                Layout.alignment: Qt.AlignHCenter
-            }
-            Txt {
-                text: "По этому фильтру задач пока нет."
-                color: Theme.muted
-                Layout.alignment: Qt.AlignHCenter
-            }
-            Item {
-                Layout.fillHeight: true
-            }
+            glyph: "stack"
+            title: tasks.filter === 1 ? "Нет активных задач" : "Нет задач"
+            detail: "Здесь появятся фоновые задачи и подтверждённые операции."
         }
         Repeater {
             model: tasks.filtered

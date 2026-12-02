@@ -3,7 +3,7 @@ import QtQuick.Layouts
 
 Card {
     id: card
-    spacing: catalog ? 22 : 12
+    spacing: catalog ? (width > 560 ? 18 : 22) : 12
     Layout.minimumHeight: catalog ? (width > 560 ? 370 : 443) : 160
     required property var module
     property bool catalog: false

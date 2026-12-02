@@ -45,7 +45,9 @@ class OverlayGeometryTests(unittest.TestCase):
                         "PYTHONFAULTHANDLER": "1",
                     },
                 )
-                self.assertEqual(run.returncode, 0, stage + "\n" + run.stdout + run.stderr)
+                self.assertEqual(
+                    run.returncode, 0, stage + "\n" + run.stdout + run.stderr
+                )
 
 
 def exercise(stage, directory):
@@ -76,10 +78,15 @@ def exercise(stage, directory):
         button = Qt.MouseButton.LeftButton
         modifier = Qt.KeyboardModifier.NoModifier
         QTest.mousePress(w, button, modifier, position(key, fractions[0]))
+        rendered = set()
         for fraction in fractions[1:]:
             QTest.mouseMove(w, position(key, fraction))
             QTest.qWait(25)
             check()
+            if key == "width":
+                rendered.add(pop.width())
+        if key == "width":
+            assert len(rendered) == len(fractions) - 1, rendered
         QTest.mouseRelease(w, button, modifier, position(key, fractions[-1]))
 
     try:

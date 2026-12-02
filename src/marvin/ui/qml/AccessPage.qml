@@ -6,7 +6,7 @@ ColumnLayout {
     spacing: 18
     Card {
         Layout.fillWidth: true
-        Layout.minimumHeight: 106
+        Layout.minimumHeight: accessPage.width < 820 ? 164 : 106
         pad: 18
         RowLayout {
             Layout.fillWidth: true
@@ -38,7 +38,7 @@ ColumnLayout {
     }
     GridLayout {
         Layout.fillWidth: true
-        columns: accessPage.width < 720 ? 1 : 2
+        columns: accessPage.width < 820 ? 1 : 2
         uniformCellWidths: true
         columnSpacing: 18
         rowSpacing: 16
