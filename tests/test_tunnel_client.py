@@ -1,6 +1,7 @@
 """Selection, capability diagnostics and the trust boundary for automatic installs."""
 
 import hashlib
+import json
 import os
 import shutil
 import tempfile
@@ -12,7 +13,7 @@ from unittest.mock import Mock, patch
 
 from marvin.core import tunnel_client as tc
 from marvin.core.config import Route, Settings
-from marvin.core.tunnel import client_environment
+from marvin.core.tunnel import Tunnel, client_environment
 
 
 class ClientTest(unittest.TestCase):
@@ -134,6 +135,35 @@ class ClientTest(unittest.TestCase):
             with self.assertRaises(InterruptedError):
                 self.resolve(settings)
             self.assertEqual(get.call_count, 2)
+
+    def test_connection_denial_and_recovery(self):
+        runtime = Tunnel(self.profile, 8765, "")
+        runtime.child = Mock(pid=123)
+        runtime.child.poll.return_value = None
+        runtime.health = self.profile / "health.url"
+        runtime.health.write_text("http://127.0.0.1:12345")
+        settings = Settings(connect_at_start=True)
+
+        def component(name, status, state, code=None):
+            return json.dumps(
+                {
+                    "component": name,
+                    "state": state,
+                    "status": status,
+                    "details": {"http_status": code},
+                }
+            ).encode()
+
+        mcp = component("mcp", "ok", "ready")
+        with patch("marvin.core.tunnel.http.client.HTTPConnection") as conn:
+            conn.return_value.getresponse.return_value.read.side_effect = [
+                component("control-plane", "degraded", "backoff", 403),
+                mcp,
+                component("control-plane", "ok", "idle"),
+                mcp,
+            ]
+            self.assertIn("HTTP 403", runtime.status(settings)["error"])
+            self.assertIsNone(runtime.status(settings)["error"])
 
     @unittest.skipUnless(
         os.environ.get("MARVIN_TEST_LIVE_DOWNLOAD"), "online official release download"
