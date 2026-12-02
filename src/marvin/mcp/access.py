@@ -1,4 +1,4 @@
-"""Session grants shared only with the native panel. A transition invalidates old tickets."""
+"""Local grant policy and session rights. A transition invalidates old tickets."""
 
 import multiprocessing as mp
 from pathlib import Path

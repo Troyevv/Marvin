@@ -242,6 +242,28 @@ class ClientTest(unittest.TestCase):
         self.assertEqual(stale["channel"], "unknown")
         self.assertIsNotNone(stale["last_remote_call"])
 
+    def test_transport_observation_expires_and_proxy_failure_wins(self):
+        from datetime import UTC, datetime, timedelta
+
+        tunnel = Tunnel(self.profile, 8765, "")
+        observed = dict(
+            process="running",
+            control_plane="unknown",
+            proxy="reachable",
+            last_transport_poll=datetime.now(UTC).isoformat(),
+        )
+        self.assertEqual(
+            tunnel.describe(observed)["channel_source"], "control_plane_poll"
+        )
+        self.assertIsNone(tunnel.describe(observed)["last_remote_request"])
+        observed["last_transport_poll"] = (
+            datetime.now(UTC) - timedelta(minutes=2)
+        ).isoformat()
+        self.assertEqual(tunnel.describe(observed)["channel"], "unknown")
+        observed.update(control_plane="ok/connected", proxy="unreachable")
+        self.assertEqual(tunnel.describe(observed)["channel"], "degraded")
+        self.assertEqual(tunnel.describe(observed)["channel_source"], "proxy")
+
     def test_latest_delivery_and_older_completions_across_reconnect(self):
         tunnel = Tunnel(self.profile, 8765, "")
         settings = Settings()

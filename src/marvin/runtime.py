@@ -262,11 +262,16 @@ class Management:
             case "configure":
                 await self.configure(cmd.settings)
             case "disconnect":
-                await asyncio.to_thread(self.windows.access.revoke_policy)
-                await self.configure(
-                    self.settings.model_copy(update={"connect_at_start": False})
-                )
-                self.tunnel.user_disconnected = True
+                try:
+                    await asyncio.to_thread(self.windows.access.revoke_policy)
+                finally:
+                    # Stop the live channel even if the profile has become read-only.
+                    await self.disconnect()
+                    self.tunnel.user_disconnected = True
+                    self.settings = self.settings.model_copy(
+                        update={"connect_at_start": False}
+                    )
+                    await asyncio.to_thread(save, self.profile, self.settings)
             case "audit":
                 return await asyncio.to_thread(
                     self.jobs.operations.history, cmd.cursor, cmd.limit
