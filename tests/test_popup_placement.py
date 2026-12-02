@@ -29,7 +29,8 @@ class PopupPlacementTests(unittest.TestCase):
 
 def exercise(stage, directory):
     from unittest.mock import Mock, patch
-    from PySide6.QtCore import QPointF, Qt
+    from PySide6.QtCore import QEvent, QPointF, Qt
+    from PySide6.QtGui import QMouseEvent
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication
     from control_center_capture import click, visual_item
@@ -91,12 +92,22 @@ def exercise(stage, directory):
                 compare_preview()
             # Click near the corner of a zone rather than its center.
             target = visual_item(panel.window, "anchor-0")
-            pos = target.mapToScene(QPointF(5, 5)).toPoint()
+            local = QPointF(7, 7)
+            page = visual_item(panel.window, "pageScroll")
+            y = target.mapToItem(page, local).y()
+            page.setProperty("contentY", max(0, min(page.property("contentHeight") - page.height(),
+                                                   page.property("contentY") + y - page.height()/2)))
+            QTest.qWait(40)
+            pos = target.mapToScene(local).toPoint()
             card = visual_item(panel.window, "placementThumbnail")
             old_x = card.x()
-            QTest.mouseMove(panel.window, pos)
-            QTest.qWait(25)
-            assert target.property("hovered")
+            # Some offscreen QPA builds do not route a platform cursor move. Deliver
+            # a real window-level mouse event, leaving Qt Quick to hit-test the zone.
+            for point in (target.mapToScene(QPointF(-2, -2)).toPoint(), pos):
+                event = QMouseEvent(QEvent.Type.MouseMove, QPointF(point), QPointF(panel.window.mapToGlobal(point)),
+                                    Qt.MouseButton.NoButton, Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier)
+                app.sendEvent(panel.window, event)
+            assert target.property("hovered"), (pos, target.mapToItem(page, local), page.height())
             QTest.mouseClick(panel.window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, pos)
             assert panel.prefs.anchor == 0 and card.x() > 0.5 * old_x
             QTest.qWait(250)
