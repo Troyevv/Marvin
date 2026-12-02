@@ -177,7 +177,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 12
                 Tile {
-                    glyph: shell.connected ? "plugs-connected" : "link-break"
+                    glyph: shell.connected ? "plugs-connected" : shell.channel === "degraded" ? "warning" : "pulse"
                     ink: shell.connectionInk
                 }
                 ColumnLayout {
@@ -192,7 +192,7 @@ ColumnLayout {
                         Layout.fillWidth: true
                     }
                     Txt {
-                        text: "Secure MCP Tunnel"
+                        text: shell.channel === "unknown" && panel.state.last_call ? "Последний вызов Gateway · " + Theme.stamp(panel.state.last_call) : "Secure MCP Tunnel"
                         size: 13
                         color: Theme.muted
                     }

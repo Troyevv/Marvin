@@ -132,6 +132,7 @@ def main(dest, chrome=None):
                     assert len(cards) == len(ids), (name, len(cards), ids)
                     sections.update(zip(ids, cards, strict=True))
                     if name == "system-1":
+                        save("system-1-drives", ".module-disk")
                         save("system-1-storage", "section:has(> .module-storage-list)")
                         sections["analyses"] = {"C:": sections["storage"]}
                         page.locator(".module-disk").nth(1).click()

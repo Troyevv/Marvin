@@ -187,6 +187,7 @@ def capture(dest, size):
                     tab.setProperty("tab", idx)
                     shot(f"{name}-{idx}")
                     if name == "system" and idx == 1:
+                        shot("system-1-drives", "choose-drive-0")
                         shot("system-1-storage", "section-storage")
                         click(win, "choose-drive-1")
                         assert tab.property("drive") == "D:"

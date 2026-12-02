@@ -61,6 +61,7 @@ def drive_panel(channel, access, profile, focus, shutdown, token):
         if stage == "restore":
             expected = json.loads((root / "expected.json").read_text(encoding="utf8"))
             assert p.preferences == expected
+            assert round(w.property("zoom") * 100) == expected["scale"] == 110
             assert not p.access.enabled("edgpt")
             assert p.snapshot["retention"] == {"messages": 90, "audit": 365}
             edgpt = next(m for m in p.snapshot["modules"] if m["name"] == "edgpt")
@@ -137,6 +138,7 @@ def drive_panel(channel, access, profile, focus, shutdown, token):
             # exercises the debounce and the parent/child shutdown order.
             w.go("settings", "", 4)
             QTest.qWait(70)
+            p.setNumber("scale", 110)
             p.preference("hotkey", "Ctrl+Alt+F12")
             p.preference("startHidden", True)
             p.setNumber("width", 518)

@@ -50,6 +50,7 @@ NAMES = {
     },
     "overview-disks": "Обзор · накопители",
     "system-1-d": "Диски · выбран D:",
+    "system-1-drives": "Карточки обоих томов",
     "system-1-storage": "Распределение места · C:",
     "system-1-d-storage": "Распределение места · D:",
     "answer": "Окно ответа · Markdown",
@@ -105,6 +106,9 @@ def pack(directory, target):
                     candidates = [
                         v for v in candidates if v["key"] == "section-storage"
                     ]
+                if name == "system-1-drives":
+                    cards = [v for v in left[name] if v["text"] == "Windows (C:)"]
+                    candidates = [v for v in candidates if v["key"] == "choose-drive-0"]
                 if name == "overview-disks":
                     cards = [v for v in left[name] if v["text"] == "Накопители"]
                     candidates = [v for v in candidates if v["key"] == "overviewDisks"]
