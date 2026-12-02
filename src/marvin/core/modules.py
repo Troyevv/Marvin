@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .models import now
+from .storage import audit
 
 
 class EventBus:
@@ -189,13 +190,17 @@ class Registry:
         )
 
     async def configure(self, name, running):
-        await asyncio.to_thread(
-            self.core.run,
-            lambda db: db.execute(
+        if self.access and not running:
+            self.access.module(name, False)
+
+        def save(db):
+            db.execute(
                 "INSERT OR REPLACE INTO module_policy VALUES (?,?)",
                 (name, int(running)),
-            ),
-        )
+            )
+            audit(db, "module.enabled" if running else "module.disabled", name)
+
+        await asyncio.to_thread(self.core.run, save)
         return await self.change(name, running)
 
     async def change(self, name, running):

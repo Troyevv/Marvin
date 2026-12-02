@@ -34,6 +34,7 @@ class RuntimePanel(LocalPanel):
         self.setWindowTitle("Marvin · Подключение и разрешения")
         self.panel_token = panel_token
         self.operation = None
+        self.plan_dialog = None
         for grant, label in [
             ("edgpt_read", "Чтение состояния источника EDGPT"),
             ("operations", "Планы системных операций"),
@@ -251,14 +252,23 @@ class RuntimePanel(LocalPanel):
         deny = dialog.addButton("Отклонить", QMessageBox.ButtonRole.RejectRole)
         dialog.setDefaultButton(deny)
         dialog.setEscapeButton(deny)
-        dialog.exec()
-        self.command(
-            "operation_decide",
-            id=plan["operation_id"],
-            digest=op["digest"],
-            allow=dialog.clickedButton() == approve,
-            panel_token=self.panel_token,
-        )
+        self.plan_dialog = dialog
+        self.review_button.setEnabled(False)
+
+        def finish(_):
+            self.plan_dialog = None
+            if dialog.clickedButton() is not None:
+                self.command(
+                    "operation_decide",
+                    id=plan["operation_id"],
+                    digest=op["digest"],
+                    allow=dialog.clickedButton() == approve,
+                    panel_token=self.panel_token,
+                )
+            dialog.deleteLater()
+
+        dialog.finished.connect(finish)
+        dialog.show()
 
     def reveal(self):
         self.fixture.show()
@@ -321,7 +331,9 @@ class RuntimePanel(LocalPanel):
 
     def display_access(self, data):
         self.operation = data.get("pending_operation")
-        self.review_button.setEnabled(bool(self.operation))
+        if self.plan_dialog and not self.operation:
+            self.plan_dialog.reject()
+        self.review_button.setEnabled(bool(self.operation) and self.plan_dialog is None)
         for grant, module in (
             ("operations", "system"),
             ("image", "desktop"),

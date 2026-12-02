@@ -62,7 +62,8 @@ def sha(value):
 
 
 class Operations:
-    def __init__(self, core, check, backend=None):
+    def __init__(self, core, system, check, backend=None):
+        self.system = system
         self.core, self.check = core, check
         self.backend = backend or MarkerRegistry()
         self.profile = sha(str(core.path.parent.resolve()))
@@ -92,7 +93,28 @@ class Operations:
             steps=steps,
         )
 
+    def history(self, cursor, limit):
+        def read(db):
+            rows = db.execute(
+                "SELECT id,at,event,object_id FROM audit WHERE id>? ORDER BY id LIMIT ?",
+                (cursor, limit + 1),
+            ).fetchall()
+            return {
+                "items": [dict(row) for row in rows[:limit]],
+                "next_cursor": rows[limit - 1]["id"] if len(rows) > limit else None,
+            }
+
+        return self.core.run(read)
+
+    def expire_waiting(self, db):
+        for row in db.execute(
+            "SELECT id FROM operations WHERE state='awaiting_approval' AND json_extract(manifest,'$.expires')<=?",
+            (int(time.time()),),
+        ).fetchall():
+            self._finish(db, row[0], "expired", "expired_plan")
+
     def get(self, oid):
+        self.core.run(self.expire_waiting)
         return self.core.run(self._view, oid)
 
     def page(self, cursor, limit):
@@ -111,6 +133,7 @@ class Operations:
 
     def _prepare(self, kind, key, payload, build, epoch):
         def insert(db):
+            self.expire_waiting(db)
             self.check(epoch)
             old = db.execute(
                 "SELECT id,payload FROM operations WHERE owner=? AND kind=? AND request_key=?",
@@ -187,6 +210,14 @@ class Operations:
             steps = []
             for s, state in reversed(list(zip(op.plan.steps, op.steps, strict=True))):
                 if state == "applied":
+                    saved = self.system.run(
+                        lambda db, s=s: db.execute(
+                            "SELECT digest,before_value FROM marker_recovery WHERE operation_id=? AND slot=?",
+                            (oid, s.slot),
+                        ).fetchone()
+                    )
+                    if saved is None or tuple(saved) != (op.digest, s.before):
+                        raise ValueError("needs_review")
                     if self.backend.read(op.plan.scope, s.slot) != s.after:
                         raise ValueError("stale_target")
                     steps.append(Step(slot=s.slot, before=s.after, after=s.before))
@@ -344,8 +375,16 @@ class Operations:
                         "UPDATE operation_steps SET state='intent' WHERE operation_id=? AND ordinal=?",
                         (oid, i),
                     )
-                    audit(db, "step.intent", oid)
+                    audit(db, f"step.{i}.intent", oid)
 
+                if self.backend.read(op.plan.scope, s.slot) != s.before:
+                    raise ValueError("stale_target")
+                self.system.run(
+                    lambda db, s=s: db.execute(
+                        "INSERT INTO marker_recovery VALUES (?,?,?,?)",
+                        (oid, op.digest, s.slot, s.before),
+                    )
+                )
                 self.core.run(intent)
                 self.backend.apply(op.plan, s, op.digest, lambda: self.core.run(check))
 
@@ -358,7 +397,7 @@ class Operations:
                         "UPDATE jobs SET checkpoint=?,updated=? WHERE id=?",
                         (i + 1, now(), task),
                     )
-                    audit(db, "step.applied", oid)
+                    audit(db, f"step.{i}.applied", oid)
 
                 self.core.run(record)
                 completed += 1

@@ -57,7 +57,26 @@ class Jobs:
 
         return self.core.run(insert)
 
-    def get(self, job_id, remote=False):
+    def linked_operation(self, job_id):
+        return (
+            self.core.run(
+                lambda db: db.execute(
+                    "SELECT id FROM operations WHERE task_id=? AND owner=?",
+                    (job_id, self.operations.profile),
+                ).fetchone()
+            )
+            if self.operations
+            else None
+        )
+
+    def get(self, job_id, remote=False, operation_access=None):
+        linked = self.linked_operation(job_id)
+        if remote and linked:
+            if operation_access is None:
+                raise ValueError("permission_denied")
+            operation_access()
+            remote = False
+
         def fetch(db):
             row = db.execute(
                 "SELECT id,kind,state,checkpoint,result,error,updated,CASE WHEN kind='operation' THEN (SELECT count(*) FROM operation_steps WHERE operation_id=jobs.params) ELSE 3 END AS total FROM jobs WHERE id=? AND owner=? AND (?=0 OR request_key LIKE 'mcp-%')",
@@ -72,6 +91,28 @@ class Jobs:
 
         return self.core.run(fetch)
 
+    def remote_page(self, cursor, limit, include_operations):
+        def select(db):
+            rows = db.execute(
+                "SELECT rowid,id,kind,state,checkpoint,updated FROM jobs WHERE owner=? AND rowid>? AND (request_key LIKE 'mcp-%' OR (? AND EXISTS (SELECT 1 FROM operations o WHERE o.task_id=jobs.id AND o.owner=?))) ORDER BY rowid LIMIT ?",
+                (
+                    self.owner,
+                    cursor,
+                    include_operations,
+                    self.operations.profile,
+                    limit + 1,
+                ),
+            ).fetchall()
+            return {
+                "items": [
+                    {k: r[k] for k in ("id", "kind", "state", "checkpoint", "updated")}
+                    for r in rows[:limit]
+                ],
+                "next_cursor": rows[limit - 1][0] if len(rows) > limit else None,
+            }
+
+        return self.core.run(select)
+
     def recent(self):
         return self.core.run(
             lambda db: [
@@ -83,15 +124,22 @@ class Jobs:
             ]
         )
 
-    def cancel(self, job_id, remote=False, authorize=None):
+    def cancel(self, job_id, remote=False, authorize=None, operation_access=None):
+        linked = self.linked_operation(job_id)
+        if linked:
+
+            def check():
+                if authorize:
+                    authorize()
+                if remote:
+                    if operation_access is None:
+                        raise ValueError("permission_denied")
+                    operation_access()
+
+            self.operations.cancel(linked[0], check)
+            return self.get(job_id, remote, operation_access)
+
         def update(db):
-            if self.operations and not remote:
-                op = db.execute(
-                    "SELECT id FROM operations WHERE task_id=?", (job_id,)
-                ).fetchone()
-                if op:
-                    self.operations.cancel(op[0], authorize)
-                    return
             if authorize:
                 authorize()
             changed = db.execute(

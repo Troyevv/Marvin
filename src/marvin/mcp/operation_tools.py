@@ -27,7 +27,41 @@ class Capabilities(Model):
     tools: dict[str, str]
 
 
-def register(gateway, ops, registry, probe):
+class TaskSummary(Model):
+    id: Id
+    kind: str
+    state: str
+    checkpoint: int
+    updated: str
+
+
+class TaskPage(Model):
+    items: list[TaskSummary]
+    next_cursor: int | None
+
+
+def register(gateway, ops, registry, probe, jobs):
+    @gateway.guarded("jobs", annotations=READ)
+    async def marvin_list_tasks(
+        cursor: Annotated[int, Field(ge=0, le=2**63 - 1)] = 0,
+        limit: Annotated[int, Field(ge=1, le=25)] = 10,
+    ) -> Result[TaskPage]:
+        """List remote jobs and accessible operation tasks within this local profile."""
+        try:
+            probe.check("operations")
+            show_operations = True
+        except ValueError:
+            show_operations = False
+        page = await anyio.to_thread.run_sync(
+            jobs.remote_page, cursor, limit, show_operations
+        )
+        return result(TaskPage(**page), "task_manager")
+
+    @gateway.guarded("read", annotations=READ)
+    def marvin_get_status() -> Result[dict[str, str]]:
+        """Read the runtime module lifecycle states."""
+        return result({n: m.state for n, m in registry.modules.items()}, "runtime")
+
     @gateway.guarded("read", annotations=READ)
     async def marvin_get_capabilities() -> Result[Capabilities]:
         """List module states and available tools with their required local grants."""

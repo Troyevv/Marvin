@@ -24,6 +24,7 @@ SCHEMAS = {
                 "CREATE UNIQUE INDEX job_retry ON jobs(owner,request_key)",
             ),
             (
+                "CREATE TABLE observed_grants (grant_name TEXT PRIMARY KEY, enabled INTEGER NOT NULL)",
                 "CREATE TABLE module_policy (name TEXT PRIMARY KEY, enabled INTEGER NOT NULL)",
                 "CREATE TABLE operations (id TEXT PRIMARY KEY, owner TEXT NOT NULL, kind TEXT NOT NULL, request_key TEXT NOT NULL, payload TEXT NOT NULL, manifest TEXT NOT NULL, digest TEXT NOT NULL, epoch INTEGER NOT NULL, state TEXT NOT NULL, error TEXT, task_id TEXT UNIQUE REFERENCES jobs(id), decision_hash TEXT, decision_at TEXT, UNIQUE(owner,kind,request_key))",
                 "CREATE TABLE operation_steps (operation_id TEXT NOT NULL, ordinal INTEGER NOT NULL, state TEXT NOT NULL, PRIMARY KEY(operation_id,ordinal))",
@@ -43,6 +44,9 @@ SCHEMAS = {
         (
             (
                 "CREATE TABLE module_health (module TEXT PRIMARY KEY, started TEXT NOT NULL)",
+            ),
+            (
+                "CREATE TABLE marker_recovery (operation_id TEXT NOT NULL, digest TEXT NOT NULL, slot TEXT NOT NULL, before_value INTEGER, PRIMARY KEY(operation_id,slot))",
             ),
         ),
     ),
@@ -170,6 +174,40 @@ def audit(db, event, object_id):
         "INSERT INTO audit(at,event,object_id) VALUES (?,?,?)",
         (now(), event, object_id),
     )
+
+
+class PermissionJournal:
+    """Record effective session grants. Persisted observations never grant access."""
+
+    def __init__(self, core, access):
+        self.core, self.access = core, access
+        self.lock = threading.Lock()
+        self.epoch = None
+
+    def record(self):
+        from marvin.mcp.access import GRANTS
+
+        with self.lock:
+            with self.access.state.get_lock():
+                epoch = self.access.state[0]
+                if epoch == self.epoch:
+                    return
+                flags = tuple(self.access.state[1 : 1 + len(GRANTS)])
+
+            def write(db):
+                old = dict(db.execute("SELECT grant_name,enabled FROM observed_grants"))
+                for grant, enabled in zip(GRANTS, flags, strict=True):
+                    if old.get(grant) != enabled:
+                        db.execute(
+                            "INSERT OR REPLACE INTO observed_grants VALUES (?,?)",
+                            (grant, enabled),
+                        )
+                        audit(
+                            db, "grant.enabled" if enabled else "grant.disabled", grant
+                        )
+
+            self.core.run(write)
+            self.epoch = epoch
 
 
 class Outbox:

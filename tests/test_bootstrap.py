@@ -148,6 +148,37 @@ class BootstrapTest(unittest.TestCase):
         self.assertEqual(eventually(self.ready)["settings"], settings.model_dump())
         self.assertEqual(completed()["checkpoint"], 3)
 
+    def test_module_policy_and_private_decision_endpoint(self):
+        with self.assertRaisesRegex(ValueError, "permission_denied"):
+            ipc.request(
+                self.profile,
+                "operation_decide",
+                id="a" * 32,
+                digest="b" * 64,
+                panel_token="c" * 64,
+                allow=True,
+            )
+        disabled = ipc.request(self.profile, "module", name="system", running=False)
+        self.assertEqual(disabled["state"], "stopped")
+        self.assertIn("system_prepare_probe_markers", disabled["tools"])
+        self.stop()
+        self.process = subprocess.Popen(
+            self.args + ["--headless"],
+            cwd=self.profile,
+            env=self.env,
+            stdout=self.log,
+            stderr=subprocess.STDOUT,
+        )
+        state = eventually(self.ready)
+        self.assertEqual(
+            next(m["state"] for m in state["modules"] if m["name"] == "system"),
+            "stopped",
+        )
+        history = ipc.request(self.profile, "audit", cursor=0)
+        self.assertTrue(
+            any(item["event"] == "module.disabled" for item in history["items"])
+        )
+
     def test_invalid_ipc(self):
         endpoint = ipc.Endpoint.model_validate_json(
             (self.profile / "instance.json").read_bytes()

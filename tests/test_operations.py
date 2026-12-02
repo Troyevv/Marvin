@@ -38,9 +38,14 @@ class OperationTest(unittest.TestCase):
         self.addCleanup(self.core.close)
         self.access = LocalAccess()
         self.access.configure({"operations"})
+        self.system = Store(Path(tmp), "system")
+        self.addCleanup(self.system.close)
         self.markers = Markers()
         self.ops = Operations(
-            self.core, lambda e: self.access.require("operations", e), self.markers
+            self.core,
+            self.system,
+            lambda e: self.access.require("operations", e),
+            self.markers,
         )
         self.epoch = self.access.require("operations")
 
@@ -89,7 +94,7 @@ class OperationTest(unittest.TestCase):
                 self.markers.values.clear()
                 p = self.plan(which)
                 self.markers.after = (
-                    (lambda: self.ops.cancel(p.plan.operation_id))
+                    (lambda p=p: self.ops.cancel(p.plan.operation_id))
                     if which == "stop"
                     else (lambda: self.access.configure(set()))
                 )
@@ -151,6 +156,66 @@ class OperationTest(unittest.TestCase):
             self.assertEqual(op.steps, ["observed_" + phase])
             self.ops.execute(task)
             self.assertEqual(self.ops.get(p.plan.operation_id), op)
+
+    def test_crash_after_committed_step_preserves_checkpoint(self):
+        p = self.plan()
+        task = self.approve(p)
+        read = self.markers.read
+
+        def stop_before_second(scope, slot):
+            if slot == "B":
+                raise SystemExit()
+            return read(scope, slot)
+
+        with (
+            patch.object(self.markers, "read", side_effect=stop_before_second),
+            self.assertRaises(SystemExit),
+        ):
+            self.ops.execute(task)
+        self.ops.recover()
+        self.ops.execute(task)
+        op = self.ops.get(p.plan.operation_id)
+        self.assertEqual((op.state, op.steps), ("needs_review", ["applied", "pending"]))
+        self.assertIsNone(read("user", "B"))
+
+    def test_recovery_storage_and_audit_required_before_effect(self):
+        p = self.plan()
+        task = self.approve(p)
+        with patch.object(self.system, "run", side_effect=OSError("storage failure")):
+            self.ops.execute(task)
+        self.assertEqual(self.markers.values, {})
+        self.assertEqual(self.ops.get(p.plan.operation_id).state, "needs_review")
+        q = self.plan("second")
+        task = self.approve(q)
+        self.core.db.execute(
+            "CREATE TRIGGER refuse_intent BEFORE INSERT ON audit WHEN NEW.event='step.0.intent' BEGIN SELECT RAISE(ABORT,'blocked'); END"
+        )
+        self.ops.execute(task)
+        self.assertEqual(self.markers.values, {})
+        self.assertEqual(self.ops.get(q.plan.operation_id).state, "needs_review")
+
+    @unittest.skipUnless(
+        os.name == "nt" and os.getenv("MARVIN_TEST_MACHINE_MARKER") == "1",
+        "disposable Windows runner",
+    )
+    def test_uac_cancel_does_not_apply(self):
+        from PySide6.QtCore import QCoreApplication
+        from pywintypes import error
+        from win32com.shell import shell
+
+        app = QCoreApplication.instance() or QCoreApplication([])
+        self.assertIsNotNone(app)
+        self.ops.backend = MarkerRegistry()
+        p = self.ops.prepare("deny-uac", "machine", ["A"], 1, self.epoch)
+        with patch.object(
+            shell,
+            "ShellExecuteEx",
+            side_effect=error(1223, "ShellExecuteEx", "cancelled"),
+        ):
+            self.ops.execute(self.approve(p))
+        op = self.ops.get(p.plan.operation_id)
+        self.assertEqual((op.state, op.error), ("failed", "permission_denied"))
+        self.assertIsNone(self.ops.backend.read("machine", "A"))
 
     def test_approved_backup_cannot_replay(self):
         p = self.plan()

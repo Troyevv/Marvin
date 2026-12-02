@@ -258,7 +258,9 @@ def create_server(
         ) -> Result[dict]:
             """Read progress and result of a storage check submitted through MCP."""
             epoch = probe.check("jobs")
-            task = await anyio.to_thread.run_sync(jobs.get, task_id, True)
+            task = await anyio.to_thread.run_sync(
+                jobs.get, task_id, True, lambda: probe.check("operations", epoch)
+            )
             probe.check("jobs", epoch)
             return result(task, "task_manager", task["updated"])
 
@@ -269,14 +271,18 @@ def create_server(
             """Request cancellation of a storage check submitted through MCP."""
             epoch = probe.check("jobs")
             task = await anyio.to_thread.run_sync(
-                jobs.cancel, task_id, True, lambda: probe.check("jobs", epoch)
+                jobs.cancel,
+                task_id,
+                True,
+                lambda: probe.check("jobs", epoch),
+                lambda: probe.check("operations", epoch),
             )
             return result(task, "task_manager", task["updated"])
 
     if operations is not None:
         from .operation_tools import register
 
-        register(mcp, operations, registry, probe)
+        register(mcp, operations, registry, probe, jobs)
         registry.bind_tools(mcp.grants, OWNERS)
     return mcp
 

@@ -106,18 +106,34 @@ class WireHarness(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(self.window.close)
         self.fixture = Fixture(self.profile)
         jobs = None
+        probe = Probe(self.fixture, self.window, self.access)
+        self.ops = self.registry = None
         if self.runtime_jobs:
+            from test_operations import Markers
+
             from marvin.core.jobs import Jobs
+            from marvin.core.modules import EventBus, Registry
+            from marvin.core.operations import Operations
             from marvin.core.storage import SCHEMAS, Store
 
             stores = {name: Store(self.profile, name) for name in SCHEMAS}
             for store in stores.values():
                 self.addCleanup(store.close)
             jobs = Jobs(stores, self.profile)
+            self.registry = Registry(stores, EventBus(), self.access)
+            await self.registry.change("system", True)
+            self.ops = Operations(
+                stores["core"],
+                stores["system"],
+                lambda e: probe.check("operations", e),
+                Markers(),
+            )
+            jobs.operations = self.ops
+            self.jobs = jobs
             await jobs.start()
             self.addAsyncCleanup(jobs.stop)
         app = create_server(
-            Probe(self.fixture, self.window, self.access), port, jobs=jobs
+            probe, port, jobs=jobs, operations=self.ops, registry=self.registry
         ).streamable_http_app()
         server = uvicorn.Server(uvicorn.Config(app, log_level="error"))
         task = asyncio.create_task(server.serve(sockets=[listener]))
@@ -155,6 +171,71 @@ class WireHarness(unittest.IsolatedAsyncioTestCase):
 
 class RuntimeJobWireTest(WireHarness):
     runtime_jobs = True
+
+    async def test_module_gate_and_operation_over_mcp(self):
+        async with self.connect() as session:
+            args = {
+                "scope": "user",
+                "slots": ["A", "B"],
+                "value": 1,
+                "idempotency_key": "wire",
+            }
+            self.access.configure({"operations", "jobs"})
+            bad = await session.call_tool(
+                "system_prepare_probe_markers",
+                {**args, "slots": ["untrusted-secret-path"]},
+            )
+            self.assertTrue(bad.isError)
+            self.assertNotIn("untrusted-secret-path", str(bad.content))
+            p = (
+                await session.call_tool("system_prepare_probe_markers", args)
+            ).structuredContent["data"]
+            oid = p["plan"]["operation_id"]
+            self.assertEqual(p["state"], "awaiting_approval")
+            self.assertFalse(
+                any("approve" in t.name for t in (await session.list_tools()).tools)
+            )
+            self.ops.decide(oid, p["digest"], True)
+            self.jobs.wake.set()
+            async with asyncio.timeout(4):
+                while True:
+                    reply = await session.call_tool(
+                        "operations_get", {"operation_id": oid}
+                    )
+                    op = reply.structuredContent["data"]
+                    if op["state"] == "succeeded":
+                        break
+                    await asyncio.sleep(0.02)
+            task = await session.call_tool(
+                "marvin_get_task", {"task_id": op["task_id"]}
+            )
+            self.assertEqual(task.structuredContent["data"]["total"], 2)
+            await self.registry.configure("system", False)
+            self.assertFalse(self.registry.settings()["system"])
+            self.assertNotIn(
+                "operations_get", {t.name for t in (await session.list_tools()).tools}
+            )
+            for name, params in (
+                ("system_prepare_probe_markers", args),
+                ("operations_get", {"operation_id": oid}),
+                ("marvin_get_task", {"task_id": op["task_id"]}),
+            ):
+                denied = await session.call_tool(name, params)
+                self.assertTrue(denied.isError)
+            page = await session.call_tool("marvin_list_tasks", {})
+            self.assertEqual(page.structuredContent["data"]["items"], [])
+            await self.registry.configure("system", True)
+            self.assertTrue(
+                (
+                    await session.call_tool("operations_get", {"operation_id": oid})
+                ).isError
+            )
+            self.access.set_grant("operations", True)
+            self.assertFalse(
+                (
+                    await session.call_tool("operations_get", {"operation_id": oid})
+                ).isError
+            )
 
     async def test_remote_task_reconnect(self):
         params = {"idempotency_key": "wire-test"}

@@ -54,6 +54,7 @@ def installed_helper():
 
 
 def apply_elevated(plan, step, digest, authorize):
+    import pywintypes
     import win32api
     import win32process
     from PySide6.QtNetwork import QLocalServer
@@ -91,7 +92,7 @@ def apply_elevated(plan, step, digest, authorize):
                 lpParameters=f"{name} {os.getpid()} {hashlib.sha256(wire).hexdigest()}",
                 nShow=0,
             )
-        except OSError as exc:
+        except (OSError, pywintypes.error) as exc:
             reason = (
                 "permission_denied" if exc.winerror == 1223 else "helper_unavailable"
             )

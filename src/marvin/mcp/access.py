@@ -30,6 +30,8 @@ class LocalAccess:
 
     def module(self, module, enabled):
         with self.state.get_lock():
+            if self.enabled(module) == enabled:
+                return
             self.state[1 + len(GRANTS) + MODULES.index(module)] = int(enabled)
             self.state[0] += 1
             for i, grant in enumerate(GRANTS, 1):

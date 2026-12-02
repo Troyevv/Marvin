@@ -24,7 +24,7 @@ from .core.config import load, prepare_profile, save
 from .core.jobs import Jobs
 from .core.modules import EventBus, Registry
 from .core.operations import Operations
-from .core.storage import SCHEMAS, Outbox, Store
+from .core.storage import SCHEMAS, Outbox, PermissionJournal, Store
 from .core.tunnel import Tunnel
 from .mcp.access import LocalAccess
 from .mcp.fixture import Fixture
@@ -119,6 +119,7 @@ class Management:
             case "open_ui":
                 await asyncio.to_thread(self.windows.open)
             case "status":
+                await asyncio.to_thread(self.windows.journal.record)
                 tunnel = await asyncio.to_thread(self.tunnel.status, self.settings)
                 return {
                     "pid": os.getpid(),
@@ -143,6 +144,10 @@ class Management:
                 await self.configure(
                     self.settings.model_copy(update={"connect_at_start": False})
                 )
+            case "audit":
+                return await asyncio.to_thread(
+                    self.jobs.operations.history, cmd.cursor, cmd.limit
+                )
             case "module":
                 return await self.registry.configure(cmd.name, cmd.running)
             case "operation_decide":
@@ -163,6 +168,7 @@ class Management:
             case "job_cancel":
                 return await asyncio.to_thread(self.jobs.cancel, cmd.id)
             case "shutdown":
+                self.windows.access.configure(set())
                 self.server.should_exit = True
         return {}
 
@@ -190,6 +196,8 @@ async def run(profile, headless, port):
                 stack.callback(stores[name].close)
         access = LocalAccess()
         windows = PanelHost(profile, access)
+        windows.journal = PermissionJournal(stores["core"], access)
+        await asyncio.to_thread(windows.journal.record)
         stack.push_async_callback(asyncio.to_thread, windows.close)
         probe = Probe(
             Fixture(profile / "fixture"), windows, access, Outbox(stores["core"])
@@ -197,7 +205,9 @@ async def run(profile, headless, port):
         jobs = Jobs(stores, profile)
         registry = Registry(stores, EventBus(), access)
         operations = Operations(
-            stores["core"], lambda epoch: probe.check("operations", epoch)
+            stores["core"],
+            stores.get("system"),
+            lambda epoch: probe.check("operations", epoch),
         )
         jobs.operations = operations
         app = create_server(
@@ -259,6 +269,7 @@ def main():
     actions = parser.add_mutually_exclusive_group()
     actions.add_argument("--status", action="store_true")
     actions.add_argument("--stop", action="store_true")
+    actions.add_argument("--audit", type=int, metavar="AFTER_EVENT_ID")
     actions.add_argument("--module", nargs=2, metavar=("NAME", "on|off"))
     actions.add_argument("--restore", nargs=2, metavar=("DATABASE", "BACKUP_ID"))
     args = parser.parse_args()
@@ -267,6 +278,9 @@ def main():
     profile = (args.profile or default_profile(args.dev)).resolve()
     app = QCoreApplication.instance() or QCoreApplication([])
     prepare_profile(profile)
+    if args.audit is not None:
+        print(json.dumps(ipc.request(profile, "audit", cursor=args.audit)))
+        return
     if args.module:
         name, mode = args.module
         if name not in {"edgpt", "system", "desktop"} or mode not in {"on", "off"}:

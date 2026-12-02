@@ -45,6 +45,12 @@ class ModuleRequest(Model):
     running: bool
 
 
+class AuditPage(Model):
+    op: Literal["audit"]
+    cursor: Annotated[int, Field(ge=0, le=2**63 - 1)] = 0
+    limit: Annotated[int, Field(ge=1, le=50)] = 25
+
+
 class Decision(Model):
     op: Literal["operation_decide"]
     id: Id
@@ -54,7 +60,7 @@ class Decision(Model):
 
 
 Command = Annotated[
-    Basic | Configure | Submit | JobRequest | ModuleRequest | Decision,
+    Basic | Configure | Submit | JobRequest | ModuleRequest | Decision | AuditPage,
     Field(discriminator="op"),
 ]
 

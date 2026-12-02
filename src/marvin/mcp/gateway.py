@@ -62,6 +62,9 @@ class Gateway(FastMCP):
             grant = self.grants.get(name)
             if grant is None:
                 raise ValueError("unsupported")
+            journal = getattr(self.probe.window, "journal", None)
+            if journal is not None:
+                await asyncio.to_thread(journal.record)
             epoch = self.probe.check(grant)
             async with asyncio.timeout(40):
                 reply = await super().call_tool(name, arguments)
