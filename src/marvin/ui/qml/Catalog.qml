@@ -33,7 +33,7 @@ ColumnLayout {
     }
     GridLayout {
         Layout.fillWidth: true
-        columns: catalog.width < 640 ? 1 : catalog.width < 960 ? 2 : 3
+        columns: shell.width / shell.zoom <= 820 ? 1 : 3
         uniformCellWidths: true
         columnSpacing: 17
         rowSpacing: 14

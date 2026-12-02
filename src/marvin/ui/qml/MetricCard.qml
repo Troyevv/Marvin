@@ -15,15 +15,16 @@ Card {
     border.color: selected ? "#4b587b" : tap.hovered ? "#485166" : Theme.border
     readonly property bool percent: index < 2
     readonly property var value: h[keyName]
-    implicitHeight: spark ? 177 : 139
+    implicitHeight: spark ? 177 : 150
+    Layout.minimumHeight: implicitHeight
     RowLayout {
         Layout.fillWidth: true
         spacing: 7
-        Tile {
-            glyph: ["cpu", "graphics-card", "memory", "database"][index]
-            ink: ["#91aaff", "#b8a2e3", "#85b5aa", "#dab48b"][index]
-            implicitWidth: 31
-            implicitHeight: 31
+        Glyph {
+            symbol: ["cpu", "graphics-card", "memory", "database"][index]
+            color: Theme.muted
+            Layout.preferredWidth: 19
+            Layout.preferredHeight: 19
         }
         Txt {
             text: ["Процессор", "Видеокарта", "Оперативная память", "Видеопамять"][index]
@@ -64,16 +65,16 @@ Card {
         elide: Text.ElideRight
     }
     Bar {
-        visible: !percent && value != null
+        visible: !spark && !percent && value != null
         Layout.fillWidth: true
         value: metricCard.value || 0
         ink: index === 2 ? "#85b5aa" : "#dab48b"
     }
     Chart {
-        visible: spark && value != null
+        visible: spark
         Layout.fillWidth: true
         Layout.fillHeight: true
-        Layout.minimumHeight: 15
+        Layout.minimumHeight: 30
         grid: false
         keys: [keyName]
     }

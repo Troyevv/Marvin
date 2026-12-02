@@ -22,6 +22,15 @@ QtObject {
     function stamp(s) {
         return s ? new Date(s).toLocaleTimeString(Qt.locale("ru_RU"), "HH:mm:ss") : "—";
     }
+    function channel(s) {
+        return ({
+                    connected: "Подключено",
+                    recent_activity: "Есть обмен",
+                    disconnected: "Отключено",
+                    degraded: "Ошибка канала",
+                    connecting: "Подключение…"
+                })[s] || "Нет сведений";
+    }
     function status(s) {
         return ({
                     running: "Выполняется",

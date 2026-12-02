@@ -4,6 +4,7 @@ import http.client
 import json
 import os
 import re
+import secrets
 import socket
 import subprocess
 import tempfile
@@ -14,6 +15,7 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 from .config import Route, read_key
+from .models import now
 from .tunnel_client import SOCKS_TESTED, check_cancelled, cli, digest, resolve
 
 # Windows process creation flags from processthreadsapi.h.
@@ -266,6 +268,9 @@ class Tunnel:
         self.profile, self.port, self.fallback_key = profile, port, fallback_key
         self.child = None
         self.health = None
+        self.transport_tag = None
+        self.last_remote = None
+        self.last_remote_tick = None
         self.error = None
 
         self.client = None
@@ -310,6 +315,9 @@ class Tunnel:
             args, env = launch_spec(
                 settings, str(self.client.path), key, self.health, directory
             )
+            self.transport_tag = uuid4().hex
+            # Per-child provenance for diagnostics only. Never grants MCP access.
+            env["MCP_EXTRA_HEADERS"] = "X-Marvin-Transport: " + self.transport_tag
             self.child = spawn(args, env, self.profile)
         except InterruptedError:
             return
@@ -320,6 +328,16 @@ class Tunnel:
 
         finally:
             self.stage = None
+
+    def observed_call(self, tag):
+        if (
+            isinstance(tag, str)
+            and tag.isascii()
+            and self.transport_tag
+            and secrets.compare_digest(tag, self.transport_tag)
+        ):
+            self.last_remote = now()
+            self.last_remote_tick = time.monotonic()
 
     def status(self, settings):
         route = settings.route
@@ -385,9 +403,34 @@ class Tunnel:
                 result["error"] = (
                     "Клиент не смог подключиться к локальному MCP. Проверьте адрес и состояние runtime."
                 )
+        health = result["control_plane"]
+        result["last_remote_call"] = self.last_remote
+        result["channel_source"] = "process"
+        if self.stage:
+            channel = "connecting"
+        elif result["process"] in {"stopped", "exited"}:
+            channel = "disconnected"
+        elif health.startswith(("error/", "degraded/", "warning/")):
+            channel = "degraded"
+            result["channel_source"] = "health"
+        elif health.startswith("ok/"):
+            channel = "connected"
+            result["channel_source"] = "health"
+        elif (
+            self.last_remote_tick is not None
+            and time.monotonic() - self.last_remote_tick < 120
+        ):
+            channel = "recent_activity"
+            result["channel_source"] = "successful_call"
+        else:
+            channel = "unknown"
+            result["channel_source"] = "no_observation"
+        result["channel"] = channel
         return result
 
     def stop(self):
+        self.transport_tag = None
+        self.last_remote_tick = None
         if self.child:
             terminate(self.child)
             self.child = None

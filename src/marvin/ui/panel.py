@@ -96,6 +96,10 @@ class RuntimePanel(QObject):
                 )
             except (OSError, ValueError):
                 self.problem = "Параметры оформления повреждены. Использованы значения по умолчанию."
+        self.preference_timer = QTimer(self)
+        self.preference_timer.setSingleShot(True)
+        self.preference_timer.setInterval(160)
+        self.preference_timer.timeout.connect(self.persist_preferences)
         self.hotkey = EmergencyKey(self.stopAccess)
         self.key_error = self.hotkey.install(self.prefs.hotkey)
         self.app.installNativeEventFilter(self.hotkey)
@@ -782,6 +786,29 @@ class RuntimePanel(QObject):
             "export", export, lambda _: self.info.emit("История экспортирована")
         )
 
+    @Slot(str, int)
+    def setNumber(self, key, value):
+        if key in {"width", "font", "offset", "duration", "opacity", "scale"}:
+            self.preference(key, value)
+
+    @Slot()
+    def resetOverlay(self):
+        defaults = Preferences().model_dump(
+            include={
+                "width",
+                "font",
+                "offset",
+                "duration",
+                "opacity",
+                "screen",
+                "animations",
+                "dnd",
+            }
+        )
+        self.apply_preferences(
+            Preferences.model_validate(self.prefs.model_dump() | defaults)
+        )
+
     @Slot(str, "QVariant")
     def preference(self, key, value):
         try:
@@ -789,17 +816,26 @@ class RuntimePanel(QObject):
         except ValueError:
             self.error("Проверьте значение параметра оформления.")
             return
+        self.apply_preferences(updated)
+
+    def apply_preferences(self, updated):
+        old = self.prefs
+        if old == updated:
+            return
         self.prefs = updated
-        if key == "hotkey":
-            self.key_error = self.hotkey.install(value)
+        if old.hotkey != updated.hotkey:
+            self.key_error = self.hotkey.install(updated.hotkey)
+        if updated.dnd and not old.dnd and self.overlay.isVisible():
+            self.closeAnswer("dismissed")
         self.preferencesChanged.emit()
         self.place_overlay()
-        # Serialize snapshots so a rapid sequence of settings edits ends with the newest.
+        self.preference_timer.start()
+        self.last_events = 0
+
+    def persist_preferences(self):
+        snapshot = self.prefs.model_dump_json(indent=2).encode()
         self.schedule(
-            "prefs-" + uuid4().hex,
-            lambda: atomic_write(
-                self.prefs_path, updated.model_dump_json(indent=2).encode()
-            ),
+            "prefs-" + uuid4().hex, lambda: atomic_write(self.prefs_path, snapshot)
         )
 
     @Slot(str, result="QVariantList")
@@ -818,6 +854,7 @@ class RuntimePanel(QObject):
         self.info.emit("Скопировано")
 
     def screen_changed(self, *_):
+        self.screens_connected.intersection_update(self.app.screens())
         for screen in self.app.screens():
             if screen not in self.screens_connected:
                 self.screens_connected.add(screen)
@@ -867,18 +904,22 @@ class RuntimePanel(QObject):
                 trusted=True,
             )
 
+    previewContent = Property(
+        "QVariantMap",
+        lambda s: dict(
+            title="Предпросмотр ответа",
+            content_markdown="**Marvin** · Текст сообщения на выбранном мониторе.\n\nРазмер, положение и оформление меняются вместе с настройками.",
+            persistent=False,
+        ),
+        constant=True,
+    )
+
     @Slot()
     def previewAnswer(self):
         if self.message:
             self.overlay.show()
-            return
-        self.show_message(
-            dict(
-                title="Окно ответов",
-                content_markdown="Здесь появится ответ, отправленный через marvin_show_message.",
-                persistent=False,
-            )
-        )
+        else:
+            self.show_message(self.previewContent)
 
     @Slot(str)
     def closeAnswer(self, reason):
@@ -925,6 +966,9 @@ class RuntimePanel(QObject):
         self.request("shutdown")
 
     def close(self):
+        if self.preference_timer.isActive():
+            self.preference_timer.stop()
+            self.persist_preferences()
         self.closed = True
         self.timer.stop()
         self.access.configure(set())

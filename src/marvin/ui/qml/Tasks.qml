@@ -38,32 +38,6 @@ ColumnLayout {
             onClicked: panel.startJob("verify_storage")
         }
     }
-    GridLayout {
-        Layout.fillWidth: true
-        columns: tasks.width < 555 ? 1 : 3
-        uniformCellWidths: true
-        columnSpacing: 14
-        SummaryCard {
-            Layout.fillWidth: true
-            title: "В работе"
-            value: String(shell.working)
-            glyph: "stack"
-        }
-        SummaryCard {
-            Layout.fillWidth: true
-            title: "Ожидают решения"
-            value: String(panel.state.counts?.pending || 0)
-            glyph: "shield-check"
-            ink: Theme.amber
-        }
-        SummaryCard {
-            Layout.fillWidth: true
-            title: "Завершено"
-            value: String(panel.state.counts?.finished || 0)
-            glyph: "check-circle"
-            ink: Theme.green
-        }
-    }
     Txt {
         visible: shell.operations.length > 0
         text: "Системные операции"

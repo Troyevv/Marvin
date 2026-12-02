@@ -9,7 +9,7 @@ Rectangle {
     property alias layout: stack
     implicitWidth: 180
     implicitHeight: stack.implicitHeight + 2 * pad
-    radius: 10
+    radius: 12
     border.color: Theme.border
     color: Theme.surface
     ColumnLayout {

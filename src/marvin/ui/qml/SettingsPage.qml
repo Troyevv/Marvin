@@ -55,7 +55,7 @@ ColumnLayout {
                 Layout.preferredWidth: 620
                 spacing: 18
                 Txt {
-                    text: "Положение и оформление"
+                    text: "Внешний вид окна ответов"
                     strong: true
                     size: 17
                 }
@@ -64,16 +64,17 @@ ColumnLayout {
                     title: "Монитор"
                     description: "Левый верхний угол рабочей области"
                     Choice {
+                        objectName: "overlay-monitor"
                         model: ["Основной"].concat(panel.screens)
                         currentIndex: Math.max(0, model.indexOf(panel.preferences.screen))
                         onActivated: index => panel.preference("screen", index ? model[index] : "")
                     }
                 }
                 Repeater {
-                    model: [["width", "Ширина", 320, 800, " px"], ["offset", "Отступ", 0, 100, " px"], ["font",
-                                                                                                        "Размер текста",
-                                                                                                        15, 24, " px"],
-                        ["opacity", "Непрозрачность", 60, 100, "%"], ["duration", "Время показа", 3, 120, " с"]]
+                    model: [["width", "Ширина карточки", 320, 800, " px"], ["font", "Размер текста", 15, 24, " px"],
+                        ["opacity", "Непрозрачность", 60, 100, "%"], ["offset", "Отступ от края", 0, 100, " px"], ["duration",
+                                                                                                                   "Время показа",
+                                                                                                                   3, 120, " сек"]]
                     ColumnLayout {
                         required property var modelData
                         Layout.fillWidth: true
@@ -82,20 +83,24 @@ ColumnLayout {
                             label: modelData[1]
                             value: Math.round(slider.value) + modelData[4]
                         }
-                        Slider {
+                        RangeControl {
                             id: slider
+                            objectName: "overlay-" + modelData[0]
                             Accessible.name: modelData[1]
                             Layout.fillWidth: true
                             from: modelData[2]
                             to: modelData[3]
                             value: panel.preferences[modelData[0]]
                             stepSize: 1
-                            onPressedChanged: if (!pressed)
-                                                  panel.preference(modelData[0], Math.round(value))
-                            onMoved: if (!pressed)
-                                         panel.preference(modelData[0], Math.round(value))
+                            onMoved: panel.setNumber(modelData[0], Math.round(value))
                         }
                     }
+                }
+                MarvinButton {
+                    objectName: "resetOverlay"
+                    text: "Восстановить по умолчанию"
+                    glyph: "arrows-clockwise"
+                    onClicked: panel.resetOverlay()
                 }
             }
             ColumnLayout {
@@ -110,28 +115,30 @@ ColumnLayout {
                         size: 17
                         strong: true
                     }
-                    Card {
+                    Rectangle {
+                        id: stage
                         Layout.fillWidth: true
-                        color: "#212631"
-                        spacing: 12
-                        Txt {
-                            text: "marvin   ·   Ответ"
-                            strong: true
-                            color: Theme.blue
-                        }
-                        Txt {
-                            text: "Окно ответов"
-                            strong: true
-                            size: panel.preferences.font + 1
-                        }
-                        Txt {
-                            text: "Карточка появится на выбранном мониторе."
-                            color: Theme.muted
-                            size: panel.preferences.font
-                            Layout.fillWidth: true
+                        implicitHeight: Math.min(340, preview.height * preview.scale + 2 * preview.y + 12)
+                        color: "#111317"
+                        radius: 9
+                        clip: true
+                        AnswerCard {
+                            id: preview
+                            objectName: "inlineAnswerPreview"
+                            readonly property real fit: Math.min(1, (stage.width - 20) / 840)
+                            width: panel.preferences.width
+                            height: Math.max(170, naturalHeight)
+                            scale: fit
+                            transformOrigin: Item.TopLeft
+                            x: 8 + panel.preferences.offset * fit
+                            y: 8 + panel.preferences.offset * fit
+                            opacity: panel.preferences.opacity / 100
+                            message: panel.previewContent
+                            interactive: false
                         }
                     }
                     MarvinButton {
+                        objectName: "previewOverlay"
                         text: "Показать окно ответов"
                         glyph: "monitor"
                         onClicked: panel.previewAnswer()
@@ -144,6 +151,7 @@ ColumnLayout {
                         title: "Не беспокоить"
                         description: "Обычные ответы остаются в очереди"
                         Switcher {
+                            objectName: "overlay-dnd"
                             label: "Не беспокоить"
                             checked: panel.preferences.dnd
                             onClicked: panel.preference("dnd", checked)
@@ -153,6 +161,7 @@ ColumnLayout {
                         Layout.fillWidth: true
                         title: "Плавное появление"
                         Switcher {
+                            objectName: "overlay-animations"
                             label: "Плавное появление"
                             checked: panel.preferences.animations
                             onClicked: panel.preference("animations", checked)
@@ -305,7 +314,7 @@ ColumnLayout {
                     Choice {
                         model: ["85%", "100%", "110%", "125%", "150%"]
                         currentIndex: [85, 100, 110, 125, 150].indexOf(panel.preferences.scale)
-                        onActivated: index => panel.preference("scale", [85, 100, 110, 125, 150][index])
+                        onActivated: index => panel.setNumber("scale", [85, 100, 110, 125, 150][index])
                     }
                 }
                 MarvinButton {

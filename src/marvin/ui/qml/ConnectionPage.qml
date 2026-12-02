@@ -100,42 +100,6 @@ GridLayout {
             Layout.fillWidth: true
             message: "Если маршрут недоступен, Marvin покажет ошибку. Автоматического переключения на прямое соединение нет."
         }
-        Txt {
-            text: "Secure MCP Tunnel"
-            strong: true
-            size: 16
-        }
-        Entry {
-            id: tunnelId
-            Layout.fillWidth: true
-            placeholderText: "Tunnel ID · tunnel_…"
-            Accessible.name: "Tunnel ID"
-        }
-        Entry {
-            id: key
-            Layout.fillWidth: true
-            placeholderText: "Ключ туннеля · пусто для сохранённого ключа"
-            echoMode: TextInput.Password
-            Accessible.name: "Ключ туннеля"
-        }
-        Txt {
-            text: "Официальный tunnel-client"
-            size: 13
-            color: Theme.muted
-        }
-        RowLayout {
-            Layout.fillWidth: true
-            Entry {
-                id: client
-                placeholderText: "Автоматический подбор клиента"
-                Layout.fillWidth: true
-            }
-            MarvinButton {
-                glyph: "folder-open"
-                hint: "Выбрать файл клиента"
-                onClicked: panel.browseClient()
-            }
-        }
         Flow {
             Layout.fillWidth: true
             Layout.preferredHeight: childrenRect.height
@@ -184,11 +148,14 @@ GridLayout {
                                                                                            panel.state.mcp
                                                                                            === "listening" ? "Доступен" :
                                                                                                              "Ожидание"],
-                    ["Проверка прокси", Theme.status(shell.tunnel.proxy)], ["Канал OpenAI", Theme.status(
+                    ["Проверка прокси", Theme.status(shell.tunnel.proxy)], ["Диагностика клиента", Theme.status(
                                                                                 shell.tunnel.control_plane)],
                     ["Процесс клиента", Theme.status(shell.tunnel.process)], ["Готовность", Theme.status(
                                                                                   shell.tunnel.client_readiness)],
-                    ["MCP через клиент", Theme.status(shell.tunnel.mcp_probe)]]
+                    ["Канал OpenAI", shell.connectionLabel], ["Последний удалённый вызов", Theme.stamp(
+                                                                  shell.tunnel.last_remote_call)], ["MCP через клиент",
+                                                                                                    Theme.status(
+                                                                                                        shell.tunnel.mcp_probe)]]
                 Pair {
                     required property var modelData
                     Layout.fillWidth: true
@@ -212,6 +179,46 @@ GridLayout {
                 text: "Отключить туннель"
                 glyph: "link-break"
                 onClicked: panel.stopAccess()
+            }
+        }
+        Card {
+            Layout.fillWidth: true
+            spacing: 14
+            Txt {
+                text: "Secure MCP Tunnel"
+                strong: true
+                size: 16
+            }
+            Entry {
+                id: tunnelId
+                Layout.fillWidth: true
+                placeholderText: "Tunnel ID · tunnel_…"
+                Accessible.name: "Tunnel ID"
+            }
+            Entry {
+                id: key
+                Layout.fillWidth: true
+                placeholderText: "Ключ туннеля · пусто для сохранённого ключа"
+                echoMode: TextInput.Password
+                Accessible.name: "Ключ туннеля"
+            }
+            Txt {
+                text: "Официальный tunnel-client"
+                size: 13
+                color: Theme.muted
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Entry {
+                    id: client
+                    placeholderText: "Автоматический подбор клиента"
+                    Layout.fillWidth: true
+                }
+                MarvinButton {
+                    glyph: "folder-open"
+                    hint: "Выбрать файл клиента"
+                    onClicked: panel.browseClient()
+                }
             }
         }
         Card {

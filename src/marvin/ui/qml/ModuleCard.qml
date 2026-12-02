@@ -3,12 +3,13 @@ import QtQuick.Layouts
 
 Card {
     id: card
+    spacing: catalog ? 22 : 12
+    Layout.minimumHeight: catalog ? 410 : 160
     required property var module
     property bool catalog: false
     property bool on: module.state === "running"
     property color ink: module.name === "edgpt" ? "#e9b879" : module.name === "desktop" ? "#b6a5ed" : Theme.blue
     pad: catalog ? 22 : 18
-    spacing: catalog ? 17 : 12
     RowLayout {
         Layout.fillWidth: true
         spacing: 10

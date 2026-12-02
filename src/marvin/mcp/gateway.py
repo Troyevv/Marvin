@@ -74,12 +74,21 @@ class Gateway(FastMCP):
             if journal is not None:
                 await asyncio.to_thread(journal.record)
             epoch = self.probe.check(grant)
-            self.probe.window.last_call = now()
             if arguments and arguments.keys() - self.parameters[name]:
                 raise ValueError("invalid_argument")
             async with asyncio.timeout(40):
                 reply = await super().call_tool(name, arguments)
             self.probe.check(grant, epoch)
+            if not getattr(reply, "isError", False):
+                self.probe.window.last_call = now()
+                tunnel = getattr(self.probe.window, "tunnel", None)
+                if tunnel is not None:
+                    try:
+                        request = self.get_context().request_context.request
+                    except ValueError:  # Direct SDK invocation outside HTTP.
+                        request = None
+                    if request is not None:
+                        tunnel.observed_call(request.headers.get("x-marvin-transport"))
             return reply
         except Exception as exc:  # noqa: BLE001 - Only stable codes cross the MCP boundary.
             code = "source_unavailable"

@@ -1,21 +1,22 @@
 """Local polling endpoint for tests of the official tunnel executable."""
 
+import http.client
 import json
 import os
 import queue
 import shutil
 import threading
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import patch
 
 from marvin.core import tunnel
-from marvin.core.config import Settings
+from marvin.core.config import Route, Settings
 
 
 @contextmanager
-def forward(profile, port, method, params):
+def forward(profile, port, method, params, *, proxy=False, on_client=None):
     # Only the OpenAI poll endpoint is emulated. The executable and Marvin's
     # Streamable HTTP endpoint perform the real JSON-RPC exchange.
     command = {
@@ -72,7 +73,8 @@ def forward(profile, port, method, params):
             else:
                 self.send_error(404)
 
-    with ThreadingHTTPServer(("127.0.0.1", 0), Backend) as backend:
+    with ExitStack() as servers:
+        backend = servers.enter_context(ThreadingHTTPServer(("127.0.0.1", 0), Backend))
         worker = threading.Thread(target=backend.serve_forever, daemon=True)
         worker.start()
         client = tunnel.Tunnel(profile, port, "local-test-only")
@@ -82,11 +84,56 @@ def forward(profile, port, method, params):
         binary = edgpt_dir / name
         shutil.copy2(os.environ["MARVIN_TEST_TUNNEL_CLIENT"], binary)
         settings = Settings(tunnel_id="tunnel_" + "1" * 32, connect_at_start=True)
+        if proxy:
+            # Fixed local upstream only. An absolute-form request proves actual proxy use.
+            class TestProxy(BaseHTTPRequestHandler):
+                def log_message(self, *args):
+                    pass
+
+                def relay(self):
+                    from urllib.parse import urlsplit
+
+                    target = urlsplit(self.path)
+                    if target.hostname != "marvin-control.invalid":
+                        self.send_error(404)
+                        return
+                    data = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+                    conn = http.client.HTTPConnection(
+                        "127.0.0.1", backend.server_port, timeout=4
+                    )
+                    try:
+                        conn.request(
+                            self.command, target.path + "?" + target.query, data
+                        )
+                        response = conn.getresponse()
+                        body = response.read()
+                        self.send_response(response.status)
+                        self.send_header("Content-Length", str(len(body)))
+                        self.send_header("Content-Type", "application/json")
+                        self.end_headers()
+                        self.wfile.write(body)
+                    except ConnectionError:
+                        pass
+                    finally:
+                        conn.close()
+
+                do_GET = do_POST = relay
+
+            http_proxy = servers.enter_context(
+                ThreadingHTTPServer(("127.0.0.1", 0), TestProxy)
+            )
+            threading.Thread(target=http_proxy.serve_forever, daemon=True).start()
+            servers.callback(http_proxy.shutdown)
+            settings.route = Route(mode="http", port=http_proxy.server_port)
         spec = tunnel.launch_spec
 
         def local_backend(*args):
             cmd, env = spec(*args)
-            env["CONTROL_PLANE_BASE_URL"] = f"http://127.0.0.1:{backend.server_port}"
+            env["CONTROL_PLANE_BASE_URL"] = (
+                "http://marvin-control.invalid"
+                if proxy
+                else f"http://127.0.0.1:{backend.server_port}"
+            )
             return cmd, env
 
         try:
@@ -98,6 +145,8 @@ def forward(profile, port, method, params):
                     side_effect=AssertionError("Unexpected replacement"),
                 ),
             ):
+                if on_client:
+                    on_client(client)
                 client.start(settings)
             yield client, binary, replies
         finally:

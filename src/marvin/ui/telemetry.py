@@ -4,6 +4,7 @@ import os
 import platform
 import time
 from collections import deque
+from datetime import timedelta
 
 import psutil
 import pynvml as nv
@@ -103,6 +104,8 @@ class Telemetry:
             self.inventory,
             cpu=cpu,
             cpuName=self.cpu_name,
+            osName=platform.system() + " " + platform.release(),
+            uptime=str(timedelta(seconds=int(time.time() - psutil.boot_time()))),
             ram=ram.percent,
             ramUsed=ram.total - ram.available,
             ramTotal=ram.total,

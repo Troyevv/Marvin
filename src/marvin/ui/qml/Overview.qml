@@ -178,13 +178,15 @@ ColumnLayout {
                 spacing: 12
                 Tile {
                     glyph: shell.connected ? "plugs-connected" : "link-break"
-                    ink: shell.connected ? Theme.green : Theme.amber
+                    ink: shell.connectionInk
                 }
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 3
                     Txt {
-                        text: shell.connected ? "Канал с OpenAI подключён" : "Соединение недоступно"
+                        text: shell.channel === "connected" ? "ChatGPT подключён" : shell.channel === "recent_activity"
+                                                              ? "Получен вызов через туннель" : "Канал OpenAI · "
+                                                                + shell.connectionLabel
                         strong: true
                         size: 15
                         Layout.fillWidth: true
@@ -200,11 +202,12 @@ ColumnLayout {
                 model: [["Локальный runtime", panel.state.pid ? "Работает" : "Ожидание", panel.state.pid ? Theme.green :
                                                                                                            Theme.amber],
                     ["MCP на компьютере", panel.state.mcp === "listening" ? "Доступен" : "Ожидание", panel.state.mcp
-                     === "listening" ? Theme.green : Theme.amber], ["Канал с OpenAI", shell.connected ? "Подключён" : "Отключён",
-                                                                    shell.connected ? Theme.green : Theme.amber],
-                    ["Маршрут", Theme.status(panel.state.settings?.route?.mode), Theme.text], ["Последний вызов", Theme.stamp(
-                                                                                                   panel.state.last_call),
-                                                                                               Theme.text]]
+                     === "listening" ? Theme.green : Theme.amber], ["Процесс туннеля", Theme.status(
+                                                                        shell.tunnel.process), Theme.text],
+                    ["Канал с OpenAI", shell.connectionLabel, shell.connectionInk], ["Маршрут", Theme.status(
+                                                                                         panel.state.settings?.route
+                                                                                         ?.mode), Theme.text],
+                    ["Последний удалённый вызов", Theme.stamp(shell.tunnel.last_remote_call), Theme.text]]
                 Pair {
                     required property var modelData
                     Layout.fillWidth: true

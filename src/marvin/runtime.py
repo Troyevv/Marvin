@@ -309,6 +309,7 @@ async def run(profile, headless, port):
         await jobs.start()
         stack.push_async_callback(jobs.stop)
         tunnel = Tunnel(profile, port, os.environ.pop("CONTROL_PLANE_API_KEY", ""))
+        windows.tunnel = tunnel
         management = Management(profile, server, windows, tunnel, registry, jobs)
         stack.push_async_callback(management.disconnect)
         ipc_server = ipc.Server(profile, management.handle)

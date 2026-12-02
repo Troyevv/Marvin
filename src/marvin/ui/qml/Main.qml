@@ -33,7 +33,11 @@ ApplicationWindow {
     property var tunnel: panel.state.tunnel || ({})
     property int activeModules: modules.filter(m => m.state === "running").length
     property int working: panel.state.counts?.active || 0
-    property bool connected: (tunnel.control_plane || "").startsWith("ok/")
+    readonly property string channel: tunnel.channel || "unknown"
+    readonly property bool connected: ["connected", "recent_activity"].includes(channel)
+    readonly property string connectionLabel: Theme.channel(channel)
+    readonly property color connectionInk: connected ? Theme.green : ["disconnected", "degraded"].includes(channel)
+                                                       ? Theme.amber : Theme.muted
     property real zoom: panel.preferences.scale / 100
     function go(dest, module, tab) {
         moduleId = module || "";
@@ -143,13 +147,13 @@ ApplicationWindow {
             }
             Rectangle {
                 Layout.fillWidth: true
-                Layout.preferredHeight: frame.width < 880 ? 97 : 67
+                Layout.preferredHeight: frame.width < 640 ? 60 : 67
                 color: "#15171b"
                 Row {
                     id: navigation
                     x: frame.width < 760 ? 8 : 24
                     y: 0
-                    height: frame.width < 880 ? 49 : parent.height
+                    height: parent.height
                     spacing: frame.width < 900 ? 1 : 13
                     Repeater {
                         model: [["overview", "Обзор", "squares-four"], ["modules", "Модули", "cube"], ["tasks", "Задачи",
@@ -188,14 +192,15 @@ ApplicationWindow {
                 RowLayout {
                     anchors.right: parent.right
                     anchors.rightMargin: frame.width < 800 ? 6 : 24
-                    y: frame.width < 880 ? 49 : 0
-                    height: frame.width < 880 ? 45 : parent.height
+                    y: 0
+                    height: parent.height
                     spacing: 5
                     MarvinButton {
-                        text: shell.connected ? "●  Подключено" : "●  Отключено"
+                        visible: frame.width > 855
+                        text: "●  " + shell.connectionLabel
                         typeSize: 13
                         variant: "ghost"
-                        ink: shell.connected ? Theme.green : Theme.amber
+                        ink: shell.connectionInk
                         onClicked: shell.go("settings")
                     }
                     MarvinButton {
@@ -227,8 +232,8 @@ ApplicationWindow {
                 ScrollBar.vertical: ScrollBar {}
                 ColumnLayout {
                     id: content
-                    x: frame.width < 800 ? 16 : 32
-                    y: frame.width < 800 ? 20 : 30
+                    x: frame.width < 700 ? 17 : frame.width < 1150 ? 23 : 32
+                    y: frame.width < 700 ? 23 : frame.width < 1150 ? 25 : 30
                     width: scroller.width - 2 * x
                     spacing: 18
                     Notice {

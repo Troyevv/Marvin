@@ -10,10 +10,10 @@ class Preferences(Model):
     startHidden: bool = False
     dnd: bool = False
     animations: bool = True
-    duration: int = Field(12, ge=3, le=120)
+    duration: int = Field(18, ge=3, le=120)
     width: int = Field(490, ge=320, le=800)
     offset: int = Field(20, ge=0, le=100)
-    opacity: int = Field(98, ge=60, le=100)
+    opacity: int = Field(96, ge=60, le=100)
     font: int = Field(16, ge=15, le=24)
     screen: str = Field("", max_length=256)
     scale: int = Field(100, ge=85, le=150)
