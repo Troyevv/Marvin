@@ -11,8 +11,8 @@ Card {
     signal picked
     pad: 18
     spacing: 8
-    color: selected ? "#1c202b" : Theme.surface
-    border.color: selected ? "#4b587b" : tap.hovered ? "#485166" : Theme.border
+    color: selected ? Theme.selected : Theme.surface
+    border.color: selected ? Theme.highlight : tap.hovered ? Theme.highlight : Theme.border
     readonly property bool percent: index < 2
     readonly property var value: h[keyName]
     implicitHeight: spark ? 177 : 150

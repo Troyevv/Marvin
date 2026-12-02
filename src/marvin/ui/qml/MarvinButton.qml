@@ -45,20 +45,16 @@ Button {
     }
     background: Rectangle {
         radius: 7
-        color: control.variant === "primary" ? (control.hovered ? Qt.lighter(Theme.blue,1.09) : Theme.blue) : control.down ? "#353b49" :
-                                                                                                           control.hovered
-                                                                                                           ? "#2c3039" :
-                                                                                                             control.selected
-                                                                                                             ? "#242a38" :
-                                                                                                               ["ghost", "link"].includes(
-                                                                                                                   control.variant)
-                                                                                                               ? "transparent" :
-                                                                                                                 control.variant
-                                                                                                                 === "danger"
-                                                                                                                 ? "#38262b" :
-                                                                                                                   Theme.raised
+        color: {
+            if (control.variant === "primary") return control.hovered ? Qt.lighter(Theme.blue, 1.09) : Theme.blue;
+            if (control.down) return Theme.pressed;
+            if (control.hovered) return Theme.hover;
+            if (control.selected) return Theme.selected;
+            if (control.variant === "danger") return "#38262b";
+            return ["ghost", "link"].includes(control.variant) ? "transparent" : Theme.raised;
+        }
         border.width: control.visualFocus || !["ghost", "link"].includes(control.variant) ? 1 : 0
-        border.color: control.visualFocus ? Theme.blue : control.variant === "primary" ? Theme.blue : "#353942"
+        border.color: control.visualFocus ? Theme.blue : control.variant === "primary" ? Theme.blue : Theme.border
         Behavior on color {
             ColorAnimation {
                 duration: Theme.motion(control); easing.type: Theme.easing

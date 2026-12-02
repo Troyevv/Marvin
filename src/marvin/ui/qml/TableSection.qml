@@ -26,7 +26,7 @@ Card {
     Rectangle {
         Layout.fillWidth: true
         implicitHeight: headerLine.implicitHeight + 18
-        color: "#20232a"
+        color: Theme.raised
         radius: 5
         RowLayout {
             id: headerLine

@@ -17,11 +17,11 @@ ApplicationWindow {
     color: Theme.bg
     font.family: Theme.family
     palette.window: Theme.surface
-    palette.base: "#15171b"
+    palette.base: Theme.bg
     palette.text: Theme.text
     palette.button: Theme.raised
     palette.buttonText: Theme.text
-    palette.highlight: "#536aab"
+    palette.highlight: Theme.highlight
     palette.windowText: Theme.text
     property bool booting: panel.preferences.animations && !panel.preferences.startHidden
     property string liveSignal: {
@@ -105,7 +105,7 @@ ApplicationWindow {
             Rectangle {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 51
-                color: "#17191d"
+                color: Theme.bg
                 MouseArea {
                     anchors.fill: parent
                     onPressed: shell.startSystemMove()
@@ -264,7 +264,7 @@ ApplicationWindow {
             Rectangle {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 43
-                color: "#15171a"
+                color: Theme.bg
                 RowLayout {
                     anchors.fill: parent
                     anchors.leftMargin: 22
@@ -351,7 +351,7 @@ ApplicationWindow {
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 44
-            color: "#292f3b"
+            color: Theme.raised
             ink: Theme.text
         }
         Timer {

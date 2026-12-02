@@ -40,7 +40,7 @@ Flickable {
         font.pixelSize: view.textSize
         textFormat: TextEdit.RichText
         wrapMode: TextEdit.Wrap
-        selectionColor: "#536aab"
+        selectionColor: Theme.highlight
         onLinkActivated: link => panel.link(link)
     }
     ColumnLayout {
@@ -80,7 +80,7 @@ Flickable {
                 Component {
                     id: quoteBlock
                     Rectangle {
-                        color: "#242a36"
+                        color: Theme.raised
                         radius: 5
                         implicitHeight: quote.implicitHeight + 20
                         Rectangle {
@@ -95,7 +95,7 @@ Flickable {
                             x: 14
                             y: 10
                             width: parent.width - 26
-                            color: "#c3cee4"
+                            color: Theme.text
                             text: block.modelData.html
                         }
                     }
@@ -103,8 +103,8 @@ Flickable {
                 Component {
                     id: codeBlock
                     Rectangle {
-                        color: "#14171c"
-                        border.color: "#373e4c"
+                        color: Theme.bg
+                        border.color: Theme.border
                         radius: 7
                         implicitHeight: code.implicitHeight + 55
                         RowLayout {
@@ -140,7 +140,7 @@ Flickable {
                                 textFormat: TextEdit.PlainText
                                 text: block.modelData.text
                                 wrapMode: TextEdit.NoWrap
-                                color: "#d9e3fa"
+                                color: Theme.text
                                 readOnly: true
                                 selectByMouse: true
                                 font.family: Qt.platform.os === "windows" ? "Consolas" : "DejaVu Sans Mono"
@@ -182,8 +182,8 @@ Flickable {
                                             Layout.preferredWidth: table.cellWidth
                                             Layout.fillHeight: true
                                             implicitHeight: cell.implicitHeight + 16
-                                            color: tr.index === 0 ? "#2a3345" : tr.index % 2 ? "#1c2029" : "#20252e"
-                                            border.color: "#3b4352"
+                                            color: tr.index === 0 ? Theme.selected : tr.index % 2 ? Theme.bg : Theme.surface
+                                            border.color: Theme.border
                                             Formatted {
                                                 id: cell
                                                 x: 9

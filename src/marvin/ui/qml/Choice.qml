@@ -32,7 +32,7 @@ ComboBox {
         height: 38
         highlighted: combo.highlightedIndex === index
         background: Rectangle {
-            color: parent.highlighted ? "#2a3140" : Theme.surface
+            color: parent.highlighted ? Theme.selected : Theme.surface
         }
         contentItem: Txt {
             text: String(modelData)
@@ -48,7 +48,7 @@ ComboBox {
         background: Rectangle {
             color: Theme.surface
             radius: 7
-            border.color: "#3a404c"
+            border.color: Theme.border
         }
         contentItem: ListView {
             id: list
@@ -58,8 +58,8 @@ ComboBox {
         }
     }
     background: Rectangle {
-        color: "#15171c"
+        color: Theme.bg
         radius: 6
-        border.color: combo.visualFocus ? Theme.blue : "#393e48"
+        border.color: combo.visualFocus ? Theme.blue : Theme.border
     }
 }
