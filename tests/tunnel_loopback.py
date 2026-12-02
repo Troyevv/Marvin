@@ -1,0 +1,106 @@
+"""Local polling endpoint for tests of the official tunnel executable."""
+
+import json
+import os
+import queue
+import shutil
+import threading
+from contextlib import contextmanager
+from datetime import UTC, datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest.mock import patch
+
+from marvin.core import tunnel
+from marvin.core.config import Settings
+
+
+@contextmanager
+def forward(profile, port, method, params):
+    # Only the OpenAI poll endpoint is emulated. The executable and Marvin's
+    # Streamable HTTP endpoint perform the real JSON-RPC exchange.
+    command = {
+        "request_id": method,
+        "shard_token": "test",
+        "command_type": "jsonrpc",
+        "created_at": datetime.now(UTC).isoformat(),
+        "headers": {
+            "Accept": ["application/json, text/event-stream"],
+            "Content-Type": ["application/json"],
+            "Mcp-Protocol-Version": ["2025-11-25"],
+        },
+        "jsonrpc": {
+            "jsonrpc": "2.0",
+            "id": 42,
+            "method": method,
+            "params": params,
+        },
+    }
+    requests = queue.Queue()
+    requests.put(command)
+    replies = queue.Queue()
+
+    class Backend(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def reply(self, data):
+            body = json.dumps(data).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            try:
+                self.wfile.write(body)
+            except ConnectionError:
+                pass  # Poll cancelled during client shutdown.
+
+        def do_GET(self):
+            if self.path.split("?")[0].endswith("/poll"):
+                try:
+                    commands = [requests.get(timeout=0.1)]
+                except queue.Empty:
+                    commands = []
+                self.reply({"commands": commands})
+            else:
+                self.send_error(404)
+
+        def do_POST(self):
+            if self.path.split("?")[0].endswith("/response"):
+                data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                self.reply({})
+                replies.put(data)
+            else:
+                self.send_error(404)
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Backend) as backend:
+        worker = threading.Thread(target=backend.serve_forever, daemon=True)
+        worker.start()
+        client = tunnel.Tunnel(profile, port, "local-test-only")
+        name = "tunnel-client.exe" if os.name == "nt" else "tunnel-client"
+        edgpt_dir = profile / "Programs" / "EDGPT" / "bin"
+        edgpt_dir.mkdir(parents=True, exist_ok=True)
+        binary = edgpt_dir / name
+        shutil.copy2(os.environ["MARVIN_TEST_TUNNEL_CLIENT"], binary)
+        settings = Settings(tunnel_id="tunnel_" + "1" * 32, connect_at_start=True)
+        spec = tunnel.launch_spec
+
+        def local_backend(*args):
+            cmd, env = spec(*args)
+            env["CONTROL_PLANE_BASE_URL"] = f"http://127.0.0.1:{backend.server_port}"
+            return cmd, env
+
+        try:
+            with (
+                patch.dict(os.environ, {"LOCALAPPDATA": str(profile)}),
+                patch.object(tunnel, "launch_spec", side_effect=local_backend),
+                patch(
+                    "marvin.core.tunnel_client.install",
+                    side_effect=AssertionError("Unexpected replacement"),
+                ),
+            ):
+                client.start(settings)
+            yield client, binary, replies
+        finally:
+            client.stop()
+            backend.shutdown()
+            worker.join()
