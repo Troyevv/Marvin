@@ -83,16 +83,37 @@ def drive_panel(channel, access, profile, focus, shutdown, token):
             p.closeAnswer("dismissed")
         w.go("settings", "", 0)
         QTest.qWait(80)
+        if stage == "restore":
+            wait(lambda: p.snapshot["tunnel"].get("pid"))
+        previous = p.snapshot["tunnel"].get("pid")
+        saved = []
+        p.connectionSaved.connect(lambda: saved.append(True))
         click(w, "saveConnection")
         wait(
             lambda: (
                 p.snapshot.get("settings", {}).get("connect_at_start")
+                and saved
                 and not p.busy
                 and p.snapshot["tunnel"].get("process") == "running"
+                and p.snapshot["tunnel"].get("pid") != previous
             )
         )
         p.grant("read", True)
-        (root / ("ready-" + stage)).touch()
+        (root / ("ready-" + stage)).write_text(
+            json.dumps(
+                {
+                    k: p.snapshot["tunnel"].get(k)
+                    for k in (
+                        "client_version",
+                        "pid",
+                        "process",
+                        "proxy",
+                        "client_readiness",
+                        "channel",
+                    )
+                }
+            )
+        )
         wait(
             lambda: (
                 p.snapshot["tunnel"].get("last_remote_call")

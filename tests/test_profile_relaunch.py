@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import socket
+import queue
 import subprocess
 import sys
 import tempfile
@@ -82,12 +83,21 @@ class ProfileRelaunchTests(unittest.TestCase):
                             if failure.exists()
                             else "UI did not start"
                         )
-                        inbox.put(
-                            command_for(
-                                "tools/call", dict(name="probe_get_state", arguments={})
-                            )
+                        command = command_for(
+                            "tools/call", dict(name="probe_get_state", arguments={})
                         )
-                        reply = outbox.get(timeout=16)
+                        command["request_id"] = "read-profile-" + stage
+                        inbox.put(command)
+                        try:
+                            reply = outbox.get(timeout=32)
+                        except queue.Empty:
+                            details = (
+                                failure.read_text(encoding="utf8")
+                                if failure.exists()
+                                else (base / ("ready-" + stage)).read_text()
+                            )
+                            self.fail(f"No response to {stage} request: {details}")
+                        self.assertEqual(reply["request_id"], command["request_id"])
                         self.assertFalse(reply["resp_json"]["result"]["isError"])
                         child.wait(timeout=55)
                         self.assertFalse(
