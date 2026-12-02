@@ -188,7 +188,11 @@ def create_server(
         "Marvin shows the local approval automatically and executes after consent. Use the operation ID from the "
         "tool result to check progress and report the verified result. Never ask the user to find IDs, run commands "
         "or launch a helper. Sensitive reads need their own local consent. To show requested text locally, "
-        "call marvin_show_message and check its delivery receipt.",
+        "call marvin_show_message and check its delivery receipt."
+        + (" For a progressive local response, use marvin_update_message: create revision 1, then "
+           "append or replace blocks with successive revisions under the same message_id, and finish, "
+           "cancel or report an error. Read marvin_get_stream_status to resume. Each update is an explicit tool call."
+           if jobs else ""),
     )
 
     @mcp.guarded("read", annotations=READ)
@@ -261,7 +265,10 @@ def create_server(
         @mcp.guarded("message", annotations=WRITE)
         async def marvin_update_message(message_id: Key, revision: Annotated[int, Field(ge=1, le=256)],
                                         update: Update) -> Result[StreamReceipt]:
-            """Create at revision 1, then append/replace blocks or finish/error/cancel. Retry an identical revision after disconnect."""
+            """Deliver a revision to the same native response window. Start at revision 1 with create and response.version=1.
+            Append markdown or typed blocks, replace by zero-based index, then finish, error or cancel.
+            Reuse a revision only for an identical retry. This tool receives explicit blocks from its caller.
+            """
             epoch = probe.check("message")
             receipt = await asyncio.to_thread(update_message, jobs.core, message_id, revision, update,
                                               lambda: probe.check("message", epoch))

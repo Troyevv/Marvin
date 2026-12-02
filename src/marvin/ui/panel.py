@@ -328,9 +328,9 @@ class RuntimePanel(QObject):
             and self.dialog.get("kind") == "plan"
         ):
             self.set_dialog({})
-        if t - self.last_events >= 0.8:
+        stream = self.message.get("stream", {})
+        if t - self.last_events >= (0.22 if stream.get("state") == "open" else 0.8):
             self.last_events = t
-            stream = self.message.get("stream", {})
             watch = self.message.get("id", "")
             self.request(
                 "panel_events", dict(watch_id=watch, revision=stream.get("revision", 0), state=stream.get("state", ""), resume=self.resume_stream and not self.prefs.dnd), callback=self.events, key="events", trusted=True
@@ -1225,6 +1225,10 @@ class RuntimePanel(QObject):
 
     @Slot()
     def painted(self):
+        if not self.message or not self.overlay.isExposed():
+            return
+        if not self.overlay.property("presented"):
+            self.overlay.setProperty("presented", True)
         mid = self.message.get("id")
         if mid and self.acked != mid and self.overlay.isExposed():
             self.acked = mid

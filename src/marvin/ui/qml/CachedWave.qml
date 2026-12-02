@@ -10,6 +10,7 @@ Item {
     required property color background
     required property bool moving
     required property real intensity
+    property real sampledPhase: -1
     required property bool working
     clip: true
     Repeater {
@@ -29,13 +30,14 @@ Item {
             onOrganicChanged: requestPaint()
             onWidthChanged: requestPaint()
             onHeightChanged: requestPaint()
+            x: wave.sampledPhase < 0 ? 0 : -(wave.sampledPhase / ((organic ? 6.8 : 5.1) + index * .8) % 1) * width / 2
             XAnimator {
                 target: strip
                 from: 0
                 to: -strip.width / 2
                 duration: (strip.organic ? 6800 : 5100) + strip.index * 800
                 loops: Animation.Infinite
-                running: wave.moving && wave.visible
+                running: wave.moving && wave.visible && wave.sampledPhase < 0
             }
             onPaint: {
                 if (!available || !width || !height) return;

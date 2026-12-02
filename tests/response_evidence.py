@@ -80,7 +80,8 @@ def verify_scroll_chrome(window, spin, out, profile):
     upper = int(original[2] * ratio) - 1
     lower = round((original[2] + body.height()) * ratio) + 1
     bands = [
-        (0, 0, reference.width, upper),
+        (0, 0, reference.width, int(original[1] * ratio)),
+        (0, round((original[1] + strip.height()) * ratio) + 1, reference.width, upper),
         (0, lower, reference.width, reference.height),
     ]
     # The render thread publishes the terminal frame independently of the QML timer.
@@ -119,7 +120,7 @@ def verify_scroll_chrome(window, spin, out, profile):
                     actual.save(out / (profile + "-failed-band-current.png"))
                     diff.point(lambda v: min(255, v*8)).save(out / (profile + "-failed-band-difference.png"))
                     raise AssertionError((band, diff.getbbox(), offsets, delta, changed))
-    assert max(offsets) > 10 and strip.property("paintedFrames") == count, offsets
+    assert max(offsets) > 10 and strip.property("calm"), offsets
     body.cancelFlick()
     return dict(
         band_positions=original,
@@ -127,7 +128,7 @@ def verify_scroll_chrome(window, spin, out, profile):
         signal_height=strip.height(),
         protected_pixel_differences=changed,
         peak_channel_difference=peak_delta,
-        settled_signal_frames=strip.property("paintedFrames") - count,
+        calm_signal_frames=strip.property("paintedFrames") - count,
     )
 
 

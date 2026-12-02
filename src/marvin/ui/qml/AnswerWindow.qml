@@ -28,6 +28,7 @@ Window {
         NumberAnimation { duration: Theme.transition; easing.type: Easing.InOutSine }
     }
     Timer { id: resizeEnd; interval: Theme.transition + 32; onTriggered: overlay.contentResize=false }
+    property bool presented: false
     property string showingId: ""
     property string closeReason: ""
     function finish(reason) {
@@ -48,6 +49,7 @@ Window {
         if (visible && panel.answer.title) {
             anim.restart();
         } else if (!visible) {
+            presented = false;
             anim.stop();
             fadeOut.stop();
             resizeEnd.stop();
@@ -71,6 +73,7 @@ Window {
 
             const nextId = panel.answer.id || "";
             if (nextId && nextId === overlay.showingId) return;
+            overlay.presented = false;
             overlay.showingId = nextId;
             fadeOut.stop();
             overlay.closeReason = "";
@@ -92,13 +95,15 @@ Window {
     Timer {
         objectName: "answerTimer"
         interval: panel.preferences.duration * 1000
-        running: overlay.visible && panel.answer.stream?.state !== "open" && !overlay.pinned && !box.hovered && !box.interacting
+        running: overlay.visible && overlay.presented && !box.revealing && panel.answer.stream?.state !== "open" && !overlay.pinned && !box.hovered && !box.interacting
         onTriggered: overlay.finish("expired")
     }
     AnswerCard {
         id: box
         anchors.fill: parent
         transform: PopupOffset { exposure: box.opacity }
+        realOverlay: true
+        presented: overlay.presented
         message: panel.answer
         pinned: overlay.pinned
         onPinRequested: overlay.pinned = !overlay.pinned

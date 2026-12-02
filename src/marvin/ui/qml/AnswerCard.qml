@@ -6,6 +6,9 @@ Rectangle {
     property var message: ({})
     property bool pinned: false
     property bool interactive: true
+    property bool realOverlay: false
+    property bool presented: true
+    readonly property bool revealing: body.revealFraction < 1
     readonly property bool interacting: body.moving
     readonly property bool hovered: hover.hovered
     readonly property bool compactChrome: (panel.overlayGeometry.maxHeight || 510) < 200
@@ -81,32 +84,34 @@ Rectangle {
             readonly property bool failed: ["error","timeout","cancelled"].includes(card.message.stream?.state)
             property bool awake: false
             property bool impulse: false
-            active: awake && !!card.message.title
+            active: card.presented && !!card.message.title && (awake || card.realOverlay)
+            calm: !awake && !receiving
             mode: failed ? "alert" : receiving && impulse ? "work" : "idle"
-            energy: impulse ? (receiving ? 1.45 : 1.1) : receiving ? .72 : failed ? .55 : .44
+            energy: impulse ? 1.65 : receiving ? 1.15 : failed ? .62 : .48
             signalColor: card.message.stream?.state === "error" ? Theme.danger : failed ? Theme.amber : Theme.blue
             fadeColor: card.color
             function observe() {
                 decay.stop(); rest.stop();
-                awake = exposed && !!card.message.title && panel.preferences.animations;
+                awake = exposed && card.presented && !!card.message.title && panel.preferences.animations;
                 impulse = awake;
                 if (awake) decay.start();
             }
+            readonly property bool readyToPaint: card.presented && exposed
+            onReadyToPaintChanged: observe()
             onEventKeyChanged: observe()
-            onExposedChanged: observe()
             Connections {
                 target: panel
                 function onPreferencesChanged() {
                     if (!panel.preferences.animations) {
                         decay.stop(); rest.stop(); signalStrip.awake=false; signalStrip.impulse=false;
-                    } else if (signalStrip.receiving && signalStrip.exposed) signalStrip.awake=true;
+                    } else if (signalStrip.receiving && signalStrip.readyToPaint) signalStrip.awake=true;
                 }
             }
-            Timer { id: decay; interval: Theme.micro; onTriggered: {
+            Timer { id: decay; interval: signalStrip.receiving ? 520 : 850; onTriggered: {
                 signalStrip.impulse=false;
                 if (!signalStrip.receiving) rest.start();
             } }
-            Timer { id: rest; interval: Theme.transition+20; onTriggered: signalStrip.awake=false }
+            Timer { id: rest; interval: 680; onTriggered: signalStrip.awake=false }
         }
         Txt {
             id: titleLabel
@@ -127,6 +132,8 @@ Rectangle {
             Layout.fillHeight: true
             textSize: panel.preferences.font
             rich: card.message.rich_response || ({})
+            animateDelivery: card.realOverlay && !!card.message.id && !card.message.stream && panel.preferences.animations
+            presented: card.presented
             messageKey: card.message.id || ""
             markdown: card.message.content_markdown || ""
             streamDetail: card.message.stream?.detail || ""

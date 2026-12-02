@@ -9,6 +9,22 @@ Flickable {
     property var rich: ({})
     property string streamDetail: ""
     property string messageKey: ""
+    property bool animateDelivery: false
+    property bool presented: true
+    property real revealClock: 0
+    readonly property real revealFraction: !animateDelivery ? 1 : presented ? revealClock : 0
+    function startReveal() {
+        reveal.stop();
+        if (presented && animateDelivery) reveal.restart();
+    }
+    onPresentedChanged: startReveal()
+    onAnimateDeliveryChanged: startReveal()
+    NumberAnimation {
+        id: reveal
+        target: view; property: "revealClock"; from: 0; to: 1
+        duration: Math.min(1550, 620 + 100 * view.blocks.length)
+        easing.type: Easing.Linear
+    }
     readonly property var blocks: panel.responseBlocks(rich, markdown)
     property var readingAnchor: null
     function rememberReadingPosition() {
@@ -108,15 +124,28 @@ Flickable {
                     }
                 }
                 Component { id: structured; ResponseFacts { dataBlock: block.modelData; textSize: view.textSize } }
-                SequentialAnimation {
-                    running: !!block.item && Theme.motion(block) > 0
-                    PropertyAction { target: block; property: "opacity"; value: 0 }
-                    PauseAnimation { duration: Math.min(block.index, 4) * (Theme.warm ? 12 : 18) }
-                    OpacityAnimator { target: block; from: 0; to: 1; duration: Theme.warm ? Theme.micro : Theme.transition }
-                }
+                readonly property real part: Math.max(0, Math.min(1, view.revealFraction * delegates.count - index))
+                opacity: part === 0 ? 0 : modelData.html && ["text","heading"].includes(modelData.type) ? 1 : part
                 Component {
                     id: textBlock
                     Formatted {
+                        id: paragraph
+                        // Reveal the laid-out document without truncating markup or changing geometry.
+                        readonly property bool partial: block.part > 0 && block.part < 1
+                        readonly property int cut: Math.floor(length * block.part)
+                        readonly property rect cursorAtCut: partial ? positionToRectangle(cut) : Qt.rect(0,0,0,0)
+                        Rectangle {
+                            visible: paragraph.partial
+                            x: paragraph.isRightToLeft(0, paragraph.length) ? 0 : paragraph.cursorAtCut.x
+                            y: paragraph.cursorAtCut.y
+                            width: paragraph.isRightToLeft(0, paragraph.length) ? paragraph.cursorAtCut.x : paragraph.width - x
+                            height: paragraph.cursorAtCut.height; color: Theme.surface
+                        }
+                        Rectangle {
+                            visible: paragraph.partial
+                            y: paragraph.cursorAtCut.y + paragraph.cursorAtCut.height
+                            width: paragraph.width; height: Math.max(0, paragraph.height - y); color: Theme.surface
+                        }
                         text: block.modelData.html || ""
                         font.pixelSize: block.modelData.type === "heading" ? view.textSize + Math.max(2, 12 - block.modelData.level * 3) : view.textSize
                         font.weight: block.modelData.type === "heading" ? Font.DemiBold : Font.Normal

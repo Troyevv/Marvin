@@ -184,3 +184,21 @@ jobs:
         with:
           name: Windows-Rich-Response
           path: ${{ runner.temp }}/response
+
+  external-overlay:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    env:
+      PYTHONUTF8: "1"
+      QT_QPA_PLATFORM: windows
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync --locked --python 3.12
+      - name: Record real desktop delivery from a separate HTTP MCP client
+        run: uv run --no-sync --with pillow --with imageio-ffmpeg python tests/external_overlay_windows.py "${{ runner.temp }}/public-overlay"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Windows-external-overlay
+          path: ${{ runner.temp }}/public-overlay

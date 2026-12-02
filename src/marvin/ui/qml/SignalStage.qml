@@ -9,6 +9,8 @@ Rectangle {
     property bool allowSound: true
     property bool demonstration: false
     property bool strip: false
+    property bool calm: false
+    property real stripPhase: 0
     property bool integrated: false
     property color fadeColor: color
     property color signalColor: accent
@@ -96,10 +98,14 @@ Rectangle {
     Component.onCompleted: if (!strip) prepare()
     Component.onDestruction: IdentityAudio.stop(stage)
     Timer {
-        running: stage.moving && !stage.accelerated && !stage.cached
-        interval: stage.frameInterval
+        running: stage.moving && (stage.strip || (!stage.accelerated && !stage.cached))
+        interval: stage.strip ? (stage.calm ? 100 : 32) : stage.frameInterval
         repeat: true
         onTriggered: {
+            if (stage.strip) {
+                stage.stripPhase += interval / 1000 * (stage.calm ? .24 : stage.mar ? 1.7 : 2.1);
+                return;
+            }
             stage.age=(Date.now()-stage.start)/1000;
             if (stage.mode==="boot" && stage.age>=stage.duration) stage.finishedBoot=true;
             if (!stage.accelerated) surface.requestPaint();
@@ -151,6 +157,7 @@ Rectangle {
         sourceComponent: CachedWave {
             organic: stage.mar; ink: stage.signalColor; background: stage.fadeColor; moving: stage.moving
             integrated: stage.integrated
+            sampledPhase: stage.strip ? stage.stripPhase : -1
             intensity: panel.preferences.effectIntensity / 100; working: stage.shownMode === "work"
         }
     }
@@ -162,7 +169,7 @@ Rectangle {
             anchors.fill: parent
             mesh: GridMesh { resolution: Qt.size(stage.economize ? 96 : 192, 1) }
             id: ribbon
-            property real phase: 1
+            property real phase: stage.strip ? stage.stripPhase : 1
             UniformAnimator {
                 target: ribbon
                 uniform: "phase"
@@ -170,10 +177,10 @@ Rectangle {
                 to: 6000
                 duration: 6000000
                 loops: Animation.Infinite
-                running: stage.accelerated && stage.moving
+                running: stage.accelerated && !stage.strip && stage.moving
             }
             property real amplitude: (({work:34, listen:25, answer:28, done:17, alert:14, offline:4})[stage.shownMode] ?? (stage.mar ? 33 : 25)) * panel.preferences.effectIntensity / 100 * (stage.integrated ? (stage.strip ? 2.5 : 3.2) * stage.energy : 1)
-            Behavior on amplitude { NumberAnimation { duration: Theme.motion(stage,true); easing.type: Theme.easing } }
+            Behavior on amplitude { NumberAnimation { duration: stage.strip && stage.moving ? 420 : Theme.motion(stage,true); easing.type: Theme.easing } }
             property real organic: stage.mar ? 1 : 0
             property real band: 2 * index / Math.max(1,ribbons.count - 1) - 1
             property vector2d extent: Qt.vector2d(width, height)

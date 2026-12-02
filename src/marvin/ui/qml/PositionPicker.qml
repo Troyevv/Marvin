@@ -50,10 +50,10 @@ Item {
                     anchors.fill: parent
                     anchors.margins: 2
                     radius: 4
-                    color: zone.down ? Theme.pressed : zone.chosen ? Theme.highlight :
+                    color: zone.down ? Theme.pressed : zone.chosen ? Theme.selected :
                            zone.hovered || zone.visualFocus ? Theme.hover : Theme.surface
-                    border.width: zone.chosen || zone.visualFocus ? 2 : 1
-                    border.color: zone.chosen || zone.visualFocus ? Theme.blue :
+                    border.width: 1
+                    border.color: zone.visualFocus ? Theme.muted :
                                   zone.hovered ? Theme.muted : Theme.border
                     Behavior on color { ColorAnimation { duration: Theme.motion(zone); easing.type: Theme.easing } }
                     Behavior on border.color { ColorAnimation { duration: Theme.motion(zone); easing.type: Theme.easing } }
@@ -73,7 +73,7 @@ Item {
             x: margin * screen.ratio + (screen.width - 2*margin*screen.ratio - width) * column
             y: margin * screen.ratio + (screen.height - 2*margin*screen.ratio - height) * row
             radius: 3
-            color: Qt.rgba(Theme.blue.r, Theme.blue.g, Theme.blue.b, .20)
+            color: Theme.raised
             border.color: Theme.blue
             Rectangle {
                 x: 2; y: 2
