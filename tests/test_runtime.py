@@ -126,7 +126,9 @@ class ProfileTest(unittest.TestCase):
             old.execute("pragma user_version=1")
             old.execute("INSERT INTO messages VALUES ('old','{}','queued')")
         with closing(Store(self.profile, "core")) as store:
-            self.assertEqual(store.db.execute("pragma user_version").fetchone()[0], 2)
+            self.assertEqual(
+                store.db.execute("pragma user_version").fetchone()[0], len(versions)
+            )
             self.assertTrue((self.profile / "backups/before-v1/core.sqlite").is_file())
             box = Outbox(store)
             box.acknowledge("old")

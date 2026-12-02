@@ -19,10 +19,10 @@
 
 | Задача | Результат | Зависимости | Статус |
 |---|---|---|---|
-| [R1.1 · #2](https://github.com/Troyevv/Marvin/issues/2) | Аудит EDGPT и сквозной MCP probe | — | Запись и доставка текста подтверждены в ChatGPT. PNG прочитан в Codex. Открыта проверка двух форматов в обычном ChatGPT. [Отчёт](docs/integration/R1.1-results.md) |
+| [R1.1 · #2](https://github.com/Troyevv/Marvin/issues/2) | Аудит EDGPT и сквозной MCP probe | — | Запись и доставка текста подтверждены в ChatGPT. PNG прочитан в Codex. Оба варианта PNG проверены в обычном ChatGPT, пиксели модели недоступны. A02 открыт. [Отчёт](docs/integration/R1.1-results.md) |
 | [R1.2 · #3](https://github.com/Troyevv/Marvin/issues/3) | Runtime, модули, задачи, IPC, SQLite и start_dev.bat | [R1.1](https://github.com/Troyevv/Marvin/issues/2) | На ПК подтверждены BAT, Amnezia HTTP, задача и сохранение после перезапуска. [Запуск и приёмка на ПК](docs/integration/R1.2.md) |
-| [R1.3 · #4](https://github.com/Troyevv/Marvin/issues/4) | Gateway, разрешения, операции и helper | [R1.1](https://github.com/Troyevv/Marvin/issues/2), [R1.2](https://github.com/Troyevv/Marvin/issues/3) | Запланировано |
-| [R1.4 · #5](https://github.com/Troyevv/Marvin/issues/5) | Overlay, трей, обзор с переключателями и отдельный каталог модулей | [R1.2](https://github.com/Troyevv/Marvin/issues/3), [R1.3](https://github.com/Troyevv/Marvin/issues/4) | Запланировано |
+| [R1.3 · #4](https://github.com/Troyevv/Marvin/issues/4) | Gateway, разрешения, операции и helper | [R1.1](https://github.com/Troyevv/Marvin/issues/2), [R1.2](https://github.com/Troyevv/Marvin/issues/3) | Gateway, автоматическая подготовка исполнителя и локальное подтверждение всего плана реализованы. Интерактивная приёмка Windows/ChatGPT открыта. [Протокол](docs/integration/R1.3.md) |
+| [R1.4 · #5](https://github.com/Troyevv/Marvin/issues/5) | Overlay, трей, обзор, каталог модулей и оформление согласия, прогресса и истории по утверждённому макету | [R1.2](https://github.com/Troyevv/Marvin/issues/3), [R1.3](https://github.com/Troyevv/Marvin/issues/4) | Запланировано |
 | [R2.1 · #6](https://github.com/Troyevv/Marvin/issues/6) | Сбор, исторический импорт и raw-хранилище | [R1.1](https://github.com/Troyevv/Marvin/issues/2), [R1.2](https://github.com/Troyevv/Marvin/issues/3) | Запланировано |
 | [R2.2 · #7](https://github.com/Troyevv/Marvin/issues/7) | Игровое состояние, проекции и история | [R2.1](https://github.com/Troyevv/Marvin/issues/6) | Запланировано |
 | [R2.3 · #8](https://github.com/Troyevv/Marvin/issues/8) | MCP-запросы, сравнения, аналитика и личный справочник командира | [R2.2](https://github.com/Troyevv/Marvin/issues/7), [R1.3](https://github.com/Troyevv/Marvin/issues/4) | Запланировано |
@@ -41,7 +41,7 @@
 ## Порядок работы
 
 1. Аудит исходников EDGPT завершён. Связь через BAT и HTTP-прокси подтверждена. Остались визуальная приёмка в обычном ChatGPT и дополнительные сетевые сценарии. [Чек-лист на Windows](docs/integration/R1.2.md#совместная-приёмка-r11-и-r12-на-пк)
-2. Зафиксировать результаты чтения, записи, снимка, сообщения и трёх сетевых маршрутов в задачах #2 и #3. Общий gateway/operations и интерфейс остаются отдельными задачами R1.3 и R1.4.
+2. Зафиксировать результаты чтения, записи, снимка, сообщения и трёх сетевых маршрутов в задачах #2 и #3. Gateway и операции реализованы в R1.3. Окончательный интерфейс R1.4 ожидает утверждения визуального макета.
 3. После общей основы EDGPT, диагностика Windows и наблюдение Desktop могут разрабатываться параллельно. Номер этапа R4 не заставляет откладывать проверку скриншотов до конца R3.
 4. Очистка, автозагрузка и прочие изменения требуют рабочего подтверждения и общего исполнителя. Desktop-ввод требует готовых наблюдений и локального управления сессией.
 5. R4.3 объединяет все направления и выпускает приложение после реальной Windows/MCP-приёмки.

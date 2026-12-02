@@ -1,7 +1,9 @@
 """Local management client. Network and disk work never runs on the Qt thread."""
 
 import multiprocessing
+import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from uuid import uuid4
 
 from PySide6.QtCore import Qt, QTimer
@@ -28,9 +30,26 @@ from marvin.mcp.window import LocalPanel
 
 
 class RuntimePanel(LocalPanel):
-    def __init__(self, channel, access, profile, focus, shutdown):
+    def __init__(self, channel, access, profile, focus, shutdown, panel_token):
         super().__init__(channel, access)
         self.setWindowTitle("Marvin · Подключение и разрешения")
+        self.panel_token = panel_token
+        self.operation = None
+        self.plan_dialog = None
+        for grant, label in [
+            ("edgpt_read", "Чтение состояния источника EDGPT"),
+            ("operations", "Планы системных операций"),
+        ]:
+            box = QCheckBox(label)
+            self.boxes[grant] = box
+            box.toggled.connect(self.apply_grants)
+            self.layout().addWidget(box)
+        self.submitted_digest = None
+        self.decision = None
+        self.operation_progress = QLabel()
+        self.operation_progress.setTextFormat(Qt.TextFormat.PlainText)
+        self.operation_progress.setWordWrap(True)
+        self.layout().addWidget(self.operation_progress)
         self.boxes["jobs"] = QCheckBox("Проверка хранилищ и чтение результата задачи")
         self.boxes["jobs"].toggled.connect(self.apply_grants)
         self.layout().addWidget(self.boxes["jobs"])
@@ -96,6 +115,13 @@ class RuntimePanel(LocalPanel):
             b.clicked.connect(fn)
             buttons.addWidget(b)
         form.addRow(buttons)
+        self.helper_info = QLabel()
+        self.helper_info.setWordWrap(True)
+        self.helper_retry = QPushButton("Повторить подготовку")
+        self.helper_retry.clicked.connect(
+            lambda: self.command("component_retry", panel_token=self.panel_token)
+        )
+        form.addRow(self.helper_info, self.helper_retry)
         self.info = QLabel("Соединение с runtime…")
         self.info.setWordWrap(True)
         form.addRow(self.info)
@@ -209,6 +235,81 @@ class RuntimePanel(LocalPanel):
         if id_:
             self.command("job_cancel", id=id_)
 
+    def show_plan(self, op):
+        plan = op["plan"]
+        machine = plan["elevation"]
+        hive = "HKLM" if machine else "HKCU"
+
+        def value(number):
+            return "отсутствует" if number is None else str(number)
+
+        changes = "\n".join(
+            f"{hive}\\Software\\MarvinR13Probe{s['slot']}: {value(s['before'])} → {value(s['after'])}"
+            for s in plan["steps"]
+        )
+        expected = ", ".join(
+            f"{s['slot']} = {value(s['after'])}" for s in plan["steps"]
+        )
+        goal = (
+            "Восстановить прежние значения"
+            if plan["rollback_of"]
+            else "Изменить тестовые значения реестра"
+        )
+        deadline = datetime.fromtimestamp(plan["expires"]).strftime("%H:%M:%S")
+        dialog, approve = self.consent_dialog(
+            "Marvin · Подтверждение системной операции",
+            f"{goal}\n\n{changes}\n\n"
+            f"Результат: {expected}. Marvin перечитает значения для проверки.\n"
+            f"Риск: изменение настроек {'всего компьютера' if machine else 'текущего пользователя'}.\n"
+            f"Повышение прав: {'потребуется UAC' if machine else 'не требуется'}.\n"
+            "Откат: отдельным планом, если значения не были изменены позднее.\n"
+            f"Одно решение на перечисленные изменения, до {deadline}."
+        )
+        self.plan_dialog = dialog
+
+        def finish(_):
+            if self.plan_dialog is dialog:
+                self.plan_dialog = None
+                self.submitted_digest = op["digest"]
+                allowed = dialog.clickedButton() == approve
+                if allowed:
+                    self.operation_progress.setText(
+                        "Решение передаётся. Ожидание начала выполнения…"
+                    )
+                    self.operation_progress.show()
+                self.decision = self.executor.submit(
+                    ipc.request,
+                    self.profile,
+                    "operation_decide",
+                    id=plan["operation_id"],
+                    digest=op["digest"],
+                    allow=allowed,
+                    panel_token=self.panel_token,
+                )
+            dialog.deleteLater()
+
+        dialog.finished.connect(finish)
+        timer = QTimer(dialog)
+        timer.setSingleShot(True)
+        timer.timeout.connect(self.dismiss_plan)
+        timer.start(max(1, int(1000 * (plan["expires"] - time.time()))))
+        self.present_consent(dialog)
+
+    def dismiss_plan(self):
+        if self.plan_dialog:
+            dialog, self.plan_dialog = self.plan_dialog, None
+            dialog.reject()
+
+    def disable(self):
+        self.dismiss_plan()
+        super().disable()
+
+    def ask_capture(self, request_id, epoch, deadline):
+        if self.plan_dialog:
+            self.reply(request_id, error="busy")
+        else:
+            super().ask_capture(request_id, epoch, deadline)
+
     def reveal(self):
         self.fixture.show()
         self.showNormal()
@@ -234,6 +335,13 @@ class RuntimePanel(LocalPanel):
         if self.focus_event.is_set():
             self.focus_event.clear()
             self.reveal()
+        if self.decision and self.decision.done():
+            try:
+                self.decision.result()
+            except (ValueError, OSError) as exc:
+                self.submitted_digest = None
+                self.form_error = f"Решение не подтверждено runtime · {exc}"
+            self.decision = None
         if self.pending:
             if not self.pending.done():
                 return
@@ -268,7 +376,71 @@ class RuntimePanel(LocalPanel):
                 "Marvin · Подключение", text, QSystemTrayIcon.MessageIcon.Warning
             )
 
+    def display_access(self, data):
+        op = data.get("pending_operation")
+        if op:
+            try:
+                self.access.require("operations")
+            except ValueError:
+                op = None
+            if op and op["plan"]["expires"] <= time.time():
+                op = None
+        digest = op["digest"] if op else None
+        if self.operation and self.operation["digest"] != digest:
+            self.dismiss_plan()
+            self.submitted_digest = None
+        self.operation = op
+        if (
+            op
+            and digest != self.submitted_digest
+            and not (self.plan_dialog or self.prompt or self.decision)
+        ):
+            self.show_plan(op)
+        states = {
+            "awaiting_approval": "ожидает решения",
+            "approved": "в очереди",
+            "running": "выполняется",
+            "succeeded": "результат проверен",
+            "cancelled": "отменено",
+            "expired": "срок истёк",
+            "needs_review": "нужна сверка",
+            "partially_succeeded": "выполнено частично",
+            "failed": "ошибка",
+        }
+        lines = []
+        for item in data["operation_activity"]:
+            progress = (
+                f" · проверено {item['verified']}/{item['total']}"
+                if item["total"] is not None
+                else ""
+            )
+            error = f" · {item['error']}" if item["error"] else ""
+            lines.append(
+                f"{item['title']} · {states.get(item['state'], item['state'])}{progress}{error}"
+            )
+        self.operation_progress.setText("\n".join(lines))
+        self.operation_progress.setVisible(bool(lines))
+        helper = data["helper"]
+        self.helper_info.setText(helper["message"])
+        self.helper_retry.setVisible(helper["retry"])
+        for grant, module in (
+            ("operations", "system"),
+            ("image", "desktop"),
+            ("edgpt_read", "edgpt"),
+        ):
+            box = self.boxes[grant]
+            enabled = self.access.enabled(module)
+            box.setEnabled(enabled)
+            if box.isChecked():
+                try:
+                    self.access.require(grant)
+                except ValueError:
+                    box.blockSignals(True)
+                    box.setChecked(False)
+                    box.blockSignals(False)
+
     def display(self, data):
+        self.display_access(data)
         settings = Settings.model_validate(data["settings"])
         if self.initial:
             self.binary.setText(
@@ -303,7 +475,7 @@ class RuntimePanel(LocalPanel):
             self.job_list.clear()
             for job in self.jobs:
                 self.job_list.addItem(
-                    f"{job['kind']} · {job['state']} · {job['checkpoint']}/3 {job['error'] or ''}".rstrip(),
+                    f"{job['kind']} · {job['state']} · {job['checkpoint']}/{job['total']} {job['error'] or ''}".rstrip(),
                     job["id"],
                 )
             index = self.job_list.findData(selected)
@@ -311,9 +483,9 @@ class RuntimePanel(LocalPanel):
                 self.job_list.setCurrentIndex(index)
 
 
-def run_panel(channel, access, profile, focus, shutdown):
+def run_panel(channel, access, profile, focus, shutdown, panel_token):
     app = QApplication([])
-    panel = RuntimePanel(channel, access, profile, focus, shutdown)
+    panel = RuntimePanel(channel, access, profile, focus, shutdown, panel_token)
     try:
         app.exec()
     finally:

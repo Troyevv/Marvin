@@ -103,7 +103,9 @@ class LocalPanel(QWidget):
         self.timer.start(30)
 
     def apply_grants(self):
-        self.access.configure({g for g, box in self.boxes.items() if box.isChecked()})
+        box = self.sender()
+        grant = next(g for g, control in self.boxes.items() if control is box)
+        self.access.set_grant(grant, box.isChecked())
         if self.prompt:
             self.prompt.reject()
 
@@ -164,20 +166,33 @@ class LocalPanel(QWidget):
         except (ValueError, OSError, EOFError):
             self.close()
 
-    def ask_capture(self, request_id, epoch, deadline):
+    def consent_dialog(self, title, text):
         dialog = QMessageBox(self)
-        dialog.setWindowTitle("Marvin · Разрешение на один снимок")
+        dialog.setWindowModality(Qt.WindowModality.NonModal)
+        dialog.setWindowTitle(title)
         dialog.setTextFormat(Qt.TextFormat.PlainText)
-        dialog.setText(
-            f"Передать вызывающему клиенту снимок окна «Marvin R1.1 · Тестовое окно» "
-            f"вместе с видимым текстом?\n\nЗапрос {request_id}\nРазрешение действует один раз."
-        )
-        allow = dialog.addButton(
-            "Передать один снимок", QMessageBox.ButtonRole.AcceptRole
-        )
-        deny = dialog.addButton("Отказать", QMessageBox.ButtonRole.RejectRole)
+        dialog.setText(text)
+        allow = dialog.addButton("Разрешить", QMessageBox.ButtonRole.AcceptRole)
+        deny = dialog.addButton("Отклонить", QMessageBox.ButtonRole.RejectRole)
         dialog.setDefaultButton(deny)
         dialog.setEscapeButton(deny)
+        return dialog, allow
+
+    def present_consent(self, dialog):
+        if self.isMinimized():
+            self.showNormal()
+        dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
+        QApplication.alert(dialog)
+
+    def ask_capture(self, request_id, epoch, deadline):
+        dialog, allow = self.consent_dialog(
+            "Marvin · Разрешение на один снимок",
+            f"Передать вызывающему клиенту снимок окна «Marvin R1.1 · Тестовое окно» "
+            f"вместе с видимым текстом? Один PNG, ширина 480 пикселей, до {MAX_PNG // 1024} КиБ.\n\n"
+            f"Запрос {request_id}\nРазрешение действует один раз. На ответ до {max(0, int(deadline - time.monotonic()))} с."
+        )
         self.prompt = dialog
 
         def finish(_):
@@ -198,7 +213,7 @@ class LocalPanel(QWidget):
         timer.setSingleShot(True)
         timer.timeout.connect(dialog.reject)
         timer.start(max(1, int(1000 * (deadline - time.monotonic()))))
-        dialog.show()  # Keep the separate local stop button usable.
+        self.present_consent(dialog)
 
     def dispatch(self):
         try:

@@ -23,8 +23,9 @@ from pydantic import BaseModel, Field
 from marvin.core.config import Settings
 from marvin.core.tunnel import init_client_profile, launch_spec
 
-from .access import Grant, LocalAccess
+from .access import OWNERS, Grant, LocalAccess
 from .fixture import Fixture, FixtureState, Marker, Receipt, now
+from .gateway import Gateway
 from .window import ProbeWindow
 
 Key = Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{1,80}$")]
@@ -148,10 +149,13 @@ class Probe:
         return result(self.outbox.status(message_id), "probe_outbox")
 
 
-def create_server(probe: Probe, port: int = 8765, jobs=None) -> FastMCP:
+def create_server(
+    probe: Probe, port: int = 8765, jobs=None, operations=None, registry=None
+) -> FastMCP:
     # Preserve the upstream SDK, registration model, response mode and transport.
-    mcp = FastMCP(
+    mcp = Gateway(
         "Marvin" if jobs else "Marvin R1.1",
+        probe=probe,
         stateless_http=True,
         json_response=True,
         host="127.0.0.1",
@@ -166,16 +170,19 @@ def create_server(probe: Probe, port: int = 8765, jobs=None) -> FastMCP:
                 f"http://localhost:{port}",
             ],
         ),
-        instructions="Use the tools only for the Marvin test fixture. To show requested text locally, "
+        instructions="Use permitted diagnostics and prepare a concrete plan for supported system changes. "
+        "Marvin shows the local approval automatically and executes after consent. Use the operation ID from the "
+        "tool result to check progress and report the verified result. Never ask the user to find IDs, run commands "
+        "or launch a helper. Sensitive reads need their own local consent. To show requested text locally, "
         "call marvin_show_message and check its delivery receipt.",
     )
 
-    @mcp.tool(annotations=READ)
+    @mcp.guarded("read", annotations=READ)
     async def probe_get_state() -> Result[FixtureState]:
         """Read the marker and revision of the isolated R1.1 fixture."""
         return await anyio.to_thread.run_sync(probe.state, probe.check("read"))
 
-    @mcp.tool(annotations=WRITE)
+    @mcp.guarded("write", annotations=WRITE)
     async def probe_set_marker(
         idempotency_key: Key, marker: Marker
     ) -> Result[FixtureState]:
@@ -184,7 +191,7 @@ def create_server(probe: Probe, port: int = 8765, jobs=None) -> FastMCP:
             probe.state, probe.check("write"), idempotency_key, marker
         )
 
-    @mcp.tool(annotations=READ)
+    @mcp.guarded("image", annotations=READ)
     async def probe_get_image(
         response_format: Literal["with_metadata", "image"] = "with_metadata",
     ) -> CallToolResult:
@@ -200,7 +207,7 @@ def create_server(probe: Probe, port: int = 8765, jobs=None) -> FastMCP:
         probe.check("image", epoch)
         return reply
 
-    @mcp.tool(annotations=WRITE)
+    @mcp.guarded("message", annotations=WRITE)
     async def marvin_show_message(
         message_id: Key,
         title: Annotated[str, Field(min_length=1, max_length=80)],
@@ -223,7 +230,7 @@ def create_server(probe: Probe, port: int = 8765, jobs=None) -> FastMCP:
                 probe.show, epoch, message_id, payload
             )
 
-    @mcp.tool(annotations=READ)
+    @mcp.guarded("message", annotations=READ)
     async def marvin_get_message_status(message_id: Key) -> Result[Receipt]:
         """Read the local paint acknowledgement for a previously accepted message."""
         return await anyio.to_thread.run_sync(
@@ -232,7 +239,7 @@ def create_server(probe: Probe, port: int = 8765, jobs=None) -> FastMCP:
 
     if jobs:
 
-        @mcp.tool(annotations=WRITE)
+        @mcp.guarded("jobs", annotations=WRITE)
         async def marvin_verify_storage(idempotency_key: Key) -> Result[dict]:
             """Queue a local integrity check; poll its task ID after reconnecting."""
             epoch = probe.check("jobs")
@@ -248,27 +255,38 @@ def create_server(probe: Probe, port: int = 8765, jobs=None) -> FastMCP:
             jobs.wake.set()
             return result({"task_id": task_id}, "task_manager")
 
-        @mcp.tool(annotations=READ)
+        @mcp.guarded("jobs", annotations=READ)
         async def marvin_get_task(
             task_id: Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")],
         ) -> Result[dict]:
             """Read progress and result of a storage check submitted through MCP."""
             epoch = probe.check("jobs")
-            task = await anyio.to_thread.run_sync(jobs.get, task_id, True)
+            task = await anyio.to_thread.run_sync(
+                jobs.get, task_id, True, lambda: probe.check("operations", epoch)
+            )
             probe.check("jobs", epoch)
             return result(task, "task_manager", task["updated"])
 
-        @mcp.tool(annotations=WRITE)
+        @mcp.guarded("jobs", annotations=WRITE)
         async def marvin_cancel_task(
             task_id: Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")],
         ) -> Result[dict]:
             """Request cancellation of a storage check submitted through MCP."""
             epoch = probe.check("jobs")
             task = await anyio.to_thread.run_sync(
-                jobs.cancel, task_id, True, lambda: probe.check("jobs", epoch)
+                jobs.cancel,
+                task_id,
+                True,
+                lambda: probe.check("jobs", epoch),
+                lambda: probe.check("operations", epoch),
             )
             return result(task, "task_manager", task["updated"])
 
+    if operations is not None:
+        from .operation_tools import register
+
+        register(mcp, operations, registry, probe, jobs)
+        registry.bind_tools(mcp.grants, OWNERS)
     return mcp
 
 

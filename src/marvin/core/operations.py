@@ -1,0 +1,476 @@
+"""Durable approved operations. A committed intent always precedes a Windows effect."""
+
+import hashlib
+import json
+import time
+from typing import Annotated, Literal
+from uuid import uuid4
+
+import pysqlite3
+from pydantic import Field
+
+from .config import Model
+from .markers import MarkerRegistry, Scope, Slot, Step, Value
+from .models import now
+from .storage import audit
+
+Id = Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
+Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+ACTIVE = ("awaiting_approval", "approved", "running")
+SAFE_ERRORS = {
+    "busy",
+    "permission_denied",
+    "expired_plan",
+    "stale_target",
+    "cancelled",
+    "unsupported",
+    "helper_unavailable",
+    "needs_review",
+    "conflict",
+}
+
+
+class Plan(Model, frozen=True):
+    version: Literal[1] = 1
+    operation_id: Id
+    profile: Digest
+    action: Literal["set_probe_dword"] = "set_probe_dword"
+    scope: Scope
+    steps: Annotated[tuple[Step, ...], Field(min_length=1, max_length=2)]
+    expires: int
+    rollback_of: Id | None = None
+    idempotency_key: str
+    risk: Literal["user_registry", "machine_registry"]
+    elevation: bool
+    reversible: Literal[True] = True
+
+
+class Operation(Model):
+    plan: Plan
+    digest: Digest
+    state: str
+    error: str | None
+    task_id: Id | None
+    steps: list[str]
+
+
+def canonical(value):
+    return json.dumps(value, ensure_ascii=True, separators=(",", ":"), sort_keys=True)
+
+
+def sha(value):
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+class Operations:
+    def __init__(self, core, system, check, backend=None):
+        self.system = system
+        self.core, self.check = core, check
+        self.backend = backend or MarkerRegistry()
+        self.profile = sha(str(core.path.parent.resolve()))
+
+    def _view(self, db, oid):
+        row = db.execute("SELECT * FROM operations WHERE id=?", (oid,)).fetchone()
+        if row is None:
+            raise ValueError("source_unavailable")
+        if sha(row["manifest"]) != row["digest"]:
+            raise ValueError("conflict")
+        plan = Plan.model_validate_json(row["manifest"])
+        if plan.operation_id != oid or plan.profile != self.profile:
+            raise ValueError("permission_denied")
+        steps = [
+            r[0]
+            for r in db.execute(
+                "SELECT state FROM operation_steps WHERE operation_id=? ORDER BY ordinal",
+                (oid,),
+            )
+        ]
+        return Operation(
+            plan=plan,
+            digest=row["digest"],
+            state=row["state"],
+            error=row["error"],
+            task_id=row["task_id"],
+            steps=steps,
+        )
+
+    def history(self, cursor, limit):
+        def read(db):
+            rows = db.execute(
+                "SELECT id,at,event,object_id FROM audit WHERE id>? ORDER BY id LIMIT ?",
+                (cursor, limit + 1),
+            ).fetchall()
+            return {
+                "items": [dict(row) for row in rows[:limit]],
+                "next_cursor": rows[limit - 1]["id"] if len(rows) > limit else None,
+            }
+
+        return self.core.run(read)
+
+    def expire_waiting(self, db):
+        for row in db.execute(
+            "SELECT id FROM operations WHERE state='awaiting_approval' AND json_extract(manifest,'$.expires')<=?",
+            (int(time.time()),),
+        ).fetchall():
+            self._finish(db, row[0], "expired", "expired_plan")
+
+    def get(self, oid):
+        self.core.run(self.expire_waiting)
+        return self.core.run(self._view, oid)
+
+    def page(self, cursor, limit):
+        def fetch(db):
+            rows = db.execute(
+                "SELECT rowid,id FROM operations WHERE rowid>? AND json_extract(manifest,'$.profile')=? ORDER BY rowid LIMIT ?",
+                (cursor, self.profile, limit + 1),
+            ).fetchall()
+            items = [self._view(db, r["id"]) for r in rows[:limit]]
+            return {
+                "items": items,
+                "next_cursor": rows[limit - 1][0] if len(rows) > limit else None,
+            }
+
+        return self.core.run(fetch)
+
+    def _prepare(self, kind, key, payload, build, epoch):
+        def insert(db):
+            self.expire_waiting(db)
+            self.check(epoch)
+            old = db.execute(
+                "SELECT id,payload FROM operations WHERE owner=? AND kind=? AND request_key=?",
+                (self.profile, kind, key),
+            ).fetchone()
+            if old:
+                if old["payload"] != canonical(payload):
+                    raise ValueError("conflict")
+                return self._view(db, old["id"])
+            if (
+                db.execute(
+                    "SELECT count(*) FROM operations WHERE state='awaiting_approval'"
+                ).fetchone()[0]
+                >= 16
+            ):
+                raise ValueError("queue_full")
+            scope, steps, parent = build(db)
+            if not steps:
+                raise ValueError("conflict")
+            plan = Plan(
+                operation_id=uuid4().hex,
+                profile=self.profile,
+                scope=scope,
+                steps=tuple(steps),
+                expires=int(time.time()) + 300,
+                rollback_of=parent,
+                idempotency_key=key,
+                risk="machine_registry" if scope == "machine" else "user_registry",
+                elevation=scope == "machine",
+            )
+            raw = canonical(plan.model_dump(mode="json"))
+            self.check(epoch)
+            db.execute(
+                "INSERT INTO operations(id,owner,kind,request_key,payload,manifest,digest,epoch,state) VALUES (?,?,?,?,?,?,?,?,'awaiting_approval')",
+                (
+                    plan.operation_id,
+                    self.profile,
+                    kind,
+                    key,
+                    canonical(payload),
+                    raw,
+                    sha(raw),
+                    epoch,
+                ),
+            )
+            db.executemany(
+                "INSERT INTO operation_steps VALUES (?,?,'pending')",
+                [(plan.operation_id, i) for i in range(len(steps))],
+            )
+            audit(db, "operation.prepared", plan.operation_id)
+            return self._view(db, plan.operation_id)
+
+        return self.core.run(insert)
+
+    def prepare(self, key, scope: Scope, slots: list[Slot], value: Value, epoch):
+        if len(set(slots)) != len(slots) or (scope == "machine" and len(slots) != 1):
+            raise ValueError("invalid_argument")
+
+        def build(db):
+            steps = []
+            for slot in sorted(slots):
+                before = self.backend.read(scope, slot)
+                if before != value:
+                    steps.append(Step(slot=slot, before=before, after=value))
+            return scope, steps, None
+
+        return self._prepare("set", key, [scope, sorted(slots), value], build, epoch)
+
+    def rollback(self, oid, key, epoch):
+        def build(db):
+            op = self._view(db, oid)
+            if op.state not in ("succeeded", "partially_succeeded", "cancelled"):
+                raise ValueError("conflict")
+            steps = []
+            for s, state in reversed(list(zip(op.plan.steps, op.steps, strict=True))):
+                if state == "applied":
+                    saved = self.system.run(
+                        lambda db, s=s: db.execute(
+                            "SELECT digest,before_value FROM marker_recovery WHERE operation_id=? AND slot=?",
+                            (oid, s.slot),
+                        ).fetchone()
+                    )
+                    if saved is None or tuple(saved) != (op.digest, s.before):
+                        raise ValueError("needs_review")
+                    if self.backend.read(op.plan.scope, s.slot) != s.after:
+                        raise ValueError("stale_target")
+                    steps.append(Step(slot=s.slot, before=s.after, after=s.before))
+            return op.plan.scope, steps, oid
+
+        return self._prepare("rollback", key, oid, build, epoch)
+
+    def _finish(self, db, oid, state, error=None):
+        db.execute(
+            "UPDATE operations SET state=?,error=? WHERE id=?", (state, error, oid)
+        )
+        task_state = {"needs_review": "interrupted", "expired": "failed"}.get(
+            state, state
+        )
+        db.execute(
+            "UPDATE jobs SET state=?,error=?,updated=? WHERE id=(SELECT task_id FROM operations WHERE id=?)",
+            (task_state, error, now(), oid),
+        )
+        audit(db, "operation." + state, oid)
+
+    def activity(self):
+        def fetch(db):
+            rows = db.execute(
+                "SELECT id FROM operations WHERE owner=? ORDER BY (state='running') DESC, rowid DESC LIMIT 5",
+                (self.profile,),
+            )
+            items = []
+            for row in rows:
+                try:
+                    op = self._view(db, row[0])
+                except ValueError:
+                    items.append(
+                        {
+                            "title": "Системная операция",
+                            "state": "needs_review",
+                            "verified": 0,
+                            "total": None,
+                            "error": "conflict",
+                        }
+                    )
+                    continue
+                goal = "Откат" if op.plan.rollback_of else "Изменение"
+                hive = "HKLM" if op.plan.elevation else "HKCU"
+                slots = ", ".join(step.slot for step in op.plan.steps)
+                items.append(
+                    {
+                        "title": f"{goal} DWORD {hive} · {slots}",
+                        "state": op.state,
+                        "verified": op.steps.count("applied"),
+                        "total": len(op.steps),
+                        "error": op.error,
+                    }
+                )
+            return items
+
+        return self.core.run(fetch)
+
+    def pending(self):
+        def fetch(db):
+            for row in db.execute(
+                "SELECT id,epoch FROM operations WHERE state='awaiting_approval' ORDER BY rowid"
+            ).fetchall():
+                try:
+                    op = self._view(db, row[0])
+                    self._authorize(op, row[1])
+                    return op.model_dump(mode="json")
+                except ValueError as exc:
+                    reason = str(exc)
+                    self._finish(
+                        db,
+                        row[0],
+                        "expired" if reason == "expired_plan" else "cancelled",
+                        reason if reason in SAFE_ERRORS else "conflict",
+                    )
+            return None
+
+        return self.core.run(fetch)
+
+    def _authorize(self, op, epoch):
+        self.check(epoch)
+        if op.plan.expires <= time.time():
+            raise ValueError("expired_plan")
+
+    def decide(self, oid, digest, allow):
+        def decide(db):
+            op = self._view(db, oid)
+            if op.state != "awaiting_approval" or op.digest != digest:
+                raise ValueError("conflict")
+            if not allow:
+                audit(db, "operation.denied", oid)
+                self._finish(db, oid, "cancelled", "permission_denied")
+                return
+            epoch = db.execute(
+                "SELECT epoch FROM operations WHERE id=?", (oid,)
+            ).fetchone()[0]
+            self._authorize(op, epoch)
+            task = uuid4().hex
+            db.execute(
+                "INSERT INTO jobs(id,owner,kind,params,state,created,updated) VALUES (?,?,'operation',?,'queued',?,?)",
+                (task, self.core.path.parent.name, oid, now(), now()),
+            )
+            db.execute(
+                "UPDATE operations SET state='approved',task_id=?,decision_hash=?,decision_at=? WHERE id=?",
+                (task, digest, now(), oid),
+            )
+            audit(db, "operation.approved", oid)
+
+        self.core.run(decide)
+
+    def cancel(self, oid, authorize=None):
+        def stop(db):
+            if authorize:
+                authorize()
+            op = self._view(db, oid)
+            if op.state == "running":
+                db.execute(
+                    "UPDATE jobs SET cancel_requested=1 WHERE id=?", (op.task_id,)
+                )
+                audit(db, "operation.stop_requested", oid)
+            elif op.state in ACTIVE:
+                self._finish(db, oid, "cancelled", "cancelled")
+            return self._view(db, oid)
+
+        return self.core.run(stop)
+
+    def recover(self):
+        def reconcile(db):
+            for row in db.execute(
+                "SELECT id FROM operations WHERE state IN ('awaiting_approval','approved','running')"
+            ).fetchall():
+                # An external actor could also have produced the observed value.
+                # Record the observation; only a fresh plan can authorize another effect.
+                try:
+                    op = self._view(db, row[0])
+                    for i, (s, status) in enumerate(
+                        zip(op.plan.steps, op.steps, strict=True)
+                    ):
+                        if status == "intent":
+                            current = self.backend.read(op.plan.scope, s.slot)
+                            seen = (
+                                "before"
+                                if current == s.before
+                                else "after"
+                                if current == s.after
+                                else "other"
+                            )
+                            db.execute(
+                                "UPDATE operation_steps SET state=? WHERE operation_id=? AND ordinal=?",
+                                ("observed_" + seen, row[0], i),
+                            )
+                except (ValueError, OSError):
+                    pass
+                self._finish(db, row[0], "needs_review", "needs_review")
+
+        self.core.run(reconcile)
+
+    def execute(self, task):
+        def claim(db):
+            row = db.execute(
+                "SELECT id,state FROM operations WHERE task_id=?", (task,)
+            ).fetchone()
+            if row is None or row["state"] != "approved":
+                return None
+            db.execute("UPDATE operations SET state='running' WHERE id=?", (row["id"],))
+            audit(db, "operation.running", row["id"])
+            return row["id"]
+
+        oid = self.core.run(claim)
+        if not oid:
+            return
+
+        def check(db):
+            op = self._view(db, oid)
+            row = db.execute(
+                "SELECT o.epoch,o.decision_hash,j.cancel_requested FROM operations o JOIN jobs j ON j.id=o.task_id WHERE o.id=?",
+                (oid,),
+            ).fetchone()
+            if op.state != "running" or row[2]:
+                raise ValueError("cancelled")
+            if row[1] != op.digest:
+                raise ValueError("conflict")
+            self._authorize(op, row[0])
+            return op
+
+        def verify(scope, step):
+            try:
+                observed = self.backend.read(scope, step.slot)
+            except (OSError, ValueError) as exc:
+                raise ValueError("needs_review") from exc
+            if observed != step.after:
+                raise ValueError("needs_review")
+
+        completed = 0
+        try:
+            op = self.core.run(check)
+            for i, s in enumerate(op.plan.steps):
+
+                def intent(db, i=i):
+                    check(db)
+                    db.execute(
+                        "UPDATE operation_steps SET state='intent' WHERE operation_id=? AND ordinal=?",
+                        (oid, i),
+                    )
+                    audit(db, f"step.{i}.intent", oid)
+
+                if self.backend.read(op.plan.scope, s.slot) != s.before:
+                    raise ValueError("stale_target")
+                self.system.run(
+                    lambda db, s=s: db.execute(
+                        "INSERT INTO marker_recovery VALUES (?,?,?,?)",
+                        (oid, op.digest, s.slot, s.before),
+                    )
+                )
+                self.core.run(intent)
+                self.backend.apply(op.plan, s, op.digest, lambda: self.core.run(check))
+
+                verify(op.plan.scope, s)
+
+                def record(db, i=i):
+                    db.execute(
+                        "UPDATE operation_steps SET state='applied' WHERE operation_id=? AND ordinal=?",
+                        (oid, i),
+                    )
+                    db.execute(
+                        "UPDATE jobs SET checkpoint=?,updated=? WHERE id=?",
+                        (i + 1, now(), task),
+                    )
+                    audit(db, f"step.{i}.applied", oid)
+
+                self.core.run(record)
+                completed += 1
+            for step in op.plan.steps:
+                verify(op.plan.scope, step)
+            self.core.run(self._finish, oid, "succeeded")
+        except (ValueError, OSError, pysqlite3.Error) as exc:
+            error = str(exc) if str(exc) in SAFE_ERRORS else "needs_review"
+            state = (
+                "needs_review"
+                if error == "needs_review"
+                else "partially_succeeded"
+                if completed
+                else {"expired_plan": "expired", "cancelled": "cancelled"}.get(
+                    error, "failed"
+                )
+            )
+
+            def finish_failure(db):
+                if state != "needs_review":
+                    db.execute(
+                        "UPDATE operation_steps SET state='not_applied' WHERE operation_id=? AND state='intent'",
+                        (oid,),
+                    )
+                self._finish(db, oid, state, error)
+
+            self.core.run(finish_failure)

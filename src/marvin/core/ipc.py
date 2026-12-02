@@ -45,8 +45,35 @@ class ModuleRequest(Model):
     running: bool
 
 
+class AuditPage(Model):
+    op: Literal["audit"]
+    cursor: Annotated[int, Field(ge=0, le=2**63 - 1)] = 0
+    limit: Annotated[int, Field(ge=1, le=50)] = 25
+
+
+class RetryComponent(Model):
+    op: Literal["component_retry"]
+    panel_token: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+
+
+class Decision(Model):
+    op: Literal["operation_decide"]
+    id: Id
+    digest: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+    panel_token: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+    allow: bool
+
+
 Command = Annotated[
-    Basic | Configure | Submit | JobRequest | ModuleRequest, Field(discriminator="op")
+    Basic
+    | Configure
+    | Submit
+    | JobRequest
+    | ModuleRequest
+    | Decision
+    | AuditPage
+    | RetryComponent,
+    Field(discriminator="op"),
 ]
 
 
