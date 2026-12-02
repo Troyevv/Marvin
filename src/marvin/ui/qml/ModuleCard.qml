@@ -83,7 +83,7 @@ Card {
                                                                                                   ? "Доступен" :
                                                                                                     "Нет данных"]] :
                                                             [["Режим", "Ввод отключён"], ["Инструменты", String(
-                                                                                              module.tools.length)]]
+                                                                                              module.tools?.length ?? 0)]]
             ColumnLayout {
                 required property var modelData
                 Layout.fillWidth: true

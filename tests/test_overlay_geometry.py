@@ -34,16 +34,18 @@ class OverlayGeometryTests(unittest.TestCase):
             for stage in ("apply", "reopen"):
                 run = subprocess.run(
                     [sys.executable, __file__, stage, temp],
+                    cwd=directory,
                     capture_output=True,
                     text=True,
                     timeout=35,
                     env=os.environ
                     | {
-                        "QT_QPA_PLATFORM": "offscreen:configfile=" + config.as_posix(),
+                        "QT_QPA_PLATFORM": "offscreen:configfile=screens.json",
                         "QT_QUICK_BACKEND": "software",
+                        "PYTHONFAULTHANDLER": "1",
                     },
                 )
-                self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+                self.assertEqual(run.returncode, 0, stage + "\n" + run.stdout + run.stderr)
 
 
 def exercise(stage, directory):
