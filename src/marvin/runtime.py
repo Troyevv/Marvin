@@ -22,7 +22,9 @@ from PySide6.QtCore import QCoreApplication, QLockFile
 from .core import ipc
 from .core.component import Components
 from .core.config import load, prepare_profile, save
+from .core.history import History
 from .core.jobs import Jobs
+from uuid import uuid4
 from .core.modules import EventBus, Registry
 from .core.operations import Operations
 from .core.storage import SCHEMAS, Outbox, PermissionJournal, Store
@@ -37,6 +39,8 @@ logger = logging.getLogger(__name__)
 
 
 class PanelHost:
+    durable_messages = True
+
     def __init__(self, profile, access):
         self.profile, self.access = profile, access
         self.current = None
@@ -82,6 +86,7 @@ class Management:
         self.tunnel, self.registry, self.jobs = tunnel, registry, jobs
         self.components = Components(profile)
         self.settings = load(profile)
+        self.last_prune = 0
         self.closing = False
         self.active = asyncio.Lock()
         self.connecting = None
@@ -117,31 +122,61 @@ class Management:
             return await self.dispatch(cmd)
 
     async def dispatch(self, cmd):
+        if hasattr(cmd, "panel_token") and (
+            not self.windows.is_alive()
+            or not secrets.compare_digest(cmd.panel_token, self.windows.panel_token)
+        ):
+            raise ValueError("permission_denied")
         match cmd.op:
             case "open_ui":
                 await asyncio.to_thread(self.windows.open)
                 self.components.start()
             case "component_retry":
-                if not self.windows.is_alive() or not secrets.compare_digest(
-                    cmd.panel_token, self.windows.panel_token
-                ):
-                    raise ValueError("permission_denied")
                 self.components.start(retry=True)
             case "status":
                 await asyncio.to_thread(self.windows.journal.record)
                 tunnel = await asyncio.to_thread(self.tunnel.status, self.settings)
+                history = History(self.jobs.core)
+                if time.monotonic() - self.last_prune > 3600:
+                    await asyncio.to_thread(history.prune)
+                    self.last_prune = time.monotonic()
+                sizes = await asyncio.to_thread(
+                    lambda: [
+                        {"name": name, "bytes": store.path.stat().st_size}
+                        for name, store in self.jobs.stores.items()
+                    ]
+                )
                 return {
+                    "retention": await asyncio.to_thread(history.settings),
+                    "storage": sizes,
                     "pid": os.getpid(),
                     "ui_pid": self.windows.current.process.pid
                     if self.windows.is_alive()
                     else None,
                     "settings": self.settings.model_dump(),
                     "sqlite": pysqlite3.sqlite_version,
+                    "last_call": getattr(self.windows, "last_call", None),
                     "mcp": "listening"
                     if self.server.started and not self.server.should_exit
                     else "starting",
                     "tunnel": tunnel,
                     "modules": [m.health() for m in self.registry.modules.values()],
+                    "counts": await asyncio.to_thread(
+                        self.jobs.core.run,
+                        lambda db: {
+                            "finished": db.execute(
+                                "SELECT count(*) FROM jobs WHERE owner=? AND state='succeeded'",
+                                (self.jobs.owner,),
+                            ).fetchone()[0],
+                            "active": db.execute(
+                                "SELECT count(*) FROM jobs WHERE owner=? AND state IN ('queued','running')",
+                                (self.jobs.owner,),
+                            ).fetchone()[0],
+                            "pending": db.execute(
+                                "SELECT count(*) FROM operations WHERE state='awaiting_approval'"
+                            ).fetchone()[0],
+                        },
+                    ),
                     "jobs": await asyncio.to_thread(self.jobs.recent),
                     "helper": self.components.status(),
                     "operation_activity": await asyncio.to_thread(
@@ -151,6 +186,45 @@ class Management:
                         self.jobs.operations.pending
                     ),
                 }
+            case "retention":
+                await asyncio.to_thread(
+                    History(self.jobs.core).set_days, cmd.category, cmd.days
+                )
+            case "journal_folder":
+                await self.registry.set_journal_folder(Path(cmd.path))
+            case "panel_events":
+                return {
+                    "pending": await asyncio.to_thread(self.jobs.operations.pending),
+                    "message": await asyncio.to_thread(History(self.jobs.core).message),
+                }
+            case "task_list":
+                return await asyncio.to_thread(
+                    self.jobs.local_page, cmd.before, cmd.category
+                )
+            case "history":
+                return await asyncio.to_thread(
+                    History(self.jobs.core).page,
+                    cmd.before,
+                    cmd.kind,
+                    cmd.module,
+                    cmd.query,
+                )
+            case "message_get":
+                return await asyncio.to_thread(History(self.jobs.core).message, cmd.id)
+            case "message_state":
+                await asyncio.to_thread(
+                    History(self.jobs.core).delivery, cmd.id, cmd.state
+                )
+            case "operation_get":
+                return (
+                    await asyncio.to_thread(self.jobs.operations.get, cmd.id)
+                ).model_dump(mode="json")
+            case "operation_rollback":
+                epoch = self.windows.access.require("operations")
+                result = await asyncio.to_thread(
+                    self.jobs.operations.rollback, cmd.id, uuid4().hex, epoch
+                )
+                return result.model_dump(mode="json")
             case "configure":
                 await self.configure(cmd.settings)
             case "disconnect":
@@ -164,10 +238,6 @@ class Management:
             case "module":
                 return await self.registry.configure(cmd.name, cmd.running)
             case "operation_decide":
-                if not self.windows.is_alive() or not secrets.compare_digest(
-                    cmd.panel_token, self.windows.panel_token
-                ):
-                    raise ValueError("permission_denied")
                 await asyncio.to_thread(
                     self.jobs.operations.decide, cmd.id, cmd.digest, cmd.allow
                 )
@@ -231,6 +301,7 @@ async def run(profile, headless, port):
                 app, log_level="warning", access_log=False, timeout_graceful_shutdown=4
             )
         )
+        await asyncio.to_thread(registry.load_source)
         saved = await asyncio.to_thread(registry.settings)
         for name in registry.modules:
             await registry.change(name, saved.get(name, True))

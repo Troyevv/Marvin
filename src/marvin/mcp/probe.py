@@ -7,6 +7,7 @@ import json
 import os
 import signal
 import socket
+import time
 from contextlib import asynccontextmanager
 from getpass import getpass
 from pathlib import Path
@@ -133,6 +134,18 @@ class Probe:
             json.dumps(payload, sort_keys=True),
             lambda: self.check("message", epoch),
         )
+        if getattr(self.window, "durable_messages", False) is True:
+            # The native panel consumes the committed outbox, including after restart.
+            # Keep the accepted receipt useful when an overlay is pinned or the UI is offline.
+            until = time.monotonic() + 0.85
+            while (
+                receipt.delivery == "queued"
+                and self.window.process.is_alive()
+                and time.monotonic() < until
+            ):
+                time.sleep(0.10)
+                receipt = self.outbox.status(message_id)
+            return result(receipt, "message_outbox")
         if receipt.delivery == "queued":
             try:
                 self.window.call("message", epoch, payload)
@@ -216,7 +229,7 @@ def create_server(
         related_task_id: Key | None = None,
         persistent: bool = False,
     ) -> Result[Receipt]:
-        """Deliver literal text to the probe window. Reuse message_id for an identical retry."""
+        """Save a Markdown answer and queue its local overlay. Check delivery separately. Reuse message_id for an identical retry."""
         payload = {
             "title": title,
             "content_markdown": content_markdown,

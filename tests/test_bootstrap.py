@@ -181,6 +181,30 @@ class BootstrapTest(unittest.TestCase):
             any(item["event"] == "module.disabled" for item in history["items"])
         )
 
+    def test_ui_restart_replays_only_accepted_messages(self):
+        from marvin.core.storage import Outbox, Store
+
+        with closing(Store(self.profile, "core")) as store:
+            box = Outbox(store)
+            os.kill(self.status["ui_pid"], signal.SIGTERM)
+            eventually(lambda: ipc.request(self.profile, "status")["ui_pid"] is None)
+            # Model a committed message whose panel died before its first frame.
+            data = json.dumps(
+                dict(
+                    title="Проверка",
+                    content_markdown="Доставка после перезапуска",
+                    persistent=True,
+                    source="test",
+                )
+            )
+            box.accept("replay", data, lambda: None)
+            self.assertEqual(box.status("replay").delivery, "queued")
+            ipc.request(self.profile, "open_ui")
+            eventually(lambda: box.status("replay").delivery == "displayed")
+            self.assertEqual(
+                box.accept("replay", data, lambda: None).delivery, "displayed"
+            )
+
     def test_invalid_ipc(self):
         endpoint = ipc.Endpoint.model_validate_json(
             (self.profile / "instance.json").read_bytes()

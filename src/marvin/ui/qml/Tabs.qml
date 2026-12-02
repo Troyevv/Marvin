@@ -1,0 +1,42 @@
+import QtQuick
+import QtQuick.Layouts
+
+Item {
+    id: tabs
+    property var labels: []
+    property var icons: []
+    property int selected: 0
+    signal pick(int index)
+    implicitHeight: line.implicitHeight + 2
+    Rectangle {
+        anchors.bottom: parent.bottom
+        width: parent.width
+        height: 1
+        color: Theme.border
+    }
+    Flow {
+        id: line
+        width: parent.width
+        spacing: 4
+        Repeater {
+            model: tabs.labels
+            MarvinButton {
+                required property int index
+                required property string modelData
+                text: modelData
+                glyph: tabs.icons[index] || ""
+                variant: "ghost"
+                selected: tabs.selected === index
+                objectName: "tab-" + index
+                onClicked: tabs.pick(index)
+                Rectangle {
+                    anchors.bottom: parent.bottom
+                    width: parent.width
+                    height: 2
+                    visible: parent.selected
+                    color: Theme.blue
+                }
+            }
+        }
+    }
+}

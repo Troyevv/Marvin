@@ -1,0 +1,191 @@
+import QtQuick
+import QtQuick.Layouts
+import QtQuick.Controls.Basic
+
+Flickable {
+    id: view
+    property string markdown: ""
+    property int textSize: 16
+    readonly property var blocks: panel.markdown(markdown)
+    readonly property real naturalHeight: blocksColumn.implicitHeight
+    contentWidth: width
+    contentHeight: blocksColumn.implicitHeight + 4
+    boundsBehavior: Flickable.StopAtBounds
+    clip: true
+    onMarkdownChanged: contentY = 0
+    ScrollBar.vertical: ScrollBar {}
+    component Formatted: TextEdit {
+        readOnly: true
+        selectByMouse: true
+        persistentSelection: true
+        color: Theme.text
+        font.family: Theme.family
+        font.pixelSize: view.textSize
+        textFormat: TextEdit.RichText
+        wrapMode: TextEdit.Wrap
+        selectionColor: "#536aab"
+        onLinkActivated: link => panel.link(link)
+    }
+    ColumnLayout {
+        id: blocksColumn
+        width: Math.max(1, view.width - 9)
+        spacing: 12
+        Repeater {
+            model: view.blocks
+            Loader {
+                id: block
+                required property var modelData
+                Layout.fillWidth: true
+                Layout.preferredHeight: item ? item.implicitHeight : 0
+                sourceComponent: ({
+                                      table: tableBlock,
+                                      code: codeBlock,
+                                      quote: quoteBlock,
+                                      rule: ruleBlock
+                                  })[modelData.type] || textBlock
+                Component {
+                    id: textBlock
+                    Formatted {
+                        text: block.modelData.html || ""
+                        font.pixelSize: block.modelData.type === "heading" ? view.textSize + Math.max(2, 9
+                                                                                                      - block.modelData.level
+                                                                                                      * 2) : view.textSize
+                        font.weight: block.modelData.type === "heading" ? Font.DemiBold : Font.Normal
+                    }
+                }
+                Component {
+                    id: ruleBlock
+                    Rectangle {
+                        implicitHeight: 1
+                        color: Theme.border
+                    }
+                }
+                Component {
+                    id: quoteBlock
+                    Rectangle {
+                        color: "#242a36"
+                        radius: 5
+                        implicitHeight: quote.implicitHeight + 20
+                        Rectangle {
+                            width: 3
+                            anchors.left: parent.left
+                            height: parent.height
+                            radius: 2
+                            color: Theme.blue
+                        }
+                        Formatted {
+                            id: quote
+                            x: 14
+                            y: 10
+                            width: parent.width - 26
+                            color: "#c3cee4"
+                            text: block.modelData.html
+                        }
+                    }
+                }
+                Component {
+                    id: codeBlock
+                    Rectangle {
+                        color: "#14171c"
+                        border.color: "#373e4c"
+                        radius: 7
+                        implicitHeight: code.implicitHeight + 55
+                        RowLayout {
+                            x: 12
+                            y: 4
+                            width: parent.width - 24
+                            height: 28
+                            Txt {
+                                text: block.modelData.language || "Код"
+                                size: 13
+                                color: Theme.muted
+                                Layout.fillWidth: true
+                            }
+                            MarvinButton {
+                                glyph: "copy"
+                                hint: "Скопировать код"
+                                variant: "link"
+                                onClicked: panel.copy(block.modelData.text)
+                            }
+                        }
+                        Flickable {
+                            x: 12
+                            y: 34
+                            width: parent.width - 24
+                            height: parent.height - y - 5
+                            contentWidth: Math.max(width, code.implicitWidth)
+                            contentHeight: code.implicitHeight
+                            clip: true
+                            flickableDirection: Flickable.HorizontalFlick
+                            boundsBehavior: Flickable.StopAtBounds
+                            TextEdit {
+                                id: code
+                                textFormat: TextEdit.PlainText
+                                text: block.modelData.text
+                                wrapMode: TextEdit.NoWrap
+                                color: "#d9e3fa"
+                                readOnly: true
+                                selectByMouse: true
+                                font.family: Qt.platform.os === "windows" ? "Consolas" : "DejaVu Sans Mono"
+                                font.pixelSize: view.textSize
+                            }
+                            ScrollBar.horizontal: ScrollBar {
+                                policy: parent.contentWidth > parent.width ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
+                            }
+                        }
+                    }
+                }
+                Component {
+                    id: tableBlock
+                    Flickable {
+                        id: table
+                        property var rows: block.modelData.rows
+                        property real cellWidth: Math.max(132, Math.floor((width - 2) / Math.max(1, rows[0]?.length
+                                                                                                 || 1)))
+                        contentWidth: Math.max(width, cellWidth * (rows[0]?.length || 1))
+                        contentHeight: tableRows.implicitHeight
+                        implicitHeight: contentHeight + (contentWidth > width ? 10 : 0)
+                        clip: true
+                        boundsBehavior: Flickable.StopAtBounds
+                        flickableDirection: Flickable.HorizontalFlick
+                        Column {
+                            id: tableRows
+                            spacing: 0
+                            Repeater {
+                                model: table.rows
+                                RowLayout {
+                                    id: tr
+                                    required property int index
+                                    required property var modelData
+                                    spacing: 0
+                                    Repeater {
+                                        model: tr.modelData
+                                        Rectangle {
+                                            required property string modelData
+                                            Layout.preferredWidth: table.cellWidth
+                                            Layout.fillHeight: true
+                                            implicitHeight: cell.implicitHeight + 16
+                                            color: tr.index === 0 ? "#2a3345" : tr.index % 2 ? "#1c2029" : "#20252e"
+                                            border.color: "#3b4352"
+                                            Formatted {
+                                                id: cell
+                                                x: 9
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                width: parent.width - 18
+                                                font.weight: tr.index === 0 ? Font.DemiBold : Font.Normal
+                                                text: parent.modelData
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        ScrollBar.horizontal: ScrollBar {
+                            policy: table.contentWidth > table.width ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

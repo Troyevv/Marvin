@@ -2,10 +2,13 @@
 
 import asyncio
 import os
+import time
+import psutil
 import stat as statmod
 from dataclasses import dataclass
 from pathlib import Path
 
+from marvin.mcp.access import MODULES
 from .models import now
 from .storage import audit
 
@@ -76,8 +79,20 @@ class EDGPT(Module):
         self.task = None
         self.available = None
         self.revision = None
+        self.game_running = None
+        self.game_checked = 0
 
     def observe(self):
+        if os.name == "nt" and time.monotonic() - self.game_checked > 30:
+            self.game_checked = time.monotonic()
+            try:
+                self.game_running = any(
+                    (p.info["name"] or "").casefold()
+                    in {"elitedangerous64.exe", "elitedangerous.exe"}
+                    for p in psutil.process_iter(["name"])
+                )
+            except psutil.Error:
+                self.game_running = None
         try:
             stat = self.source.stat()
             if not statmod.S_ISREG(stat.st_mode):
@@ -136,6 +151,8 @@ class EDGPT(Module):
         return {
             **super().health(),
             "source_available": self.available,
+            "source_path": str(self.source),
+            "game_running": self.game_running if self.state == "running" else None,
             "revision": self.revision,
         }
 
@@ -173,6 +190,34 @@ class Registry:
         ]
         self.modules = {m.manifest.name: m for m in modules}
 
+    def load_source(self):
+        row = self.core.run(
+            lambda db: db.execute(
+                "SELECT value FROM local_preferences WHERE name='journal_folder'"
+            ).fetchone()
+        )
+        if row:
+            self.modules["edgpt"].source = Path(row[0]) / "Status.json"
+
+    async def set_journal_folder(self, folder):
+        if not folder.is_absolute() or not await asyncio.to_thread(folder.is_dir):
+            raise ValueError("Папка журналов недоступна")
+        module = self.modules["edgpt"]
+        await asyncio.to_thread(
+            self.core.run,
+            lambda db: db.execute(
+                "INSERT OR REPLACE INTO local_preferences VALUES ('journal_folder',?)",
+                (str(folder),),
+            ),
+        )
+        running = module.task is not None
+        if running:
+            await module.stop()
+        module.source = folder / "Status.json"
+        module.available = module.revision = None
+        if running:
+            await module.start()
+
     def bind_tools(self, grants, owners):
         from dataclasses import replace
 
@@ -190,7 +235,9 @@ class Registry:
         )
 
     async def configure(self, name, running):
-        if self.access and not running:
+        if name not in self.modules:
+            raise ValueError("unsupported")
+        if self.access and name in MODULES and not running:
             self.access.module(name, False)
 
         def save(db):
@@ -205,12 +252,12 @@ class Registry:
 
     async def change(self, name, running):
         module = self.modules[name]
-        if self.access and not running:
+        if self.access and name in MODULES and not running:
             self.access.module(name, False)
         try:
             await (module.start() if running else module.stop())
         except Exception as exc:  # noqa: BLE001 - isolate built-in module failures
             module.state, module.error = "degraded", type(exc).__name__
-        if self.access and running:
+        if self.access and name in MODULES and running:
             self.access.module(name, module.state == "running")
         return module.health()

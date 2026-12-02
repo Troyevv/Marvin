@@ -9,6 +9,7 @@ from mcp.types import CallToolResult, TextContent
 from pydantic import BaseModel, ValidationError
 
 from .access import OWNERS
+from marvin.core.models import now
 
 
 class Failure(BaseModel):
@@ -73,6 +74,7 @@ class Gateway(FastMCP):
             if journal is not None:
                 await asyncio.to_thread(journal.record)
             epoch = self.probe.check(grant)
+            self.probe.window.last_call = now()
             if arguments and arguments.keys() - self.parameters[name]:
                 raise ValueError("invalid_argument")
             async with asyncio.timeout(40):

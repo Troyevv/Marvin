@@ -41,7 +41,7 @@ class JobRequest(Model):
 
 class ModuleRequest(Model):
     op: Literal["module"]
-    name: Literal["edgpt", "system", "desktop"]
+    name: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,63}$")]
     running: bool
 
 
@@ -54,6 +54,46 @@ class AuditPage(Model):
 class RetryComponent(Model):
     op: Literal["component_retry"]
     panel_token: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+
+
+class JournalFolder(RetryComponent):
+    op: Literal["journal_folder"]
+    path: Annotated[str, Field(min_length=1, max_length=2048)]
+
+
+class Retention(RetryComponent):
+    op: Literal["retention"]
+    category: Literal["audit", "messages"]
+    days: Literal[7, 14, 30, 90, 180, 365]
+
+
+class PanelRead(RetryComponent):
+    op: Literal["panel_events"]
+
+
+class TaskList(RetryComponent):
+    op: Literal["task_list"]
+    before: Annotated[int, Field(ge=0, le=2**63 - 1)] = 0
+    category: Literal["all", "active", "done", "attention"] = "all"
+
+
+class HistoryPage(RetryComponent):
+    op: Literal["history"]
+    before: Annotated[int, Field(ge=0, le=2**63 - 1)] = 0
+    kind: Literal["", "message", "action", "audit"] = ""
+    module: Annotated[str, Field(max_length=80)] = ""
+    query: Annotated[str, Field(max_length=200)] = ""
+
+
+class MessageRequest(RetryComponent):
+    op: Literal["message_get", "message_state"]
+    id: Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{1,80}$")]
+    state: Literal["displayed", "dismissed", "expired"] = "displayed"
+
+
+class OperationRequest(RetryComponent):
+    op: Literal["operation_get", "operation_rollback"]
+    id: Id
 
 
 class Decision(Model):
@@ -71,6 +111,13 @@ Command = Annotated[
     | JobRequest
     | ModuleRequest
     | Decision
+    | Retention
+    | JournalFolder
+    | PanelRead
+    | TaskList
+    | HistoryPage
+    | MessageRequest
+    | OperationRequest
     | AuditPage
     | RetryComponent,
     Field(discriminator="op"),

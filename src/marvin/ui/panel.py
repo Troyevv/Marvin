@@ -1,494 +1,875 @@
-"""Local management client. Network and disk work never runs on the Qt thread."""
+"""Native Qt Quick client. Runtime-owned data only crosses authenticated local IPC."""
 
+import base64
+import json
 import multiprocessing
+import secrets
+import socket
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from pathlib import Path
 from uuid import uuid4
 
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import (
-    QApplication,
-    QCheckBox,
-    QComboBox,
-    QFileDialog,
-    QFormLayout,
-    QHBoxLayout,
-    QLabel,
-    QLineEdit,
-    QMenu,
-    QPushButton,
-    QSpinBox,
-    QStyle,
-    QSystemTrayIcon,
-    QWidget,
+from PySide6.QtCore import (
+    QObject,
+    Property,
+    Signal,
+    Slot,
+    Qt,
+    QTimer,
+    QUrl,
+    QBuffer,
+    QByteArray,
+    QIODevice,
 )
+from PySide6.QtGui import QDesktopServices, QIcon
+from shiboken6 import delete
+from PySide6.QtQuick import QQuickWindow
+from PySide6.QtQml import QQmlApplicationEngine
+from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QSystemTrayIcon
 
 from marvin.core import ipc
-from marvin.core.config import Settings, remember_key
-from marvin.mcp.window import LocalPanel
+from marvin.core.config import Route, Settings, atomic_write, remember_key
+from marvin.core.models import now
+from marvin.mcp.access import GRANTS, OWNERS
+from marvin.mcp.window import PanelRequest, PanelReply, MAX_PNG
+from .formatting import GRANT_LABELS, markdown_blocks, history_rows, module_rows
+from .hotkey import EmergencyKey
+from .preferences import Preferences
+from .telemetry import Telemetry
+
+QML = Path(__file__).with_name("qml")
 
 
-class RuntimePanel(LocalPanel):
+class RuntimePanel(QObject):
+    changed = Signal()
+    metricsChanged = Signal()
+    preferencesChanged = Signal()
+    accessChanged = Signal()
+    errorChanged = Signal()
+    busyChanged = Signal()
+    dialogChanged = Signal()
+    messageChanged = Signal()
+    taskPage = Signal("QVariantMap")
+    historyReady = Signal("QVariantMap")
+    recentChanged = Signal()
+    navigate = Signal(str)
+    completed = Signal(str, object, object)
+    selectedFile = Signal(str)
+    info = Signal(str)
+
     def __init__(self, channel, access, profile, focus, shutdown, panel_token):
-        super().__init__(channel, access)
-        self.setWindowTitle("Marvin · Подключение и разрешения")
-        self.panel_token = panel_token
-        self.operation = None
-        self.plan_dialog = None
-        for grant, label in [
-            ("edgpt_read", "Чтение состояния источника EDGPT"),
-            ("operations", "Планы системных операций"),
-        ]:
-            box = QCheckBox(label)
-            self.boxes[grant] = box
-            box.toggled.connect(self.apply_grants)
-            self.layout().addWidget(box)
-        self.submitted_digest = None
-        self.decision = None
-        self.operation_progress = QLabel()
-        self.operation_progress.setTextFormat(Qt.TextFormat.PlainText)
-        self.operation_progress.setWordWrap(True)
-        self.layout().addWidget(self.operation_progress)
-        self.boxes["jobs"] = QCheckBox("Проверка хранилищ и чтение результата задачи")
-        self.boxes["jobs"].toggled.connect(self.apply_grants)
-        self.layout().addWidget(self.boxes["jobs"])
-        self.profile = profile
-        self.focus_event, self.shutdown_event = focus, shutdown
-        self.executor = ThreadPoolExecutor(max_workers=1)
-        self.pending = None
-        self.busy_action = False
-        self.initial = True
-        self.jobs = []
+        super().__init__()
+        self.channel, self.access, self.profile = channel, access, profile
+        self.focus_event, self.shutdown_event, self.token = focus, shutdown, panel_token
+        self.app = QApplication.instance()
+        self.app.setQuitOnLastWindowClosed(False)
+        self.executor = ThreadPoolExecutor(
+            max_workers=1, thread_name_prefix="panel-ipc"
+        )
+        self.sensor_worker = ThreadPoolExecutor(
+            max_workers=1, thread_name_prefix="panel-counters"
+        )
+        self.sensors = Telemetry()
+        self.pending = {}
+        self.completed.connect(self.finish, Qt.ConnectionType.QueuedConnection)
+        self.snapshot, self.metrics, self.recent = {}, {}, []
+        self.dialog, self.message, self.capture_request = {}, {}, None
+        self.current_plan, self.submitted, self.follow_id = None, None, None
+        self.module_transition = {}
+        self.busy, self.problem, self.history_filter = "", "", {}
+        self.period, self.monitoring, self.closed = 60, True, False
+        self.last_status = self.last_events = self.last_metrics = self.last_recent = 0
+        self.prefs_path = profile / "appearance.json"
+        self.prefs = Preferences()
+        if self.prefs_path.exists():
+            try:
+                self.prefs = Preferences.model_validate_json(
+                    self.prefs_path.read_bytes()
+                )
+            except (OSError, ValueError):
+                self.problem = "Параметры оформления повреждены. Использованы значения по умолчанию."
+        self.hotkey = EmergencyKey(self.stopAccess)
+        self.key_error = self.hotkey.install(self.prefs.hotkey)
+        self.app.installNativeEventFilter(self.hotkey)
+        self.flags = self.read_grants()
+        self.engine = QQmlApplicationEngine()
+        self.engine.rootContext().setContextProperty("panel", self)
+        self.engine.load(QUrl.fromLocalFile(str(QML / "Main.qml")))
+        if not self.engine.rootObjects():
+            raise RuntimeError("Не удалось загрузить центр управления QML")
+        self.window = self.engine.rootObjects()[0]
+        self.overlay = self.window.findChild(QQuickWindow, "answerWindow")
+        self.fixture = self.window.findChild(QQuickWindow, "probeFixture")
+        self.consent = self.window.findChild(QQuickWindow, "decisionWindow")
+        self.fixture.setProperty("code", secrets.token_hex(3).upper())
+        self.fixture_id = uuid4().hex
+        self.overlay.frameSwapped.connect(
+            self.painted, Qt.ConnectionType.QueuedConnection
+        )
+        self.acked = None
+        self.screens_connected = set()
+        self.app.screenAdded.connect(self.screen_changed)
+        self.app.screenRemoved.connect(self.screen_changed)
+        self.screen_changed()
         self.tray = None
-        self.config = QWidget()
-        form = QFormLayout(self.config)
-        self.alert = QLabel()
-        self.alert.setTextFormat(Qt.TextFormat.PlainText)
-        self.alert.setWordWrap(True)
-        self.alert.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.alert.hide()
-        self.layout().insertWidget(0, self.alert)
-        self.form_error = ""
-        self.client_notice = QLabel()
-        self.client_notice.setWordWrap(True)
-        self.client_notice.setTextFormat(Qt.TextFormat.PlainText)
-        self.client_notice.setStyleSheet(
-            "padding: 6px; background: #735400; color: white"
-        )
-        self.client_notice.hide()
-        self.binary = QLineEdit()
-        self.binary.setPlaceholderText(
-            "Автоматически · EDGPT или проверенный клиент Marvin"
-        )
-        browse = QPushButton("Обзор…")
-        browse.clicked.connect(self.browse)
-        row = QHBoxLayout()
-        row.addWidget(self.binary)
-        row.addWidget(browse)
-        form.addRow("Официальный tunnel-client", row)
-        form.addRow(self.client_notice)
-        self.tunnel_id = QLineEdit()
-        form.addRow("Tunnel ID", self.tunnel_id)
-        self.key = QLineEdit()
-        self.key.setEchoMode(QLineEdit.EchoMode.Password)
-        self.key.setPlaceholderText(
-            "Оставьте пустым, чтобы использовать сохранённый ключ"
-        )
-        form.addRow("Ключ туннеля", self.key)
-        self.mode = QComboBox()
-        self.mode.addItems(["direct", "http", "socks5"])
-        form.addRow("Маршрут", self.mode)
-        self.host = QLineEdit()
-        self.port = QSpinBox()
-        self.port.setRange(1, 65535)
-        form.addRow("Адрес прокси", self.host)
-        form.addRow("Порт прокси", self.port)
-        self.mode.currentTextChanged.connect(self.route_changed)
-        self.route_changed(self.mode.currentText())
-        buttons = QHBoxLayout()
-        for label, fn in [
-            ("Сохранить и подключить", self.connect_client),
-            ("Отключить туннель", self.disconnect_client),
-        ]:
-            b = QPushButton(label)
-            b.clicked.connect(fn)
-            buttons.addWidget(b)
-        form.addRow(buttons)
-        self.helper_info = QLabel()
-        self.helper_info.setWordWrap(True)
-        self.helper_retry = QPushButton("Повторить подготовку")
-        self.helper_retry.clicked.connect(
-            lambda: self.command("component_retry", panel_token=self.panel_token)
-        )
-        form.addRow(self.helper_info, self.helper_retry)
-        self.info = QLabel("Соединение с runtime…")
-        self.info.setWordWrap(True)
-        form.addRow(self.info)
-        actions = QHBoxLayout()
-        for title, kind in [
-            ("Проверить БД", "verify_storage"),
-            ("Резервная копия", "backup"),
-        ]:
-            b = QPushButton(title)
-            b.clicked.connect(
-                lambda _, k=kind: self.command("job_start", kind=k, key=uuid4().hex)
-            )
-            actions.addWidget(b)
-        form.addRow(actions)
-        self.job_list = QComboBox()
-        cancel = QPushButton("Отменить задачу")
-        cancel.clicked.connect(self.cancel)
-        form.addRow(self.job_list, cancel)
-        self.job_id = QLineEdit()
-        self.job_id.setReadOnly(True)
-        self.job_list.currentIndexChanged.connect(
-            lambda: self.job_id.setText(self.job_list.currentData() or "")
-        )
-        form.addRow("ID задачи / копии", self.job_id)
-        stop = QPushButton("Завершить Marvin")
-        stop.clicked.connect(lambda: self.command("shutdown"))
-        form.addRow(stop)
-        self.layout().insertWidget(1, self.config)
         if QSystemTrayIcon.isSystemTrayAvailable():
-            self.tray = QSystemTrayIcon(
-                self.style().standardIcon(QStyle.StandardPixmap.SP_ComputerIcon), self
-            )
-            menu = QMenu(self)
-            menu.addAction("Открыть Marvin", self.reveal)
-            menu.addAction("Завершить Marvin", lambda: self.command("shutdown"))
-            self.tray.setContextMenu(menu)
-            self.tray.activated.connect(
-                lambda why: (
-                    self.reveal()
-                    if why == QSystemTrayIcon.ActivationReason.DoubleClick
-                    else None
-                )
-            )
+            self.tray = QSystemTrayIcon(QIcon(str(QML / "icons/circuitry.svg")), self)
+            self.menu = QMenu()
+            self.menu.addAction("Открыть центр управления", self.reveal)
+            self.menu.addAction("Скрыть центр управления", self.window.hide)
+            self.menu.addSeparator()
+            self.menu.addAction("Приостановить ввод · нет сеанса").setEnabled(False)
+            self.menu.addAction("Отключить удалённый доступ", self.stopAccess)
+            self.menu.addAction("Завершить Marvin", self.quitRuntime)
+            self.tray.setContextMenu(self.menu)
+            self.tray.setToolTip("Marvin · Центр управления")
+            self.tray.activated.connect(self.tray_activated)
             self.tray.show()
-        self.config.setEnabled(False)
-        self.poll = QTimer(self)
-        self.poll.timeout.connect(self.refresh)
-        self.poll.start(300)
-        self.refresh()
+            if self.prefs.startHidden:
+                self.window.hide()
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.tick)
+        self.timer.start(140)
+        self.tick()
 
-    def route_changed(self, mode):
-        for widget in (self.host, self.port):
-            widget.setEnabled(mode != "direct")
+    state = Property("QVariantMap", lambda s: s.snapshot, notify=changed)
+    hardware = Property("QVariantMap", lambda s: s.metrics, notify=metricsChanged)
+    preferences = Property(
+        "QVariantMap", lambda s: s.prefs.model_dump(), notify=preferencesChanged
+    )
+    screens = Property(
+        "QStringList",
+        lambda s: [m.name() for m in s.app.screens() if m.name()],
+        notify=preferencesChanged,
+    )
+    keyError = Property(str, lambda s: s.key_error, notify=preferencesChanged)
+    grants = Property("QVariantList", lambda s: s.flags, notify=accessChanged)
+    errorText = Property(str, lambda s: s.problem, notify=errorChanged)
+    transition = Property(
+        "QVariantMap", lambda s: s.module_transition, notify=busyChanged
+    )
+    action = Property(str, lambda s: s.busy, notify=busyChanged)
+    decision = Property("QVariantMap", lambda s: s.dialog, notify=dialogChanged)
+    answer = Property("QVariantMap", lambda s: s.message, notify=messageChanged)
+    latest = Property("QVariantList", lambda s: s.recent, notify=recentChanged)
 
-    def browse(self):
-        path, _ = QFileDialog.getOpenFileName(
-            self, "Выберите официальный tunnel-client"
-        )
-        if path:
-            self.binary.setText(path)
+    def error(self, text):
+        self.problem = text
+        self.errorChanged.emit()
 
-    def command(self, op, **fields):
-        if not self.busy_action:
-            self.schedule(ipc.request, self.profile, op, **fields)
+    @Slot()
+    def clearError(self):
+        self.error("")
 
-    def schedule(self, fn, *args, **fields):
-        self.config.setEnabled(False)
-        self.busy_action = True
-        self.pending = self.executor.submit(fn, *args, **fields)
-
-    def connect_client(self):
-        if self.busy_action:
+    def schedule(self, key, fn, callback=None, sensor=False):
+        if key in self.pending or self.closed:
             return
+        worker = self.sensor_worker if sensor else self.executor
+        self.pending[key] = callback
+        job = worker.submit(fn)
+        job.add_done_callback(lambda done: self.completed.emit(key, done, None))
+
+    def request(self, op, fields=None, callback=None, key=None, trusted=False):
+        args = dict(fields or {})
+        if trusted:
+            args["panel_token"] = self.token
+        self.schedule(
+            key or op, lambda: ipc.request(self.profile, op, **args), callback
+        )
+
+    @Slot(str, object, object)
+    def finish(self, key, future, unused):
+        callback = self.pending.pop(key, None)
+        if self.closed:
+            return
+        if key == "module":
+            self.module_transition = {}
+        if key == self.busy:
+            self.busy = ""
+            self.busyChanged.emit()
         try:
-            settings = Settings(
-                client_path=self.binary.text().strip() or "tunnel-client",
-                tunnel_id=self.tunnel_id.text().strip(),
-                route={
-                    "mode": self.mode.currentText(),
-                    "host": self.host.text().strip(),
-                    "port": self.port.value(),
-                },
-                connect_at_start=True,
-            )
-            if not settings.tunnel_id:
-                raise ValueError()
-        except ValueError:
-            self.form_error = "Проверьте Tunnel ID, путь к клиенту, адрес и порт."
-            self.banner(self.form_error)
-            return
-
-        def apply(key):
-            remember_key(self.profile, settings.tunnel_id, key)
-            return ipc.request(
-                self.profile, "configure", settings=settings.model_dump()
-            )
-
-        self.form_error = ""
-        self.banner("")
-        self.disable()
-        self.schedule(apply, self.key.text())
-        self.key.clear()
-
-    def disconnect_client(self):
-        self.disable()
-        self.form_error = ""
-        self.command("disconnect")
-
-    def cancel(self):
-        id_ = self.job_list.currentData()
-        if id_:
-            self.command("job_cancel", id=id_)
-
-    def show_plan(self, op):
-        plan = op["plan"]
-        machine = plan["elevation"]
-        hive = "HKLM" if machine else "HKCU"
-
-        def value(number):
-            return "отсутствует" if number is None else str(number)
-
-        changes = "\n".join(
-            f"{hive}\\Software\\MarvinR13Probe{s['slot']}: {value(s['before'])} → {value(s['after'])}"
-            for s in plan["steps"]
-        )
-        expected = ", ".join(
-            f"{s['slot']} = {value(s['after'])}" for s in plan["steps"]
-        )
-        goal = (
-            "Восстановить прежние значения"
-            if plan["rollback_of"]
-            else "Изменить тестовые значения реестра"
-        )
-        deadline = datetime.fromtimestamp(plan["expires"]).strftime("%H:%M:%S")
-        dialog, approve = self.consent_dialog(
-            "Marvin · Подтверждение системной операции",
-            f"{goal}\n\n{changes}\n\n"
-            f"Результат: {expected}. Marvin перечитает значения для проверки.\n"
-            f"Риск: изменение настроек {'всего компьютера' if machine else 'текущего пользователя'}.\n"
-            f"Повышение прав: {'потребуется UAC' if machine else 'не требуется'}.\n"
-            "Откат: отдельным планом, если значения не были изменены позднее.\n"
-            f"Одно решение на перечисленные изменения, до {deadline}."
-        )
-        self.plan_dialog = dialog
-
-        def finish(_):
-            if self.plan_dialog is dialog:
-                self.plan_dialog = None
-                self.submitted_digest = op["digest"]
-                allowed = dialog.clickedButton() == approve
-                if allowed:
-                    self.operation_progress.setText(
-                        "Решение передаётся. Ожидание начала выполнения…"
-                    )
-                    self.operation_progress.show()
-                self.decision = self.executor.submit(
-                    ipc.request,
-                    self.profile,
-                    "operation_decide",
-                    id=plan["operation_id"],
-                    digest=op["digest"],
-                    allow=allowed,
-                    panel_token=self.panel_token,
-                )
-            dialog.deleteLater()
-
-        dialog.finished.connect(finish)
-        timer = QTimer(dialog)
-        timer.setSingleShot(True)
-        timer.timeout.connect(self.dismiss_plan)
-        timer.start(max(1, int(1000 * (plan["expires"] - time.time()))))
-        self.present_consent(dialog)
-
-    def dismiss_plan(self):
-        if self.plan_dialog:
-            dialog, self.plan_dialog = self.plan_dialog, None
-            dialog.reject()
-
-    def disable(self):
-        self.dismiss_plan()
-        super().disable()
-
-    def ask_capture(self, request_id, epoch, deadline):
-        if self.plan_dialog:
-            self.reply(request_id, error="busy")
+            value = future.result()
+        except Exception as exc:
+            if key in {"status", "events"}:
+                if self.snapshot:
+                    self.snapshot = {}
+                    self.changed.emit()
+                if self.dialog.get("kind") == "plan":
+                    self.set_dialog({})
+                self.error("Нет связи с локальным runtime · " + str(exc))
+            elif not key.startswith("paint-"):
+                self.error(str(exc))
+            if key.startswith("paint-"):
+                self.acked = None
+                if self.overlay.isVisible():
+                    self.overlay.update()
+            if key == "decision":
+                self.submitted = None
         else:
-            super().ask_capture(request_id, epoch, deadline)
+            if callback:
+                callback(value)
+        if key in {
+            "decision",
+            "module",
+            "connect",
+            "disconnect",
+            "job",
+            "rollback",
+            "component_retry",
+        }:
+            self.last_status = self.last_events = self.last_recent = 0
 
-    def reveal(self):
-        self.fixture.show()
-        self.showNormal()
-        self.raise_()
-        self.activateWindow()
-
-    def closeEvent(self, event):
-        if self.tray:
-            self.disable()
-            self.fixture.hide()
-            self.hide()
-            event.ignore()
-        else:
-            super().closeEvent(event)
-
-    def refresh(self):
-        if (
-            self.shutdown_event.is_set()
-            or not multiprocessing.parent_process().is_alive()
+    def tick(self):
+        if self.shutdown_event.is_set() or (
+            multiprocessing.parent_process()
+            and not multiprocessing.parent_process().is_alive()
         ):
-            QApplication.quit()
+            self.app.quit()
             return
         if self.focus_event.is_set():
             self.focus_event.clear()
             self.reveal()
-        if self.decision and self.decision.done():
-            try:
-                self.decision.result()
-            except (ValueError, OSError) as exc:
-                self.submitted_digest = None
-                self.form_error = f"Решение не подтверждено runtime · {exc}"
-            self.decision = None
-        if self.pending:
-            if not self.pending.done():
-                return
-            try:
-                data = self.pending.result()
-                if "settings" in data:
-                    self.display(data)
-            except Exception as exc:  # noqa: BLE001 - surface native DPAPI and IPC diagnostics
-                if self.busy_action:
-                    self.form_error = str(exc)
-                self.banner(f"Ошибка локального управления · {exc}")
-                self.poll.setInterval(3500)
-            self.pending = None
-            self.busy_action = False
-            self.config.setEnabled(not self.initial)
-            return
-        # Polls should leave all editable fields and buttons usable.
-        self.pending = self.executor.submit(ipc.request, self.profile, "status")
-        self.poll.setInterval(700)
+        self.dispatch_capture()
+        t = time.monotonic()
+        if self.capture_request and t >= self.capture_request.deadline:
+            self.resolveCapture(False)
+        if (
+            self.current_plan
+            and self.current_plan["plan"]["expires"] <= time.time()
+            and self.dialog.get("kind") == "plan"
+        ):
+            self.set_dialog({})
+        if t - self.last_events >= 0.8:
+            self.last_events = t
+            self.request(
+                "panel_events", callback=self.events, key="events", trusted=True
+            )
+        if t - self.last_status >= (
+            3 if self.window.isVisible() or self.follow_id else 12
+        ):
+            self.last_status = t
+            self.request("status", callback=self.display)
+        if self.window.isVisible() and t - self.last_recent >= 6:
+            self.last_recent = t
+            self.request(
+                "history", callback=self.update_recent, key="recent", trusted=True
+            )
+        if (
+            self.monitoring
+            and self.window.isVisible()
+            and not (self.window.visibility() == QQuickWindow.Visibility.Minimized)
+            and self.system_on()
+            and t - self.last_metrics >= 2
+        ):
+            self.last_metrics = t
+            period = self.period
+            self.schedule(
+                "metrics",
+                lambda: self.sensors.sample(period),
+                self.update_metrics,
+                sensor=True,
+            )
+        self.sync_grants()
 
-    def banner(self, message):
-        text = "Ошибка · " + message if message else ""
-        if self.alert.text() == text:
-            return
-        self.alert.setText(text)
-        self.alert.setVisible(bool(text))
-        self.alert.setStyleSheet(
-            "padding: 8px; font-weight: bold; color: white; background: #952929"
+    def system_on(self):
+        return any(
+            m["name"] == "system" and m["state"] == "running"
+            for m in self.snapshot.get("modules", [])
         )
-        if text and self.tray and not self.isVisible():
-            self.tray.showMessage(
-                "Marvin · Подключение", text, QSystemTrayIcon.MessageIcon.Warning
+
+    def display(self, data):
+        data["modules"] = module_rows(data["modules"])
+        if data != self.snapshot:
+            self.snapshot = data
+            self.changed.emit()
+        if not self.system_on() and self.metrics:
+            self.update_metrics({})
+            self.schedule("stop_metrics", self.sensors.close, sensor=True)
+        if self.problem.startswith("Нет связи с локальным runtime"):
+            self.error("")
+
+    def update_metrics(self, data):
+        self.metrics = data if self.system_on() else {}
+        self.metricsChanged.emit()
+
+    @Slot(bool, int)
+    def monitor(self, enabled, period):
+        self.monitoring = enabled
+        if period in {60, 300, 3600} and self.period != period:
+            self.period = period
+            self.last_metrics = 0
+
+    def update_recent(self, page):
+        rows = history_rows(page)["items"][:3]
+        if self.recent != rows:
+            self.recent = rows
+            self.recentChanged.emit()
+
+    def read_grants(self):
+        with self.access.state.get_lock():
+            return [
+                dict(
+                    name=g,
+                    title=GRANT_LABELS[g],
+                    enabled=bool(self.access.state[i]),
+                    available=self.access.enabled(OWNERS[g]),
+                    owner=OWNERS[g],
+                )
+                for i, g in enumerate(GRANTS, 1)
+            ]
+
+    def sync_grants(self):
+        flags = self.read_grants()
+        if self.flags != flags:
+            self.flags = flags
+            self.accessChanged.emit()
+            if self.capture_request:
+                self.resolveCapture(False)
+
+    @Slot(str, bool)
+    def grant(self, name, value):
+        if name in GRANTS:
+            self.access.set_grant(name, value)
+            self.sync_grants()
+            self.last_events = self.last_recent = 0
+
+    @Slot()
+    def stopAccess(self):
+        self.access.configure(set())
+        self.sync_grants()
+        self.current_plan = None
+        self.set_dialog({})
+        self.request("disconnect", key="disconnect")
+        self.info.emit("Удалённый доступ отключён")
+
+    def start_action(self, key):
+        if self.busy:
+            return False
+        self.busy = key
+        self.busyChanged.emit()
+        self.clearError()
+        return True
+
+    @Slot(str, bool)
+    def module(self, name, running):
+        if self.start_action("module"):
+            self.module_transition = {
+                name: "Включается…" if running else "Отключается…"
+            }
+            self.busyChanged.emit()
+            self.request("module", dict(name=name, running=running), key="module")
+
+    @Slot("QVariantMap", str)
+    def connectTunnel(self, fields, secret):
+        try:
+            settings = Settings.model_validate(fields)
+            if not settings.tunnel_id:
+                raise ValueError()
+        except ValueError:
+            self.error("Проверьте Tunnel ID, путь к клиенту, адрес и порт прокси.")
+            return
+        if self.start_action("connect"):
+            self.access.configure(set())
+            self.sync_grants()
+
+            def connect():
+                remember_key(self.profile, settings.tunnel_id, secret)
+                return ipc.request(
+                    self.profile, "configure", settings=settings.model_dump()
+                )
+
+            self.schedule("connect", connect)
+
+    @Slot()
+    def browseClient(self):
+        path, _ = QFileDialog.getOpenFileName(
+            None, "Выберите официальный tunnel-client"
+        )
+        if path:
+            self.selectedFile.emit(path)
+
+    @Slot(str, str, int)
+    def testRoute(self, mode, host, port):
+        try:
+            route = Route(mode=mode, host=host, port=port)
+        except ValueError:
+            self.error("Проверьте адрес и порт прокси.")
+            return
+
+        def check():
+            if route.mode == "direct":
+                status = ipc.request(self.profile, "status")
+                return "Локальный MCP: " + status["mcp"] + ". Маршрут без прокси."
+            with socket.create_connection((route.host, route.port), timeout=2):
+                return "TCP-порт прокси доступен. Авторизацию проверяет tunnel-client при подключении."
+
+        self.schedule("test-route", check, self.info.emit)
+
+    @Slot()
+    def chooseJournal(self):
+        path = QFileDialog.getExistingDirectory(None, "Папка журналов Elite Dangerous")
+        if path:
+            self.request("journal_folder", {"path": path}, trusted=True)
+
+    @Slot(str, int)
+    def keepDays(self, category, days):
+        self.request(
+            "retention",
+            {"category": category, "days": days},
+            key="retention-" + category,
+            trusted=True,
+        )
+
+    @Slot()
+    def retryHelper(self):
+        if self.start_action("component_retry"):
+            self.request("component_retry", trusted=True)
+
+    @Slot(str)
+    def startJob(self, kind):
+        if self.start_action("job"):
+            self.request("job_start", dict(kind=kind, key=uuid4().hex), key="job")
+
+    @Slot(str)
+    def cancelJob(self, job):
+        if self.start_action("job"):
+            self.request("job_cancel", {"id": job}, key="job")
+
+    @Slot(str)
+    def jobDetails(self, job):
+        self.request(
+            "job_get",
+            {"id": job},
+            lambda r: self.set_dialog(
+                dict(r, view="job", kind="job", jobKind=r["kind"])
+            ),
+        )
+
+    @Slot(str)
+    def operationDetails(self, oid):
+        self.request("operation_get", {"id": oid}, self.show_result, trusted=True)
+
+    @Slot(str)
+    def rollback(self, oid):
+        if self.start_action("rollback"):
+            self.request(
+                "operation_rollback",
+                {"id": oid},
+                lambda _: self.set_dialog({}),
+                key="rollback",
+                trusted=True,
             )
 
-    def display_access(self, data):
-        op = data.get("pending_operation")
-        if op:
+    def events(self, data):
+        if self.follow_id and self.dialog.get("kind") == "result":
+            self.request(
+                "operation_get", {"id": self.follow_id}, self.show_result, trusted=True
+            )
+        self.current_plan = op = data["pending"]
+        if self.dialog.get("kind") == "plan" and (
+            not op or self.dialog["digest"] != op["digest"]
+        ):
+            self.set_dialog({})
+        if op and op["digest"] != self.submitted and not self.capture_request:
             try:
                 self.access.require("operations")
             except ValueError:
-                op = None
-            if op and op["plan"]["expires"] <= time.time():
-                op = None
-        digest = op["digest"] if op else None
-        if self.operation and self.operation["digest"] != digest:
-            self.dismiss_plan()
-            self.submitted_digest = None
-        self.operation = op
+                return
+            if (
+                self.dialog.get("digest") != op["digest"]
+                or self.dialog.get("kind") != "plan"
+            ):
+                self.set_dialog(dict(op, kind="plan"))
+        msg = data["message"]
         if (
-            op
-            and digest != self.submitted_digest
-            and not (self.plan_dialog or self.prompt or self.decision)
+            msg
+            and not self.message
+            and not self.prefs.dnd
+            and "paint-" + msg["id"] not in self.pending
         ):
-            self.show_plan(op)
-        states = {
-            "awaiting_approval": "ожидает решения",
-            "approved": "в очереди",
-            "running": "выполняется",
-            "succeeded": "результат проверен",
-            "cancelled": "отменено",
-            "expired": "срок истёк",
-            "needs_review": "нужна сверка",
-            "partially_succeeded": "выполнено частично",
-            "failed": "ошибка",
-        }
-        lines = []
-        for item in data["operation_activity"]:
-            progress = (
-                f" · проверено {item['verified']}/{item['total']}"
-                if item["total"] is not None
-                else ""
-            )
-            error = f" · {item['error']}" if item["error"] else ""
-            lines.append(
-                f"{item['title']} · {states.get(item['state'], item['state'])}{progress}{error}"
-            )
-        self.operation_progress.setText("\n".join(lines))
-        self.operation_progress.setVisible(bool(lines))
-        helper = data["helper"]
-        self.helper_info.setText(helper["message"])
-        self.helper_retry.setVisible(helper["retry"])
-        for grant, module in (
-            ("operations", "system"),
-            ("image", "desktop"),
-            ("edgpt_read", "edgpt"),
-        ):
-            box = self.boxes[grant]
-            enabled = self.access.enabled(module)
-            box.setEnabled(enabled)
-            if box.isChecked():
-                try:
-                    self.access.require(grant)
-                except ValueError:
-                    box.blockSignals(True)
-                    box.setChecked(False)
-                    box.blockSignals(False)
+            self.show_message(msg)
 
-    def display(self, data):
-        self.display_access(data)
-        settings = Settings.model_validate(data["settings"])
-        if self.initial:
-            self.binary.setText(
-                "" if settings.client_path == "tunnel-client" else settings.client_path
+    def set_dialog(self, data):
+        self.dialog = data
+        self.dialogChanged.emit()
+        if data and not self.consent.isVisible():
+            self.consent.show()
+            self.consent.raise_()
+            self.consent.requestActivate()
+            self.consent.alert(0)
+        elif not data:
+            self.consent.hide()
+
+    @Slot(str, str, bool)
+    def decide(self, oid, digest, allow):
+        op = self.current_plan
+        if (
+            not op
+            or self.dialog.get("kind") != "plan"
+            or digest != op["digest"]
+            or oid != op["plan"]["operation_id"]
+            or self.submitted == digest
+        ):
+            return
+        self.submitted = digest
+        self.set_dialog({})
+        self.request(
+            "operation_decide",
+            dict(id=oid, digest=digest, allow=allow),
+            lambda _: self.operationDetails(oid),
+            key="decision",
+            trusted=True,
+        )
+
+    def show_result(self, data):
+        if self.dialog.get("kind") in {"plan", "capture"}:
+            return
+        self.follow_id = (
+            data["plan"]["operation_id"]
+            if data["state"] in {"approved", "running"}
+            else None
+        )
+        self.set_dialog(dict(data, kind="result"))
+
+    @Slot()
+    def closeDialog(self):
+        if self.dialog.get("kind") == "plan":
+            self.decide(
+                self.dialog["plan"]["operation_id"], self.dialog["digest"], False
             )
-            self.tunnel_id.setText(settings.tunnel_id)
-            self.mode.setCurrentText(settings.route.mode)
-            self.host.setText(settings.route.host)
-            self.port.setValue(settings.route.port)
-            self.initial = False
-        tunnel = data["tunnel"]
-        lines = [
-            f"Локальный MCP · {data['mcp']}   Прокси · {tunnel['proxy']}",
-            f"tunnel-client · {tunnel['process']}   Готовность · {tunnel['client_readiness']}",
-            f"MCP через клиент · {tunnel['mcp_probe']}   Связь с OpenAI · {tunnel['control_plane']}",
-            "   ".join(f"{m['name']} · {m['state']}" for m in data["modules"]),
-        ]
-        if tunnel["stage"]:
-            lines.insert(0, tunnel["stage"])
-        if tunnel["client_version"]:
-            lines.append(
-                f"Клиент {tunnel['client_version']} · {tunnel['client_source']}"
+        elif self.capture_request:
+            self.resolveCapture(False)
+        else:
+            self.follow_id = None
+            self.set_dialog({})
+
+    def reply_capture(self, req, **fields):
+        reply = PanelReply(version=1, id=req.id, **fields)
+        self.channel.send_bytes(reply.model_dump_json().encode())
+
+    def dispatch_capture(self):
+        try:
+            if not self.channel.poll():
+                return
+            req = PanelRequest.model_validate_json(self.channel.recv_bytes(16384))
+            try:
+                self.access.require("image", req.epoch)
+                if req.grant != "image" or req.deadline <= time.monotonic():
+                    raise ValueError("timeout")
+                if self.dialog.get("kind") in {"plan", "capture"}:
+                    raise ValueError("busy")
+                self.capture_request = req
+                self.fixture.show()
+                self.set_dialog(dict(kind="capture", requestId=req.id))
+            except ValueError as exc:
+                self.reply_capture(req, error=str(exc))
+        except (OSError, ValueError, EOFError):
+            self.app.quit()
+
+    @Slot(bool)
+    def resolveCapture(self, allow):
+        req, self.capture_request = self.capture_request, None
+        if not req:
+            return
+        try:
+            self.access.require("image", req.epoch)
+            if not allow:
+                raise ValueError("permission_denied")
+            if time.monotonic() >= req.deadline or not self.fixture.isExposed():
+                raise ValueError("source_unavailable")
+            bitmap = self.fixture.grabWindow().scaledToWidth(
+                480, Qt.TransformationMode.SmoothTransformation
             )
-        errors = list(filter(None, [self.form_error, tunnel["error"]]))
-        self.client_notice.setText("Выбор клиента · " + tunnel["notice"])
-        self.client_notice.setVisible(bool(tunnel["notice"]))
-        self.banner("\n".join(errors))
-        self.info.setText("\n".join(lines))
-        if data["jobs"] != self.jobs:
-            self.jobs = data["jobs"]
-            selected = self.job_list.currentData()
-            self.job_list.clear()
-            for job in self.jobs:
-                self.job_list.addItem(
-                    f"{job['kind']} · {job['state']} · {job['checkpoint']}/{job['total']} {job['error'] or ''}".rstrip(),
-                    job["id"],
+            raw = QByteArray()
+            buf = QBuffer(raw)
+            buf.open(QIODevice.OpenModeFlag.WriteOnly)
+            if bitmap.isNull() or not bitmap.save(buf, "PNG") or raw.size() > MAX_PNG:
+                raise ValueError("source_unavailable")
+            self.access.require("image", req.epoch)
+            self.reply_capture(
+                req,
+                png=base64.b64encode(bytes(raw)).decode(),
+                metadata=dict(
+                    window_id=self.fixture_id,
+                    snapshot_id=req.id,
+                    captured_at=now(),
+                    width=bitmap.width(),
+                    height=bitmap.height(),
+                    device_pixel_ratio=self.fixture.devicePixelRatio(),
+                    source="marvin_probe_window",
+                ),
+            )
+        except ValueError as exc:
+            self.reply_capture(req, error=str(exc))
+        finally:
+            self.fixture.hide()
+            self.set_dialog({})
+
+    @Slot(int, str)
+    def tasks(self, before, category):
+        fields = dict(before=before, category=category)
+        self.request(
+            "task_list",
+            fields,
+            lambda page: self.taskPage.emit(dict(page, **fields)),
+            key=f"tasks-{before}-{category}",
+            trusted=True,
+        )
+
+    @Slot("QVariantMap")
+    def history(self, filters):
+        self.history_filter = dict(filters)
+        requested = dict(filters)
+
+        def show(data):
+            if requested == self.history_filter:
+                self.historyReady.emit(history_rows(data))
+            else:
+                self.history(self.history_filter)
+
+        self.request("history", requested, show, key="history-page", trusted=True)
+
+    @Slot(str)
+    def messageDetails(self, mid):
+        self.request(
+            "message_get",
+            {"id": mid},
+            lambda r: self.set_dialog(dict(r, kind="message")),
+            trusted=True,
+        )
+
+    @Slot(str)
+    def exportDiagnostics(self, path):
+        dest = QUrl(path).toLocalFile()
+        if not dest:
+            return
+        data = self.snapshot
+        tunnel = data.get("tunnel", {})
+        report = {
+            "version": 1,
+            "observed": now(),
+            "sqlite": data.get("sqlite"),
+            "mcp": data.get("mcp"),
+            "route": data.get("settings", {}).get("route", {}).get("mode"),
+            "tunnel": {
+                k: tunnel.get(k)
+                for k in (
+                    "proxy",
+                    "process",
+                    "client_version",
+                    "control_plane",
+                    "mcp_probe",
+                    "client_readiness",
                 )
-            index = self.job_list.findData(selected)
-            if index >= 0:
-                self.job_list.setCurrentIndex(index)
+            },
+            "modules": [
+                {k: m.get(k) for k in ("name", "state", "version", "error")}
+                for m in data.get("modules", [])
+            ],
+        }
+        self.schedule(
+            "report",
+            lambda: atomic_write(
+                Path(dest), json.dumps(report, ensure_ascii=False, indent=2).encode()
+            ),
+            lambda _: self.info.emit("Отчёт сохранён"),
+        )
+
+    @Slot(str)
+    def exportHistory(self, path):
+        dest = QUrl(path).toLocalFile()
+        if not dest:
+            return
+
+        def export():
+            rows, cursor = [], 0
+            while True:
+                page = history_rows(
+                    ipc.request(
+                        self.profile, "history", before=cursor, panel_token=self.token
+                    )
+                )
+                for row in page["items"]:
+                    if row["kind"] == "message":
+                        row["message"] = ipc.request(
+                            self.profile,
+                            "message_get",
+                            id=row["object_id"],
+                            panel_token=self.token,
+                        )
+                rows.extend(page["items"])
+                cursor = page["next"]
+                if not cursor:
+                    break
+            atomic_write(
+                Path(dest), json.dumps(rows, ensure_ascii=False, indent=2).encode()
+            )
+
+        self.schedule(
+            "export", export, lambda _: self.info.emit("История экспортирована")
+        )
+
+    @Slot(str, "QVariant")
+    def preference(self, key, value):
+        try:
+            updated = Preferences.model_validate(self.prefs.model_dump() | {key: value})
+        except ValueError:
+            self.error("Проверьте значение параметра оформления.")
+            return
+        self.prefs = updated
+        if key == "hotkey":
+            self.key_error = self.hotkey.install(value)
+        self.preferencesChanged.emit()
+        self.place_overlay()
+        # Serialize snapshots so a rapid sequence of settings edits ends with the newest.
+        self.schedule(
+            "prefs-" + uuid4().hex,
+            lambda: atomic_write(
+                self.prefs_path, updated.model_dump_json(indent=2).encode()
+            ),
+        )
+
+    @Slot(str, result="QVariantList")
+    def markdown(self, content):
+        return markdown_blocks(content)
+
+    @Slot(str)
+    def link(self, href):
+        url = QUrl(href)
+        if url.scheme().lower() in {"http", "https"} and url.host():
+            QDesktopServices.openUrl(url)
+
+    @Slot(str)
+    def copy(self, value):
+        self.app.clipboard().setText(value)
+        self.info.emit("Скопировано")
+
+    def screen_changed(self, *_):
+        for screen in self.app.screens():
+            if screen not in self.screens_connected:
+                self.screens_connected.add(screen)
+                screen.availableGeometryChanged.connect(self.place_overlay)
+                screen.logicalDotsPerInchChanged.connect(self.place_overlay)
+        self.preferencesChanged.emit()
+        self.place_overlay()
+
+    def place_overlay(self, *_):
+        screen = next(
+            (s for s in self.app.screens() if s.name() == self.prefs.screen),
+            self.app.primaryScreen(),
+        )
+        if not screen:
+            return
+        area = screen.availableGeometry()
+        margin = min(
+            self.prefs.offset,
+            max(0, (area.width() - 200) // 2),
+            max(0, (area.height() - 120) // 2),
+        )
+        self.overlay.setScreen(screen)
+        self.overlay.setProperty(
+            "availableHeight",
+            max(110, min(int(area.height() * 0.60), area.height() - 2 * margin)),
+        )
+        self.overlay.setWidth(max(1, min(self.prefs.width, area.width() - 2 * margin)))
+        self.overlay.setPosition(area.x() + margin, area.y() + margin)
+
+    def show_message(self, message):
+        self.message = message
+        self.acked = None
+        self.messageChanged.emit()
+        self.place_overlay()
+        self.overlay.show()
+        self.overlay.update()
+
+    @Slot()
+    def painted(self):
+        mid = self.message.get("id")
+        if mid and self.acked != mid and self.overlay.isExposed():
+            self.acked = mid
+            self.request(
+                "message_state",
+                dict(id=mid, state="displayed"),
+                key="paint-" + mid,
+                trusted=True,
+            )
+
+    @Slot()
+    def previewAnswer(self):
+        if self.message:
+            self.overlay.show()
+            return
+        self.show_message(
+            dict(
+                title="Окно ответов",
+                content_markdown="Здесь появится ответ, отправленный через marvin_show_message.",
+                persistent=False,
+            )
+        )
+
+    @Slot(str)
+    def closeAnswer(self, reason):
+        mid = self.message.get("id")
+        if mid and self.acked == mid:
+            self.request(
+                "message_state",
+                dict(id=mid, state="expired" if reason == "expired" else "dismissed"),
+                key="close-" + mid,
+                trusted=True,
+            )
+        self.overlay.hide()
+        self.message = {}
+        self.messageChanged.emit()
+        if reason == "history":
+            self.reveal()
+            self.navigate.emit("history")
+            if mid:
+                self.messageDetails(mid)
+
+    @Slot()
+    def reveal(self):
+        if self.window.visibility() == QQuickWindow.Visibility.Minimized:
+            self.window.showNormal()
+        else:
+            self.window.show()
+        self.window.raise_()
+        self.window.requestActivate()
+
+    def tray_activated(self, reason):
+        if reason == QSystemTrayIcon.ActivationReason.DoubleClick:
+            self.reveal()
+
+    @Slot()
+    def hideCenter(self):
+        if self.tray:
+            self.window.hide()
+        else:
+            self.window.showMinimized()
+
+    @Slot()
+    def quitRuntime(self):
+        self.access.configure(set())
+        self.request("shutdown")
+
+    def close(self):
+        self.closed = True
+        self.timer.stop()
+        self.access.configure(set())
+        self.app.removeNativeEventFilter(self.hotkey)
+        self.hotkey.close()
+        self.sensor_worker.submit(self.sensors.close)
+        self.sensor_worker.shutdown(wait=True)
+        self.executor.shutdown(wait=True)
+        self.channel.close()
+        delete(self.engine)
 
 
 def run_panel(channel, access, profile, focus, shutdown, panel_token):
     app = QApplication([])
+    app.setApplicationName("Marvin")
     panel = RuntimePanel(channel, access, profile, focus, shutdown, panel_token)
     try:
         app.exec()
     finally:
-        panel.disable()
-        panel.executor.shutdown(wait=False, cancel_futures=True)
-        channel.close()
+        panel.close()

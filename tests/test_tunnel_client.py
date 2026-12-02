@@ -109,13 +109,12 @@ class ClientTest(unittest.TestCase):
 
     def test_panel_keeps_selection_notice_separate_through_recovery(self):
         view = SimpleNamespace(
-            initial=False,
-            display_access=Mock(),
-            banner=Mock(),
-            client_notice=Mock(),
-            info=Mock(),
-            jobs=[],
-            form_error="",
+            snapshot={},
+            metrics={},
+            changed=Mock(),
+            follow_id=None,
+            problem="",
+            system_on=lambda: False,
         )
         tunnel = {
             "stage": None,
@@ -137,13 +136,13 @@ class ClientTest(unittest.TestCase):
             "mcp": "listening",
         }
         RuntimePanel.display(view, data)
-        view.banner.assert_called_once_with("HTTP 403")
-        view.client_notice.setVisible.assert_called_with(True)
-        self.assertIn(tunnel["notice"], view.client_notice.setText.call_args.args[0])
-        tunnel["error"] = None
+        self.assertEqual(view.snapshot["tunnel"]["error"], "HTTP 403")
+        self.assertEqual(view.snapshot["tunnel"]["notice"], tunnel["notice"])
+        data = {**data, "tunnel": {**tunnel, "error": None}}
         RuntimePanel.display(view, data)
-        view.banner.assert_called_with("")
-        view.client_notice.setVisible.assert_called_with(True)
+        self.assertIsNone(view.snapshot["tunnel"]["error"])
+        self.assertEqual(view.snapshot["tunnel"]["notice"], tunnel["notice"])
+        self.assertEqual(view.changed.emit.call_count, 2)
 
     def test_verified_fallback_cache_and_failed_replacement(self):
         data = b"test binary"

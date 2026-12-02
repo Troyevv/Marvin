@@ -113,6 +113,29 @@ class Jobs:
 
         return self.core.run(select)
 
+    def local_page(self, before, category):
+        filters = {
+            "all": "1",
+            "active": "state IN ('queued','running')",
+            "done": "state='succeeded'",
+            "attention": "state NOT IN ('queued','running','succeeded')",
+        }
+
+        def select(db):
+            rows = db.execute(
+                f"""SELECT rowid,id,kind,state,checkpoint,error,updated,
+                CASE WHEN kind='operation' THEN (SELECT count(*) FROM operation_steps WHERE operation_id=jobs.params)
+                ELSE 3 END AS total FROM jobs WHERE owner=? AND (?=0 OR rowid<?)
+                AND {filters[category]} ORDER BY rowid DESC LIMIT 21""",
+                (self.owner, before, before),
+            ).fetchall()
+            return {
+                "items": [dict(row) for row in rows[:20]],
+                "next": rows[19][0] if len(rows) > 20 else 0,
+            }
+
+        return self.core.run(select)
+
     def recent(self):
         return self.core.run(
             lambda db: [

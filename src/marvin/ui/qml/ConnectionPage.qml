@@ -1,0 +1,241 @@
+import QtQuick
+import QtQuick.Layouts
+import QtQuick.Controls.Basic
+
+GridLayout {
+    id: connection
+    columns: width < 850 ? 1 : 2
+    columnSpacing: 20
+    rowSpacing: 16
+    property bool loaded: false
+    property string mode: "direct"
+    function fill() {
+        const s = panel.state.settings;
+        if (!s || loaded)
+            return;
+        loaded = true;
+        mode = s.route.mode;
+        host.text = s.route.host;
+        port.text = String(s.route.port);
+        tunnelId.text = s.tunnel_id;
+        client.text = s.client_path === "tunnel-client" ? "" : s.client_path;
+    }
+    Component.onCompleted: fill()
+    Connections {
+        target: panel
+        function onChanged() {
+            connection.fill();
+        }
+        function onSelectedFile(path) {
+            client.text = path;
+        }
+    }
+    Card {
+        Layout.fillWidth: true
+        Layout.preferredWidth: 670
+        Layout.alignment: Qt.AlignTop
+        spacing: 15
+        Txt {
+            text: "Маршрут подключения"
+            size: 17
+            strong: true
+        }
+        Txt {
+            text: "Только для канала Marvin. Системные настройки Windows не меняются."
+            color: Theme.muted
+            Layout.fillWidth: true
+        }
+        GridLayout {
+            Layout.fillWidth: true
+            columns: connection.width < 600 ? 1 : 3
+            uniformCellWidths: true
+            columnSpacing: 8
+            Repeater {
+                model: [["direct", "Напрямую", "Без прокси"], ["http", "HTTP-прокси", "Через HTTP(S)"], ["socks5", "SOCKS5",
+                                                                                                         "Локальный прокси"]]
+                Card {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    pad: 10
+                    spacing: 2
+                    color: connection.mode === modelData[0] ? "#202638" : Theme.surface
+                    border.color: connection.mode === modelData[0] ? Theme.blue : Theme.border
+                    MarvinButton {
+                        text: modelData[1]
+                        variant: "link"
+                        typeSize: 14
+                        selected: connection.mode === modelData[0]
+                        onClicked: connection.mode = modelData[0]
+                    }
+                    Txt {
+                        text: modelData[2]
+                        color: Theme.muted
+                        size: 12
+                    }
+                    TapHandler {
+                        onTapped: connection.mode = modelData[0]
+                    }
+                }
+            }
+        }
+        RowLayout {
+            visible: connection.mode !== "direct"
+            Layout.fillWidth: true
+            Entry {
+                id: host
+                Layout.fillWidth: true
+                placeholderText: "Адрес прокси"
+            }
+            Entry {
+                id: port
+                Layout.preferredWidth: 78
+                placeholderText: "Порт"
+                validator: IntValidator {
+                    bottom: 1
+                    top: 65535
+                }
+            }
+        }
+        Notice {
+            Layout.fillWidth: true
+            message: "Если маршрут недоступен, Marvin покажет ошибку. Автоматического переключения на прямое соединение нет."
+        }
+        Txt {
+            text: "Secure MCP Tunnel"
+            strong: true
+            size: 16
+        }
+        Entry {
+            id: tunnelId
+            Layout.fillWidth: true
+            placeholderText: "Tunnel ID · tunnel_…"
+            Accessible.name: "Tunnel ID"
+        }
+        Entry {
+            id: key
+            Layout.fillWidth: true
+            placeholderText: "Ключ туннеля · пусто для сохранённого ключа"
+            echoMode: TextInput.Password
+            Accessible.name: "Ключ туннеля"
+        }
+        Txt {
+            text: "Официальный tunnel-client"
+            size: 13
+            color: Theme.muted
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            Entry {
+                id: client
+                placeholderText: "Автоматический подбор клиента"
+                Layout.fillWidth: true
+            }
+            MarvinButton {
+                glyph: "folder-open"
+                hint: "Выбрать файл клиента"
+                onClicked: panel.browseClient()
+            }
+        }
+        Flow {
+            Layout.fillWidth: true
+            Layout.preferredHeight: childrenRect.height
+            spacing: 8
+            MarvinButton {
+                text: "Проверить маршрут"
+                glyph: "arrows-clockwise"
+                enabled: !panel.action
+                onClicked: panel.testRoute(connection.mode, host.text, Number(port.text))
+            }
+            MarvinButton {
+                text: "Сохранить и подключить"
+                variant: "primary"
+                enabled: connection.loaded && !panel.action
+                onClicked: {
+                    panel.connectTunnel({
+                                            tunnel_id: tunnelId.text.trim(),
+                                            client_path: client.text.trim() || "tunnel-client",
+                                            route: {
+                                                mode: connection.mode,
+                                                host: host.text.trim() || "127.0.0.1",
+                                                port: Number(port.text) || 1080
+                                            },
+                                            connect_at_start: true
+                                        }, key.text);
+                    key.clear();
+                }
+            }
+        }
+    }
+    ColumnLayout {
+        Layout.fillWidth: true
+        Layout.preferredWidth: 370
+        Layout.alignment: Qt.AlignTop
+        spacing: 16
+        Card {
+            Layout.fillWidth: true
+            spacing: 14
+            SectionTitle {
+                Layout.fillWidth: true
+                title: "Состояние соединения"
+                glyph: "plugs-connected"
+            }
+            Repeater {
+                model: [["Локальный runtime", panel.state.pid ? "Работает" : "Ожидание"], ["Локальный MCP",
+                                                                                           panel.state.mcp
+                                                                                           === "listening" ? "Доступен" :
+                                                                                                             "Ожидание"],
+                    ["Проверка прокси", Theme.status(shell.tunnel.proxy)], ["Канал OpenAI", Theme.status(
+                                                                                shell.tunnel.control_plane)],
+                    ["Процесс клиента", Theme.status(shell.tunnel.process)], ["Готовность", Theme.status(
+                                                                                  shell.tunnel.client_readiness)],
+                    ["MCP через клиент", Theme.status(shell.tunnel.mcp_probe)]]
+                Pair {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    label: modelData[0]
+                    value: modelData[1]
+                }
+            }
+            Notice {
+                Layout.fillWidth: true
+                visible: !!shell.tunnel.error
+                warning: true
+                message: shell.tunnel.error || ""
+            }
+            Txt {
+                visible: !!shell.tunnel.notice || !!shell.tunnel.stage
+                text: [shell.tunnel.stage, shell.tunnel.notice].filter(Boolean).join("\n")
+                Layout.fillWidth: true
+                color: Theme.amber
+            }
+            MarvinButton {
+                text: "Отключить туннель"
+                glyph: "link-break"
+                onClicked: panel.stopAccess()
+            }
+        }
+        Card {
+            Layout.fillWidth: true
+            SectionTitle {
+                Layout.fillWidth: true
+                title: "Нативный исполнитель"
+                glyph: "shield-check"
+            }
+            Txt {
+                text: panel.state.helper?.message || "Ожидание состояния"
+                color: Theme.muted
+                Layout.fillWidth: true
+            }
+            MarvinButton {
+                visible: panel.state.helper?.retry || false
+                text: "Повторить подготовку"
+                onClicked: panel.retryHelper()
+            }
+            MarvinButton {
+                text: "Открыть разрешения"
+                variant: "link"
+                onClicked: shell.go("settings", "", 1)
+            }
+        }
+    }
+}

@@ -66,6 +66,22 @@ jobs:
       - name: Integration tests
         working-directory: 'Marvin исходники'
         run: uv run --no-sync python -m unittest discover -s tests -v
+      - name: Capture native Windows control center and verify MCP delivery
+        if: runner.os == 'Windows' && matrix.client == '0.0.21'
+        working-directory: 'Marvin исходники'
+        timeout-minutes: 4
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: windows
+          QT_QUICK_BACKEND: software
+        run: uv run --no-sync python tests/control_center_capture.py "${{ runner.temp }}/control-center"
+      - name: Publish Windows visual evidence
+        if: always() && runner.os == 'Windows' && matrix.client == '0.0.21'
+        uses: actions/upload-artifact@v4
+        with:
+          name: R1.4-Windows-QML
+          path: ${{ runner.temp }}/control-center
+          if-no-files-found: warn
       - name: Publish x64 build for maintainers
         if: runner.os == 'Windows' && matrix.client == '0.0.13'
         uses: actions/upload-artifact@v4

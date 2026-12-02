@@ -1,0 +1,346 @@
+"""Exercise the production QML against an isolated runtime and loopback MCP.
+
+Run with a new output directory. The plan scenario uses an in-memory registry.
+No production entry point imports this driver.
+"""
+
+import argparse
+import json
+import multiprocessing
+import os
+import socket
+import sys
+import tempfile
+import time
+import traceback
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from unittest.mock import patch
+
+import httpx
+from PySide6.QtCore import QPointF, Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+
+from marvin import runtime
+from marvin.ui.panel import RuntimePanel
+from test_operations import Markers
+
+
+class CaptureMarkers(Markers):
+    """Exercise native progress and error screens with deterministic effects in memory."""
+
+    def apply(self, plan, step, digest, authorize):
+        if plan.idempotency_key == "visual-approval":
+            time.sleep(1.6)
+        if plan.idempotency_key == "visual-failure" or (
+            plan.idempotency_key == "visual-partial" and step.slot == "B"
+        ):
+            raise ValueError("stale_target")
+        super().apply(plan, step, digest, authorize)
+
+
+def visual_item(window, name):
+    def walk(item):
+        if item.objectName() == name and item.isVisible():
+            return item
+        for child in item.childItems():
+            result = walk(child)
+            if result is not None:
+                return result
+
+    item = walk(window.contentItem())
+    if item is None:
+        raise AssertionError("Не найден элемент " + name)
+    return item
+
+
+def click(window, name):
+    item = visual_item(window, name)
+    assert item.isEnabled(), name
+    pos = item.mapToScene(QPointF(item.width() / 2, item.height() / 2)).toPoint()
+    QTest.mouseClick(
+        window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, pos
+    )
+
+
+def capture_panel(channel, access, profile, focus, shutdown, token):
+    out = Path(os.environ["MARVIN_CAPTURE_DEST"])
+    app = QApplication([])
+    panel = RuntimePanel(channel, access, profile, focus, shutdown, token)
+    win = panel.window
+    win.resize(1272, 890)
+    pool = ThreadPoolExecutor(max_workers=2)
+
+    def spin(seconds=0.15):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            app.processEvents()
+            time.sleep(0.006)
+
+    def wait(check, timeout=15):
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            spin(0.04)
+            if check():
+                return
+        raise AssertionError("Ожидание: " + str(check))
+
+    def shot(name, window=win):
+        # Each image is a render at its target geometry, never a scaled screenshot.
+        original = window.size()
+        if window is win:
+            sizes = [(1440, 960), (1100, 800), (768, 650)]
+        elif window is panel.overlay:
+            sizes = [(600, None), (490, None), (360, None)]
+        else:
+            sizes = [(680, 780), (580, 640), (445, 520)]
+        for folder, (width, height) in zip(
+            ("wide", "medium", "compact"), sizes, strict=True
+        ):
+            if height:
+                window.resize(width, height)
+            else:
+                window.setWidth(width)
+            spin(0.12)
+            img = window.grabWindow()
+            assert not img.isNull() and img.width() > 100
+            directory = out / folder
+            directory.mkdir(exist_ok=True)
+            assert img.save(str(directory / (name + ".png")))
+        window.resize(original)
+        spin(0.10)
+
+    url = "http://127.0.0.1:" + os.environ["MARVIN_CAPTURE_PORT"] + "/mcp"
+
+    def remote(name, args):
+        def post():
+            with httpx.Client(trust_env=False, timeout=36) as http:
+                return http.post(
+                    url,
+                    headers={"Accept": "application/json, text/event-stream"},
+                    json={
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "method": "tools/call",
+                        "params": {"name": name, "arguments": args},
+                    },
+                ).json()["result"]
+
+        return pool.submit(post)
+
+    def call(name, args):
+        job = remote(name, args)
+        wait(job.done)
+        result = job.result()
+        assert not result["isError"], result
+        return result["structuredContent"]["data"]
+
+    try:
+        wait(lambda: panel.metrics.get("cpu") is not None and panel.recent)
+        shot("overview")
+        if panel.tray:
+            win.close()
+            spin()
+            assert not win.isVisible() and panel.snapshot.get("pid")
+            panel.tray_activated(panel.tray.ActivationReason.DoubleClick)
+            wait(win.isVisible)
+            (out / "tray.txt").write_text(
+                "Закрытие скрыло окно, двойной клик открыл тот же центр.",
+                encoding="utf8",
+            )
+        for key in ["modules", "tasks", "history", "settings"]:
+            click(win, "nav-" + key)
+            spin(0.3)
+            shot(key)
+        for i in range(5):
+            click(win, "tab-" + str(i))
+            shot("settings-" + str(i))
+        for name, total in [("system", 8), ("edgpt", 7), ("desktop", 0)]:
+            win.go("modules", name, 0)
+            shot(name)
+            for i in range(total):
+                click(win, "tab-" + str(i))
+                shot(name + "-" + str(i))
+        win.go("overview", "", 0)
+        win.resize(768, 650)
+        shot("overview-768")
+        win.resize(1272, 890)
+        for zoom in (125, 150):
+            panel.preference("scale", zoom)
+            shot("scale-" + str(zoom))
+        panel.preference("scale", 100)
+        panel.module("edgpt", False)
+        wait(
+            lambda: any(
+                m["name"] == "edgpt" and m["state"] == "stopped"
+                for m in panel.snapshot["modules"]
+            )
+        )
+        assert not panel.access.enabled("edgpt")
+        shot("module-off")
+        panel.module("edgpt", True)
+        wait(lambda: panel.access.enabled("edgpt"))
+        win.go("settings", "", 0)
+        panel.connectTunnel({"tunnel_id": "invalid"}, "")
+        shot("connection-error")
+        assert panel.problem
+        panel.clearError()
+        panel.grant("message", True)
+        payload = dict(
+            message_id="acceptance-message",
+            title="Проверка доставки",
+            source="Приёмочный стенд",
+            content_markdown="## Локальная проверка\n\nОтвет **сохранён** в истории.\n\n| Этап | Состояние |\n| --- | --- |\n| Доставка | Принято |\n\n1. Проверить таблицу.\n2. Скопировать ответ.\n\n> Открытие истории сохраняет текст сообщения.\n\n```text\nmessage_id = acceptance-message\n```",
+            persistent=True,
+        )
+        panel.preference("dnd", True)
+        assert call("marvin_show_message", payload)["delivery"] == "queued"
+        assert not panel.overlay.isVisible()
+        foreground = None
+        if os.name == "nt" and app.platformName() == "windows":
+            import win32gui
+
+            win.showNormal()
+            win.requestActivate()
+            spin(0.3)
+            foreground = win32gui.GetForegroundWindow()
+        panel.preference("dnd", False)
+        wait(lambda: panel.overlay.isExposed() and panel.acked == "acceptance-message")
+        spin(0.4)
+        assert (
+            call("marvin_get_message_status", {"message_id": payload["message_id"]})[
+                "delivery"
+            ]
+            == "displayed"
+        )
+        assert call("marvin_show_message", payload)["delivery"] == "displayed"
+        if foreground:
+            import win32gui
+
+            assert win32gui.GetForegroundWindow() == foreground
+            (out / "focus.txt").write_text(
+                "При появлении карточки HWND активного окна сохранился.",
+                encoding="utf8",
+            )
+        shot("answer", panel.overlay)
+        panel.closeAnswer("history")
+        wait(lambda: panel.dialog.get("kind") == "message")
+        shot("message-history", panel.consent)
+        panel.closeDialog()
+        panel.grant("image", True)
+        image_request = remote("probe_get_image", {"response_format": "image"})
+        wait(lambda: panel.dialog.get("kind") == "capture")
+        shot("capture-consent", panel.consent)
+        click(panel.consent, "declineDecision")
+        wait(image_request.done)
+        assert image_request.result()["isError"]
+        panel.grant("operations", True)
+        operation = call(
+            "system_prepare_probe_markers",
+            dict(
+                idempotency_key="visual-approval",
+                scope="user",
+                slots=["A", "B"],
+                value=1,
+            ),
+        )
+        wait(lambda: panel.dialog.get("kind") == "plan")
+        shot("plan", panel.consent)
+        click(panel.consent, "approveDecision")
+        wait(lambda: panel.dialog.get("state") in {"approved", "running"})
+        shot("progress", panel.consent)
+        wait(lambda: panel.dialog.get("state") == "succeeded", 20)
+        shot("result", panel.consent)
+        panel.rollback(operation["plan"]["operation_id"])
+        wait(
+            lambda: (
+                panel.dialog.get("kind") == "plan"
+                and panel.dialog["plan"]["rollback_of"]
+            )
+        )
+        shot("rollback", panel.consent)
+        click(panel.consent, "declineDecision")
+        wait(lambda: panel.dialog.get("state") == "cancelled")
+        shot("declined", panel.consent)
+        panel.closeDialog()
+        call(
+            "operations_prepare_rollback",
+            {
+                "operation_id": operation["plan"]["operation_id"],
+                "idempotency_key": "visual-undo",
+            },
+        )
+        wait(lambda: panel.dialog.get("kind") == "plan")
+        click(panel.consent, "approveDecision")
+        wait(lambda: panel.dialog.get("state") == "succeeded")
+        shot("restored", panel.consent)
+        panel.closeDialog()
+        for key, expected in [
+            ("visual-failure", "failed"),
+            ("visual-partial", "partially_succeeded"),
+        ]:
+            call(
+                "system_prepare_probe_markers",
+                dict(idempotency_key=key, scope="user", slots=["A", "B"], value=1),
+            )
+            wait(lambda: panel.dialog.get("kind") == "plan")
+            click(panel.consent, "approveDecision")
+            wait(lambda: panel.dialog.get("state") == expected)
+            shot(key, panel.consent)
+            panel.closeDialog()
+        win.go("tasks", "", 0)
+        shot("tasks-completed")
+        win.go("history", "", 0)
+        spin(0.4)
+        shot("history-completed")
+        (out / "verified.txt").write_text(
+            "Проверки QML и loopback MCP пройдены. Реестр для планов изолирован.",
+            encoding="utf8",
+        )
+    except BaseException:
+        (out / "failure.txt").write_text(traceback.format_exc(), encoding="utf8")
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+        panel.quitRuntime()
+        spin(1)
+        panel.close()
+
+
+def launch(profile, port):
+    with (
+        patch.object(runtime, "run_panel", capture_panel),
+        patch("marvin.core.operations.MarkerRegistry", CaptureMarkers),
+    ):
+        import asyncio
+        from PySide6.QtCore import QCoreApplication
+        from marvin.core.config import prepare_profile
+
+        app = QCoreApplication([])
+        prepare_profile(profile)
+        asyncio.run(runtime.run(profile, False, port))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("directory", type=Path)
+    dest = parser.parse_args().directory.resolve()
+    dest.mkdir(parents=True, exist_ok=True)
+    if any(dest.iterdir()):
+        raise SystemExit("Для снимков нужен пустой каталог.")
+    with tempfile.TemporaryDirectory() as tmp:
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        os.environ.update(
+            MARVIN_CAPTURE_DEST=str(dest),
+            MARVIN_CAPTURE_PORT=str(port),
+            ELITE_JOURNAL_DIR=str(Path(tmp) / "Journal"),
+        )
+        launch(Path(tmp), port)
+    if not (dest / "verified.txt").exists():
+        raise SystemExit(
+            (dest / "failure.txt").read_text()
+            if (dest / "failure.txt").exists()
+            else "UI завершён до проверки"
+        )

@@ -265,6 +265,7 @@ class Operations:
                 slots = ", ".join(step.slot for step in op.plan.steps)
                 items.append(
                     {
+                        "id": op.plan.operation_id,
                         "title": f"{goal} DWORD {hive} · {slots}",
                         "state": op.state,
                         "verified": op.steps.count("applied"),

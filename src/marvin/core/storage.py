@@ -1,5 +1,6 @@
 """One serialized connection per store. Online backups include committed WAL pages."""
 
+import hashlib
 import os
 import tempfile
 import threading
@@ -28,6 +29,12 @@ SCHEMAS = {
                 "CREATE TABLE module_policy (name TEXT PRIMARY KEY, enabled INTEGER NOT NULL)",
                 "CREATE TABLE operations (id TEXT PRIMARY KEY, owner TEXT NOT NULL, kind TEXT NOT NULL, request_key TEXT NOT NULL, payload TEXT NOT NULL, manifest TEXT NOT NULL, digest TEXT NOT NULL, epoch INTEGER NOT NULL, state TEXT NOT NULL, error TEXT, task_id TEXT UNIQUE REFERENCES jobs(id), decision_hash TEXT, decision_at TEXT, UNIQUE(owner,kind,request_key))",
                 "CREATE TABLE operation_steps (operation_id TEXT NOT NULL, ordinal INTEGER NOT NULL, state TEXT NOT NULL, PRIMARY KEY(operation_id,ordinal))",
+            ),
+            (
+                "CREATE TABLE local_preferences (name TEXT PRIMARY KEY, value TEXT NOT NULL)",
+                "CREATE TABLE expired_messages (id TEXT PRIMARY KEY, digest TEXT NOT NULL, delivery TEXT NOT NULL)",
+                "CREATE INDEX audit_event_object ON audit(event,object_id)",
+                "CREATE INDEX messages_delivery ON messages(delivery)",
             ),
         ),
     ),
@@ -217,6 +224,16 @@ class Outbox:
     def accept(self, message_id, payload, authorize):
         def apply(db):
             authorize()
+            old = db.execute(
+                "SELECT digest, delivery FROM expired_messages WHERE id=?",
+                (message_id,),
+            ).fetchone()
+            if old:
+                if old["digest"] != hashlib.sha256(payload.encode()).hexdigest():
+                    raise ValueError("conflict")
+                return Receipt(
+                    message_id=message_id, status="accepted", delivery=old["delivery"]
+                )
             added = db.execute(
                 "INSERT OR IGNORE INTO messages VALUES (?,?,'queued')",
                 (message_id, payload),
@@ -242,7 +259,8 @@ class Outbox:
     def status(self, message_id):
         def read(db):
             row = db.execute(
-                "SELECT delivery FROM messages WHERE id=?", (message_id,)
+                "SELECT delivery FROM messages WHERE id=? UNION ALL SELECT delivery FROM expired_messages WHERE id=?",
+                (message_id, message_id),
             ).fetchone()
             if row is None:
                 raise ValueError("source_unavailable")

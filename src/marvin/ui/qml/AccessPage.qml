@@ -1,0 +1,140 @@
+import QtQuick
+import QtQuick.Layouts
+
+ColumnLayout {
+    id: accessPage
+    spacing: 18
+    Card {
+        Layout.fillWidth: true
+        pad: 18
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 14
+            Tile {
+                glyph: "shield-check"
+            }
+            ColumnLayout {
+                Layout.fillWidth: true
+                Txt {
+                    text: "Удалённый доступ"
+                    strong: true
+                    size: 17
+                }
+                Txt {
+                    text: panel.grants.some(g => g.enabled) ? "ChatGPT может запрашивать разрешённые инструменты." :
+                                                              "Разрешения выключены. Локальные модули продолжают работу."
+                    color: Theme.muted
+                    Layout.fillWidth: true
+                }
+            }
+            MarvinButton {
+                text: "Отключить доступ"
+                glyph: "power"
+                variant: "danger"
+                onClicked: panel.stopAccess()
+            }
+        }
+    }
+    GridLayout {
+        Layout.fillWidth: true
+        columns: accessPage.width < 720 ? 1 : 2
+        uniformCellWidths: true
+        columnSpacing: 18
+        rowSpacing: 16
+        Card {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            spacing: 16
+            Txt {
+                text: "Система"
+                size: 17
+                strong: true
+            }
+            GrantRow {
+                Layout.fillWidth: true
+                grantName: "operations"
+                description: "Каждый план требует отдельного подтверждения."
+            }
+            GrantRow {
+                Layout.fillWidth: true
+                grantName: "jobs"
+            }
+        }
+        Card {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            spacing: 16
+            Txt {
+                text: "EDGPT"
+                size: 17
+                strong: true
+            }
+            GrantRow {
+                Layout.fillWidth: true
+                grantName: "edgpt_read"
+            }
+            SettingRow {
+                Layout.fillWidth: true
+                title: "Вести личный справочник"
+                description: "Запись заметок · R2"
+                Switcher {
+                    enabled: false
+                    label: "Вести справочник"
+                }
+            }
+        }
+    }
+    Card {
+        Layout.fillWidth: true
+        spacing: 16
+        Txt {
+            text: "Чувствительные данные"
+            size: 17
+            strong: true
+        }
+        GrantRow {
+            Layout.fillWidth: true
+            grantName: "image"
+            description: "Один снимок тестового окна после отдельного решения."
+        }
+        SettingRow {
+            Layout.fillWidth: true
+            title: "Содержимое файлов"
+            description: "Конкретный файл и диапазон · R3"
+            Switcher {
+                enabled: false
+                label: "Содержимое файлов"
+            }
+        }
+        SettingRow {
+            Layout.fillWidth: true
+            title: "Буфер обмена"
+            description: "Отдельное согласие на передачу · R4"
+            Switcher {
+                enabled: false
+                label: "Буфер обмена"
+            }
+        }
+        Notice {
+            Layout.fillWidth: true
+            message: "Кто отправил запрос через туннель, неизвестно. Следующая передача требует нового решения."
+        }
+    }
+    Card {
+        Layout.fillWidth: true
+        spacing: 14
+        Txt {
+            text: "Ядро и сообщения"
+            size: 17
+            strong: true
+        }
+        Repeater {
+            model: ["message", "read", "write"]
+            GrantRow {
+                required property string modelData
+                Layout.fillWidth: true
+                grantName: modelData
+            }
+        }
+    }
+}

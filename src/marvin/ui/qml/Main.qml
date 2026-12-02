@@ -1,0 +1,405 @@
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Layouts
+import QtQuick.Window
+import "."
+
+ApplicationWindow {
+    id: shell
+    objectName: "controlCenter"
+    title: "Marvin · Центр управления"
+    visible: true
+    flags: Qt.Window | Qt.FramelessWindowHint | Qt.WindowMinMaxButtonsHint
+    width: Math.min(1272, Screen.desktopAvailableWidth)
+    height: Math.min(920, Screen.desktopAvailableHeight)
+    minimumWidth: Math.min(470, Screen.desktopAvailableWidth)
+    minimumHeight: Math.min(350, Screen.desktopAvailableHeight)
+    color: Theme.bg
+    font.family: Theme.family
+    palette.window: Theme.surface
+    palette.base: "#15171b"
+    palette.text: Theme.text
+    palette.button: Theme.raised
+    palette.buttonText: Theme.text
+    palette.highlight: "#536aab"
+    palette.windowText: Theme.text
+    property string page: "overview"
+    property string moduleId: ""
+    property int settingsTab: 0
+    property int period: 60
+    property var modules: panel.state.modules || []
+    property var jobs: panel.state.jobs || []
+    property var operations: panel.state.operation_activity || []
+    property var tunnel: panel.state.tunnel || ({})
+    property int activeModules: modules.filter(m => m.state === "running").length
+    property int working: panel.state.counts?.active || 0
+    property bool connected: (tunnel.control_plane || "").startsWith("ok/")
+    property real zoom: panel.preferences.scale / 100
+    function go(dest, module, tab) {
+        moduleId = module || "";
+        if (dest === "settings")
+            settingsTab = tab || 0;
+        page = dest;
+        scroller.contentY = 0;
+        updateMonitor();
+    }
+    function updateMonitor() {
+        panel.monitor(page === "overview" || (page === "modules" && (moduleId === "system" || !moduleId)), period);
+    }
+    function inspect(row) {
+        if (row.kind === "message")
+            panel.messageDetails(row.object_id);
+        else if (row.event.startsWith("operation.") || row.event.startsWith("step."))
+            panel.operationDetails(row.object_id);
+        else if (row.event.startsWith("job."))
+            panel.jobDetails(row.object_id);
+        else {
+            auditDetail.entry = row;
+            auditDetail.open();
+        }
+    }
+    onPeriodChanged: updateMonitor()
+    onClosing: function (close) {
+        close.accepted = false;
+        panel.hideCenter();
+    }
+    Connections {
+        target: panel
+        function onNavigate(dest) {
+            shell.go(dest);
+        }
+        function onInfo(message) {
+            toast.text = message;
+            toastTimer.restart();
+        }
+    }
+    Item {
+        id: frame
+        width: shell.width / shell.zoom
+        height: shell.height / shell.zoom
+        scale: shell.zoom
+        transformOrigin: Item.TopLeft
+        ColumnLayout {
+            anchors.fill: parent
+            spacing: 0
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 51
+                color: "#17191d"
+                MouseArea {
+                    anchors.fill: parent
+                    onPressed: shell.startSystemMove()
+                    onDoubleClicked: shell.visibility === Window.Maximized ? shell.showNormal() : shell.showMaximized()
+                }
+                RowLayout {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 23
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 8
+                    Glyph {
+                        symbol: "circuitry"
+                        color: "#b5c5fc"
+                        width: 24
+                        height: 24
+                    }
+                    Txt {
+                        text: "marvin"
+                        size: 22
+                        strong: true
+                        font.letterSpacing: -.6
+                    }
+                    Badge {
+                        text: "v1"
+                    }
+                }
+                Txt {
+                    anchors.centerIn: parent
+                    text: "Центр управления"
+                    size: 13
+                    color: Theme.muted
+                    visible: frame.width > 570
+                }
+                Row {
+                    anchors.right: parent.right
+                    height: parent.height
+                    Repeater {
+                        model: ["minus", "corners-out", "x"]
+                        MarvinButton {
+                            required property string modelData
+                            required property int index
+                            width: 45
+                            height: 51
+                            glyph: modelData
+                            variant: "ghost"
+                            hint: ["Свернуть", "Изменить размер окна", "Скрыть центр управления"][index]
+                            onClicked: index === 0 ? shell.showMinimized() : index === 2 ? panel.hideCenter() :
+                                                                                           shell.visibility
+                                                                                           === Window.Maximized
+                                                                                           ? shell.showNormal() :
+                                                                                             shell.showMaximized()
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: frame.width < 880 ? 97 : 67
+                color: "#15171b"
+                Row {
+                    id: navigation
+                    x: frame.width < 760 ? 8 : 24
+                    y: 0
+                    height: frame.width < 880 ? 49 : parent.height
+                    spacing: frame.width < 900 ? 1 : 13
+                    Repeater {
+                        model: [["overview", "Обзор", "squares-four"], ["modules", "Модули", "cube"], ["tasks", "Задачи",
+                                                                                                       "stack"], ["history",
+                                                                                                                  "История",
+                                                                                                                  "clock-counter-clockwise"],
+                            ["settings", "Настройки", "gear-six"]]
+                        Item {
+                            required property var modelData
+                            height: navigation.height
+                            width: navBtn.implicitWidth
+                            MarvinButton {
+                                id: navBtn
+                                objectName: "nav-" + modelData[0]
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: frame.width < 460 ? "" : modelData[1] + (modelData[0] === "tasks" && shell.working
+                                                                               ? "  " + shell.working : "")
+                                glyph: frame.width < 600 && frame.width >= 460 ? "" : modelData[2]
+                                hint: frame.width < 460 ? modelData[1] : ""
+                                variant: "ghost"
+                                selected: shell.page === modelData[0]
+                                typeSize: 14
+                                ink: selected ? "#b4c5ff" : Theme.muted
+                                onClicked: shell.go(modelData[0])
+                            }
+                            Rectangle {
+                                anchors.bottom: parent.bottom
+                                width: parent.width
+                                height: 2
+                                color: Theme.blue
+                                visible: shell.page === modelData[0]
+                            }
+                        }
+                    }
+                }
+                RowLayout {
+                    anchors.right: parent.right
+                    anchors.rightMargin: frame.width < 800 ? 6 : 24
+                    y: frame.width < 880 ? 49 : 0
+                    height: frame.width < 880 ? 45 : parent.height
+                    spacing: 5
+                    MarvinButton {
+                        text: shell.connected ? "●  Подключено" : "●  Отключено"
+                        typeSize: 13
+                        variant: "ghost"
+                        ink: shell.connected ? Theme.green : Theme.amber
+                        onClicked: shell.go("settings")
+                    }
+                    MarvinButton {
+                        glyph: "stop-circle"
+                        text: "Стоп"
+                        typeSize: 13
+                        ink: "#d09a9f"
+                        variant: "ghost"
+                        hint: "Немедленно отключить удалённый доступ"
+                        onClicked: panel.stopAccess()
+                    }
+                }
+                Rectangle {
+                    anchors.bottom: parent.bottom
+                    width: parent.width
+                    height: 1
+                    color: Theme.border
+                }
+            }
+            Flickable {
+                id: scroller
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                contentWidth: width
+                contentHeight: content.implicitHeight + 2 * content.y
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar {}
+                ColumnLayout {
+                    id: content
+                    x: frame.width < 800 ? 16 : 32
+                    y: frame.width < 800 ? 20 : 30
+                    width: scroller.width - 2 * x
+                    spacing: 18
+                    Notice {
+                        Layout.fillWidth: true
+                        visible: !!panel.errorText
+                        warning: true
+                        message: panel.errorText
+                        MarvinButton {
+                            text: "Закрыть"
+                            variant: "link"
+                            onClicked: panel.clearError()
+                        }
+                    }
+                    Loader {
+                        id: mainLoader
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: item ? item.implicitHeight : 0
+                        source: ({
+                                     overview: "Overview.qml",
+                                     modules: shell.moduleId ? "ModuleDetail.qml" : "Catalog.qml",
+                                     tasks: "Tasks.qml",
+                                     history: "History.qml",
+                                     settings: "SettingsPage.qml"
+                                 })[shell.page]
+                    }
+                }
+            }
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 39
+                color: "#15171a"
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 22
+                    anchors.rightMargin: 14
+                    spacing: 12
+                    Rectangle {
+                        width: 6
+                        height: 6
+                        radius: 3
+                        color: panel.state.pid ? Theme.green : Theme.amber
+                    }
+                    Txt {
+                        text: panel.state.pid ? "Runtime работает" : "Ожидание runtime"
+                        color: Theme.muted
+                        size: 13
+                    }
+                    Txt {
+                        text: "│   Локальный профиль"
+                        color: Theme.muted
+                        size: 13
+                    }
+                    Item {
+                        Layout.fillWidth: true
+                    }
+                    MarvinButton {
+                        glyph: "tray"
+                        hint: "Меню Marvin"
+                        variant: "ghost"
+                        onClicked: localMenu.open()
+                    }
+                }
+                Menu {
+                    id: localMenu
+                    x: parent.width - width - 8
+                    y: -height
+                    MenuItem {
+                        text: "Скрыть центр управления"
+                        onTriggered: panel.hideCenter()
+                    }
+                    MenuItem {
+                        text: "Приостановить ввод · нет сеанса"
+                        enabled: false
+                    }
+                    MenuItem {
+                        text: "Отключить удалённый доступ"
+                        onTriggered: panel.stopAccess()
+                    }
+                    MenuItem {
+                        text: "Завершить Marvin"
+                        onTriggered: panel.quitRuntime()
+                    }
+                }
+            }
+        }
+        Badge {
+            id: toast
+            visible: toastTimer.running
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 44
+            color: "#292f3b"
+            ink: Theme.text
+        }
+        Timer {
+            id: toastTimer
+            interval: 2500
+        }
+    }
+    Repeater {
+        model: [Qt.LeftEdge, Qt.RightEdge, Qt.TopEdge, Qt.BottomEdge, Qt.LeftEdge | Qt.TopEdge, Qt.RightEdge
+            | Qt.TopEdge, Qt.LeftEdge | Qt.BottomEdge, Qt.RightEdge | Qt.BottomEdge]
+        MouseArea {
+            required property int modelData
+            width: (modelData & (Qt.LeftEdge | Qt.RightEdge)) ? 5 : shell.width - 10
+            height: (modelData & (Qt.TopEdge | Qt.BottomEdge)) ? 5 : shell.height - 10
+            x: modelData & Qt.RightEdge ? shell.width - width : modelData & Qt.LeftEdge ? 0 : 5
+            y: modelData & Qt.BottomEdge ? shell.height - height : modelData & Qt.TopEdge ? 0 : 5
+            cursorShape: width === 5 && height === 5 ? Qt.SizeFDiagCursor : width === 5 ? Qt.SizeHorCursor :
+                                                                                          Qt.SizeVerCursor
+            enabled: shell.visibility !== Window.Maximized
+            onPressed: shell.startSystemResize(modelData)
+        }
+    }
+    Popup {
+        id: auditDetail
+        property var entry: ({})
+        anchors.centerIn: parent
+        width: Math.min(shell.width - 45, 490)
+        modal: true
+        padding: 22
+        background: Rectangle {
+            color: Theme.surface
+            radius: 10
+            border.color: Theme.border
+        }
+        contentItem: ColumnLayout {
+            spacing: 14
+            Txt {
+                text: auditDetail.entry.title || ""
+                size: 19
+                strong: true
+            }
+            Pair {
+                Layout.fillWidth: true
+                label: "Объект"
+                value: auditDetail.entry.subject || "—"
+            }
+            Pair {
+                Layout.fillWidth: true
+                label: "Время"
+                value: Theme.stamp(auditDetail.entry.at)
+            }
+            MarvinButton {
+                text: "Закрыть"
+                onClicked: auditDetail.close()
+            }
+        }
+    }
+    AnswerWindow {}
+    DecisionWindow {}
+    Window {
+        id: fixtureWindow
+        objectName: "probeFixture"
+        property string code: ""
+        title: "Marvin R1.1 · Тестовое окно"
+        width: 480
+        height: 260
+        color: Theme.bg
+        visible: false
+        Column {
+            anchors.centerIn: parent
+            spacing: 15
+            Txt {
+                text: "Marvin R1.1  ·  " + fixtureWindow.code
+                size: 26
+                strong: true
+            }
+            Txt {
+                text: "Проверка передачи пикселей"
+                color: Theme.muted
+            }
+        }
+    }
+}
