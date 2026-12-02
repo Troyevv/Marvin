@@ -43,7 +43,7 @@ def click_registered_icon(windows):
             continue
         klass = win32gui.GetClassName(root)
         in_overflow = klass in ("NotifyIconOverflowWindow", "TopLevelWindowForOverflowXamlIsland")
-        if in_overflow or (klass == "Shell_TrayWnd" and hr == 0):
+        if in_overflow:
             mouse.double_click(coords=point)
             return True
     return False
@@ -69,7 +69,7 @@ def open_from_notification_area(assistant, windows):
             for window in desktop.windows(class_name=klass) if window.is_visible()
         )
 
-    if click_registered_icon(windows) or overflow() or activate(taskbars[0]):
+    if overflow() or click_registered_icon(windows) or activate(taskbars[0]):
         return True
     for button in taskbars[0].descendants(control_type="Button"):
         if "hidden icons" in button.window_text().lower():
@@ -122,6 +122,16 @@ def record(profile, target, assistant):
         return next((hwnd for hwnd, title, shown in windows()
                      if shown and title.startswith(assistant.upper() + " · Центр управления")), None)
 
+    def open_and_wait():
+        for attempt in range(3):
+            open_from_notification_area(assistant, windows)
+            deadline = time.monotonic() + 1.3
+            while time.monotonic() < deadline:
+                if visible():
+                    return visible()
+                time.sleep(.04)
+        raise AssertionError(("The Explorer icon did not open the centre", assistant, windows()))
+
     try:
         end = time.monotonic() + 55
         while time.monotonic() < end:
@@ -136,12 +146,7 @@ def record(profile, target, assistant):
         time.sleep(7)
         assert not visible(), "Hidden launch unexpectedly exposed the centre"
 
-        assert open_from_notification_area(assistant, windows), "The Explorer notification icon was not found"
-        end = time.monotonic() + 25
-        while not visible() and time.monotonic() < end:
-            time.sleep(0.04)
-        hwnd = visible()
-        assert hwnd, (ui_pid, windows())
+        hwnd = open_and_wait()
         start = time.monotonic()
         time.sleep(7.8)
         boot_frames = [shot for tick, shot in zip(ticks, shots) if start + .1 < tick < start + 5.6]
@@ -150,7 +155,7 @@ def record(profile, target, assistant):
         win32gui.PostMessage(hwnd, win32con.WM_CLOSE, 0, 0)
         time.sleep(0.45)
         assert not visible()
-        assert open_from_notification_area(assistant, windows)
+        open_and_wait()
         time.sleep(1.3)
         assert visible()
         stop.set()
@@ -181,6 +186,12 @@ def record(profile, target, assistant):
 if __name__ == "__main__":
     if os.getenv("RUNNER_ENVIRONMENT") != "github-hosted":
         raise SystemExit("Disposable Windows desktop required")
+    # Keep unrelated runner console output out of the recording.
+    def minimize_console(hwnd, _):
+        if win32gui.GetClassName(hwnd) in ("CASCADIA_HOSTING_WINDOW_CLASS", "ConsoleWindowClass"):
+            win32gui.ShowWindow(hwnd, win32con.SW_MINIMIZE)
+        return True
+    win32gui.EnumWindows(minimize_console, None)
     app = QCoreApplication([])
     dest = Path(sys.argv[1])
     dest.mkdir(parents=True, exist_ok=True)
