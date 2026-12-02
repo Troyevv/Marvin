@@ -108,15 +108,22 @@ Rectangle {
         onWidthChanged: requestPaint()
         onHeightChanged: requestPaint()
     }
-    ShaderEffect {
-        anchors.fill: parent
-        visible: stage.accelerated
-        property real phase: stage.moving ? stage.age : 1
-        property real amplitude: (stage.shownMode === "work" ? 30 : stage.mar ? 18 : 13) * panel.preferences.effectIntensity / 100
-        property real organic: stage.mar ? 1 : 0
-        property real pixelHeight: height * Screen.devicePixelRatio
-        property color ink: stage.accent
-        fragmentShader: "signal.frag.qsb"
+    Repeater {
+        model: stage.accelerated ? 5 : 0
+        ShaderEffect {
+            required property int index
+            anchors.fill: parent
+            mesh: GridMesh { resolution: Qt.size(192, 1) }
+            property real phase: stage.moving ? stage.age : 1
+            property real amplitude: (stage.shownMode === "work" ? 30 : stage.mar ? 18 : 13) * panel.preferences.effectIntensity / 100
+            property real organic: stage.mar ? 1 : 0
+            property real band: (index - 2) / 2
+            property vector2d extent: Qt.vector2d(width, height)
+            property real dpr: Screen.devicePixelRatio
+            property color ink: stage.accent
+            vertexShader: "signal.vert.qsb"
+            fragmentShader: "signal.frag.qsb"
+        }
     }
     Connections {
         target: stage.Window.window
