@@ -30,7 +30,10 @@ from .mcp.window import ProbeWindow
 from .ui.panel import run_panel
 
 
-class Windows:
+logger=logging.getLogger(__name__)
+
+
+class PanelHost:
     def __init__(self, profile, access):
         self.profile, self.access = profile, access
         self.current = None
@@ -44,10 +47,13 @@ class Windows:
 
     def open(self):
         if self.is_alive():
-            self.current.call("focus", 0)
+            self.focus.set()
         else:
             self.close()
-            self.current = ProbeWindow(self.access, run_panel, (self.profile,))
+            context=multiprocessing.get_context("spawn")
+            self.focus=context.Event()
+            self.shutdown=context.Event()
+            self.current=ProbeWindow(self.access,run_panel,(self.profile,self.focus,self.shutdown))
 
     def call(self, *args):
         if not self.is_alive():
@@ -57,6 +63,7 @@ class Windows:
     def close(self):
         self.access.configure(set())
         if self.current:
+            self.shutdown.set()
             self.current.close()
             self.current = None
 
@@ -132,7 +139,7 @@ async def run(profile, headless, port):
             stores[name] = Store(profile, name)
             stack.callback(stores[name].close)
         access = LocalAccess()
-        windows = Windows(profile, access)
+        windows = PanelHost(profile, access)
         stack.push_async_callback(asyncio.to_thread, windows.close)
         probe = Probe(
             Fixture(profile / "fixture"), windows, access, Outbox(stores["core"])
@@ -166,7 +173,7 @@ async def run(profile, headless, port):
                 await asyncio.to_thread(windows.open)
             await asyncio.to_thread(ipc_server.start)
             stack.push_async_callback(ipc_server.close)
-            logging.info("Runtime ready; SQLite %s", pysqlite3.sqlite_version)
+            logger.info("Runtime ready; SQLite %s", pysqlite3.sqlite_version)
             await serving
         finally:
             management.closing = True
@@ -236,7 +243,7 @@ def main():
                 parser.error("Укажите имя БД и ID резервной копии")
             with closing(Store(profile, name)) as store:
                 store.restore(profile / "backups" / backup / store.path.name)
-            logging.info("Restored %s", name)
+            logger.info("Restored %s", name)
         else:
             asyncio.run(run(profile, args.headless, args.port))
     finally:

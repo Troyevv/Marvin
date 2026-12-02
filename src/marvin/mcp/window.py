@@ -35,7 +35,7 @@ class PanelRequest(Model):
     version: Literal[1]
     id: str = Field(pattern=r"^[0-9a-f]{32}$")
     deadline: float
-    grant: Literal["image", "message", "focus"]
+    grant: Literal["image", "message"]
     epoch: int
     payload: dict[str, str | bool | None] | None
 
@@ -214,13 +214,6 @@ class LocalPanel(QWidget):
                 request.epoch,
                 request.payload,
             )
-            if grant == "focus":
-                self.fixture.show()
-                self.showNormal()
-                self.raise_()
-                self.activateWindow()
-                self.reply(request_id, True)
-                return
             try:
                 self.check(grant, epoch, deadline)
                 if grant == "image" and self.prompt is None:

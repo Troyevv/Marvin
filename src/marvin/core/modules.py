@@ -101,7 +101,7 @@ class EDGPT(Module):
                 self.state, self.error = "running", None
                 if revision is not None:
                     self.bus.publish("edgpt", revision)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - isolate built-in module failures
                 self.state, self.error = "degraded", type(exc).__name__
             await asyncio.sleep(self.settings["interval"])
 
@@ -154,6 +154,6 @@ class Registry:
         module = self.modules[name]
         try:
             await (module.start() if running else module.stop())
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - isolate built-in module failures
             module.state, module.error = "degraded", type(exc).__name__
         return module.health()

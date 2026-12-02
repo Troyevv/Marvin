@@ -7,6 +7,7 @@ import re
 import shutil
 import socket
 import subprocess
+from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -61,7 +62,7 @@ class WindowsChild:
         import win32job
         import win32process
 
-        self.job = win32job.CreateJobObject(None, None)
+        self.job = win32job.CreateJobObject(None, "Local\\MarvinTunnel-" + uuid4().hex)
         info = win32job.QueryInformationJobObject(
             self.job, win32job.JobObjectExtendedLimitInformation
         )
@@ -77,7 +78,7 @@ class WindowsChild:
             None,
             None,
             False,
-            subprocess.CREATE_NO_WINDOW | 4 | 0x400,
+            subprocess.CREATE_NO_WINDOW | win32process.CREATE_SUSPENDED | win32process.CREATE_UNICODE_ENVIRONMENT,
             env,
             str(cwd),
             win32process.STARTUPINFO(),
@@ -152,7 +153,6 @@ class Tunnel:
             binary = shutil.which(settings.client_path)
             if not binary:
                 raise ValueError("Укажите путь к официальному tunnel-client")
-            from pathlib import Path
 
             binary = str(Path(binary).resolve())
             self.health = self.profile / ("health-" + uuid4().hex + ".url")
@@ -164,6 +164,7 @@ class Tunnel:
                 self.port,
             )
             version = subprocess.run(
+                check=False,
                 [binary, "--version"],
                 env={k: v for k, v in env.items() if k != "CONTROL_PLANE_API_KEY"},
                 stdin=subprocess.DEVNULL,

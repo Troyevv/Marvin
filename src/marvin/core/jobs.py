@@ -5,6 +5,8 @@ import json
 from pathlib import Path
 from uuid import uuid4
 
+import pysqlite3
+
 from marvin.mcp.fixture import now
 
 from .storage import audit, verified
@@ -165,11 +167,11 @@ class Jobs:
                     else:
                         raise ValueError("unsupported")
                     step += 1
-            except Exception as exc:
+            except (OSError, ValueError, pysqlite3.Error) as exc:
                 error = type(exc).__name__
                 await asyncio.to_thread(
                     self.core.run,
-                    lambda db: db.execute(
+                    lambda db,error=error,job_id=job_id: db.execute(
                         "UPDATE jobs SET state='failed',error=?,updated=? WHERE id=?",
                         (error, now(), job_id),
                     ),

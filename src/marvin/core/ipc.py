@@ -198,7 +198,7 @@ class Server:
                         reply = Reply(version=1, id=item.id, error="ipc_timeout")
                     except ValueError as exc:
                         reply = Reply(version=1, id=item.id, error=str(exc)[:180])
-                    except Exception:
+                    except Exception:  # noqa: BLE001 - isolate a failed management request
                         reply = Reply(version=1, id=item.id, error="runtime_error")
                     send(sock, reply)
                 except (OSError, ValueError):
@@ -207,7 +207,7 @@ class Server:
                     sock.disconnectFromServer()
                     sock.setParent(None)
                     del sock
-        except Exception as exc:
+        except (OSError,ValueError,RuntimeError) as exc:
             self.failure = exc
         finally:
             server.close()

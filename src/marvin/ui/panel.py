@@ -28,13 +28,14 @@ from marvin.mcp.window import LocalPanel
 
 
 class RuntimePanel(LocalPanel):
-    def __init__(self, channel, access, profile):
+    def __init__(self, channel, access, profile, focus, shutdown):
         super().__init__(channel, access)
         self.setWindowTitle("Marvin · Подключение и разрешения")
         self.boxes["jobs"] = QCheckBox("Проверка хранилищ и чтение результата задачи")
         self.boxes["jobs"].toggled.connect(self.apply_grants)
         self.layout().addWidget(self.boxes["jobs"])
         self.profile = profile
+        self.focus_event,self.shutdown_event=focus,shutdown
         self.executor = ThreadPoolExecutor(max_workers=1)
         self.pending = None
         self.busy_action = False
@@ -196,9 +197,12 @@ class RuntimePanel(LocalPanel):
             super().closeEvent(event)
 
     def refresh(self):
-        if not multiprocessing.parent_process().is_alive():
+        if self.shutdown_event.is_set() or not multiprocessing.parent_process().is_alive():
             QApplication.quit()
             return
+        if self.focus_event.is_set():
+            self.focus_event.clear()
+            self.reveal()
         if self.pending:
             if not self.pending.done():
                 return
@@ -206,7 +210,7 @@ class RuntimePanel(LocalPanel):
                 data = self.pending.result()
                 if "settings" in data:
                     self.display(data)
-            except Exception as exc:
+            except (RuntimeError,OSError,ValueError) as exc:
                 self.info.setText(f"Ошибка локального управления · {exc}")
                 self.poll.setInterval(3500)
             self.pending = None
@@ -249,9 +253,9 @@ class RuntimePanel(LocalPanel):
                 self.job_list.setCurrentIndex(index)
 
 
-def run_panel(channel, access, profile):
+def run_panel(channel, access, profile, focus, shutdown):
     app = QApplication([])
-    panel = RuntimePanel(channel, access, profile)
+    panel = RuntimePanel(channel, access, profile, focus, shutdown)
     try:
         app.exec()
     finally:
