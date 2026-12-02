@@ -195,8 +195,14 @@ def exercise(stage, directory):
             assert pop.screen() == app.primaryScreen()
             click(w, "toggleLongPreview")
             click(w, "previewOverlay")
-            QTest.qWait(180)
-            assert pop.height() > small_height and inline.height() == pop.height()
+            # The popup animates toward the embedded card's final height.
+            for _ in range(100):
+                QTest.qWait(10)
+                if pop.height() > small_height and inline.height() == pop.height():
+                    break
+            assert pop.height() > small_height and inline.height() == pop.height(), (
+                small_height, pop.height(), inline.height()
+            )
             click(w, "pinAnswer")
             assert inline.property("pinned")
             p.preference("screen", "Second")
