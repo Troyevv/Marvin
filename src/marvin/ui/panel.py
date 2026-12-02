@@ -255,6 +255,7 @@ class RuntimePanel(LocalPanel):
         )
         deadline = datetime.fromtimestamp(plan["expires"]).strftime("%H:%M:%S")
         dialog = QMessageBox(self)
+        dialog.setWindowModality(Qt.WindowModality.NonModal)
         dialog.setTextFormat(Qt.TextFormat.PlainText)
         dialog.setWindowTitle("Marvin · Подтверждение системной операции")
         dialog.setText(
@@ -275,13 +276,19 @@ class RuntimePanel(LocalPanel):
             if self.plan_dialog is dialog:
                 self.plan_dialog = None
                 self.submitted_digest = op["digest"]
+                allowed = dialog.clickedButton() == approve
+                if allowed:
+                    self.operation_progress.setText(
+                        "Решение передаётся. Ожидание начала выполнения…"
+                    )
+                    self.operation_progress.show()
                 self.decision = self.executor.submit(
                     ipc.request,
                     self.profile,
                     "operation_decide",
                     id=plan["operation_id"],
                     digest=op["digest"],
-                    allow=dialog.clickedButton() == approve,
+                    allow=allowed,
                     panel_token=self.panel_token,
                 )
             dialog.deleteLater()

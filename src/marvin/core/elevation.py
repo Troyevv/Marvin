@@ -7,7 +7,6 @@ import struct
 import threading
 import time
 from concurrent.futures import Future
-from pathlib import Path
 from uuid import uuid4
 
 # Matched by MarkerHelper.cpp. 2 denotes an absent value.

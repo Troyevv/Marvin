@@ -168,6 +168,7 @@ class LocalPanel(QWidget):
 
     def ask_capture(self, request_id, epoch, deadline):
         dialog = QMessageBox(self)
+        dialog.setWindowModality(Qt.WindowModality.NonModal)
         dialog.setWindowTitle("Marvin · Разрешение на один снимок")
         dialog.setTextFormat(Qt.TextFormat.PlainText)
         dialog.setText(

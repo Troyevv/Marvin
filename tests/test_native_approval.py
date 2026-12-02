@@ -1,5 +1,6 @@
 """Disposable Windows runner: drive the real native dialog, IPC and MCP endpoint."""
 
+import json
 import multiprocessing
 import os
 import socket
@@ -31,8 +32,17 @@ def operate_panel(channel, access, profile, focus, shutdown, token):
             panel.boxes["operations"].setChecked(True)
         dialog = panel.plan_dialog
         if dialog and dialog.isVisible():
+            actions = {b.text() for b in dialog.buttons()}
+            with (profile / "test-dialogs.jsonl").open("a", encoding="utf-8") as log:
+                log.write(json.dumps([dialog.text(), sorted(actions)]) + "\n")
+            # Reject the last request, which asks to change only A.
+            role = (
+                QMessageBox.ButtonRole.RejectRole
+                if "ProbeB" not in dialog.text()
+                else QMessageBox.ButtonRole.AcceptRole
+            )
             for button in dialog.buttons():
-                if dialog.buttonRole(button) == QMessageBox.ButtonRole.AcceptRole:
+                if dialog.buttonRole(button) == role:
                     button.click()
                     break
 
@@ -118,7 +128,7 @@ class NativeApprovalTest(unittest.TestCase):
         ready = lambda: not call("operations_list", {})["isError"]
         wait(ready)
 
-        def execute(name, args):
+        def execute(name, args, expected="succeeded"):
             reply = call(name, args)
             self.assertFalse(reply["isError"], reply)
             oid = reply["structuredContent"]["data"]["plan"]["operation_id"]
@@ -129,20 +139,48 @@ class NativeApprovalTest(unittest.TestCase):
                 ]
                 self.assertIn(
                     op["state"],
-                    ("awaiting_approval", "approved", "running", "succeeded"),
+                    ("awaiting_approval", "approved", "running", expected),
                 )
-                return op["state"] == "succeeded"
+                return op["state"] == expected
 
             wait(done)
             return oid
 
         oid = execute(
             "system_prepare_probe_markers",
-            {"scope": "user", "slots": ["B"], "value": 1, "idempotency_key": "dialog"},
+            {
+                "scope": "user",
+                "slots": ["A", "B"],
+                "value": 1,
+                "idempotency_key": "dialog",
+            },
         )
         self.assertEqual(backend.read("user", "B"), 1)
+        self.assertEqual(backend.read("user", "A"), 1)
+        progress = ipc.request(profile, "status")["operation_activity"][0]
+        self.assertEqual(
+            (progress["state"], progress["verified"], progress["total"]),
+            ("succeeded", 2, 2),
+        )
         execute(
             "operations_prepare_rollback",
             {"operation_id": oid, "idempotency_key": "undo"},
         )
         self.assertIsNone(backend.read("user", "B"))
+        execute(
+            "system_prepare_probe_markers",
+            {"scope": "user", "slots": ["A"], "value": 1, "idempotency_key": "deny"},
+            expected="cancelled",
+        )
+        self.assertIsNone(backend.read("user", "A"))
+        dialogs = [
+            json.loads(line)
+            for line in (profile / "test-dialogs.jsonl")
+            .read_text(encoding="utf-8")
+            .splitlines()
+        ]
+        self.assertEqual(len(dialogs), 3)
+        for text, buttons in dialogs:
+            self.assertEqual(set(buttons), {"Разрешить", "Отклонить"})
+            for field in ("Риск", "Результат", "Повышение прав", "Откат", "HKCU"):
+                self.assertIn(field, text)

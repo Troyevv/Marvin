@@ -1,11 +1,10 @@
 """Build the offline x64 component package on the Windows CI runner (CPython 3.12)."""
 
 import argparse
-from pathlib import Path
-from tempfile import TemporaryDirectory
-
 import msilib as msi
 from msilib import schema, sequence
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 PRODUCT = "{F45A4468-A1D6-4DC5-B269-671147BD6F8A}"
 COMPONENT = "{9588DDD0-A8A7-4D13-8081-883119CD9D9C}"

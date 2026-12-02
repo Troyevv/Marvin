@@ -130,13 +130,14 @@ def verified_msi():
             if p != path:
                 flags |= con.FILE_FLAG_BACKUP_SEMANTICS
             access = con.GENERIC_READ if p == path else 0x80  # FILE_READ_ATTRIBUTES
-            share = (
-                con.FILE_SHARE_READ
-                if p == path
-                else con.FILE_SHARE_READ | con.FILE_SHARE_WRITE
-            )
             handle = files.CreateFile(
-                str(p), access, share, None, con.OPEN_EXISTING, flags, None
+                str(p),
+                access,
+                con.FILE_SHARE_READ,
+                None,
+                con.OPEN_EXISTING,
+                flags,
+                None,
             )
             locks.callback(handle.Close)
             info = files.GetFileInformationByHandle(handle)

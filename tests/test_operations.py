@@ -89,6 +89,25 @@ class OperationTest(unittest.TestCase):
             "succeeded",
         )
 
+    def test_unverified_effect_requires_review_and_is_never_replayed(self):
+        for failure in ("mismatch", "unreadable"):
+            with self.subTest(failure=failure):
+                plan = self.plan(failure)
+                task = self.approve(plan)
+                after = None if failure == "mismatch" else ValueError("stale_target")
+                with (
+                    patch.object(self.markers, "read", side_effect=[None, after]),
+                    patch.object(self.markers, "apply") as apply,
+                ):
+                    self.ops.execute(task)
+                    self.ops.execute(task)
+                    apply.assert_called_once()
+                op = self.ops.get(plan.plan.operation_id)
+                self.assertEqual(
+                    (op.state, op.steps), ("needs_review", ["intent", "pending"])
+                )
+                self.assertEqual(self.ops.activity()[0]["verified"], 0)
+
     def test_stop_and_revoke_between_steps(self):
         for which in ("stop", "revoke"):
             with self.subTest(which=which):
