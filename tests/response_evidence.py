@@ -137,7 +137,14 @@ def record_placement(panel, profile, out, spin):
     import win32gui
 
     window, notice = panel.overlay, panel.notification
+    from marvin.ui.placement import foreground_screen
+
     panel.window.go("settings", "", 2)
+    foreground = win32gui.GetForegroundWindow()
+    if foreground:
+        target = foreground_screen(panel.app)
+        native = win32api.GetMonitorInfo(win32api.MonitorFromWindow(foreground, 2))["Monitor"]
+        assert target and target.geometry().topLeft().toTuple() == native[:2]
     panel.preference("screen", "@active")
     panel.previewAnswer()
     spin(.3)

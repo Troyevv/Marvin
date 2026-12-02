@@ -65,6 +65,8 @@ def exercise(stage, directory):
         panel.previewAnswer()
         QTest.qWait(150)
         assert screen.geometry().x() < 0 and screen.devicePixelRatio() != app.primaryScreen().devicePixelRatio(), [(s.name(), s.geometry(), s.devicePixelRatio()) for s in app.screens()]
+        from marvin.ui.placement import screen_for_monitor
+        assert screen_for_monitor(app.screens(), {"Device": "DISPLAY2", "Monitor": (-1680, -180, 0, 870)}) == screen
         for profile in ("marvin", "covas"):
             panel.preference("assistant", profile)
             for index in range(9):

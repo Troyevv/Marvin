@@ -46,7 +46,7 @@ from marvin.mcp.window import PanelRequest, PanelReply, MAX_PNG
 from .formatting import display_number, response_blocks, response_text, GRANT_LABELS, markdown_blocks, history_rows, module_rows
 from .identity import ASSETS, contours
 from .hotkey import EmergencyKey
-from .placement import anchor_point, foreground_screen, notification_point
+from .placement import anchor_point, display_keys, foreground_screen, notification_point
 from .preferences import Preferences
 from .telemetry import Telemetry
 
@@ -124,6 +124,7 @@ class RuntimePanel(QObject):
         self.app.installNativeEventFilter(self.hotkey)
         self.flags = self.read_grants()
         self.placement = {}
+        self.display_keys = {}
         self.engine = QQmlApplicationEngine()
         self.engine.rootContext().setContextProperty("panel", self)
         self.engine.load(QUrl.fromLocalFile(str(QML / "Main.qml")))
@@ -209,7 +210,7 @@ class RuntimePanel(QObject):
     )
     screens = Property(
         "QStringList",
-        lambda s: [m.name() for m in s.app.screens() if m.name()],
+        lambda s: list(s.display_keys.values()),
         notify=preferencesChanged,
     )
     overlayGeometry = Property(
@@ -1073,6 +1074,7 @@ class RuntimePanel(QObject):
     def screen_changed(self, *_):
         if self.closed:
             return
+        self.display_keys = display_keys(self.app)
         self.screens_connected.intersection_update(self.app.screens())
         for screen in self.app.screens():
             if screen not in self.screens_connected:
@@ -1132,11 +1134,11 @@ class RuntimePanel(QObject):
 
     def foreground_display(self):
         screen = foreground_screen(self.app) if self.prefs.screen == "@active" else None
-        return screen.name() if screen else ""
+        return self.display_keys.get(screen, "")
 
     def popup_screen(self, active_display):
         name = active_display if self.prefs.screen == "@active" else self.prefs.screen
-        return next((screen for screen in self.app.screens() if screen.name() == name), self.app.primaryScreen())
+        return next((screen for screen, key in self.display_keys.items() if key == name or screen.name() == name), self.app.primaryScreen())
 
     def work_rect(self, screen):
         area = screen.availableGeometry()
@@ -1175,6 +1177,7 @@ class RuntimePanel(QObject):
     def place_overlay(self, *_):
         if self.closed:
             return
+        requested = "" if self.prefs.screen == "@active" else self.prefs.screen
         screen = self.popup_screen(self.active_display)
         if not screen:
             return
@@ -1198,6 +1201,8 @@ class RuntimePanel(QObject):
         placement = dict(
             width=width, availableWidth=available_width, maxHeight=cap, margin=margin,
             areaWidth=area.width(), areaHeight=area.height(), screen=screen.name(),
+            selectedScreen=self.display_keys.get(screen, ""),
+            missingScreen=bool(requested and requested not in self.display_keys.values() and all(s.name() != requested for s in self.display_keys)),
         )
         if placement != self.placement:
             self.placement = placement

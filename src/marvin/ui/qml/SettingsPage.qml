@@ -63,14 +63,14 @@ ColumnLayout {
                 SettingRow {
                     Layout.fillWidth: true
                     title: "Монитор"
-                    description: panel.preferences.screen && panel.preferences.screen !== "@active" && !panel.screens.includes(panel.preferences.screen)
+                    description: panel.overlayGeometry.missingScreen
                         ? "Дисплей отключён. Используется основной" : panel.overlayGeometry.screen || ""
                     Choice {
                         objectName: "overlay-monitor"
                         readonly property var ids: [""].concat(panel.screens, ["@active"],
-                            panel.preferences.screen && panel.preferences.screen !== "@active" && !panel.screens.includes(panel.preferences.screen) ? [panel.preferences.screen] : [])
+                            panel.overlayGeometry.missingScreen ? [panel.preferences.screen] : [])
                         model: ids.map(id => id === "" ? "Основной" : id === "@active" ? "Активное приложение" : id)
-                        currentIndex: Math.max(0, ids.indexOf(panel.preferences.screen))
+                        currentIndex: Math.max(0, ids.indexOf(ids.includes(panel.preferences.screen) ? panel.preferences.screen : panel.overlayGeometry.selectedScreen))
                         onActivated: index => panel.preference("screen", ids[index])
                     }
                 }
