@@ -7,6 +7,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 import win32con
@@ -31,16 +32,22 @@ def open_from_notification_area(assistant):
                 return True
         return False
 
-    if activate(taskbars[0]):
+    def overflow():
+        return any(
+            activate(window)
+            for klass in ("NotifyIconOverflowWindow", "TopLevelWindowForOverflowXamlIsland")
+            for window in desktop.windows(class_name=klass) if window.is_visible()
+        )
+
+    if overflow() or activate(taskbars[0]):
         return True
     for button in taskbars[0].descendants(control_type="Button"):
         if "hidden icons" in button.window_text().lower():
             button.click_input()
-            time.sleep(.25)
-            for klass in ("NotifyIconOverflowWindow", "TopLevelWindowForOverflowXamlIsland"):
-                if any(activate(window) for window in desktop.windows(class_name=klass)):
+            for _ in range(10):
+                time.sleep(.12)
+                if overflow():
                     return True
-            button.click_input()
             break
     return False
 
@@ -54,6 +61,20 @@ def record(profile, target, assistant):
         s.bind(("127.0.0.1", 0))
         port = str(s.getsockname()[1])
     args = [str(bat), "--profile", str(profile), "--port", port]
+    shots, ticks = [], []
+    stop = threading.Event()
+
+    def film():
+        while not stop.is_set():
+            started = time.monotonic()
+            image = ImageGrab.grab().convert("RGB")
+            image.thumbnail((850, 560))
+            shots.append(image)
+            ticks.append(started)
+            stop.wait(max(0, .1 - (time.monotonic() - started)))
+
+    camera = threading.Thread(target=film, daemon=True)
+    camera.start()
     proc = subprocess.Popen(args, creationflags=subprocess.CREATE_NO_WINDOW)
 
     ui_pid = None
@@ -85,45 +106,35 @@ def record(profile, target, assistant):
         time.sleep(7)
         assert not visible(), "Hidden launch unexpectedly exposed the centre"
 
-        def frame():
-            image = ImageGrab.grab().convert("RGB")
-            image.thumbnail((850, 560))
-            return image
-
-        shots = [frame()]
-        tray_icon = open_from_notification_area(assistant)
-        if not tray_icon:
-            subprocess.Popen(args, creationflags=subprocess.CREATE_NO_WINDOW)
+        assert open_from_notification_area(assistant), "The Explorer notification icon was not found"
         end = time.monotonic() + 25
         while not visible() and time.monotonic() < end:
             time.sleep(0.04)
         hwnd = visible()
         assert hwnd, (ui_pid, windows())
         start = time.monotonic()
-        for i in range(78):
-            time.sleep(max(0, start + i * 0.1 - time.monotonic()))
-            shots.append(frame())
-        assert len({shot.resize((96,64)).tobytes() for shot in shots[2:56]}) > 10
+        time.sleep(7.8)
+        boot_frames = [shot for tick, shot in zip(ticks, shots) if start + .1 < tick < start + 5.6]
+        assert len({shot.resize((96,64)).tobytes() for shot in boot_frames}) > 10
+        boot_frames[len(boot_frames)//2].save(target / (assistant + "-opening.png"))
         win32gui.PostMessage(hwnd, win32con.WM_CLOSE, 0, 0)
         time.sleep(0.45)
         assert not visible()
-        shots.append(frame())
-        ipc.request(profile, "open_ui")
-        time.sleep(0.55)
+        assert open_from_notification_area(assistant)
+        time.sleep(1.3)
         assert visible()
-        for _ in range(8):
-            shots.append(frame())
-            time.sleep(.1)
+        stop.set()
+        camera.join(5)
         (target / (assistant + "-scenario.json")).write_text(json.dumps({
-            "entry": "explorer-notification-icon" if tray_icon else "second-BAT",
-            "hidden_first_seconds": 7, "reopened": True
+            "entry": "explorer-notification-icon", "restored_by": "explorer-notification-icon",
+            "hidden_first_seconds": 7, "first_exposure_s": round(start - ticks[0], 2),
+            "elapsed_s": round(ticks[-1] - ticks[0], 2), "reopened": True
         }, indent=2))
-        shots[30].save(target / (assistant + "-opening.png"))
         shots[0].save(
             target / (assistant + "-first-open.gif"),
             save_all=True,
             append_images=shots[1:],
-            duration=100,
+            duration=[max(10, round((b-a)*100)*10) for a,b in zip(ticks,ticks[1:])] + [150],
             loop=0,
         )
     except BaseException:
@@ -131,6 +142,8 @@ def record(profile, target, assistant):
         print("Owned windows", windows(), flush=True)
         raise
     finally:
+        stop.set()
+        camera.join(5)
         ipc.request(profile, "shutdown")
         proc.wait(timeout=25)
 
