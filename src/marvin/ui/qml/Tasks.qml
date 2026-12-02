@@ -54,7 +54,7 @@ ColumnLayout {
                 spacing: 12
                 Tile {
                     glyph: "shield-check"
-                    ink: Theme.amber
+                    ink: Theme.tone(modelData.state)
                 }
                 ColumnLayout {
                     Layout.fillWidth: true
@@ -65,14 +65,17 @@ ColumnLayout {
                         Layout.fillWidth: true
                     }
                     Txt {
-                        text: Theme.status(modelData.state) + " · Проверено шагов: " + modelData.verified + " / " + (
-                                  modelData.total ?? "—")
+                        text: "Проверено шагов: " + modelData.verified + " / " + (modelData.total ?? "—")
                         color: Theme.muted
                         Layout.fillWidth: true
                     }
                 }
                 MarvinButton {
-                    text: "Подробнее"
+                    text: Theme.status(modelData.state)
+                    variant: "ghost"
+                    glyph: "caret-right"
+                    hint: "Открыть подробности операции"
+                    ink: Theme.tone(modelData.state)
                     enabled: !!modelData.id
                     onClicked: panel.operationDetails(modelData.id)
                 }
@@ -178,6 +181,7 @@ ColumnLayout {
     }
     Notice {
         Layout.fillWidth: true
+        visible: tasks.filtered.length > 0
         message: "Фоновые задачи продолжаются без открытого чата. Отмена останавливает следующие шаги. Выполненные изменения сохраняются."
     }
 }

@@ -10,7 +10,8 @@ Card {
     readonly property var observed: observation || ({})
     readonly property var shownRows: (observed.rows || []).filter(matches)
     readonly property string kind: spec.kind
-    readonly property string unavailable: "Источник недоступен · " + stage
+    readonly property bool hasRows: Array.isArray(observed.rows)
+    readonly property string unavailable: !moduleEnabled ? "Модуль выключен" : "Сбор этих данных появится в " + stage
     readonly property bool hero: kind === "hero"
     readonly property bool tiny: width < (["processes","applications","materials"].includes(spec.id) ? 820 : 650)
     signal openTab(int index)
@@ -125,12 +126,14 @@ Card {
                 Choice {
                     visible: section.spec.id === "events"
                     objectName: "levelFilter"
+                    enabled: section.hasRows
                     model: section.spec.filters || []
                     currentIndex: section.filter
                     onActivated: index => section.filter = index
                 }
                 Entry {
                     id: search
+                    enabled: section.hasRows
                     visible: !!section.spec.search
                     implicitWidth: Math.min(section.spec.id === "events" ? 205 : 290,section.width - 70)
                     placeholderText: section.spec.search || ""
@@ -157,6 +160,7 @@ Card {
             anchors.leftMargin: 24
             anchors.rightMargin: 24
             anchors.verticalCenter: parent.verticalCenter
+            enabled: section.hasRows
             labels: section.spec.filters || []
             selected: section.filter
             onPick: index => section.filter = index
@@ -208,7 +212,7 @@ Card {
         columns: section.spec.columns || []
         rows: section.shownRows
         weights: section.observed.weights || section.spec.weights || []
-        emptyText: section.observed.rows?.length ? "Записи по заданному фильтру не найдены" : section.unavailable
+        emptyText: section.observed.rows?.length ? "По заданному фильтру записей нет" : section.hasRows ? "Источник пока не вернул записей" : section.unavailable
     }
     Inset {
         visible: section.kind === "pairs" || section.kind === "bars"

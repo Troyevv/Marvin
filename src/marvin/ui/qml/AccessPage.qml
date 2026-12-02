@@ -23,7 +23,7 @@ ColumnLayout {
                 }
                 Txt {
                     text: panel.grants.some(g => g.enabled) ? "ChatGPT может запрашивать разрешённые инструменты." :
-                                                              "Разрешения выключены. Локальные модули продолжают работу."
+                                                              "Выберите, что разрешить до выхода из Marvin. После перезапуска доступ потребуется выдать снова."
                     color: Theme.muted
                     Layout.fillWidth: true
                 }
@@ -32,7 +32,25 @@ ColumnLayout {
                 text: "Отключить доступ"
                 glyph: "power"
                 variant: "danger"
+                enabled: !panel.action && (panel.grants.some(g => g.enabled) || shell.tunnel.process === "running" || !!shell.tunnel.stage)
                 onClicked: panel.stopAccess()
+            }
+        }
+    }
+    Card {
+        Layout.fillWidth: true
+        spacing: 14
+        Txt {
+            text: "Ядро и сообщения"
+            size: 17
+            strong: true
+        }
+        Repeater {
+            model: ["read", "message", "write"]
+            GrantRow {
+                required property string modelData
+                Layout.fillWidth: true
+                grantName: modelData
             }
         }
     }
@@ -121,23 +139,6 @@ ColumnLayout {
         Notice {
             Layout.fillWidth: true
             message: "Кто отправил запрос через туннель, неизвестно. Следующая передача требует нового решения."
-        }
-    }
-    Card {
-        Layout.fillWidth: true
-        spacing: 14
-        Txt {
-            text: "Ядро и сообщения"
-            size: 17
-            strong: true
-        }
-        Repeater {
-            model: ["message", "read", "write"]
-            GrantRow {
-                required property string modelData
-                Layout.fillWidth: true
-                grantName: modelData
-            }
         }
     }
 }

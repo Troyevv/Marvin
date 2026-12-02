@@ -169,7 +169,7 @@ ApplicationWindow {
                                 id: navBtn
                                 objectName: "nav-" + modelData[0]
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: frame.width < 460 ? "" : modelData[1] + (modelData[0] === "tasks" && shell.working
+                                text: frame.width < 570 ? "" : modelData[1] + (modelData[0] === "tasks" && shell.working
                                                                                ? "  " + shell.working : "")
                                 glyph: frame.width < 600 && frame.width >= 460 ? "" : modelData[2]
                                 hint: frame.width < 460 ? modelData[1] : ""
@@ -206,7 +206,7 @@ ApplicationWindow {
                     }
                     MarvinButton {
                         glyph: "stop-circle"
-                        text: "Стоп"
+                        text: frame.width < 570 ? "" : "Стоп"
                         typeSize: 13
                         ink: "#d09a9f"
                         variant: "ghost"
