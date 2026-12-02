@@ -88,7 +88,10 @@ class ProfileRelaunchTests(unittest.TestCase):
                         )
                         denied["request_id"] = "denied-" + stage
                         inbox.put(denied)
-                        refused = outbox.get(timeout=32)["resp_json"]["result"]
+                        reply = outbox.get(timeout=32)
+                        self.assertEqual(reply["request_id"], denied["request_id"])
+                        self.assertIn("result", reply["resp_json"], reply)
+                        refused = reply["resp_json"]["result"]
                         self.assertTrue(refused["isError"])
                         error = refused["structuredContent"]
                         self.assertEqual(error["code"], "permission_denied")

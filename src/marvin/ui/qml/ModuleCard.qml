@@ -3,159 +3,46 @@ import QtQuick.Layouts
 
 Card {
     id: card
-    spacing: catalog ? (width > 560 ? 18 : 22) : 12
-    Layout.minimumHeight: catalog ? (width > 560 ? 370 : 443) : 160
     required property var module
     property bool catalog: false
-    property bool on: module.state === "running"
-    property color ink: module.name === "edgpt" ? "#e9b879" : module.name === "desktop" ? "#b6a5ed" : Theme.blue
-    pad: catalog ? 22 : 18
+    readonly property bool on: module.state === "running"
+    readonly property color ink: module.name === "edgpt" ? Theme.amber : module.name === "desktop" ? "#baa9f1" : Theme.blue
+    readonly property string stateLabel: panel.transition[module.name] || (module.error ? "Ошибка" : on ? "Работает" : "Выключен")
+    readonly property var indicators: module.name === "system" ?
+        [["CPU",Theme.metric(panel.hardware.cpu)+(panel.hardware.cpu == null ? "" : "%")],["RAM",panel.hardware.ramUsed == null ? "—" : Theme.gb(panel.hardware.ramUsed)+" ГБ"],["Диски",panel.hardware.disks?.length ?? "—"]]
+        : module.name === "edgpt" ?
+          [["Корабль",module.sections?.ship?.value || "—"],["Система",module.sections?.location?.value || "—"],["Источник",module.source_available ? "Доступен" : "Нет данных"]]
+        : [["Снимки",panel.grants.some(g=>g.name==="image" && g.enabled) ? "Разрешены" : "Закрыты"],["Окна",module.targets?.length ?? "—"]]
+    spacing:catalog ? 18 : 12
+    pad:catalog ? 20 : 16
+    border.color: on ? Qt.tint(Theme.border,Qt.rgba(ink.r,ink.g,ink.b,.18)) : Theme.border
+    Behavior on border.color { ColorAnimation { duration:Theme.motion(card,true);easing.type:Theme.easing } }
     RowLayout {
-        Layout.fillWidth: true
-        spacing: 10
-        Tile {
-            glyph: module.icon
-            ink: card.ink
-            implicitWidth: catalog ? 46 : 37
-            implicitHeight: implicitWidth
-        }
+        Layout.fillWidth:true;spacing:10
+        Tile { glyph:card.module.icon;ink:card.on ? card.ink : Theme.muted;implicitWidth:42;implicitHeight:42 }
         ColumnLayout {
-            visible: !catalog
-            spacing: 3
-            Layout.fillWidth: true
-            Txt {
-                text: module.title
-                strong: true
-                size: 17
-                TapHandler {
-                    onTapped: shell.go("modules", module.name)
-                }
-            }
-            Txt {
-                text: module.short
-                color: Theme.muted
-                size: 13
-            }
+            Layout.fillWidth:true;spacing:3
+            Txt { text:card.module.title;strong:true;size:card.catalog ? 22 : 17;Layout.fillWidth:true }
+            Txt { text:card.stateLabel;size:13;color:card.module.error ? Theme.danger : card.on ? Theme.green : Theme.muted }
         }
-        Item {
-            visible: catalog
-            Layout.fillWidth: true
-        }
-        Switcher {
-            label: "Модуль " + module.title
-            checked: card.on
-            enabled: !panel.action
-            onClicked: panel.module(module.name, !card.on)
-        }
+        Switcher { label:"Модуль "+card.module.title;checked:card.on;enabled:!panel.action;onClicked:panel.module(card.module.name,!card.on) }
     }
-    Txt {
-        visible: catalog
-        text: module.category
-        size: 11
-        color: Theme.muted
-        font.letterSpacing: 1.3
-    }
-    Txt {
-        visible: catalog
-        text: module.title
-        size: 24
-        strong: true
-    }
-    Txt {
-        visible: catalog
-        text: module.description
-        Layout.fillWidth: true
-        Layout.minimumHeight: 42
-        color: Theme.muted
-    }
-    RowLayout {
-        visible: catalog
-        Layout.fillWidth: true
+    Txt { visible:card.catalog;Layout.fillWidth:true;text:card.module.error || card.module.description;color:Theme.muted;size:15 }
+    Rectangle { visible:card.catalog;Layout.fillWidth:true;implicitHeight:1;color:Theme.border }
+    GridLayout {
+        visible:card.catalog; Layout.fillWidth:true; columns:card.width<290 ? 2 : 3;columnSpacing:8;rowSpacing:8
         Repeater {
-            model: module.name === "system"
-                ? [["CPU", Theme.metric(panel.hardware.cpu) + (panel.hardware.cpu != null ? "%" : "")],
-                   ["RAM", panel.hardware.ramUsed != null ? Theme.gb(panel.hardware.ramUsed) + " ГБ" : "—"],
-                   ["Диски", panel.hardware.disks ? String(panel.hardware.disks.length) : "—"]]
-                : module.name === "edgpt"
-                ? [["Корабль", module.sections?.ship?.value || "—"],
-                   ["Система", module.sections?.location?.value?.split(" / ")[0] || "—"],
-                   ["Источник", module.source_available ? "Доступен" : "Нет данных"]]
-                : [["Режим", panel.grants.some(g=>g.name === "image" && g.enabled) ? "Наблюдение" : "Выключено"],
-                   ["Окна", String(module.targets?.length ?? (module.state === "running" ? 1 : 0))]]
+            model:card.indicators
             ColumnLayout {
-                required property var modelData
-                Layout.fillWidth: true
-                Txt {
-                    text: modelData[0]
-                    size: 13
-                    color: Theme.muted
-                }
-                Txt {
-                    text: modelData[1]
-                    size: 17
-                    strong: true
-                    Layout.fillWidth: true
-                }
+                Layout.fillWidth:true;required property var modelData;spacing:5
+                Txt { text:modelData[0];color:Theme.muted;size:13;Layout.fillWidth:true }
+                Txt { text:String(modelData[1]);strong:true;size:16;Layout.fillWidth:true }
             }
         }
     }
-    RowLayout {
-        Layout.fillWidth: true
-        Badge {
-            ink: module.error ? Theme.danger : card.on ? Theme.green : Theme.muted
-            text: panel.transition[module.name] || (module.error ? "Ошибка" : card.on ? "● Включён" : "Отключён")
-        }
-        Txt {
-            visible: !catalog
-            text: module.error || (!card.on ? "История сохранена" : module.name === "edgpt" ? "Сборщик работает" :
-                                                                                              module.name === "desktop"
-                                                                                              ? "Ввод отключён" :
-                                                                                                "Данные оборудования")
-            color: Theme.muted
-            size: 13
-            Layout.fillWidth: true
-        }
-        Item {
-            visible: catalog
-            Layout.fillWidth: true
-        }
-        MarvinButton {
-            visible: catalog
-            text: "Открыть"
-            glyph: "caret-right"
-            variant: "ghost"
-            onClicked: shell.go("modules", module.name)
-        }
-    }
-    RowLayout {
-        Layout.fillWidth: true
-        Txt {
-            text: !card.on ? "Сбор и инструменты остановлены." : module.name === "edgpt" ? (module.source_available
-                                                                                            ? "Status.json доступен" :
-                                                                                              "Источник Status.json недоступен") :
-                                                                                           module.name === "system" ? (
-                                                                                                                          panel.hardware.processes
-                                                                                                                          != null ? (
-                                                                                                                                        panel.hardware.disks
-                                                                                                                                        || []).length
-                                                                                                                                    + " накопителей · "
-                                                                                                                                    + panel.hardware.processes
-                                                                                                                                    + " процессов" :
-                                                                                                                                    "Ожидание показателей") :
-                                                                                                                      module.name
-                                                                                                                      === "desktop"
-                                                                                                                      ? "Снимок тестового окна по запросу" :
-                                                                                                                        module.description
-            color: Theme.muted
-            size: 13
-            Layout.fillWidth: true
-        }
-        MarvinButton {
-            visible: !catalog
-            glyph: "caret-right"
-            variant: "link"
-            hint: "Открыть модуль " + module.title
-            onClicked: shell.go("modules", module.name)
-        }
+    MarvinButton {
+        text: "Открыть "+card.module.title
+        variant:"link";glyph:"caret-right";ink:card.ink
+        onClicked:shell.go("modules",card.module.name)
     }
 }

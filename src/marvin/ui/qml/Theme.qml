@@ -19,7 +19,7 @@ QtObject {
     readonly property int transition: 200
     readonly property int easing: Easing.OutCubic
     function motion(item, major) {
-        return panel.preferences.animations && item.visible && item.Window.window?.visible ? (major ? transition : micro) : 0;
+        return panel.preferences.animations && item.visible && item.Window.window?.visible && item.Window.window.visibility !== Window.Minimized ? (major ? transition : micro) : 0;
     }
     function observationTime(value) {
         if (!value) return "—";

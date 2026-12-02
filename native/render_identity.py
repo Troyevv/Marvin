@@ -1,10 +1,8 @@
 """Build Windows application icons and PCM cues from the approved profile sources."""
 
-import io
 import math
 import struct
 import wave
-from array import array
 from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QBuffer, QIODevice, Qt

@@ -150,7 +150,7 @@ class RuntimePanel(QObject):
             self.menu.addSeparator()
             self.menu.addAction("Приостановить ввод · нет сеанса").setEnabled(False)
             self.menu.addAction("Отключить удалённый доступ", self.stopAccess)
-            self.menu.addAction("Завершить Marvin", self.quitRuntime)
+            self.menu.addAction("Завершить приложение", self.quitRuntime)
             self.tray.setContextMenu(self.menu)
             self.tray.setToolTip("Marvin · Центр управления")
             self.tray.activated.connect(self.tray_activated)
@@ -416,11 +416,12 @@ class RuntimePanel(QObject):
             self.error(
                 "Доступ остановлен в этом сеансе. Не удалось записать отзыв в профиль."
             )
+        else:
+            self.info.emit("Удалённый доступ отключён")
         self.sync_grants()
         self.current_plan = None
         self.set_dialog({})
         self.request("disconnect", key="disconnect")
-        self.info.emit("Удалённый доступ отключён")
 
     def start_action(self, key):
         if self.busy:

@@ -17,7 +17,7 @@ Slider {
             width: parent.width * slider.visualPosition
             height: parent.height
             radius: 2
-            color: "#8ba8ed"
+            color: Theme.blue
         }
     }
     handle: Rectangle {
@@ -26,7 +26,7 @@ Slider {
         implicitWidth: 14
         implicitHeight: 14
         radius: 7
-        color: slider.pressed ? "#c6d5ff" : "#92aaff"
+        color: slider.pressed ? Qt.lighter(Theme.blue,1.12) : Theme.blue
         border.color: slider.visualFocus ? Theme.text : "#9db4f1"
     }
 }

@@ -468,7 +468,10 @@ class Tunnel:
         result["channel_source"] = "no_observation"
         polled = result.get("last_transport_poll")
         fresh = polled and time.time() - datetime.fromisoformat(polled).timestamp() < 90
-        if result["process"] == "running" and health.startswith("ok/"):
+        if result["process"] == "running" and result["proxy"] == "unreachable":
+            channel = "degraded"
+            result["channel_source"] = "proxy"
+        elif result["process"] == "running" and health.startswith("ok/"):
             channel = "connected"
             result["channel_source"] = "health"
         elif health.startswith(("error/", "degraded/", "warning/")):

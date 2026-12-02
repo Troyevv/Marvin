@@ -54,7 +54,7 @@ Canvas {
         duration: Theme.motion(graph, true)
         easing.type: Theme.easing
     }
-    readonly property bool shown: visible && !!graph.Window.window?.visible
+    readonly property bool shown: visible && !!graph.Window.window?.visible && graph.Window.window.visibility !== Window.Minimized
     onShownChanged: {
         if (shown)
             requestPaint();

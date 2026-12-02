@@ -336,7 +336,7 @@ ApplicationWindow {
                         onTriggered: panel.stopAccess()
                     }
                     LocalAction {
-                        text: "Завершить Marvin"
+                        text: "Завершить приложение"
                         onTriggered: panel.quitRuntime()
                     }
                 }

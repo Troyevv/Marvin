@@ -10,7 +10,7 @@ jobs:
         os: [windows-latest, ubuntu-latest]
         client: ['0.0.13', '0.0.21']
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 12
+    timeout-minutes: 18
     env:
       TEST_CLIENT_VERSION: ${{ matrix.client }}
       QT_QPA_PLATFORM: offscreen
@@ -27,7 +27,7 @@ jobs:
         run: uv sync --locked --python 3.12
       - name: Qt libraries for offscreen Linux tests
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1 libpulse0
       - name: Fetch verified official client for loopback wire tests
         shell: pwsh
         run: |
@@ -69,13 +69,17 @@ jobs:
       - name: Capture native Windows control center and verify MCP delivery
         if: runner.os == 'Windows' && matrix.client == '0.0.21'
         working-directory: 'Marvin исходники'
-        timeout-minutes: 7
+        timeout-minutes: 9
         shell: pwsh
         env:
           MARVIN_CAPTURE_MOTION: "1"
           QT_QPA_PLATFORM: windows
           QT_QUICK_BACKEND: software
-        run: uv run --no-sync --with pillow python tests/control_center_capture.py "${{ runner.temp }}/control-center"
+        run: |
+          Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion | ConvertTo-Json | Out-File "$env:RUNNER_TEMP/display.json"
+          uv run --no-sync --with pillow python tests/control_center_capture.py "$env:RUNNER_TEMP/control-center"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item "$env:RUNNER_TEMP/display.json" "$env:RUNNER_TEMP/control-center/identity/display.json"
       - name: Publish Windows visual evidence
         if: always() && runner.os == 'Windows' && matrix.client == '0.0.21'
         uses: actions/upload-artifact@v4

@@ -41,6 +41,7 @@ def operate_panel(channel, access, profile, focus, shutdown, token):
         if not any(g["name"] == "operations" and g["enabled"] for g in panel.flags):
             panel.window.go("settings", "", 1)
             click(panel.window, "grant-operations")
+            click(panel.window, "grant-operations-option-1")
             panel.window.showMinimized()
         if (
             panel.dialog.get("kind") == "plan"

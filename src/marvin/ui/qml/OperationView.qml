@@ -127,7 +127,7 @@ ColumnLayout {
             required property var modelData
             required property int index
             Layout.fillWidth: true
-            color: "#1e2128"
+            color: Theme.surface
             pad: 13
             spacing: 9
             RowLayout {

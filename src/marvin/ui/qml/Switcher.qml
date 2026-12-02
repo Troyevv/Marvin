@@ -12,8 +12,8 @@ Switch {
         height: 20
         radius: 10
         anchors.centerIn: parent
-        color: toggle.checked ? "#849de9" : "#333842"
-        border.color: toggle.visualFocus ? Theme.text : toggle.checked ? "#849de9" : "#444a55"
+        color: toggle.checked ? Theme.blue : "#333842"
+        border.color: toggle.visualFocus ? Theme.text : toggle.checked ? Theme.blue : "#444a55"
         Rectangle {
             width: 14
             height: 14

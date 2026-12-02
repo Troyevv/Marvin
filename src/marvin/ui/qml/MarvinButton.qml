@@ -11,7 +11,7 @@ Button {
     property int typeSize: 15
     property bool selected: false
     property color ink: variant === "primary" ? "#111a32" : variant === "danger" ? Theme.danger : selected || variant
-                                                                                   === "link" ? "#b4c5ff" : Theme.text
+                                                                                   === "link" ? Theme.blue : Theme.text
     implicitHeight: variant === "link" ? 29 : 37
     implicitWidth: contentItem.implicitWidth + (variant === "link" ? 6 : 24)
     horizontalPadding: variant === "link" ? 3 : 12
@@ -45,7 +45,7 @@ Button {
     }
     background: Rectangle {
         radius: 7
-        color: control.variant === "primary" ? (control.hovered ? "#a9bbff" : Theme.blue) : control.down ? "#353b49" :
+        color: control.variant === "primary" ? (control.hovered ? Qt.lighter(Theme.blue,1.09) : Theme.blue) : control.down ? "#353b49" :
                                                                                                            control.hovered
                                                                                                            ? "#2c3039" :
                                                                                                              control.selected

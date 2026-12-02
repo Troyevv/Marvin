@@ -188,6 +188,9 @@ def capture(panel, folder, spin):
         bring_stage()
         perf[name + "-active"] = measure(panel, stage, spin)
         assert 0 < perf[name + "-active"]["painted_frames"] <= int(3.7 * 25)
+        click(w, "sample-idle")
+        bring_stage()
+        perf[name + "-idle"] = measure(panel, stage, spin)
     click(w, "profile-motion")
     spin(0.4)
     before = stage.property("paintedFrames")
@@ -209,10 +212,12 @@ def capture(panel, folder, spin):
     for im in shots:
         im.thumbnail((740, 560))
     save_clip(shots, folder / "navigation.gif", 84)
+    panel.preference("heightMode", "auto")
+    panel.setNumber("maxHeightPercent", 75)
     panel.previewAnswer()
     pop = panel.overlay
-    short = pop.height()
     shots = frames(0.45, lambda: bitmap(pop.grabWindow()), spin, rate=12)
+    short = pop.height()
     panel.previewLongAnswer()
     shots += frames(0.8, lambda: bitmap(pop.grabWindow()), spin, rate=12)
     panel.previewAnswer()

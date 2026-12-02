@@ -47,13 +47,23 @@ ColumnLayout {
             onClicked: shell.go("settings","",needsConnection ? 0 : 2)
         }
     }
+    GridLayout {
+        Layout.fillWidth:true
+        columns:overview.width<800 ? 1 : 2
+        columnSpacing:16;rowSpacing:12
     SignalStage {
         objectName: "liveAssistant"
         Layout.fillWidth: true
-        Layout.preferredHeight: shell.booting ? (overview.width < 750 ? 232 : 274) : (overview.width < 750 ? 118 : 144)
+        Layout.preferredWidth: 660
+        Layout.preferredHeight: shell.booting ? 250 : overview.compact ? 118 : 178
         compact:true
         mode: shell.booting ? "boot" : shell.liveSignal
         onSkip: shell.booting=false
+    }
+        ConnectionStatus {
+            Layout.preferredWidth: 392
+            Layout.alignment: Qt.AlignTop
+        }
     }
     GridLayout {
         Layout.fillWidth: true
@@ -167,10 +177,7 @@ ColumnLayout {
                 }
             }
         }
-        ConnectionStatus {
-            Layout.preferredWidth: 392
-            Layout.alignment: Qt.AlignTop
-        }
+
     }
     RowLayout {
         Layout.fillWidth: true

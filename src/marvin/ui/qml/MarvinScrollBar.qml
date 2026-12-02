@@ -13,7 +13,7 @@ ScrollBar {
         opacity: bar.active || bar.hovered || bar.policy === ScrollBar.AlwaysOn ? 1 : 0
         Behavior on opacity {
             NumberAnimation {
-                duration: panel.preferences.animations ? 140 : 0
+                duration: Theme.motion(bar, false)
             }
         }
     }

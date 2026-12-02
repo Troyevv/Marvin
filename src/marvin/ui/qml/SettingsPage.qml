@@ -400,7 +400,7 @@ ColumnLayout {
                     }
                     MarvinButton {
                         objectName: "quitRuntime"
-                        text: "Завершить Marvin"
+                        text: "Завершить приложение"
                         glyph: "power"
                         onClicked: panel.quitRuntime()
                     }

@@ -70,6 +70,11 @@ ColumnLayout {
                         Layout.fillWidth: true
                     }
                 }
+                ColumnLayout {
+                    visible: modelData.total > 0
+                    Layout.preferredWidth: tasks.width > 700 ? 132 : 50
+                    Bar { Layout.fillWidth:true; value:modelData.total ? 100 * modelData.verified/modelData.total : 0; ink:Theme.tone(modelData.state) }
+                }
                 MarvinButton {
                     text: Theme.status(modelData.state)
                     variant: "ghost"

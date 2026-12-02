@@ -10,8 +10,8 @@ Card {
     property color statusInk: shell.connectionInk
     readonly property string explanation: {
         if (!panel.state.settings) return "Получаем состояние локального сервиса…";
+        if (tunnel.retry_seconds) return "Клиент остановился. Интервал повторного подключения — " + tunnel.retry_seconds + " с.";
         if (shell.channel === "disconnected") return "Туннель остановлен. Чтобы возобновить обмен, подключитесь снова.";
-        if (tunnel.retry_seconds) return "Клиент остановился. Следующая попытка через " + tunnel.retry_seconds + " с.";
         if (shell.channel === "degraded") return tunnel.error || "Клиент сообщил об ошибке соединения.";
         if (shell.channel === "connecting") return "Клиент устанавливает соединение.";
         if (denied) return "Последний запрос доставлен. Для выполнения требовалось локальное разрешение.";

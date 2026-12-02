@@ -313,6 +313,19 @@ function paint(ctx, w, h, profile, mode, t, clock, intensity, model, dt) {
                 ctx.fillRect(x, cy - 50, 1, 100)
             }
         }
+    if (mode === 'answer') {
+        // Outward signal travels from the centre to both edges during delivery.
+        const phase = (t * (mar ? .65 : .8)) % 1;
+        for (const side of [-1, 1]) {
+            const u = .5 + side * phase / 2;
+            const x = left + u * span, y = cy + wave(u);
+            glow(ctx, x, y, mar ? 25 : 14, c, .65 * (1 - phase));
+            if (!mar) {
+                ctx.fillStyle = 'rgba(' + c + ',' + (1 - phase) + ')';
+                ctx.fillRect(x - 3, y - 3, 6, 6);
+            }
+        }
+    }
     if (mode === 'voice' && !mar)
         for (let i = 0; i < 40; i++) {
             const u = i / 39,

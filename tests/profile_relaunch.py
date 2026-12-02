@@ -12,6 +12,8 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 from marvin import runtime
 from marvin.core import tunnel
+from marvin.core.config import atomic_write
+import psutil
 from marvin.ui.panel import RuntimePanel
 from control_center_capture import click, visual_item
 
@@ -93,14 +95,23 @@ def drive_panel(channel, access, profile, focus, shutdown, token):
         w.go("settings", "", 0)
         QTest.qWait(80)
         if stage == "restore":
-            wait(lambda: p.snapshot["tunnel"].get("pid"))
-        if stage == "restore":
             # No test command has been enqueued for this process.
             wait(
                 lambda: (
                     p.snapshot["tunnel"].get("last_transport_poll")
                     and w.property("channel") == "connected"
                 )
+            )
+            assert not p.snapshot["tunnel"].get("last_remote_request")
+            original_pid = p.snapshot["tunnel"]["pid"]
+            psutil.Process(original_pid).kill()
+            wait(
+                lambda: (
+                    p.snapshot["tunnel"].get("pid") not in (original_pid, None)
+                    and p.snapshot["tunnel"].get("last_transport_poll")
+                    and w.property("channel") == "connected"
+                ),
+                timeout=35,
             )
             assert not p.snapshot["tunnel"].get("last_remote_request")
         previous = p.snapshot["tunnel"].get("pid")
@@ -157,7 +168,7 @@ def drive_panel(channel, access, profile, focus, shutdown, token):
         QTest.qWait(80)
         click(w, "grant-read-option-1")
         wait(lambda: any(row["name"] == "read" and row["enabled"] for row in p.grants))
-        (root / ("granted-" + stage)).write_text(status_id)
+        atomic_write(root / ("granted-" + stage), status_id.encode())
         wait(
             lambda: (
                 p.snapshot["tunnel"].get("last_remote_call")

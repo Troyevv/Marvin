@@ -8,8 +8,9 @@ Item {
     required property string detail
     property bool filters: false
     signal resetRequested
-    implicitHeight: filters ? 318 : 204
+    implicitHeight: Math.max(126, stack.implicitHeight + 36)
     ColumnLayout {
+        id:stack
         anchors.centerIn: parent
         width: Math.min(420, parent.width - 24)
         spacing: 10
