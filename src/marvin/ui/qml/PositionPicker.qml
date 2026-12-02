@@ -53,8 +53,7 @@ Item {
                     color: zone.down ? Theme.pressed : zone.chosen ? Theme.selected :
                            zone.hovered || zone.visualFocus ? Theme.hover : Theme.surface
                     border.width: 1
-                    border.color: zone.visualFocus ? Theme.muted :
-                                  zone.hovered ? Theme.muted : Theme.border
+                    border.color: zone.visualFocus || (zone.hovered && !zone.chosen) ? Theme.muted : Theme.border
                     Behavior on color { ColorAnimation { duration: Theme.motion(zone); easing.type: Theme.easing } }
                     Behavior on border.color { ColorAnimation { duration: Theme.motion(zone); easing.type: Theme.easing } }
                 }
