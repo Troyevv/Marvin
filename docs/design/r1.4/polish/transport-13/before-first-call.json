@@ -1,0 +1,13 @@
+{
+  "client_version": "0.0.13+4b5267f823be0b046bb883aacb51603cfde3a0ea",
+  "process": "running",
+  "pid": 3408,
+  "phase": "connected",
+  "proxy": "reachable",
+  "client_readiness": "ready",
+  "admin_probe": "Диагностика отвечает",
+  "control_plane": "unknown",
+  "channel_source": "control_plane_poll",
+  "last_transport_poll": "2026-12-02T20:48:08+00:00",
+  "last_remote_request": null
+}

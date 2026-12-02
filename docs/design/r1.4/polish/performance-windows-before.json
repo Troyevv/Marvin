@@ -1,0 +1,87 @@
+{
+  "platform": "windows",
+  "renderer": "Direct3D11",
+  "dpi": 1.0,
+  "startup_surface": "card",
+  "marvin-boot": {
+    "seconds": 5.0,
+    "presented_fps": 27.2,
+    "mean_present_interval_ms": 36.7,
+    "cpu_one_core_percent": 44.4,
+    "rss_mib": 345.3,
+    "gpu_engine_percent": 6.61,
+    "painted_frames": 120
+  },
+  "marvin-work": {
+    "seconds": 5.02,
+    "presented_fps": 23.9,
+    "mean_present_interval_ms": 41.81,
+    "cpu_one_core_percent": 37.1,
+    "rss_mib": 342.3,
+    "gpu_engine_percent": 7.16,
+    "painted_frames": 120
+  },
+  "marvin-idle": {
+    "seconds": 5.06,
+    "presented_fps": 7.9,
+    "mean_present_interval_ms": 124.97,
+    "cpu_one_core_percent": 12.3,
+    "rss_mib": 342.6,
+    "gpu_engine_percent": 2.35,
+    "painted_frames": 40
+  },
+  "covas-boot": {
+    "seconds": 5.0,
+    "presented_fps": 26.4,
+    "mean_present_interval_ms": 37.88,
+    "cpu_one_core_percent": 30.9,
+    "rss_mib": 347.1,
+    "gpu_engine_percent": 6.15,
+    "painted_frames": 119
+  },
+  "covas-work": {
+    "seconds": 5.0,
+    "presented_fps": 24.0,
+    "mean_present_interval_ms": 41.88,
+    "cpu_one_core_percent": 40.9,
+    "rss_mib": 344.2,
+    "gpu_engine_percent": 7.1,
+    "painted_frames": 120
+  },
+  "covas-idle": {
+    "seconds": 5.0,
+    "presented_fps": 8.0,
+    "mean_present_interval_ms": 124.93,
+    "cpu_one_core_percent": 10.6,
+    "rss_mib": 344.0,
+    "gpu_engine_percent": 2.38,
+    "painted_frames": 40
+  },
+  "motion-disabled": {
+    "seconds": 5.03,
+    "presented_fps": 0.0,
+    "mean_present_interval_ms": null,
+    "cpu_one_core_percent": 0.0,
+    "rss_mib": 342.7,
+    "gpu_engine_percent": 0.0,
+    "painted_frames": 0
+  },
+  "overview": {
+    "seconds": 5.02,
+    "presented_fps": 11.8,
+    "mean_present_interval_ms": 84.18,
+    "cpu_one_core_percent": 20.6,
+    "rss_mib": 346.6,
+    "gpu_engine_percent": 2.77,
+    "painted_frames": 40
+  },
+  "tray": {
+    "seconds": 5.0,
+    "presented_fps": 0.0,
+    "mean_present_interval_ms": null,
+    "cpu_one_core_percent": 0.0,
+    "rss_mib": 335.4,
+    "gpu_engine_percent": 0.0,
+    "painted_frames": 0
+  }
+}
