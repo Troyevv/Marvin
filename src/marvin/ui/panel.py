@@ -49,6 +49,7 @@ class RuntimePanel(QObject):
     errorChanged = Signal()
     busyChanged = Signal()
     dialogChanged = Signal()
+    consentPainted = Signal()
     messageChanged = Signal()
     taskPage = Signal("QVariantMap")
     historyReady = Signal("QVariantMap")
@@ -76,6 +77,7 @@ class RuntimePanel(QObject):
         self.snapshot, self.metrics, self.recent = {}, {}, []
         self.dialog, self.message, self.capture_request = {}, {}, None
         self.current_plan, self.submitted, self.follow_id = None, None, None
+        self.paint_candidate = self.presented = ""
         self.module_transition = {}
         self.busy, self.problem, self.history_filter = "", "", {}
         self.period, self.monitoring, self.closed = 60, True, False
@@ -102,6 +104,10 @@ class RuntimePanel(QObject):
         self.overlay = self.window.findChild(QQuickWindow, "answerWindow")
         self.fixture = self.window.findChild(QQuickWindow, "probeFixture")
         self.consent = self.window.findChild(QQuickWindow, "decisionWindow")
+        self.consent.afterAnimating.connect(self.before_consent_frame)
+        self.consent.frameSwapped.connect(
+            self.after_consent_frame, Qt.ConnectionType.QueuedConnection
+        )
         self.fixture.setProperty("code", secrets.token_hex(3).upper())
         self.fixture_id = uuid4().hex
         self.overlay.frameSwapped.connect(
@@ -151,6 +157,7 @@ class RuntimePanel(QObject):
     )
     action = Property(str, lambda s: s.busy, notify=busyChanged)
     decision = Property("QVariantMap", lambda s: s.dialog, notify=dialogChanged)
+    presentedDecision = Property(str, lambda s: s.presented, notify=consentPainted)
     answer = Property("QVariantMap", lambda s: s.message, notify=messageChanged)
     latest = Property("QVariantList", lambda s: s.recent, notify=recentChanged)
 
@@ -463,8 +470,18 @@ class RuntimePanel(QObject):
 
     def events(self, data):
         if self.follow_id and self.dialog.get("kind") == "result":
+            oid = self.follow_id
+
+            def refresh(result):
+                if self.follow_id == oid and self.dialog.get("kind") == "result":
+                    self.show_result(result)
+
             self.request(
-                "operation_get", {"id": self.follow_id}, self.show_result, trusted=True
+                "operation_get",
+                {"id": oid},
+                refresh,
+                key="follow-operation",
+                trusted=True,
             )
         self.current_plan = op = data["pending"]
         if self.dialog.get("kind") == "plan" and (
@@ -490,10 +507,39 @@ class RuntimePanel(QObject):
         ):
             self.show_message(msg)
 
+    def consent_id(self):
+        return (
+            self.dialog.get("digest", "")
+            if self.dialog.get("kind") == "plan"
+            else self.dialog.get("requestId", "")
+        )
+
+    @Slot()
+    def before_consent_frame(self):
+        self.paint_candidate = self.consent_id()
+
+    @Slot()
+    def after_consent_frame(self):
+        key = self.consent_id()
+        if (
+            key
+            and self.paint_candidate == key
+            and key != self.presented
+            and self.consent.isExposed()
+        ):
+            self.presented = key
+            self.consentPainted.emit()
+
     def set_dialog(self, data):
+        if self.consent_id() and data and data.get("kind") not in {"plan", "capture"}:
+            return
+        fresh = data.get("kind") in {"plan", "capture"} and data != self.dialog
+        if fresh or not data:
+            self.presented = self.paint_candidate = ""
+            self.consentPainted.emit()
         self.dialog = data
         self.dialogChanged.emit()
-        if data and not self.consent.isVisible():
+        if data and (fresh or not self.consent.isVisible()):
             self.consent.show()
             self.consent.raise_()
             self.consent.requestActivate()
@@ -510,6 +556,7 @@ class RuntimePanel(QObject):
             or digest != op["digest"]
             or oid != op["plan"]["operation_id"]
             or self.submitted == digest
+            or (allow and self.presented != digest)
         ):
             return
         self.submitted = digest

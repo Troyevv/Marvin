@@ -42,15 +42,22 @@ def operate_panel(channel, access, profile, focus, shutdown, token):
             panel.window.go("settings", "", 1)
             click(panel.window, "grant-operations")
             panel.window.showMinimized()
-        if panel.dialog.get("kind") == "plan" and panel.consent.isExposed():
+        if (
+            panel.dialog.get("kind") == "plan"
+            and panel.presented == panel.dialog["digest"]
+        ):
             text = "\n".join(text_tree(panel.consent.contentItem()))
             names = ["declineDecision", "approveDecision"]
             buttons = [
                 visual_item(panel.consent, name).property("text") for name in names
             ]
+            slots = {step["slot"] for step in panel.dialog["plan"]["steps"]}
+            rendered = {slot for slot in ("A", "B") if "MarvinR13Probe" + slot in text}
+            if rendered != slots:
+                return
             with (profile / "test-dialogs.jsonl").open("a", encoding="utf-8") as log:
                 log.write(json.dumps([text, buttons]) + "\n")
-            click(panel.consent, names[1] if "ProbeB" in text else names[0])
+            click(panel.consent, names[1] if "B" in slots else names[0])
 
     timer = QTimer(panel)
     timer.timeout.connect(tick)

@@ -106,8 +106,11 @@ ColumnLayout {
             color: Theme.blue
         }
         Txt {
-            text: op.undo ? "Откат восстановит сохранённые значения при совпадении текущих." :
-                            "Откат доступен отдельным планом, пока значения не изменены повторно."
+            text: op.undo && op.good ? "Сохранённые значения восстановлены и проверены." : !op.review && !op.applied
+                                       && ["cancelled", "failed", "expired"].includes(op.operation.state)
+                                       ? "Подтверждённых изменений для отката нет." : op.undo
+                                         ? "Откат восстановит сохранённые значения при совпадении текущих." :
+                                           "Откат доступен отдельным планом, пока значения не изменены повторно."
             Layout.fillWidth: true
             color: Theme.muted
             size: 15
@@ -163,7 +166,8 @@ ColumnLayout {
                 Fact {
                     Layout.fillWidth: true
                     Layout.preferredWidth: 1
-                    label: op.undo ? "Восстановить" : "После"
+                    label: !op.review && op.operation.steps?.[index] !== "applied" ? "По плану" : op.undo && op.review
+                                                                                     ? "Восстановить" : "После"
                     value: op.val(modelData.after)
                     ink: op.good ? Theme.green : Theme.blue
                     glyph: op.undo ? "arrows-clockwise" : "check-circle"
@@ -187,6 +191,7 @@ ColumnLayout {
         message: Theme.error(op.operation.error)
     }
     Disclosure {
+        objectName: "planDetails"
         Layout.fillWidth: true
         title: "Детали плана и отпечаток"
         Pair {
@@ -201,7 +206,7 @@ ColumnLayout {
         }
         Pair {
             Layout.fillWidth: true
-            label: "Результат"
+            label: "Значения по плану"
             value: op.steps.map(s => s.slot + " = " + op.val(s.after)).join(", ")
         }
         Pair {

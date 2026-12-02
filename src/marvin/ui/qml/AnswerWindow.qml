@@ -15,13 +15,30 @@ Window {
     width: 490
     height: Math.min(availableHeight, Math.max(170, body.naturalHeight + 155))
     opacity: panel.preferences.opacity / 100
+    property string closeReason: ""
+    function finish(reason) {
+        if (closeReason)
+            return;
+        closeReason = reason;
+        fadeOut.restart();
+    }
+    NumberAnimation {
+        id: fadeOut
+        target: box
+        property: "opacity"
+        to: 0
+        duration: panel.preferences.animations ? 120 : 0
+        onFinished: panel.closeAnswer(overlay.closeReason)
+    }
     onClosing: function (event) {
         event.accepted = false;
-        panel.closeAnswer("dismissed");
+        overlay.finish("dismissed");
     }
     Connections {
         target: panel
         function onMessageChanged() {
+            fadeOut.stop();
+            overlay.closeReason = "";
             overlay.pinned = !!panel.answer.persistent;
             if (panel.answer.title)
                 anim.restart();
@@ -38,7 +55,7 @@ Window {
     Timer {
         interval: panel.preferences.duration * 1000
         running: overlay.visible && !overlay.pinned && !hover.hovered
-        onTriggered: panel.closeAnswer("expired")
+        onTriggered: overlay.finish("expired")
     }
     Rectangle {
         id: box
@@ -81,7 +98,7 @@ Window {
                     glyph: "x"
                     hint: "Закрыть ответ"
                     variant: "ghost"
-                    onClicked: panel.closeAnswer("dismissed")
+                    onClicked: overlay.finish("dismissed")
                 }
             }
             Txt {
@@ -94,6 +111,7 @@ Window {
             }
             RichBody {
                 id: body
+                objectName: "answerMarkdown"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 textSize: panel.preferences.font
@@ -123,7 +141,7 @@ Window {
                     text: "История"
                     typeSize: 13
                     variant: "ghost"
-                    onClicked: panel.closeAnswer("history")
+                    onClicked: overlay.finish("history")
                 }
             }
         }

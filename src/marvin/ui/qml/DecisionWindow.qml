@@ -27,7 +27,7 @@ Window {
     color: Theme.surface
     visible: false
     width: Math.min(660, Screen.desktopAvailableWidth - 24)
-    height: Math.min(Screen.desktopAvailableHeight - 45, Math.min(760, Math.max(300, contents.implicitHeight + 160)))
+    height: Math.min(Screen.desktopAvailableHeight - 45, 760)
     minimumWidth: Math.min(360, Screen.desktopAvailableWidth)
     minimumHeight: 220
     function val(v) {
@@ -35,6 +35,11 @@ Window {
     }
     function path(s) {
         return hive + "\\Software\\MarvinR13Probe" + s.slot;
+    }
+    readonly property string consentKey: kind === "plan" ? d.digest : kind === "capture" ? d.requestId : ""
+    onConsentKeyChanged: {
+        scroll.contentY = 0;
+        deny.forceActiveFocus();
     }
     onClosing: function (event) {
         event.accepted = false;
@@ -79,6 +84,7 @@ Window {
         }
         Flickable {
             id: scroll
+            objectName: "decisionScroll"
             clip: true
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -281,6 +287,7 @@ Window {
             MarvinButton {
                 objectName: "approveDecision"
                 visible: dialog.kind === "plan" || dialog.kind === "capture"
+                enabled: !!dialog.consentKey && panel.presentedDecision === dialog.consentKey
                 variant: "primary"
                 text: dialog.kind === "capture" ? "Разрешить один раз" : "Подтвердить этот план"
                 property string pressedId: ""
@@ -299,6 +306,9 @@ Window {
         }
     }
     onVisibleChanged: if (visible) {
+                          height = Math.min(Screen.desktopAvailableHeight - 45, Math.min(760, Math.max(360,
+                                                                                                       contents.implicitHeight
+                                                                                                       + 160)));
                           scroll.contentY = 0;
                           deny.forceActiveFocus();
                       }

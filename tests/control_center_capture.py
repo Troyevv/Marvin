@@ -5,11 +5,9 @@ No production entry point imports this driver.
 """
 
 import argparse
-import json
-import multiprocessing
+import base64
 import os
 import socket
-import sys
 import tempfile
 import time
 import traceback
@@ -18,7 +16,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import httpx
-from PySide6.QtCore import QPointF, Qt
+from PySide6.QtCore import QObject, QPointF, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -149,6 +147,15 @@ def capture_panel(channel, access, profile, focus, shutdown, token):
                 "Закрытие скрыло окно, двойной клик открыл тот же центр.",
                 encoding="utf8",
             )
+        audit_row = next(
+            row
+            for row in panel.recent
+            if row["kind"] == "audit"
+            and not row["event"].startswith(("job.", "operation.", "step."))
+        )
+        win.inspect(audit_row)
+        shot("audit-detail")
+        QTest.keyClick(win, Qt.Key.Key_Escape)
         for key in ["modules", "tasks", "history", "settings"]:
             click(win, "nav-" + key)
             spin(0.3)
@@ -178,6 +185,7 @@ def capture_panel(channel, access, profile, focus, shutdown, token):
             )
         )
         assert not panel.access.enabled("edgpt")
+        win.go("modules", "edgpt", 0)
         shot("module-off")
         panel.module("edgpt", True)
         wait(lambda: panel.access.enabled("edgpt"))
@@ -224,6 +232,11 @@ def capture_panel(channel, access, profile, focus, shutdown, token):
                 encoding="utf8",
             )
         shot("answer", panel.overlay)
+        body = visual_item(panel.overlay, "answerMarkdown")
+        body.setProperty(
+            "contentY", max(0, body.property("contentHeight") - body.height())
+        )
+        shot("answer-code", panel.overlay)
         panel.closeAnswer("history")
         wait(lambda: panel.dialog.get("kind") == "message")
         shot("message-history", panel.consent)
@@ -235,6 +248,18 @@ def capture_panel(channel, access, profile, focus, shutdown, token):
         click(panel.consent, "declineDecision")
         wait(image_request.done)
         assert image_request.result()["isError"]
+        image_request = remote("probe_get_image", {"response_format": "image"})
+        wait(lambda: panel.dialog.get("kind") == "capture" and panel.presented)
+        click(panel.consent, "approveDecision")
+        wait(image_request.done)
+        image = next(
+            part
+            for part in image_request.result()["content"]
+            if part["type"] == "image"
+        )
+        png = base64.b64decode(image["data"], validate=True)
+        assert image["mimeType"] == "image/png" and png.startswith(b"\x89PNG\r\n\x1a\n")
+        assert int.from_bytes(png[16:20], "big") == 480
         panel.grant("operations", True)
         operation = call(
             "system_prepare_probe_markers",
@@ -245,8 +270,18 @@ def capture_panel(channel, access, profile, focus, shutdown, token):
                 value=1,
             ),
         )
-        wait(lambda: panel.dialog.get("kind") == "plan")
+        wait(lambda: panel.dialog.get("kind") == "plan" and panel.presented)
         shot("plan", panel.consent)
+        details = panel.consent.findChild(QObject, "planDetails")
+        details.setProperty("expanded", True)
+        scroll = visual_item(panel.consent, "decisionScroll")
+        spin()
+        scroll.setProperty(
+            "contentY", scroll.property("contentHeight") - scroll.height()
+        )
+        shot("plan-details", panel.consent)
+        details.setProperty("expanded", False)
+        scroll.setProperty("contentY", 0)
         click(panel.consent, "approveDecision")
         wait(lambda: panel.dialog.get("state") in {"approved", "running"})
         shot("progress", panel.consent)
@@ -271,7 +306,7 @@ def capture_panel(channel, access, profile, focus, shutdown, token):
                 "idempotency_key": "visual-undo",
             },
         )
-        wait(lambda: panel.dialog.get("kind") == "plan")
+        wait(lambda: panel.dialog.get("kind") == "plan" and panel.presented)
         click(panel.consent, "approveDecision")
         wait(lambda: panel.dialog.get("state") == "succeeded")
         shot("restored", panel.consent)
@@ -284,11 +319,39 @@ def capture_panel(channel, access, profile, focus, shutdown, token):
                 "system_prepare_probe_markers",
                 dict(idempotency_key=key, scope="user", slots=["A", "B"], value=1),
             )
-            wait(lambda: panel.dialog.get("kind") == "plan")
+            wait(lambda: panel.dialog.get("kind") == "plan" and panel.presented)
             click(panel.consent, "approveDecision")
             wait(lambda: panel.dialog.get("state") == expected)
             shot(key, panel.consent)
             panel.closeDialog()
+        call(
+            "system_prepare_probe_markers",
+            dict(
+                idempotency_key="visual-machine", scope="machine", slots=["A"], value=1
+            ),
+        )
+        wait(lambda: panel.dialog.get("kind") == "plan" and panel.presented)
+        shot("plan-machine", panel.consent)
+        click(panel.consent, "declineDecision")
+        wait(lambda: panel.dialog.get("state") == "cancelled")
+        panel.closeDialog()
+        panel.startJob("verify_storage")
+
+        def stored_job():
+            return next(
+                (
+                    j
+                    for j in panel.snapshot.get("jobs", [])
+                    if j["kind"] == "verify_storage" and j["state"] == "succeeded"
+                ),
+                None,
+            )
+
+        wait(stored_job)
+        panel.jobDetails(stored_job()["id"])
+        wait(lambda: panel.dialog.get("kind") == "job")
+        shot("job-detail", panel.consent)
+        panel.closeDialog()
         win.go("tasks", "", 0)
         shot("tasks-completed")
         win.go("history", "", 0)
