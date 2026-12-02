@@ -65,7 +65,16 @@ jobs:
           "MARVIN_TEST_MACHINE_MARKER=1" >> $env:GITHUB_ENV
       - name: Integration tests
         working-directory: 'Marvin исходники'
+        env:
+          MARVIN_TEST_CAPTURE_CONNECTION: ${{ runner.temp }}/transport
         run: uv run --no-sync python -m unittest discover -s tests -v
+      - name: Publish pre-request transport evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: transport-${{ runner.os }}-${{ matrix.client }}
+          path: ${{ runner.temp }}/transport
+          if-no-files-found: warn
       - name: Capture native Windows control center and verify MCP delivery
         if: runner.os == 'Windows' && matrix.client == '0.0.21'
         working-directory: 'Marvin исходники'

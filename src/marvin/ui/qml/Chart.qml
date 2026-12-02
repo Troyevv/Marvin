@@ -11,7 +11,7 @@ Canvas {
     readonly property var inspected: {
         if (!hover.hovered || !points.length)
             return null;
-        const fraction = (hover.point.position.x - 41) / Math.max(1, width - 65);
+        const fraction = (hover.point.position.x - 48) / Math.max(1, width - 80);
         if (fraction < points[0].x || fraction > 1)
             return null;
         return points.reduce((best, item) => Math.abs(item.x - fraction) < Math.abs(best.x - fraction) ? item : best);

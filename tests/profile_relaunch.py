@@ -153,6 +153,7 @@ def drive_panel(channel, access, profile, focus, shutdown, token):
         wait(
             lambda: (
                 p.snapshot["tunnel"].get("last_transport_poll")
+                and p.snapshot["tunnel"].get("client_readiness") == "ready"
                 and w.property("channel") == "connected"
             )
         )

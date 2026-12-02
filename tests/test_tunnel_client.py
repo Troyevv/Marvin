@@ -14,7 +14,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from marvin.core import tunnel_client as tc
-from marvin.core.config import Route, Settings
+from marvin.core.config import Route, Settings, load
 from marvin.core.tunnel import Tunnel, client_environment
 from marvin.ui.panel import RuntimePanel
 
@@ -140,12 +140,24 @@ class ClientTest(unittest.TestCase):
             panel.error.assert_not_called()
             panel.start_action.assert_called_once_with("connect")
 
+    def test_migrate_auto_connect_only_for_existing_legacy_identity(self):
+        path = self.profile / "settings.json"
+        for fields, expected in [
+            ({}, False),
+            ({"tunnel_id": "tunnel_example"}, True),
+            ({"tunnel_id": "tunnel_example", "connect_at_start": False}, False),
+        ]:
+            with self.subTest(fields=fields):
+                path.write_text(json.dumps(fields))
+                self.assertEqual(load(self.profile).connect_at_start, expected)
+
     def test_panel_keeps_selection_notice_separate_through_recovery(self):
         view = SimpleNamespace(
             snapshot={},
             metrics={},
             changed=Mock(),
             follow_id=None,
+            tray=None,
             problem="",
             system_on=lambda: False,
         )

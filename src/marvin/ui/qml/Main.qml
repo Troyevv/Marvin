@@ -127,7 +127,7 @@ ApplicationWindow {
     }
     Item {
         id: frame
-        visible: !shell.booting
+        visible: !shell.booting && !shell.firstExposure
         width: shell.width / shell.zoom
         height: shell.height / shell.zoom
         scale: shell.zoom

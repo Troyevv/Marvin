@@ -30,18 +30,37 @@ Rectangle {
     Component {
         id: navigation
         RowLayout {
-            Glyph { symbol:"planet";color:instrument.ink;Layout.preferredWidth:32;Layout.preferredHeight:32 }
+            Item {
+                Layout.preferredWidth:46; Layout.fillHeight:true
+                Rectangle { anchors.centerIn:parent; width:36;height:36;radius:18;border.width:1;border.color:instrument.ink;color:"transparent";opacity:.5 }
+                Rectangle { anchors.centerIn:parent; width:23;height:23;radius:12;border.color:instrument.ink;color:"transparent";opacity:.65 }
+                Glyph { anchors.centerIn:parent; width:15;height:15;symbol:"planet";color:instrument.ink }
+                Rectangle { x:parent.width/2+12;y:parent.height/2-14;width:7;height:7;radius:4;border.color:instrument.ink;color:instrument.module.source_available ? instrument.ink : Theme.bg }
+            }
             ColumnLayout {
                 Layout.fillWidth:true
                 Txt { text:instrument.module.sections?.location?.value || "Позиция неизвестна"; strong:true;Layout.fillWidth:true }
-                Txt { text:instrument.module.sections?.ship?.value || "Нет телеметрии корабля"; color:instrument.ink;size:13;Layout.fillWidth:true }
+                Txt { text:instrument.module.game_running === true ? "Игра запущена" : instrument.module.game_running === false ? "Игра закрыта" : "Сеанс не наблюдается"; color:instrument.ink;size:13;Layout.fillWidth:true }
             }
         }
     }
     Component {
         id: display
         RowLayout {
-            Glyph { symbol:"monitor";color:instrument.ink;Layout.preferredWidth:32;Layout.preferredHeight:32 }
+            Row {
+                Layout.preferredWidth:implicitWidth
+                spacing:3
+                Repeater {
+                    model: instrument.running ? Array.from(Qt.application.screens).slice(0,3) : []
+                    Item {
+                        required property var modelData
+                        width:Math.max(14,Math.min(42,28*modelData.width/Math.max(1,modelData.height)));height:32
+                        Rectangle { width:parent.width;height:25;radius:3;color:Theme.bg;border.color:instrument.ink }
+                        Rectangle { anchors.horizontalCenter:parent.horizontalCenter;y:25;width:2;height:4;color:instrument.ink }
+                        Rectangle { anchors.horizontalCenter:parent.horizontalCenter;y:29;width:14;height:2;color:instrument.ink }
+                    }
+                }
+            }
             ColumnLayout {
                 Layout.fillWidth:true
                 Txt { text:"Захват экрана";strong:true }
