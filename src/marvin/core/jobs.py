@@ -22,6 +22,7 @@ class Jobs:
         self.wake = asyncio.Event()
         self.stopping = False
         self.worker = None
+        self.operations = None
 
     def submit(self, kind, key, authorize=None):
         if kind not in KINDS:
@@ -59,14 +60,13 @@ class Jobs:
     def get(self, job_id, remote=False):
         def fetch(db):
             row = db.execute(
-                "SELECT id,kind,state,checkpoint,result,error,updated FROM jobs WHERE id=? AND owner=? AND (?=0 OR request_key LIKE 'mcp-%')",
+                "SELECT id,kind,state,checkpoint,result,error,updated,CASE WHEN kind='operation' THEN (SELECT count(*) FROM operation_steps WHERE operation_id=jobs.params) ELSE 3 END AS total FROM jobs WHERE id=? AND owner=? AND (?=0 OR request_key LIKE 'mcp-%')",
                 (job_id, self.owner, remote),
             ).fetchone()
             if row is None:
                 raise ValueError("source_unavailable")
             return {
                 **dict(row),
-                "total": len(DB_ORDER),
                 "result": json.loads(row["result"]) if row["result"] else None,
             }
 
@@ -77,7 +77,7 @@ class Jobs:
             lambda db: [
                 dict(r)
                 for r in db.execute(
-                    "SELECT id,kind,state,checkpoint,error FROM jobs WHERE owner=? ORDER BY created DESC LIMIT 12",
+                    "SELECT id,kind,state,checkpoint,error,CASE WHEN kind='operation' THEN (SELECT count(*) FROM operation_steps WHERE operation_id=jobs.params) ELSE 3 END AS total FROM jobs WHERE owner=? ORDER BY created DESC LIMIT 12",
                     (self.owner,),
                 )
             ]
@@ -85,6 +85,13 @@ class Jobs:
 
     def cancel(self, job_id, remote=False, authorize=None):
         def update(db):
+            if self.operations and not remote:
+                op = db.execute(
+                    "SELECT id FROM operations WHERE task_id=?", (job_id,)
+                ).fetchone()
+                if op:
+                    self.operations.cancel(op[0], authorize)
+                    return
             if authorize:
                 authorize()
             changed = db.execute(
@@ -157,6 +164,9 @@ class Jobs:
                 continue
             job_id, kind, step = job
             try:
+                if kind == "operation":
+                    await asyncio.to_thread(self.operations.execute, job_id)
+                    continue
                 while not self.stopping:
                     state = await asyncio.to_thread(
                         self.core.run, self.checkpoint, job_id, kind, step
@@ -187,6 +197,8 @@ class Jobs:
                 )
 
     async def start(self):
+        if self.operations:
+            await asyncio.to_thread(self.operations.recover)
         await asyncio.to_thread(self.core.run, self.recover)
         self.worker = asyncio.create_task(self.work())
 

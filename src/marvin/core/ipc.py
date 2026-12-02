@@ -45,8 +45,17 @@ class ModuleRequest(Model):
     running: bool
 
 
+class Decision(Model):
+    op: Literal["operation_decide"]
+    id: Id
+    digest: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+    panel_token: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+    allow: bool
+
+
 Command = Annotated[
-    Basic | Configure | Submit | JobRequest | ModuleRequest, Field(discriminator="op")
+    Basic | Configure | Submit | JobRequest | ModuleRequest | Decision,
+    Field(discriminator="op"),
 ]
 
 

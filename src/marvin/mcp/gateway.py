@@ -1,0 +1,89 @@
+"""One catalogue and authorization boundary for every runtime tool."""
+
+import asyncio
+from uuid import uuid4
+
+from mcp.server.fastmcp import FastMCP
+from mcp.types import CallToolResult, TextContent
+from pydantic import BaseModel, ValidationError
+
+from .access import OWNERS
+
+
+class Failure(BaseModel):
+    schema_version: str = "1"
+    status: str = "error"
+    request_id: str
+    code: str
+    message: str
+
+
+ERRORS = {
+    "permission_denied": "Проверьте разрешение в локальной панели.",
+    "approval_required": "Откройте план в локальной панели.",
+    "conflict": "Сверьте сохранённый план и ключ повтора.",
+    "stale_target": "Цель изменилась. Подготовьте новый план.",
+    "expired_plan": "Срок истёк. Подготовьте новый план.",
+    "invalid_argument": "Проверьте параметры по схеме инструмента.",
+    "unsupported": "Действие недоступно в этой среде.",
+    "source_unavailable": "Проверьте состояние источника в Marvin.",
+    "needs_review": "Сверьте фактическое состояние перед новым запросом.",
+    "timeout": "Истёк срок запроса. Проверьте состояние в Marvin.",
+    "busy": "Дождитесь ответа на предыдущий запрос.",
+    "queue_full": "Завершите ожидающие операции.",
+    "cancelled": "Операция остановлена.",
+    "helper_unavailable": "Проверьте установку системного исполнителя.",
+}
+
+
+class Gateway(FastMCP):
+    def __init__(self, *args, probe, **kwargs):
+        self.probe = probe
+        self.grants = {}
+        super().__init__(*args, **kwargs)
+
+    def guarded(self, grant, **kwargs):
+        def register(fn):
+            self.grants[fn.__name__] = grant
+            return self.tool(**kwargs)(fn)
+
+        return register
+
+    async def list_tools(self):
+        return [
+            tool
+            for tool in await super().list_tools()
+            if tool.name in self.grants
+            and self.probe.access.enabled(OWNERS[self.grants[tool.name]])
+        ]
+
+    async def call_tool(self, name, arguments):
+        try:
+            grant = self.grants.get(name)
+            if grant is None:
+                raise ValueError("unsupported")
+            epoch = self.probe.check(grant)
+            async with asyncio.timeout(40):
+                reply = await super().call_tool(name, arguments)
+            self.probe.check(grant, epoch)
+            return reply
+        except Exception as exc:  # noqa: BLE001 - Only stable codes cross the MCP boundary.
+            code = "source_unavailable"
+            cause = exc
+            while cause is not None:
+                if isinstance(cause, ValidationError):
+                    code = "invalid_argument"
+                    break
+                if isinstance(cause, TimeoutError):
+                    code = "timeout"
+                    break
+                if isinstance(cause, ValueError) and str(cause) in ERRORS:
+                    code = str(cause)
+                    break
+                cause = cause.__cause__
+            error = Failure(request_id=uuid4().hex, code=code, message=ERRORS[code])
+            return CallToolResult(
+                isError=True,
+                content=[TextContent(type="text", text=error.model_dump_json())],
+                structuredContent=error.model_dump(),
+            )

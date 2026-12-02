@@ -44,6 +44,21 @@ jobs:
           $binary = Join-Path $dest $(if ($IsWindows) { 'tunnel-client.exe' } else { 'tunnel-client' })
           if (!$IsWindows) { chmod +x $binary }
           "MARVIN_TEST_TUNNEL_CLIENT=$binary" >> $env:GITHUB_ENV
+      - name: Build and stage the native helper on the disposable Windows runner
+        if: runner.os == 'Windows'
+        working-directory: 'Marvin исходники'
+        shell: pwsh
+        run: |
+          cmake -S native -B "$env:RUNNER_TEMP/helper-build" -A x64
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build "$env:RUNNER_TEMP/helper-build" --config Release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $dest = Join-Path $env:ProgramFiles MarvinMarkerHelper
+          New-Item -ItemType Directory -Path $dest -ErrorAction Stop
+          Copy-Item "$env:RUNNER_TEMP/helper-build/Release/MarvinMarkerHelper.exe" $dest
+          icacls $dest /setowner '*S-1-5-32-544' /T
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "MARVIN_TEST_MACHINE_MARKER=1" >> $env:GITHUB_ENV
       - name: Integration tests
         working-directory: 'Marvin исходники'
         run: uv run --no-sync python -m unittest discover -s tests -v

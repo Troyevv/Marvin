@@ -110,6 +110,7 @@ class ClientTest(unittest.TestCase):
     def test_panel_keeps_selection_notice_separate_through_recovery(self):
         view = SimpleNamespace(
             initial=False,
+            display_access=Mock(),
             banner=Mock(),
             client_notice=Mock(),
             info=Mock(),

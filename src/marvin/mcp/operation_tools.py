@@ -1,0 +1,108 @@
+"""Thin runtime adapters. The native approval capability has no MCP adapter."""
+
+from typing import Annotated
+
+import anyio
+from pydantic import Field
+
+from marvin.core.config import Model
+from marvin.core.markers import Scope, Slot, Value
+from marvin.core.operations import Id, Operation
+
+from .probe import READ, WRITE, Key, Result, result
+
+
+class Page(Model):
+    items: list[Operation]
+    next_cursor: int | None
+
+
+class SourceHealth(Model):
+    source_available: bool | None
+    revision: int | None
+
+
+class Capabilities(Model):
+    modules: dict[str, str]
+    tools: dict[str, str]
+
+
+def register(gateway, ops, registry, probe):
+    @gateway.guarded("read", annotations=READ)
+    async def marvin_get_capabilities() -> Result[Capabilities]:
+        """List module states and available tools with their required local grants."""
+        tools = await gateway.list_tools()
+        return result(
+            Capabilities(
+                modules={n: m.state for n, m in registry.modules.items()},
+                tools={t.name: gateway.grants[t.name] for t in tools},
+            ),
+            "gateway",
+        )
+
+    @gateway.guarded("edgpt_read", annotations=READ)
+    def edgpt_get_source_health() -> Result[SourceHealth]:
+        """Read the collector's last observation of the Status.json source."""
+        module = registry.modules["edgpt"]
+        return result(
+            SourceHealth(source_available=module.available, revision=module.revision),
+            "edgpt",
+        )
+
+    @gateway.guarded("operations", annotations=WRITE)
+    async def system_prepare_probe_markers(
+        idempotency_key: Key,
+        scope: Scope,
+        slots: Annotated[list[Slot], Field(min_length=1, max_length=2)],
+        value: Value,
+    ) -> Result[Operation]:
+        """Plan a reversible change to fixed Windows acceptance DWORDs A/B. Machine scope accepts one slot."""
+        epoch = probe.check("operations")
+        return result(
+            await anyio.to_thread.run_sync(
+                ops.prepare, idempotency_key, scope, slots, value, epoch
+            ),
+            "operations",
+        )
+
+    @gateway.guarded("operations", annotations=READ)
+    async def operations_get(operation_id: Id) -> Result[Operation]:
+        """Read the plan, step outcomes and linked task within this profile."""
+        return result(
+            await anyio.to_thread.run_sync(ops.get, operation_id), "operations"
+        )
+
+    @gateway.guarded("operations", annotations=READ)
+    async def operations_list(
+        cursor: Annotated[int, Field(ge=0, le=2**63 - 1)] = 0,
+        limit: Annotated[int, Field(ge=1, le=25)] = 10,
+    ) -> Result[Page]:
+        """Read a bounded page of operations. Continue using next_cursor."""
+        return result(
+            Page(**await anyio.to_thread.run_sync(ops.page, cursor, limit)),
+            "operations",
+        )
+
+    @gateway.guarded("operations", annotations=WRITE)
+    async def operations_cancel(operation_id: Id) -> Result[Operation]:
+        """Stop future steps. Already applied effects remain visible."""
+        epoch = probe.check("operations")
+        return result(
+            await anyio.to_thread.run_sync(
+                ops.cancel, operation_id, lambda: probe.check("operations", epoch)
+            ),
+            "operations",
+        )
+
+    @gateway.guarded("operations", annotations=WRITE)
+    async def operations_prepare_rollback(
+        operation_id: Id, idempotency_key: Key
+    ) -> Result[Operation]:
+        """Prepare a separate compensating plan for applied steps. Requires new local approval."""
+        epoch = probe.check("operations")
+        return result(
+            await anyio.to_thread.run_sync(
+                ops.rollback, operation_id, idempotency_key, epoch
+            ),
+            "operations",
+        )

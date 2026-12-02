@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.20)
+project(MarvinMarkerHelper LANGUAGES CXX)
+add_executable(MarvinMarkerHelper MarkerHelper.cpp)
+target_compile_features(MarvinMarkerHelper PRIVATE cxx_std_17)
+set_property(TARGET MarvinMarkerHelper PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded")

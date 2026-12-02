@@ -103,7 +103,9 @@ class LocalPanel(QWidget):
         self.timer.start(30)
 
     def apply_grants(self):
-        self.access.configure({g for g, box in self.boxes.items() if box.isChecked()})
+        box = self.sender()
+        grant = next(g for g, control in self.boxes.items() if control is box)
+        self.access.set_grant(grant, box.isChecked())
         if self.prompt:
             self.prompt.reject()
 

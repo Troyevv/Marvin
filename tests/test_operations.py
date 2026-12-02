@@ -1,0 +1,204 @@
+"""Operation state machine with fault injection, plus explicitly opt-in real Windows probes."""
+
+import os
+import subprocess
+import tempfile
+import time
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from unittest.mock import patch
+
+from marvin.core.markers import MarkerRegistry
+from marvin.core.operations import Operations
+from marvin.core.storage import Store
+from marvin.mcp.access import LocalAccess
+
+
+class Markers:
+    def __init__(self):
+        self.values = {}
+        self.after = lambda: None
+
+    def read(self, scope, slot):
+        return self.values.get((scope, slot))
+
+    def apply(self, plan, step, digest, authorize):
+        if self.read(plan.scope, step.slot) != step.before:
+            raise ValueError("stale_target")
+        authorize()
+        self.values[plan.scope, step.slot] = step.after
+        self.after()
+
+
+class OperationTest(unittest.TestCase):
+    def setUp(self):
+        tmp = self.enterContext(tempfile.TemporaryDirectory())
+        self.core = Store(Path(tmp), "core")
+        self.addCleanup(self.core.close)
+        self.access = LocalAccess()
+        self.access.configure({"operations"})
+        self.markers = Markers()
+        self.ops = Operations(
+            self.core, lambda e: self.access.require("operations", e), self.markers
+        )
+        self.epoch = self.access.require("operations")
+
+    def plan(self, key="test", slots=("A", "B"), value=1):
+        return self.ops.prepare(key, "user", list(slots), value, self.epoch)
+
+    def approve(self, plan):
+        self.ops.decide(plan.plan.operation_id, plan.digest, True)
+        return self.ops.get(plan.plan.operation_id).task_id
+
+    def test_duplicate_approval_and_recovery_material(self):
+        with ThreadPoolExecutor(4) as pool:
+            plans = list(pool.map(lambda _: self.plan(), range(4)))
+        p = plans[0]
+        self.assertTrue(all(op == p for op in plans))
+        self.assertIsNone(p.task_id)
+        self.assertEqual(self.markers.values, {})
+        with self.assertRaisesRegex(ValueError, "conflict"):
+            self.plan(value=0)
+        with self.assertRaisesRegex(ValueError, "conflict"):
+            self.ops.decide(p.plan.operation_id, "0" * 64, True)
+        task = self.approve(p)
+        self.assertNotEqual(task, p.plan.operation_id)
+        self.assertEqual(self.plan().task_id, task)
+        self.ops.execute(task)
+        self.ops.execute(task)
+        self.assertEqual(
+            self.ops.get(p.plan.operation_id).steps, ["applied", "applied"]
+        )
+        self.markers.values["user", "B"] = 0
+        with self.assertRaisesRegex(ValueError, "stale_target"):
+            self.ops.rollback(p.plan.operation_id, "undo", self.epoch)
+        self.markers.values["user", "B"] = 1
+        undo = self.ops.rollback(p.plan.operation_id, "undo", self.epoch)
+        self.assertNotEqual(undo.digest, p.digest)
+        self.ops.execute(self.approve(undo))
+        self.assertIsNone(self.markers.read("user", "A"))
+        self.assertEqual(
+            self.ops.rollback(p.plan.operation_id, "undo", self.epoch).state,
+            "succeeded",
+        )
+
+    def test_stop_and_revoke_between_steps(self):
+        for which in ("stop", "revoke"):
+            with self.subTest(which=which):
+                self.markers.values.clear()
+                p = self.plan(which)
+                self.markers.after = (
+                    (lambda: self.ops.cancel(p.plan.operation_id))
+                    if which == "stop"
+                    else (lambda: self.access.configure(set()))
+                )
+                self.ops.execute(self.approve(p))
+                op = self.ops.get(p.plan.operation_id)
+                self.assertEqual(op.state, "partially_succeeded")
+                self.assertEqual(op.steps[0], "applied")
+                self.assertIsNone(self.markers.read("user", "B"))
+                self.assertEqual(
+                    op.error, "cancelled" if which == "stop" else "permission_denied"
+                )
+
+    def test_expiry_and_tamper(self):
+        p = self.plan()
+        with patch("marvin.core.operations.time.time", return_value=time.time() + 301):
+            with self.assertRaisesRegex(ValueError, "expired_plan"):
+                self.approve(p)
+            self.assertIsNone(self.ops.pending())
+        self.assertEqual(self.ops.get(p.plan.operation_id).state, "expired")
+        another = self.plan("new")
+        task = self.approve(another)
+        self.core.run(
+            lambda db: db.execute(
+                "UPDATE operations SET manifest=replace(manifest,'user_registry','machine_registry') WHERE task_id=?",
+                (task,),
+            )
+        )
+        self.ops.execute(task)
+        self.assertEqual(self.markers.values, {})
+        self.assertEqual(
+            self.core.db.execute(
+                "SELECT state FROM operations WHERE task_id=?", (task,)
+            ).fetchone()[0],
+            "failed",
+        )
+
+    def test_crash_on_either_side_of_effect(self):
+        class Crash(BaseException):
+            pass
+
+        for phase in ("before", "after"):
+            p = self.plan(phase, ("A",))
+            task = self.approve(p)
+            apply = self.markers.apply
+
+            def interrupted(*args, phase=phase, apply=apply):
+                if phase == "after":
+                    apply(*args)
+                raise Crash()
+
+            with (
+                patch.object(self.markers, "apply", side_effect=interrupted),
+                self.assertRaises(Crash),
+            ):
+                self.ops.execute(task)
+            self.ops.recover()
+            op = self.ops.get(p.plan.operation_id)
+            self.assertEqual(op.state, "needs_review")
+            self.assertEqual(op.steps, ["observed_" + phase])
+            self.ops.execute(task)
+            self.assertEqual(self.ops.get(p.plan.operation_id), op)
+
+    def test_approved_backup_cannot_replay(self):
+        p = self.plan()
+        task = self.approve(p)
+        backup = self.core.path.parent / "backup.sqlite"
+        self.core.backup(backup)
+        self.ops.recover()
+        self.assertEqual(self.ops.get(p.plan.operation_id).state, "needs_review")
+        self.core.restore(backup)
+        with self.assertRaisesRegex(ValueError, "conflict"):
+            self.approve(p)
+        self.ops.execute(task)
+        self.assertEqual(self.markers.values, {})
+        self.assertEqual(self.ops.get(p.plan.operation_id).state, "needs_review")
+
+    @unittest.skipUnless(
+        os.name == "nt" and os.getenv("MARVIN_TEST_MACHINE_MARKER") == "1",
+        "disposable Windows runner",
+    )
+    def test_native_registry_and_helper(self):
+        from PySide6.QtCore import QCoreApplication
+
+        from marvin.core.elevation import installed_helper
+
+        app = QCoreApplication.instance() or QCoreApplication([])
+        self.assertIsNotNone(app)
+        exe = installed_helper()
+        self.assertEqual(subprocess.run([exe, "invalid"], check=False).returncode, 2)
+        self.ops.backend = MarkerRegistry()
+        for scope in ("user", "machine"):
+            with self.subTest(scope=scope):
+                self.assertIsNone(
+                    self.ops.backend.read(scope, "A"),
+                    "requires unused disposable acceptance value",
+                )
+                p = self.ops.prepare(scope, scope, ["A"], 1, self.epoch)
+                self.ops.execute(self.approve(p))
+                self.assertEqual(
+                    self.ops.get(p.plan.operation_id).state,
+                    "succeeded",
+                    self.ops.get(p.plan.operation_id),
+                )
+                self.assertEqual(self.ops.backend.read(scope, "A"), 1)
+                undo = self.ops.rollback(
+                    p.plan.operation_id, "undo-" + scope, self.epoch
+                )
+                self.ops.execute(self.approve(undo))
+                self.assertEqual(
+                    self.ops.get(undo.plan.operation_id).state, "succeeded"
+                )
+                self.assertIsNone(self.ops.backend.read(scope, "A"))

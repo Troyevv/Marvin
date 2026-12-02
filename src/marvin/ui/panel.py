@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMenu,
+    QMessageBox,
     QPushButton,
     QSpinBox,
     QStyle,
@@ -28,9 +29,23 @@ from marvin.mcp.window import LocalPanel
 
 
 class RuntimePanel(LocalPanel):
-    def __init__(self, channel, access, profile, focus, shutdown):
+    def __init__(self, channel, access, profile, focus, shutdown, panel_token):
         super().__init__(channel, access)
         self.setWindowTitle("Marvin · Подключение и разрешения")
+        self.panel_token = panel_token
+        self.operation = None
+        for grant, label in [
+            ("edgpt_read", "Чтение состояния источника EDGPT"),
+            ("operations", "Планы системных операций"),
+        ]:
+            box = QCheckBox(label)
+            self.boxes[grant] = box
+            box.toggled.connect(self.apply_grants)
+            self.layout().addWidget(box)
+        self.review_button = QPushButton("Рассмотреть системный план")
+        self.review_button.clicked.connect(self.review_operation)
+        self.review_button.setEnabled(False)
+        self.layout().addWidget(self.review_button)
         self.boxes["jobs"] = QCheckBox("Проверка хранилищ и чтение результата задачи")
         self.boxes["jobs"].toggled.connect(self.apply_grants)
         self.layout().addWidget(self.boxes["jobs"])
@@ -209,6 +224,42 @@ class RuntimePanel(LocalPanel):
         if id_:
             self.command("job_cancel", id=id_)
 
+    def review_operation(self):
+        op = self.operation
+        if not op or self.busy_action:
+            return
+        plan = op["plan"]
+        hive = "HKLM" if plan["elevation"] else "HKCU"
+        steps = "\n".join(
+            f"{hive}\\Software\\MarvinR13Probe{s['slot']}: {s['before']} → {s['after']}"
+            for s in plan["steps"]
+        )
+        from datetime import datetime
+
+        deadline = datetime.fromtimestamp(plan["expires"]).strftime("%H:%M:%S")
+        dialog = QMessageBox(self)
+        dialog.setTextFormat(Qt.TextFormat.PlainText)
+        dialog.setWindowTitle("Marvin · Подтверждение системного плана")
+        dialog.setText(
+            f"Изменение тестовых значений DWORD. До {deadline}.\n{steps}\nNone означает отсутствие значения.\n"
+            f"Уровень: {'администратор (UAC)' if plan['elevation'] else 'пользователь'}. Откат требует отдельного плана.\n"
+            f"Операция {plan['operation_id']}\nSHA-256 {op['digest']}"
+        )
+        approve = dialog.addButton(
+            "Выполнить этот план", QMessageBox.ButtonRole.AcceptRole
+        )
+        deny = dialog.addButton("Отклонить", QMessageBox.ButtonRole.RejectRole)
+        dialog.setDefaultButton(deny)
+        dialog.setEscapeButton(deny)
+        dialog.exec()
+        self.command(
+            "operation_decide",
+            id=plan["operation_id"],
+            digest=op["digest"],
+            allow=dialog.clickedButton() == approve,
+            panel_token=self.panel_token,
+        )
+
     def reveal(self):
         self.fixture.show()
         self.showNormal()
@@ -268,7 +319,27 @@ class RuntimePanel(LocalPanel):
                 "Marvin · Подключение", text, QSystemTrayIcon.MessageIcon.Warning
             )
 
+    def display_access(self, data):
+        self.operation = data.get("pending_operation")
+        self.review_button.setEnabled(bool(self.operation))
+        for grant, module in (
+            ("operations", "system"),
+            ("image", "desktop"),
+            ("edgpt_read", "edgpt"),
+        ):
+            box = self.boxes[grant]
+            enabled = self.access.enabled(module)
+            box.setEnabled(enabled)
+            if box.isChecked():
+                try:
+                    self.access.require(grant)
+                except ValueError:
+                    box.blockSignals(True)
+                    box.setChecked(False)
+                    box.blockSignals(False)
+
     def display(self, data):
+        self.display_access(data)
         settings = Settings.model_validate(data["settings"])
         if self.initial:
             self.binary.setText(
@@ -303,7 +374,7 @@ class RuntimePanel(LocalPanel):
             self.job_list.clear()
             for job in self.jobs:
                 self.job_list.addItem(
-                    f"{job['kind']} · {job['state']} · {job['checkpoint']}/3 {job['error'] or ''}".rstrip(),
+                    f"{job['kind']} · {job['state']} · {job['checkpoint']}/{job['total']} {job['error'] or ''}".rstrip(),
                     job["id"],
                 )
             index = self.job_list.findData(selected)
@@ -311,9 +382,9 @@ class RuntimePanel(LocalPanel):
                 self.job_list.setCurrentIndex(index)
 
 
-def run_panel(channel, access, profile, focus, shutdown):
+def run_panel(channel, access, profile, focus, shutdown, panel_token):
     app = QApplication([])
-    panel = RuntimePanel(channel, access, profile, focus, shutdown)
+    panel = RuntimePanel(channel, access, profile, focus, shutdown, panel_token)
     try:
         app.exec()
     finally:

@@ -158,7 +158,9 @@ class System(Module):
 
 
 class Registry:
-    def __init__(self, stores, bus):
+    def __init__(self, stores, bus, access=None):
+        self.core = stores.get("core")
+        self.access = access
         source = os.environ.get(
             "ELITE_JOURNAL_DIR",
             Path.home() / "Saved Games" / "Frontier Developments" / "Elite Dangerous",
@@ -170,10 +172,40 @@ class Registry:
         ]
         self.modules = {m.manifest.name: m for m in modules}
 
+    def bind_tools(self, grants, owners):
+        from dataclasses import replace
+
+        for name, module in self.modules.items():
+            module.manifest = replace(
+                module.manifest,
+                tools=tuple(
+                    tool for tool, grant in grants.items() if owners[grant] == name
+                ),
+            )
+
+    def settings(self):
+        return self.core.run(
+            lambda db: dict(db.execute("SELECT name,enabled FROM module_policy"))
+        )
+
+    async def configure(self, name, running):
+        await asyncio.to_thread(
+            self.core.run,
+            lambda db: db.execute(
+                "INSERT OR REPLACE INTO module_policy VALUES (?,?)",
+                (name, int(running)),
+            ),
+        )
+        return await self.change(name, running)
+
     async def change(self, name, running):
         module = self.modules[name]
+        if self.access and not running:
+            self.access.module(name, False)
         try:
             await (module.start() if running else module.stop())
         except Exception as exc:  # noqa: BLE001 - isolate built-in module failures
             module.state, module.error = "degraded", type(exc).__name__
+        if self.access and running:
+            self.access.module(name, module.state == "running")
         return module.health()

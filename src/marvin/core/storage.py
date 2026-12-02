@@ -23,6 +23,11 @@ SCHEMAS = {
                 "ALTER TABLE jobs ADD COLUMN request_key TEXT",
                 "CREATE UNIQUE INDEX job_retry ON jobs(owner,request_key)",
             ),
+            (
+                "CREATE TABLE module_policy (name TEXT PRIMARY KEY, enabled INTEGER NOT NULL)",
+                "CREATE TABLE operations (id TEXT PRIMARY KEY, owner TEXT NOT NULL, kind TEXT NOT NULL, request_key TEXT NOT NULL, payload TEXT NOT NULL, manifest TEXT NOT NULL, digest TEXT NOT NULL, epoch INTEGER NOT NULL, state TEXT NOT NULL, error TEXT, task_id TEXT UNIQUE REFERENCES jobs(id), decision_hash TEXT, decision_at TEXT, UNIQUE(owner,kind,request_key))",
+                "CREATE TABLE operation_steps (operation_id TEXT NOT NULL, ordinal INTEGER NOT NULL, state TEXT NOT NULL, PRIMARY KEY(operation_id,ordinal))",
+            ),
         ),
     ),
     "edgpt": (
@@ -143,6 +148,9 @@ class Store:
                 stage = staged.db
                 if self.name == "core":
                     with stage:
+                        stage.execute(
+                            "UPDATE operations SET state='needs_review', decision_hash=NULL,error='restored_needs_review' WHERE state IN ('awaiting_approval','approved','running')"
+                        )
                         stage.execute(
                             "UPDATE jobs SET state='interrupted',error='restored_needs_review' WHERE state IN ('queued','running')"
                         )
