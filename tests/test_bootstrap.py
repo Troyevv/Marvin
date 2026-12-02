@@ -150,6 +150,8 @@ class BootstrapTest(unittest.TestCase):
 
     def test_module_policy_and_private_decision_endpoint(self):
         with self.assertRaisesRegex(ValueError, "permission_denied"):
+            ipc.request(self.profile, "component_retry", panel_token="c" * 64)
+        with self.assertRaisesRegex(ValueError, "permission_denied"):
             ipc.request(
                 self.profile,
                 "operation_decide",

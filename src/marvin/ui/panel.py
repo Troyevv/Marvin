@@ -248,6 +248,9 @@ class RuntimePanel(LocalPanel):
             f"{hive}\\Software\\MarvinR13Probe{s['slot']}: {value(s['before'])} → {value(s['after'])}"
             for s in plan["steps"]
         )
+        expected = ", ".join(
+            f"{s['slot']} = {value(s['after'])}" for s in plan["steps"]
+        )
         goal = (
             "Восстановить прежние значения"
             if plan["rollback_of"]
@@ -260,7 +263,7 @@ class RuntimePanel(LocalPanel):
         dialog.setWindowTitle("Marvin · Подтверждение системной операции")
         dialog.setText(
             f"{goal}\n\n{changes}\n\n"
-            "Результат: Marvin выполнит изменения и сверит каждое значение с планом.\n"
+            f"Результат: {expected}. Marvin перечитает значения для проверки.\n"
             f"Риск: изменение настроек {'всего компьютера' if machine else 'текущего пользователя'}.\n"
             f"Повышение прав: {'потребуется UAC' if machine else 'не требуется'}.\n"
             "Откат: отдельным планом, если значения не были изменены позднее.\n"

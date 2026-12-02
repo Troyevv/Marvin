@@ -180,6 +180,7 @@ class NativeApprovalTest(unittest.TestCase):
             .splitlines()
         ]
         self.assertEqual(len(dialogs), 3)
+        self.assertIn("Результат: A = 1, B = 1", dialogs[0][0])
         for text, buttons in dialogs:
             self.assertEqual(set(buttons), {"Разрешить", "Отклонить"})
             for field in ("Риск", "Результат", "Повышение прав", "Откат", "HKCU"):

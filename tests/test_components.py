@@ -2,6 +2,7 @@ import hashlib
 import os
 import tempfile
 import unittest
+from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import patch
 
@@ -72,3 +73,21 @@ class ComponentTests(unittest.TestCase):
             component.verified_msi(),
         ):
             self.fail("tampered package accepted")
+
+    @unittest.skipUnless(os.name == "nt", "Windows Installer API")
+    def test_installer_uac_cancel_preserves_runtime(self):
+        for code in (1223, 1602):
+            with (
+                self.subTest(code=code),
+                patch("ctypes.WinDLL") as library,
+                patch.object(
+                    component,
+                    "verified_msi",
+                    return_value=nullcontext(component.PACKAGE),
+                ),
+                patch.object(component, "installed", return_value=False),
+            ):
+                library.return_value.MsiInstallProductW.return_value = code
+                self.manager.prepare(True)
+                self.assertEqual(self.manager.status()["state"], "declined")
+                self.assertTrue(self.manager.status()["retry"])
