@@ -52,6 +52,16 @@ def exercise(stage, directory):
         assert window.isVisible() and window.screen() == screen, (box, window.screen(), screen)
         assert (box.x(), box.y()) == (area.x() + expected_x, area.y() + expected_y), (index, box, area)
 
+    def settle_position():
+        card = visual_item(panel.window, "placementThumbnail")
+        for _ in range(100):
+            QTest.qWait(10)
+            if (card.property("column"), card.property("row")) == (
+                (panel.prefs.anchor % 3)/2, (panel.prefs.anchor // 3)/2
+            ):
+                return
+        raise AssertionError("Миниатюра не достигла выбранной позиции")
+
     def compare_preview():
         area = answer.screen().availableGeometry()
         monitor = visual_item(panel.window, "placementMonitor")
@@ -87,7 +97,7 @@ def exercise(stage, directory):
             panel.preference("assistant", profile)
             for index in range(9):
                 click(panel.window, "anchor-" + str(index))
-                QTest.qWait(250)
+                settle_position()
                 check(answer, index, screen)
                 compare_preview()
             # Click near the corner of a zone rather than its center.
@@ -110,7 +120,7 @@ def exercise(stage, directory):
             assert target.property("hovered"), (pos, target.mapToItem(page, local), page.height())
             QTest.mouseClick(panel.window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, pos)
             assert panel.prefs.anchor == 0 and card.x() > 0.5 * old_x
-            QTest.qWait(250)
+            settle_position()
             compare_preview()
             panel.preference("animations", False)
             panel.preference("anchor", 8)

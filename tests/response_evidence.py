@@ -131,7 +131,7 @@ def verify_scroll_chrome(window, spin, out, profile):
     )
 
 
-def record_placement(panel, profile, out, spin):
+def record_placement(panel, profile, out, spin, wait):
     """Inspect real HWNDs against rcWork, including the taskbar exclusion."""
     import win32api
     import win32gui
@@ -164,11 +164,11 @@ def record_placement(panel, profile, out, spin):
     samples = []
     for index in range(9):
         click(panel.window, "anchor-" + str(index))
-        spin(.28)
+        mini = visual_item(panel.window, "placementThumbnail")
+        wait(lambda: mini.property("column") == (index % 3)/2 and mini.property("row") == (index // 3)/2)
         rect = geometry(window, index)
         area = window.screen().availableGeometry()
         display = visual_item(panel.window, "placementMonitor")
-        mini = visual_item(panel.window, "placementThumbnail")
         sx, sy = display.width()/area.width(), display.height()/area.height()
         expected = ((window.x()-area.x())*sx, (window.y()-area.y())*sy, window.width()*sx, window.height()*sy)
         actual = (mini.x(), mini.y(), mini.width(), mini.height())
@@ -470,7 +470,7 @@ def run(panel, out, spin, wait, call, remote):
         panel.closeAnswer("dismissed")
         spin(0.13)
         if panel.app.platformName() == "windows":
-            record_placement(panel, profile, out, spin)
+            record_placement(panel, profile, out, spin, wait)
     geom = []
 
     def decision_frame():
