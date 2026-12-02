@@ -107,6 +107,11 @@ def inspect_client(path, mode, env, source):
                 )
     except InterruptedError:
         raise
+    except subprocess.TimeoutExpired as exc:
+        # A slow help invocation is not evidence that this executable lacks a flag.
+        raise RuntimeError(
+            f"{path.name} ({version}, {source}): истекло время проверки {command} --help. Повторите подключение."
+        ) from exc
     except (ValueError, OSError, subprocess.SubprocessError) as exc:
         raise ValueError(f"{path.name} ({version}, {source}): {exc}") from exc
     return Client(path, version, source)

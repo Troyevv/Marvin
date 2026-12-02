@@ -313,7 +313,7 @@ class Tunnel:
             self.child = spawn(args, env, self.profile)
         except InterruptedError:
             return
-        except ValueError as exc:
+        except (ValueError, RuntimeError) as exc:
             self.error = str(exc)
         except (NativeError, OSError, subprocess.SubprocessError) as exc:
             self.error = f"Ошибка запуска tunnel-client ({type(exc).__name__})"

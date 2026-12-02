@@ -4,16 +4,19 @@ import hashlib
 import json
 import os
 import shutil
+import subprocess
 import tempfile
 import threading
 import unittest
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from marvin.core import tunnel_client as tc
 from marvin.core.config import Route, Settings
 from marvin.core.tunnel import Tunnel, client_environment
+from marvin.ui.panel import RuntimePanel
 
 
 class ClientTest(unittest.TestCase):
@@ -87,6 +90,59 @@ class ClientTest(unittest.TestCase):
                 ValueError, r"0\.0\.13.*--control-plane.http-proxy"
             ):
                 tc.inspect_client(Path(self.name), "http", self.env, "EDGPT")
+
+    def test_slow_help_preserves_selected_client(self):
+        path = self.profile / self.name
+        path.touch()
+        with (
+            patch.object(
+                tc,
+                "cli",
+                side_effect=[(0, "0.0.13"), subprocess.TimeoutExpired("init", 4)],
+            ),
+            patch.object(
+                tc, "install", side_effect=AssertionError("unexpected download")
+            ),
+            self.assertRaisesRegex(RuntimeError, r"0\.0\.13.*init --help"),
+        ):
+            self.resolve(Settings(client_path=str(path)))
+
+    def test_panel_keeps_selection_notice_separate_through_recovery(self):
+        view = SimpleNamespace(
+            initial=False,
+            banner=Mock(),
+            client_notice=Mock(),
+            info=Mock(),
+            jobs=[],
+            form_error="",
+        )
+        tunnel = {
+            "stage": None,
+            "notice": "Первый кандидат пропущен",
+            "error": "HTTP 403",
+            "proxy": "direct",
+            "client_source": "EDGPT",
+            "client_version": "0.0.13",
+            "process": "running",
+            "client_readiness": "ready",
+            "mcp_probe": "unknown",
+            "control_plane": "unknown",
+        }
+        data = {
+            "tunnel": tunnel,
+            "settings": Settings().model_dump(),
+            "jobs": [],
+            "modules": [],
+            "mcp": "listening",
+        }
+        RuntimePanel.display(view, data)
+        view.banner.assert_called_once_with("HTTP 403")
+        view.client_notice.setVisible.assert_called_with(True)
+        self.assertIn(tunnel["notice"], view.client_notice.setText.call_args.args[0])
+        tunnel["error"] = None
+        RuntimePanel.display(view, data)
+        view.banner.assert_called_with("")
+        view.client_notice.setVisible.assert_called_with(True)
 
     def test_verified_fallback_cache_and_failed_replacement(self):
         data = b"test binary"
