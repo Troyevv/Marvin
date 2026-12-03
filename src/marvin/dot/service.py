@@ -174,9 +174,13 @@ class Service:
                 put(db, "rule_state", {})
                 db.execute("DELETE FROM alerts")
             put(db, "preferences", updated.model_dump())
+            return bool(set(old.allowed) - set(updated.allowed)) or (
+                old.monitoring and not updated.monitoring
+            )
 
-        self.store.run(save)
+        restricted = self.store.run(save)
         self.record("settings", "local")
+        return restricted
 
     def event_page(
         self, cursor, limit, category=None, severity=None, check=lambda: None
@@ -197,11 +201,10 @@ class Service:
             reset = cursor > latest
             after = floor if reset else max(floor, cursor)
             categories = [category] if category else allowed
-            marks = ",".join("?" for _ in categories)
             rows = db.execute(
-                f"""SELECT * FROM events WHERE seq>? AND category IN ({marks})
+                """SELECT * FROM events WHERE seq>? AND category IN (SELECT value FROM json_each(?))
                                AND (? IS NULL OR severity=?) ORDER BY seq LIMIT ?""",
-                (after, *categories, severity, severity, limit + 1),
+                (after, json.dumps(categories), severity, severity, limit + 1),
             ).fetchall()
             visible = rows[:limit]
             return Page(
@@ -289,20 +292,24 @@ class Service:
     def status(self):
         def read(db):
             prune(db)
+            allowed = json.dumps(prefs(db).allowed)
             row = db.execute(
-                "SELECT * FROM briefings ORDER BY generated DESC, id DESC LIMIT 1"
+                """SELECT * FROM briefings b WHERE NOT EXISTS (
+                    SELECT 1 FROM json_each(b.report,'$.cards') card
+                    WHERE json_extract(card.value,'$.category') NOT IN (SELECT value FROM json_each(?)))
+                    ORDER BY generated DESC,id DESC LIMIT 1""",
+                (allowed,),
             ).fetchone()
             if row:
                 report = Report.model_validate_json(row["report"])
-                if all(c.category in prefs(db).allowed for c in report.cards):
-                    return BriefingStatus(
-                        latest=Published(
-                            briefing_id=row["id"], received_at=row["received"]
-                        ),
-                        freshness="fresh"
-                        if report.valid_until > datetime.now(UTC)
-                        else "stale",
-                    )
+                return BriefingStatus(
+                    latest=Published(
+                        briefing_id=row["id"], received_at=row["received"]
+                    ),
+                    freshness="fresh"
+                    if report.valid_until > datetime.now(UTC)
+                    else "stale",
+                )
             return BriefingStatus(latest=None, freshness="unknown")
 
         return self.store.run(read)
@@ -352,15 +359,9 @@ class Service:
 
         result = self.store.run(read)
         result["last_displayed"] = self.core.run(
-            lambda db: (
-                row[0]
-                if (
-                    row := db.execute(
-                        "SELECT max(at) FROM audit WHERE event='dot.displayed'"
-                    ).fetchone()
-                )
-                else None
-            )
+            lambda db: db.execute(
+                "SELECT max(at) FROM audit WHERE event='dot.displayed' AND object_id LIKE 'notify:%'"
+            ).fetchone()[0]
         )
         return result
 

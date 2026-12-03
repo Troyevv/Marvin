@@ -75,7 +75,13 @@ def post(sub, body, event_id, check):
     addresses = socket.getaddrinfo(target.hostname, 443, type=socket.SOCK_STREAM)
     ips = [ipaddress.ip_address(a[4][0]) for a in addresses]
     if not ips or any(
-        not ip.is_global or ip.is_multicast or getattr(ip, "ipv4_mapped", None)
+        not ip.is_global
+        or ip.is_multicast
+        or ip.is_reserved
+        or getattr(ip, "is_site_local", False)
+        or getattr(ip, "ipv4_mapped", None)
+        or getattr(ip, "sixtofour", None)
+        or getattr(ip, "teredo", None)
         for ip in ips
     ):
         raise ValueError("permission_denied")
@@ -204,7 +210,7 @@ class Requests:
             ttl = params.get("ttlMs")
             if ttl is not None and (type(ttl) != int or ttl <= 0):
                 raise ValueError("invalid_argument")
-            expires = time.time() + min(3600, ttl / 1000 if ttl else 3600)
+            expires = time.time() + min(3_600_000, ttl or 3_600_000) / 1000
             sid = (
                 "sub_"
                 + hashlib.sha256((self.device + NAME + url).encode()).hexdigest()[:32]
@@ -347,21 +353,22 @@ class Requests:
         self.service.record("request.cancel", key)
 
     def complete(self, key, device, token, answer):
-        if not self.sub:
-            raise ValueError("permission_denied")
-        self.authorize(self.sub)
+        sub = self.sub
+        self.authorize(sub)
         credential = self.tokens.get(key)
         if (
             not credential
             or device != self.device
             or credential[1] <= time.time()
-            or credential[2:] != (self.sub.id, self.sub.epoch)
+            or credential[2:] != (sub.id, sub.epoch)
             or not hmac.compare_digest(credential[0], token)
         ):
             raise ValueError("permission_denied")
 
         def save(db):
-            self.authorize(self.sub)
+            self.authorize(sub)
+            if self.tokens.get(key) != credential:
+                raise ValueError("cancelled")
             row = db.execute(
                 "SELECT state,expires,answer FROM requests WHERE id=? AND device=?",
                 (key, device),

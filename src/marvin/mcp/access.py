@@ -111,6 +111,11 @@ class LocalAccess:
             for i, g in enumerate(GRANTS, 1):
                 self.state[i] = int(g in grants and self.enabled(OWNERS[g]))
 
+    def invalidate_tickets(self):
+        """Invalidate outstanding calls after a local disclosure policy was narrowed."""
+        with self.state.get_lock():
+            self.state[0] += 1
+
     def require(self, grant: Grant, epoch: int | None = None) -> int:
         with self.state.get_lock():
             current = self.state[0]

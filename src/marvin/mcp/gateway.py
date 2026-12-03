@@ -120,7 +120,10 @@ class Gateway(FastMCP):
             self.probe.check(grant, epoch)
             success = not getattr(reply, "isError", False)
             if getattr(self, "dot", None) and grant.startswith("dot_"):
-                await asyncio.to_thread(self.dot.record,"tool.ok" if success else "tool.failed",name)
+                await asyncio.to_thread(
+                    self.dot.record, "tool.ok" if success else "tool.failed", name
+                )
+                self.probe.check(grant, epoch)
             if success:
                 self.probe.window.last_call = now()
             if tunnel is not None:
@@ -150,7 +153,7 @@ class Gateway(FastMCP):
                 and grant.startswith("dot_")
                 and code != "busy"
             ):
-                await asyncio.to_thread(self.dot.record,"tool."+code,name)
+                await asyncio.to_thread(self.dot.record, "tool." + code, name)
             error = Failure(request_id=request_id, code=code, message=ERRORS[code])
             return CallToolResult(
                 isError=True,

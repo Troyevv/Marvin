@@ -266,6 +266,13 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(received[0]["eventId"], rid)
             d = received[0]["data"].copy()
             d.pop("text")
+            wrong_device = d | {"device_id": "other-device"}
+            self.assertEqual(
+                (await self.call("dot_answer_request", **wrong_device, answer="Read"))[
+                    "code"
+                ],
+                "permission_denied",
+            )
             answer = await self.call("dot_answer_request", **d, answer="Read")
             self.assertEqual(answer["state"], "answered")
             self.assertEqual(
@@ -282,6 +289,22 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
             self.requests.cancel(rid2)
             await asyncio.gather(*self.requests.jobs)
             self.assertEqual(len(received), 1)
+            expiring = await self.requests.submit("Deadline")
+            await asyncio.gather(*self.requests.jobs)
+            late = received[-1]["data"].copy()
+            late.pop("text")
+            self.store.run(
+                lambda db: db.execute(
+                    "UPDATE requests SET expires=0 WHERE id=?", (expiring,)
+                )
+            )
+            self.assertEqual(
+                (await self.call("dot_answer_request", **late, answer="Late"))["code"],
+                "cancelled",
+            )
+            self.assertEqual(
+                self.dot.local_snapshot()["requests"][0]["state"], "expired"
+            )
             recovered = Requests(self.dot, self.probe.check, echo)
             self.assertIsNone(recovered.sub)
             recovered.approve(recovered.pending_url)

@@ -146,7 +146,8 @@ class Management:
 
     async def dot_panel(self, cmd):
         if cmd.action == "settings":
-            await asyncio.to_thread(self.dot.configure, cmd.changes)
+            if await asyncio.to_thread(self.dot.configure, cmd.changes):
+                self.windows.access.invalidate_tickets()
         elif cmd.action == "test":
             await asyncio.to_thread(self.dot.test_event)
         elif cmd.action == "seen":

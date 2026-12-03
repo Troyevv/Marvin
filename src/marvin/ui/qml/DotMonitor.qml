@@ -118,7 +118,7 @@ ColumnLayout {
         }
         SettingRow {
             Layout.fillWidth: true
-            title: "Последний подтверждённый показ"
+            title: "Последний показ удалённого уведомления"
             description: monitor.snapshot.last_displayed ? Categories.stamp(monitor.snapshot.last_displayed) : "Подтверждений пока нет"
             MarvinButton {
                 text: "История"
