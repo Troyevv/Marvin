@@ -7,7 +7,6 @@ ColumnLayout {
     property alias dotBerth: companionSlot
     readonly property var initiative: panel.dot.initiative || ({})
     readonly property var stats: initiative.stats || ({})
-    readonly property var disk: (panel.hardware.disks || []).find(d => d.system)
     readonly property var latestProposal: {
         const f = initiative.discoveries?.items?.[0]
         const op = (panel.state.action_center?.items || [])[0]
@@ -76,18 +75,10 @@ ColumnLayout {
                 Txt { Layout.fillWidth: true; text: "Состояние компьютера"; strong: true; size: 18 }
                 MarvinButton { variant: "link"; glyph: "caret-right"; hint: "Открыть System"; onClicked: shell.go("modules","system") }
             }
-            HardwareReadings { Layout.fillWidth: true; hardware: panel.hardware; volume: overview.disk }
-            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.border }
-            Flow {
-                Layout.fillWidth: true; Layout.preferredHeight: childrenRect.height; spacing: 12
-                StatusLabel {
-                    glyph: "clock"
-                    label: panel.hardware.measuredAt ? "Измерено " + Theme.observationTime(panel.hardware.measuredAt*1000) : "Время измерения неизвестно"
-                }
-                StatusLabel {
-                    visible: !!overview.disk; glyph: "hard-drives"
-                    label: panel.hardware.disksMeasuredAt ? "Диск " + Theme.observationTime(panel.hardware.disksMeasuredAt*1000) : "Время измерения диска неизвестно"
-                }
+            HardwareReadings { Layout.fillWidth: true; hardware: panel.hardware }
+            StatusLabel {
+                Layout.fillWidth: true; glyph: "clock"
+                label: panel.hardware.measuredAt ? "Нагрузка измерена " + Theme.observationTime(panel.hardware.measuredAt*1000) : "Время измерения неизвестно"
             }
             Disclosure {
                 visible: !!panel.state.system_snapshot?.completed_at; Layout.fillWidth: true

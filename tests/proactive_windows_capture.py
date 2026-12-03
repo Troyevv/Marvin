@@ -302,19 +302,51 @@ def capture(dest):
                 panel.display(dict(pid=os.getpid(), modules=[dict(name=n,state="running") for n in ("dot","codex","system")],
                                    counts=dict(active=2,running=2,primary_kind="system_diagnostics",primary_category="storage"), action_center=queue,
                                    tunnel=dict(phase="connected",last_remote_request=stamp)))
-                panel.update_metrics(dict(cpu=18,ram=46,gpu=None,measuredAt=now,disksMeasuredAt=now-4,
-                                          disks=[dict(system=True,free=214*1024**3,percent=55)]))
+                # The inventory is intentionally unsorted, with a large secondary volume.
+                volumes = [dict(path="D:/",label="Проекты",system=False,free=32*1024**3,percent=90),
+                           dict(path="C:/",label="Windows",system=True,free=214*1024**3,percent=55)]
+                measurements = dict(cpu=18,ram=46,gpu=None,measuredAt=now,disksMeasuredAt=now-4,disks=volumes)
+                panel.update_metrics(measurements)
                 win.resize(1920,1080)
                 win.go("overview","",0)
                 QTest.qWait(240)
                 subtitle = visual_item(win,"assistantTaskDescription")
                 assert subtitle.property("visible") and subtitle.property("text") == "Анализ накопителей  ·  ещё 1"
-                for key, value in (("cpu",18), ("ram",46), ("gpu",None), ("disk",45)):
+                for key, value in (("cpu",18), ("ram",46), ("gpu",None)):
                     meter = visual_item(win, "resource-" + key)
                     if value is None:
                         assert meter.property("display") == "Нет данных"
                     else:
                         assert meter.property("percent") == value
+                from PySide6.QtCore import QPointF
+                from PySide6.QtGui import QColor
+                primary = visual_item(win,"volume-C:/")
+                secondary = visual_item(win,"volume-D:/")
+                assert not primary.property("critical") and secondary.property("critical")
+                # The system volume appears first even if the provider returns it last.
+                start = primary.mapToScene(QPointF())
+                following = secondary.mapToScene(QPointF())
+                assert following.y() > start.y() or following.x() > start.x()
+                normal_ink = visual_item(win,"usage-C:/").property("ink")
+                warning_ink = visual_item(win,"usage-D:/").property("ink")
+                assert normal_ink != warning_ink and QColor(warning_ink).red() > QColor(warning_ink).green()
+                for percent, critical in ((89.9,False),(90,True),(96,True),(None,False),(15,False)):
+                    panel.update_metrics(dict(measurements,cpu=percent,ram=percent,gpu=percent,
+                                              disks=[dict(volumes[0],percent=percent),volumes[1]]))
+                    QTest.qWait(60)
+                    for key in ("resource-cpu","resource-ram","resource-gpu","volume-D:/"):
+                        assert visual_item(win,key).property("critical") == critical
+                    assert visual_item(win,"usage-D:/").property("ink") == (warning_ink if critical else normal_ink)
+                panel.update_metrics(dict(measurements,cpu=92))
+                QTest.qWait(230)
+                for w,h in ((470,350),(830,650),(1920,1080)):
+                    win.resize(w,h)
+                    QTest.qWait(130)
+                    scroll_to(win,"overviewDisks")
+                    assert win.grabWindow().save(str(target / f"hardware-two-volumes-{w}x{h}.png"))
+                panel.update_metrics(measurements)
+                visual_item(win,"pageScroll").setProperty("contentY",0)
+                QTest.qWait(230)
                 assert win.grabWindow().save(str(target / "dashboard-running.png"))
                 panel.dot_data["subscribed"] = True
                 connection = visual_item(win,"initiativeConnection")
@@ -405,6 +437,8 @@ def capture(dest):
                     ("marvin","operation-overlay"), ("covas","codex-result-overlay"), ("marvin","dashboard-running")
                 ),1):
                     copyfile(dest/profile/(name+".png"),review/f"{index:02}-{profile}-{name}.png")
+                for profile in ("marvin","covas"):
+                    copyfile(dest/profile/"hardware-two-volumes-1920x1080.png",review/f"{profile}-disks.png")
                 (review / "README.txt").write_text(
                     "Окна работающего приложения. Все задачи, измерения, находки и предложения в этой серии "
                     "получены из изолированных демонстрационных данных. Codex и операции Windows не запускались.",

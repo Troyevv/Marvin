@@ -16,7 +16,7 @@ Item {
         anchors.fill: parent
         ShapePath {
             strokeColor: Theme.border
-            strokeWidth: 5
+            strokeWidth: ring.glyph ? 6 : 5
             fillColor: "transparent"
             PathAngleArc {
                 centerX: ring.width / 2
@@ -29,7 +29,7 @@ Item {
         }
         ShapePath {
             strokeColor: ring.ink
-            strokeWidth: 5
+            strokeWidth: ring.glyph ? 6 : 5
             fillColor: "transparent"
             capStyle: ShapePath.RoundCap
             PathAngleArc {
@@ -51,7 +51,7 @@ Item {
     Glyph {
         visible: !!ring.glyph
         anchors.centerIn: parent
-        width: 18; height: 18
+        width: 32; height: 32
         symbol: ring.glyph
         color: ring.value == null ? Theme.muted : ring.ink
     }
