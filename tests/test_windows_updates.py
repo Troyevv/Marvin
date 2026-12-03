@@ -98,3 +98,30 @@ class ProfileSnapshot(unittest.TestCase):
             self.assertEqual((profile / "history.dat").read_bytes(), (stage / "history.dat").read_bytes())
             with closing(sql.connect(stage / "core.sqlite")) as db:
                 self.assertEqual(db.execute("SELECT event FROM audit").fetchone()[0], "example")
+
+
+class CommitBoundary(unittest.TestCase):
+    def test_committed_or_corrupt_profile_is_never_replaced(self):
+        from marvin.updates import transaction as tx
+        with tempfile.TemporaryDirectory() as directory:
+            txn = Path(directory)
+            live = txn / "live"
+            live.mkdir()
+            (live / "latest").write_text("new telemetry")
+            original = txn / "profile"
+            original.mkdir()
+            (original / "old").write_text("prior history")
+            tx.write(txn / "profile-inventory.json", tx.inventory(original))
+            package = txn / "previous.nupkg"
+            package.write_bytes(b"previous package")
+            state = dict(old=dict(sha256=feed.digest(package)))
+            with patch.object(tx, "JOURNAL", txn / "journal"), patch.object(tx, "PROFILE", live):
+                tx.write(tx.JOURNAL, dict(phase="commit"))
+                with self.assertRaisesRegex(ValueError, "принимает данные"):
+                    tx.rollback(txn, state)
+                tx.write(tx.JOURNAL, dict(phase="probe"))
+                (original / "old").write_text("damaged")
+                with self.assertRaisesRegex(ValueError, "целостность"):
+                    tx.rollback(txn, state)
+            self.assertEqual((live / "latest").read_text(), "new telemetry")
+            self.assertTrue(original.is_dir())

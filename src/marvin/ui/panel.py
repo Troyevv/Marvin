@@ -202,7 +202,7 @@ class RuntimePanel(QObject):
             self.menu.addAction("Завершить приложение", self.quitRuntime)
             self.tray.setContextMenu(self.menu)
             self.tray.activated.connect(self.tray_activated)
-            self.tray.messageClicked.connect(self.reveal)
+            self.tray.messageClicked.connect(self.open_tray_message)
         self.apply_identity()
         if self.tray:
             self.tray.show()
@@ -485,6 +485,7 @@ class RuntimePanel(QObject):
         if (self.tray and update.get("phase") == "available" and update.get("target")
                 and update["target"] not in {update.get("notified"), getattr(self, "notified_version", "")}):
             self.notified_version = update["target"]
+            self.tray_update = True
             self.tray.showMessage("Обновление Marvin", "Версия " + update["target"] + " доступна в настройках.")
             self.updateAction("notified", "")
         data["modules"] = module_rows(data["modules"])
@@ -502,6 +503,12 @@ class RuntimePanel(QObject):
             self.schedule("stop_metrics", self.sensors.close, sensor=True)
         if self.problem.startswith("Нет связи с локальным runtime"):
             self.error("")
+
+    def open_tray_message(self):
+        self.reveal()
+        if getattr(self, "tray_update", False):
+            self.window.go("settings", "", 4)
+            self.tray_update = False
 
     def update_metrics(self, data):
         self.metrics = data if self.system_on() else {}
@@ -773,6 +780,7 @@ class RuntimePanel(QObject):
             self.dot_proposals = proposals
             self.dotAction("read", self.window.property("selectedBriefing") or "", {})
             if proposals and self.tray and not self.prefs.dnd and not self.window.isActive():
+                self.tray_update = False
                 self.tray.showMessage("Marvin · Dot", "Требуется подтверждение адреса получателя в панели Marvin.")
         if "desktop" in data and self.desktop_info != data["desktop"]:
             self.desktop_info = data["desktop"]

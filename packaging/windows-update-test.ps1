@@ -12,7 +12,7 @@ $env:PYTHONUTF8 = '1'
 $env:MARVIN_SIGNING_KEY = & $python -c "import base64,os;print(base64.b64encode(os.urandom(32)).decode())"
 $key = & $python -c "import os,base64;from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey as K;print(base64.b64encode(K.from_private_bytes(base64.b64decode(os.environ['MARVIN_SIGNING_KEY'])).public_key().public_bytes_raw()).decode())"
 foreach ($n in 1..3) {
-    $version = "v0.1.0-preview.$n"
+    $version = @('v0.1.0-preview.1', 'v0.1.0', 'v0.1.1-preview.1')[$n-1]
     $bundle = Join-Path $lab "bundle-$n"
     $release = Join-Path $lab $version
     & ./packaging/windows-bundle.ps1 -Version $version -Revision $revision -Destination $bundle
@@ -21,6 +21,7 @@ foreach ($n in 1..3) {
     Copy-Item packaging/update-qa-hook.py "$site/marvin_update_qa.py"
     'import marvin_update_qa' | Set-Content "$site/update_qa.pth" -Encoding ascii
     if ($n -eq 3) {
+        Add-Content "$site/marvin/runtime.py" '(Path(os.environ["MARVIN_QA_RELEASES"]) / "offline").touch()'
         Add-Content "$site/marvin/runtime.py" 'raise RuntimeError("QA: startup failure in third package")'
     }
     & ./packaging/windows-installer.ps1 -Bundle $bundle -Version $version -Destination $release -PublicKey $key

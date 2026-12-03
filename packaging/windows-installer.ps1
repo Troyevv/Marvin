@@ -11,4 +11,4 @@ $tools = Join-Path $env:RUNNER_TEMP 'marvin-vpk-tools'
 if (!(Test-Path "$tools/vpk.exe")) { dotnet tool install vpk --version 1.2.161 --tool-path $tools }
 $PublicKey | Set-Content "$Bundle/update-key.txt" -Encoding ascii
 $channel = if ($Version -match '-preview\.') { 'preview' } else { 'stable' }
-& "$tools/vpk.exe" pack --packId MarvinApp --packTitle Marvin --packAuthors Marvin --packVersion $Version.TrimStart('v') --packDir $Bundle --mainExe Marvin.exe --channel $channel --delta None --outputDir $Destination --icon "$PSScriptRoot/../src/marvin/ui/art/marvin.ico"
+& "$tools/vpk.exe" pack --runtime win-x64 --noPortable --packId MarvinApp --packTitle Marvin --packAuthors Marvin --packVersion $Version.TrimStart('v') --packDir $Bundle --mainExe Marvin.exe --channel $channel --delta None --outputDir $Destination --icon "$PSScriptRoot/../src/marvin/ui/art/marvin.ico"

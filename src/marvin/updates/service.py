@@ -31,10 +31,25 @@ class Updates:
         if self.enabled:
             prepare_profile(tx.WORK)
             self.path = tx.WORK / "preferences.json"
-            self.preferences = tx.read(self.path) if self.path.exists() else {}
+            self.preferences = {}
+            try:
+                if self.path.exists():
+                    saved = tx.read(self.path)
+                    if saved.get("channel", "Stable") not in {"Stable", "Preview"} or not isinstance(saved.get("offers", {}), dict):
+                        raise ValueError("Неподдерживаемые настройки")
+                    self.preferences = saved
+            except (ValueError, AttributeError):
+                self.path.replace(self.path.with_suffix(".previous"))
+                self.view["message"] = "Настройки канала восстановлены. Используется Stable."
             self.view.update(channel=self.preferences.get("channel", "Stable"), notified=self.preferences.get("notified", ""))
             if (tx.WORK / "result.json").exists():
-                self.view["message"] = tx.read(tx.WORK / "result.json")["message"]
+                try:
+                    self.view["message"] = tx.read(tx.WORK / "result.json")["message"]
+                except (ValueError, KeyError):
+                    self.view["message"] = "Не удалось прочитать результат предыдущего обновления"
+
+    def start(self):
+        if self.enabled:
             self.timer = asyncio.create_task(self.schedule())
 
     async def schedule(self):
@@ -79,6 +94,15 @@ class Updates:
             self.view.update(phase="current", message="Доступных обновлений нет")
             return
         release = self.offer[0]
+        seen = self.preferences.setdefault("offers", {})
+        if release.version in seen and seen[release.version] != release.sha256:
+            self.offer = None
+            raise ValueError("Опубликован другой пакет с тем же номером версии")
+        if release.version not in seen:
+            if len(seen) >= 20:
+                del seen[next(iter(seen))]
+            seen[release.version] = release.sha256
+            tx.write(self.path, self.preferences)
         failed = (tx.WORK / "result.json")
         if failed.exists() and tx.read(failed).get("failed") == release.sha256:
             self.view.update(phase="error", message="Эта версия ранее не прошла проверку запуска")
@@ -139,7 +163,11 @@ class Updates:
                     busy = self.host.update_blocker()
                     if not busy:
                         # Admission, the final queue check and shutdown share one loop turn.
+                        state["modules"] = [name for name, module in self.host.registry.modules.items()
+                                            if not getattr(module, "registration_error", None)]
                         tx.begin(txn, state)
+                        self.host.update_exit = (txn, state["nonce"],
+                                                 {k: v.error for k, v in self.host.registry.modules.items() if v.state == "running"})
                         self.host.closing = True
                         self.host.server.should_exit = True
                         return
@@ -159,5 +187,6 @@ class Updates:
         self.cancel.set()
         if self.timer:
             self.timer.cancel()
+            await asyncio.gather(self.timer, return_exceptions=True)
         if self.task and not self.task.done():
             await asyncio.gather(self.task, return_exceptions=True)

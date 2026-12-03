@@ -1,10 +1,12 @@
 """Per-user update journal. The worker runs from the previous, independent bundle."""
 import json
+import ctypes
 import os
 import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 from contextlib import closing, contextmanager
@@ -16,7 +18,7 @@ import psutil
 import pysqlite3 as sql
 from PySide6.QtCore import QLockFile
 
-from marvin.core.config import atomic_write, prepare_profile
+from marvin.core.config import prepare_profile
 from marvin.core.storage import SCHEMAS, Store, snapshot
 from .feed import MANIFEST, check_space, digest, signed_release
 
@@ -36,8 +38,28 @@ def installed():
             and (ROOT / "Update.exe").is_file() and (CURRENT / "update-key.txt").is_file())
 
 
+def move(source, destination, *, replace=False):
+    if os.name == "nt":
+        flags = 8 | int(replace)  # MOVEFILE_WRITE_THROUGH | optional REPLACE_EXISTING
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        if not kernel.MoveFileExW(str(source), str(destination), flags):
+            raise ctypes.WinError(ctypes.get_last_error())
+    elif replace:
+        os.replace(source, destination)
+    else:
+        source.rename(destination)
+
+
 def write(path, data):
-    atomic_write(path, json.dumps(data, ensure_ascii=False).encode())
+    fd, name = tempfile.mkstemp(dir=path.parent)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(json.dumps(data, ensure_ascii=False).encode())
+            stream.flush()
+            os.fsync(stream.fileno())
+        move(Path(name), path, replace=True)
+    finally:
+        Path(name).unlink(missing_ok=True)
 
 
 def read(path):
@@ -95,6 +117,9 @@ def size(root, **kwargs):
 
 
 def duplicate_profile(source, target):
+    ordinary(source)
+    if (source / "backups").exists():
+        ordinary(source / "backups")
     target.mkdir()
     for directory, dirs, _ in os.walk(source):
         base = Path(directory)
@@ -117,24 +142,40 @@ def duplicate_profile(source, target):
             # uses atomic replacement. Both generations keep their own directory entry.
             os.link(path, dest)
         else:
-            shutil.copy2(path, dest)
+            shutil.copyfile(path, dest)
+            with dest.open("rb+") as stream:
+                os.fsync(stream.fileno())
+            shutil.copystat(path, dest)
 
 
 def first_profile(legacy):
-    if PROFILE.exists():
+    initialized = PROFILE.parent / "initialized.json"
+    if initialized.exists():
+        if not PROFILE.is_dir():
+            raise RuntimeError("Каталог установленного профиля недоступен. Откройте восстановление Marvin.")
         return
     prepare_profile(PROFILE.parent)
     with exclusive(PROFILE.parent / "first-install.lock"):
-        if PROFILE.exists() or not legacy.exists():
-            return
-        temporary = PROFILE.parent / "importing"
-        if temporary.exists():
-            shutil.rmtree(temporary)
-        with exclusive(legacy / "runtime.lock"):
-            check_space(PROFILE.parent, size(legacy, profile=True) * 2)
-            duplicate_profile(legacy, temporary)
-            migrate(temporary)
-            temporary.rename(PROFILE)
+        if not PROFILE.exists():
+            if legacy.exists():
+                temporary = PROFILE.parent / "importing"
+                if temporary.exists():
+                    shutil.rmtree(temporary)
+                with exclusive(legacy / "runtime.lock"):
+                    check_space(PROFILE.parent, size(legacy, profile=True) * 2)
+                    duplicate_profile(legacy, temporary)
+                    migrate(temporary)
+                    move(temporary, PROFILE)
+            else:
+                prepare_profile(PROFILE)
+        write(initialized, {"profile": PROFILE.name})
+
+
+def inventory(profile):
+    # The donor is offline. Preserve raw database and WAL bytes as well as
+    # unknown durable files. SQLite recreates shared-memory index files.
+    return {p.relative_to(profile).as_posix(): digest(p) for p in files(profile, profile=True)
+            if not p.name.endswith(".sqlite-shm")}
 
 
 def migrate(profile):
@@ -205,8 +246,12 @@ def previous_package():
     for path in (ROOT / "packages").glob("*.nupkg"):
         with ZipFile(path) as archive:
             versions = [n for n in archive.namelist() if n.startswith("lib/") and n.count("/") == 2 and n.endswith("/VERSION.txt")]
-            if len(versions) == 1 and archive.read(versions[0]).decode().strip() == version:
-                matches.append(path)
+            if len(versions) == 1:
+                prefix = versions[0].removesuffix("VERSION.txt")
+                if (archive.read(versions[0]).decode().strip() == version
+                        and archive.read(prefix + "REVISION.txt") == (CURRENT / "REVISION.txt").read_bytes()
+                        and archive.read(prefix + "update-key.txt") == (CURRENT / "update-key.txt").read_bytes()):
+                    matches.append(path)
     path, = matches
     info = dict(version=version, filename=path.name, sha256=digest(path))
     write(pinned, info)
@@ -306,15 +351,21 @@ def current_version():
 
 def rollback(txn, state):
     # Re-entry from any pre-commit phase converges on the original directories.
+    if read(JOURNAL)["phase"] == "commit":
+        raise ValueError("Новая версия уже принимает данные, автоматический откат запрещён")
     old = state["old"]
     if digest(txn / "previous.nupkg") != old["sha256"]:
         raise ValueError("Повреждён пакет возврата")
+    original = txn / "profile" if (txn / "profile").is_dir() else PROFILE
+    manifest = txn / "profile-inventory.json"
+    if manifest.exists() and inventory(original) != read(manifest):
+        raise ValueError("Нарушена целостность предыдущего профиля. Оригиналы сохранены.")
     if (txn / "profile").is_dir():
         if PROFILE.exists():
             if (PROFILE / "backups").exists() and not (txn / "profile/backups").exists():
-                (PROFILE / "backups").rename(txn / "profile/backups")
-            PROFILE.rename(txn / "rejected-profile")
-        (txn / "profile").rename(PROFILE)
+                move(PROFILE / "backups", txn / "profile/backups")
+            move(PROFILE, txn / "rejected-profile")
+        move(txn / "profile", PROFILE)
     with locked_package(txn / "previous.nupkg"):
         if digest(txn / "previous.nupkg") != old["sha256"]:
             raise ValueError("Пакет возврата изменился")
@@ -322,7 +373,7 @@ def rollback(txn, state):
             if CURRENT.exists():
                 CURRENT.rename(txn / "damaged-bundle")
             shutil.copytree(txn / "runner", CURRENT, copy_function=os.link)
-        if current_version() != old["version"]:
+        if current_version() != old["version"] or read(JOURNAL)["phase"] in {"apply", "switch", "probe"}:
             apply(txn / "old-update.exe", txn / "previous.nupkg")
     # Restore the engine even if apply failed halfway before switching current.
     replace_engine(txn / "old-update.exe")
@@ -332,7 +383,9 @@ def rollback(txn, state):
     if not cached.exists():
         os.link(txn / "previous.nupkg", cached)
     write(WORK / "installed.json", old)
-    write(WORK / "result.json", dict(message="Предыдущая версия восстановлена", failed=state["new"]["sha256"]))
+    switched = read(JOURNAL)["phase"] in {"apply", "switch", "probe"}
+    write(WORK / "result.json", dict(message="Предыдущая версия восстановлена" if switched else "Обновление отложено",
+                                     failed=state["new"]["sha256"] if switched else ""))
     (txn / "rolled-back").touch()
     JOURNAL.unlink()
     shutil.rmtree(txn / "rejected-profile", ignore_errors=True)
@@ -347,7 +400,7 @@ def replace_engine(source):
     shutil.copyfile(source, tmp)
     if digest(tmp) != digest(source):
         raise ValueError("Повреждена копия updater")
-    os.replace(tmp, dest)
+    move(tmp, dest, replace=True)
 
 
 def lock_profile():
@@ -369,12 +422,21 @@ def execute(txn, state):
             owner.wait(90)
     except psutil.NoSuchProcess:
         pass
+    if not (txn / "stopped").is_file() or read(txn / "stopped").get("nonce") != state["nonce"]:
+        raise ValueError("Старая версия не подтвердила завершение задач. Пакет не применён.")
     with lock_profile():
         check_space(WORK, size(PROFILE, profile=True) * 2 + release.unpacked)
         record("copy")
         duplicate_profile(PROFILE, txn / "stage")
+        write(txn / "profile-inventory.json", inventory(PROFILE))
     # All packaged entry points consult the journal before acquiring runtime.lock.
     # A legacy ZIP can still take the old lock. Verify ownership again before swap.
+    deadline = time.monotonic() + 45
+    while any(p.info["exe"] and Path(p.info["exe"]).is_relative_to(CURRENT)
+              for p in psutil.process_iter(["exe"], ad_value=None)):
+        if time.monotonic() > deadline:
+            raise ValueError("Старая версия ещё выполняет задачу")
+        time.sleep(.15)
     record("apply")
     with locked_package(package):
         if digest(package) != release.sha256:
@@ -392,10 +454,10 @@ def execute(txn, state):
     # maintenance guard used by every new launch spans both directory renames.
     with lock_profile():
         pass
-    PROFILE.rename(txn / "profile")
-    (txn / "stage").rename(PROFILE)
+    move(PROFILE, txn / "profile")
+    move(txn / "stage", PROFILE)
     if (txn / "profile/backups").is_dir():
-        (txn / "profile/backups").rename(PROFILE / "backups")
+        move(txn / "profile/backups", PROFILE / "backups")
     record("probe")
     env = os.environ.copy()
     env["MARVIN_UPDATE_PROBE"] = state["nonce"]
@@ -405,7 +467,12 @@ def execute(txn, state):
         while time.monotonic() < until:
             if proc.poll() is not None:
                 raise RuntimeError("Новая версия не запустилась")
-            if (txn / "ready").is_file() and (txn / "ready").read_text() == state["nonce"]:
+            if (txn / "ready").is_file():
+                ready = read(txn / "ready")
+                if (ready["nonce"], ready["version"], ready["revision"]) != (state["nonce"], release.version, release.revision):
+                    raise ValueError("Ответ новой версии не совпадает с параметрами транзакции")
+                if not set(SCHEMAS).issubset(ready["schemas"]):
+                    raise ValueError("Новая версия не подтвердила схемы хранилищ")
                 break
             time.sleep(0.15)
         else:
@@ -480,9 +547,8 @@ if __name__ == "__main__":
             worker()
         except Exception as error:
             write(WORK / "error.json", dict(message=str(error)))
-            if not os.environ.get("MARVIN_QA_RELEASES"):
-                from marvin._windows_launcher import show_error
-                show_error(f"Не удалось восстановить Marvin. Данные сохранены.\n{error}\n{WORK}")
+            from marvin._windows_launcher import show_error
+            show_error(f"Не удалось восстановить Marvin. Данные сохранены.\n{error}\n{WORK}")
             raise
     else:
         raise SystemExit(2)

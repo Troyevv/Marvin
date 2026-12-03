@@ -131,7 +131,8 @@ def release_notes(pr, repo, revision, changes):
         "## Запуск и ограничения",
         "",
         "- Распакуйте ZIP целиком и запустите `Marvin.exe`. Python входит в архив.",
-        "- Это предварительная переносимая сборка для Windows x64.",
+        "- Переносимая сборка предназначена для Windows x64.",
+        "- Если в выпуске есть Setup.exe, установите его один раз для последующих обновлений в приложении.",
         "- `SHA256SUMS.txt` содержит контрольные суммы ZIP и `REVISION.txt`.",
     ])
     return "\n".join(lines) + "\n"
@@ -245,6 +246,8 @@ def publish(repo, version, revision, notes_file, directory):
         raise ValueError("Release notes do not match the merge SHA")
     assets = verified_assets(directory, version, revision)
     preview = "-preview." in version
+    if not preview and not (directory / "marvin-update.json").exists():
+        raise ValueError("Stable requires a signed installable package")
     if (directory / "marvin-update.json").exists() or list(directory.glob("*.nupkg")):
         manifest = directory / "marvin-update.json"
         meta = json.loads(manifest.read_bytes())

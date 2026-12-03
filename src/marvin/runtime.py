@@ -94,6 +94,8 @@ class Management:
         self.closing = False
         self.maintenance = False
         self.active_requests = 0
+        self.probe_nonce = None
+        self.update_exit = None
         self.active = asyncio.Lock()
         self.transitions = {}
         self.connecting = None
@@ -227,6 +229,10 @@ class Management:
         return data
 
     async def handle(self, cmd):
+        if self.probe_nonce:
+            if cmd.op == "status":
+                return {"nonce": self.probe_nonce}
+            raise ValueError("runtime_busy")
         if self.closing or self.maintenance and cmd.op not in {"status", "update_action"}:
             raise ValueError("runtime_stopping")
         async with self.active:
@@ -241,12 +247,14 @@ class Management:
             return "установка машинного компонента"
         if self.requests:
             owners = (self.requests, self.requests.briefings)
-            if any(owner.jobs or any(ticket[1] > time.time() for ticket in owner.tokens.values()) for owner in owners):
+            briefing = self.requests.briefings.snapshot()
+            if (briefing.get("state") in {"retry", "sending", "delivered", "running"} and briefing.get("expires", 0) > time.time()
+                    or any(owner.jobs or any(ticket[1] > time.time() for ticket in owner.tokens.values()) for owner in owners)):
                 return "ответ или доставка Dot"
         if self.windows.current and self.windows.current.lock.locked():
             return "локальное действие в панели"
         def pending(db):
-            job = db.execute("SELECT kind FROM jobs WHERE state IN ('queued','running') LIMIT 1").fetchone()
+            job = db.execute("SELECT kind FROM jobs WHERE kind<>'edgpt_import' AND state IN ('queued','running') LIMIT 1").fetchone()
             if job:
                 return "задача " + job[0]
             if db.execute("SELECT 1 FROM operations WHERE state IN ('approved','running','awaiting_approval') LIMIT 1").fetchone():
@@ -576,20 +584,21 @@ async def run(profile, headless, port):
             )
         )
         saved = await asyncio.to_thread(registry.settings)
-        # A candidate must prove it can load every store and the actual Qt panel
-        # before collectors, network clients, workers or local approvals are enabled.
-        if os.environ.get("MARVIN_UPDATE_PROBE"):
-            if set(stores) != set(SCHEMAS):
-                raise RuntimeError("Часть баз данных недоступна")
-            await verify_update_start(profile, windows)
-        await jobs.start()
-        stack.push_async_callback(jobs.stop)
-        for name in registry.modules:
-            await registry.change(name, saved.get(name, access.catalog.modules[name].default_enabled))
-            stack.push_async_callback(registry.change, name, False)
+        async def start_modules():
+            await jobs.start()
+            stack.push_async_callback(jobs.stop)
+            for name in registry.modules:
+                await registry.change(name, saved.get(name, access.catalog.modules[name].default_enabled))
+                stack.push_async_callback(registry.change, name, False)
+
+        candidate = os.environ.get("MARVIN_UPDATE_PROBE")
+        if not candidate:
+            await start_modules()
         tunnel = Tunnel(profile, port, os.environ.pop("CONTROL_PLANE_API_KEY", ""))
         windows.tunnel = tunnel
         management = Management(profile, server, windows, tunnel, registry, jobs)
+        management.probe_nonce = candidate
+        management.maintenance = bool(candidate)
         management.updates = Updates(management, port)
         stack.push_async_callback(management.updates.close)
         management.dot, management.requests = dot, requests
@@ -603,11 +612,24 @@ async def run(profile, headless, port):
                 await asyncio.sleep(0.02)
             if not server.started:
                 raise RuntimeError("MCP startup failed")
+            if candidate:
+                await asyncio.to_thread(ipc_server.start)
+                stack.push_async_callback(ipc_server.close)
+                state = update_tx.read(update_tx.JOURNAL)
+                healthy = {m for m, module in registry.modules.items() if not getattr(module, "registration_error", None)}
+                if set(stores) != set(SCHEMAS) or not set(state["modules"]).issubset(healthy):
+                    raise RuntimeError("Новая версия не открыла все ожидаемые хранилища или модули")
+                await verify_update_start(profile, windows, stores, state)
+                await start_modules()
+                management.probe_nonce = None
+                management.maintenance = False
+            management.updates.start()
             management.connect()
-            if not headless:
-                await asyncio.to_thread(windows.open)
-            await asyncio.to_thread(ipc_server.start)
-            stack.push_async_callback(ipc_server.close)
+            if not candidate:
+                if not headless:
+                    await asyncio.to_thread(windows.open)
+                await asyncio.to_thread(ipc_server.start)
+                stack.push_async_callback(ipc_server.close)
             if not headless:
                 management.components.start()
             logger.info("Runtime ready; SQLite %s", pysqlite3.sqlite_version)
@@ -621,45 +643,48 @@ async def run(profile, headless, port):
             async with management.active:
                 await asyncio.gather(*(task for _, task in management.transitions.values()))
 
+    # AsyncExitStack has completed all provider stops, worker joins and Store.close.
+    # A process exit or an expired PID alone cannot authorize switching packages.
+    if management.update_exit:
+        transaction, nonce, previous = management.update_exit
+        stopped = all(registry.modules[name].state == "stopped"
+                      and registry.modules[name].error in {None, error} for name, error in previous.items())
+        if stopped:
+            update_tx.write(transaction / "stopped", {"nonce": nonce})
 
-async def verify_update_start(profile, windows):
-    state = update_tx.read(update_tx.JOURNAL)
+
+async def verify_update_start(profile, windows, stores, state):
+    from .version import application_version
     nonce = os.environ["MARVIN_UPDATE_PROBE"]
     if profile != update_tx.PROFILE or state["nonce"] != nonce or state["phase"] != "probe":
         raise RuntimeError("Неверная транзакция проверки запуска")
     txn = update_tx.WORK / state["id"]
-    async def probe_status(cmd):
-        if cmd.op != "status":
-            raise ValueError("runtime_busy")
-        return {"nonce": nonce}
-    probe = ipc.Server(profile, probe_status)
-    await asyncio.to_thread(probe.start)
-    try:
-        status = await asyncio.to_thread(ipc.request, profile, "status")
-        if status != {"nonce": nonce}:
-            raise RuntimeError("Ошибка проверки IPC")
-        await asyncio.to_thread(windows.open)
-        for _ in range(200):
-            if (txn / "panel-ready").is_file() and windows.is_alive():
+    status = await asyncio.to_thread(ipc.request, profile, "status")
+    if status != {"nonce": nonce}:
+        raise RuntimeError("Ошибка проверки IPC")
+    await asyncio.to_thread(windows.open)
+    for _ in range(300):
+        if (txn / "panel-ready").is_file() and windows.is_alive():
+            break
+        if not windows.is_alive() or (txn / "abort").exists():
+            raise RuntimeError("Не запустилось окно Marvin")
+        await asyncio.sleep(.1)
+    else:
+        raise RuntimeError("Окно не подтвердило готовность")
+    update_tx.write(txn / "ready", dict(nonce=nonce, version=application_version(),
+                                        revision=(update_tx.CURRENT / "REVISION.txt").read_text().strip(),
+                                        schemas={name: store.db.execute("PRAGMA user_version").fetchone()[0]
+                                                 for name, store in stores.items()}))
+    for _ in range(900):
+        if (txn / "abort").exists():
+            raise RuntimeError("Установка отменена")
+        if not update_tx.JOURNAL.exists():
+            if update_tx.read(update_tx.WORK / "installed.json")["sha256"] == state["new"]["sha256"]:
                 break
-            if not windows.is_alive() or (txn / "abort").exists():
-                raise RuntimeError("Не запустилось окно Marvin")
-            await asyncio.sleep(.1)
-        else:
-            raise RuntimeError("Окно не подтвердило готовность")
-        (txn / "ready").write_text(nonce)
-        for _ in range(900):
-            if (txn / "abort").exists():
-                raise RuntimeError("Установка отменена")
-            if not update_tx.JOURNAL.exists():
-                if update_tx.read(update_tx.WORK / "installed.json")["sha256"] == state["new"]["sha256"]:
-                    break
-                raise RuntimeError("Обновление отозвано")
-            await asyncio.sleep(.1)
-        else:
-            raise RuntimeError("Координатор не подтвердил установку")
-    finally:
-        await probe.close()
+            raise RuntimeError("Обновление отозвано")
+        await asyncio.sleep(.1)
+    else:
+        raise RuntimeError("Координатор не подтвердил установку")
     os.environ.pop("MARVIN_UPDATE_PROBE", None)
 
 

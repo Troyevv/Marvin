@@ -19,16 +19,18 @@ from marvin.updates.feed import digest
 
 
 def wait(description, ready, timeout=240):
+    print("Checking", description, flush=True)
+    last = ""
     until = time.monotonic() + timeout
     while time.monotonic() < until:
         try:
             result = ready()
             if result:
                 return result
-        except (ConnectionError, FileNotFoundError, ValueError, RuntimeError, KeyError):
-            pass
+        except (ConnectionError, FileNotFoundError, ValueError, RuntimeError, KeyError) as error:
+            last = repr(error)
         time.sleep(.25)
-    raise RuntimeError("Timeout: " + description)
+    raise RuntimeError(f"Timeout: {description} ({last})")
 
 
 # The markers use the real owners' existing tables in a disposable profile.
@@ -73,7 +75,7 @@ def main():
     app = QCoreApplication([])
     lab = Path(os.environ["MARVIN_QA_RELEASES"])
     evidence = Path(os.environ["MARVIN_QA_EVIDENCE"])
-    versions = [f"v0.1.0-preview.{n}" for n in (1, 2, 3)]
+    versions = ["v0.1.0-preview.1", "v0.1.0", "v0.1.1-preview.1"]
     if tx.ROOT.exists() or tx.DATA.exists():
         raise RuntimeError("QA requires a clean Windows user account")
     # Historical ZIP profile, existing backups, and unrelated dev data.
@@ -94,18 +96,43 @@ def main():
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-    subprocess.Popen([str(tx.CURRENT / "Marvin.exe"), "--port", str(port)])
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        dev_port = sock.getsockname()[1]
+    os.environ["MARVIN_NO_PAUSE"] = "1"
+    dev_runtime = subprocess.Popen([str(Path("start_dev.bat").resolve()), "--headless", "--profile", str(dev), "--port", str(dev_port)])
+    dev_pid = wait("independent dev runtime", lambda: ipc.request(dev, "status")["pid"])
+    assert (tx.CURRENT / "velopack_libc.dll").is_file()
+    initial = subprocess.Popen([str(tx.CURRENT / "Marvin.exe"), "--port", str(port)])
     def status():
         return ipc.request(tx.PROFILE, "status")
     try:
-        wait("installed runtime", lambda: status()["updates"]["current"] == versions[0])
+        def started():
+            if initial.poll() is not None:
+                raise AssertionError(f"Installed EXE exited with {initial.returncode:#x}")
+            return status()["updates"]["current"] == versions[0]
+        wait("installed runtime", started)
         for candidate, expected in [(versions[1], versions[1]), (versions[2], versions[1])]:
             (lab / "offer").write_text(candidate)
             control = lab / "panel-action"
-            control.write_text("preview" if candidate == versions[1] else "check")
+            if candidate == versions[2]:
+                control.write_text("preview")
             wait("signed offer " + candidate, lambda: status()["updates"]["target"] == candidate)
+            # The Stable offer was found by the periodic check; exercise manual recheck too.
+            control.write_text("check")
+            wait("manual check", lambda: not control.exists())
+            wait("offer after manual check", lambda: status()["updates"]["target"] == candidate)
+            if candidate == versions[1]:
+                with closing(sql.connect(tx.PROFILE / "core.sqlite")) as db, db:
+                    db.execute("""INSERT INTO jobs (id,owner,kind,params,state,created,updated)
+                                  VALUES ('qa-active','user','qa-active','{}','running',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)""")
             control.write_text("confirm")
             wait("local consent", lambda: not control.exists())
+            if candidate == versions[1]:
+                wait("active task drains before install", lambda: "qa-active" in status()["updates"]["message"])
+                assert not tx.JOURNAL.exists() and tx.current_version() == versions[0]
+                with closing(sql.connect(tx.PROFILE / "core.sqlite")) as db, db:
+                    db.execute("UPDATE jobs SET state='succeeded' WHERE id='qa-active'")
             def completed():
                 if tx.JOURNAL.exists() or not (tx.WORK / "result.json").exists():
                     return False
@@ -113,16 +140,26 @@ def main():
                 return (bool(failed) == (candidate == versions[2]) and status()["updates"]["current"] == expected)
             wait("native update / recovery " + candidate, completed)
             assert digest(tx.PROFILE / "qa-history.bin") == digest(legacy / "qa-history.bin")
+            dev_status = ipc.request(dev, "status")
+            assert dev_status["pid"] == dev_pid and not dev_status["updates"]["enabled"]
             assert (dev / "keep").read_text() == "dev"
             assert (legacy / "backups/manual/keep").read_text() == "manual"
             assert values(tx.PROFILE) == before
             assert json.loads((tx.PROFILE / "access-policy.json").read_text())["allowed"] == ["read"]
             assert json.loads((tx.PROFILE / "settings.json").read_text())["qa_preserve"]
-            assert not (tx.PROFILE / "backups/manual/game").exists()
+            assert not (tx.PROFILE / "backups/manual/keep").exists()
             print(candidate, tx.read(tx.WORK / "result.json"), flush=True)
+        assert (lab / "offline").exists()
         (evidence / "cycle.json").write_text(json.dumps(dict(installed=versions[0], updated=versions[1],
                                                               rejected=versions[2], restored=tx.current_version())))
     finally:
+        try:
+            latest = status()
+            (evidence / "latest-status.json").write_text(json.dumps(latest.get("updates", {}), ensure_ascii=False))
+        except Exception:
+            pass
+        ipc.request(dev, "shutdown")
+        dev_runtime.wait(timeout=30)
         for p in (tx.WORK / "error.json", tx.JOURNAL, tx.WORK / "result.json", tx.PROFILE / "runtime.log", tx.DATA / "launcher.log"):
             if p.exists():
                 shutil.copy(p, evidence)
