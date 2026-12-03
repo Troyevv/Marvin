@@ -530,12 +530,22 @@ ApplicationWindow {
         id: fixtureWindow
         objectName: "probeFixture"
         property string code: ""
+        property string challengeImage: ""
+        readonly property bool challengeReady: challenge.status === Image.Ready
+        Image {
+            id: challenge
+            anchors.fill: parent
+            cache: false
+            source: fixtureWindow.challengeImage
+            visible: !!fixtureWindow.challengeImage
+        }
         title: "Marvin R1.1 · Тестовое окно"
         width: 480
         height: 260
         color: Theme.bg
         visible: false
         Column {
+            visible: !fixtureWindow.challengeImage
             anchors.centerIn: parent
             spacing: 15
             Txt {

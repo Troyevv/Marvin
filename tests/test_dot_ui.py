@@ -143,12 +143,19 @@ def exercise():
                 code = panel.fixture.property("code")
                 assert code not in codes
                 codes.add(code)
+                visible_png = panel.fixture.property("challengeImage").removeprefix(
+                    "data:image/png;base64,"
+                )
                 panel.resolveCapture(allow)
                 reply = PanelReply.model_validate_json(
                     panel.channel.send_bytes.call_args.args[0]
                 )
                 assert reply.id == request.id
                 if allow:
+                    assert (
+                        reply.png == visible_png
+                        and reply.metadata["source"] == "marvin_dot_synthetic_probe"
+                    )
                     assert code not in str(reply.metadata) and reply.png not in images
                     assert base64.b64decode(reply.png).startswith(b"\x89PNG")
                     images.add(reply.png)

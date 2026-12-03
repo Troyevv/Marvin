@@ -42,7 +42,7 @@ WRITE = ToolAnnotations(
 class Snapshot(BaseModel):
     window_id: str
     snapshot_id: str
-    source: Literal["marvin_probe_window"]
+    source: Literal["marvin_probe_window","marvin_dot_synthetic_probe"]
     captured_at: str
     width: int
     height: int

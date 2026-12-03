@@ -764,8 +764,8 @@
           "type": "string"
         },
         "source": {
-          "const": "marvin_probe_window",
-          "default": "marvin_probe_window",
+          "const": "marvin_dot_synthetic_probe",
+          "default": "marvin_dot_synthetic_probe",
           "title": "Source",
           "type": "string"
         },

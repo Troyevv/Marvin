@@ -153,7 +153,7 @@ class VisionInfo(Contract):
     provider: Literal["dot_probe"] = "dot_probe"
     modes: list[Literal["single_image"]] = ["single_image"]
     readiness: Literal["consent_required", "permission_denied"]
-    source: Literal["marvin_probe_window"] = "marvin_probe_window"
+    source: Literal["marvin_dot_synthetic_probe"] = "marvin_dot_synthetic_probe"
     timeout_seconds: int
     max_bytes: int
     max_concurrent: Literal[1] = 1

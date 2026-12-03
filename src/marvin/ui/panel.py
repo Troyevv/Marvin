@@ -50,6 +50,7 @@ from .hotkey import EmergencyKey
 from .placement import anchor_point, display_keys, foreground_screen, notification_point
 from .preferences import Preferences
 from .telemetry import Telemetry
+from .vision_probe import render_challenge
 
 QML = Path(__file__).with_name("qml")
 
@@ -150,6 +151,7 @@ class RuntimePanel(QObject):
         )
         self.fixture.setProperty("code", secrets.token_hex(3).upper())
         self.fixture_id = uuid4().hex
+        self.challenge = None
         self.overlay.frameSwapped.connect(
             self.painted, Qt.ConnectionType.QueuedConnection
         )
@@ -814,14 +816,27 @@ class RuntimePanel(QObject):
             req = PanelRequest.model_validate_json(self.channel.recv_bytes(16384))
             try:
                 self.access.require(req.grant, req.epoch)
-                if req.grant not in {"dot_image","image"} or not self.access.enabled("desktop") or req.deadline <= time.monotonic():
+                if (
+                    req.grant not in {"dot_image", "image"}
+                    or not self.access.enabled("desktop")
+                    or req.deadline <= time.monotonic()
+                ):
                     raise ValueError("timeout")
                 if self.dialog.get("kind") in {"plan", "capture"}:
                     raise ValueError("busy")
+                code = secrets.token_hex(6).upper()
+                self.fixture.setProperty("code", code)
+                if req.grant == "dot_image":
+                    pixels = render_challenge(code, self.prefs.assistant)
+                    self.challenge = (req.id, now(), pixels)
+                    self.fixture.setProperty(
+                        "challengeImage", "data:image/png;base64," + pixels
+                    )
                 self.capture_request = req
-                self.fixture.setProperty("code", secrets.token_hex(6).upper())
                 self.fixture.show()
-                self.set_dialog(dict(kind="capture", requestId=req.id, dot=req.grant=="dot_image"))
+                self.set_dialog(
+                    dict(kind="capture", requestId=req.id, dot=req.grant == "dot_image")
+                )
             except ValueError as exc:
                 self.reply_capture(req, error=str(exc))
         except (OSError, ValueError, EOFError):
@@ -840,32 +855,61 @@ class RuntimePanel(QObject):
                 raise ValueError("permission_denied")
             if not self.fixture.isExposed():
                 raise ValueError("source_unavailable")
-            bitmap = self.fixture.grabWindow().scaledToWidth(
-                480, Qt.TransformationMode.SmoothTransformation
-            )
-            raw = QByteArray()
-            buf = QBuffer(raw)
-            buf.open(QIODevice.OpenModeFlag.WriteOnly)
-            if bitmap.isNull() or not bitmap.save(buf, "PNG") or raw.size() > MAX_PNG:
-                raise ValueError("source_unavailable")
+            if req.grant == "dot_image":
+                if (
+                    not self.challenge
+                    or self.challenge[0] != req.id
+                    or not self.fixture.property("challengeReady")
+                ):
+                    raise ValueError("source_unavailable")
+                _, captured, pixels = self.challenge
+                width, height, ratio, source = (
+                    480,
+                    260,
+                    1.0,
+                    "marvin_dot_synthetic_probe",
+                )
+            else:
+                bitmap = self.fixture.grabWindow().scaledToWidth(
+                    480, Qt.TransformationMode.SmoothTransformation
+                )
+                raw = QByteArray()
+                buf = QBuffer(raw)
+                buf.open(QIODevice.OpenModeFlag.WriteOnly)
+                if (
+                    bitmap.isNull()
+                    or not bitmap.save(buf, "PNG")
+                    or raw.size() > MAX_PNG
+                ):
+                    raise ValueError("source_unavailable")
+                pixels = base64.b64encode(bytes(raw)).decode()
+                width, height, ratio, source = (
+                    bitmap.width(),
+                    bitmap.height(),
+                    self.fixture.devicePixelRatio(),
+                    "marvin_probe_window",
+                )
+                captured = now()
             self.access.require(req.grant, req.epoch)
             self.reply_capture(
                 req,
-                png=base64.b64encode(bytes(raw)).decode(),
+                png=pixels,
                 metadata=dict(
                     window_id=self.fixture_id,
                     snapshot_id=req.id,
-                    captured_at=now(),
-                    width=bitmap.width(),
-                    height=bitmap.height(),
-                    device_pixel_ratio=self.fixture.devicePixelRatio(),
-                    source="marvin_probe_window",
+                    captured_at=captured,
+                    width=width,
+                    height=height,
+                    device_pixel_ratio=ratio,
+                    source=source,
                 ),
             )
         except ValueError as exc:
             self.reply_capture(req, error=str(exc))
         finally:
             self.fixture.hide()
+            self.fixture.setProperty("challengeImage", "")
+            self.challenge = None
             self.set_dialog({})
 
     @Slot(int, str)
