@@ -186,7 +186,7 @@ class RuntimeJobWireTest(WireHarness):
             async with asyncio.timeout(8):
                 while True:
                     output = (await session.call_tool("edgpt_get_source_health", {})).structuredContent
-                    if output["data"]["source_time"]:
+                    if output["data"]["source_time"] and output["data"]["processed_at"]:
                         break
                     await asyncio.sleep(.1)
         data = output["data"]

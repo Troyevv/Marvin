@@ -15,66 +15,76 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.minimumWidth: 0
         Layout.maximumWidth: Math.min(overview.width, shell.pageViewportWidth)
-        implicitHeight: Math.max(titleTools.implicitHeight, companionDock.implicitHeight)
-        RowLayout {
-            id: titleTools
+        readonly property bool narrow: width < 630
+        implicitHeight: Math.max(companionDock.implicitHeight, counters.y + counters.height)
+        Txt {
+            id: heading
             anchors.left: parent.left
+            anchors.right: setup.visible ? setup.left : companionDock.left
+            y: titleBand.narrow ? (companionDock.implicitHeight - height) / 2 : 0
+            text: "Обзор системы"
+            size: titleBand.narrow ? 26 : 30
+            strong: true
+        }
+        MarvinButton {
+            id: setup
+            objectName: "overviewPrimary"
             anchors.right: companionDock.left
-            anchors.rightMargin: 5
-            anchors.verticalCenter: parent.verticalCenter
-            ColumnLayout {
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                spacing: 5
-                Txt {
+            anchors.rightMargin: 6
+            anchors.verticalCenter: heading.verticalCenter
+            visible: !!panel.state.settings && !panel.state.settings.tunnel_id
+            text: titleBand.narrow ? "" : "Подключить ChatGPT"
+            hint: "Подключить ChatGPT"
+            glyph: "plug"; variant: "link"
+            onClicked: shell.go("settings", "", 0)
+        }
+        RowLayout {
+            id: counters
+            anchors.left: parent.left
+            anchors.right: titleBand.narrow ? parent.right : companionDock.left
+            anchors.rightMargin: titleBand.narrow ? 0 : 16
+            y: (titleBand.narrow ? companionDock.implicitHeight : heading.height) + 6
+            spacing: titleBand.narrow ? 5 : 9
+            Repeater {
+                model: ["modules", "tasks", "approvals"]
+                OverviewCounter {
+                    required property int index
+                    required property string modelData
+                    objectName: "overview-" + modelData
                     Layout.fillWidth: true
+                    Layout.preferredWidth: 160
                     Layout.minimumWidth: 0
-                    text: "Обзор системы"
-                    size: 30
-                    strong: true
-                    font.letterSpacing: -.7
-                }
-                Flow {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: childrenRect.height
-                    spacing: 8
-                    Repeater {
-                        model: [["Активные модули  " + shell.activeModules + "/" + shell.modules.length, "modules"],
-                            ["Задачи в работе  " + shell.working, "tasks"], ["Ожидают подтверждения  " + (panel.state.counts
-                                                                                                          ?.pending || 0),
-                                                                             "tasks"]]
-                        MarvinButton {
-                            required property var modelData
-                            text: modelData[0]
-                            typeSize: 13
-                            ink: Theme.muted
-                            variant: "link"
-                            onClicked: shell.go(modelData[1])
-                        }
+                    tight: width < 200
+                    title: ["Активные модули", "Задачи в работе", "Ожидают подтверждения"][index]
+                    symbol: ["cube", "pulse", "shield-check"][index]
+                    count: index === 0 ? (panel.state.modules ? shell.activeModules : -1) :
+                           index === 1 ? (panel.state.counts?.active ?? -1) : (panel.state.action_center?.pending ?? panel.state.counts?.pending ?? -1)
+                    statusText: count < 0 ? "Нет данных" : index === 0 ? "Из " + shell.modules.length :
+                                index === 1 ? (count ? "В работе" : "Свободно") : (count ? "Нужно решение" : "Нет запросов")
+                    accent: index === 2 ? Theme.amber : Theme.moduleStyle("system").ink
+                    highlighted: index > 0 && count > 0
+                    onClicked: {
+                        if (index === 2) {
+                            shell.dotTab = 4
+                            shell.initiativeSection = 0
+                            shell.initiativePendingOnly = true
+                            shell.go("modules", "dot")
+                        } else shell.go(modelData, "", 1)
                     }
                 }
-            }
-            MarvinButton {
-                visible: overview.width >= 660
-                objectName: "overviewPrimary"
-                readonly property bool needsConnection: !panel.state.settings?.tunnel_id
-                text: needsConnection ? "Подключить ChatGPT" : "Окно ответов"
-                glyph: needsConnection ? "plug" : "monitor"
-                variant: needsConnection ? "primary" : "normal"
-                onClicked: shell.go("settings","",needsConnection ? 0 : 2)
             }
         }
         ColumnLayout {
             id: companionDock
             anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
+            anchors.top: parent.top
             spacing: 0
-            width: titleBand.width >= 660 ? 120 : 106
+            width: titleBand.narrow ? 90 : 112
             Item {
                 id: companionSlot
                 objectName: "overviewDotBerth"
                 Layout.alignment: Qt.AlignHCenter
-                Layout.preferredWidth: overview.width >= 660 ? 100 : 76
+                Layout.preferredWidth: titleBand.narrow ? 56 : 88
                 Layout.preferredHeight: Layout.preferredWidth
             }
             Txt {
@@ -88,13 +98,6 @@ ColumnLayout {
                 strong: shell.dotActivity === "unread"
             }
         }
-    }
-    MarvinButton {
-        visible: overview.width < 660
-        objectName: "overviewPrimary"
-        text: !panel.state.settings?.tunnel_id ? "Подключить ChatGPT" : "Окно ответов"
-        glyph: !panel.state.settings?.tunnel_id ? "plug" : "monitor"
-        onClicked: shell.go("settings", "", panel.state.settings?.tunnel_id ? 2 : 0)
     }
     AssistantSurface { Layout.fillWidth: true }
     ActionCenter { Layout.fillWidth: true; compact: true; visible: queue.pending > 0; queue: panel.state.action_center || ({}) }

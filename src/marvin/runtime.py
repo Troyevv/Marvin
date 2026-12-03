@@ -232,7 +232,10 @@ class Management:
         before = int(cmd.key) if cmd.action == "initiative_page" else 0
         if not 0 <= before < 2**63:
             raise ValueError("invalid_argument")
-        data["initiative"]["operations"] = await asyncio.to_thread(self.jobs.operations.center, False, before)
+        data["initiative"]["operations"] = await asyncio.to_thread(
+            self.jobs.operations.center, False, before,
+            pending_only=cmd.changes.get("pending_only") is True and cmd.action in {"read", "initiative_page"},
+        )
         data["generation"] = await asyncio.to_thread(briefings.snapshot)
         data["registration"] = list(self.requests.diagnostics)
         data["tunnel_version"] = (self.observed or {}).get("client_version")

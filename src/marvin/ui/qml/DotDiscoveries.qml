@@ -3,9 +3,11 @@ import QtQuick.Layouts
 
 Card {
     id: list
+    pad: 14; spacing: 8
     objectName: "discoveryQueue"
     required property var initiative
     readonly property var page: initiative.discoveries || ({})
+    property bool expanded: false
     property var selected: null
     property string confirmDelete: ""
     readonly property var stateLabels: ({new:"Новая",deferred:"Отложена",awaiting_consent:"Доступно задание для ручного запуска",
@@ -20,7 +22,7 @@ Card {
     }
     Txt { visible: !(list.page.items || []).length; text: "Сохранённых находок пока нет."; color: Theme.muted }
     Repeater {
-        model: list.page.items || []
+        model: list.expanded ? (list.page.items || []) : (list.page.items || []).slice(0,3)
         ColumnLayout {
             id: row
             required property var modelData
@@ -54,7 +56,7 @@ Card {
         id: detail
         Txt { Layout.fillWidth: true; text: detail.f.hypothesis || ""; strong: true }
         Txt { Layout.fillWidth: true; text: [detail.f.repository,detail.f.branch,detail.f.sha].filter(Boolean).join(" · "); color: Theme.muted }
-        Txt { Layout.fillWidth: true; text: "Оценка Dot · риск " + (detail.f.risk || "—") + " · уверенность " + Math.round(100*(detail.f.confidence || 0)) + "%" }
+        Txt { Layout.fillWidth: true; text: "Оценка Dot · риск " + (({low:"низкий",medium:"средний",high:"высокий"})[detail.f.risk] || "—") + " · уверенность " + Math.round(100*(detail.f.confidence || 0)) + "%" }
         Repeater {
             model: detail.f.evidence || []
             ColumnLayout {
@@ -75,5 +77,6 @@ Card {
         MarvinButton { visible: !!list.selected?.handoff; text: "Скопировать задание"; onClicked: panel.copy(list.selected.handoff) }
         MarvinButton { text: "Свернуть подробности"; onClicked: list.selected = null }
     }
-    MarvinButton { visible: !!list.page.next_cursor; text: "Более ранние находки"; onClicked: panel.dotAction("discovery_page",String(list.page.next_cursor),{}) }
+    MarvinButton { visible: (list.page.items || []).length > 3; text: list.expanded ? "Свернуть список" : "Все находки"; onClicked: list.expanded = !list.expanded }
+    MarvinButton { visible: list.expanded && !!list.page.next_cursor; text: "Более ранние находки"; onClicked: panel.dotAction("discovery_page",String(list.page.next_cursor),{}) }
 }

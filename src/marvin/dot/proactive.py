@@ -516,6 +516,17 @@ class SignificantEvents(EventSubscription):
                 FROM significant_events WHERE state!='suppressed' ORDER BY created DESC LIMIT 100"""
                     )
                 ],
+                research=[
+                    dict(row) for row in db.execute(
+                        """SELECT id,repo,category,created,expires,state,discovery_id FROM discovery_research
+                           ORDER BY created DESC LIMIT 100"""
+                    )
+                ],
+                stats=dict(db.execute(
+                    """SELECT (SELECT count(*) FROM discovery_research WHERE created>=?) AS research,
+                              (SELECT count(*) FROM delegations WHERE created>=?) AS delegations""",
+                    (since, since),
+                ).fetchone()),
                 delegations=[
                     dict(row)
                     for row in db.execute(
@@ -524,7 +535,12 @@ class SignificantEvents(EventSubscription):
                 ],
             )
 
-        return self.service.store.run(read)
+        from marvin.core.storage import Outbox
+
+        since = time.time() - 86400
+        result = self.service.store.run(read)
+        result["stats"]["messages"], result["messages"] = Outbox(self.service.core).initiative_messages()
+        return result
 
     def claim(self, db, sub):
         now = time.time()

@@ -175,7 +175,7 @@ Rectangle {
             Layout.fillWidth: true
             Txt {
                 text: !card.message.id ? "Предпросмотр" : card.fromDot ? "Dot" : card.message.origin === "local_rule" ? "Локальное правило Marvin" :
-                      card.message.discovery_id ? "Dot · Находка" : card.message.event_id ? ("Dot · " + card.message.initiative_reason) :
+                      card.message.discovery_id ? "Dot · Находка" : card.message.event_id ? "Dot · Инициатива" :
                       card.message.origin === "remote_notification" ? "Удалённое уведомление MCP" : "MCP · " + (card.message.source || "Ответ")
                 maximumLineCount: 1; elide: Text.ElideRight
                 size: 13

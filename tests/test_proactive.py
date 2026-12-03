@@ -174,7 +174,10 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
             ),
             1,
         )
-        self.assertEqual(self.engine.snapshot()["history"][0]["state"], "answered")
+        snapshot = self.engine.snapshot()
+        self.assertEqual(snapshot["history"][0]["state"], "answered")
+        self.assertEqual(snapshot["stats"]["messages"], 1)
+        self.assertEqual(snapshot["messages"][0]["title"], "Анализ завершён")
         self.engine.configure({"categories": []})
         self.assertRaises(ValueError, self.engine.investigate, c)
         self.assertFalse(self.engine.visible_categories())

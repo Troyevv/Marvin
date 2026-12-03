@@ -78,6 +78,9 @@ class DiscoveryTests(unittest.TestCase):
         )
         self.queue.notify()
         self.assertFalse(self.queue.page()["items"])
+        snapshot = self.engine.snapshot()
+        self.assertEqual(snapshot["stats"], {"messages": 0, "research": 1, "delegations": 0})
+        self.assertEqual(snapshot["research"][0]["state"], "no_finding")
         self.assertEqual(
             self.core.run(
                 lambda db: db.execute("SELECT count(*) FROM messages").fetchone()[0]

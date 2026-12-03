@@ -247,7 +247,7 @@ class Operations:
         )
         audit(db, "operation." + state, oid)
 
-    def center(self, compact=False, before=0):
+    def center(self, compact=False, before=0, *, pending_only=False):
         def read(db):
             self.expire_waiting(db)
             pending = db.execute("SELECT count(*) FROM operations WHERE owner=? AND state='awaiting_approval'",
@@ -256,7 +256,7 @@ class Operations:
             rows = db.execute("""SELECT o.id,o.rowid AS sequence,p.source,p.observed,p.reason,p.event_id
                 FROM operations o LEFT JOIN operation_proposals p ON o.id=p.operation_id AND o.digest=p.digest
                 WHERE o.owner=? AND (?=0 OR o.state='awaiting_approval') AND (?=0 OR o.rowid<?)
-                ORDER BY o.rowid DESC LIMIT ?""",(self.profile,int(compact),before,before,limit+1)).fetchall()
+                ORDER BY o.rowid DESC LIMIT ?""",(self.profile,int(compact or pending_only),before,before,limit+1)).fetchall()
             items = []
             for row in rows[:limit]:
                 op = self._view(db,row["id"])

@@ -217,11 +217,10 @@ def capture_panel(channel, access, profile, focus, shutdown, token, opened=None)
         wait(lambda: len(panel.metrics.get("series", [])) >= 6, 20)
         shot("overview")
         click(win, "overviewPrimary")
-        wait(
-            lambda: (
-                win.property("page") == "settings" and win.property("settingsTab") == 0
-            )
-        )
+        wait(lambda: win.property("page") == "settings" and win.property("settingsTab") == 0)
+        click(win, "nav-overview")
+        click(win, "overview-modules")
+        wait(lambda: win.property("page") == "modules" and win.property("listFilter") == 1)
         click(win, "nav-overview")
         click(win, "openLocalMenu")
         wait(lambda: win.findChild(QObject, "localActions").property("visible"))

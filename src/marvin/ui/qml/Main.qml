@@ -99,6 +99,9 @@ ApplicationWindow {
         return ["pending", "sent", "running", "answered"].includes(state) ? state : "idle";
     }
     readonly property alias briefingScroll: scroller
+    property bool initiativePendingOnly: false
+    property int initiativeSection: 0
+    property int listFilter: 0
     property int dotTab: 0
     property real briefingTail: 0
     function scrollBriefingTo(item, section) {
@@ -255,6 +258,8 @@ ApplicationWindow {
         dock.stop();
         firstExposure = false;
         booting = false;
+        if (dest !== "modules" || module !== "dot") initiativePendingOnly = false;
+        listFilter = (dest === "tasks" || dest === "modules") ? tab || 0 : 0;
         moduleId = module || "";
         if (dest === "settings")
             settingsTab = tab || 0;
@@ -448,7 +453,7 @@ ApplicationWindow {
                         message: "Получатель событий запрашивает разрешение на обратное HTTPS-соединение."
                         MarvinButton {
                             text: "Проверить адрес"
-                            onClicked: { shell.dotTab = dotConsentNotice.destinationTab; shell.go("modules", "dot"); }
+                            onClicked: { shell.dotTab = dotConsentNotice.destinationTab; if (shell.dotTab === 4) shell.initiativeSection = 2; shell.go("modules", "dot"); }
                         }
                     }
                     Notice {

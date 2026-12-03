@@ -239,6 +239,8 @@ class RuntimePanel(QObject):
 
     @Slot(str, str, "QVariantMap")
     def dotAction(self, action, key, changes):
+        if action in {"read", "initiative_page"} and getattr(self, "window", None) and self.window.property("initiativePendingOnly"):
+            changes = {**changes, "pending_only": True}
         if action == "request":
             if self.dot_sending:
                 return
@@ -748,6 +750,7 @@ class RuntimePanel(QObject):
     @Slot(str)
     def openDiscovery(self, did):
         self.reveal()
+        self.window.setProperty("initiativeSection", 0)
         self.window.setProperty("dotTab",4)
         self.window.go("modules","dot",0)
         self.dotAction("discovery_details",did,{})
@@ -760,6 +763,7 @@ class RuntimePanel(QObject):
             self.closeAnswer("dismissed")
         if action == "send":
             self.reveal()
+            self.window.setProperty("initiativeSection", 0)
             self.window.setProperty("dotTab",4)
             self.window.go("modules","dot",0)
         self.dotAction("discovery_"+action,did,{})

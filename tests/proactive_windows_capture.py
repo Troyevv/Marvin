@@ -1,5 +1,6 @@
 """Capture the production Action Center QML using isolated, synthetic operation states."""
 
+import json
 import os
 from pathlib import Path
 import sys
@@ -10,7 +11,7 @@ from unittest.mock import Mock, patch
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
-from control_center_capture import visual_item
+from control_center_capture import click, visual_item
 from marvin.dot.contracts import Preferences
 from marvin.dot.proactive import Policy
 from marvin.mcp.access import LocalAccess
@@ -50,6 +51,12 @@ def capture(dest):
             win.setMaximumWidth(4096)
             win.setMaximumHeight(2160)
             win.show()
+            ratio = win.devicePixelRatio()
+            expected = float(os.environ.get("QT_SCALE_FACTOR", "1"))
+            assert ratio >= expected - .01, (ratio, expected)
+            dest.mkdir(parents=True, exist_ok=True)
+            (dest / "display.json").write_text(json.dumps(dict(platform=app.platformName(),
+                screen=win.screen().name(), window_dpr=ratio, requested_scale=expected)))
             for profile in ("marvin", "covas"):
                 panel.preference("assistant", profile)
                 target = dest / profile
@@ -77,7 +84,7 @@ def capture(dest):
                                 source="codex",
                                 event_id="b" * 32,
                                 observed=time.time(),
-                                reason="Проверить тестовый маркер профиля приёмки.",
+                                reason="Проверить значение в реестре текущего пользователя.",
                                 state=state,
                                 error="stale_target" if state == "failed" else None,
                                 task_id="c" * 32 if state == "running" else None,
@@ -104,7 +111,7 @@ def capture(dest):
                         dict(
                             pid=os.getpid(),
                             modules=[dict(name="dot", state="running")],
-                            action_center=queue,
+                            counts=dict(active=int(state == "running")), action_center=queue,
                         )
                     )
                     panel.dotChanged.emit()
@@ -127,6 +134,31 @@ def capture(dest):
                         assert win.grabWindow().save(
                             str(target / "overview-awaiting.png")
                         )
+                win.resize(960, 640)
+                win.go("overview", "", 0)
+                QTest.qWait(200)
+                def counts(active, pending):
+                    panel.display(dict(pid=os.getpid(), modules=[dict(name="dot",state="running")],
+                                       counts=dict(active=active,pending=pending),
+                                       action_center=dict(items=[],pending=pending)))
+                counts(0, 0)
+                tasks = visual_item(win, "overview-tasks")
+                approvals = visual_item(win, "overview-approvals")
+                assert not tasks.property("highlighted") and not approvals.property("highlighted")
+                counts(2, 1)
+                QTest.qWait(80)
+                assert tasks.property("count") == 2 and approvals.property("highlighted")
+                assert tasks.property("highlighted") and tasks.property("flash") > 0
+                assert win.grabWindow().save(str(target / "overview-active-highlight.png"))
+                QTest.qWait(420)
+                assert tasks.property("flash") == 0
+                click(win, "overview-tasks")
+                assert win.property("page") == "tasks" and win.property("listFilter") == 1
+                win.go("overview", "", 0)
+                QTest.qWait(200)
+                click(win, "overview-approvals")
+                assert win.property("moduleId") == "dot" and win.property("dotTab") == 4
+                counts(0, 0)
                 # The finding is synthetic. No repository or model is contacted.
                 did = "d" * 32
                 sha = "1" * 40
@@ -160,10 +192,14 @@ def capture(dest):
                 )
                 initiative = panel.dot_data["initiative"]
                 initiative.update(
-                    policy=Policy(discovery=True).model_dump(),
+                    policy=Policy(discovery=True, level="active", categories=["development"], repositories=["example/engine"]).model_dump(),
                     discoveries=dict(items=[sample]),
                     selected_discovery=dict(id=did, finding=finding, handoff=None),
                 )
+                now = time.time()
+                initiative.update(stats=dict(messages=0, research=1, delegations=0),
+                                  research=[dict(id="e"*32, repo=sample["repo"], category="development", created=now,
+                                                 expires=now+900, state="saved", discovery_id=did)])
                 panel.dotChanged.emit()
                 win.go("modules", "dot", 0)
                 QTest.qWait(150)
@@ -175,6 +211,20 @@ def capture(dest):
                     assert win.grabWindow().save(
                         str(target / f"discovery-deferred-{w}x{h}.png")
                     )
+                for w, h in ((1920, 1080), (830, 650), (470, 350)):
+                    win.resize(w, h)
+                    for section, name in enumerate(("overview", "activity", "settings")):
+                        win.setProperty("initiativeSection", section)
+                        QTest.qWait(200)
+                        scroll_to(win, "initiativeTabs")
+                        assert win.grabWindow().save(str(target / f"initiative-{name}-{w}x{h}.png"))
+                    win.setProperty("initiativeSection", 0)
+                    win.go("overview", "", 0)
+                    QTest.qWait(250)
+                    assert win.grabWindow().save(str(target / f"system-overview-{w}x{h}.png"))
+                    win.go("modules", "dot", 0)
+                    QTest.qWait(150)
+                    visual_item(win, "dotMonitoring").setProperty("tab", 4)
                 panel.show_message(
                     dict(
                         id="notify:" + "d" * 64,
