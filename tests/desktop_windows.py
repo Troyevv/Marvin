@@ -51,7 +51,19 @@ def run(panel, out, spin, wait, call, remote, click):
             cloak_hr = attr(hwnd, 14, c.byref(cloak), c.sizeof(cloak))
             rect_hr = attr(hwnd, 9, c.byref(rect), c.sizeof(rect))
             affinity_ok = c.windll.user32.GetWindowDisplayAffinity(hwnd, c.byref(affinity))
+            import win32api
+            import win32process
+            tid, pid = win32process.GetWindowThreadProcessId(hwnd)
+            prop = "Marvin.R17.CI.fixture"
+            sample = 0x1234567812345678
+            put = c.windll.user32.SetPropW(hwnd, prop, wt.HANDLE(sample))
+            got = c.windll.user32.GetPropW(hwnd, prop)
             raise AssertionError(dict(listed=len(handles), direct=bool(direct),
+                                      displays=len(monitors_by_id), monitor_match=int(win32api.MonitorFromWindow(hwnd,2)) in monitors_by_id.values(),
+                                      pid_match=win32process.GetWindowThreadProcessId(hwnd)==(tid,pid),
+                                      dpi=c.windll.user32.GetDpiForWindow(hwnd),
+                                      property_set=put, property_matches=got==sample, property_low_match=got==0x12345678,
+                                      generation_exists=bool(c.windll.user32.GetPropW(hwnd, "Marvin.Desktop.WindowGeneration.v1")),
                                       fixture_visible=win32gui.IsWindowVisible(hwnd),
                                       cloak_hr=cloak_hr, cloak=cloak.value, rect_hr=rect_hr,
                                       affinity_ok=affinity_ok, affinity=affinity.value,
