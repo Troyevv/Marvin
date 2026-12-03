@@ -10,6 +10,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pysqlite3 as sql
@@ -19,7 +20,7 @@ from marvin.core.jobs import Jobs
 from marvin.core.modules import EventBus, Registry
 from marvin.core.storage import SCHEMAS, Store
 from marvin.edgpt.collector import SIDECARS, Collector, sidecar
-from marvin.edgpt.journal import BATCH_ROWS, ingest_file
+from marvin.edgpt.journal import BATCH_ROWS, ingest_file, signature
 from marvin.edgpt.replay import replay
 
 
@@ -90,6 +91,28 @@ class Fixture(unittest.TestCase):
                 (line("Docked"), len(original)),
             ],
         )
+
+    def test_windows_path_and_handle_share_file_signature(self):
+        self.log.write_bytes(HEADER)
+        stat = self.log.stat()
+        common = dict(
+            st_dev=stat.st_dev,
+            st_ino=stat.st_ino,
+            st_mode=stat.st_mode,
+            st_size=stat.st_size,
+            st_mtime_ns=stat.st_mtime_ns,
+            st_birthtime_ns=100,
+        )
+        with patch("marvin.edgpt.journal.os.name", "nt"):
+            by_path = signature(SimpleNamespace(**common, st_ctime_ns=100))
+            by_handle = signature(SimpleNamespace(**common, st_ctime_ns=250))
+            self.assertEqual(by_path, by_handle)
+            replacement = signature(
+                SimpleNamespace(
+                    **(common | {"st_ino": stat.st_ino + 1}), st_ctime_ns=250
+                )
+            )
+            self.assertNotEqual(by_path, replacement)
 
     def test_acceptance_verifier_detects_changed_archive(self):
         self.log.write_bytes(HEADER + FUTURE + b"{")

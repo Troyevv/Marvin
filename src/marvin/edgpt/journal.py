@@ -21,9 +21,10 @@ class InputError(ValueError):
 def signature(info):
     if not stat.S_ISREG(info.st_mode):
         raise InputError("Источник не является обычным файлом")
-    return str(
-        (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
-    )
+    # On Windows CPython 3.12 stat(path).st_ctime can mean creation time,
+    # while fstat(fd).st_ctime is the NTFS change time for the same file.
+    stamp = info.st_birthtime_ns if os.name == "nt" else info.st_ctime_ns
+    return str((info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, stamp))
 
 
 def reject_constant(value):
