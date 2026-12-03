@@ -12,6 +12,8 @@ from marvin.core.modules import Module
 from marvin.core.models import now
 from .descriptor import DESCRIPTOR
 from .source import journal_directory
+from .game import GameData
+from .projections import advance
 
 class EDGPT(Module):
     def register_tools(self, gateway):
@@ -23,6 +25,8 @@ class EDGPT(Module):
             DESCRIPTOR, {"interval": interval}
         )
         self.store, self.bus, self.source = store, bus, Path(source) / "Status.json"
+        self.game = GameData(store, lambda: {"state": self.state, "game_running": self.game_running,
+                                           "source_available": self.available, "error": self.error})
         self.jobs = jobs
         self.task = self.collector = None
         self.available = self.last_observation = self.revision = None
@@ -31,6 +35,7 @@ class EDGPT(Module):
         self.metrics = {}
         self.reported = False
         self.last_report = 0
+        self.next_scan = 0
 
     def observe(self):
         if os.name == "nt" and time.monotonic() - self.game_checked > 30:
@@ -46,10 +51,18 @@ class EDGPT(Module):
         if self.collector is None:
             from marvin.edgpt.collector import Collector
             self.collector = Collector(self.store, self.source.parent)
+            self.next_scan = 0
         c = self.collector
-        more = c.tick(self.settings["interval"])
-        if not more or time.monotonic() - self.last_report >= 0.5:
+        more = False
+        if c.iteration is not None or time.monotonic() >= self.next_scan:
+            more = c.tick(self.settings["interval"])
+            if not more:
+                self.next_scan = time.monotonic() + self.settings["interval"]
+        projecting = self.store.run(advance)
+        if (not more and not projecting) or time.monotonic() - self.last_report >= 0.5:
             metrics = self.store.run(c.metrics)
+            metrics["projection_revision"] = self.store.run(lambda db: db.execute(
+                "SELECT revision FROM projection_control").fetchone()[0])
             if self.jobs and not self.reported:
                 state = (
                     "failed"
@@ -62,13 +75,15 @@ class EDGPT(Module):
                     c.import_id, c.source, c.done, c.total, state, metrics["error"]
                 )
                 self.reported = state == "succeeded"
+            self.available, self.revision, self.last_observation = c.status_health
             self.metrics = metrics
             self.last_report = time.monotonic()
-        return more
+        return more or projecting
 
     async def collect(self):
         while not self.stopping.is_set():
             old_revision = self.metrics.get("revision")
+            old_game = self.metrics.get("projection_revision")
             try:
                 more = await asyncio.to_thread(self.observe)
                 self.available, self.revision, self.last_observation = (
@@ -76,7 +91,8 @@ class EDGPT(Module):
                 )
                 self.state, self.error = "running", None
                 revision = self.metrics.get("revision")
-                if revision is not None and revision != old_revision:
+                game_revision = self.metrics.get("projection_revision")
+                if revision is not None and (revision != old_revision or game_revision != old_game):
                     self.bus.publish("edgpt", revision)
                 if more:
                     continue
