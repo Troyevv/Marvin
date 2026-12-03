@@ -10,13 +10,13 @@ import pysqlite3
 from .models import now
 from .storage import audit
 
-DB_ORDER = ("edgpt", "system", "core")
 KINDS = ("verify_storage", "backup")
 
 
 class Jobs:
     def __init__(self, stores, profile: Path):
         self.stores, self.profile = stores, profile
+        self.databases = tuple(sorted(stores, key=lambda name: ({"edgpt": 0, "system": 1, "core": 2}.get(name, 3), name)))
         self.owner = profile.name
         self.core = stores["core"]
         self.wake = asyncio.Event()
@@ -41,7 +41,7 @@ class Jobs:
                 return old["id"]
             if (
                 db.execute(
-                    "SELECT count(*) FROM jobs WHERE state IN ('running','queued')"
+                    "SELECT count(*) FROM jobs WHERE kind<>'edgpt_import' AND state IN ('running','queued')"
                 ).fetchone()[0]
                 >= 16
             ):
@@ -49,13 +49,77 @@ class Jobs:
             job_id = uuid4().hex
             timestamp = now()
             db.execute(
-                "INSERT INTO jobs(id,owner,kind,params,state,created,updated,request_key) VALUES (?,?,?,'{}','queued',?,?,?)",
-                (job_id, self.owner, kind, timestamp, timestamp, key),
+                "INSERT INTO jobs(id,owner,kind,params,state,created,updated,request_key) VALUES (?,?,?,?,'queued',?,?,?)",
+                (job_id, self.owner, kind, json.dumps(self.databases), timestamp, timestamp, key),
             )
             audit(db, "job.submit", job_id)
             return job_id
 
         return self.core.run(insert)
+
+    def import_progress(self, job, source, done, total, state, error=None):
+        """Mirror the collector's progress. EDGPT offsets are authoritative on recovery."""
+        result = (
+            json.dumps({"source_id": source, "store": "edgpt.sqlite"})
+            if state == "succeeded"
+            else None
+        )
+        timestamp = now()
+
+        def update(db):
+            db.execute(
+                """INSERT INTO jobs(id,owner,kind,params,state,checkpoint,result,error,created,updated)
+                   VALUES(?,?,'edgpt_import',?,?,?,?,?,?,?)
+                   ON CONFLICT(id) DO UPDATE SET params=excluded.params,state=excluded.state,
+                   checkpoint=excluded.checkpoint,result=excluded.result,error=excluded.error,
+                   updated=excluded.updated WHERE jobs.state<>'succeeded' AND
+                   (jobs.state,jobs.params,jobs.checkpoint,jobs.error) IS NOT
+                   (excluded.state,excluded.params,excluded.checkpoint,excluded.error)""",
+                (
+                    job,
+                    self.owner,
+                    str(total),
+                    state,
+                    done,
+                    result,
+                    error,
+                    timestamp,
+                    timestamp,
+                ),
+            )
+            return db.execute("SELECT state FROM jobs WHERE id=?", (job,)).fetchone()[0]
+
+        return self.core.run(update)
+    def find_codex(self, key, digest):
+        row = self.core.run(lambda db: db.execute(
+            "SELECT id,params FROM jobs WHERE owner=? AND request_key=? AND kind='codex'",
+            (self.owner, "codex-" + key)).fetchone())
+        if row:
+            params = json.loads(row["params"])
+            if params["digest"] != digest:
+                raise ValueError("conflict")
+            return {"task_id": row["id"], "session_id": params["session"]}
+
+    def reserve_codex(self, key, digest, session, authorize):
+        def insert(db):
+            authorize()
+            if db.execute("SELECT count(*) FROM jobs WHERE state IN ('queued','running')").fetchone()[0] >= 16:
+                raise ValueError("queue_full")
+            identifier, stamp = uuid4().hex, now()
+            db.execute("INSERT INTO jobs(id,owner,kind,params,state,created,updated,request_key) "
+                       "VALUES (?,?,'codex',?,'running',?,?,?)", (identifier, self.owner,
+                       json.dumps({"session": session, "digest": digest}), stamp, stamp, "codex-" + key))
+            audit(db, "job.submit", identifier)
+            return {"task_id": identifier, "session_id": session}
+        return self.core.run(insert)
+
+    def finish_codex(self, identifier, state, error, context=None):
+        def finish(db):
+            db.execute("UPDATE jobs SET state=?,error=?,checkpoint=?,result=?,updated=? WHERE id=? AND "
+                       "owner=? AND kind='codex' AND state='running'", (state, error, int(state == "succeeded"),
+                       json.dumps(context) if context else None, now(), identifier, self.owner))
+            audit(db, "job." + state, identifier)
+        self.core.run(finish)
 
     def linked_operation(self, job_id):
         return (
@@ -79,7 +143,7 @@ class Jobs:
 
         def fetch(db):
             row = db.execute(
-                "SELECT id,kind,state,checkpoint,result,error,updated,CASE WHEN kind='operation' THEN (SELECT count(*) FROM operation_steps WHERE operation_id=jobs.params) ELSE 3 END AS total FROM jobs WHERE id=? AND owner=? AND (?=0 OR request_key LIKE 'mcp-%')",
+                "SELECT id,kind,state,checkpoint,result,error,updated,CASE WHEN kind='operation' THEN (SELECT count(*) FROM operation_steps WHERE operation_id=jobs.params) WHEN kind='codex' THEN 1 WHEN kind='edgpt_import' THEN CAST(params AS INTEGER) WHEN state='succeeded' THEN checkpoint WHEN json_valid(params) THEN json_array_length(params) ELSE 0 END AS total FROM jobs WHERE id=? AND owner=? AND (?=0 OR request_key LIKE 'mcp-%')",
                 (job_id, self.owner, remote),
             ).fetchone()
             if row is None:
@@ -125,7 +189,7 @@ class Jobs:
             rows = db.execute(
                 f"""SELECT rowid,id,kind,state,checkpoint,error,updated,
                 CASE WHEN kind='operation' THEN (SELECT count(*) FROM operation_steps WHERE operation_id=jobs.params)
-                ELSE 3 END AS total FROM jobs WHERE owner=? AND (?=0 OR rowid<?)
+                WHEN kind='codex' THEN 1 WHEN kind='edgpt_import' THEN CAST(params AS INTEGER) WHEN state='succeeded' THEN checkpoint WHEN json_valid(params) THEN json_array_length(params) ELSE 0 END AS total FROM jobs WHERE owner=? AND (?=0 OR rowid<?)
                 AND {filters[category]} ORDER BY rowid DESC LIMIT 21""",
                 (self.owner, before, before),
             ).fetchall()
@@ -141,7 +205,7 @@ class Jobs:
             lambda db: [
                 dict(r)
                 for r in db.execute(
-                    "SELECT id,kind,state,checkpoint,error,CASE WHEN kind='operation' THEN (SELECT count(*) FROM operation_steps WHERE operation_id=jobs.params) ELSE 3 END AS total FROM jobs WHERE owner=? ORDER BY created DESC LIMIT 12",
+                    "SELECT id,kind,state,checkpoint,error,CASE WHEN kind='operation' THEN (SELECT count(*) FROM operation_steps WHERE operation_id=jobs.params) WHEN kind='codex' THEN 1 WHEN kind='edgpt_import' THEN CAST(params AS INTEGER) WHEN state='succeeded' THEN checkpoint WHEN json_valid(params) THEN json_array_length(params) ELSE 0 END AS total FROM jobs WHERE owner=? ORDER BY created DESC LIMIT 12",
                     (self.owner,),
                 )
             ]
@@ -165,6 +229,11 @@ class Jobs:
         def update(db):
             if authorize:
                 authorize()
+            kind = db.execute(
+                "SELECT kind FROM jobs WHERE id=? AND owner=?", (job_id, self.owner)
+            ).fetchone()
+            if kind and kind[0] == "edgpt_import" and not remote:
+                raise ValueError("Для приостановки сбора выключите модуль EDGPT")
             changed = db.execute(
                 "UPDATE jobs SET cancel_requested=1,state=CASE WHEN state='queued' THEN 'cancelled' ELSE state END,updated=? WHERE id=? AND owner=? AND (?=0 OR request_key LIKE 'mcp-%') AND state IN ('queued','running')",
                 (now(), job_id, self.owner, remote),
@@ -176,6 +245,9 @@ class Jobs:
         return self.get(job_id, remote)
 
     def recover(self, db):
+        db.execute("UPDATE jobs SET params=?, checkpoint=0 WHERE kind IN ('backup','verify_storage') "
+                   "AND params='{}' AND (state='queued' OR (state='running' AND kind='verify_storage'))",
+                   (json.dumps(self.databases),))
         db.execute(
             "UPDATE jobs SET state='cancelled',updated=? WHERE cancel_requested=1 AND "
             "(state='queued' OR (state='running' AND kind='verify_storage'))",
@@ -193,7 +265,7 @@ class Jobs:
 
     def claim(self, db):
         row = db.execute(
-            "SELECT id,kind,checkpoint FROM jobs WHERE owner=? AND state='queued' ORDER BY created LIMIT 1",
+            "SELECT id,kind,checkpoint,params FROM jobs WHERE owner=? AND state='queued' ORDER BY created LIMIT 1",
             (self.owner,),
         ).fetchone()
         if row:
@@ -202,7 +274,7 @@ class Jobs:
             )
             return tuple(row)
 
-    def checkpoint(self, db, job, kind, step):
+    def checkpoint(self, db, job, kind, step, databases):
         cancelled = db.execute(
             "SELECT cancel_requested FROM jobs WHERE id=?", (job,)
         ).fetchone()[0]
@@ -210,12 +282,12 @@ class Jobs:
         result = None
         if cancelled:
             state = "cancelled"
-        elif step == len(DB_ORDER):
+        elif step >= len(databases):
             state = "succeeded"
             summary = (
-                {"verified": DB_ORDER}
+                {"verified": databases}
                 if kind == "verify_storage"
-                else {"databases": DB_ORDER, "backup_id": job}
+                else {"databases": databases, "backup_id": job}
             )
             result = json.dumps(summary)
         db.execute(
@@ -233,18 +305,21 @@ class Jobs:
             if not job:
                 await self.wake.wait()
                 continue
-            job_id, kind, step = job
+            job_id, kind, step, params = job
             try:
                 if kind == "operation":
                     await asyncio.to_thread(self.operations.execute, job_id)
                     continue
+                databases = json.loads(params)
+                if not isinstance(databases, list) or not all(isinstance(n, str) for n in databases):
+                    raise ValueError("invalid_storage_plan")
                 while not self.stopping:
                     state = await asyncio.to_thread(
-                        self.core.run, self.checkpoint, job_id, kind, step
+                        self.core.run, self.checkpoint, job_id, kind, step, databases
                     )
                     if state != "running":
                         break
-                    store = self.stores.get(DB_ORDER[step])
+                    store = self.stores.get(databases[step])
                     if store is None:
                         raise ValueError("storage_unavailable")
                     if kind == "verify_storage":

@@ -38,6 +38,14 @@ class Route(Model):
         return f"{self.mode}://{host}:{self.port}"
 
 
+class CodexRoute(Route):
+    mode: Literal["inherit", "direct", "http", "socks5"] = "inherit"
+    port: int = Field(9090, ge=1, le=65535)
+
+    def resolve(self, inherited):
+        return inherited if self.mode == "inherit" else Route(**self.model_dump())
+
+
 class Settings(Model):
     version: Literal[1] = 1
     tunnel_id: str = Field("", pattern=r"^(?:tunnel_[a-zA-Z0-9_-]{1,128})?$")

@@ -65,7 +65,8 @@ ColumnLayout {
                         Layout.fillWidth: true
                     }
                     Txt {
-                        text: "Проверено шагов: " + modelData.verified + " / " + (modelData.total ?? "—")
+                        visible: modelData.kind !== "codex"
+                            text: "Проверено шагов: " + modelData.verified + " / " + (modelData.total ?? "—")
                         color: Theme.muted
                         Layout.fillWidth: true
                     }
@@ -119,7 +120,7 @@ ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 12
                     Tile {
-                        glyph: modelData.kind === "operation" ? "shield-check" : "hard-drives"
+                        glyph: modelData.kind === "codex" ? "codex-branch" : modelData.kind === "operation" ? "shield-check" : "hard-drives"
                     }
                     ColumnLayout {
                         Layout.fillWidth: true
@@ -129,7 +130,8 @@ ColumnLayout {
                             strong: true
                         }
                         Txt {
-                            text: "Проверено шагов: " + modelData.checkpoint + " / " + modelData.total
+                            visible: modelData.kind !== "codex"
+                            text: (modelData.kind === "edgpt_import" ? "Прочитано файлов: " : "Проверено шагов: ") + modelData.checkpoint + " / " + modelData.total
                             size: 13
                             color: Theme.muted
                         }
@@ -152,7 +154,7 @@ ColumnLayout {
                 }
                 Bar {
                     Layout.fillWidth: true
-                    visible: ["running", "queued"].includes(modelData.state)
+                    visible: modelData.kind !== "codex" && ["running", "queued"].includes(modelData.state)
                     value: modelData.total ? 100 * modelData.checkpoint / modelData.total : 0
                 }
                 Rectangle {

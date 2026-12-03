@@ -31,8 +31,7 @@ const edgpt = [
     [[part("missions","missions","Активные миссии",{icon:"crosshair"})]],
     [[kpi("playtime","В игре за 7 дней","timer"),kpi("balance","Изменение кредитов","coins"),kpi("visited","Систем посещено","planet")],
      [table("sessions","Сессии и изменения",["Сессия","Длительность","Кредиты","Материалы","Покрытие"],{actions:["Сравнить период"]})]],
-    [[table("sources","Источники игры",["Источник","Последнее наблюдение","Данные","Состояние"],{subtitle:"Сборщик работает независимо от соединения с ChatGPT."})],
-     [part("journal","journal","Журналы и импорт")]],
+    [],
     []
 ];
 function groups(module, tab) { return (module === "system" ? system : edgpt)[tab] || []; }
@@ -55,8 +54,6 @@ function measurement(key, h, module, disks, drive, state) {
             detail: [d.type, d.system ? "системный" : ""].filter(Boolean).join(" · ")
         });
     })};
-    case "sources": return {rows:[["Status.json",module.source_time || "—",module.revision ? "Ревизия " + module.revision : "—",{text:module.source_available == null ? "Нет наблюдения" : module.source_available ? "Доступен" : "Нет источника",badge:true,tone:module.source_available ? "success" : "warning"}]]};
-    case "journal": return {path:module.source_directory};
     default: return {};
     }
 }

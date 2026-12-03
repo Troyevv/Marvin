@@ -16,7 +16,7 @@ ColumnLayout {
         panel.history({
                           before: before,
                           kind: ["", "message", "action", "audit"][category],
-                          module: ["", "system", "edgpt", "desktop", "core"][group],
+                          module: ["", "system", "edgpt", "desktop", "core", "codex", "dot"][group],
                           query: search.text
                       });
     }
@@ -85,7 +85,7 @@ ColumnLayout {
                     onTextEdited: debounce.restart()
                 }
                 Choice {
-                    model: ["Все модули", "Система", "EDGPT", "Desktop", "Marvin"]
+                    model: ["Все модули", "Система", "EDGPT", "Desktop", "Marvin", "Codex", "Dot"]
                     currentIndex: history.group
                     onActivated: index => {
                         history.group = index;
@@ -119,7 +119,7 @@ ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 12
                     Tile {
-                        glyph: modelData.kind === "message" ? "chat-text" : modelData.kind === "action"
+                        glyph: modelData.module === "codex" ? "codex-branch" : modelData.kind === "message" ? "chat-text" : modelData.kind === "action"
                                                               ? "check-circle" : "shield-check"
                         ink: modelData.kind === "action" ? Theme.green : Theme.blue
                     }

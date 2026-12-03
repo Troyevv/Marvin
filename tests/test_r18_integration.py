@@ -1,0 +1,180 @@
+"""Real profile, local IPC and HTTP catalogue across build and lifecycle changes."""
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from contextlib import closing, contextmanager
+from pathlib import Path
+
+import httpx
+from PySide6.QtCore import QCoreApplication
+
+from marvin.core import ipc
+from marvin.core.config import Settings, load, save
+from marvin.core.storage import Store, SCHEMAS
+
+
+class IntegratedProfile(unittest.TestCase):
+    def setUp(self):
+        self.qt = QCoreApplication.instance() or QCoreApplication([])
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.profile = self.root / "profile"
+        self.profile.mkdir()
+        self.source = Path(__file__).resolve().parents[1] / "src"
+
+    @contextmanager
+    def running(self, source=None):
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            port = listener.getsockname()[1]
+        env = os.environ | {"PYTHONPATH": str(source or self.source),
+                            "ELITE_JOURNAL_DIR": str(self.root / "journals"),
+                            "MARVIN_CODEX_EXECUTABLE": str(self.root / "unavailable.exe")}
+        with (self.root / "runtime-output.log").open("ab") as log:
+            child = subprocess.Popen([sys.executable, "-m", "marvin", "--headless", "--profile",
+                                      str(self.profile), "--port", str(port)], cwd=self.root,
+                                     env=env, stdout=log, stderr=subprocess.STDOUT)
+            try:
+                deadline = time.monotonic() + 90
+                while time.monotonic() < deadline:
+                    self.assertIsNone(child.poll(), "Runtime exited during startup")
+                    try:
+                        status = ipc.request(self.profile, "status")
+                    except (FileNotFoundError, ConnectionError):
+                        time.sleep(.05)
+                    else:
+                        break
+                else:
+                    self.fail("Runtime did not publish its endpoint: " + (self.root / "runtime-output.log").read_text(errors="replace")[-2500:])
+                with httpx.Client(base_url=f"http://127.0.0.1:{port}", trust_env=False) as client:
+                    def tools(with_schemas=False):
+                        reply = client.post("/mcp", headers={"Accept": "application/json, text/event-stream"},
+                                            json={"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}})
+                        items = reply.json()["result"]["tools"]
+                        names = [tool["name"] for tool in items]
+                        self.assertEqual(len(names), len(set(names)))
+                        return {tool["name"]: tool for tool in items} if with_schemas else set(names)
+                    yield status, tools
+            finally:
+                if child.poll() is None:
+                    try:
+                        if (self.profile / "instance.json").exists():
+                            ipc.request(self.profile, "shutdown")
+                        child.wait(timeout=15)
+                    finally:
+                        if child.poll() is None:
+                            child.kill()
+                            child.wait()
+            self.assertEqual(child.returncode, 0)
+
+    def test_all_subsystems_and_independent_restart(self):
+        represented = {"edgpt":"edgpt_get_source_health", "codex":"codex_get_availability",
+                       "dot":"dot_get_events", "system":"system_prepare_probe_markers",
+                       "desktop":"desktop_get_screenshot"}
+        with self.running() as (status, tools):
+            self.assertEqual({m["name"] for m in status["modules"]}, represented.keys())
+            for name in ("dot", "codex"):
+                ipc.request(self.profile, "module", name=name, running=True)
+            self.assertTrue(set(represented.values()) <= tools())
+            catalogue = tools(with_schemas=True)
+            self.assertIn("codex_analyze_screenshot", catalogue)
+            self.assertEqual(len(catalogue), 41)
+            transition = ipc.request(self.profile, "module", name="codex", running=False, wait=False)
+            self.assertEqual(transition["state"], "stopping")
+            self.assertNotIn("codex_analyze_screenshot", tools())
+            ipc.request(self.profile, "module", name="codex", running=True)
+            baseline_dir = self.source.parent / "docs/audit/mcp-2026-12-03/schemas"
+            for source in ("main", "pr40", "pr41", "pr42"):
+                prior = json.loads((baseline_dir / f"{source}.json").read_text(encoding="utf8"))
+                for name, previous in prior.items():
+                    with self.subTest(baseline=source, tool=name):
+                        self.assertIn(name, catalogue)
+                        old = previous["inputSchema"]
+                        current = catalogue[name]["inputSchema"]
+                        self.assertLessEqual(set(old.get("properties", {})), set(current.get("properties", {})))
+                        self.assertLessEqual(set(current.get("required", [])), set(old.get("required", [])))
+            for name in ("dot", "codex", "edgpt"):
+                ipc.request(self.profile, "module", name=name, running=False)
+                names = tools()
+                self.assertNotIn(represented[name], names)
+                self.assertTrue({v for k,v in represented.items() if k != name} <= names)
+                ipc.request(self.profile, "module", name=name, running=True)
+            ipc.request(self.profile, "module", name="dot", running=False)
+        with self.running() as (status, tools):
+            states = {m["name"]:m["state"] for m in status["modules"]}
+            self.assertEqual(states["dot"], "stopped")
+            self.assertEqual(states["codex"], "running")
+            self.assertNotIn(represented["dot"], tools())
+
+    def test_build_without_optional_packages_opens_mixed_profile(self):
+        reduced = self.root / "reduced"
+        shutil.copytree(self.source / "marvin", reduced / "marvin",
+                        ignore=shutil.ignore_patterns("codex","dot","edgpt","__pycache__"))
+        policy = self.profile / "access-policy.json"
+        policy.write_text('{"allowed":["read","dot_read","codex","edgpt_read"]}')
+        with self.running(reduced) as (status, tools):
+            self.assertEqual({m["name"] for m in status["modules"]}, {"system","desktop"})
+            self.assertIn("desktop_get_screenshot", tools())
+            self.assertFalse(any(n.startswith(("codex_", "edgpt_", "dot_")) for n in tools()))
+        inactive = json.loads((self.profile / "access-policy.modules.json").read_text())["inactive"]
+        self.assertEqual(set(inactive), {"dot_read","codex","edgpt_read"})
+        self.assertFalse((self.profile / "edgpt.sqlite").exists())
+        with self.running():
+            self.assertEqual(json.loads(policy.read_text())["allowed"], ["read"])
+
+    def test_broken_provider_cannot_disable_core_or_sibling_services(self):
+        reduced = self.root / "damaged"
+        shutil.copytree(self.source / "marvin", reduced / "marvin",
+                        ignore=shutil.ignore_patterns("__pycache__"))
+        (reduced / "marvin/codex/module.py").write_text("raise ImportError('missing component')")
+        with self.running(reduced) as (_, tools):
+            result = ipc.request(self.profile, "module", name="codex", running=True)
+            self.assertEqual(result["state"], "degraded")
+            self.assertNotIn("codex_get_availability", tools())
+            ipc.request(self.profile, "module", name="dot", running=True)
+            self.assertTrue({"dot_get_events", "desktop_get_screenshot",
+                             "edgpt_get_source_health"} <= tools())
+            task = ipc.request(self.profile, "job_start", kind="verify_storage", key="a" * 32)
+            ipc.request(self.profile, "job_cancel", id=task["task_id"])
+
+    def test_historical_application_id_backup_restore_and_wrong_store(self):
+        with closing(Store(self.profile, "codex")) as store:
+            store.run(lambda db: db.execute("INSERT INTO preferences VALUES ('model','kept')"))
+            store.run(lambda db: db.execute("pragma application_id=0x4D5604"))
+        legacy = self.profile / "codex.sqlite"
+        wrong = self.profile / "dot.sqlite"
+        shutil.copyfile(legacy, wrong)
+        before = wrong.read_bytes()
+        with self.assertRaises(ValueError):
+            Store(self.profile, "dot")
+        self.assertEqual(wrong.read_bytes(), before)
+        with closing(Store(self.profile, "codex")) as store:
+            backup = self.profile / "backups/before-v1/codex.sqlite"
+            self.assertTrue(backup.exists())
+            store.restore(backup)
+            self.assertEqual(store.db.execute("SELECT value FROM preferences").fetchone()[0], "kept")
+            self.assertEqual(store.db.execute("pragma application_id").fetchone()[0], SCHEMAS["codex"][0])
+            store.run(lambda db: db.execute("pragma user_version=255"))
+        before = legacy.read_bytes()
+        with self.assertRaises(ValueError):
+            Store(self.profile, "codex")
+        self.assertEqual(legacy.read_bytes(), before)
+
+    def test_settings_keep_unknown_fields_and_reject_downgrade(self):
+        path = self.profile / "settings.json"
+        path.write_text('{"version":1,"added":42,"route":{"extra_flag":true}}')
+        save(self.profile, Settings())
+        self.assertEqual(json.loads(path.read_text())["added"], 42)
+        self.assertTrue(json.loads(path.read_text())["route"]["extra_flag"])
+        self.assertTrue((self.profile / "settings.previous.json").exists())
+        path.write_text('{"version":2,"added":43}')
+        with self.assertRaises(ValueError):
+            load(self.profile)
+        with self.assertRaises(ValueError):
+            save(self.profile, Settings())
+        self.assertEqual(path.read_text(), '{"version":2,"added":43}')

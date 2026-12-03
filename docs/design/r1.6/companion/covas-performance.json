@@ -1,0 +1,48 @@
+{
+  "renderer": "Software",
+  "dpr": 1.0,
+  "resolution": [
+    1920,
+    1080
+  ],
+  "disabled_baseline": {
+    "seconds": 3.67,
+    "frames": 693,
+    "fps": 188.8,
+    "p50_ms": 5.14,
+    "p95_ms": 6.63,
+    "process_cpu_cores": 0.106
+  },
+  "idle": {
+    "seconds": 3.33,
+    "frames": 622,
+    "fps": 187.2,
+    "p50_ms": 5.14,
+    "p95_ms": 6.79,
+    "process_cpu_cores": 0.114
+  },
+  "opening": {
+    "seconds": 1.55,
+    "frames": 278,
+    "fps": 179.2,
+    "p50_ms": 5.15,
+    "p95_ms": 10.81,
+    "process_cpu_cores": 0.323
+  },
+  "return": {
+    "seconds": 1.17,
+    "frames": 211,
+    "fps": 180.2,
+    "p50_ms": 5.14,
+    "p95_ms": 10.87,
+    "process_cpu_cores": 0.402
+  },
+  "hidden": {
+    "seconds": 1.05,
+    "frames": 0,
+    "fps": null,
+    "p50_ms": null,
+    "p95_ms": null,
+    "process_cpu_cores": 0.038
+  }
+}

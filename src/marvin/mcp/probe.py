@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 import base64
+import hashlib
 import json
 import os
 import signal
@@ -25,6 +26,7 @@ from marvin.core.rich_response import RichResponse, StreamReceipt, Update, updat
 from marvin.core.config import Settings
 from marvin.core.tunnel import init_client_profile, launch_spec
 
+from marvin.core.notification import Notification
 from .access import Grant, LocalAccess
 from .fixture import Fixture, FixtureState, Marker, Receipt, now
 from .gateway import Gateway, call_id
@@ -40,11 +42,26 @@ WRITE = ToolAnnotations(
 class Snapshot(BaseModel):
     window_id: str
     snapshot_id: str
-    source: Literal["marvin_probe_window"]
+    source: Literal["marvin_probe_window","marvin_dot_synthetic_probe"]
     captured_at: str
     width: int
     height: int
     device_pixel_ratio: float
+
+
+class TaskId(BaseModel):
+    task_id: str
+
+
+class JobState(BaseModel):
+    id: str
+    kind: str
+    state: str
+    checkpoint: int
+    total: int
+    updated: str
+    result: dict | list | str | None
+    error: str | None
 
 
 class Metadata(BaseModel):
@@ -53,7 +70,7 @@ class Metadata(BaseModel):
     observed_at: str | None
     generated_at: str
     revision: str | None
-    completeness: Literal["complete"]
+    completeness: Literal["complete", "partial"]
     limitations: list[str]
 
 
@@ -106,9 +123,9 @@ class Probe:
         )
         return result(data, "probe_fixture", data.changed_at, str(data.revision))
 
-    def capture(self, epoch, response_format):
-        png, metadata = self.window.call("image", epoch)
-        self.check("image", epoch)
+    def capture(self, epoch, response_format, grant="image"):
+        png, metadata = self.window.call(grant, epoch)
+        self.check(grant, epoch)
         image = ImageContent(
             type="image",
             mimeType="image/png",
@@ -128,12 +145,13 @@ class Probe:
             structuredContent=response.model_dump(),
         )
 
-    def show(self, epoch, message_id, payload):
-        self.check("message", epoch)
+    def show(self, epoch, message_id, payload, grant="message", policy_check=None):
+        self.check(grant, epoch)
         receipt = self.outbox.accept(
             message_id,
             json.dumps(payload, sort_keys=True),
-            lambda: self.check("message", epoch),
+            lambda: self.check(grant, epoch),
+            **({"before_insert": policy_check} if policy_check else {}),
         )
         if getattr(self.window, "durable_messages", False) is True:
             # The native panel consumes the committed outbox, including after restart.
@@ -158,13 +176,13 @@ class Probe:
                 receipt.delivery = "displayed"
         return result(receipt, "probe_outbox")
 
-    def status(self, epoch, message_id):
-        self.check("message", epoch)
+    def status(self, epoch, message_id, grant="message"):
+        self.check(grant, epoch)
         return result(self.outbox.status(message_id), "probe_outbox")
 
 
 def create_server(
-    probe: Probe, port: int = 8765, jobs=None, operations=None, registry=None
+    probe: Probe, port: int = 8765, jobs=None, operations=None, registry=None, dot=None, requests=None
 ) -> FastMCP:
     # Preserve the upstream SDK, registration model, response mode and transport.
     mcp = Gateway(
@@ -225,7 +243,7 @@ def create_server(
         probe.check("image", epoch)
         return reply
 
-    @mcp.guarded("message", annotations=WRITE)
+    @mcp.guarded("message", annotations=WRITE, alternatives=('content_markdown', 'rich_response'), conditions=(('notification supplied', 'dot_notify', 'instead_of_primary'),))
     async def marvin_show_message(
         message_id: Key,
         title: Annotated[str, Field(min_length=1, max_length=80)],
@@ -234,8 +252,9 @@ def create_server(
         related_task_id: Key | None = None,
         persistent: bool = False,
         rich_response: RichResponse | None = None,
+        notification: Notification | None = None,
     ) -> Result[Receipt]:
-        """Queue Markdown or a version 1 rich response. Optional Markdown accompanies rich content as a fallback. Retry identical messages with the same ID."""
+        """Queue Markdown or a version 1 rich response. Use notification for proactive delivery to an approved category with an expiry. Retry identical messages with the same ID."""
         if content_markdown is None and rich_response is None:
             raise ValueError("invalid_argument")
         payload = {
@@ -248,17 +267,32 @@ def create_server(
         if rich_response is not None:
             payload["rich_response"] = rich_response.model_dump()
             payload["content_markdown"] = content_markdown or title
-        epoch = probe.check("message")
+        grant, check = "message", None
+        if notification is not None:
+            if dot is None:
+                raise ValueError("unsupported")
+            grant = "dot_notify"
+            message_id = "notify:" + hashlib.sha256(message_id.encode()).hexdigest()
+            payload.update(
+                origin="remote_notification",
+                source="Удалённое уведомление MCP",
+                priority=notification.priority,
+                expires_at=notification.expires_at.timestamp(),
+                category=notification.category,
+            )
+            check = lambda db: dot.check_notification(db, notification)
+        epoch = probe.check(grant)
         async with probe.message_lock:
             return await anyio.to_thread.run_sync(
-                probe.show, epoch, message_id, payload
+                probe.show, epoch, message_id, payload, grant, check
             )
 
-    @mcp.guarded("message", annotations=READ)
-    async def marvin_get_message_status(message_id: Key) -> Result[Receipt]:
+    @mcp.guarded("message", annotations=READ, conditions=(('message_id starts with notify:', 'dot_notify', 'instead_of_primary'),))
+    async def marvin_get_message_status(message_id: Annotated[str,Field(pattern=r"^(?:[a-zA-Z0-9_-]{1,80}|notify:[a-f0-9]{64})$")]) -> Result[Receipt]:
         """Read the local paint acknowledgement for a previously accepted message."""
+        grant = "dot_notify" if message_id.startswith("notify:") else "message"
         return await anyio.to_thread.run_sync(
-            probe.status, probe.check("message"), message_id
+            probe.status, probe.check(grant), message_id, grant
         )
 
     if jobs:
@@ -287,7 +321,7 @@ def create_server(
 
 
         @mcp.guarded("jobs", annotations=WRITE)
-        async def marvin_verify_storage(idempotency_key: Key) -> Result[dict]:
+        async def marvin_verify_storage(idempotency_key: Key) -> Result[TaskId]:
             """Queue a local integrity check; poll its task ID after reconnecting."""
             epoch = probe.check("jobs")
 
@@ -302,10 +336,10 @@ def create_server(
             jobs.wake.set()
             return result({"task_id": task_id}, "task_manager")
 
-        @mcp.guarded("jobs", annotations=READ)
+        @mcp.guarded("jobs", annotations=READ, conditions=(('linked operation', 'operations', 'additional'),))
         async def marvin_get_task(
             task_id: Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")],
-        ) -> Result[dict]:
+        ) -> Result[JobState]:
             """Read progress and result of a storage check submitted through MCP."""
             epoch = probe.check("jobs")
             task = await anyio.to_thread.run_sync(
@@ -314,10 +348,10 @@ def create_server(
             probe.check("jobs", epoch)
             return result(task, "task_manager", task["updated"])
 
-        @mcp.guarded("jobs", annotations=WRITE)
+        @mcp.guarded("jobs", annotations=WRITE, conditions=(('linked operation', 'operations', 'additional'),))
         async def marvin_cancel_task(
             task_id: Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")],
-        ) -> Result[dict]:
+        ) -> Result[JobState]:
             """Request cancellation of a storage check submitted through MCP."""
             epoch = probe.check("jobs")
             task = await anyio.to_thread.run_sync(
@@ -328,6 +362,16 @@ def create_server(
                 lambda: probe.check("operations", epoch),
             )
             return result(task, "task_manager", task["updated"])
+
+    if dot and registry is None:
+        from .dot_tools import register as register_dot
+
+        register_dot(mcp, dot, requests, probe)
+    mcp.dot = dot
+    if registry is None and getattr(probe, "desktop", None) is not None:
+        from .desktop_tools import register as register_desktop
+
+        register_desktop(mcp, probe.desktop)
 
     if operations is not None:
         from .operation_tools import register

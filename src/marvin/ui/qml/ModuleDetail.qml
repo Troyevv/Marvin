@@ -52,19 +52,20 @@ ColumnLayout {
             subtitle: m.description || ""
         }
         Badge {
-            text: m.state === "running" ? "● Активен" : "Отключён"
+            text: m.state === "stopping" ? "Отключается…" : m.state === "starting" ? "Включается…" : m.state === "degraded" ? "Ошибка" : m.state === "running" ? "● Активен" : "Отключён"
             ink: m.state === "running" ? Theme.green : Theme.muted
         }
         Switcher {
-            label: "Включить модуль"
-            checked: m.state === "running"
-            enabled: !panel.action
-            onClicked: panel.module(shell.moduleId, m.state !== "running")
+            objectName: "moduleDetailSwitch"
+            label: m.builtin ? "Активировать подсистему" : "Включить модуль"
+            checked: detail.ed ? !!m.collecting : m.state === "running"
+            enabled: !panel.action && !["starting", "stopping"].includes(m.state)
+            onClicked: panel.module(shell.moduleId, detail.ed ? !m.collecting : m.state !== "running")
         }
     }
-    ModuleInstrument { module:detail.m; Layout.fillWidth:true }
+    ModuleInstrument { visible: !detail.desktop && shell.moduleId !== "codex"; module:detail.m; Layout.fillWidth:true }
     Notice {
-        visible: m.state !== "running"
+        visible: m.state !== "running" && shell.moduleId !== "codex"
         Layout.fillWidth: true
         warning: true
         message: m.error || "Модуль выключен. Фоновая работа остановлена, история сохранена."
@@ -93,7 +94,7 @@ ColumnLayout {
         observation: detail.m.sections?.analyses?.[detail.drive] || ({})
     }
     Repeater {
-        model: (system || ed) && !(ed && tab === 6) ? Pages.groups(shell.moduleId, detail.tab) : []
+        model: (system || ed) && !(ed && tab >= 5) ? Pages.groups(shell.moduleId, detail.tab) : []
         GridLayout {
             required property var modelData
             Layout.fillWidth: true
@@ -109,18 +110,38 @@ ColumnLayout {
                     Layout.fillHeight: true
                     spec: modelData
                     observation: detail.observation(spec.id)
-                    moduleEnabled: detail.m.state === "running"
+                    moduleEnabled: detail.ed ? !!detail.m.collecting : detail.m.state === "running"
                     stage: detail.ed ? "R2" : "R3"
-                    onJournalRequested: panel.chooseJournal()
                     onOpenTab: index => detail.tab = index
                 }
             }
         }
     }
+    Loader {
+        active: detail.ed && detail.tab === 5
+        visible: active
+        Layout.fillWidth: true
+        sourceComponent: EdSources { module: detail.m }
+    }
     Notebook {
         visible: detail.ed && detail.tab === 6
         Layout.fillWidth: true
         entries: detail.m.sections?.notebook?.cards || []
+    }
+    Loader {
+        active: shell.moduleId === "codex"
+        visible: active
+        Layout.fillWidth: true
+        source: active ? "CodexPage.qml" : ""
+    }
+    Repeater {
+        model: ["system", "desktop", "edgpt", "codex", "dot"].includes(shell.moduleId)
+               ? [] : panel.grants.filter(grant => grant.owner === shell.moduleId)
+        GrantRow {
+            required property var modelData
+            Layout.fillWidth: true
+            grantName: modelData.name
+        }
     }
     DesktopPage {
         visible: desktop
@@ -135,7 +156,7 @@ ColumnLayout {
         }
         Txt {
             Layout.fillWidth: true
-            text: detail.system ? "system.sqlite" : detail.ed ? "edgpt.sqlite · Journal / Status.json" :
+            text: shell.moduleId === "codex" ? "codex.sqlite" : detail.system ? "system.sqlite" : detail.ed ? "edgpt.sqlite · Journal / Status.json" :
               detail.desktop ? "Windows · рабочий стол" : ""
             size: 13
             color: Theme.muted

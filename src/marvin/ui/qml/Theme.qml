@@ -52,6 +52,7 @@ QtObject {
     readonly property var moduleStyles: ({
         system: {ink: "#8ccaff", instrument: "hardware"},
         edgpt: {ink: "#efb369", instrument: "navigation"},
+        codex: {ink: warm ? blue : "#80d5c5", instrument: "codex"},
         desktop: {ink: "#c2a9ff", instrument: "display"}
     })
     function moduleStyle(name) {
@@ -83,6 +84,7 @@ QtObject {
                     interrupted: "Прервано",
                     displayed: "Показано",
                     dismissed: "Закрыто",
+                    stored: "Сохранено в истории",
                     applied: "Проверено",
                     pending: "Ожидает",
                     not_applied: "Не изменено",
@@ -103,7 +105,9 @@ QtObject {
     }
     function job(s) {
         return ({
+                    codex: "Анализ Codex",
                     backup: "Резервная копия",
+                    edgpt_import: "Импорт журналов Elite Dangerous",
                     verify_storage: "Проверка хранилищ",
                     operation: "Системная операция"
                 })[s] || s;

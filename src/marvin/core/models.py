@@ -13,4 +13,4 @@ def now() -> str:
 class Receipt(BaseModel):
     message_id: str
     status: Literal["accepted"]
-    delivery: Literal["queued", "displayed", "dismissed", "expired"]
+    delivery: Literal["queued", "displayed", "dismissed", "expired", "stored"]

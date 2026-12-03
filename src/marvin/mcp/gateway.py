@@ -2,6 +2,8 @@
 
 import asyncio
 import inspect
+import time
+from collections import deque
 from contextlib import contextmanager
 from uuid import uuid4
 from contextvars import ContextVar
@@ -15,6 +17,12 @@ from pydantic import BaseModel, ValidationError
 from marvin.core.models import now
 
 
+class ArgumentIssue(ValueError):
+    def __init__(self, field, reason):
+        super().__init__("invalid_argument")
+        self.field, self.reason = field, reason
+
+
 class Failure(BaseModel):
     schema_version: str = "1"
     status: str = "error"
@@ -24,6 +32,7 @@ class Failure(BaseModel):
 
 
 ERRORS = {
+    "size_limit": "Выберите меньшую область в физических пикселях.",
     "permission_denied": "Проверьте разрешение в локальной панели.",
     "approval_required": "Marvin ожидает решения в открывающемся локальном окне.",
     "conflict": "Сверьте сохранённый план и ключ повтора.",
@@ -34,6 +43,7 @@ ERRORS = {
     "source_unavailable": "Проверьте состояние источника в Marvin.",
     "needs_review": "Сверьте фактическое состояние перед новым запросом.",
     "timeout": "Истёк срок запроса. Проверьте состояние в Marvin.",
+    "quiet_hours": "Действуют тихие часы.",
     "busy": "Дождитесь ответа на предыдущий запрос.",
     "queue_full": "Завершите ожидающие операции.",
     "cancelled": "Операция остановлена.",
@@ -44,10 +54,23 @@ ERRORS = {
 class Gateway(FastMCP):
     def __init__(self, *args, probe, **kwargs):
         self.probe = probe
+        self.errors = ERRORS.copy()
         self.registering = None
         self.grants = {}
         self.parameters = {}
+        self.conditions = {}
+        self.alternatives = {}
+        self.dot_calls = deque()
         super().__init__(*args, **kwargs)
+
+    def admit_dot_call(self):
+        # Shared endpoint; account/client names do not partition the budget.
+        moment = time.monotonic()
+        while self.dot_calls and self.dot_calls[0] <= moment - 60:
+            self.dot_calls.popleft()
+        if len(self.dot_calls) >= 120:
+            raise ValueError("busy")
+        self.dot_calls.append(moment)
 
     @contextmanager
     def provider(self, owner):
@@ -58,12 +81,12 @@ class Gateway(FastMCP):
         except Exception:
             for name in set(self.grants) - existing:
                 self.remove_tool(name)
-                del self.grants[name], self.parameters[name]
+                del self.grants[name], self.parameters[name], self.conditions[name], self.alternatives[name]
             raise
         finally:
             self.registering = None
 
-    def guarded(self, grant, **kwargs):
+    def guarded(self, grant, *, conditions=(), alternatives=(), **kwargs):
         def register(fn):
             owner = self.probe.access.catalog.owners.get(grant)
             name = kwargs.get("name") or fn.__name__
@@ -72,15 +95,25 @@ class Gateway(FastMCP):
             registered = self.tool(**kwargs)(fn)
             self.parameters[name] = frozenset(inspect.signature(fn).parameters)
             self.grants[name] = grant
+            self.conditions[name] = conditions
+            self.alternatives[name] = alternatives
             return registered
 
         return register
+
+    def input_schema(self, tool):
+        schema = {**tool.inputSchema, "additionalProperties": False}
+        choices = self.alternatives.get(tool.name)
+        if choices:
+            schema["anyOf"] = [{"required": [key], "properties": {key: {"not": {"type": "null"}}}}
+                               for key in choices]
+        return schema
 
     async def list_tools(self):
         return [
             tool.model_copy(
                 update={
-                    "inputSchema": {**tool.inputSchema, "additionalProperties": False}
+                    "inputSchema": self.input_schema(tool)
                 }
             )
             for tool in await super().list_tools()
@@ -102,12 +135,31 @@ class Gateway(FastMCP):
                 tunnel.request_received(tag, request_id)
         try:
             grant = self.grants.get(name)
+            if (
+                name == "marvin_show_message"
+                and arguments
+                and arguments.get("notification") is not None
+            ):
+                grant = "dot_notify"
+            if (
+                name == "marvin_get_message_status"
+                and arguments
+                and isinstance(arguments.get("message_id"), str)
+                and arguments["message_id"].startswith("notify:")
+            ):
+                grant = "dot_notify"
+            if grant and grant.startswith("dot_"):
+                self.admit_dot_call()
             if grant is None:
                 raise ValueError("unsupported")
             journal = getattr(self.probe.window, "journal", None)
             if journal is not None:
                 await asyncio.to_thread(journal.record)
             epoch = self.probe.check(grant)
+            if name == "marvin_list_tasks" and arguments and any(
+                key in arguments and type(arguments[key]) is not int for key in ("cursor", "limit")
+            ):
+                raise ValueError("invalid_argument")
             if arguments and arguments.keys() - self.parameters[name]:
                 raise ValueError("invalid_argument")
             token = call_id.set(request_id)
@@ -118,6 +170,11 @@ class Gateway(FastMCP):
                 call_id.reset(token)
             self.probe.check(grant, epoch)
             success = not getattr(reply, "isError", False)
+            if getattr(self, "dot", None) and grant.startswith("dot_"):
+                await asyncio.to_thread(
+                    self.dot.record, "tool.ok" if success else "tool.failed", name
+                )
+                self.probe.check(grant, epoch)
             if success:
                 self.probe.window.last_call = now()
             if tunnel is not None:
@@ -128,20 +185,41 @@ class Gateway(FastMCP):
         except Exception as exc:  # noqa: BLE001 - Only stable codes cross the MCP boundary.
             code = "source_unavailable"
             cause = exc
+            problem = ""
             while cause is not None:
+                if isinstance(cause, ArgumentIssue):
+                    problem = f" {cause.field} ({cause.reason})."
+                    code = "invalid_argument"
+                    break
                 if isinstance(cause, ValidationError):
+                    # Only public parameter names and validator categories; never echo input or loc tails.
+                    fields = []
+                    for item in cause.errors(include_input=False, include_context=False, include_url=False):
+                        loc = item["loc"]
+                        if loc and loc[0] in self.parameters.get(name, ()):
+                            fields.append(f"{loc[0]} ({item['type']})")
+                    if fields:
+                        problem = " " + ", ".join(dict.fromkeys(fields)) + "."
+
                     code = "invalid_argument"
                     break
                 if isinstance(cause, TimeoutError):
                     code = "timeout"
                     break
-                if isinstance(cause, ValueError) and str(cause) in ERRORS:
+                if isinstance(cause, ValueError) and str(cause) in self.errors:
                     code = str(cause)
                     break
                 cause = cause.__cause__
             if tunnel is not None:
                 tunnel.request_finished(tag, request_id, code)
-            error = Failure(request_id=request_id, code=code, message=ERRORS[code])
+            if (
+                getattr(self, "dot", None)
+                and grant
+                and grant.startswith("dot_")
+                and code != "busy"
+            ):
+                await asyncio.to_thread(self.dot.record, "tool." + code, name)
+            error = Failure(request_id=request_id, code=code, message=self.errors[code] + problem)
             return CallToolResult(
                 isError=True,
                 content=[TextContent(type="text", text=error.model_dump_json())],

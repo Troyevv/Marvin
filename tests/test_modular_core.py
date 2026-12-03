@@ -115,6 +115,8 @@ class Registration(unittest.IsolatedAsyncioTestCase):
                 if self.manifest.name == "broken":
                     gateway.guarded("example.read", name="example_status")(status)
 
+        for name in registry.modules:
+            access.module(name, False)
         for descriptor in (healthy, broken):
             registry.register(Provider(descriptor, {}))
         registry.register_tools(gateway)

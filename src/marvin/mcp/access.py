@@ -29,6 +29,7 @@ class LocalAccess:
         self.modules = {key: ctx.RawValue("b", module.default_enabled)
                         for key, module in catalog.modules.items()}
         self.policy_problem = ""
+        self.capture_generation = ctx.RawValue("Q", 0)
         if self.policy_file:
             try:
                 disk = PolicyFiles(self.policy_file, catalog.bindings)
@@ -126,9 +127,16 @@ class LocalAccess:
         with self.lock:
             self.epoch.value += 1
 
+    def invalidate_capture(self):
+        # Close an in-flight transfer without changing any local grant or System ticket.
+        with self.lock:
+            self.capture_generation.value += 1
+
     def require(self, grant: Grant, epoch: int | None = None) -> int:
         with self.lock:
             current = self.epoch.value
+            if grant == "desktop_capture":
+                current = (current << 64) | self.capture_generation.value
             if (grant not in self.live or not self.live[grant].value
                     or not self.enabled(self.catalog.owners[grant])
                     or (epoch is not None and current != epoch)):

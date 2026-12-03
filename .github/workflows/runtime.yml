@@ -3,6 +3,23 @@ on: [pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
+  policy-compatibility:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    env:
+      PYTHONUTF8: '1'
+      MARVIN_NO_PAUSE: '1'
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync --locked --python 3.12
+      - name: Start legacy runtimes and R1.6 on the same disposable Windows profile
+        shell: pwsh
+        run: |
+          git fetch --no-tags --depth=1 origin 86702849e2fa6cf6606990ac0b7c522c2a7f66bb 67b3060d829f8c75b313ef47152591fdf4ab33dc 1aa887e33deaa2fd4543412ed98a2a2f8b369886 697bbaeba01d3e416023440d0fca3353195b7061 1b7fff2330d737573a1c67dda3e1812179cdc74b
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          uv run --no-sync python tests/policy_branch_switch.py
+
   runtime:
     strategy:
       fail-fast: false
@@ -25,6 +42,20 @@ jobs:
       - name: Install locked environment
         working-directory: 'Marvin исходники'
         run: uv sync --locked --python 3.12
+      - name: Render EDGPT telemetry in both profiles on Windows
+        if: runner.os == 'Windows' && matrix.client == '0.0.21'
+        working-directory: 'Marvin исходники'
+        env:
+          QT_QPA_PLATFORM: windows
+          QT_QUICK_BACKEND: software
+        run: uv run --no-sync python tests/edgpt_sources_capture.py "${{ runner.temp }}/edgpt-sources"
+      - name: Publish EDGPT telemetry screenshots
+        if: runner.os == 'Windows' && matrix.client == '0.0.21'
+        uses: actions/upload-artifact@v4
+        with:
+          name: EDGPT-Windows-1920x1080
+          path: ${{ runner.temp }}/edgpt-sources/*.png
+          if-no-files-found: error
       - name: Qt libraries for offscreen Linux tests
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1 libpulse0
@@ -63,11 +94,48 @@ jobs:
           uv run --no-sync python tests/component_acceptance.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           "MARVIN_TEST_MACHINE_MARKER=1" >> $env:GITHUB_ENV
+      - name: Verify the pinned official Codex v2 schema and expose the binary to integration tests
+        if: matrix.client == '0.0.21'
+        shell: pwsh
+        run: |
+          $install = Join-Path $env:RUNNER_TEMP 'codex-protocol'
+          npm install --prefix "$install" --ignore-scripts --no-audit --no-fund @openai/codex@0.173.0
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $name = if ($IsWindows) { 'codex.exe' } else { 'codex' }
+          $binary = Get-ChildItem "$install/node_modules" -Recurse -File -Filter $name | Where-Object { $_.Directory.Name -eq 'bin' -and $_.FullName -match 'vendor' } | Select-Object -First 1
+          if (!$binary) { throw 'Codex native binary missing' }
+          $schema = Join-Path $env:RUNNER_TEMP 'codex-schema'
+          & $binary.FullName app-server generate-json-schema --experimental --out $schema
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $turn = Get-Content "$schema/v2/TurnStartParams.json" -Raw | ConvertFrom-Json
+          if (!$turn.properties.environments -or !$turn.properties.outputSchema) { throw 'Missing protocol fields' }
+          "MARVIN_TEST_CODEX_RELEASE=$($binary.FullName)" >> $env:GITHUB_ENV
+      - name: Verify real Codex isolation under a standard Windows token
+        if: runner.os == 'Windows' && matrix.client == '0.0.21'
+        working-directory: 'Marvin исходники'
+        shell: pwsh
+        run: ./tests/codex_standard_windows.ps1
       - name: Integration tests
         working-directory: 'Marvin исходники'
         env:
           MARVIN_TEST_CAPTURE_CONNECTION: ${{ runner.temp }}/transport
         run: uv run --no-sync python -m unittest discover -s tests -v
+      - name: Verify MCP Events using the official 0.0.22 client
+        if: matrix.client == '0.0.21'
+        working-directory: 'Marvin исходники'
+        shell: pwsh
+        run: |
+          $platform = if ($IsWindows) { 'windows' } else { 'linux' }
+          $digest = if ($IsWindows) { '20dc25781971fdb99e6fe60fcdd154f1f1b49f4159438f5f63bb0e5e685727b1' } else { '6705617905a007c3985e97833d809d451777ad6288d64d5fcbc08295db644f60' }
+          $archive = Join-Path $env:RUNNER_TEMP 'client22.zip'
+          Invoke-WebRequest "https://github.com/openai/tunnel-client/releases/download/v0.0.22/tunnel-client-v0.0.22-$platform-amd64.zip" -OutFile $archive
+          if ((Get-FileHash $archive).Hash -ne $digest) { throw 'tunnel-client checksum mismatch' }
+          $dest = Join-Path $env:RUNNER_TEMP 'client22'
+          Expand-Archive $archive $dest
+          $env:MARVIN_TEST_TUNNEL_CLIENT = Join-Path $dest $(if ($IsWindows) { 'tunnel-client.exe' } else { 'tunnel-client' })
+          if (!$IsWindows) { chmod +x $env:MARVIN_TEST_TUNNEL_CLIENT }
+          $env:PYTHONPATH = 'tests'
+          uv run --no-sync python -m unittest -v test_dot.DotTests.test_official_client_forwards_catalog_and_subscription
       - name: Publish pre-request transport evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -75,6 +143,63 @@ jobs:
           name: transport-${{ runner.os }}-${{ matrix.client }}
           path: ${{ runner.temp }}/transport
           if-no-files-found: warn
+      - name: Capture full-size Dot pages in both native profiles
+        if: runner.os == 'Windows' && matrix.client == '0.0.21'
+        working-directory: 'Marvin исходники'
+        env:
+          QT_QPA_PLATFORM: windows
+          QT_QUICK_BACKEND: software
+          QT_SCALE_FACTOR: '1'
+        run: uv run --no-sync python tests/dot_visual_capture.py "${{ runner.temp }}/dot-pages"
+      - name: Publish full-size Dot screenshots
+        if: runner.os == 'Windows' && matrix.client == '0.0.21'
+        uses: actions/upload-artifact@v4
+        with:
+          name: R1.6-Dot-1920x1080
+          path: ${{ runner.temp }}/dot-pages
+          if-no-files-found: error
+      - name: Record both native Daily Briefing profiles
+        if: ${{ !cancelled() && runner.os == 'Windows' && matrix.client == '0.0.21' }}
+        working-directory: 'Marvin исходники'
+        env:
+          QT_QPA_PLATFORM: windows
+        run: uv run --no-sync --with pillow --with pywinauto --with imageio-ffmpeg python tests/briefing_windows.py "${{ runner.temp }}/briefings"
+      - name: Publish Daily Briefing videos
+        if: always() && runner.os == 'Windows' && matrix.client == '0.0.21'
+        uses: actions/upload-artifact@v4
+        with:
+          name: R1.6-Windows-Briefings
+          path: ${{ runner.temp }}/briefings
+          if-no-files-found: warn
+      - name: Capture Codex states and diagnostics in both native Windows profiles
+        if: runner.os == 'Windows' && matrix.client == '0.0.21'
+        working-directory: 'Marvin исходники'
+        env:
+          QT_QPA_PLATFORM: windows
+          QT_QUICK_BACKEND: software
+          MARVIN_CODEX_CAPTURES: ${{ runner.temp }}/codex-captures
+        run: uv run --no-sync python tests/visual/codex.py
+      - name: Record automatic and manual checks in both Windows profiles
+        if: runner.os == 'Windows' && matrix.client == '0.0.21'
+        working-directory: 'Marvin исходники'
+        env:
+          QT_QPA_PLATFORM: windows
+          QT_QUICK_BACKEND: software
+        run: uv run --no-sync --with imageio-ffmpeg python tests/visual/codex_connection.py "${{ runner.temp }}/codex-connection"
+      - name: Publish Codex connection recordings and observed stages
+        if: runner.os == 'Windows' && matrix.client == '0.0.21'
+        uses: actions/upload-artifact@v4
+        with:
+          name: R1.5-Windows-Codex-connection
+          path: ${{ runner.temp }}/codex-connection
+          if-no-files-found: error
+      - name: Publish full-resolution Codex screenshots
+        if: runner.os == 'Windows' && matrix.client == '0.0.21'
+        uses: actions/upload-artifact@v4
+        with:
+          name: R1.5-Windows-Codex-1920x1080
+          path: ${{ runner.temp }}/codex-captures/*.png
+          if-no-files-found: error
       - name: Capture native Windows control center and verify MCP delivery
         if: runner.os == 'Windows' && matrix.client == '0.0.21'
         working-directory: 'Marvin исходники'
@@ -148,6 +273,14 @@ jobs:
       - run: uv sync --locked --python 3.12
       - name: Record first opening from the Windows notification area
         run: uv run --no-sync --with pillow --with pywinauto --with imageio-ffmpeg python tests/first_open_windows.py "$env:RUNNER_TEMP/desktop/first-open"
+      - name: Measure the shared Dot on the native Windows scene graph
+        env:
+          QT_SCALE_FACTOR: '1'
+        run: |
+          foreach ($profileName in @("marvin","covas")) {
+            uv run --no-sync python tests/dot_companion_evidence.py $profileName --benchmark --out "$env:RUNNER_TEMP/desktop/dot-performance"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
       - name: Measure the shared wave on the native Windows scene graph
         if: success() || failure()
         run: |
@@ -212,6 +345,8 @@ jobs:
       - uses: actions/checkout@v6
       - uses: astral-sh/setup-uv@v7
       - run: uv sync --locked --python 3.12
+      - name: Verify Dot replies above a separate focused application
+        run: uv run --no-sync --with pillow python tests/dot_reply_desktop.py "${{ runner.temp }}/public-overlay"
       - name: Record real desktop delivery from a separate HTTP MCP client
         run: uv run --no-sync --with pillow --with imageio-ffmpeg python tests/external_overlay_windows.py "${{ runner.temp }}/public-overlay"
       - if: always()

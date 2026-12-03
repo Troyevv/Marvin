@@ -1,0 +1,374 @@
+"""Record Explorer and the packaged control centre in a disposable Windows 11 session."""
+
+import ctypes
+from ctypes import wintypes
+import json
+import os
+from pathlib import Path
+import platform
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+# The portable distribution keeps the optional recorder out of the app's imports.
+recorder_lib = Path(__file__).resolve().with_name("recorder_lib")
+if recorder_lib.is_dir():
+    sys.path.insert(0, str(recorder_lib))
+
+import imageio_ffmpeg
+import psutil
+import win32process
+from PIL import ImageGrab
+import win32api
+import win32con as wc
+import win32gui
+from pywinauto import Desktop
+
+from PySide6.QtCore import QCoreApplication
+from marvin.core import ipc
+from marvin.core.component import MSI_SHA256
+
+
+def until(predicate, seconds=10):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        result = predicate()
+        if result:
+            return result
+        time.sleep(.05)
+    raise TimeoutError(predicate.__name__)
+
+
+def click(point):
+    win32api.SetCursorPos(point)
+    win32api.mouse_event(wc.MOUSEEVENTF_LEFTDOWN, 0, 0)
+    win32api.mouse_event(wc.MOUSEEVENTF_LEFTUP, 0, 0)
+
+
+def chord(first, second):
+    for key in (first, second):
+        win32api.keybd_event(key, 0, 0, 0)
+    for key in (second, first):
+        win32api.keybd_event(key, 0, wc.KEYEVENTF_KEYUP, 0)
+
+
+def visible_windows():
+    rows = []
+    def add(hwnd, _):
+        if win32gui.IsWindowVisible(hwnd):
+            rows.append(hwnd)
+        return True
+    win32gui.EnumWindows(add, None)
+    return rows
+
+
+def prepare_hosted_desktop():
+    """Complete the stock image's first-run privacy page on the disposable VM."""
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        return
+    desktop = Desktop(backend="uia")
+    for _ in range(5):
+        front = win32gui.GetForegroundWindow()
+        if not front or win32gui.GetWindowText(front) != "Microsoft account":
+            return
+        window = desktop.window(handle=front)
+        controls = window.descendants()
+        names = [c.window_text().strip() for c in controls]
+        buttons = [c for c in controls if c.element_info.control_type == "Button"]
+        print("Provisioning buttons:", [b.window_text() for b in buttons], flush=True)
+        if not (any("privacy settings" in name.lower() for name in names)
+                or any(b.window_text() == "Learn more" for b in buttons)):
+            raise RuntimeError("Unexpected first-run page on the hosted Windows image")
+        advance = next((b for b in buttons if b.window_text().startswith(("Next", "Accept"))), None)
+        if advance is None:
+            raise RuntimeError("The privacy page has no Next or Accept button")
+        advance.click_input()
+        time.sleep(1.5)
+
+
+def film(path, stop, ready):
+    image = ImageGrab.grab().convert("RGB")
+    size = tuple(value // 2 * 2 for value in image.size)
+    writer = imageio_ffmpeg.write_frames(str(path), size, fps=24, codec="libx264",
+                                         quality=8, macro_block_size=1, ffmpeg_log_level="error")
+    writer.send(None)
+    try:
+        started = time.monotonic()
+        written = 0
+        while not stop.is_set():
+            image = ImageGrab.grab().convert("RGB").crop((0, 0, *size))
+            pixels = image.tobytes()
+            target = max(written + 1, round((time.monotonic() - started) * 24))
+            while written < target:
+                writer.send(pixels)
+                written += 1
+            ready.set()
+            stop.wait(max(0, started + written / 24 - time.monotonic()))
+    finally:
+        writer.close()
+
+
+def check_monitors(hwnd):
+    """Check the real HWND against the work area on each attached display."""
+    monitors = win32api.EnumDisplayMonitors()
+    if len(monitors) < 2:
+        return []
+    origin = win32gui.GetWindowRect(hwnd)
+    results = []
+    try:
+        for monitor, _, _ in monitors:
+            left, top, right, bottom = win32api.GetMonitorInfo(monitor)["Work"]
+            win32gui.SetWindowPos(hwnd, 0, left + 30, top + 30,
+                                  min(right - left - 60, 850), min(bottom - top - 60, 560),
+                                  wc.SWP_NOZORDER | wc.SWP_NOACTIVATE)
+            until(lambda: win32api.MonitorFromWindow(hwnd, 2) == monitor)
+            time.sleep(.25)
+            dpi = ctypes.windll.user32.GetDpiForWindow(wintypes.HWND(hwnd))
+            before = win32gui.GetWindowRect(hwnd)
+            _, _, width, _ = win32gui.GetClientRect(hwnd)
+            point = win32gui.ClientToScreen(hwnd, (width - round(67.5 * dpi / 96), round(23 * dpi / 96)))
+            result = win32gui.SendMessage(hwnd, wc.WM_NCHITTEST, 0, win32api.MAKELONG(*point))
+            assert result == wc.HTMAXBUTTON, (dpi, point, result)
+            win32gui.PostMessage(hwnd, wc.WM_SYSCOMMAND, wc.SC_MAXIMIZE, 0)
+            until(lambda: win32gui.GetWindowPlacement(hwnd)[1] == wc.SW_SHOWMAXIMIZED)
+            assert win32api.MonitorFromWindow(hwnd, 2) == monitor
+            win32gui.PostMessage(hwnd, wc.WM_SYSCOMMAND, wc.SC_RESTORE, 0)
+            until(lambda: win32gui.GetWindowRect(hwnd) == before)
+            results.append({"work": [left, top, right, bottom], "dpi": dpi, "restored": before})
+    finally:
+        left, top, right, bottom = origin
+        win32gui.SetWindowPos(hwnd, 0, left, top, right - left, bottom - top, wc.SWP_NOZORDER)
+    return results
+
+
+def record(profile, output, assistant):
+    (profile / "helper-install-declined").write_text(MSI_SHA256)
+    (profile / "appearance.json").write_text(json.dumps({"assistant": assistant}))
+    with socket.socket() as port_probe:
+        port_probe.bind(("127.0.0.1", 0))
+        port = port_probe.getsockname()[1]
+    process = subprocess.Popen([sys.executable, "-I", "-m", "marvin", "--profile", str(profile), "--port", str(port)],
+                               creationflags=subprocess.CREATE_NO_WINDOW)
+    stop, ready = threading.Event(), threading.Event()
+    camera = threading.Thread(target=film, args=(output / f"{assistant}.mp4", stop, ready))
+    info = {"os": platform.platform(), "monitors": [r[2] for r in win32api.EnumDisplayMonitors()]}
+    try:
+        def panel_pid():
+            try:
+                return ipc.request(profile, "status").get("ui_pid")
+            except (FileNotFoundError, ConnectionError):
+                return None
+        pid = until(panel_pid, 60)
+        def main_window():
+            return next((h for h in visible_windows()
+                         if win32process.GetWindowThreadProcessId(h)[1] == pid and win32gui.GetWindowText(h) == assistant.upper() + " · Центр управления"), None)
+        hwnd = until(main_window, 45)
+        time.sleep(8)
+        style = win32gui.GetWindowLong(hwnd, wc.GWL_STYLE)
+        info["style"] = hex(style & 0xffffffff)
+        assert style & wc.WS_OVERLAPPEDWINDOW == wc.WS_OVERLAPPEDWINDOW
+        assert not win32gui.GetWindowLong(hwnd, wc.GWL_EXSTYLE) & wc.WS_EX_TOOLWINDOW
+        animation = (wintypes.UINT * 2)(8, 0)
+        ctypes.windll.user32.SystemParametersInfoW(0x0048, 8, animation, 0)
+        info["system_minimize_animation"] = bool(animation[1])
+        info["dpi"] = ctypes.windll.user32.GetDpiForWindow(wintypes.HWND(hwnd))
+        info["monitor_transitions"] = check_monitors(hwnd)
+        work = win32api.GetMonitorInfo(win32api.MonitorFromWindow(hwnd, 2))["Work"]
+        left, top, right, bottom = work
+        win32api.keybd_event(wc.VK_MENU, 0, 0, 0)
+        win32api.keybd_event(wc.VK_MENU, 0, wc.KEYEVENTF_KEYUP, 0)
+        ctypes.windll.user32.SetForegroundWindow(wintypes.HWND(hwnd))
+        win32gui.SetWindowPos(hwnd, wc.HWND_TOPMOST, left + 50, top + 50,
+                              min(960, right-left-120), min(660, bottom-top-90), wc.SWP_SHOWWINDOW)
+        time.sleep(.6)
+        # A real caption click gives the app foreground activation. Drop the
+        # temporary test z-order before exercising the taskbar and shell.
+        click((left + 100, top + 72))
+        win32gui.SetWindowPos(hwnd, wc.HWND_NOTOPMOST, 0, 0, 0, 0,
+                              wc.SWP_NOSIZE | wc.SWP_NOMOVE)
+        time.sleep(.4)
+        original = win32gui.GetWindowRect(hwnd)
+        scale = info["dpi"] / 96
+        def button(slot):
+            l, t, r, b = win32gui.GetWindowRect(hwnd)
+            return (r - round((slot + .5) * 45 * scale), t + round(23 * scale))
+        def hit(point):
+            return win32gui.SendMessage(hwnd, wc.WM_NCHITTEST, 0, win32api.MAKELONG(*point))
+        maximize, minimize = button(1), button(2)
+        assert hit(maximize) == wc.HTMAXBUTTON and hit(minimize) == wc.HTCLIENT
+        camera.start()
+        assert ready.wait(12)
+        time.sleep(.7)
+        info["minimize_point"] = minimize
+        info["under_pointer"] = win32gui.GetWindowText(win32gui.WindowFromPoint(minimize))
+        info["foreground_class"] = win32gui.GetClassName(win32gui.GetForegroundWindow())
+        print(json.dumps(info, ensure_ascii=True), flush=True)
+        assert ctypes.windll.user32.GetAncestor(win32gui.WindowFromPoint(minimize), 2) == hwnd, "Window occluded"
+        click(minimize)
+        until(lambda: win32gui.IsIconic(hwnd))
+        assert win32gui.IsWindowVisible(hwnd)
+        time.sleep(.9)
+        taskbar = Desktop(backend="uia").window(class_name="Shell_TrayWnd")
+        candidates = []
+        for item in taskbar.descendants():
+            title = item.window_text()
+            app_id = item.element_info.automation_id
+            if app_id.casefold() == "appid: troyevv.marvin.controlcenter":
+                candidates.append(item)
+        info["taskbar_items"] = [(item.window_text(), item.element_info.automation_id) for item in candidates]
+        for item in candidates:
+            item.click_input()
+            time.sleep(.8)
+            if not win32gui.IsIconic(hwnd) and win32gui.GetForegroundWindow() == hwnd:
+                break
+        else:
+            raise AssertionError("Taskbar could not restore and activate Marvin")
+        info["taskbar_restore"] = True
+        chord(wc.VK_MENU, wc.VK_TAB)
+        until(lambda: win32gui.GetForegroundWindow() != hwnd)
+        time.sleep(.65)
+        chord(wc.VK_MENU, wc.VK_TAB)
+        until(lambda: win32gui.GetForegroundWindow() == hwnd)
+        info["alt_tab"] = True
+        click(maximize)
+        until(lambda: win32gui.GetWindowPlacement(hwnd)[1] == wc.SW_SHOWMAXIMIZED)
+        info["maximized"] = True
+        time.sleep(.9)
+        click(button(1))
+        until(lambda: win32gui.GetWindowRect(hwnd) == original)
+        info["restored_rect"] = original
+        win32api.SetCursorPos((original[0] + 20, original[1] + 100))
+        time.sleep(.8)
+        # Explorer reuses a cloaked XAML host. Inspect the UI that actually
+        # occupies a point inside the flyout rather than enumerating new HWNDs.
+        layout_point = (maximize[0] - round(86 * scale), maximize[1] + round(60 * scale))
+        def shell_at(point):
+            handle = win32gui.WindowFromPoint(point)
+            pid = win32process.GetWindowThreadProcessId(handle)[1]
+            exe = psutil.Process(pid).name().casefold()
+            return {"process": exe, "class": win32gui.GetClassName(handle)} if exe in {
+                "explorer.exe", "shellexperiencehost.exe", "shellhost.exe",
+                "shellexperiencehostbridge.exe"} else {}
+        assert not shell_at(layout_point)
+        win32api.SetCursorPos(maximize)
+        info["hover_layout"] = until(lambda: shell_at(layout_point))
+        time.sleep(1.1)
+        win32api.SetCursorPos((original[0] + 25, original[1] + 90))
+        click((original[0] + 150, original[1] + 25))
+        until(lambda: not shell_at(layout_point))
+        chord(wc.VK_LWIN, ord("Z"))
+        info["keyboard_layout"] = until(lambda: shell_at(layout_point))
+        time.sleep(1.1)
+        click(layout_point)
+        until(lambda: win32gui.GetWindowRect(hwnd) != original)
+        time.sleep(1)
+        selected = info["layout_selection"] = win32gui.GetWindowRect(hwnd)
+        mid = (left + right) / 2
+        left_half = abs(selected[0] - left) < 30 and abs(selected[2] - mid) < 40
+        right_half = abs(selected[0] - mid) < 40 and abs(selected[2] - right) < 30
+        assert left_half or right_half, selected
+        # A suggested group may already have placed a companion. The shell
+        # offers the remaining space when the user selects an unpaired zone.
+        adjacent = (mid, right) if left_half else (left, mid)
+        def visible_companions():
+            result = []
+            for other in visible_windows():
+                if other == hwnd or win32gui.IsIconic(other):
+                    continue
+                rect = win32gui.GetWindowRect(other)
+                if (abs(rect[0] - adjacent[0]) < 30 and abs(rect[2] - adjacent[1]) < 30
+                        and abs(rect[1] - top) < 30 and abs(rect[3] - bottom) < 30):
+                    result.append(win32gui.GetClassName(other))
+            return result
+        info["adjacent_windows"] = visible_companions()
+        # Restore the initial test geometry before the separate keyboard snap.
+        win32api.keybd_event(wc.VK_ESCAPE, 0, 0, 0)
+        win32api.keybd_event(wc.VK_ESCAPE, 0, wc.KEYEVENTF_KEYUP, 0)
+        l, t, r, b = original
+        win32gui.SetWindowPos(hwnd, wc.HWND_TOP, l, t, r-l, b-t, wc.SWP_SHOWWINDOW)
+        click((l + 150, t + 25))
+        time.sleep(.5)
+        chord(wc.VK_LWIN, wc.VK_LEFT)
+        until(lambda: win32gui.GetWindowRect(hwnd) != original)
+        time.sleep(1.2)
+        info["win_left"] = win32gui.GetWindowRect(hwnd)
+        rect = info["win_left"]
+        assert abs(rect[0] - left) < 30 and abs(rect[2] - mid) < 40, rect
+        win32api.keybd_event(wc.VK_ESCAPE, 0, 0, 0)
+        win32api.keybd_event(wc.VK_ESCAPE, 0, wc.KEYEVENTF_KEYUP, 0)
+        time.sleep(.5)
+        click(button(0))
+        until(lambda: not win32gui.IsWindowVisible(hwnd))
+        assert not win32gui.IsIconic(hwnd)
+        assert ipc.request(profile, "status")["ui_pid"] == pid
+        ipc.request(profile, "open_ui")
+        until(lambda: win32gui.IsWindowVisible(hwnd) and not win32gui.IsIconic(hwnd))
+        info["hide_and_reopen"] = True
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            # Exercise both system settings only on the disposable VM.
+            saved = bool(animation[1])
+            try:
+                for enabled in (False, True):
+                    animation[1] = enabled
+                    assert ctypes.windll.user32.SystemParametersInfoW(0x0049, 8, animation, 2)
+                    check = (wintypes.UINT * 2)(8, 0)
+                    assert ctypes.windll.user32.SystemParametersInfoW(0x0048, 8, check, 0)
+                    assert bool(check[1]) == enabled
+                    win32gui.PostMessage(hwnd, wc.WM_SYSCOMMAND, wc.SC_MINIMIZE, 0)
+                    until(lambda: win32gui.IsIconic(hwnd))
+                    time.sleep(.7)
+                    win32gui.PostMessage(hwnd, wc.WM_SYSCOMMAND, wc.SC_RESTORE, 0)
+                    until(lambda: not win32gui.IsIconic(hwnd))
+                    time.sleep(.7)
+                info["native_animation_settings_exercised"] = [False, True]
+            finally:
+                animation[1] = saved
+                ctypes.windll.user32.SystemParametersInfoW(0x0049, 8, animation, 2)
+    finally:
+        stop.set()
+        if camera.ident:
+            camera.join(15)
+        print(json.dumps(info, ensure_ascii=True), flush=True)
+        (output / f"{assistant}.json").write_text(json.dumps(info, indent=2))
+        try:
+            ipc.request(profile, "shutdown")
+            process.wait(20)
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait()
+
+
+if __name__ == "__main__":
+    ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+    app = QCoreApplication([])
+    assert sys.getwindowsversion().product_type == 1 and sys.getwindowsversion().build >= 22000
+    output = Path(sys.argv[1])
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        output = output / time.strftime("%Y%m%d-%H%M%S")
+    output.mkdir(exist_ok=True, parents=True)
+    print("Recording folder:", output, flush=True)
+    prepare_hosted_desktop()
+    # A second ordinary app gives Alt+Tab and Snap Assist a real peer.
+    peer = subprocess.Popen([sys.executable, "-I", "-c",
+        "from PySide6.QtWidgets import QApplication,QWidget; "
+        "a=QApplication([]); w=QWidget(); w.setWindowTitle('R1.8 companion window'); "
+        "w.setGeometry(80,100,360,220); w.show(); a.exec()"],
+        creationflags=subprocess.CREATE_NO_WINDOW)
+    until(lambda: any(win32gui.GetWindowText(h) == "R1.8 companion window" for h in visible_windows()))
+    errors = []
+    for assistant in ("marvin", "covas"):
+        with tempfile.TemporaryDirectory() as tmp:
+            try:
+                record(Path(tmp), output, assistant)
+            except Exception as error:
+                import traceback
+                traceback.print_exc()
+                errors.append(error)
+    peer.terminate()
+    peer.wait(10)
+    if errors:
+        raise ExceptionGroup("Windows shell evidence", errors)

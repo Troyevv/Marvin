@@ -87,6 +87,11 @@ Window {
         RowLayout {
             id: header
             Layout.fillWidth: true
+            Glyph {
+                visible: dialog.d.recipient === "codex" || dialog.d.jobKind === "codex" || dialog.d.module === "codex"
+                symbol: "codex-branch"; color: Theme.moduleStyle("codex").ink
+                Layout.preferredWidth: 32; Layout.preferredHeight: 32
+            }
             ColumnLayout {
                 Layout.fillWidth: true
                 Txt {
@@ -133,12 +138,34 @@ Window {
                     Layout.fillWidth: true
                 }
                 ColumnLayout {
-                    visible: dialog.kind === "capture"
+                    visible: dialog.kind === "capture" && !!dialog.d.target
+                    Layout.fillWidth: true
+                    spacing: 15
+                    RowLayout {
+                        Layout.fillWidth:true;spacing:12
+                        Tile { glyph:"desktop-focus";ink:Theme.moduleStyle("desktop").ink;implicitWidth:54;implicitHeight:54 }
+                        ColumnLayout {
+                            Layout.fillWidth:true
+                            Txt { text:"Цель захвата";color:Theme.muted;size:13 }
+                            Txt { Layout.fillWidth:true;text:dialog.d.target || "";strong:true;size:21 }
+                            Txt { Layout.fillWidth:true;text:dialog.d.geometry || "";color:Theme.muted }
+                        }
+                    }
+                    Rectangle { Layout.fillWidth:true;height:1;color:Theme.border }
+                    Fact { Layout.fillWidth:true;label:"Получатель одного PNG";value:dialog.d.recipient || "";glyph:"shield-check";ink:Theme.amber }
+                    Txt { Layout.fillWidth:true;text:"Снимок включает видимый текст. Для следующей передачи потребуется новое решение.";color:Theme.muted }
+                    Disclosure {
+                        Layout.fillWidth:true; title:"Идентификатор запроса"
+                        Txt { Layout.fillWidth:true;text:dialog.d.requestId || "";size:13;color:Theme.muted }
+                    }
+                }
+                ColumnLayout {
+                    visible: dialog.kind === "capture" && !dialog.d.target
                     Layout.fillWidth: true
                     spacing: 13
                     Notice {
                         Layout.fillWidth: true
-                        message: "Запрашиваемые данные — один снимок тестового окна Marvin, включая видимый текст."
+                        message: dialog.d.recipient === "codex" ? "Разрешить захват одного снимка тестового окна и передачу PNG внешней модели OpenAI Codex для чтения кода?" : dialog.d.target ? "Передать один снимок выбранной цели, включая видимый текст?" : "Запрашиваемые данные — один снимок тестового окна Marvin, включая видимый текст."
                     }
                     GridLayout {
                         Layout.fillWidth: true
@@ -157,20 +184,26 @@ Window {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
                             label: "Размер"
-                            value: "480 px · до 256 КиБ"
+                            value: dialog.d.geometry || "480 px · до 256 КиБ"
                             glyph: "desktop"
                         }
                     }
                     Fact {
                         Layout.fillWidth: true
-                        label: "Целевое окно"
-                        value: "Marvin R1.1 · Тестовое окно"
+                        label: "Цель захвата"
+                        value: dialog.d.target || "Marvin R1.1 · Тестовое окно"
                         glyph: "monitor"
                     }
                     Fact {
                         Layout.fillWidth: true
                         label: "Отправитель"
-                        value: "Неизвестен · через MCP"
+                        value: dialog.d.dot ? "Канал Dot Vision · личность клиента не установлена" : "Неизвестен · через MCP"
+                        glyph: "shield-check"
+                    }
+                    Fact {
+                        Layout.fillWidth: true
+                        label: "Получатель"
+                        value: dialog.d.recipient || "Неизвестный клиент · через MCP"
                         glyph: "shield-check"
                         ink: Theme.amber
                     }
@@ -196,7 +229,7 @@ Window {
                     SectionTitle {
                         Layout.fillWidth: true
                         title: Theme.job(dialog.d.jobKind || "")
-                        glyph: dialog.d.jobKind === "backup" ? "database" : "hard-drives"
+                        glyph: dialog.d.jobKind === "codex" ? "codex-branch" : dialog.d.jobKind === "backup" ? "database" : "hard-drives"
                     }
                     GridLayout {
                         Layout.fillWidth: true
@@ -211,13 +244,15 @@ Window {
                         }
                         Fact {
                             Layout.fillWidth: true
-                            label: "Завершено шагов"
+                            visible: dialog.d.jobKind !== "codex"
+                            label: dialog.d.jobKind === "edgpt_import" ? "Прочитано файлов" : "Завершено шагов"
                             value: (dialog.d.checkpoint || 0) + " / " + (dialog.d.total || 0)
                             glyph: "list-checks"
                         }
                     }
                     Bar {
                         Layout.fillWidth: true
+                        visible: dialog.d.jobKind !== "codex"
                         value: 100 * (dialog.d.checkpoint || 0) / Math.max(1, dialog.d.total || 0)
                     }
                     Repeater {
@@ -266,6 +301,7 @@ Window {
                         Layout.fillWidth: true
                         Layout.preferredHeight: Math.min(350, Math.max(60, naturalHeight + 6))
                         rich: dialog.d.rich_response || ({})
+                        dotRequest: dialog.d.origin === "dot_reply" ? dialog.d.dot_request : null
                         streamDetail: dialog.d.stream?.detail || ""
                         markdown: dialog.d.content_markdown || ""
                     }
@@ -306,7 +342,7 @@ Window {
                 onClicked: panel.rollback(dialog.plan.operation_id)
             }
             MarvinButton {
-                visible: dialog.kind === "job" && ["running", "queued"].includes(dialog.d.state)
+                visible: dialog.kind === "job" && dialog.d.jobKind !== "edgpt_import" && ["running", "queued"].includes(dialog.d.state)
                 text: "Отменить задачу"
                 onClicked: {
                     panel.cancelJob(dialog.d.id);

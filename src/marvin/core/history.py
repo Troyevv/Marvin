@@ -20,7 +20,11 @@ class History:
                        CASE WHEN a.event='message.accept' THEN 'message'
                             WHEN a.event LIKE 'operation.%' OR a.event LIKE 'job.%' THEN 'action'
                             ELSE 'audit' END AS kind,
-                       CASE WHEN a.event LIKE 'operation.%' THEN 'system'
+                       CASE WHEN json_extract(m.payload,'$.origin')='dot_reply' THEN 'dot'
+                            WHEN a.event LIKE 'operation.%' THEN 'system'
+                            WHEN a.event LIKE 'codex.%' OR a.object_id='codex'
+                                 OR (a.event LIKE 'job.%' AND EXISTS
+                                    (SELECT 1 FROM jobs j WHERE j.id=a.object_id AND j.kind='codex')) THEN 'codex'
                             WHEN a.event LIKE 'module.%' THEN a.object_id
                             WHEN a.object_id='image' THEN 'desktop'
                             WHEN a.object_id='edgpt_read' THEN 'edgpt'
@@ -62,22 +66,31 @@ class History:
 
         return self.store.run(read)
 
-    def message(self, mid=None, revision=None, state=None, resume=False):
+    def message(self, mid=None, revision=None, state=None, resume=False, notification_categories=None):
         def read(db):
-            sql = (
-                "SELECT id,payload,delivery FROM messages WHERE id=?"
-                if mid
-                else "SELECT id,payload,delivery FROM messages WHERE delivery='queued' ORDER BY rowid LIMIT 1"
-            )
-            if resume and not mid:
-                sql = """SELECT id,payload,delivery FROM messages
-                         WHERE delivery='queued' OR (delivery='displayed'
-                             AND json_extract(payload,'$.stream.state')='open'
-                             AND json_extract(payload,'$.stream.deadline')>?)
-                         ORDER BY delivery='displayed' DESC,rowid LIMIT 1"""
-                row = db.execute(sql, (time.time(),)).fetchone()
+            if mid:
+                row = db.execute("SELECT * FROM messages WHERE id=?", (mid,)).fetchone()
             else:
-                row = db.execute(sql, (mid,) if mid else ()).fetchone()
+                db.execute(
+                    """UPDATE messages SET delivery='expired' WHERE delivery='queued'
+                              AND json_extract(payload,'$.expires_at')<=?""",
+                    (time.time(),),
+                )
+                row = db.execute(
+                    """SELECT * FROM messages WHERE
+                       (delivery='queued' OR (? AND delivery='displayed' AND json_extract(payload,'$.stream.state')='open'
+                                             AND json_extract(payload,'$.stream.deadline')>?))
+                       AND (? IS NULL OR json_extract(payload,'$.origin') IS NOT 'remote_notification'
+                            OR json_extract(payload,'$.category') IN (SELECT value FROM json_each(?)))
+                       ORDER BY delivery='displayed' DESC, CASE json_extract(payload,'$.priority')
+                          WHEN 'critical' THEN 0 WHEN 'warning' THEN 1 ELSE 2 END, rowid LIMIT 1""",
+                    (
+                        resume,
+                        time.time(),
+                        None if notification_categories is None else 1,
+                        json.dumps(notification_categories),
+                    ),
+                ).fetchone()
             if row is None:
                 return {}
             payload = json.loads(row["payload"])
@@ -93,12 +106,22 @@ class History:
 
     def delivery(self, mid, state):
         previous = "queued" if state == "displayed" else "displayed"
-        self.store.run(
-            lambda db: db.execute(
+
+        def update(db):
+            updated = db.execute(
                 "UPDATE messages SET delivery=? WHERE id=? AND delivery=?",
                 (state, mid, previous),
-            )
-        )
+            ).rowcount
+            if (
+                updated
+                and state == "displayed"
+                and mid.startswith(("local:", "notify:"))
+            ):
+                from .storage import audit
+
+                audit(db, "dot.displayed", mid)
+
+        self.store.run(update)
 
     def settings(self):
         rows = self.store.run(
@@ -148,7 +171,7 @@ class History:
             # Keep the entire decision trail for operations, jobs and still queued messages.
             db.execute(
                 """DELETE FROM audit WHERE id IN (SELECT id FROM audit WHERE at<?
-                       AND (event LIKE 'module.%' OR event LIKE 'grant.%') LIMIT 500)""",
+                       AND (event LIKE 'module.%' OR event LIKE 'grant.%' OR event LIKE 'dot.%') LIMIT 500)""",
                 (audit_cutoff,),
             )
 

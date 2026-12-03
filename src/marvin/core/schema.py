@@ -26,15 +26,6 @@ CORE_SCHEMA = (
         ),
     )
 
-EDGPT_SCHEMA = (
-        0x4D5602,
-        (
-            (
-                "CREATE TABLE source_health (source TEXT PRIMARY KEY, available INTEGER NOT NULL, modified_ns INTEGER, size INTEGER, observed TEXT NOT NULL, revision INTEGER NOT NULL)",
-            ),
-        ),
-    )
-
 SYSTEM_SCHEMA = (
         0x4D5603,
         (

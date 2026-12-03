@@ -155,6 +155,7 @@ class WireHarness(unittest.IsolatedAsyncioTestCase):
         ):
             handshake = await session.initialize()
             self.assertEqual(handshake.protocolVersion, "2025-11-25")
+            self.assertFalse(handshake.capabilities.tools.listChanged)
             yield session
 
     async def ui(self, command, value=None):
@@ -172,6 +173,30 @@ class WireHarness(unittest.IsolatedAsyncioTestCase):
 class RuntimeJobWireTest(WireHarness):
     runtime_jobs = True
 
+    async def test_public_source_and_observation_times(self):
+        module = self.registry.modules["edgpt"]
+        folder = self.profile / "journals"
+        folder.mkdir()
+        module.source = folder / "Status.json"
+        module.source.write_text('{"timestamp":"2026-01-01T14:24:03Z","event":"Status"}')
+        await self.registry.change("edgpt", True)
+        self.addAsyncCleanup(self.registry.change, "edgpt", False)
+        self.access.configure({"edgpt_read"})
+        async with self.connect() as session:
+            async with asyncio.timeout(8):
+                while True:
+                    output = (await session.call_tool("edgpt_get_source_health", {})).structuredContent
+                    if output["data"]["source_time"]:
+                        break
+                    await asyncio.sleep(.1)
+        data = output["data"]
+        self.assertTrue(data["source_time"].startswith("2026-01-01T14:24:03"))
+        self.assertTrue(data["source_available"])
+        self.assertTrue(data["processed_at"])
+        self.assertEqual(data["observed_at"], output["meta"]["observed_at"])
+        self.assertEqual(data["source_time"], output["meta"]["source_time"])
+        self.assertNotEqual(data["observed_at"], data["source_time"])
+
     async def test_module_gate_and_operation_over_mcp(self):
         async with self.connect() as session:
             args = {
@@ -180,7 +205,14 @@ class RuntimeJobWireTest(WireHarness):
                 "value": 1,
                 "idempotency_key": "wire",
             }
-            self.access.configure({"operations", "jobs"})
+            self.access.configure({"read", "operations", "jobs"})
+            caps = (await session.call_tool("marvin_get_capabilities", {})).structuredContent["data"]
+            rule, = caps["conditional_permissions"]["marvin_show_message"]
+            self.assertEqual((rule["grant"], rule["mode"]), ("dot_notify", "instead_of_primary"))
+            schemas = {tool.name: tool for tool in (await session.list_tools()).tools}
+            self.assertEqual({item["required"][0] for item in schemas["marvin_show_message"].inputSchema["anyOf"]},
+                             {"content_markdown", "rich_response"})
+            self.assertTrue((await session.call_tool("marvin_list_tasks", {"limit": "2"})).isError)
             bad = await session.call_tool(
                 "system_prepare_probe_markers",
                 {**args, "slots": ["untrusted-secret-path"]},
@@ -263,7 +295,7 @@ class RuntimeJobWireTest(WireHarness):
                     if answer.structuredContent["data"]["state"] == "succeeded":
                         break
                     await asyncio.sleep(0.03)
-            self.assertEqual(answer.structuredContent["data"]["checkpoint"], 3)
+            self.assertEqual(answer.structuredContent["data"]["checkpoint"], 5)
             self.access.configure(set())
             self.assertTrue(
                 (
@@ -407,6 +439,7 @@ class WireTest(WireHarness):
                     client.status, Settings(connect_at_start=True)
                 )
                 self.assertIsNotNone(health["last_remote_call"], health)
+                self.assertEqual(result["resp_json"]["result"]["structuredContent"]["request_id"], health["last_remote_request_id"])
                 self.assertIn(health["channel"], {"connected", "recent_activity"})
                 previous = client.last_remote
                 async with self.connect() as session:

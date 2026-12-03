@@ -1,14 +1,12 @@
 """Built-in modules own their stores; notifications can be reconciled from SQLite."""
 
 import asyncio
-import os
-import time
-import psutil
-import stat as statmod
+from dataclasses import dataclass
+from importlib import import_module
+import logging
 from .catalog import CATALOG, Manifest
-from pathlib import Path
-
 from .models import now
+from .vision import VisionProviders
 from .storage import audit
 
 
@@ -41,6 +39,9 @@ class Module:
     def register_tools(self, gateway):
         """Install this instance's trusted handlers at composition time."""
 
+    def wrap_mcp(self, app, gateway):
+        return app
+
     async def start(self):
         self.state = "running"
         self.error = None
@@ -64,97 +65,6 @@ class Module:
         }
 
 
-class EDGPT(Module):
-    def __init__(self, store, bus, source, interval=5):
-        super().__init__(
-            CATALOG.modules["edgpt"], {"interval": interval}
-        )
-        self.store, self.bus, self.source = store, bus, Path(source) / "Status.json"
-        self.task = None
-        self.available = None
-        self.last_observation = None
-        self.revision = None
-        self.game_running = None
-        self.game_checked = 0
-
-    def observe(self):
-        if os.name == "nt" and time.monotonic() - self.game_checked > 30:
-            self.game_checked = time.monotonic()
-            try:
-                self.game_running = any(
-                    (p.info["name"] or "").casefold()
-                    in {"elitedangerous64.exe", "elitedangerous.exe"}
-                    for p in psutil.process_iter(["name"])
-                )
-            except psutil.Error:
-                self.game_running = None
-        try:
-            stat = self.source.stat()
-            if not statmod.S_ISREG(stat.st_mode):
-                raise OSError("Status.json is not a regular file")
-            values = (1, stat.st_mtime_ns, stat.st_size)
-        except FileNotFoundError:
-            values = (0, None, None)
-
-        def commit(db):
-            old = db.execute(
-                "SELECT available,modified_ns,size,revision FROM source_health WHERE source='Status.json'"
-            ).fetchone()
-            if old is not None and tuple(old)[:3] == values:
-                return old[3]
-            revision = old[3] + 1 if old else 1
-            db.execute(
-                "INSERT OR REPLACE INTO source_health VALUES ('Status.json',?,?,?,?,?)",
-                (*values, now(), revision),
-            )
-            return revision
-
-        return bool(values[0]), self.store.run(commit)
-
-    async def collect(self):
-        while not self.stopping.is_set():
-            try:
-                self.available, revision = await asyncio.to_thread(self.observe)
-                self.state, self.error = "running", None
-                self.last_observation = now()
-                if revision != self.revision:
-                    self.revision = revision
-                    self.bus.publish("edgpt", revision)
-            except Exception as exc:  # noqa: BLE001 - isolate built-in module failures
-                self.available = None
-                self.state, self.error = "degraded", type(exc).__name__
-            try:
-                await asyncio.wait_for(self.stopping.wait(), self.settings["interval"])
-            except TimeoutError:
-                pass
-
-    async def start(self):
-        if self.store is None:
-            raise RuntimeError("storage_unavailable")
-        if self.task is None:
-            await super().start()
-            self.stopping = asyncio.Event()
-            self.task = asyncio.create_task(self.collect())
-
-    async def stop(self):
-        if self.task:
-            self.stopping.set()
-            await self.task
-            self.task = None
-        await super().stop()
-
-    def health(self):
-        return {
-            **super().health(),
-            "source_available": self.available,
-            "source_path": str(self.source),
-            "source_directory": str(self.source.parent),
-            "source_time": self.last_observation,
-            "game_running": self.game_running if self.state == "running" else None,
-            "revision": self.revision,
-        }
-
-
 class System(Module):
     def __init__(self, store):
         super().__init__(CATALOG.modules["system"], {})
@@ -173,23 +83,58 @@ class System(Module):
             await super().start()
 
 
+class DesktopModule(Module):
+    def register_tools(self, gateway):
+        desktop = getattr(gateway.probe, "desktop", None)
+        if desktop is not None:
+            from marvin.mcp.desktop_tools import register
+            register(gateway, desktop)
+
+
+class UnavailableModule(Module):
+    async def start(self):
+        raise ValueError("source_unavailable")
+
+
+@dataclass
+class ModuleContext:
+    stores: dict
+    bus: EventBus
+    jobs: object
+    probe: object
+    route: object
+    registry: "Registry"
+
+
 class Registry:
-    def __init__(self, stores, bus, access=None):
+    def __init__(self, stores, bus, access=None, jobs=None, probe=None, route=None):
+        self.vision_providers = VisionProviders()
         self.core = stores.get("core")
         self.access = access
         self.lifecycle = asyncio.Lock()
-        source = os.environ.get(
-            "ELITE_JOURNAL_DIR",
-            Path.home() / "Saved Games" / "Frontier Developments" / "Elite Dangerous",
-        )
         modules = [
-            EDGPT(stores.get("edgpt"), bus, source),
             System(stores.get("system")),
-            Module(CATALOG.modules["desktop"], {}),
+            DesktopModule(CATALOG.modules["desktop"], {}),
         ]
         self.modules = {}
         for module in modules:
             self.register(module)
+        context = ModuleContext(stores, bus, jobs, probe, route, self)
+        catalog = access.catalog if access else CATALOG
+        for descriptor in catalog.modules.values():
+            if not descriptor.provider:
+                continue
+            try:
+                module = import_module(descriptor.provider).build(context)
+                if module is not None:
+                    self.register(module)
+            except Exception as exc:
+                logging.getLogger(__name__).warning("Module %s unavailable (%s)", descriptor.name, type(exc).__name__)
+                module = UnavailableModule(descriptor, {})
+                module.state, module.error = "degraded", type(exc).__name__
+                self.register(module)
+                if access:
+                    access.module(descriptor.name, False)
 
     def register(self, module):
         name = module.manifest.name
@@ -198,33 +143,12 @@ class Registry:
             raise ValueError(f"invalid_provider: {name}")
         self.modules[name] = module
 
-    def load_source(self):
-        row = self.core.run(
-            lambda db: db.execute(
-                "SELECT value FROM local_preferences WHERE name='journal_folder'"
-            ).fetchone()
-        )
-        if row:
-            self.modules["edgpt"].source = Path(row[0]) / "Status.json"
-
     async def set_journal_folder(self, folder):
-        if not folder.is_absolute() or not await asyncio.to_thread(folder.is_dir):
-            raise ValueError("Папка журналов недоступна")
-        module = self.modules["edgpt"]
-        await asyncio.to_thread(
-            self.core.run,
-            lambda db: db.execute(
-                "INSERT OR REPLACE INTO local_preferences VALUES ('journal_folder',?)",
-                (str(folder),),
-            ),
-        )
-        running = module.task is not None
-        if running:
-            await module.stop()
-        module.source = folder / "Status.json"
-        module.available = module.revision = None
-        if running:
-            await module.start()
+        module = self.modules.get("edgpt")
+        if not hasattr(module, "set_journal_folder"):
+            raise ValueError("source_unavailable")
+        async with self.lifecycle:
+            await module.set_journal_folder(self.core, folder)
 
     def register_tools(self, gateway):
         for module in self.modules.values():

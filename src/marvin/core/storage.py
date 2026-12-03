@@ -9,11 +9,23 @@ from pathlib import Path
 
 import pysqlite3 as sql
 
+from .catalog import CATALOG
 from .models import Receipt, now
 
-from .catalog import CATALOG
-
 SCHEMAS = CATALOG.schemas
+
+
+def legacy_identity(db, name, actual, version):
+    # R1.5 and R1.6 published the same application_id. Check the original schema
+    # before accepting a file, including read-only backup sources.
+    if actual != 0x4D5604:
+        return False
+    tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if name == "codex" and version == 1 and tables == {"turns", "preferences"}:
+        return True
+    if name == "dot" and {"settings", "events"} <= tables and "turns" not in tables:
+        return False
+    raise ValueError("Несовместимая база Codex/Dot. Выберите копию профиля соответствующего модуля.")
 
 
 def verified(db):
@@ -53,12 +65,15 @@ class Store:
                 "SELECT 1 FROM sqlite_master LIMIT 1"
             ).fetchone()
             foreign = actual != ident and (actual or version or populated)
-            if foreign or version > len(migrations):
+            migrate_id = legacy_identity(self.db, name, actual, version)
+            if (foreign and not migrate_id) or version > len(migrations):
                 raise ValueError(f"Несовместимая схема {name}; исходная БД сохранена")
             if self.db.execute("pragma journal_mode=WAL").fetchone()[0] != "wal":
                 raise RuntimeError("Для профиля требуется поддержка SQLite WAL")
             self.db.execute("pragma synchronous=FULL")
-            if version and version < len(migrations):
+            if name == "edgpt":
+                self.db.execute("pragma foreign_keys=ON")
+            if migrate_id or (version and version < len(migrations)):
                 snapshot(
                     self.db,
                     profile
@@ -105,9 +120,9 @@ class Store:
             ) as src:
                 ident, migrations = SCHEMAS[self.name]
                 version = src.execute("pragma user_version").fetchone()[0]
-                if src.execute("pragma application_id").fetchone()[
-                    0
-                ] != ident or not 1 <= version <= len(migrations):
+                actual = src.execute("pragma application_id").fetchone()[0]
+                migrate_id = legacy_identity(src, self.name, actual, version)
+                if (actual != ident and not migrate_id) or not 1 <= version <= len(migrations):
                     raise ValueError("Копия другой БД или неизвестной версии схемы")
                 snapshot(src, Path(tmp) / self.path.name)
             # Reuse the normal migration path on the staged copy.
@@ -121,6 +136,15 @@ class Store:
                         stage.execute(
                             "UPDATE jobs SET state='interrupted',error='restored_needs_review' WHERE state IN ('queued','running')"
                         )
+                if self.name == "dot":
+                    from marvin.dot.service import prefs, put
+
+                    with stage:
+                        settings = prefs(stage).model_dump()
+                        settings["allowed"] = []
+                        put(stage, "preferences", settings)
+                        stage.execute("DELETE FROM alerts")
+                        stage.execute("UPDATE requests SET state='interrupted' WHERE state IN ('pending','sent')")
                 snapshot(
                     self.db,
                     self.path.parent / "backups" / "before-restore" / self.path.name,
@@ -175,7 +199,7 @@ class Outbox:
     def __init__(self, core):
         self.core = core
 
-    def accept(self, message_id, payload, authorize):
+    def accept(self, message_id, payload, authorize, before_insert=None, *, history_only=False):
         def apply(db):
             authorize()
             old = db.execute(
@@ -188,9 +212,16 @@ class Outbox:
                 return Receipt(
                     message_id=message_id, status="accepted", delivery=old["delivery"]
                 )
+            if (
+                before_insert
+                and not db.execute(
+                    "SELECT 1 FROM messages WHERE id=?", (message_id,)
+                ).fetchone()
+            ):
+                before_insert(db)
             added = db.execute(
-                "INSERT OR IGNORE INTO messages VALUES (?,?,'queued')",
-                (message_id, payload),
+                "INSERT OR IGNORE INTO messages VALUES (?,?,?)",
+                (message_id, payload, "stored" if history_only else "queued"),
             ).rowcount
             stored, delivery = db.execute(
                 "SELECT payload,delivery FROM messages WHERE id=?", (message_id,)

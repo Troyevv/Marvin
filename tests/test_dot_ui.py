@@ -1,0 +1,256 @@
+"""Render both R1.6 pages in production Qt Quick. Synthetic data lives only in this test."""
+
+import os
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+
+class BriefingUITest(unittest.TestCase):
+    def test_rich_category_navigation_and_source_links(self):
+        for profile in ("marvin", "covas"):
+            with self.subTest(profile=profile):
+                run = subprocess.run(
+                    [
+                        sys.executable,
+                        str(Path(__file__).with_name("dot_rich_evidence.py")),
+                        profile,
+                    ],
+                    check=False,
+                    env=os.environ
+                    | {"QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+                    capture_output=True,
+                    text=True,
+                    timeout=40,
+                )
+                self.assertEqual(run.returncode, 0, run.stderr)
+                for marker in (
+                    "TypeError:",
+                    "ReferenceError:",
+                    "Cannot assign",
+                    "Binding loop",
+                ):
+                    self.assertNotIn(marker, run.stderr)
+
+    def test_pages_and_startup_policy(self):
+        child = subprocess.run(
+            [sys.executable, __file__],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=35,
+            env=os.environ
+            | {"QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+        )
+        self.assertEqual(child.returncode, 0, child.stdout + child.stderr)
+        self.assertNotIn("TypeError:", child.stderr)
+        self.assertNotIn("ReferenceError:", child.stderr)
+        self.assertNotIn("Cannot assign", child.stderr)
+
+
+def exercise():
+    import tempfile
+    from datetime import UTC, datetime, timedelta
+    from pathlib import Path
+    from unittest.mock import Mock, patch
+
+    from control_center_capture import click, visual_item
+    from PySide6.QtCore import QCoreApplication, Qt
+    from PySide6.QtGui import QImage
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication
+
+    from marvin.dot.contracts import Preferences
+    from marvin.mcp.access import LocalAccess
+    from marvin.ui.panel import RuntimePanel
+
+    _app = QApplication([])
+
+    with (
+        tempfile.TemporaryDirectory() as tmp,
+        patch.object(RuntimePanel, "tick", lambda self: None),
+    ):
+        panel = RuntimePanel(Mock(), LocalAccess(), Path(tmp), Mock(), Mock(), "")
+        window = panel.window
+        try:
+            # Keep actual QML slots and signals; replace only the management IPC.
+            def reply(op, fields, callback, **kwargs):
+                if op == "dot_panel":
+                    if fields["action"] == "settings":
+                        panel.dot_data["preferences"].update(fields["changes"])
+                        panel.dot_saving = False
+                    callback(panel.dot_data)
+
+            panel.request = reply
+            panel.display({"modules": [{"name": "dot", "state": "running"}]})
+            panel.dot_data = {
+                "preferences": Preferences().model_dump(),
+                "events": [],
+                "history": [],
+                "shown": {},
+                "requests": [],
+                "enabled": True,
+            }
+            for profile, width in [("marvin", 1180), ("covas", 510)]:
+                panel.preference("assistant", profile)
+                window.resize(width, 740)
+                window.go("modules", "dot", 0)
+                QTest.qWait(60)
+                page = visual_item(window, "dotMonitoring")
+                assert page
+                for tab in range(4):
+                    page.setProperty("tab", tab)
+                    QTest.qWait(25)
+                # Keyboard toggles use the real grant/category UI. The categories
+                # shown locally and those granted to MCP remain independent.
+                page.setProperty("tab", 2)
+                QTest.qWait(35)
+                item = visual_item(window, "dotCategory-system")
+                item.forceActiveFocus()
+                QTest.keyClick(window, Qt.Key.Key_Space)
+                QTest.qWait(35)
+                assert panel.dot_data["preferences"]["allowed"] == ["system"]
+                item = visual_item(window, "dotCategory-system")
+                item.forceActiveFocus()
+                QTest.keyClick(window, Qt.Key.Key_Space)
+                QTest.qWait(35)
+                assert panel.dot_data["preferences"]["allowed"] == []
+                assert "system" in panel.dot_data["preferences"]["categories"]
+                click(window, "dotTab3")
+                field = visual_item(window, "dotQuestion")
+                field.forceActiveFocus()
+                QTest.keyClick(window, Qt.Key.Key_A)
+                click(window, "dotTab1")
+                click(window, "dotTab3")
+                assert visual_item(window, "dotQuestion").property("text") == "a"
+                window.go("overview", "", 0)
+                window.afterStartup()
+                QTest.qWait(60)
+                assert window.property("waitingBriefing")
+                assert visual_item(window, "dailyBriefing")
+                surface = visual_item(window, "dotSyncSurface")
+                assert surface.property("phase") == "waiting"
+                panel.preference("animations", False)
+                assert not surface.property("animate")
+                panel.preference("animations", True)
+
+                window.go("overview", "", 0)
+                assert not window.property("waitingBriefing")
+            panel.dot_data["preferences"]["frequency"] = "new"
+            window.afterStartup()
+            assert window.property("page") == "overview"
+            t = datetime.now(UTC)
+            panel.dot_data["report"] = {
+                "briefing_id": "fresh",
+                "generated_at": t.isoformat(),
+                "timezone": "UTC",
+                "valid_until": (t + timedelta(hours=1)).isoformat(),
+                "cards": [
+                    {
+                        "category": "system",
+                        "title": "Measured",
+                        "text": "Plain text <b>check</b>",
+                        "observed_at": t.isoformat(),
+                        "provenance": "test",
+                        "severity": "warning",
+                    }
+                ],
+            }
+            panel.dot_data["history"] = [{"id": "fresh", "received": t.isoformat()}]
+            panel.dot_data["generation"] = {"state": "expired", "created": t.timestamp() - 60}
+            window.afterStartup()
+            QTest.qWait(60)
+            assert window.property("page") == "briefing"
+            daily = visual_item(window, "dailyBriefing")
+            assert daily and not daily.property("stale")
+            assert daily.property("generationLabel") == ""
+            panel.dot_data["report"]["valid_until"] = (
+                t - timedelta(seconds=2)
+            ).isoformat()
+            panel.dotChanged.emit()
+            QTest.qWait(60)
+            assert daily.property("stale")
+            assert "истекло" in daily.property("generationLabel")
+            panel.dot_data["shown"] = {"id": "fresh"}
+            window.go("overview", "", 0)
+            window.afterStartup()
+            assert window.property("page") == "overview"
+            # Both calls require a separate local decision. Only pixels carry the code.
+            import base64
+            import time
+            from uuid import uuid4
+
+            from marvin.mcp.window import PanelReply, PanelRequest
+
+            codes = set()
+            images = set()
+            panel.access.module("dot", True)
+            panel.access.set_grant("dot_image", True)
+            for allow in (True, True, False):
+                request = PanelRequest(
+                    version=1,
+                    id=uuid4().hex,
+                    deadline=time.monotonic() + 5,
+                    grant="dot_image",
+                    epoch=panel.access.require("dot_image"),
+                    payload=None,
+                )
+                panel.channel.poll.return_value = True
+                panel.channel.recv_bytes.return_value = (
+                    request.model_dump_json().encode()
+                )
+                panel.dispatch_capture()
+                QTest.qWait(100)
+                code = panel.fixture.property("code")
+                assert len(code) == 12 and code not in codes
+                codes.add(code)
+                visible_png = panel.fixture.property("challengeImage").removeprefix(
+                    "data:image/png;base64,"
+                )
+                panel.resolveCapture(allow)
+                reply = PanelReply.model_validate_json(
+                    panel.channel.send_bytes.call_args.args[0]
+                )
+                assert reply.id == request.id
+                if allow:
+                    assert (
+                        reply.png == visible_png
+                        and reply.metadata["source"] == "marvin_dot_synthetic_probe"
+                    )
+                    assert code not in str(reply.metadata), "metadata exposed the code"
+                    assert reply.png not in images, (
+                        "identical frames for distinct codes"
+                    )
+                    from marvin.ui.vision_probe import GLYPHS
+
+                    image = QImage.fromData(base64.b64decode(reply.png), "PNG")
+                    assert (image.width(), image.height()) == (480, 260)
+                    decoded = []
+                    for pos in range(12):
+                        rows = []
+                        for row in range(7):
+                            bits = 0
+                            for col in range(5):
+                                x = 64 + (pos * 6 + col) * 5
+                                bright = image.pixelColor(x, 112 + row * 5).red() > 200
+                                bits = (bits << 1) | int(bright)
+                            rows.append(bits)
+                        decoded.append(
+                            next(
+                                c for c, glyph in GLYPHS.items() if glyph == tuple(rows)
+                            )
+                        )
+                    assert "".join(decoded) == code, (
+                        "displayed pixels encode the wrong challenge"
+                    )
+                    images.add(reply.png)
+                else:
+                    assert not reply.png and reply.error == "permission_denied"
+        finally:
+            panel.close()
+            QCoreApplication.processEvents()
+
+
+if __name__ == "__main__":
+    exercise()

@@ -8,6 +8,7 @@ Rectangle {
     property bool interactive: true
     property bool realOverlay: false
     property bool presented: true
+    readonly property bool fromDot: message.origin === "dot_reply"
     readonly property bool revealing: body.revealing
     readonly property bool interacting: body.moving
     readonly property bool hovered: hover.hovered
@@ -42,7 +43,9 @@ Rectangle {
             z: 2
             objectName: "answerHeader"
             Layout.fillWidth: true
-            Brand { implicitWidth: card.compactChrome ? 92 : 122; implicitHeight: card.compactChrome ? 22 : 29 }
+            DotMark { visible: card.fromDot; implicitWidth: 32; implicitHeight: 32 }
+            Txt { visible: card.fromDot; text: "Dot"; strong: true; size: 19 }
+            Brand { visible: !card.fromDot; implicitWidth: card.compactChrome ? 92 : 122; implicitHeight: card.compactChrome ? 22 : 29 }
             Rectangle {
                 visible: !!card.life; width: 5; height: 5; radius: Theme.warm ? 0 : 3
                 color: ["error","timeout"].includes(card.message.stream?.state) ? Theme.amber : Theme.blue
@@ -89,7 +92,7 @@ Rectangle {
             readonly property string eventKey: (card.message.id || card.message.title || "") + "/" +
                 (card.message.stream?.revision || 0) + "/" + (card.message.stream?.state || "")
             readonly property bool receiving: card.message.stream?.state === "open"
-            readonly property bool failed: ["error","timeout","cancelled"].includes(card.message.stream?.state)
+            readonly property bool failed: ["error","timeout","cancelled"].includes(card.message.stream?.state) || (card.fromDot && card.message.dot_request?.state !== "answered")
             property bool awake: false
             property bool impulse: false
             active: card.presented && !!card.message.title && (awake || card.realOverlay)
@@ -140,6 +143,7 @@ Rectangle {
             Layout.fillHeight: true
             textSize: panel.preferences.font
             rich: card.message.rich_response || ({})
+            dotRequest: card.fromDot ? card.message.dot_request : null
             liveDelivery: card.realOverlay && !!card.message.id
             resumed: card.message.delivery === "displayed"
             animateDelivery: liveDelivery && panel.preferences.animations && panel.preferences.typingEnabled
@@ -160,7 +164,8 @@ Rectangle {
             objectName: "answerFooter"
             Layout.fillWidth: true
             Txt {
-                text: card.message.id ? (card.message.source || (card.pinned ? "Закреплено" : "Сохранено в истории")) : "Предпросмотр"
+                text: !card.message.id ? "Предпросмотр" : card.fromDot ? "Dot" : card.message.origin === "local_rule" ? "Локальное правило Marvin" :
+                      card.message.origin === "remote_notification" ? "Удалённое уведомление MCP" : "MCP · " + (card.message.source || "Ответ")
                 maximumLineCount: 1; elide: Text.ElideRight
                 size: 13
                 color: Theme.muted

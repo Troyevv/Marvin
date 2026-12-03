@@ -85,6 +85,9 @@ def capture_panel(channel, access, profile, focus, shutdown, token, opened=None)
     app = QApplication([])
     panel = RuntimePanel(channel, access, profile, focus, shutdown, token, opened)
     win = panel.window
+    # Render the full-size evidence surface even on a smaller CI monitor.
+    win.setMaximumWidth(8192)
+    win.setMaximumHeight(8192)
     win.resize(1272, 890)
     pool = ThreadPoolExecutor(max_workers=2)
 
@@ -163,6 +166,16 @@ def capture_panel(channel, access, profile, focus, shutdown, token, opened=None)
         return result["structuredContent"]["data"]
 
     try:
+        if os.environ.get("MARVIN_DESKTOP_VISUAL"):
+            from desktop_visual import run
+            run(panel, out, spin, wait, remote, click, visual_item)
+            (out / "verified.txt").write_text("Desktop native UI verified")
+            return
+        if os.environ.get("MARVIN_R17_EVIDENCE"):
+            from desktop_windows import run
+            run(panel, out, spin, wait, call, remote, click)
+            (out / "verified.txt").write_text("Desktop / WGC / Qt / HTTP MCP OK")
+            return
         wait(lambda: panel.metrics.get("cpu") is not None and panel.recent)
         if os.environ.get("MARVIN_RESPONSE_EVIDENCE"):
             from response_evidence import run
@@ -566,7 +579,26 @@ def launch(profile, port):
 
         app = QCoreApplication([])
         prepare_profile(profile)
-        asyncio.run(runtime.run(profile, False, port))
+        if os.environ.get("MARVIN_R17_EVIDENCE") and not os.environ.get("MARVIN_DESKTOP_VISUAL"):
+            import sys
+            spawn = asyncio.create_subprocess_exec
+
+            async def peer(binary, *args, **kwargs):
+                if binary == sys.executable and (args == ("--version",) or args[:1] == ("app-server",)):
+                    return await spawn(binary, str(Path(__file__).with_name("codex_stdio_fixture.py")),
+                                       "native-desktop", str(profile), *args, **kwargs)
+                return await spawn(binary, *args, **kwargs)
+
+            with (patch("marvin.codex.app_server.executable", return_value=sys.executable),
+                  patch("marvin.codex.app_server.elevated", return_value=False),
+                  patch("asyncio.create_subprocess_exec", peer)):
+                asyncio.run(runtime.run(profile, False, port))
+        elif os.environ.get("MARVIN_DESKTOP_VISUAL"):
+            from desktop_visual import observe_stages
+            with observe_stages(Path(os.environ["MARVIN_CAPTURE_DEST"])):
+                asyncio.run(runtime.run(profile, False, port))
+        else:
+            asyncio.run(runtime.run(profile, False, port))
 
 
 if __name__ == "__main__":
