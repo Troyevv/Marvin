@@ -98,6 +98,26 @@ class GrantCompatibility(unittest.TestCase):
         self.path.unlink()
         self.denied(self.open(), "dot_events")
 
+    def test_legacy_revoke_is_detectable_on_coarse_filesystems(self):
+        old_bytes = self.legacy()
+        self.open().set_policy("dot_events", "always")
+        self.assertNotEqual(self.path.read_bytes(), old_bytes)
+        # Simulate the legacy writer on a filesystem that reuses both inode and mtime.
+        # The remaining content digest must independently disarm the old approval.
+        revision = json.loads(self.extra.read_bytes())["base_revision"]
+        from hashlib import sha256
+        from marvin.mcp import policy as codec
+
+        legacy_revision = (
+            revision.rsplit(":", 1)[0] + ":" + sha256(old_bytes).hexdigest()
+        )
+        atomic_write(self.path, old_bytes)
+        with patch.object(
+            codec, "read_base", return_value=(old_bytes, legacy_revision)
+        ):
+            self.denied(self.open(), "dot_events")
+        self.assertIn("dot_events", json.loads(self.extra.read_bytes())["inactive"])
+
     def test_unknown_format_and_invalid_types_are_read_only(self):
         for name, value in (
             ("access-policy.json", {"version": True, "allowed": ["read"]}),

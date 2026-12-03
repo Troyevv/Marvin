@@ -80,7 +80,15 @@ class PolicyFiles:
         allowed.difference_update(inactive)
         base = [grant for grant in PORTABLE if grant in allowed]
         extensions = allowed.difference(PORTABLE)
-        replace_base = self.raw is None or set(base) != self.legacy
+        portable_bytes = GrantPolicy(allowed=base).model_dump_json().encode()
+        # The legacy writers use indented JSON. Normalize before binding any
+        # active module grant so their rewrite is detectable even on a volume
+        # with coarse timestamps and no stable file index.
+        replace_base = (
+            self.raw is None
+            or set(base) != self.legacy
+            or (bool(extensions) and self.raw != portable_bytes)
+        )
         if self.legacy.difference(PORTABLE):
             backup = self.path.with_name("access-policy.before-v2.json")
             if not backup.exists():
@@ -100,9 +108,7 @@ class PolicyFiles:
                 atomic_write(
                     self.module_path, staged.model_dump_json(indent=2).encode()
                 )
-            atomic_write(
-                self.path, GrantPolicy(allowed=base).model_dump_json().encode()
-            )
+            atomic_write(self.path, portable_bytes)
             _, self.revision = read_base(self.path)
         if self.saved is not None or extensions or inactive:
             final = ModulePolicy(
