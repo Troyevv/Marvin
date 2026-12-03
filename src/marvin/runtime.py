@@ -236,6 +236,10 @@ class Management:
             self.jobs.operations.center, False, before,
             pending_only=cmd.changes.get("pending_only") is True and cmd.action in {"read", "initiative_page"},
         )
+        data["initiative"]["pending_operations"] = (
+            data["initiative"]["operations"] if cmd.changes.get("pending_only") and cmd.action in {"read", "initiative_page"}
+            else await asyncio.to_thread(self.jobs.operations.center, False, pending_only=True)
+        )
         data["generation"] = await asyncio.to_thread(briefings.snapshot)
         data["registration"] = list(self.requests.diagnostics)
         data["tunnel_version"] = (self.observed or {}).get("client_version")
@@ -314,6 +318,8 @@ class Management:
                         for name, store in self.jobs.stores.items()
                     ]
                 )
+                center = await asyncio.to_thread(self.jobs.operations.center, True)
+                counts = await asyncio.to_thread(self.jobs.dashboard_counts)
                 return {
                     "retention": await asyncio.to_thread(history.settings),
                     "storage": sizes,
@@ -329,26 +335,11 @@ class Management:
                     else "starting",
                     "tunnel": tunnel,
                     "modules": [self.module_status(m) for m in self.registry.modules.values()],
-                    "counts": await asyncio.to_thread(
-                        self.jobs.core.run,
-                        lambda db: {
-                            "finished": db.execute(
-                                "SELECT count(*) FROM jobs WHERE owner=? AND state='succeeded'",
-                                (self.jobs.owner,),
-                            ).fetchone()[0],
-                            "active": db.execute(
-                                "SELECT count(*) FROM jobs WHERE owner=? AND state IN ('queued','running')",
-                                (self.jobs.owner,),
-                            ).fetchone()[0],
-                            "pending": db.execute(
-                                "SELECT count(*) FROM operations WHERE state='awaiting_approval'"
-                            ).fetchone()[0],
-                        },
-                    ),
+                    "counts": dict(counts, pending=center["pending"]),
                     "jobs": await asyncio.to_thread(self.jobs.recent),
                     "helper": self.components.status(),
                     "policy_problem": self.windows.access.policy_problem,
-                    "action_center": await asyncio.to_thread(self.jobs.operations.center, True),
+                    "action_center": center,
                     "operation_activity": await asyncio.to_thread(
                         self.jobs.operations.activity
                     ),

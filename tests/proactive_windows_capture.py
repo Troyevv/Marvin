@@ -4,6 +4,9 @@ import json
 import os
 from pathlib import Path
 import sys
+from datetime import UTC, datetime
+from shutil import copyfile
+import subprocess
 import tempfile
 import time
 from unittest.mock import Mock, patch
@@ -32,6 +35,33 @@ def scroll_to(window, name):
     QTest.qWait(150)
 
 
+def focused_editor():
+    """Give a separate native process keyboard focus before showing the overlay."""
+    import win32api
+    import win32con
+    import win32gui
+
+    from dot_reply_desktop import EDITOR_TITLE
+    process = subprocess.Popen([sys.executable, str(Path(__file__).with_name("dot_reply_desktop.py")), "--editor"])
+    try:
+        until = time.monotonic() + 15
+        while time.monotonic() < until:
+            hwnd = win32gui.FindWindow(None, EDITOR_TITLE)
+            if hwnd and win32gui.IsWindowVisible(hwnd):
+                win32api.SetCursorPos(win32gui.ClientToScreen(hwnd,(35,40)))
+                win32api.mouse_event(win32con.MOUSEEVENTF_LEFTDOWN,0,0)
+                win32api.mouse_event(win32con.MOUSEEVENTF_LEFTUP,0,0)
+                QTest.qWait(120)
+                if win32gui.GetForegroundWindow() == hwnd:
+                    return process, hwnd
+            QTest.qWait(80)
+        raise AssertionError("Редактор не получил фокус")
+    except BaseException:
+        process.terminate()
+        process.wait(10)
+        raise
+
+
 def capture(dest):
     app = QApplication([])
     with (
@@ -42,6 +72,7 @@ def capture(dest):
         access.module("dot", True)
         panel = RuntimePanel(Mock(), access, Path(directory), Mock(), Mock(), "")
         win = panel.window
+        editor = None
         try:
             panel.request = lambda op, fields=None, callback=None, **kwargs: (
                 callback(panel.dot_data) if callback and op == "dot_panel" else None
@@ -210,6 +241,7 @@ def capture(dest):
                     sha=sha,
                     hypothesis=finding["hypothesis"],
                     state="deferred",
+                    updated=time.time()-3600,
                 )
                 initiative = panel.dot_data["initiative"]
                 initiative.update(
@@ -246,24 +278,86 @@ def capture(dest):
                     win.go("modules", "dot", 0)
                     QTest.qWait(150)
                     visual_item(win, "dotMonitoring").setProperty("tab", 4)
-                panel.show_message(
-                    dict(
-                        id="notify:" + "d" * 64,
-                        source="Dot",
-                        title="example/engine",
-                        origin="remote_notification",
-                        content_markdown="Посмотрел сохранение. Похоже, при пустом имени теряется аргумент. Отправить Codex на проверку?",
-                        discovery_id=did,
-                        persistent=True,
-                        delivery="queued",
-                    )
-                )
-                QTest.qWait(350)
-                assert panel.overlay.grabWindow().save(
-                    str(target / "discovery-overlay.png")
-                )
-                panel.closeAnswer("dismissed")
+                # All examples here are local display fixtures. No provider executes a job.
+                stamp = datetime.now(UTC).isoformat()
+                eid = "e" * 32
+                queue = dict(pending=1, items=[dict(
+                    plan=plan, digest="f"*64, source="dot", observed=now,
+                    reason="Проверить изменение параметра в реестре пользователя.",
+                    event_id=eid, state="awaiting_approval", steps=["pending"],
+                )])
+                task = dict(id="b"*32, event_id="b"*32, state="succeeded", reason="explain_measurements",
+                            created=now-300, finished=now-30, model="Codex", result="Изменение не потребовалось.")
+                initiative.pop("selected_discovery", None)
+                initiative.update(subscription=dict(subscribed=True), operations=queue, delegations=[task],
+                                  discoveries=dict(items=[dict(sample, id="c"*32, state="new", updated=now), sample]),
+                                  stats=dict(messages=1, research=1, delegations=1, new_findings=1, deferred_findings=1))
+                panel.dotChanged.emit()
+                panel.display(dict(pid=os.getpid(), modules=[dict(name=n,state="running") for n in ("dot","codex","system")],
+                                   counts=dict(active=2,running=2,primary_kind="verify_storage"), action_center=queue,
+                                   tunnel=dict(phase="connected",last_remote_request=stamp)))
+                panel.update_metrics(dict(cpu=18,ram=46,gpu=None,measuredAt=now,disksMeasuredAt=now-4,
+                                          disks=[dict(system=True,free=214*1024**3,percent=55)]))
+                win.resize(1920,1080)
+                win.go("overview","",0)
+                QTest.qWait(240)
+                subtitle = visual_item(win,"assistantTaskDescription")
+                assert subtitle.property("visible") and subtitle.property("text") == "Проверка хранилищ  ·  ещё 1"
+                assert win.grabWindow().save(str(target / "dashboard-running.png"))
+                win.showFullScreen()
+                QTest.qWait(280)
+                assert win.grabWindow().save(str(target / "dashboard-fullscreen.png"))
+                win.showNormal()
+                win.resize(1920,1080)
+                win.setProperty("initiativePendingOnly", False)
+                win.go("modules","dot",0)
+                visual_item(win,"dotMonitoring").setProperty("tab",4)
+                for section, name in enumerate(("proposals","chronology","policy")):
+                    win.setProperty("initiativeSection",section)
+                    QTest.qWait(200)
+                    scroll_to(win,"initiativeTabs")
+                    assert win.grabWindow().save(str(target / (name + ".png")))
+                native_focus = sys.platform == "win32" and app.platformName() == "windows" and expected == 1
+                if native_focus:
+                    import win32gui
+                    win.showMinimized()
+                    editor, foreground = focused_editor()
+                for name, title, body, context in (
+                    ("discovery","example/engine","Посмотрел сохранение. Похоже, при пустом имени теряется аргумент. Отправить Codex на проверку?",dict(discovery_id="c"*32, activity_category="development")),
+                    ("operation","Проверка параметра","Нашёл расхождение в настройке. Посмотри план изменения, прежде чем его запускать.",dict(event_id=eid, operation_id=plan["operation_id"], plan_digest="f"*64,activity_category="system")),
+                    ("codex-result","Проверка завершена","Codex проверил наблюдение. Изменение не потребовалось.",dict(event_id=task["event_id"],activity_category="development")),
+                ):
+                    panel.show_message(dict(id="notify:"+name, source="Dot",title=title,origin="remote_notification",
+                                            content_markdown=body,rich_response=dict(version=1,blocks=[dict(type="markdown",text=body)]),
+                                            accepted_at=stamp, persistent=False, delivery="queued", **context))
+                    for _ in range(10):
+                        QTest.qWait(35)
+                        if native_focus:
+                            assert win32gui.GetForegroundWindow() == foreground and win.visibility().name == "Minimized", name
+                    assert panel.overlay.grabWindow().save(str(target / (name + "-overlay.png")))
+                    panel.closeAnswer("dismissed")
+                if editor:
+                    editor.terminate()
+                    editor.wait(10)
+                    editor = None
+                    win.showNormal()
+            if expected == 1:
+                review = dest.parent / "review"
+                review.mkdir(exist_ok=True)
+                for index, (profile,name) in enumerate((
+                    ("marvin","dashboard-fullscreen"), ("covas","dashboard-fullscreen"), ("marvin","proposals"),
+                    ("marvin","chronology"), ("covas","policy"), ("covas","discovery-overlay"),
+                    ("marvin","operation-overlay"), ("covas","codex-result-overlay"), ("marvin","dashboard-running")
+                ),1):
+                    copyfile(dest/profile/(name+".png"),review/f"{index:02}-{profile}-{name}.png")
+                (review / "README.txt").write_text(
+                    "Окна работающего приложения. Все задачи, измерения, находки и предложения в этой серии "
+                    "получены из изолированных демонстрационных данных. Codex и операции Windows не запускались.",
+                    encoding="utf-8")
         finally:
+            if editor:
+                editor.terminate()
+                editor.wait(10)
             panel.close()
             app.processEvents()
 

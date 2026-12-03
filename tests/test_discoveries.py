@@ -79,7 +79,7 @@ class DiscoveryTests(unittest.TestCase):
         self.queue.notify()
         self.assertFalse(self.queue.page()["items"])
         snapshot = self.engine.snapshot()
-        self.assertEqual(snapshot["stats"], {"messages": 0, "research": 1, "delegations": 0})
+        self.assertEqual(snapshot["stats"], {"messages": 0, "research": 1, "delegations": 0, "new_findings": 0, "deferred_findings": 0})
         self.assertEqual(snapshot["research"][0]["state"], "no_finding")
         self.assertEqual(
             self.core.run(
@@ -101,7 +101,10 @@ class DiscoveryTests(unittest.TestCase):
             ),
             1,
         )
+        self.assertEqual(self.engine.snapshot()["stats"]["new_findings"], 1)
         self.queue.decide(did, "defer")
+        stats = self.engine.snapshot()["stats"]
+        self.assertEqual((stats["new_findings"], stats["deferred_findings"]), (0, 1))
         self.store.close()
         self.store = Store(self.dir, "dot")
         queue = self.create().discoveries

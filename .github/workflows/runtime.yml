@@ -337,6 +337,11 @@ jobs:
             uv run --no-sync --with pillow python tests/proactive_windows_capture.py "${{ runner.temp }}/response/initiative/$factor"
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Initiative-Windows-review
+          path: ${{ runner.temp }}/response/initiative/review
+          if-no-files-found: error
       - if: always()
         uses: actions/upload-artifact@v4
         with:

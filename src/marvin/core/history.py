@@ -94,6 +94,13 @@ class History:
             if row is None:
                 return {}
             payload = json.loads(row["payload"])
+            if payload.get("origin") == "remote_notification":
+                accepted = db.execute(
+                    "SELECT at FROM audit WHERE event='message.accept' AND object_id=? ORDER BY id LIMIT 1",
+                    (row["id"],),
+                ).fetchone()
+                if accepted:
+                    payload["accepted_at"] = accepted[0]
             if "stream" in payload:
                 payload["stream"]["state"] = effective_state(payload, time.time())
             if revision is not None:

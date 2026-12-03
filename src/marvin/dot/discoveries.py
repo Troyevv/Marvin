@@ -387,6 +387,7 @@ class Discoveries:
                     source="Dot",
                     title=item.repository,
                     discovery_id=did,
+                    activity_category=row["category"],
                     persistent=False,
                     priority="info",
                     expires_at=expires,
@@ -441,7 +442,7 @@ class Discoveries:
             raise ValueError("invalid_argument")
         rows = self.store.run(
             lambda db: db.execute(
-                """SELECT rowid AS seq,id,repo,state,updated,
+                """SELECT rowid AS seq,id,repo,state,created,updated,
             json_extract(body,'$.hypothesis') AS hypothesis,json_extract(body,'$.sha') AS sha,
             delegation_id,task_id,pr_url FROM discovery_queue WHERE state!='rejected' AND (?=0 OR rowid<?)
             ORDER BY rowid DESC LIMIT ?""",

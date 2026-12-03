@@ -39,11 +39,12 @@ ColumnLayout {
             Layout.fillWidth: true
             spacing: 2
             Txt {
-                text: "Dot"
+                text: monitor.tab === 4 ? "Инициатива Dot" : "Dot"
                 strong: true
                 size: 34
             }
             Txt {
+                visible: monitor.tab !== 4
                 text: "Персональный фоновый ассистент"
                 color: Theme.muted
                 Layout.fillWidth: true

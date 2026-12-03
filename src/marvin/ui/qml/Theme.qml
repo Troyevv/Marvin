@@ -112,7 +112,7 @@ QtObject {
                     edgpt_import: "Импорт журналов Elite Dangerous",
                     verify_storage: "Проверка хранилищ",
                     operation: "Системная операция"
-                })[s] || s;
+                })[s] || "Фоновая задача";
     }
     function error(s) {
         return ({

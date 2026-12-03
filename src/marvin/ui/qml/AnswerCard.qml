@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import "InitiativeView.js" as View
 
 Rectangle {
     id: card
@@ -8,14 +9,22 @@ Rectangle {
     property bool interactive: true
     property bool realOverlay: false
     property bool presented: true
-    readonly property bool fromDot: message.origin === "dot_reply"
+    readonly property bool initiative: message.origin === "remote_notification" && !!(message.event_id || message.discovery_id)
+    readonly property bool fromDot: message.origin === "dot_reply" || initiative
+    readonly property var op: message.operation_id ? (panel.state.action_center?.items || []).find(o => o.plan.operation_id === message.operation_id && o.digest === message.plan_digest) : null
+    readonly property var delegation: message.event_id ? (panel.dot.initiative?.delegations || []).find(d => d.event_id === message.event_id) : null
+    readonly property bool requiresDecision: initiative && (!!message.discovery_id || !!op)
+    readonly property string categoryLabel: message.discovery_id ? "Находка" : message.operation_id ? "Предложенная операция" :
+        delegation ? delegation.state === "succeeded" ? "Результат Codex" : delegation.state === "running" ? "Codex в работе" : Theme.status(delegation.state) + " · Codex" :
+        message.priority === "critical" ? "Важное предупреждение" : "Инициатива"
+    readonly property color accent: requiresDecision || message.priority === "critical" ? Theme.amber : Theme.blue
     readonly property bool revealing: body.revealing
     readonly property bool interacting: body.moving
     readonly property bool hovered: hover.hovered
     readonly property bool compactChrome: (panel.overlayGeometry.maxHeight || 510) < 200
     readonly property int inset: compactChrome ? 6 : width >= 610 ? 25 : 17
     readonly property int gap: compactChrome ? 2 : 9
-    readonly property real chromeHeight: 2 * inset + (discoveryActions.visible ? discoveryActions.implicitHeight + gap : 0) + 5 * gap + signalStrip.implicitHeight + header.implicitHeight + titleLabel.implicitHeight + divider.implicitHeight + footer.implicitHeight
+    readonly property real chromeHeight: 2 * inset + (discoveryActions.visible ? discoveryActions.implicitHeight + gap : 0) + (initiative ? 2 : 5) * gap + (signalStrip.visible ? signalStrip.implicitHeight : 0) + header.implicitHeight + (titleLabel.visible ? titleLabel.implicitHeight : 0) + (divider.visible ? divider.implicitHeight : 0) + (footer.visible ? footer.implicitHeight : 0)
     readonly property real naturalHeight: Math.ceil(chromeHeight + body.naturalHeight)
     readonly property int controlMinimum: Math.ceil(chromeHeight + panel.preferences.font * 1.45)
     function boundedHeight(limit) {
@@ -26,7 +35,7 @@ Rectangle {
     signal closeRequested(string reason)
     radius: 12
     color: Theme.surface
-    border.color: Theme.border
+    border.color: initiative ? Qt.tint(Theme.border, Qt.rgba(accent.r,accent.g,accent.b,.45)) : Theme.border
     readonly property string life: ({"open":"Обновляется", "complete":"Обновление завершено", "error":"Ошибка", "cancelled":"Отменено", "timeout":"Обновление прервано"})[message.stream?.state] || ""
     component Action: MarvinButton {
         implicitHeight: card.compactChrome ? 28 : 37
@@ -44,7 +53,13 @@ Rectangle {
             objectName: "answerHeader"
             Layout.fillWidth: true
             DotMark { visible: card.fromDot; implicitWidth: 32; implicitHeight: 32 }
-            Txt { visible: card.fromDot; text: "Dot"; strong: true; size: 19 }
+            ColumnLayout {
+                visible: card.fromDot; Layout.fillWidth: true; spacing: 1
+                Txt { text: "Dot"; strong: true; size: 19 }
+                Txt { visible: card.initiative; Layout.fillWidth: true; size: 14; color: Theme.muted
+                    text: [card.categoryLabel, View.labels[card.message.activity_category]].filter(Boolean).join(" · ") }
+            }
+            Txt { visible: card.initiative && !!card.message.accepted_at; text: Theme.stamp(card.message.accepted_at); color: Theme.muted; size: 13 }
             Brand { visible: !card.fromDot; implicitWidth: card.compactChrome ? 92 : 122; implicitHeight: card.compactChrome ? 22 : 29 }
             Rectangle {
                 visible: !!card.life; width: 5; height: 5; radius: Theme.warm ? 0 : 3
@@ -83,6 +98,7 @@ Rectangle {
         }
         SignalStage {
             id: signalStrip
+            visible: !card.initiative
             objectName: "answerSignal"
             z: 2
             Layout.fillWidth: true; implicitHeight: card.compactChrome ? 24 : 28
@@ -95,7 +111,7 @@ Rectangle {
             readonly property bool failed: ["error","timeout","cancelled"].includes(card.message.stream?.state) || (card.fromDot && card.message.dot_request?.state !== "answered")
             property bool awake: false
             property bool impulse: false
-            active: card.presented && !!card.message.title && (awake || card.realOverlay)
+            active: visible && card.presented && !!card.message.title && (awake || card.realOverlay)
             calm: !awake && !receiving && !card.revealing
             mode: failed ? "alert" : receiving && impulse ? "work" : "idle"
             energy: impulse ? 1.65 : receiving || card.revealing ? 1.15 : failed ? .62 : .48
@@ -126,10 +142,11 @@ Rectangle {
         }
         Txt {
             id: titleLabel
+            visible: !card.initiative || (!!text && text !== card.message.content_markdown)
             z: 2
             text: card.message.title || ""
             strong: true
-            size: card.compactChrome ? 18 : card.width >= 610 ? panel.preferences.font+11 : panel.preferences.font+7
+            size: card.initiative ? 16 : card.compactChrome ? 18 : card.width >= 610 ? panel.preferences.font+11 : panel.preferences.font+7
             font.letterSpacing: -.45
             Layout.fillWidth: true
             maximumLineCount: card.compactChrome ? 1 : 2
@@ -143,7 +160,7 @@ Rectangle {
             Layout.fillHeight: true
             textSize: panel.preferences.font
             rich: card.message.rich_response || ({})
-            dotRequest: card.fromDot ? card.message.dot_request : null
+            dotRequest: card.message.origin === "dot_reply" ? card.message.dot_request : null
             liveDelivery: card.realOverlay && !!card.message.id
             resumed: card.message.delivery === "displayed"
             animateDelivery: liveDelivery && panel.preferences.animations && panel.preferences.typingEnabled
@@ -154,22 +171,25 @@ Rectangle {
         }
         Rectangle {
             id: divider
+            visible: !card.initiative
             Layout.fillWidth: true
             implicitHeight: 1
             color: Theme.border
         }
         Flow {
             id: discoveryActions
-            visible: !!card.message.discovery_id
+            visible: card.initiative
             Layout.fillWidth: true
             Layout.preferredHeight: childrenRect.height
             spacing: 5
-            MarvinButton { enabled: card.interactive; text: "Отправить Codex"; onClicked: panel.discoveryDecision("send",card.message.discovery_id) }
-            MarvinButton { enabled: card.interactive; text: "Не сейчас"; onClicked: panel.discoveryDecision("defer",card.message.discovery_id) }
-            MarvinButton { enabled: card.interactive; text: "Подробнее"; onClicked: panel.openDiscovery(card.message.discovery_id) }
+            MarvinButton { visible: !!card.message.discovery_id; enabled: card.interactive; text: "Отправить Codex"; variant: "primary"; onClicked: panel.discoveryDecision("send",card.message.discovery_id) }
+            MarvinButton { visible: !!card.message.discovery_id; enabled: card.interactive; text: "Не сейчас"; onClicked: panel.discoveryDecision("defer",card.message.discovery_id) }
+            MarvinButton { visible: !!card.op; enabled: card.interactive; text: "Рассмотреть план"; variant: "primary"; onClicked: panel.reviewPlan(card.message.operation_id) }
+            MarvinButton { enabled: card.interactive; text: "Подробнее"; variant: "link"; onClicked: panel.openInitiativeMessage()  }
         }
         RowLayout {
             id: footer
+            visible: !card.initiative
             z: 2
             objectName: "answerFooter"
             Layout.fillWidth: true

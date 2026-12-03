@@ -199,7 +199,7 @@ ApplicationWindow {
         if (["degraded","disconnected"].includes(channel)) return "offline";
         if (panel.errorText || shell.modules.some(m => m.state === "degraded") || recent && tunnel.last_remote_outcome === "failed" || panel.state.pending_operation || recent && tunnel.last_remote_outcome === "permission_denied") return "alert";
         if (panel.answer.id && answerPopup.visible) return "answer";
-        if (shell.working) return "work";
+        if (panel.state.counts?.running ?? shell.working) return "work";
         if (recent && tunnel.last_remote_outcome === "received") return "listen";
         if (recent && tunnel.last_remote_outcome === "succeeded") return "done";
         return "idle";

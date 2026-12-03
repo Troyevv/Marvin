@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import "InitiativeView.js" as View
 
 ColumnLayout {
     id: hub
@@ -7,13 +8,8 @@ ColumnLayout {
     readonly property var snapshot: controller.snapshot.initiative || ({})
     readonly property var p: snapshot.policy || ({})
     readonly property var sub: snapshot.subscription || ({})
-    readonly property var labels: ({ development:"Разработка", games:"Игры", system:"Система", news:"Новости", everyday:"Общение", calendar:"Календарь", tasks:"Задачи" })
-    readonly property var modes: [
-        ["off", "Только ответы", "Отвечает, когда вы обращаетесь к Dot."],
-        ["important", "Важные уведомления", "Сообщает о важных событиях в выбранных категориях."],
-        ["active", "Активный помощник", "Замечает новые события и может исследовать разрешённые проекты."],
-        ["companion", "Проактивный компаньон", "Также следит за развитием событий и предлагает продолжить обсуждение."]
-    ]
+    readonly property var labels: View.labels
+    readonly property var modes: View.modes
     readonly property var mode: modes.find(m => m[0] === p.level)
     readonly property bool wide: width >= 720
     spacing: 12
@@ -43,41 +39,41 @@ ColumnLayout {
     }
     Component {
         id: overview
-        GridLayout {
-            columns: hub.wide ? 2 : 1
-            uniformCellWidths: true
-            columnSpacing: 12
-            rowSpacing: 12
-            Card {
-                Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
-                pad: 15; spacing: 5
-                Txt { text: "Режим инициативы"; color: Theme.muted }
-                Txt { text: hub.mode?.[1] || "Нет данных"; size: 22; strong: true; Layout.fillWidth: true }
-                Txt { text: hub.mode?.[2] || ""; Layout.fillWidth: true }
-                Txt {
-                    Layout.fillWidth: true
-                    color: Theme.muted
-                    text: !hub.controller.dotOn ? "Dot выключен" : hub.p.paused_until > Date.now()/1000 ? "Инициатива на паузе" :
-                          hub.sub.subscribed ? "Dot включён · доставка подключена" : "Dot включён · доставка не подключена"
+        ColumnLayout {
+            id: proposals
+            spacing: 10
+            readonly property var queue: hub.snapshot.operations || ({})
+            readonly property var stats: hub.snapshot.stats || ({})
+            readonly property var decisions: hub.snapshot.pending_operations || queue
+            readonly property int pending: decisions.pending || 0
+            readonly property int fresh: stats.new_findings ?? (hub.snapshot.discoveries?.items || []).filter(f => f.state === "new").length
+            readonly property int deferred: stats.deferred_findings ?? (hub.snapshot.discoveries?.items || []).filter(f => f.state === "deferred").length
+            property bool showHistory: false
+            GridLayout {
+                Layout.fillWidth: true; columns: hub.wide ? 2 : 1; rowSpacing: 6
+                ColumnLayout {
+                    Layout.fillWidth: true; spacing: 3
+                    Txt { Layout.fillWidth: true; strong: true; size: 19; text: hub.mode?.[1] || "Режим неизвестен" }
+                    Txt { Layout.fillWidth: true; color: Theme.muted
+                        text: !hub.controller.dotOn ? "Dot выключен" : hub.p.paused_until > Date.now()/1000 ? "Инициатива на паузе" :
+                              View.delivery(hub.snapshot.subscription) }
+                    MarvinButton { visible: !!hub.sub.pending_url; text: "Проверить получателя"; onClicked: shell.initiativeSection = 2 }
                 }
-                MarvinButton { visible: !!hub.sub.pending_url; text: "Проверить получателя"; onClicked: shell.initiativeSection = 2 }
+                Txt { Layout.fillWidth: true; color: Theme.muted; text: "За 24 часа   ·   Сообщения  " + (proposals.stats.messages ?? "—")
+                      + "   ·   Исследования  " + (proposals.stats.research ?? "—") + "   ·   Codex  " + (proposals.stats.delegations ?? "—") }
             }
-            Card {
-                Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
-                pad: 15; spacing: 6
-                Txt { text: "За последние 24 часа"; strong: true; size: 18 }
-                Repeater {
-                    model: [["messages","Инициативные сообщения"],["research","Самостоятельные исследования"],["delegations","Задачи Codex"]]
-                    RowLayout {
-                        required property var modelData
-                        Layout.fillWidth: true
-                        Txt { text: modelData[1]; Layout.fillWidth: true }
-                        Txt { text: String(hub.snapshot.stats?.[modelData[0]] ?? "—"); size: 19; strong: true }
-                    }
-                }
-            }
-            ActionCenter { Layout.fillWidth: true; Layout.alignment: Qt.AlignTop; queue: hub.snapshot.operations || ({}) }
-            DotDiscoveries { Layout.fillWidth: true; Layout.alignment: Qt.AlignTop; initiative: hub.snapshot }
+            Txt { Layout.fillWidth: true; text: "Требуют решения  ·  " + (proposals.pending + proposals.fresh); strong: true; size: 21 }
+            Txt { visible: proposals.pending + proposals.fresh === 0; text: "Новых предложений нет"; color: Theme.muted }
+            ActionCenter { Layout.fillWidth: true; queue: proposals.decisions }
+            MarvinButton { visible: !!proposals.decisions.next_cursor; text: "Ещё ожидающие операции"; onClicked: { shell.initiativePendingOnly = true; panel.dotAction("initiative_page",String(proposals.decisions.next_cursor),{}) } }
+            DotDiscoveries { objectName: "discoveryQueue"; Layout.fillWidth: true; initiative: hub.snapshot; group: "new" }
+            Txt { Layout.fillWidth: true; text: "Отложенные  ·  " + proposals.deferred; strong: true; size: 18 }
+            DotDiscoveries { Layout.fillWidth: true; initiative: hub.snapshot; group: "deferred" }
+            MarvinButton { text: proposals.showHistory ? "Свернуть историю" : "История предложений"; glyph: proposals.showHistory ? "caret-down" : "caret-right"; variant: "link"; onClicked: { proposals.showHistory = !proposals.showHistory; shell.initiativePendingOnly = false; panel.dotAction("read","",{}) } }
+            ActionCenter { visible: proposals.showHistory; Layout.fillWidth: true; history: true; queue: proposals.queue }
+            DotDiscoveries { visible: proposals.showHistory || !!hub.snapshot.selected_discovery; Layout.fillWidth: true; initiative: hub.snapshot; group: "history" }
+            MarvinButton { visible: proposals.showHistory && !!proposals.queue.next_cursor; text: "Более ранние операции"; onClicked: panel.dotAction("initiative_page",String(proposals.queue.next_cursor),{}) }
+            MarvinButton { visible: !!hub.snapshot.discoveries?.next_cursor; text: "Более ранние находки"; onClicked: panel.dotAction("discovery_page",String(hub.snapshot.discoveries.next_cursor),{}) }
         }
     }
     Component { id: activity; InitiativeActivity { scope: hub } }

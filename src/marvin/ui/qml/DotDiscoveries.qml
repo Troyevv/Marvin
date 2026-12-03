@@ -1,52 +1,50 @@
 import QtQuick
 import QtQuick.Layouts
+import "InitiativeView.js" as View
 
-Card {
+ColumnLayout {
     id: list
-    pad: 14; spacing: 8
-    objectName: "discoveryQueue"
     required property var initiative
-    readonly property var page: initiative.discoveries || ({})
-    property bool expanded: false
+    required property string group
     property var selected: null
     property string confirmDelete: ""
-    readonly property var stateLabels: ({new:"Новая",deferred:"Отложена",awaiting_consent:"Доступно задание для ручного запуска",
-        analyzing:"Исследуется",fixing:"Готовится исправление",pr_created:"PR создан",not_confirmed:"Гипотеза не подтвердилась",failed:"Ошибка"})
+    readonly property var rows: (initiative.discoveries?.items || []).filter(f => group === "new" ? f.state === "new" : group === "deferred" ? f.state === "deferred" : !["new","deferred"].includes(f.state))
     readonly property var checks: ({unknown:"нет подтверждённых данных",clear:"совпадений не найдено",match:"есть совпадение"})
-    Component.onCompleted: if (initiative.selected_discovery) selected = initiative.selected_discovery
-    onInitiativeChanged: if (initiative.selected_discovery) selected = initiative.selected_discovery
-    RowLayout {
-        Layout.fillWidth: true
-        DotMark { Layout.preferredWidth: 36; Layout.preferredHeight: 36 }
-        Txt { text: "Находки Dot"; strong: true; size: 20; Layout.fillWidth: true }
+    function syncSelection() {
+        const requested = initiative.selected_discovery
+        if (requested) {
+            const state = requested.state || rows.find(r => r.id === requested.id)?.state
+            selected = (state === "new" ? "new" : state === "deferred" ? "deferred" : "history") === group ? requested : null
+        }
+        else if (selected && rows.some(r => r.id === selected.id && r.state !== selected.state)) selected = null
     }
-    Txt { visible: !(list.page.items || []).length; text: "Сохранённых находок пока нет."; color: Theme.muted }
+    Component.onCompleted: syncSelection()
+    onInitiativeChanged: Qt.callLater(syncSelection)
+    spacing: 6
     Repeater {
-        model: list.expanded ? (list.page.items || []) : (list.page.items || []).slice(0,3)
-        ColumnLayout {
+        model: list.rows
+        ProposalRow {
             id: row
             required property var modelData
             Layout.fillWidth: true
-            Rectangle { implicitHeight: 1; Layout.fillWidth: true; color: Theme.border }
-            Txt { text: row.modelData.repo + " · " + row.modelData.sha.slice(0,8); strong: true; Layout.fillWidth: true }
-            Txt { text: row.modelData.hypothesis; Layout.fillWidth: true }
-            Txt { text: list.stateLabels[row.modelData.state] || row.modelData.state; color: Theme.muted }
-            Flow {
-                Layout.fillWidth: true; Layout.preferredHeight: childrenRect.height; spacing: 5
-                MarvinButton { text: "Подробнее"; onClicked: panel.dotAction("discovery_details",row.modelData.id,{}) }
-                MarvinButton { text: "Отправить Codex"; visible: ["new","deferred","failed"].includes(row.modelData.state); onClicked: panel.discoveryDecision("send",row.modelData.id) }
-                MarvinButton { text: "Не сейчас"; visible: row.modelData.state === "new"; onClicked: panel.discoveryDecision("defer",row.modelData.id) }
+            glyph: "magnifying-glass"; title: modelData.repo; summary: modelData.hypothesis
+            source: "Исследование Dot"; timestamp: modelData.updated || modelData.created || 0
+            status: View.findingStates[modelData.state] || "Нет данных"
+            actions: [
+                MarvinButton { text: "Отправить Codex"; variant: "primary"; visible: ["new","deferred","failed"].includes(row.modelData.state); onClicked: panel.discoveryDecision("send",row.modelData.id) },
+                MarvinButton { text: "Не сейчас"; visible: row.modelData.state === "new"; onClicked: panel.discoveryDecision("defer",row.modelData.id) },
+                MarvinButton { text: "Подробнее"; variant: "link"; onClicked: panel.dotAction("discovery_details",row.modelData.id,{}) },
                 MarvinButton {
+                    visible: list.group !== "new" && !["analyzing","fixing"].includes(row.modelData.state)
                     text: list.confirmDelete === row.modelData.id ? "Подтвердить удаление" : "Удалить"
                     onClicked: {
                         if (list.confirmDelete === row.modelData.id) {
-                            if (list.selected?.id === row.modelData.id) list.selected = null
                             panel.discoveryDecision("delete",row.modelData.id)
                             list.confirmDelete = ""
                         } else list.confirmDelete = row.modelData.id
                     }
                 }
-            }
+            ]
         }
     }
     ColumnLayout {
@@ -77,6 +75,4 @@ Card {
         MarvinButton { visible: !!list.selected?.handoff; text: "Скопировать задание"; onClicked: panel.copy(list.selected.handoff) }
         MarvinButton { text: "Свернуть подробности"; onClicked: list.selected = null }
     }
-    MarvinButton { visible: (list.page.items || []).length > 3; text: list.expanded ? "Свернуть список" : "Все находки"; onClicked: list.expanded = !list.expanded }
-    MarvinButton { visible: list.expanded && !!list.page.next_cursor; text: "Более ранние находки"; onClicked: panel.dotAction("discovery_page",String(list.page.next_cursor),{}) }
 }

@@ -512,7 +512,7 @@ class SignificantEvents(EventSubscription):
                 history=[
                     dict(row)
                     for row in db.execute(
-                        """SELECT id,provider,kind,category,observed,state,first_sent,reply_by,message_id,operation_id,plan_digest
+                        """SELECT id,provider,kind,category,observed,expires,priority,state,first_sent,reply_by,message_id,operation_id,plan_digest
                 FROM significant_events WHERE state!='suppressed' ORDER BY created DESC LIMIT 100"""
                     )
                 ],
@@ -524,7 +524,9 @@ class SignificantEvents(EventSubscription):
                 ],
                 stats=dict(db.execute(
                     """SELECT (SELECT count(*) FROM discovery_research WHERE created>=?) AS research,
-                              (SELECT count(*) FROM delegations WHERE created>=?) AS delegations""",
+                              (SELECT count(*) FROM delegations WHERE created>=?) AS delegations,
+                              (SELECT count(*) FROM discovery_queue WHERE state='new') AS new_findings,
+                              (SELECT count(*) FROM discovery_queue WHERE state='deferred') AS deferred_findings""",
                     (since, since),
                 ).fetchone()),
                 delegations=[

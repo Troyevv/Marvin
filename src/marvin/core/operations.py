@@ -253,7 +253,8 @@ class Operations:
             pending = db.execute("SELECT count(*) FROM operations WHERE owner=? AND state='awaiting_approval'",
                                  (self.profile,)).fetchone()[0]
             limit = 3 if compact else 20
-            rows = db.execute("""SELECT o.id,o.rowid AS sequence,p.source,p.observed,p.reason,p.event_id
+            rows = db.execute("""SELECT o.id,o.rowid AS sequence,p.source,p.observed,p.reason,p.event_id,
+                (SELECT at FROM audit WHERE event='operation.prepared' AND object_id=o.id ORDER BY id LIMIT 1) AS proposed_at
                 FROM operations o LEFT JOIN operation_proposals p ON o.id=p.operation_id AND o.digest=p.digest
                 WHERE o.owner=? AND (?=0 OR o.state='awaiting_approval') AND (?=0 OR o.rowid<?)
                 ORDER BY o.rowid DESC LIMIT ?""",(self.profile,int(compact or pending_only),before,before,limit+1)).fetchall()
@@ -261,7 +262,7 @@ class Operations:
             for row in rows[:limit]:
                 op = self._view(db,row["id"])
                 items.append(dict(op.model_dump(mode="json"), source=row["source"], observed=row["observed"],
-                                  reason=row["reason"], event_id=row["event_id"]))
+                                  reason=row["reason"], event_id=row["event_id"], proposed_at=row["proposed_at"]))
             return dict(pending=pending,items=items,next_cursor=rows[limit-1]["sequence"] if len(rows)>limit else None)
         return self.core.run(read)
 

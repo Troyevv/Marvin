@@ -750,6 +750,18 @@ class RuntimePanel(QObject):
         self.review_id = oid
         self.last_events = 0
 
+    @Slot()
+    def openInitiativeMessage(self):
+        message = self.message.copy()
+        self.closeAnswer("dismissed")
+        self.reveal()
+        if message.get("discovery_id"):
+            self.openDiscovery(message["discovery_id"])
+        elif message.get("operation_id"):
+            self.operationDetails(message["operation_id"])
+        elif message.get("id"):
+            self.messageDetails(message["id"])
+
     @Slot(str)
     def openDiscovery(self, did):
         self.reveal()
@@ -1492,6 +1504,8 @@ class RuntimePanel(QObject):
     def show_message(self, message):
         if not self.overlay.isVisible() or message.get("id") != self.message.get("id"):
             self.active_display = self.foreground_display()
+        if message.get("event_id") or message.get("discovery_id"):
+            self.dotAction("read", "", {})
         self.message = message
         self.acked = None
         self.messageChanged.emit()

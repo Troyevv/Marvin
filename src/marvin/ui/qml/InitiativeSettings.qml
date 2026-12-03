@@ -133,14 +133,16 @@ GridLayout {
         Group {
             title: "Самостоятельные исследования"
             Toggle { title: "Разрешить Dot выбирать тему"; setting: "discovery" }
-            Txt { text: "Разрешённые проекты"; color: Theme.muted }
+            Field { title: "Интервал исследований"; setting: "research_interval"; minimum: 60; maximum: 86400; format: "duration" }
+        }
+        Group {
+            title: "Разрешённые проекты"
             Entry {
                 Layout.fillWidth: true; Accessible.name: "Разрешённые проекты через запятую"
                 placeholderText: "owner/repo, owner/project"
                 text: (form.policy.repositories || []).join(", ")
                 onEditingFinished: form.scope.save("repositories", text.split(",").map(x => x.trim()).filter(Boolean))
             }
-            Field { title: "Интервал исследований"; setting: "research_interval"; minimum: 60; maximum: 86400; format: "duration" }
         }
         Group {
             title: "Делегирование Codex"

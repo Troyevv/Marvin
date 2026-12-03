@@ -206,6 +206,17 @@ class Jobs:
 
         return self.core.run(select)
 
+    def dashboard_counts(self):
+        # The primary job and counters must describe the same profile at the same instant.
+        return self.core.run(lambda db: dict(db.execute(
+            """SELECT count(*) FILTER (WHERE state='succeeded') AS finished,
+                      count(*) FILTER (WHERE state IN ('queued','running')) AS active,
+                      count(*) FILTER (WHERE state='running') AS running,
+                      (SELECT kind FROM jobs WHERE owner=? AND state='running'
+                       ORDER BY created, rowid LIMIT 1) AS primary_kind
+               FROM jobs WHERE owner=?""", (self.owner, self.owner)
+        ).fetchone()))
+
     def recent(self):
         return self.core.run(
             lambda db: [

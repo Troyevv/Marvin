@@ -169,6 +169,23 @@ class ServicesTest(unittest.IsolatedAsyncioTestCase):
             self.addCleanup(store.close)
         self.jobs = Jobs(self.stores, self.profile)
 
+    def test_dashboard_primary_is_running_and_profile_scoped(self):
+        oldest = self.jobs.submit("backup", "oldest")
+        next_job = self.jobs.submit("verify_storage", "next")
+        self.jobs.submit("verify_storage", "queued")
+        other = Jobs(self.stores, self.profile / "other").submit("backup", "other")
+        core = self.jobs.core
+        core.run(lambda db: db.execute(
+            "UPDATE jobs SET state='running' WHERE id IN (?,?,?)", (oldest, next_job, other)
+        ))
+        self.assertEqual(self.jobs.dashboard_counts(), {
+            "active": 3, "running": 2, "finished": 0, "primary_kind": "backup"
+        })
+        core.run(lambda db: db.execute("UPDATE jobs SET state='succeeded' WHERE id=?", (oldest,)))
+        self.assertEqual(self.jobs.dashboard_counts()["primary_kind"], "verify_storage")
+        core.run(lambda db: db.execute("UPDATE jobs SET state='cancelled' WHERE id=?", (next_job,)))
+        self.assertIsNone(self.jobs.dashboard_counts()["primary_kind"])
+
     async def test_recovery_and_result(self):
         safe = self.jobs.submit("verify_storage", "mcp-safe")
         uncertain = self.jobs.submit("backup", "local")
