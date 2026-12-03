@@ -74,7 +74,7 @@ def prepare_hosted_desktop():
         if not (any("privacy settings" in name.lower() for name in names)
                 or any(b.window_text() == "Learn more" for b in buttons)):
             raise RuntimeError("Unexpected first-run page on the hosted Windows image")
-        advance = next((b for b in buttons if b.window_text() in ("Next", "Accept")), None)
+        advance = next((b for b in buttons if b.window_text().split(",", 1)[0].strip() in ("Next", "Accept")), None)
         if advance is None:
             raise RuntimeError("The privacy page has no Next or Accept button")
         advance.click_input()
