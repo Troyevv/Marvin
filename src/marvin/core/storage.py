@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pysqlite3 as sql
 
+from marvin.edgpt.schema import MIGRATION as EDGPT_MIGRATION
+
 from .models import Receipt, now
 
 SCHEMAS = {
@@ -45,6 +47,7 @@ SCHEMAS = {
             (
                 "CREATE TABLE source_health (source TEXT PRIMARY KEY, available INTEGER NOT NULL, modified_ns INTEGER, size INTEGER, observed TEXT NOT NULL, revision INTEGER NOT NULL)",
             ),
+            EDGPT_MIGRATION,
         ),
     ),
     "system": (
@@ -103,6 +106,8 @@ class Store:
             if self.db.execute("pragma journal_mode=WAL").fetchone()[0] != "wal":
                 raise RuntimeError("Для профиля требуется поддержка SQLite WAL")
             self.db.execute("pragma synchronous=FULL")
+            if name == "edgpt":
+                self.db.execute("pragma foreign_keys=ON")
             if version and version < len(migrations):
                 snapshot(
                     self.db,

@@ -368,9 +368,10 @@ Card {
                 enabled: section.moduleEnabled
                 onClicked: section.journalRequested()
             }
-            MarvinButton {
-                text: "Импортировать историю · R2"
-                enabled: false
+            Txt {
+                text: "История импортируется автоматически"
+                color: Theme.muted
+                size: 13
             }
         }
     }

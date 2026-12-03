@@ -52,7 +52,9 @@ def check():
                                 }
                             },
                         ),
-                        dict(name="edgpt", state="running"),
+                        dict(name="edgpt", state="running", collecting=True,
+                             collector={"done": 2, "total": 3, "records": 127,
+                                        "last_event": {"event": "UnknownSyntheticEvent"}}),
                     ]
                 )
             )
@@ -139,6 +141,10 @@ def check():
             QTest.qWait(60)
             assert visual_item(w, "section-location").isVisible()
             assert not any(item == "Beta" for item in visible_text(w.contentItem()))
+            click(w, "tab-5")
+            QTest.qWait(70)
+            facts = visible_text(visual_item(w,"section-collection"))
+            assert {"2 / 3", "127", "UnknownSyntheticEvent", "Импорт истории"} <= set(facts), facts
         finally:
             p.close()
 

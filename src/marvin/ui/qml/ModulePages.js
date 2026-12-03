@@ -31,8 +31,8 @@ const edgpt = [
     [[part("missions","missions","Активные миссии",{icon:"crosshair"})]],
     [[kpi("playtime","В игре за 7 дней","timer"),kpi("balance","Изменение кредитов","coins"),kpi("visited","Систем посещено","planet")],
      [table("sessions","Сессии и изменения",["Сессия","Длительность","Кредиты","Материалы","Покрытие"],{actions:["Сравнить период"]})]],
-    [[table("sources","Источники игры",["Источник","Последнее наблюдение","Данные","Состояние"],{subtitle:"Сборщик работает независимо от соединения с ChatGPT."})],
-     [part("journal","journal","Журналы и импорт")]],
+    [[part("journal","journal","Журналы и импорт"),part("collection","pairs","Состояние сборщика",{labels:["Сборщик","Файлы в каталоге","События в базе","Последнее принятое событие","Время события","Хранилище с WAL","Последняя сверка каталога","Перерыв наблюдения снимков","Незавершённые хвосты","Повреждённые записи в базе","Ошибка чтения"]})],
+     [table("sources","Источники игры",["Источник","Последнее наблюдение","Данные","Состояние"],{subtitle:"Сборщик работает независимо от соединения с ChatGPT."})]],
     []
 ];
 function groups(module, tab) { return (module === "system" ? system : edgpt)[tab] || []; }
@@ -55,7 +55,22 @@ function measurement(key, h, module, disks, drive, state) {
             detail: [d.type, d.system ? "системный" : ""].filter(Boolean).join(" · ")
         });
     })};
-    case "sources": return {rows:[["Status.json",module.source_time || "—",module.revision ? "Ревизия " + module.revision : "—",{text:module.source_available == null ? "Нет наблюдения" : module.source_available ? "Доступен" : "Нет источника",badge:true,tone:module.source_available ? "success" : "warning"}]]};
+    case "collection": {
+        const c = module.collector || {};
+        const d = c.last_damage;
+        const error = module.error || c.error || (d ? d.filename + " · байт " + d.position + " · " + d.error : "—");
+        const label = !module.collecting ? "Остановлен" : (module.error || c.error) ? "Ошибка · повтор чтения" :
+                        c.complete ? "Наблюдение" : "Импорт истории";
+        return {fields:fields([label, c.total == null ? "—" : c.done + " / " + c.total,
+            String(c.records ?? "—"), c.last_event?.event || "—", c.last_event?.source_time || "—",
+            c.storage_bytes == null ? "—" : (c.storage_bytes / 1048576).toFixed(2) + " МиБ",
+            c.scan_time || "—", c.last_gap ? c.last_gap.last_poll + " — " + c.last_gap.resumed : "—", String(c.pending ?? "—"), String(c.damaged ?? "—"), error])};
+    }
+    case "sources": return {rows:(module.collector?.sidecars || []).map(s => [s.name, s.observed_at,
+        s.latest == null ? "—" : s.source_time || "Время игры неизвестно",
+        {text:!module.collecting ? "Сбор остановлен" : s.status === "ok" ? "Прочитан" :
+            s.status === "missing" ? (s.latest ? "Последний известный · файл отсутствует" : "Файл отсутствует") : s.status,
+            badge:true,tone:s.status === "ok" && module.collecting ? "success" : "warning"}])};
     case "journal": return {path:module.source_directory};
     default: return {};
     }

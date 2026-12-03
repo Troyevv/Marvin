@@ -39,7 +39,7 @@ Rectangle {
             }
             ColumnLayout {
                 Layout.fillWidth:true
-                Txt { text:instrument.module.sections?.location?.value || "Позиция неизвестна"; strong:true;Layout.fillWidth:true }
+                Txt { text:instrument.module.sections?.location?.value || (instrument.module.collector?.last_event?.event ? "Последнее событие · " + instrument.module.collector.last_event.event : "Ожидание событий"); strong:true;Layout.fillWidth:true }
                 Txt { text:instrument.module.game_running === true ? "Игра запущена" : instrument.module.game_running === false ? "Игра закрыта" : "Сеанс не наблюдается"; color:instrument.ink;size:13;Layout.fillWidth:true }
             }
         }

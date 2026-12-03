@@ -52,14 +52,14 @@ ColumnLayout {
             subtitle: m.description || ""
         }
         Badge {
-            text: m.state === "running" ? "● Активен" : "Отключён"
+            text: m.state === "degraded" ? "Ошибка" : m.state === "running" ? "● Активен" : "Отключён"
             ink: m.state === "running" ? Theme.green : Theme.muted
         }
         Switcher {
             label: "Включить модуль"
-            checked: m.state === "running"
+            checked: detail.ed ? !!m.collecting : m.state === "running"
             enabled: !panel.action
-            onClicked: panel.module(shell.moduleId, m.state !== "running")
+            onClicked: panel.module(shell.moduleId, detail.ed ? !m.collecting : m.state !== "running")
         }
     }
     ModuleInstrument { module:detail.m; Layout.fillWidth:true }
@@ -109,7 +109,7 @@ ColumnLayout {
                     Layout.fillHeight: true
                     spec: modelData
                     observation: detail.observation(spec.id)
-                    moduleEnabled: detail.m.state === "running"
+                    moduleEnabled: detail.ed ? !!detail.m.collecting : detail.m.state === "running"
                     stage: detail.ed ? "R2" : "R3"
                     onJournalRequested: panel.chooseJournal()
                     onOpenTab: index => detail.tab = index

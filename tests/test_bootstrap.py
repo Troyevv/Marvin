@@ -105,6 +105,7 @@ class BootstrapTest(unittest.TestCase):
         self.assertEqual(ipc.request(self.profile, "status")["ui_pid"], ui)
         os.kill(ui, signal.SIGTERM)
         eventually(lambda: ipc.request(self.profile, "status")["ui_pid"] is None)
+        (self.profile / "Journal.01.log").write_bytes(b'{"event":"WhileUiClosed"}\n')
         (self.profile / "Status.json").write_text("{}")
 
         def seen():
@@ -119,6 +120,10 @@ class BootstrapTest(unittest.TestCase):
             self.assertEqual(
                 db.execute("SELECT size FROM source_health").fetchone()[0], 2
             )
+        def imported():
+            with closing(pysqlite3.connect(self.profile / "edgpt.sqlite")) as db:
+                return db.execute("SELECT count(*) FROM raw_events WHERE event='WhileUiClosed'").fetchone()[0]
+        eventually(imported)
         ipc.request(self.profile, "open_ui")
         new = ipc.request(self.profile, "status")
         self.assertEqual(new["pid"], pid)

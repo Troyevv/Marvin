@@ -41,7 +41,7 @@ class Jobs:
                 return old["id"]
             if (
                 db.execute(
-                    "SELECT count(*) FROM jobs WHERE state IN ('running','queued')"
+                    "SELECT count(*) FROM jobs WHERE kind<>'edgpt_import' AND state IN ('running','queued')"
                 ).fetchone()[0]
                 >= 16
             ):
@@ -56,6 +56,40 @@ class Jobs:
             return job_id
 
         return self.core.run(insert)
+
+    def import_progress(self, job, source, done, total, state, error=None):
+        """Mirror the collector's progress. EDGPT offsets are authoritative on recovery."""
+        result = (
+            json.dumps({"source_id": source, "store": "edgpt.sqlite"})
+            if state == "succeeded"
+            else None
+        )
+        timestamp = now()
+
+        def update(db):
+            db.execute(
+                """INSERT INTO jobs(id,owner,kind,params,state,checkpoint,result,error,created,updated)
+                   VALUES(?,?,'edgpt_import',?,?,?,?,?,?,?)
+                   ON CONFLICT(id) DO UPDATE SET params=excluded.params,state=excluded.state,
+                   checkpoint=excluded.checkpoint,result=excluded.result,error=excluded.error,
+                   updated=excluded.updated WHERE jobs.state<>'succeeded' AND
+                   (jobs.state,jobs.params,jobs.checkpoint,jobs.error) IS NOT
+                   (excluded.state,excluded.params,excluded.checkpoint,excluded.error)""",
+                (
+                    job,
+                    self.owner,
+                    str(total),
+                    state,
+                    done,
+                    result,
+                    error,
+                    timestamp,
+                    timestamp,
+                ),
+            )
+            return db.execute("SELECT state FROM jobs WHERE id=?", (job,)).fetchone()[0]
+
+        return self.core.run(update)
 
     def linked_operation(self, job_id):
         return (
@@ -79,7 +113,7 @@ class Jobs:
 
         def fetch(db):
             row = db.execute(
-                "SELECT id,kind,state,checkpoint,result,error,updated,CASE WHEN kind='operation' THEN (SELECT count(*) FROM operation_steps WHERE operation_id=jobs.params) ELSE 3 END AS total FROM jobs WHERE id=? AND owner=? AND (?=0 OR request_key LIKE 'mcp-%')",
+                "SELECT id,kind,state,checkpoint,result,error,updated,CASE WHEN kind='operation' THEN (SELECT count(*) FROM operation_steps WHERE operation_id=jobs.params) WHEN kind='edgpt_import' THEN CAST(params AS INTEGER) ELSE 3 END AS total FROM jobs WHERE id=? AND owner=? AND (?=0 OR request_key LIKE 'mcp-%')",
                 (job_id, self.owner, remote),
             ).fetchone()
             if row is None:
@@ -125,7 +159,7 @@ class Jobs:
             rows = db.execute(
                 f"""SELECT rowid,id,kind,state,checkpoint,error,updated,
                 CASE WHEN kind='operation' THEN (SELECT count(*) FROM operation_steps WHERE operation_id=jobs.params)
-                ELSE 3 END AS total FROM jobs WHERE owner=? AND (?=0 OR rowid<?)
+                WHEN kind='edgpt_import' THEN CAST(params AS INTEGER) ELSE 3 END AS total FROM jobs WHERE owner=? AND (?=0 OR rowid<?)
                 AND {filters[category]} ORDER BY rowid DESC LIMIT 21""",
                 (self.owner, before, before),
             ).fetchall()
@@ -141,7 +175,7 @@ class Jobs:
             lambda db: [
                 dict(r)
                 for r in db.execute(
-                    "SELECT id,kind,state,checkpoint,error,CASE WHEN kind='operation' THEN (SELECT count(*) FROM operation_steps WHERE operation_id=jobs.params) ELSE 3 END AS total FROM jobs WHERE owner=? ORDER BY created DESC LIMIT 12",
+                    "SELECT id,kind,state,checkpoint,error,CASE WHEN kind='operation' THEN (SELECT count(*) FROM operation_steps WHERE operation_id=jobs.params) WHEN kind='edgpt_import' THEN CAST(params AS INTEGER) ELSE 3 END AS total FROM jobs WHERE owner=? ORDER BY created DESC LIMIT 12",
                     (self.owner,),
                 )
             ]
@@ -165,6 +199,11 @@ class Jobs:
         def update(db):
             if authorize:
                 authorize()
+            kind = db.execute(
+                "SELECT kind FROM jobs WHERE id=? AND owner=?", (job_id, self.owner)
+            ).fetchone()
+            if kind and kind[0] == "edgpt_import" and not remote:
+                raise ValueError("Для приостановки сбора выключите модуль EDGPT")
             changed = db.execute(
                 "UPDATE jobs SET cancel_requested=1,state=CASE WHEN state='queued' THEN 'cancelled' ELSE state END,updated=? WHERE id=? AND owner=? AND (?=0 OR request_key LIKE 'mcp-%') AND state IN ('queued','running')",
                 (now(), job_id, self.owner, remote),
