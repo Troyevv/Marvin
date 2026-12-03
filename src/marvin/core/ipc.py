@@ -56,6 +56,22 @@ class RetryComponent(Model):
     panel_token: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
 
 
+class CodexPage(RetryComponent):
+    op: Literal["codex_page", "codex_refresh"]
+    before: Annotated[int, Field(ge=0, le=2**63-1)] = 0
+
+
+class CodexTask(RetryComponent):
+    op: Literal["codex_task"]
+    id: Id
+
+
+class CodexSelection(RetryComponent):
+    op: Literal["codex_selection"]
+    model: Annotated[str, Field(max_length=128)]
+    effort: Annotated[str, Field(max_length=32)]
+
+
 class JournalFolder(RetryComponent):
     op: Literal["journal_folder"]
     path: Annotated[str, Field(min_length=1, max_length=2048)]
@@ -116,6 +132,9 @@ Command = Annotated[
     | ModuleRequest
     | Decision
     | Retention
+    | CodexPage
+    | CodexTask
+    | CodexSelection
     | JournalFolder
     | PanelRead
     | TaskList

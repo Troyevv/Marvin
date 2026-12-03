@@ -41,6 +41,7 @@ ERRORS = {
 class Gateway(FastMCP):
     def __init__(self, *args, probe, **kwargs):
         self.probe = probe
+        self.errors = ERRORS.copy()
         self.grants = {}
         self.parameters = {}
         super().__init__(*args, **kwargs)
@@ -108,13 +109,13 @@ class Gateway(FastMCP):
                 if isinstance(cause, TimeoutError):
                     code = "timeout"
                     break
-                if isinstance(cause, ValueError) and str(cause) in ERRORS:
+                if isinstance(cause, ValueError) and str(cause) in self.errors:
                     code = str(cause)
                     break
                 cause = cause.__cause__
             if tunnel is not None:
                 tunnel.request_finished(tag, request_id, code)
-            error = Failure(request_id=request_id, code=code, message=ERRORS[code])
+            error = Failure(request_id=request_id, code=code, message=self.errors[code])
             return CallToolResult(
                 isError=True,
                 content=[TextContent(type="text", text=error.model_dump_json())],

@@ -1,0 +1,208 @@
+"""Subscription-independent adapter, consent, recovery and Gateway regressions."""
+
+import asyncio
+import os
+import secrets
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+from PySide6.QtCore import QBuffer, QByteArray, QIODevice
+from PySide6.QtGui import QColor, QImage
+from marvin.codex.app_server import AppServer, VERSION
+from marvin.codex.module import Codex, PROBE_PROMPT
+from marvin.core.jobs import Jobs
+from marvin.core.storage import Store
+from marvin.core.vision import AuthorizedFrame
+from marvin.mcp.access import LocalAccess
+from marvin.mcp.probe import Probe, create_server
+from marvin.codex.tools import register
+
+
+class AdapterTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        stores = {k: Store(self.root, k) for k in ("core", "codex")}
+        for store in stores.values():
+            self.addCleanup(store.close)
+        self.jobs = Jobs(stores, self.root)
+        self.access = LocalAccess()
+        self.access.module("codex", True)
+        self.access.configure({"codex", "image"})
+        self.window = SimpleNamespace(process=SimpleNamespace(is_alive=lambda: True), call=Mock())
+        self.probe = Probe(None, self.window, self.access)
+        self.module = Codex(stores["codex"], self.jobs, self.probe)
+        self.scenario = "normal"
+        spawn = asyncio.create_subprocess_exec
+
+        async def fixture(_binary, *args, **kwargs):
+            return await spawn(sys.executable, str(Path(__file__).with_name("codex_stdio_fixture.py")),
+                               self.scenario, str(self.root), *args, **kwargs)
+        self.enterContext(patch("marvin.codex.app_server.executable", return_value=sys.executable))
+        self.enterContext(patch("marvin.codex.app_server.elevated", return_value=False))
+        self.enterContext(patch("asyncio.create_subprocess_exec", fixture))
+        self.module.state = "running"
+        self.addAsyncCleanup(self.module.stop)
+        self.gateway = create_server(self.probe)
+        register(self.gateway, self.module)
+
+    async def finish(self, ticket):
+        active = self.module.active
+        if active:
+            await asyncio.wait_for(active.task, 5)
+        return await self.module.status(ticket["task_id"])
+
+    async def pending(self):
+        async with asyncio.timeout(5):
+            while not self.module.active.partial:
+                await asyncio.sleep(.01)
+
+    async def test_text_continue_stream_and_replay(self):
+        self.scenario = "wait"
+        args = {"idempotency_key": "retry", "prompt": "first"}
+        reply = await self.gateway.call_tool("codex_start_task", args)
+        ticket = reply[1]["data"]
+        await self.pending()
+        self.assertEqual((await self.module.status(ticket["task_id"]))["partial"], "partial")
+        self.assertEqual(await self.module.submit("retry", "first"), ticket)
+        with self.assertRaisesRegex(ValueError, "conflict"):
+            await self.module.submit("retry", "changed")
+        with self.assertRaisesRegex(ValueError, "busy"):
+            await self.module.submit("other", "parallel")
+        await self.module.cancel(ticket["task_id"])
+        self.assertEqual((await self.finish(ticket))["state"], "cancelled")
+        self.assertTrue((self.root / "interrupt").exists())
+        self.scenario = "normal"
+        first = await self.module.submit("new", "first")
+        complete = await self.finish(first)
+        self.assertEqual(complete["result"]["rich_response"]["blocks"][0]["text"], "fixture answer")
+        second = await self.module.submit("continue", "second", session=first["session_id"])
+        self.assertEqual((await self.finish(second))["state"], "succeeded")
+        self.assertEqual(first["session_id"], second["session_id"])
+        with self.assertRaisesRegex(ValueError, "source_unavailable"):
+            await self.module.submit("unknown", "second", session="0"*32)
+        with self.assertRaisesRegex(ValueError, "source_unavailable"):
+            self.jobs.get(first["task_id"], remote=True)
+        self.assertEqual((self.root / "dispatch-count").read_bytes(), b"111")
+
+    def prepare_image(self):
+        code = secrets.token_hex(3).upper()
+        bitmap = QImage(6, 1, QImage.Format.Format_RGB32)
+        for x, digit in enumerate(code):
+            bitmap.setPixelColor(x, 0, QColor(int(digit, 16), 0, 0))
+        data = QByteArray()
+        buffer = QBuffer(data)
+        buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+        self.assertTrue(bitmap.save(buffer, "PNG"))
+        (self.root / "expected.png").write_bytes(bytes(data))
+        self.window.call.return_value = (bytes(data), {"source": "marvin_probe_window",
+            "snapshot_id": "test-frame", "captured_at": "fixture-time", "probe_code": code})
+        return code
+
+    async def test_png_identity_recipient_and_ephemeral_session(self):
+        code = self.prepare_image()
+        reply = await self.gateway.call_tool("codex_analyze_probe", {"idempotency_key": "image"})
+        ticket = reply[1]["data"]
+        response = await self.finish(ticket)
+        self.assertEqual(response["result"]["observations"]["code"], code)
+        self.assertTrue(response["result"]["code_verified"])
+        self.window.call.assert_called_once_with("image", self.access.require("image"), {"recipient": "codex"})
+        self.assertIsNone(self.module.store.run(lambda db: db.execute("SELECT thread FROM turns").fetchone()[0]))
+        with self.assertRaisesRegex(ValueError, "source_unavailable"):
+            await self.module.submit("resume", "read", session=ticket["session_id"])
+        self.access.set_grant("image", False)
+        with self.assertRaisesRegex(ValueError, "permission_denied"):
+            await self.module.status(ticket["task_id"])
+        self.assertNotIn(code, str(self.jobs.core.run(lambda db: [tuple(r) for r in db.execute("SELECT * FROM audit")])))
+
+    async def test_denial_wrong_code_and_recipient(self):
+        self.prepare_image()
+        self.window.call.side_effect = ValueError("permission_denied")
+        ticket = await self.module.submit("decline", PROBE_PROMPT, image=True)
+        self.assertEqual((await self.finish(ticket))["error"], "permission_denied")
+        self.assertFalse((self.root / "dispatch-count").exists())
+        self.window.call.side_effect = None
+        self.scenario = "wrong"
+        ticket = await self.module.submit("wrong", PROBE_PROMPT, image=True)
+        self.assertEqual((await self.finish(ticket))["error"], "codex_probe")
+        frame = AuthorizedFrame(b"png", "screen", "one", "then", "dot", time.monotonic()+30, lambda: None)
+        with self.assertRaisesRegex(ValueError, "permission_denied"):
+            await self.module.analyze(frame, request_key="recipient", prompt="describe")
+
+    async def test_fail_closed_and_unavailable(self):
+        for scenario, model, error in [("logged_out", None, "codex_login"), ("quota", None, "codex_limits"),
+                ("normal", "missing", "codex_model"), ("unsafe", None, "codex_policy")]:
+            with self.subTest(scenario=scenario):
+                self.scenario = scenario
+                ticket = await self.module.submit(scenario, "analyze", model=model)
+                self.assertEqual((await self.finish(ticket))["error"], error)
+        self.assertFalse((self.root / "dispatch-count").exists())
+        args = {"idempotency_key": "extra", "prompt": "x", "cwd": "/"}
+        self.assertTrue((await self.gateway.call_tool("codex_start_task", args)).isError)
+        self.access.module("codex", False)
+        self.assertFalse(any(t.name.startswith("codex_") for t in await self.gateway.list_tools()))
+        self.assertTrue((await self.gateway.call_tool("codex_start_task", args)).isError)
+
+    async def test_crash_revocation_restart_timeout_and_no_retry(self):
+        for scenario in ("crash", "revoke", "timeout", "disable", "approval"):
+            with self.subTest(scenario=scenario):
+                self.scenario = "wait" if scenario in {"revoke", "timeout", "disable"} else scenario
+                self.access.configure({"codex", "image"})
+                self.module.state = "running"
+                with patch("marvin.codex.module.TURN_TIMEOUT", .8 if scenario == "timeout" else 5):
+                    ticket = await self.module.submit(scenario, "external analysis")
+                    if scenario == "revoke":
+                        await self.pending()
+                        self.access.configure(set())
+                    if scenario == "disable":
+                        await self.pending()
+                        await self.module.stop()
+                    result = await self.finish(ticket)
+                self.assertIn(result["state"], {"interrupted", "failed", "cancelled"})
+                self.assertIsNone(result["result"])
+                self.assertEqual(result["error"], {"crash":"codex_transport", "revoke":"permission_denied",
+                    "timeout":"timeout", "disable":"permission_denied", "approval":"codex_policy"}[scenario])
+        self.assertEqual((self.root / "dispatch-count").read_bytes(), b"11111")
+        self.jobs.reserve_codex("power-loss", "digest", "session", lambda: None)
+        self.jobs.core.run(self.jobs.recover)
+        old = self.jobs.find_codex("power-loss", "digest")
+        self.assertEqual(self.jobs.get(old["task_id"])["state"], "interrupted")
+
+    async def test_settings_backup_restore_and_status_budget(self):
+        await self.module.inspect()
+        self.assertTrue(self.module.capabilities().ready)
+        await self.module.configure_selection("fixture-model", "low")
+        await self.module.discovery
+        await self.module.stop()
+        await self.module.start()
+        await self.module.discovery
+        self.assertEqual(self.module.selection["effort"], "low")
+        self.module.store.backup(self.root / "backup.sqlite")
+        self.module.store.restore(self.root / "backup.sqlite")
+        self.assertLess(len(str(await self.module.page()).encode()), 32768)
+
+
+@unittest.skipUnless(os.environ.get("MARVIN_TEST_CODEX_RELEASE"), "official Codex CLI 0.173.0")
+class OfficialProtocol(unittest.IsolatedAsyncioTestCase):
+    async def test_signed_out_handshake_catalog_and_sandbox(self):
+        from marvin.codex.app_server import elevated
+        with tempfile.TemporaryDirectory() as home, patch.dict(os.environ, {
+                "CODEX_HOME": home, "MARVIN_CODEX_EXECUTABLE": os.environ["MARVIN_TEST_CODEX_RELEASE"]}):
+            if elevated():
+                with self.assertRaisesRegex(ValueError, "codex_policy"):
+                    async with AppServer():
+                        self.fail("elevated launch")
+                return
+            async with AppServer() as server:
+                data = await server.discover()
+                self.assertEqual(server.version, VERSION)
+                self.assertEqual(data["auth"], "signed_out")
+                self.assertEqual(data["reason"], "codex_login")
+                model = next(row for row in data["models"] if row["default"])
+                self.assertTrue(await server.open_thread(model["id"], image=True))
+                self.assertFalse(server.dispatched)
+

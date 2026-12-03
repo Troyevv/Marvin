@@ -63,6 +63,22 @@ jobs:
           uv run --no-sync python tests/component_acceptance.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           "MARVIN_TEST_MACHINE_MARKER=1" >> $env:GITHUB_ENV
+      - name: Verify the pinned official Codex v2 schema and expose the binary to integration tests
+        if: matrix.client == '0.0.21'
+        shell: pwsh
+        run: |
+          $install = Join-Path $env:RUNNER_TEMP 'codex-protocol'
+          npm install --prefix "$install" --ignore-scripts --no-audit --no-fund @openai/codex@0.173.0
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $name = if ($IsWindows) { 'codex.exe' } else { 'codex' }
+          $binary = Get-ChildItem "$install/node_modules" -Recurse -File -Filter $name | Where-Object { $_.Directory.Name -eq 'bin' -and $_.FullName -match 'vendor' } | Select-Object -First 1
+          if (!$binary) { throw 'Codex native binary missing' }
+          $schema = Join-Path $env:RUNNER_TEMP 'codex-schema'
+          & $binary.FullName app-server generate-json-schema --experimental --out $schema
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $turn = Get-Content "$schema/v2/TurnStartParams.json" -Raw | ConvertFrom-Json
+          if (!$turn.properties.environments -or !$turn.properties.outputSchema) { throw 'Missing protocol fields' }
+          "MARVIN_TEST_CODEX_RELEASE=$($binary.FullName)" >> $env:GITHUB_ENV
       - name: Integration tests
         working-directory: 'Marvin исходники'
         env:

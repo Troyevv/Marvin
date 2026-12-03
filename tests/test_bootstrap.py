@@ -131,7 +131,7 @@ class BootstrapTest(unittest.TestCase):
             result = ipc.request(self.profile, "job_get", id=job["task_id"])
             return result if result["state"] == "succeeded" else None
 
-        self.assertEqual(eventually(completed)["checkpoint"], 3)
+        self.assertEqual(eventually(completed)["checkpoint"], 4)
         settings = Settings(route=Route(mode="socks5", port=1))
         ipc.request(self.profile, "configure", settings=settings.model_dump())
         self.assertEqual(
@@ -146,7 +146,7 @@ class BootstrapTest(unittest.TestCase):
             stderr=subprocess.STDOUT,
         )
         self.assertEqual(eventually(self.ready)["settings"], settings.model_dump())
-        self.assertEqual(completed()["checkpoint"], 3)
+        self.assertEqual(completed()["checkpoint"], 4)
 
     def test_module_policy_and_private_decision_endpoint(self):
         with self.assertRaisesRegex(ValueError, "permission_denied"):

@@ -292,7 +292,18 @@ class Management:
                 return {"task_id": id_}
             case "job_get":
                 return await asyncio.to_thread(self.jobs.get, cmd.id)
+            case "codex_page":
+                return await self.registry.modules["codex"].page(cmd.before)
+            case "codex_task":
+                return await self.registry.modules["codex"].status(cmd.id, local=True)
+            case "codex_refresh":
+                self.registry.modules["codex"].refresh()
+            case "codex_selection":
+                await self.registry.modules["codex"].configure_selection(cmd.model, cmd.effort)
             case "job_cancel":
+                codex = self.registry.modules.get("codex")
+                if codex and codex.active and codex.active.id == cmd.id:
+                    return await codex.cancel(cmd.id)
                 return await asyncio.to_thread(self.jobs.cancel, cmd.id)
             case "shutdown":
                 self.windows.access.configure(set())
@@ -331,6 +342,9 @@ async def run(profile, headless, port):
         )
         jobs = Jobs(stores, profile)
         registry = Registry(stores, EventBus(), access)
+        from .codex.module import Codex
+        registry.modules["codex"] = Codex(stores.get("codex"), jobs, probe)
+        registry.vision_providers.register(registry.modules["codex"])
         operations = Operations(
             stores["core"],
             stores.get("system"),
@@ -348,7 +362,7 @@ async def run(profile, headless, port):
         await asyncio.to_thread(registry.load_source)
         saved = await asyncio.to_thread(registry.settings)
         for name in registry.modules:
-            await registry.change(name, saved.get(name, True))
+            await registry.change(name, saved.get(name, name != "codex"))
             stack.push_async_callback(registry.change, name, False)
         await jobs.start()
         stack.push_async_callback(jobs.stop)
@@ -414,8 +428,8 @@ def main():
         return
     if args.module:
         name, mode = args.module
-        if name not in {"edgpt", "system", "desktop"} or mode not in {"on", "off"}:
-            parser.error("--module edgpt|system|desktop on|off")
+        if name not in {"edgpt", "system", "desktop", "codex"} or mode not in {"on", "off"}:
+            parser.error("--module edgpt|system|desktop|codex on|off")
         print(
             json.dumps(ipc.request(profile, "module", name=name, running=mode == "on"))
         )

@@ -10,6 +10,7 @@ from pathlib import Path
 
 from marvin.mcp.access import MODULES
 from .models import now
+from .vision import VisionProviders
 from .storage import audit
 
 
@@ -65,6 +66,7 @@ class Module:
             "tools": self.manifest.tools,
             "capabilities": self.manifest.capabilities,
             "settings": self.settings,
+            "builtin": self.manifest.name in {"system", "desktop"},
             "state": self.state,
             "error": self.error,
         }
@@ -181,6 +183,7 @@ class System(Module):
 
 class Registry:
     def __init__(self, stores, bus, access=None):
+        self.vision_providers = VisionProviders()
         self.core = stores.get("core")
         self.access = access
         source = os.environ.get(

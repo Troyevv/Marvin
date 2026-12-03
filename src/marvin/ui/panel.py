@@ -597,6 +597,26 @@ class RuntimePanel(QObject):
         if self.start_action("component_retry"):
             self.request("component_retry", trusted=True)
 
+    codexPageReady = Signal("QVariantMap")
+    codexTaskReady = Signal("QVariantMap")
+
+    @Slot(int)
+    def codexPage(self, before):
+        self.request("codex_page", {"before": before}, lambda value: self.codexPageReady.emit(
+            dict(value, before=before)), key=f"codex-page-{before}", trusted=True)
+
+    @Slot()
+    def refreshCodex(self):
+        self.request("codex_refresh", trusted=True)
+
+    @Slot(str, str)
+    def chooseCodex(self, model, effort):
+        self.request("codex_selection", dict(model=model, effort=effort), trusted=True)
+
+    @Slot(str)
+    def codexTask(self, task):
+        self.request("codex_task", dict(id=task), self.codexTaskReady.emit, trusted=True)
+
     @Slot(str)
     def startJob(self, kind):
         if self.start_action("job"):
@@ -780,9 +800,13 @@ class RuntimePanel(QObject):
                     raise ValueError("timeout")
                 if self.dialog.get("kind") in {"plan", "capture"}:
                     raise ValueError("busy")
+                recipient = (req.payload or {}).get("recipient")
+                if recipient == "codex":
+                    self.access.require("codex", req.epoch)
+                    self.fixture.setProperty("code", secrets.token_hex(3).upper())
                 self.capture_request = req
                 self.fixture.show()
-                self.set_dialog(dict(kind="capture", requestId=req.id))
+                self.set_dialog(dict(kind="capture", requestId=req.id, recipient=recipient))
             except ValueError as exc:
                 self.reply_capture(req, error=str(exc))
         except (OSError, ValueError, EOFError):
@@ -813,6 +837,8 @@ class RuntimePanel(QObject):
                 png=base64.b64encode(bytes(raw)).decode(),
                 metadata=dict(
                     window_id=self.fixture_id,
+                    **({"probe_code": self.fixture.property("code")} if
+                       (req.payload or {}).get("recipient") == "codex" else {}),
                     snapshot_id=req.id,
                     captured_at=now(),
                     width=bitmap.width(),

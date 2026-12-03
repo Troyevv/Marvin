@@ -138,7 +138,7 @@ Window {
                     spacing: 13
                     Notice {
                         Layout.fillWidth: true
-                        message: "Запрашиваемые данные — один снимок тестового окна Marvin, включая видимый текст."
+                        message: dialog.d.recipient === "codex" ? "Разрешить захват одного снимка тестового окна и передачу PNG внешней модели OpenAI Codex для чтения кода?" : "Запрашиваемые данные — один снимок тестового окна Marvin, включая видимый текст."
                     }
                     GridLayout {
                         Layout.fillWidth: true

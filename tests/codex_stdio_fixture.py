@@ -1,0 +1,106 @@
+"""Scripted JSONL peer for transport tests. No model or network calls."""
+
+import base64
+import json
+import sys
+from pathlib import Path
+
+scenario, directory, *args = sys.argv[1:]
+path = Path(directory)
+if args == ["--version"]:
+    print("codex-cli 0.173.0")
+    sys.exit()
+
+assert args[:3] == ["app-server", "--stdio", "--strict-config"]
+settings = dict(v.split("=", 1) for v in args[4::2])
+features = {k.removeprefix("features."): v == "true" for k, v in settings.items() if k.startswith("features.")}
+assert features["shell_tool"] is False and features["multi_agent_v2"] is False
+thread = "fixture-isolated-thread"
+turn = "fixture-turn"
+
+
+def emit(msg):
+    print(json.dumps(msg), flush=True)
+
+
+def event(method, params):
+    emit({"method": method, "params": params})
+
+
+for line in sys.stdin:
+    call = json.loads(line)
+    if "method" not in call:
+        assert call["error"]["code"] == -32601
+        continue
+    method, params = call["method"], call.get("params", {})
+    if method == "initialized":
+        continue
+    result = {}
+    if method == "initialize":
+        assert params["capabilities"]["experimentalApi"]
+        result = {"userAgent": "marvin/0.173.0 (fixture)"}
+    elif method == "config/read":
+        result = {"config": {"permissions": {"marvin_analysis": {"filesystem": {":workspace_roots": "read"},
+                  "network": {"enabled": False}}}, "default_permissions": "marvin_analysis",
+                  "forced_login_method": "chatgpt", "web_search": "disabled", "approval_policy": "never",
+                  "agents": {"enabled": False}, "features": features}}
+    elif method == "experimentalFeature/list":
+        result = {"data": [{"name": k, "enabled": v or (scenario == "unsafe" and k == "shell_tool")}
+                           for k, v in features.items()]}
+    elif method == "account/read":
+        result = {"account": None} if scenario == "logged_out" else {
+            "account": {"type": "chatgpt", "planType": "pro"}, "userId": "fixture-user"}
+    elif method == "model/list":
+        result = {"data": [{"model": "fixture-model", "isDefault": True, "inputModalities": ["text", "image"],
+                            "supportedReasoningEfforts": [{"reasoningEffort": "low"}]}]}
+    elif method == "account/rateLimits/read":
+        result = {"rateLimits": {"primary": {"usedPercent": 100 if scenario == "quota" else 12}}}
+    elif method == "mcpServerStatus/list":
+        result = {"data": []}
+    elif method in {"thread/start", "thread/resume"}:
+        assert params["permissions"] == "marvin_analysis" and params["approvalPolicy"] == "never"
+        if method == "thread/start":
+            assert params["environments"] == [] and params["dynamicTools"] == []
+        else:
+            assert params["threadId"] == thread and params["excludeTurns"]
+        result = {"thread": {"id": thread}, "activePermissionProfile": {"id": "marvin_analysis"},
+                  "model": "fixture-model", "modelProvider": "openai", "cwd": params["cwd"],
+                  "sandbox": {"type": "readOnly", "networkAccess": False}, "approvalsReviewer": "user",
+                  "instructionSources": [], "approvalPolicy": "never"}
+    elif method == "turn/start":
+        assert params["threadId"] == thread and params["environments"] == []
+        with (path / "dispatch-count").open("ab") as count:
+            count.write(b"1")
+        emit({"id": call["id"], "result": {"turn": {"id": turn}}})
+        address = {"threadId": thread, "turnId": turn}
+        if scenario == "crash":
+            sys.exit(1)
+        if scenario == "approval":
+            emit({"id": 999, "method": "item/commandExecution/requestApproval", "params": {}})
+            continue
+        event("item/agentMessage/delta", dict(address, itemId="msg", delta="partial"))
+        if scenario == "wait":
+            continue
+        answer = "fixture answer"
+        if len(params["input"]) == 2:
+            image = params["input"][1]
+            assert image["type"] == "image"
+            data = base64.b64decode(image["url"].removeprefix("data:image/png;base64,"), validate=True)
+            assert data == (path / "expected.png").read_bytes()
+            assert "probe_code" not in line and "localImage" not in line
+            # Pixel-derived code from a synthetic 6x1 PNG; no OCR/model claim.
+            from PySide6.QtGui import QImage
+            bitmap = QImage.fromData(data, "PNG")
+            code = "".join(format(bitmap.pixelColor(x, 0).red(), "X") for x in range(6))
+            assert code not in params["input"][0]["text"]
+            answer = json.dumps({"code": code if scenario != "wrong" else "incorrect", "observation": "six pixels"})
+        event("item/completed", dict(address, item={"type": "agentMessage", "text": answer}))
+        event("turn/completed", {"threadId": thread, "turn": {"id": turn, "status": "completed"}})
+        continue
+    elif method == "turn/interrupt":
+        (path / "interrupt").touch()
+        event("turn/completed", {"threadId": thread, "turn": {"id": turn, "status": "interrupted"}})
+    else:
+        raise AssertionError(method)
+    emit({"id": call["id"], "result": result})
+

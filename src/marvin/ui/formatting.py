@@ -10,6 +10,7 @@ MARKDOWN.renderer.rules["table_open"] = lambda *args: (
 MARKDOWN.renderer.rules["th_open"] = lambda *args: '<th bgcolor="#303746">'
 
 MODULES = {
+    "codex": ("Codex", "Codex", "Делегирование задач и анализ изображений", "OPENAI", "circuitry"),
     "system": (
         "Система",
         "Диагностика Windows",
@@ -33,6 +34,7 @@ MODULES = {
     ),
 }
 GRANT_LABELS = {
+    "codex": "Передавать задачи внешней модели OpenAI Codex",
     "read": "Чтение тестового маркера и состояния ядра",
     "message": "Ответы ChatGPT и квитанции доставки",
     "jobs": "Проверка хранилищ и чтение результата",

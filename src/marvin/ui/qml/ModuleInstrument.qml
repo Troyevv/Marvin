@@ -68,5 +68,5 @@ Rectangle {
             }
         }
     }
-    Component { id:generic; Txt { text:instrument.module.description || instrument.module.title; color:instrument.ink } }
+    Component { id:generic; Txt { text:instrument.module.name === "codex" ? (instrument.module.ready ? "App Server готов" : instrument.running ? "Требуется проверка подключения" : "App Server остановлен") : instrument.module.description || instrument.module.title; color:instrument.ink } }
 }

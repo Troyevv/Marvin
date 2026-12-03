@@ -52,6 +52,7 @@ QtObject {
     readonly property var moduleStyles: ({
         system: {ink: "#8ccaff", instrument: "hardware"},
         edgpt: {ink: "#efb369", instrument: "navigation"},
+        codex: {ink: "#80d5c5", instrument: "codex"},
         desktop: {ink: "#c2a9ff", instrument: "display"}
     })
     function moduleStyle(name) {
@@ -103,6 +104,7 @@ QtObject {
     }
     function job(s) {
         return ({
+                    codex: "Анализ Codex",
                     backup: "Резервная копия",
                     verify_storage: "Проверка хранилищ",
                     operation: "Системная операция"

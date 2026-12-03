@@ -115,6 +115,10 @@ ColumnLayout {
         }
         GrantRow {
             Layout.fillWidth: true
+            grantName: "codex"
+        }
+        GrantRow {
+            Layout.fillWidth: true
             grantName: "image"
             description: "Один снимок тестового окна после отдельного решения."
         }

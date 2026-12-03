@@ -8,7 +8,7 @@ from pydantic import Field
 
 from marvin.core.config import Model, atomic_write
 
-Grant = Literal["read", "image", "write", "message", "jobs", "operations", "edgpt_read"]
+Grant = Literal["read", "image", "write", "message", "jobs", "operations", "edgpt_read", "codex"]
 OWNERS = {
     "read": "core",
     "image": "desktop",
@@ -17,9 +17,10 @@ OWNERS = {
     "jobs": "core",
     "operations": "system",
     "edgpt_read": "edgpt",
+    "codex": "codex",
 }
 GRANTS = tuple(OWNERS)
-MODULES = ("desktop", "system", "edgpt")
+MODULES = ("desktop", "system", "edgpt", "codex")
 
 
 class GrantPolicy(Model):
@@ -32,7 +33,7 @@ class LocalAccess:
         self.policy_file = profile / "access-policy.json" if profile else None
         self.permanent = mp.get_context("spawn").Array("b", len(GRANTS), lock=False)
         self.state = mp.get_context("spawn").Array(
-            "q", [0] * (1 + len(GRANTS)) + [1] * len(MODULES)
+            "q", [0] * (1 + len(GRANTS)) + [int(m != "codex") for m in MODULES]
         )
 
         if self.policy_file:

@@ -1,6 +1,11 @@
 """A real search, tab switch and filter must change the rows a user sees."""
 
+import base64
+import json
+import multiprocessing
 import os
+import time
+from uuid import uuid4
 from pathlib import Path
 import subprocess
 import sys
@@ -25,6 +30,7 @@ def check():
     from unittest.mock import Mock, patch
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
+    from PySide6.QtGui import QImage
     from PySide6.QtWidgets import QApplication
     from control_center_capture import visual_item, click
     from marvin.mcp.access import LocalAccess
@@ -35,7 +41,8 @@ def check():
         tempfile.TemporaryDirectory() as directory,
         patch.object(RuntimePanel, "tick", lambda self: None),
     ):
-        p = RuntimePanel(Mock(), LocalAccess(), Path(directory), Mock(), Mock(), "")
+        test_channel, gui_channel = multiprocessing.Pipe()
+        p = RuntimePanel(gui_channel, LocalAccess(), Path(directory), Mock(), Mock(), "")
         try:
             p.display(
                 dict(
@@ -53,6 +60,7 @@ def check():
                             },
                         ),
                         dict(name="edgpt", state="running"),
+                        dict(name="codex", state="stopped"),
                     ]
                 )
             )
@@ -139,8 +147,40 @@ def check():
             QTest.qWait(60)
             assert visual_item(w, "section-location").isVisible()
             assert not any(item == "Beta" for item in visible_text(w.contentItem()))
+            with patch.object(p, "request"):
+                w.go("modules", "codex", 0)
+                QTest.qWait(100)
+                assert visual_item(w, "codexPage").isVisible()
+                p.codexPageReady.emit(dict(ready=False, diagnostic="Требуется вход в ChatGPT", tasks=[]))
+                QTest.qWait(50)
+                assert "Требуется вход в ChatGPT" in visible_text(visual_item(w, "codexPage"))
+                p.access.module("codex", True)
+                p.access.configure({"codex", "image"})
+                epoch = p.access.require("codex")
+                previous = None
+                for allow in (False, True, True):
+                    req = dict(id=uuid4().hex, version=1, deadline=time.monotonic()+10,
+                               epoch=epoch, grant="image", payload={"recipient": "codex"})
+                    test_channel.send_bytes(json.dumps(req).encode())
+                    p.dispatch_capture()
+                    QTest.qWait(150)
+                    assert p.dialog["recipient"] == "codex"
+                    assert any("OpenAI Codex" in t for t in visible_text(p.consent.contentItem()))
+                    p.resolveCapture(allow)
+                    reply = json.loads(test_channel.recv_bytes())
+                    if not allow:
+                        assert reply["error"] == "permission_denied" and not reply["png"]
+                        continue
+                    png = base64.b64decode(reply["png"])
+                    assert QImage.fromData(png, "PNG").width() == 480
+                    code = reply["metadata"]["probe_code"]
+                    assert code == p.fixture.property("code")
+                    assert previous != (png, code)
+                    previous = (png, code)
         finally:
             p.close()
+            test_channel.close()
+            gui_channel.close()
 
 
 if __name__ == "__main__":

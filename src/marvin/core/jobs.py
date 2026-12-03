@@ -10,7 +10,7 @@ import pysqlite3
 from .models import now
 from .storage import audit
 
-DB_ORDER = ("edgpt", "system", "core")
+DB_ORDER = ("edgpt", "system", "core", "codex")
 KINDS = ("verify_storage", "backup")
 
 
@@ -57,6 +57,37 @@ class Jobs:
 
         return self.core.run(insert)
 
+    def find_codex(self, key, digest):
+        row = self.core.run(lambda db: db.execute(
+            "SELECT id,params FROM jobs WHERE owner=? AND request_key=? AND kind='codex'",
+            (self.owner, "codex-" + key)).fetchone())
+        if row:
+            params = json.loads(row["params"])
+            if params["digest"] != digest:
+                raise ValueError("conflict")
+            return {"task_id": row["id"], "session_id": params["session"]}
+
+    def reserve_codex(self, key, digest, session, authorize):
+        def insert(db):
+            authorize()
+            if db.execute("SELECT count(*) FROM jobs WHERE state IN ('queued','running')").fetchone()[0] >= 16:
+                raise ValueError("queue_full")
+            identifier, stamp = uuid4().hex, now()
+            db.execute("INSERT INTO jobs(id,owner,kind,params,state,created,updated,request_key) "
+                       "VALUES (?,?,'codex',?,'running',?,?,?)", (identifier, self.owner,
+                       json.dumps({"session": session, "digest": digest}), stamp, stamp, "codex-" + key))
+            audit(db, "job.submit", identifier)
+            return {"task_id": identifier, "session_id": session}
+        return self.core.run(insert)
+
+    def finish_codex(self, identifier, state, error):
+        def finish(db):
+            db.execute("UPDATE jobs SET state=?,error=?,checkpoint=?,updated=? WHERE id=? AND "
+                       "owner=? AND kind='codex' AND state='running'", (state, error, int(state == "succeeded"),
+                       now(), identifier, self.owner))
+            audit(db, "job." + state, identifier)
+        self.core.run(finish)
+
     def linked_operation(self, job_id):
         return (
             self.core.run(
@@ -79,7 +110,7 @@ class Jobs:
 
         def fetch(db):
             row = db.execute(
-                "SELECT id,kind,state,checkpoint,result,error,updated,CASE WHEN kind='operation' THEN (SELECT count(*) FROM operation_steps WHERE operation_id=jobs.params) ELSE 3 END AS total FROM jobs WHERE id=? AND owner=? AND (?=0 OR request_key LIKE 'mcp-%')",
+                "SELECT id,kind,state,checkpoint,result,error,updated,CASE WHEN kind='operation' THEN (SELECT count(*) FROM operation_steps WHERE operation_id=jobs.params) WHEN kind='codex' THEN 1 WHEN state='succeeded' THEN checkpoint ELSE 4 END AS total FROM jobs WHERE id=? AND owner=? AND (?=0 OR request_key LIKE 'mcp-%')",
                 (job_id, self.owner, remote),
             ).fetchone()
             if row is None:
@@ -125,7 +156,7 @@ class Jobs:
             rows = db.execute(
                 f"""SELECT rowid,id,kind,state,checkpoint,error,updated,
                 CASE WHEN kind='operation' THEN (SELECT count(*) FROM operation_steps WHERE operation_id=jobs.params)
-                ELSE 3 END AS total FROM jobs WHERE owner=? AND (?=0 OR rowid<?)
+                WHEN kind='codex' THEN 1 WHEN state='succeeded' THEN checkpoint ELSE 4 END AS total FROM jobs WHERE owner=? AND (?=0 OR rowid<?)
                 AND {filters[category]} ORDER BY rowid DESC LIMIT 21""",
                 (self.owner, before, before),
             ).fetchall()
@@ -141,7 +172,7 @@ class Jobs:
             lambda db: [
                 dict(r)
                 for r in db.execute(
-                    "SELECT id,kind,state,checkpoint,error,CASE WHEN kind='operation' THEN (SELECT count(*) FROM operation_steps WHERE operation_id=jobs.params) ELSE 3 END AS total FROM jobs WHERE owner=? ORDER BY created DESC LIMIT 12",
+                    "SELECT id,kind,state,checkpoint,error,CASE WHEN kind='operation' THEN (SELECT count(*) FROM operation_steps WHERE operation_id=jobs.params) WHEN kind='codex' THEN 1 WHEN state='succeeded' THEN checkpoint ELSE 4 END AS total FROM jobs WHERE owner=? ORDER BY created DESC LIMIT 12",
                     (self.owner,),
                 )
             ]
