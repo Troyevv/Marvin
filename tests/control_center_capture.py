@@ -85,6 +85,9 @@ def capture_panel(channel, access, profile, focus, shutdown, token, opened=None)
     app = QApplication([])
     panel = RuntimePanel(channel, access, profile, focus, shutdown, token, opened)
     win = panel.window
+    # Render the full-size evidence surface even on a smaller CI monitor.
+    win.setMaximumWidth(8192)
+    win.setMaximumHeight(8192)
     win.resize(1272, 890)
     pool = ThreadPoolExecutor(max_workers=2)
 

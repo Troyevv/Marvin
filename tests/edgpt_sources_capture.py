@@ -178,6 +178,9 @@ def main():
             p = RuntimePanel(Mock(), LocalAccess(), root, Mock(), Mock(), "")
             try:
                 w = p.window
+                # Render the full-size evidence surface even on a smaller CI monitor.
+                w.setMaximumWidth(8192)
+                w.setMaximumHeight(8192)
                 w.show()
                 app.processEvents()
                 w.finishStartup()

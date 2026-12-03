@@ -74,16 +74,6 @@ def register(gateway, ops, registry, probe, jobs):
             "gateway",
         )
 
-    if "edgpt" in registry.modules:
-        @gateway.guarded("edgpt_read", annotations=READ)
-        def edgpt_get_source_health() -> Result[SourceHealth]:
-            """Read the collector's last observation of the Status.json source."""
-            module = registry.modules["edgpt"]
-            return result(
-                SourceHealth(source_available=module.available, revision=module.revision),
-                "edgpt",
-            )
-
     @gateway.guarded("operations", annotations=WRITE)
     async def system_prepare_probe_markers(
         idempotency_key: Key,
@@ -140,4 +130,14 @@ def register(gateway, ops, registry, probe, jobs):
                 ops.rollback, operation_id, idempotency_key, epoch
             ),
             "operations",
+        )
+
+
+def register_edgpt(gateway, module):
+    @gateway.guarded("edgpt_read", annotations=READ)
+    def edgpt_get_source_health() -> Result[SourceHealth]:
+        """Read the collector's last observation of the Status.json source."""
+        return result(
+            SourceHealth(source_available=module.available, revision=module.revision),
+            "edgpt",
         )

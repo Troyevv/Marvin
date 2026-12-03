@@ -224,6 +224,9 @@ def exercise(profile, directory, recording, benchmark):
         panel = RuntimePanel(Mock(), LocalAccess(), path, Mock(), Mock(), "")
         stack.callback(panel.close)
         window = panel.window
+        # Render the full-size evidence surface even on a smaller CI monitor.
+        window.setMaximumWidth(8192)
+        window.setMaximumHeight(8192)
         actions = []
 
         def reply(op, fields, callback, **kwargs):

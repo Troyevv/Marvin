@@ -348,12 +348,12 @@ def create_server(
             )
             return result(task, "task_manager", task["updated"])
 
-    if dot:
+    if dot and registry is None:
         from .dot_tools import register as register_dot
 
         register_dot(mcp, dot, requests, probe)
-        mcp.dot = dot
-    if getattr(probe, "desktop", None) is not None:
+    mcp.dot = dot
+    if registry is None and getattr(probe, "desktop", None) is not None:
         from .desktop_tools import register as register_desktop
 
         register_desktop(mcp, probe.desktop)
@@ -361,9 +361,6 @@ def create_server(
     if operations is not None:
         from .operation_tools import register
 
-        if "codex" in registry.modules:
-            from marvin.codex.tools import register as register_codex
-            register_codex(mcp, registry.modules["codex"])
         register(mcp, operations, registry, probe, jobs)
         registry.register_tools(mcp)
     return mcp

@@ -87,6 +87,8 @@ class Recording(AdapterTests):
             display()
             panel.preference("assistant", profile)
             win = panel.window
+            win.setMaximumWidth(8192)
+            win.setMaximumHeight(8192)
             win.resize(
                 round(1920 / win.devicePixelRatio()),
                 round(1080 / win.devicePixelRatio()),

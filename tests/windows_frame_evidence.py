@@ -103,6 +103,14 @@ def record(profile, output, assistant):
         info["dpi"] = ctypes.windll.user32.GetDpiForWindow(wintypes.HWND(hwnd))
         work = win32api.GetMonitorInfo(win32api.MonitorFromWindow(hwnd, 2))["Work"]
         left, top, right, bottom = work
+        # The hosted client image can open an account welcome window during
+        # provisioning. Move it out of the way on this disposable desktop.
+        for other in visible_windows():
+            if win32gui.GetWindowText(other) == "Microsoft account":
+                win32gui.ShowWindow(other, wc.SW_MINIMIZE)
+        win32api.keybd_event(wc.VK_MENU, 0, 0, 0)
+        win32api.keybd_event(wc.VK_MENU, 0, wc.KEYEVENTF_KEYUP, 0)
+        win32gui.SetForegroundWindow(hwnd)
         win32gui.SetWindowPos(hwnd, wc.HWND_TOP, left + 50, top + 50,
                               min(960, right-left-120), min(660, bottom-top-90), wc.SWP_SHOWWINDOW)
         original = win32gui.GetWindowRect(hwnd)
@@ -121,6 +129,7 @@ def record(profile, output, assistant):
         info["under_pointer"] = win32gui.GetWindowText(win32gui.WindowFromPoint(minimize))
         info["foreground_class"] = win32gui.GetClassName(win32gui.GetForegroundWindow())
         print(json.dumps(info, ensure_ascii=True), flush=True)
+        assert ctypes.windll.user32.GetAncestor(win32gui.WindowFromPoint(minimize), 2) == hwnd, "Window occluded"
         click(minimize)
         until(lambda: win32gui.IsIconic(hwnd))
         assert win32gui.IsWindowVisible(hwnd)

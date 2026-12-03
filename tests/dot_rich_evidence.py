@@ -145,6 +145,9 @@ def exercise(profile, directory):
             {"pid": os.getpid(), "modules": [{"name": "dot", "state": "running"}]}
         )
         window = panel.window
+        # Render the full-size evidence surface even on a smaller CI monitor.
+        window.setMaximumWidth(8192)
+        window.setMaximumHeight(8192)
         window.show()
         window.resize(1920, 1080)
         window.requestActivate()

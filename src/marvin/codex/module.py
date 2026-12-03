@@ -77,6 +77,10 @@ class Run:
 
 
 class Codex(Module):
+    def register_tools(self, gateway):
+        from .tools import register
+        register(gateway, self)
+
     def __init__(self, store, jobs, probe, client=AppServer):
         super().__init__(DESCRIPTOR, {})
         self.route = CodexRoute()

@@ -82,6 +82,9 @@ def capture(dest, width=1920, height=1080):
         access.module("dot", True)
         panel = RuntimePanel(Mock(), access, Path(tmp), Mock(), Mock(), "")
         win = panel.window
+        # Render the full-size evidence surface even on a smaller CI monitor.
+        win.setMaximumWidth(8192)
+        win.setMaximumHeight(8192)
         try:
             fail_read = False
 

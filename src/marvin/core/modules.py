@@ -66,6 +66,10 @@ class Module:
 
 
 class EDGPT(Module):
+    def register_tools(self, gateway):
+        from marvin.mcp.operation_tools import register_edgpt
+        register_edgpt(gateway, self)
+
     def __init__(self, store, bus, source, interval=1, jobs=None):
         super().__init__(
             CATALOG.modules["edgpt"], {"interval": interval}
@@ -241,7 +245,20 @@ class System(Module):
             await super().start()
 
 
+class DesktopModule(Module):
+    def register_tools(self, gateway):
+        desktop = getattr(gateway.probe, "desktop", None)
+        if desktop is not None:
+            from marvin.mcp.desktop_tools import register
+            register(gateway, desktop)
+
+
 class DotModule(Module):
+    def register_tools(self, gateway):
+        if self.requests:
+            from marvin.mcp.dot_tools import register
+            register(gateway, self.requests.service, self.requests, gateway.probe)
+
     def __init__(self, store):
         super().__init__(CATALOG.modules["dot"], {})
         self.store = store
@@ -278,7 +295,7 @@ class Registry:
         self.lifecycle = asyncio.Lock()
         modules = [
             System(stores.get("system")),
-            Module(CATALOG.modules["desktop"], {}),
+            DesktopModule(CATALOG.modules["desktop"], {}),
         ]
         if "edgpt" in CATALOG.modules:
             try:

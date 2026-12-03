@@ -468,6 +468,9 @@ async def run(profile, headless, port):
                 logger.error("Dot unavailable (%s)", type(exc).__name__)
                 dot = requests = None
                 registry.modules["dot"].store = None
+        if requests:
+            registry.modules["dot"].requests = requests
+            registry.modules["dot"].monitor = lambda stopping: monitor(dot, registry, stopping)
         gateway = create_server(
             probe,
             port,
@@ -478,9 +481,7 @@ async def run(profile, headless, port):
             requests=requests,
         )
         app = gateway.streamable_http_app()
-        if requests:
-            registry.modules["dot"].requests = requests
-            registry.modules["dot"].monitor = lambda stopping: monitor(dot, registry, stopping)
+        if requests and not getattr(registry.modules["dot"], "registration_error", None):
             app = install_events(app,gateway,requests)
         server = uvicorn.Server(
             uvicorn.Config(
