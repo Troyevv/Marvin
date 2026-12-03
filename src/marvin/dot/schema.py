@@ -61,5 +61,9 @@ SCHEMA = (
             "CREATE INDEX discovery_states ON discovery_queue(state,created)",
             "CREATE INDEX research_budget ON discovery_research(created)",
         ),
+        (
+            "ALTER TABLE discovery_queue ADD COLUMN evidence_key TEXT",
+            "CREATE INDEX discovery_evidence ON discovery_queue(evidence_key)",
+        ),
     ),
 )

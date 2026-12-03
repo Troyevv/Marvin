@@ -17,6 +17,20 @@ from marvin.mcp.access import LocalAccess
 from marvin.ui.panel import RuntimePanel
 
 
+def scroll_to(window, name):
+    scroller = visual_item(window, "pageScroll")
+    target = visual_item(window, name)
+    position = target.mapToItem(scroller.property("contentItem"), 0, 0)
+    scroller.setProperty(
+        "contentY",
+        min(
+            max(0, position.y() - 6),
+            max(0, scroller.property("contentHeight") - scroller.height()),
+        ),
+    )
+    QTest.qWait(150)
+
+
 def capture(dest):
     app = QApplication([])
     with (
@@ -101,6 +115,8 @@ def capture(dest):
                         visual_item(win, "dotMonitoring").setProperty("tab", 4)
                         QTest.qWait(250)
                         visual_item(win, "actionCenter")
+                        if w == 470:
+                            scroll_to(win, "actionCenter")
                         assert win.grabWindow().save(
                             str(target / f"dot-{state}-{w}x{h}.png")
                         )
@@ -155,6 +171,7 @@ def capture(dest):
                 for w, h in ((1920, 1080), (470, 350)):
                     win.resize(w, h)
                     QTest.qWait(300)
+                    scroll_to(win, "discoveryQueue")
                     assert win.grabWindow().save(
                         str(target / f"discovery-deferred-{w}x{h}.png")
                     )

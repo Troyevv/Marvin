@@ -112,6 +112,16 @@ class Finding(Contract):
         return self
 
 
+def evidence_key(finding):
+    locations = sorted(
+        {(item.path, item.line, item.end_line) for item in finding.evidence}
+    )
+    pinned = json.dumps(
+        [finding.repository.lower(), finding.sha, locations], ensure_ascii=False
+    )
+    return hashlib.sha256(pinned.encode()).hexdigest()
+
+
 class DiscoveryReceipt(Contract):
     discovery_id: Id | None
     status: Literal["no_finding", "saved", "duplicate", "known"]
@@ -266,8 +276,20 @@ class Discoveries:
                     "DELETE FROM discovery_queue WHERE state='rejected' AND updated<=?",
                     (now - 30 * 86400,),
                 )
+                pinned = evidence_key(finding)
+                # Backfill retained records from earlier R1.6.1 builds only for this project.
+                for prior in db.execute(
+                    "SELECT id,body FROM discovery_queue WHERE repo=? AND evidence_key IS NULL",
+                    (finding.repository,),
+                ).fetchall():
+                    value = evidence_key(Finding.model_validate_json(prior["body"]))
+                    db.execute(
+                        "UPDATE discovery_queue SET evidence_key=? WHERE id=?",
+                        (value, prior["id"]),
+                    )
                 old = db.execute(
-                    "SELECT id FROM discovery_queue WHERE fingerprint=?", (identity,)
+                    "SELECT id FROM discovery_queue WHERE fingerprint=? OR evidence_key=? LIMIT 1",
+                    (identity, pinned),
                 ).fetchone()
                 if old:
                     did, status = old["id"], "duplicate"
@@ -281,8 +303,8 @@ class Discoveries:
                     status = "known" if known else "saved"
                     state = "deferred" if known else "new"
                     db.execute(
-                        """INSERT INTO discovery_queue(id,fingerprint,repo,category,body,state,created,updated,notify,grant_id)
-                              VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                        """INSERT INTO discovery_queue(id,fingerprint,repo,category,body,state,created,updated,notify,grant_id,evidence_key)
+                              VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
                         (
                             did,
                             identity,
@@ -294,6 +316,7 @@ class Discoveries:
                             now,
                             int(not known),
                             grant,
+                            pinned,
                         ),
                     )
                     self.decision(db, did, state, now)
@@ -439,6 +462,7 @@ class Discoveries:
                 raise ValueError("source_unavailable")
             info = dict(row)
             info.pop("grant_id")
+            info.pop("evidence_key")
             info["finding"] = json.loads(info.pop("body"))
             info["decisions"] = [
                 dict(item)

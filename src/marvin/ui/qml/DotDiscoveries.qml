@@ -3,6 +3,7 @@ import QtQuick.Layouts
 
 Card {
     id: list
+    objectName: "discoveryQueue"
     required property var initiative
     readonly property var page: initiative.discoveries || ({})
     property var selected: null

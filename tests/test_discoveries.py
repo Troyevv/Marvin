@@ -113,7 +113,10 @@ class DiscoveryTests(unittest.TestCase):
         self.assertFalse(queue.page()["items"])
         self.store.run(lambda db: db.execute("UPDATE discovery_research SET created=0"))
         another = queue.begin("new-key", self.repo, "development")
-        replay = queue.complete(another.research_id, item)
+        replay = queue.complete(
+            another.research_id,
+            item.model_copy(update={"issue_key": "same-lines-new-wording"}),
+        )
         self.assertEqual((replay.status, replay.discovery_id), ("duplicate", did))
         self.assertFalse(queue.visible())
         self.assertEqual(
