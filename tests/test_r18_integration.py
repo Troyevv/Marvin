@@ -84,7 +84,8 @@ class IntegratedProfile(unittest.TestCase):
             catalogue = tools(with_schemas=True)
             self.assertIn("codex_analyze_screenshot", catalogue)
             initiative = {"dot_get_discovery_scope","dot_begin_research","dot_complete_research","dot_investigate_event","dot_propose_probe_operation","dot_get_delegation_availability",
-                          "dot_delegate_event","dot_get_delegation","dot_cancel_delegation"}
+                          "dot_delegate_event","dot_get_delegation","dot_cancel_delegation",
+                          "dot_get_latest_briefing","dot_update_briefing_for_event"}
             self.assertTrue(initiative <= catalogue.keys())
             diagnostics = {"system_collect_snapshot", "system_get_snapshot",
                            "system_list_snapshots", "system_get_observations"}
