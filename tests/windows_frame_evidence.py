@@ -144,7 +144,7 @@ def check_monitors(hwnd):
     return results
 
 
-def record(profile, output, assistant):
+def record(profile, output, assistant, peer_hwnd):
     (profile / "helper-install-declined").write_text(MSI_SHA256)
     (profile / "appearance.json").write_text(json.dumps({"assistant": assistant}))
     with socket.socket() as port_probe:
@@ -211,6 +211,14 @@ def record(profile, output, assistant):
         until(lambda: win32gui.IsIconic(hwnd))
         assert win32gui.IsWindowVisible(hwnd)
         time.sleep(.9)
+        # Give Explorer a known previous application for the Alt+Tab round trip.
+        # Click the real peer while Marvin is minimized, then restore via the taskbar.
+        win32gui.ShowWindow(peer_hwnd, wc.SW_RESTORE)
+        win32gui.SetWindowPos(peer_hwnd, wc.HWND_TOPMOST, left + 80, top + 100, 360, 220, wc.SWP_SHOWWINDOW)
+        click((left + 200, top + 160))
+        until(lambda: win32gui.GetForegroundWindow() == peer_hwnd)
+        win32gui.SetWindowPos(peer_hwnd, wc.HWND_NOTOPMOST, 0, 0, 0, 0,
+                              wc.SWP_NOSIZE | wc.SWP_NOMOVE | wc.SWP_NOACTIVATE)
         taskbar = Desktop(backend="uia").window(class_name="Shell_TrayWnd")
         candidates = []
         for item in taskbar.descendants():
@@ -221,14 +229,16 @@ def record(profile, output, assistant):
         info["taskbar_items"] = [(item.window_text(), item.element_info.automation_id) for item in candidates]
         for item in candidates:
             item.click_input()
-            time.sleep(.8)
-            if not win32gui.IsIconic(hwnd) and win32gui.GetForegroundWindow() == hwnd:
-                break
+            try:
+                until(lambda: not win32gui.IsIconic(hwnd) and win32gui.GetForegroundWindow() == hwnd)
+            except TimeoutError:
+                continue
+            break
         else:
             raise AssertionError("Taskbar could not restore and activate Marvin")
         info["taskbar_restore"] = True
         chord(wc.VK_MENU, wc.VK_TAB)
-        until(lambda: win32gui.GetForegroundWindow() != hwnd)
+        until(lambda: win32gui.GetForegroundWindow() == peer_hwnd)
         time.sleep(.65)
         chord(wc.VK_MENU, wc.VK_TAB)
         until(lambda: win32gui.GetForegroundWindow() == hwnd)
@@ -361,13 +371,13 @@ if __name__ == "__main__":
     def peer_ready():
         if peer.poll() is not None:
             raise RuntimeError(f"Companion window exited with code {peer.returncode}")
-        return any(win32gui.GetWindowText(h) == "R1.8 companion window" for h in visible_windows())
-    until(peer_ready, 60)
+        return next((h for h in visible_windows() if win32gui.GetWindowText(h) == "R1.8 companion window"), None)
+    peer_hwnd = until(peer_ready, 60)
     errors = []
     for assistant in ("marvin", "covas"):
         with tempfile.TemporaryDirectory() as tmp:
             try:
-                record(Path(tmp), output, assistant)
+                record(Path(tmp), output, assistant, peer_hwnd)
             except Exception as error:
                 import traceback
                 traceback.print_exc()
