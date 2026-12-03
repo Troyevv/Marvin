@@ -21,6 +21,11 @@ class WindowsFrame(QAbstractNativeEventFilter):
         # DWM transitions, the taskbar system menu and Snap Assist.
         style = (style & ~wc.WS_POPUP) | wc.WS_OVERLAPPEDWINDOW
         win32gui.SetWindowLong(self.hwnd, wc.GWL_STYLE, style)
+        # CustomizeWindowHint suppresses Qt's caption glyphs and disables Close
+        # in the system menu. Keep the native taskbar/Alt+Space command usable.
+        menu = win32gui.GetSystemMenu(self.hwnd, False)
+        if menu:
+            win32gui.EnableMenuItem(menu, wc.SC_CLOSE, wc.MF_BYCOMMAND | wc.MF_ENABLED)
         win32gui.SetWindowPos(self.hwnd, 0, 0, 0, 0, 0, wc.SWP_FRAMECHANGED |
                               wc.SWP_NOMOVE | wc.SWP_NOSIZE | wc.SWP_NOZORDER | wc.SWP_NOACTIVATE)
 

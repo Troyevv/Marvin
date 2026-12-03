@@ -87,12 +87,13 @@ class Recording(AdapterTests):
             display()
             panel.preference("assistant", profile)
             win = panel.window
-            win.setMaximumWidth(8192)
-            win.setMaximumHeight(8192)
-            win.resize(
-                round(1920 / win.devicePixelRatio()),
-                round(1080 / win.devicePixelRatio()),
-            )
+            width = round(1920 / win.devicePixelRatio())
+            height = round(1080 / win.devicePixelRatio())
+            win.setMinimumWidth(width)
+            win.setMaximumWidth(width)
+            win.setMinimumHeight(height)
+            win.setMaximumHeight(height)
+            win.resize(width, height)
             win.go("modules", "codex", 0)
             folder = self.root / "frames"
             folder.mkdir()
