@@ -254,7 +254,9 @@ class Collector:
         last_live = time.monotonic()
         entries = []
         with os.scandir(self.directory) as items:
-            for item in items:
+            for index, item in enumerate(items):
+                if index and index % BATCH_ROWS == 0:
+                    yield
                 if not self.journal_name(item):
                     continue
                 try:
@@ -264,7 +266,6 @@ class Collector:
                 if len(entries) == BATCH_ROWS:
                     self.store.run(self.discover, entries, scan_id)
                     entries.clear()
-                    yield
         self.store.run(self.discover, entries, scan_id)
         self.store.run(diagnostic, self.source, "", None)
         self.directory_error = None
@@ -309,14 +310,15 @@ class Collector:
                 )
                 if result:
                     self.status_health = result
-            self.last_sidecars = clock
+            self.last_sidecars = time.monotonic()
             if clock - self.last_heartbeat >= 30:
                 self.heartbeat()
                 self.last_heartbeat = clock
         if self.iteration is None:
             self.iteration = self.scan()
+        deadline = time.monotonic() + 0.1
         try:
-            while time.monotonic() - clock < 0.1:
+            while time.monotonic() < deadline:
                 if next(self.iteration, False) is False:
                     self.iteration = None
                     return False

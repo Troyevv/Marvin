@@ -18,7 +18,7 @@ from verify_edgpt_archive import verify
 from marvin.core.jobs import Jobs
 from marvin.core.modules import EventBus, Registry
 from marvin.core.storage import SCHEMAS, Store
-from marvin.edgpt.collector import SIDECARS, Collector
+from marvin.edgpt.collector import SIDECARS, Collector, sidecar
 from marvin.edgpt.journal import BATCH_ROWS, ingest_file
 from marvin.edgpt.replay import replay
 
@@ -226,6 +226,23 @@ class Fixture(unittest.TestCase):
         self.assertEqual(
             self.rows("SELECT offset FROM generations"), [(self.log.stat().st_size,)]
         )
+
+    def test_slow_sidecars_leave_time_for_journals(self):
+        self.log.write_bytes(HEADER)
+        clock = [1.0]
+
+        def slow_snapshot(*args):
+            clock[0] += 0.25
+            return sidecar(*args)
+
+        with (
+            patch("marvin.edgpt.collector.sidecar", slow_snapshot),
+            patch(
+                "marvin.edgpt.collector.time.monotonic", side_effect=lambda: clock[0]
+            ),
+        ):
+            self.collector.tick(1)
+        self.assertEqual(self.rows("SELECT raw FROM raw_events"), [(HEADER,)])
 
     def test_live_rotation_during_history_and_bounded_pages(self):
         self.log.write_bytes(HEADER + FUTURE * (BATCH_ROWS * 5))
