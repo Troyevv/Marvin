@@ -3,7 +3,7 @@ param([Parameter(Mandatory)][string]$Python)
 $ErrorActionPreference = 'Stop'
 $work = Join-Path $env:RUNNER_TEMP ('r31-' + [guid]::NewGuid().ToString('N'))
 New-Item -Type Directory $work | Out-Null
-Copy-Item tests/test_system_diagnostics.py $work
+Copy-Item tests/test_system_diagnostics.py, tests/test_system_files.py $work
 $log = Join-Path $work 'native.log'
 $script = Join-Path $work 'smoke.ps1'
 @"
@@ -11,7 +11,7 @@ $script = Join-Path $work 'smoke.ps1'
 `$env:PYTHONUTF8 = '1'
 `$env:TEMP = '$work'
 `$env:TMP = '$work'
-& '$Python' -I -m unittest discover -s '$work' -p test_system_diagnostics.py -v *> '$log'
+& '$Python' -I -m unittest discover -s '$work' -p test_system*.py -v *> '$log'
 exit `$LASTEXITCODE
 "@ | Set-Content $script -Encoding utf8BOM
 $user = 'mrv' + [guid]::NewGuid().ToString('N').Substring(0,12)

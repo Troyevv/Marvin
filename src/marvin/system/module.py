@@ -36,6 +36,12 @@ class SystemDiagnostics(System):
             self.files = Files(self)
             self.jobs.register_handler(KIND, self.execute)
 
+    def health(self):
+        status = super().health()
+        if hasattr(self, "files"):
+            status["file_folder"] = str(self.files.scope.root or "")
+        return status
+
     async def start(self):
         await super().start()
         if self.probe and self.delivery is None and self.publish_observation:

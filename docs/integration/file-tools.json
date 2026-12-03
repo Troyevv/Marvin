@@ -704,7 +704,7 @@
     },
     "system_prepare_file_changes": {
       "name": "system_prepare_file_changes",
-      "description": "Prepare local approval for explicit single-file steps. Paths are relative; destinations must be absent.\n        create_text/replace_text require text (UTF-8, max 65536 bytes); copy/move require destination.\n        recycle uses the Windows shell; delete permanently removes a file. Poll operations_get; request a fresh rollback where available.",
+      "description": "Prepare local approval for explicit files or a directory expanded to 32 individual steps. Paths are relative; destinations must be absent.\n        create_text/replace_text require text (UTF-8, max 65536 bytes); copy/move require destination.\n        recycle uses the Windows shell; delete permanently removes a file. Poll operations_get; request a fresh rollback where available.",
       "inputSchema": {
         "$defs": {
           "Change": {
@@ -934,7 +934,9 @@
                   "move",
                   "recycle",
                   "delete",
-                  "empty_recycle"
+                  "empty_recycle",
+                  "create_directory",
+                  "remove_empty_directory"
                 ],
                 "title": "Method",
                 "type": "string"
@@ -1527,7 +1529,9 @@
                   "move",
                   "recycle",
                   "delete",
-                  "empty_recycle"
+                  "empty_recycle",
+                  "create_directory",
+                  "remove_empty_directory"
                 ],
                 "title": "Method",
                 "type": "string"
@@ -2277,7 +2281,9 @@
                   "move",
                   "recycle",
                   "delete",
-                  "empty_recycle"
+                  "empty_recycle",
+                  "create_directory",
+                  "remove_empty_directory"
                 ],
                 "title": "Method",
                 "type": "string"
@@ -2841,7 +2847,9 @@
                   "move",
                   "recycle",
                   "delete",
-                  "empty_recycle"
+                  "empty_recycle",
+                  "create_directory",
+                  "remove_empty_directory"
                 ],
                 "title": "Method",
                 "type": "string"
@@ -3434,7 +3442,9 @@
                   "move",
                   "recycle",
                   "delete",
-                  "empty_recycle"
+                  "empty_recycle",
+                  "create_directory",
+                  "remove_empty_directory"
                 ],
                 "title": "Method",
                 "type": "string"
@@ -3994,7 +4004,9 @@
                   "move",
                   "recycle",
                   "delete",
-                  "empty_recycle"
+                  "empty_recycle",
+                  "create_directory",
+                  "remove_empty_directory"
                 ],
                 "title": "Method",
                 "type": "string"
@@ -4584,7 +4596,9 @@
                   "move",
                   "recycle",
                   "delete",
-                  "empty_recycle"
+                  "empty_recycle",
+                  "create_directory",
+                  "remove_empty_directory"
                 ],
                 "title": "Method",
                 "type": "string"

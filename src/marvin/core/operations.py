@@ -127,11 +127,26 @@ class Operations:
         ).fetchall():
             self._finish(db, row[0], "expired", "expired_plan")
 
-    def get(self, oid):
-        self.core.run(self.expire_waiting)
-        return self.core.run(self._view, oid)
+    def can_inspect(self, op):
+        if not isinstance(op.plan, FilePlan):
+            return True
+        provider = self.providers.get(op.plan.action)
+        if provider:
+            try:
+                provider.inspect()
+                return True
+            except ValueError:
+                pass
+        return False
 
-    def page(self, cursor, limit):
+    def get(self, oid, remote=False):
+        self.core.run(self.expire_waiting)
+        op = self.core.run(self._view, oid)
+        if remote and not self.can_inspect(op):
+            raise ValueError("permission_denied")
+        return op
+
+    def page(self, cursor, limit, remote=False):
         def fetch(db):
             self.expire_waiting(db)
             rows = db.execute(
@@ -140,14 +155,14 @@ class Operations:
             ).fetchall()
             items = [self._view(db, r["id"]) for r in rows[:limit]]
             return {
-                "items": items,
+                "items": [op for op in items if not remote or self.can_inspect(op)],
                 "next_cursor": rows[limit - 1][0] if len(rows) > limit else None,
             }
 
         return self.core.run(fetch)
 
     def _prepare(self, kind, key, payload, build, epoch, provider=False):
-        def insert(db):
+        def existing(db):
             self.expire_waiting(db)
             self.check(epoch)
             old = db.execute(
@@ -165,8 +180,23 @@ class Operations:
                 >= 16
             ):
                 raise ValueError("queue_full")
+            return None
+
+        # Shell discovery and file preconditions may block. Do not retain Core's
+        # writer or its lock while a module prepares its immutable manifest.
+        prepared = None
+        if provider:
+            old = self.core.run(existing)
+            if old:
+                return old
+            prepared = build(uuid4().hex, self.profile, int(time.time()) + 300)
+
+        def insert(db):
+            old = existing(db)
+            if old:
+                return old
             if provider:
-                plan = build(uuid4().hex, self.profile, int(time.time()) + 300)
+                plan = prepared
                 steps = plan.steps
                 self.providers[plan.action].authorize(plan, epoch)
             else:
@@ -206,7 +236,17 @@ class Operations:
             audit(db, "operation.prepared", plan.operation_id)
             return self._view(db, plan.operation_id)
 
-        return self.core.run(insert)
+        try:
+            op = self.core.run(insert)
+        finally:
+            # Also remove staged text if two concurrent requests bound the same key.
+            if prepared is not None and not self.core.run(
+                lambda db: db.execute(
+                    "SELECT 1 FROM operations WHERE id=?", (prepared.operation_id,)
+                ).fetchone()
+            ):
+                self.providers[kind].discard(prepared.operation_id)
+        return op
 
     def prepare(self, key, scope: Scope, slots: list[Slot], value: Value, epoch):
         if len(set(slots)) != len(slots) or (scope == "machine" and len(slots) != 1):
@@ -307,7 +347,7 @@ class Operations:
 
         return self.core.run(fetch)
 
-    def pending(self):
+    def pending(self, local_details=False):
         def fetch(db):
             for row in db.execute(
                 "SELECT id,epoch FROM operations WHERE state='awaiting_approval' ORDER BY rowid"
@@ -315,7 +355,12 @@ class Operations:
                 try:
                     op = self._view(db, row[0])
                     self._authorize(op, row[1])
-                    return op.model_dump(mode="json")
+                    data = op.model_dump(mode="json")
+                    if local_details and isinstance(op.plan, FilePlan):
+                        data["file_preview"] = self.providers[op.plan.action].preview(
+                            op.plan
+                        )
+                    return data
                 except ValueError as exc:
                     reason = str(exc)
                     self._finish(
@@ -395,9 +440,15 @@ class Operations:
                         if status == "intent":
                             if isinstance(op.plan, FilePlan):
                                 handler = self.providers.get(op.plan.action)
-                                seen = handler.reconcile(op.plan, i) if handler else "unknown"
-                                db.execute("UPDATE operation_steps SET state=? WHERE operation_id=? AND ordinal=?",
-                                           ("observed_" + seen, row[0], i))
+                                seen = (
+                                    handler.reconcile(op.plan, i)
+                                    if handler
+                                    else "unknown"
+                                )
+                                db.execute(
+                                    "UPDATE operation_steps SET state=? WHERE operation_id=? AND ordinal=?",
+                                    ("observed_" + seen, row[0], i),
+                                )
                                 continue
                             current = self.backend.read(op.plan.scope, s.slot)
                             seen = (
@@ -469,7 +520,9 @@ class Operations:
                 outcome = "applied"
                 if isinstance(op.plan, FilePlan):
                     self.core.run(intent)
-                    outcome = self.providers[op.plan.action].apply(op.plan, i, lambda: self.core.run(check))
+                    outcome = self.providers[op.plan.action].apply(
+                        op.plan, i, lambda: self.core.run(check)
+                    )
                 else:
                     if self.backend.read(op.plan.scope, s.slot) != s.before:
                         raise ValueError("stale_target")
@@ -480,7 +533,9 @@ class Operations:
                         )
                     )
                     self.core.run(intent)
-                    self.backend.apply(op.plan, s, op.digest, lambda: self.core.run(check))
+                    self.backend.apply(
+                        op.plan, s, op.digest, lambda: self.core.run(check)
+                    )
 
                     verify(op.plan.scope, s)
 
@@ -500,8 +555,13 @@ class Operations:
             if not isinstance(op.plan, FilePlan):
                 for step in op.plan.steps:
                     verify(op.plan.scope, step)
-            state = ("succeeded" if completed == len(op.plan.steps) else
-                     "partially_succeeded" if completed else "failed")
+            state = (
+                "succeeded"
+                if completed == len(op.plan.steps)
+                else "partially_succeeded"
+                if completed
+                else "failed"
+            )
             self.core.run(self._finish, oid, state)
         except (ValueError, OSError, pysqlite3.Error) as exc:
             error = str(exc) if str(exc) in SAFE_ERRORS else "needs_review"

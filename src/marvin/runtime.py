@@ -349,7 +349,7 @@ class Management:
                     except ValueError:
                         pass
                 return {
-                    "pending": await asyncio.to_thread(self.jobs.operations.pending),
+                    "pending": await asyncio.to_thread(self.jobs.operations.pending, True),
                     "message": await asyncio.to_thread(History(self.jobs.core).message, cmd.watch_id,
                                                        cmd.revision if cmd.watch_id else None, cmd.state, cmd.resume, categories),
                     "resumed": cmd.resume,

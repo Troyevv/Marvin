@@ -143,14 +143,19 @@ Window {
                     Fact { Layout.fillWidth:true; label:"Область файлов"; value:dialog.plan.scope || ""; glyph:"folder"; ink:Theme.blue }
                     Txt { Layout.fillWidth:true; strong:true; text:dialog.plan.risk === "irreversible_files" ? "План включает окончательное удаление" : "Файловая операция" }
                     Repeater {
-                        model: parent.visible ? dialog.steps : []
+                        model: dialog.operation && dialog.plan.action === "file_changes" ? dialog.steps : []
                         Card {
                             required property var modelData
                             required property int index
                             Layout.fillWidth: true
-                            Txt { Layout.fillWidth:true;strong:true;text:({"create_text":"Создать текст","replace_text":"Заменить текст","copy":"Копировать","move":"Переместить","recycle":"В Корзину","delete":"Удалить окончательно","empty_recycle":"Удалить из Корзины"})[modelData.method] || "" }
+                            Txt { Layout.fillWidth:true;strong:true;text:({"create_text":"Создать текст","replace_text":"Заменить текст","create_directory":"Создать каталог","remove_empty_directory":"Удалить пустой каталог","copy":"Копировать","move":"Переместить","recycle":"В Корзину","delete":"Удалить окончательно","empty_recycle":"Удалить из Корзины"})[modelData.method] || "" }
                             Txt { Layout.fillWidth:true;text:modelData.path + (modelData.destination ? " → " + modelData.destination : "") }
                             Txt { Layout.fillWidth:true;text:modelData.bytes + " байт" + (modelData.before ? " · исходный размер " + modelData.before.size : "") }
+                            Disclosure {
+                                Layout.fillWidth:true; visible: dialog.kind === "plan" && !!modelData.content_hash
+                                title:"Содержимое после записи"
+                                Txt { Layout.fillWidth:true; text:(dialog.d.file_preview || [])[index] || "" }
+                            }
                             Txt { Layout.fillWidth:true;visible:!!modelData.content_hash;text:"SHA-256: " + (modelData.content_hash || "") }
                             Txt { Layout.fillWidth:true;visible:dialog.kind === "result"; text:(dialog.d.steps || [])[index] || "" }
                         }

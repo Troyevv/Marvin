@@ -1,8 +1,6 @@
 import asyncio
 import base64
 from contextlib import suppress
-import json
-import os
 from threading import Event
 import time
 from uuid import uuid4
@@ -10,7 +8,7 @@ from uuid import uuid4
 from marvin.core.storage import audit
 from . import disk_scan
 from .file_operations import FileOperations
-from .file_scope import FileScope, file_info, open_file, stamp
+from .file_scope import FileScope, file_info, stream_identity, open_file
 
 SCAN = "system_disk_scan"
 
@@ -20,49 +18,88 @@ class Files:
         self.module = module
         self.store, self.jobs = module.store, module.jobs
         self.scope = FileScope(module.jobs.profile)
-        self.operations = FileOperations(self.scope,self.store,self.check)
-        self.jobs.register_handler(SCAN,self.execute_scan)
+        self.operations = FileOperations(self.scope, self.store, self.check)
+        self.jobs.register_handler(SCAN, self.execute_scan)
 
     def check(self, grant, epoch=None):
         if self.module.state != "running":
             raise ValueError("source_unavailable")
-        return self.module.probe.check(grant,epoch)
+        return self.module.probe.check(grant, epoch)
 
-    async def submit(self,directory,key):
+    async def submit(self, directory, key):
         root, token = self.scope.current()
         epoch = self.check("system_file_metadata")
+
         def authorize():
-            self.check("system_file_metadata",epoch)
-            self.check("jobs",epoch)
-        with self.scope.pinned(directory,token,directory=True):
-            pass
-        plan = [dict(directory=directory,selection=token,epoch=epoch,
-                     session=self.module.probe.access.session_id)]
-        identifier = await asyncio.to_thread(self.jobs.submit_provider, SCAN, "mcp-disk-"+key,plan,authorize)
+            self.check("system_file_metadata", epoch)
+            self.check("jobs", epoch)
+
+        def verify():
+            with self.scope.pinned(directory, token, directory=True):
+                authorize()
+
+        await asyncio.to_thread(verify)
+        plan = [
+            dict(
+                directory=directory,
+                selection=token,
+                epoch=epoch,
+                session=self.module.probe.access.session_id,
+            )
+        ]
+        identifier = await asyncio.to_thread(
+            self.jobs.submit_provider, SCAN, "mcp-disk-" + key, plan, authorize
+        )
         self.jobs.wake.set()
         return identifier
 
-    async def execute_scan(self,identifier,plan,progress):
+    async def execute_scan(self, identifier, plan, progress):
         req = plan[0]
         stop = Event()
+
         def authorize():
-            if stop.is_set() or self.scope.selection != req["selection"] or self.module.probe.access.session_id != req["session"]:
+            if (
+                stop.is_set()
+                or self.scope.selection != req["selection"]
+                or self.module.probe.access.session_id != req["session"]
+            ):
                 raise ValueError("permission_denied")
-            self.check("system_file_metadata",req["epoch"])
-            self.check("jobs",req["epoch"])
+            self.check("system_file_metadata", req["epoch"])
+            self.check("jobs", req["epoch"])
+
         def run():
             last = 0
+
             def report(count):
                 nonlocal last
-                if time.monotonic()-last > .25:
-                    self.store.run(lambda db: db.execute("INSERT OR REPLACE INTO file_scan_progress VALUES(?,?,?)",
-                                                   (identifier,req["selection"],count)))
+                if time.monotonic() - last > 0.25:
+                    self.store.run(
+                        lambda db: db.execute(
+                            "INSERT OR REPLACE INTO file_scan_progress VALUES(?,?,?)",
+                            (identifier, req["selection"], count),
+                        )
+                    )
                     last = time.monotonic()
+
             try:
-                summary,rows = disk_scan.scan(self.scope,req["selection"],req["directory"],authorize,report)
-                self.store.run(disk_scan.save_scan,identifier,req["selection"],summary,rows,authorize)
+                summary, rows = disk_scan.scan(
+                    self.scope, req["selection"], req["directory"], authorize, report
+                )
+                self.store.run(
+                    disk_scan.save_scan,
+                    identifier,
+                    req["selection"],
+                    summary,
+                    rows,
+                    authorize,
+                )
             finally:
-                self.store.run(lambda db: db.execute("DELETE FROM file_scan_progress WHERE id=?",(identifier,)))
+                self.store.run(
+                    lambda db: db.execute(
+                        "DELETE FROM file_scan_progress WHERE id=?", (identifier,)
+                    )
+                )
+
         worker = asyncio.create_task(asyncio.to_thread(run))
         try:
             await asyncio.shield(worker)
@@ -72,61 +109,89 @@ class Files:
                 await worker
             raise
         await progress(1)
-        return {"scan_id":identifier}
+        return {"scan_id": identifier}
 
-    def find(self,identifier,*filters):
+    def find(self, identifier, *filters):
         epoch = self.check("system_file_metadata")
-        _,token = self.scope.current()
+        _, token = self.scope.current()
+
         def read(db):
-            row = db.execute("SELECT entries FROM file_scan_progress WHERE id=? AND selection=?",(identifier,token)).fetchone()
+            row = db.execute(
+                "SELECT entries FROM file_scan_progress WHERE id=? AND selection=?",
+                (identifier, token),
+            ).fetchone()
             if row:
-                return dict(progress_entries=row[0],items=[],summary=None,next_offset=None)
-            return disk_scan.page(db,identifier,token,*filters)
+                return dict(
+                    progress_entries=row[0], items=[], summary=None, next_offset=None
+                )
+            return disk_scan.page(db, identifier, token, *filters)
+
         value = self.store.run(read)
-        self.check("system_file_metadata",epoch)
+        self.check("system_file_metadata", epoch)
         if self.scope.selection != token:
             raise ValueError("permission_denied")
         return value
 
-    async def read(self,relative,offset,length):
+    async def read(self, relative, offset, length):
         epoch = self.check("system_file_read")
         _, token = self.scope.current()
+
         def inspect():
-            with self.scope.pinned(relative,token) as path:
-                return str(path),file_info(path)
-        path,before = await asyncio.to_thread(inspect)
-        if offset>before.size:
+            with self.scope.pinned(relative, token) as path:
+                return str(path), file_info(path)
+
+        path, before = await asyncio.to_thread(inspect)
+        if offset > before.size:
             raise ValueError("invalid_argument")
         request = uuid4().hex
-        deadline = time.monotonic()+30
+        deadline = time.monotonic() + 30
+
         def log(event):
-            self.jobs.core.run(audit,"file_read."+event,request)
+            self.jobs.core.run(audit, "file_read." + event, request)
+
         try:
-            await asyncio.to_thread(log,"requested")
-            accepted = await asyncio.to_thread(self.module.probe.window.call,"system_file_read",epoch,
-                    dict(file=path,byte_range=f"{offset} + {length}",recipient="Ответ на текущий запрос MCP"))
+            await asyncio.to_thread(log, "requested")
+            accepted = await asyncio.to_thread(
+                self.module.probe.window.call,
+                "system_file_read",
+                epoch,
+                dict(
+                    file=path,
+                    byte_range=f"{offset} + {length}",
+                    recipient="Ответ на текущий запрос MCP",
+                ),
+            )
             if accepted is not True:
                 raise ValueError("permission_denied")
+
             def authorize():
-                self.check("system_file_read",epoch)
+                self.check("system_file_read", epoch)
                 if self.scope.selection != token or time.monotonic() >= deadline:
                     raise ValueError("permission_denied")
+
             def fetch():
                 authorize()
-                with self.scope.pinned(relative,token) as p, open_file(p) as stream:
-                    if stamp(os.fstat(stream.fileno())) != before:
+                with self.scope.pinned(relative, token) as p, open_file(p) as stream:
+                    if stream_identity(stream) != before:
                         raise ValueError("stale_target")
                     authorize()
                     stream.seek(offset)
                     data = stream.read(length)
-                    if stamp(os.fstat(stream.fileno())) != before:
+                    if stream_identity(stream) != before:
                         raise ValueError("stale_target")
-                return dict(path=relative,offset=offset,length=len(data),size=before.size,
-                            encoding="base64",data=base64.b64encode(data).decode("ascii"))
+                return dict(
+                    path=relative,
+                    offset=offset,
+                    length=len(data),
+                    size=before.size,
+                    encoding="base64",
+                    data=base64.b64encode(data).decode("ascii"),
+                )
+
             value = await asyncio.to_thread(fetch)
-            await asyncio.to_thread(log,"authorized_transfer")
+            await asyncio.to_thread(log, "authorized_transfer")
             authorize()
             return value
-        except (ValueError,OSError,asyncio.CancelledError):
-            await asyncio.to_thread(log,"denied")
+        except (ValueError, OSError, asyncio.CancelledError):
+            await asyncio.to_thread(log, "denied")
             raise

@@ -84,6 +84,11 @@ ColumnLayout {
                     grantName: modelData
                 }
             }
+            Txt {
+                Layout.fillWidth: true
+                text: (shell.modules.find(m => m.name === "system")?.file_folder || "Папка для файловых операций не выбрана")
+                color: Theme.muted
+            }
             Flow {
                 Layout.fillWidth: true
                 spacing: 8

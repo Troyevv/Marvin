@@ -1,4 +1,5 @@
 """Locally selected volume boundary and handle checks shared by every file provider."""
+
 from contextlib import contextmanager, ExitStack
 import os
 from pathlib import Path, PureWindowsPath
@@ -12,12 +13,19 @@ from marvin.core.file_plan import FileIdentity
 
 
 def stamp(st):
-    return FileIdentity(device=st.st_dev, inode=st.st_ino, size=st.st_size,
-                        modified_ns=st.st_mtime_ns, changed_ns=st.st_ctime_ns)
+    return FileIdentity(
+        device=st.st_dev,
+        inode=st.st_ino,
+        size=st.st_size,
+        modified_ns=st.st_mtime_ns,
+        changed_ns=st.st_ctime_ns,
+    )
 
 
 def is_link(st):
-    return stat.S_ISLNK(st.st_mode) or bool(getattr(st, "st_file_attributes", 0) & 0x400)
+    return stat.S_ISLNK(st.st_mode) or bool(
+        getattr(st, "st_file_attributes", 0) & 0x400
+    )
 
 
 def directories(path):
@@ -26,10 +34,15 @@ def directories(path):
 
 def local_path(path):
     path = Path(path)
-    if not path.is_absolute() or ".." in path.parts or str(path).startswith(("//", "\\\\")):
+    if (
+        not path.is_absolute()
+        or ".." in path.parts
+        or str(path).startswith(("//", "\\\\"))
+    ):
         raise ValueError("invalid_argument")
     if os.name == "nt":
         import ctypes
+
         if ctypes.windll.kernel32.GetDriveTypeW(str(path.anchor)) not in (2, 3, 6):
             raise ValueError("permission_denied")
     return path
@@ -42,10 +55,12 @@ def directory_lock(path):
         return
     import win32file
     import win32con as wc
+
     # Open the directory entry itself and exclude FILE_SHARE_DELETE so an ancestor
     # cannot be renamed or replaced while a child is inspected or mutated.
-    h = win32file.CreateFile(str(path), 0x80, 3, None, wc.OPEN_EXISTING,
-                             0x02200000, None)
+    h = win32file.CreateFile(
+        str(path), 0x80, 3, None, wc.OPEN_EXISTING, 0x02200000, None
+    )
     try:
         attrs = win32file.GetFileInformationByHandle(h)[0]
         if attrs & 0x400 or not attrs & 0x10:
@@ -61,12 +76,19 @@ class FileScope:
         self.root = None
         self.selection = None
         self.identity = None
-        self.protected = {Path(profile).resolve(), Path(__file__).resolve().parents[2],
-                          Path(sys.prefix).resolve(), Path(sys.base_prefix).resolve()}
+        self.protected = {
+            Path(profile).resolve(),
+            Path(__file__).resolve().parents[2],
+            Path(sys.prefix).resolve(),
+            Path(sys.base_prefix).resolve(),
+        }
         # Source checkouts, installed code and the portable distribution are protected.
         code = Path(__file__).resolve()
-        self.protected.update(p for p in code.parents if (p / ".git").exists()
-                              or (p / "Marvin.exe").exists())
+        self.protected.update(
+            p
+            for p in code.parents
+            if (p / ".git").exists() or (p / "Marvin.exe").exists()
+        )
         for var in ("SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramData"):
             if os.environ.get(var):
                 self.protected.add(Path(os.environ[var]).resolve())
@@ -74,10 +96,12 @@ class FileScope:
             self.protected.add(Path(os.environ["LOCALAPPDATA"]) / "Marvin")
 
     def blocked(self, path):
-        return (any(path.is_relative_to(p) for p in self.protected)
-                or any(part.startswith(".") or part.casefold() in
-                       {"$recycle.bin", "system volume information", "startup", "winsxs"}
-                       for part in path.parts))
+        return any(path.is_relative_to(p) for p in self.protected) or any(
+            part.startswith(".")
+            or part.casefold()
+            in {"$recycle.bin", "system volume information", "startup", "winsxs"}
+            for part in path.parts
+        )
 
     def select(self, path):
         with self.lock:
@@ -90,7 +114,11 @@ class FileScope:
             st = root.stat()
             if not stat.S_ISDIR(st.st_mode):
                 raise ValueError("invalid_argument")
-            self.root, self.identity, self.selection = root, (st.st_dev, st.st_ino), uuid4().hex
+            self.root, self.identity, self.selection = (
+                root,
+                (st.st_dev, st.st_ino),
+                uuid4().hex,
+            )
 
     def current(self):
         with self.lock:
@@ -105,8 +133,14 @@ class FileScope:
         parts = rel.replace("\\", "/").split("/")
         if rel == ".":
             parts = []
-        if any(not p or p in {".", ".."} or any(ord(c)<32 or c in ':*?"<>|' for c in p)
-               or p.endswith((" ", ".")) or PureWindowsPath(p).is_reserved() for p in parts):
+        if any(
+            not p
+            or p in {".", ".."}
+            or any(ord(c) < 32 or c in ':*?"<>|' for c in p)
+            or p.endswith((" ", "."))
+            or PureWindowsPath(p).is_reserved()
+            for p in parts
+        ):
             raise ValueError("invalid_argument")
         path = root.joinpath(*parts)
         if self.blocked(path):
@@ -127,6 +161,8 @@ class FileScope:
                     st = p.stat(follow_symlinks=False)
                     if is_link(st) or not stat.S_ISDIR(st.st_mode):
                         raise ValueError("permission_denied")
+                    if p.is_relative_to(root) and self.blocked(p.resolve(strict=True)):
+                        raise ValueError("permission_denied")
                     if p == root and (st.st_dev, st.st_ino) != self.identity:
                         raise ValueError("stale_target")
                     if p.is_relative_to(root) and st.st_dev != self.identity[0]:
@@ -134,10 +170,53 @@ class FileScope:
             yield path
 
 
+def native_stamp(handle, fallback):
+    import ctypes as c
+    from ctypes import wintypes as w
+
+    class Basic(c.Structure):
+        _fields_ = [
+            ("created", c.c_int64),
+            ("accessed", c.c_int64),
+            ("written", c.c_int64),
+            ("changed", c.c_int64),
+            ("attributes", w.DWORD),
+        ]
+
+    info = Basic()
+    api = c.WinDLL("kernel32", use_last_error=True)
+    if not api.GetFileInformationByHandleEx(
+        w.HANDLE(int(handle)), 0, c.byref(info), c.sizeof(info)
+    ):
+        raise c.WinError(c.get_last_error())
+    # Python 3.12 st_ctime on Windows is creation time. NT change time also detects
+    # a write whose size and last-write timestamp were restored after planning.
+    return stamp(fallback).model_copy(update={"changed_ns": info.changed * 100})
+
+
+def stream_identity(stream):
+    st = os.fstat(stream.fileno())
+    if os.name == "nt":
+        import msvcrt
+
+        return native_stamp(msvcrt.get_osfhandle(stream.fileno()), st)
+    return stamp(st)
+
+
 def file_info(path):
     st = path.stat(follow_symlinks=False)
     if is_link(st) or not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
         raise ValueError("permission_denied")
+    if os.name == "nt":
+        import win32file
+
+        handle = win32file.CreateFile(str(path), 0x80, 7, None, 3, 0x00200000, None)
+        try:
+            if win32file.GetFileInformationByHandle(handle)[0] & (0x10 | 0x400):
+                raise ValueError("permission_denied")
+            return native_stamp(handle, st)
+        finally:
+            handle.Close()
     return stamp(st)
 
 
@@ -147,7 +226,11 @@ def temp_provider(path, modified, now):
     if path.parent == Path(tempfile.gettempdir()) and path.suffix.casefold() == ".tmp":
         return "user_temp"
     local = os.environ.get("LOCALAPPDATA")
-    if local and path.parent == Path(local) / "CrashDumps" and path.suffix.casefold() == ".dmp":
+    if (
+        local
+        and path.parent == Path(local) / "CrashDumps"
+        and path.suffix.casefold() == ".dmp"
+    ):
         return "user_crash_dumps"
     return None
 
@@ -159,20 +242,37 @@ def open_file(path, *, write=False, create=False, delete_access=False, shell=Fal
         import msvcrt
         import win32file
         import win32con as wc
-        access = wc.GENERIC_READ | (wc.GENERIC_WRITE if write else 0) | (0x10000 if delete_access else 0)
-        handle = win32file.CreateFile(str(path), access, 1 | (4 if shell else 0), None,
-                                      wc.CREATE_NEW if create else wc.OPEN_EXISTING,
-                                      0x00200000, None)
+
+        access = (
+            wc.GENERIC_READ
+            | (wc.GENERIC_WRITE if write else 0)
+            | (0x10000 if delete_access else 0)
+        )
+        handle = win32file.CreateFile(
+            str(path),
+            access,
+            1 | (4 if shell else 0),
+            None,
+            wc.CREATE_NEW if create else wc.OPEN_EXISTING,
+            0x00200000,
+            None,
+        )
         try:
             attrs = win32file.GetFileInformationByHandle(handle)[0]
             if attrs & (0x400 | 0x10):
                 raise ValueError("permission_denied")
-            fd = msvcrt.open_osfhandle(handle.Detach(), os.O_BINARY | (os.O_RDWR if write else os.O_RDONLY))
+            fd = msvcrt.open_osfhandle(
+                handle.Detach(), os.O_BINARY | (os.O_RDWR if write else os.O_RDONLY)
+            )
         finally:
             handle.Close()
     else:
         flags = os.O_RDWR if write else os.O_RDONLY
-        fd = os.open(path, flags | os.O_NOFOLLOW | (os.O_CREAT | os.O_EXCL if create else 0), 0o600)
+        fd = os.open(
+            path,
+            flags | os.O_NOFOLLOW | (os.O_CREAT | os.O_EXCL if create else 0),
+            0o600,
+        )
     with os.fdopen(fd, "r+b" if write else "rb", buffering=0) as stream:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or is_link(st):
@@ -191,17 +291,29 @@ def remove_or_move(stream, path, destination):
     import ctypes as c
     from ctypes import wintypes as w
     import msvcrt
+
     if destination is None:
         value = c.c_ubyte(1)
         mode = 4  # FileDispositionInfo
     else:
         name = str(destination)
         length = len(name.encode("utf-16-le"))
+
         class Rename(c.Structure):
-            _fields_ = [("replace", c.c_uint32), ("root", w.HANDLE),
-                        ("length", w.DWORD), ("name", c.c_wchar * (length//2+1))]
+            _fields_ = [
+                ("replace", c.c_uint32),
+                ("root", w.HANDLE),
+                ("length", w.DWORD),
+                ("name", c.c_wchar * (length // 2 + 1)),
+            ]
+
         value = Rename(0, None, length, name)
         mode = 3  # FileRenameInfo with ReplaceIfExists=False
     fn = c.WinDLL("kernel32", use_last_error=True).SetFileInformationByHandle
-    if not fn(w.HANDLE(msvcrt.get_osfhandle(stream.fileno())), mode, c.byref(value), c.sizeof(value)):
+    if not fn(
+        w.HANDLE(msvcrt.get_osfhandle(stream.fileno())),
+        mode,
+        c.byref(value),
+        c.sizeof(value),
+    ):
         raise c.WinError(c.get_last_error())

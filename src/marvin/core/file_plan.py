@@ -1,10 +1,21 @@
 """Public immutable operation contracts. Implementations are bound by composition."""
+
 from typing import Annotated, Literal
 
 from pydantic import Field
 from .config import Model
 
-FileAction = Literal["create_text", "replace_text", "copy", "move", "recycle", "delete", "empty_recycle"]
+FileAction = Literal[
+    "create_text",
+    "replace_text",
+    "copy",
+    "move",
+    "recycle",
+    "delete",
+    "empty_recycle",
+    "create_directory",
+    "remove_empty_directory",
+]
 ShortPath = Annotated[str, Field(min_length=1, max_length=2048)]
 Hash = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 Identifier = Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]

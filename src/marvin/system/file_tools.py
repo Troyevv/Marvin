@@ -1,4 +1,5 @@
 """Public System file tools. Paths are relative to the folder selected in local Access."""
+
 import asyncio
 from typing import Annotated, Literal
 
@@ -9,9 +10,11 @@ from marvin.core.operations import Operation
 from marvin.mcp.probe import Key, READ, WRITE, Result, TaskId, result
 from .file_operations import Change
 
+
 class Skip(Model):
     path: str
     reason: str
+
 
 class Summary(Model):
     directory: str
@@ -20,10 +23,11 @@ class Summary(Model):
     logical_bytes: int
     observed_entries: int
     size_model: Literal["logical_per_entry"]
-    skipped: dict[str,int]
+    skipped: dict[str, int]
     examples: list[Skip]
     partial: bool
-    groups: dict[str,int]
+    groups: dict[str, int]
+
 
 class Entry(Model):
     path: str
@@ -32,11 +36,13 @@ class Entry(Model):
     reason: str | None
     method: Literal["delete"] | None
 
+
 class Page(Model):
     summary: Summary | None
     items: list[Entry]
     next_offset: int | None
     progress_entries: int | None = None
+
 
 class FileBytes(Model):
     path: str
@@ -46,6 +52,7 @@ class FileBytes(Model):
     encoding: Literal["base64"]
     data: str
 
+
 class StepResult(Model):
     ordinal: int
     path: str
@@ -54,68 +61,137 @@ class StepResult(Model):
     estimated_removed_bytes: int
     measured_free_delta: int | None
 
+
 def register(gateway, files):
-    @gateway.guarded("system_file_metadata",annotations=READ,conditions=(("scan task","jobs","additional"),))
-    async def system_scan_disk(idempotency_key: Key, directory: ShortPath=".") -> Result[TaskId]:
+    @gateway.guarded(
+        "system_file_metadata",
+        annotations=READ,
+        conditions=(("scan task", "jobs", "additional"),),
+    )
+    async def system_scan_disk(
+        idempotency_key: Key, directory: ShortPath = "."
+    ) -> Result[TaskId]:
         """Queue a logical-byte scan beneath the locally selected folder or drive. Paths are relative.
         Poll marvin_get_task, cancel with marvin_cancel_task. Use task_id as scan_id in system_find_files."""
-        return result(TaskId(task_id=await files.submit(directory,idempotency_key)),"task_manager")
+        return result(
+            TaskId(task_id=await files.submit(directory, idempotency_key)),
+            "task_manager",
+        )
 
-    @gateway.guarded("system_file_metadata",annotations=READ)
-    async def system_find_files(scan_id: Identifier, name_contains: Annotated[str,Field(max_length=128)]="",
-            min_bytes: Annotated[int,Field(ge=0,le=2**63-1)]=0,candidates_only:bool=False,
-            offset:Annotated[int,Field(ge=0,le=50000)]=0,limit:Annotated[int,Field(ge=1,le=50)]=20) -> Result[Page]:
+    @gateway.guarded("system_file_metadata", annotations=READ)
+    async def system_find_files(
+        scan_id: Identifier,
+        name_contains: Annotated[str, Field(max_length=128)] = "",
+        min_bytes: Annotated[int, Field(ge=0, le=2**63 - 1)] = 0,
+        candidates_only: bool = False,
+        offset: Annotated[int, Field(ge=0, le=50000)] = 0,
+        limit: Annotated[int, Field(ge=1, le=50)] = 20,
+    ) -> Result[Page]:
         """Page the four retained scan results, largest first. Shows logical distribution, exclusions,
         partial coverage and provider-attributed cleanup candidates. During traversal progress_entries counts inspected names."""
-        page = Page(**await asyncio.to_thread(files.find,scan_id,name_contains,min_bytes,candidates_only,offset,limit))
-        return result(page,"system_files")
+        page = Page(
+            **await asyncio.to_thread(
+                files.find,
+                scan_id,
+                name_contains,
+                min_bytes,
+                candidates_only,
+                offset,
+                limit,
+            )
+        )
+        return result(page, "system_files")
 
-    @gateway.guarded("system_file_read",annotations=READ)
-    async def system_read_file(path: ShortPath, offset: Annotated[int,Field(ge=0,le=2**63-1)]=0,
-                               length: Annotated[int,Field(ge=1,le=16384)]=4096) -> Result[FileBytes]:
+    @gateway.guarded("system_file_read", annotations=READ)
+    async def system_read_file(
+        path: ShortPath,
+        offset: Annotated[int, Field(ge=0, le=2**63 - 1)] = 0,
+        length: Annotated[int, Field(ge=1, le=16384)] = 4096,
+    ) -> Result[FileBytes]:
         """Read a byte range of one regular file under the local selection, returned as base64.
         Every call opens a fresh local decision naming the absolute file, offset and maximum length.
         Unavailable UI, revoked grants, timeout or target changes prevent transfer."""
-        return result(FileBytes(**await files.read(path,offset,length)),"system_files")
+        return result(
+            FileBytes(**await files.read(path, offset, length)), "system_files"
+        )
 
-    async def prepare(key,changes,scan=None,empty=False):
-        epoch=files.check("system_file_changes")
-        files.check("operations",epoch)
-        return result(await asyncio.to_thread(files.operations.prepare,files.jobs.operations,key,changes,epoch,
-                                              scan=scan,empty=empty),"operations")
-    conditions=(("immutable plan","operations","additional"),)
-    @gateway.guarded("system_file_changes",annotations=WRITE,conditions=conditions)
-    async def system_prepare_file_changes(idempotency_key: Key,
-            changes: Annotated[list[Change],Field(min_length=1,max_length=32)]) -> Result[Operation]:
-        """Prepare local approval for explicit single-file steps. Paths are relative; destinations must be absent.
+    async def prepare(key, changes, scan=None, empty=False):
+        epoch = files.check("system_file_changes")
+        files.check("operations", epoch)
+        return result(
+            await asyncio.to_thread(
+                files.operations.prepare,
+                files.jobs.operations,
+                key,
+                changes,
+                epoch,
+                scan=scan,
+                empty=empty,
+            ),
+            "operations",
+        )
+
+    conditions = (("immutable plan", "operations", "additional"),)
+
+    @gateway.guarded("system_file_changes", annotations=WRITE, conditions=conditions)
+    async def system_prepare_file_changes(
+        idempotency_key: Key,
+        changes: Annotated[list[Change], Field(min_length=1, max_length=32)],
+    ) -> Result[Operation]:
+        """Prepare local approval for explicit files or a directory expanded to 32 individual steps. Paths are relative; destinations must be absent.
         create_text/replace_text require text (UTF-8, max 65536 bytes); copy/move require destination.
         recycle uses the Windows shell; delete permanently removes a file. Poll operations_get; request a fresh rollback where available."""
-        return await prepare(idempotency_key,changes)
+        return await prepare(idempotency_key, changes)
 
-    @gateway.guarded("system_file_changes",annotations=WRITE,conditions=conditions)
-    async def system_prepare_cleanup(idempotency_key: Key, mode: Literal["temporary","empty_recycle"],
-            paths: Annotated[list[ShortPath],Field(max_length=32)], scan_id: Identifier|None=None) -> Result[Operation]:
+    @gateway.guarded("system_file_changes", annotations=WRITE, conditions=conditions)
+    async def system_prepare_cleanup(
+        idempotency_key: Key,
+        mode: Literal["temporary", "empty_recycle"],
+        paths: Annotated[list[ShortPath], Field(max_length=32)],
+        scan_id: Identifier | None = None,
+    ) -> Result[Operation]:
         """Prepare permanent removal of named temporary candidates from the referenced scan. For empty_recycle
         supply paths=[] and omit scan_id: preview up to 32 individual recycled files originally inside the local selection.
         A later bin entry is outside that plan. No general undo. Poll operations_get and system_get_file_report."""
-        if mode=="empty_recycle":
-            if paths or scan_id: raise ValueError("invalid_argument")
-            return await prepare(idempotency_key,[],empty=True)
-        if not paths or not scan_id: raise ValueError("invalid_argument")
+        if mode == "empty_recycle":
+            if paths or scan_id:
+                raise ValueError("invalid_argument")
+            return await prepare(idempotency_key, [], empty=True)
+        if not paths or not scan_id:
+            raise ValueError("invalid_argument")
         files.check("system_file_metadata")
-        return await prepare(idempotency_key,[Change(method="delete",path=p) for p in paths],scan_id)
+        return await prepare(
+            idempotency_key, [Change(method="delete", path=p) for p in paths], scan_id
+        )
 
-    @gateway.guarded("system_file_changes",annotations=READ,conditions=conditions)
-    async def system_get_file_report(operation_id: Identifier) -> Result[list[StepResult]]:
+    @gateway.guarded("system_file_changes", annotations=READ, conditions=conditions)
+    async def system_get_file_report(
+        operation_id: Identifier,
+    ) -> Result[list[StepResult]]:
         """Read per-target outcomes, skips, errors, estimated removed bytes and observed free-space change.
         Recycle reports zero estimated removed bytes. Simultaneous disk activity can affect the measured delta."""
-        epoch=files.check("system_file_changes")
-        files.check("operations",epoch)
-        op=await asyncio.to_thread(files.jobs.operations.get,operation_id)
-        if op.plan.action!="file_changes": raise ValueError("invalid_argument")
-        rows=await asyncio.to_thread(files.store.run,lambda db: db.execute("SELECT * FROM file_material WHERE operation_id=? ORDER BY ordinal",(operation_id,)).fetchall())
-        items=[StepResult(ordinal=i,path=step.path,outcome=rows[i]["outcome"] or op.steps[i],
-                          reason=rows[i]["reason"],estimated_removed_bytes=rows[i]["estimated"] or 0,
-                          measured_free_delta=rows[i]["free_delta"]) for i,step in enumerate(op.plan.steps)]
-        files.check("system_file_changes",epoch)
-        return result(items,"system_files")
+        epoch = files.check("system_file_changes")
+        files.check("operations", epoch)
+        op = await asyncio.to_thread(files.jobs.operations.get, operation_id)
+        if op.plan.action != "file_changes":
+            raise ValueError("invalid_argument")
+        rows = await asyncio.to_thread(
+            files.store.run,
+            lambda db: db.execute(
+                "SELECT * FROM file_material WHERE operation_id=? ORDER BY ordinal",
+                (operation_id,),
+            ).fetchall(),
+        )
+        items = [
+            StepResult(
+                ordinal=i,
+                path=step.path,
+                outcome=rows[i]["outcome"] or op.steps[i],
+                reason=rows[i]["reason"],
+                estimated_removed_bytes=rows[i]["estimated"] or 0,
+                measured_free_delta=rows[i]["free_delta"],
+            )
+            for i, step in enumerate(op.plan.steps)
+        ]
+        files.check("system_file_changes", epoch)
+        return result(items, "system_files")
