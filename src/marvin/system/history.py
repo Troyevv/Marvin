@@ -5,7 +5,7 @@ import json
 from datetime import UTC, datetime, timedelta
 
 from marvin.core.models import now
-from . import observation_api
+from marvin.core.observations import Observation, enqueue
 from .collect import ROW
 from .contracts import (
     Disk,
@@ -114,7 +114,7 @@ def save(db, identifier, category, reports, rows, authorize):
                 "INSERT INTO diagnostic_evidence VALUES(?,?,?)",
                 (identifier, ordinal, item.model_dump_json()),
             )
-            observation_api.record(db, item)
+            enqueue(db, Observation.model_validate(item.model_dump(mode="json")))
             ordinal += 1
     expired = db.execute(
         "SELECT id FROM diagnostic_snapshots WHERE category=? ORDER BY seq DESC LIMIT -1 OFFSET ?",

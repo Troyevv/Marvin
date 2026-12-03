@@ -1,6 +1,7 @@
 from marvin.core.contract import Manifest, Permission
 
-from . import observation_api
+from marvin.core.observations import OUTBOX_SCHEMA, EventKind
+from .contracts import ErrorFacts, HealthFacts, LoadFacts, VolumeFacts
 
 SYSTEM_SCHEMA = (
     0x4D5603,
@@ -18,7 +19,7 @@ SYSTEM_SCHEMA = (
             "CREATE TABLE diagnostic_evidence (snapshot TEXT NOT NULL, ordinal INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(snapshot,ordinal)) WITHOUT ROWID",
         ),
         (
-            observation_api.OUTBOX_SCHEMA,
+            OUTBOX_SCHEMA,
             # Evidence retained from an earlier R3.1 preview is historical.
             """UPDATE diagnostic_evidence SET payload=json_set(payload,
                 '$.position', (SELECT seq FROM diagnostic_snapshots WHERE id=snapshot),
@@ -36,7 +37,32 @@ DESCRIPTOR = Manifest(
     builtin=True,
     schema=SYSTEM_SCHEMA,
     provider="marvin.system.module",
-    **observation_api.manifest_fields(),
+    event_kinds=(
+        EventKind(
+            "system.volume_space",
+            "system",
+            "system_inventory",
+            ("measurement",),
+            VolumeFacts,
+        ),
+        EventKind(
+            "system.cpu_load", "system", "system_inventory", ("measurement",), LoadFacts
+        ),
+        EventKind(
+            "system.disk_health",
+            "system",
+            "system_inventory",
+            ("measurement",),
+            HealthFacts,
+        ),
+        EventKind(
+            "system.log_error",
+            "system",
+            "system_event_metadata",
+            ("point",),
+            ErrorFacts,
+        ),
+    ),
     permissions=(
         Permission("operations", "Планы системных операций", "control"),
         Permission(

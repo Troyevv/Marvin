@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
-from .observation_api import Facts
+from marvin.core.observations import Facts
 
 Category = Literal[
     "hardware",

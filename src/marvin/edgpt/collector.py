@@ -161,6 +161,7 @@ class Collector:
         self.last_sidecars = self.last_heartbeat = float("-inf")
         self.status_health = (None, None, None)
         self.last_scan = None
+        self.watch_since = None
         self.verify_inputs = True
         self.inventory_ready = False
         self.activity = deque(maxlen=64)
@@ -251,6 +252,7 @@ class Collector:
                             self.source,
                             self.directory / item.name,
                             except_header=active_header,
+                            watch_since=self.watch_since,
                         )
                 except (OSError, InputError) as exc:
                     self.store.run(file_error, self.source, item.name, str(exc)[:180])
@@ -293,7 +295,7 @@ class Collector:
             for (after,) in rows:
                 try:
                     for header in ingest_file(
-                        self.store, self.source, self.directory / after
+                        self.store, self.source, self.directory / after, watch_since=self.watch_since
                     ):
                         yield
                         if time.monotonic() - last_live >= 1:
@@ -307,6 +309,8 @@ class Collector:
                 yield
         self.verify_inputs = False
         self.complete = self.scan_error is None
+        if self.complete and self.watch_since is None:
+            self.watch_since = time.time()
         self.last_scan = now()
 
     def tick(self, interval):

@@ -15,7 +15,7 @@ from marvin.core.modules import EventBus, Registry
 from marvin.core.storage import Store
 from marvin.mcp.access import LocalAccess
 from marvin.mcp.gateway import Gateway
-from marvin.system import history, observation_api
+from marvin.system import history
 from marvin.system.collect import read_lines
 from marvin.system.contracts import Disk, Event, EventFilter, Hardware, SourceReport
 from marvin.system.sources import SOURCES
@@ -24,7 +24,9 @@ from marvin.system.sources import SOURCES
 class Diagnostics(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.profile = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.stores = {key: Store(self.profile, key) for key in ("core", "system")}
+        self.stores = {
+            key: Store(self.profile, key) for key in ("core", "system", "edgpt")
+        }
         for store in self.stores.values():
             self.addCleanup(store.close)
         self.access = LocalAccess()
@@ -322,9 +324,6 @@ class Diagnostics(unittest.IsolatedAsyncioTestCase):
         event.level = 4
         self.assertIsNone(history.evidence(event))
 
-    @unittest.skipUnless(
-        observation_api.EventKind, "requires the shared Core contract from #58"
-    )
     async def test_shared_outbox_receipt(self):
         from marvin.core.observations import Receipt
 
@@ -376,6 +375,87 @@ class Diagnostics(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(event.facts, {"free_bytes": 5, "capacity_bytes": 100})
         self.assertGreater(event.position, 0)
         self.assertFalse(event.historical)
+
+    async def test_edgpt_projects_journal_while_system_task_is_running(self):
+        journal_dir = self.profile / "journals"
+        journal_dir.mkdir()
+        await self.registry.set_journal_folder(journal_dir)
+        await self.registry.change("edgpt", True)
+        edgpt = self.registry.modules["edgpt"]
+        self.addAsyncCleanup(edgpt.stop)
+        self.access.set_grant("edgpt_read", True)
+        tools = [tool.name for tool in await self.gateway.list_tools()]
+        self.assertEqual(len(tools), len(set(tools)))
+        self.assertIn("edgpt_get_source_health", tools)
+        self.assertIn("system_collect_snapshot", tools)
+
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        async def sample(source, options):
+            entered.set()
+            await release.wait()
+            return SourceReport(
+                source=source.key,
+                coverage=source.coverage,
+                observed_at=datetime.now(UTC),
+                rows=0,
+                issues=[],
+            ), []
+
+        with patch("marvin.system.module.collect", sample):
+            submitted = await self.gateway.call_tool(
+                "system_collect_snapshot",
+                {"category": "resources", "idempotency_key": "coexistence"},
+            )
+            task = submitted[1]["data"]["task_id"]
+            try:
+                await asyncio.wait_for(entered.wait(), 5)
+                journal = [
+                    {
+                        "event": "Fileheader",
+                        "gameversion": "4.4.0.3",
+                        "build": "r330683/r0",
+                        "part": 1,
+                    },
+                    {"event": "NewCommander", "FID": "F-TEST", "Name": "Pilot"},
+                    {
+                        "event": "LoadGame",
+                        "FID": "F-TEST",
+                        "Commander": "Pilot",
+                        "Ship": "python",
+                        "ShipID": 42,
+                        "Credits": 1200,
+                    },
+                ]
+                (journal_dir / "Journal.test.log").write_text(
+                    "".join(
+                        json.dumps({"timestamp": f"2026-08-05T00:00:0{i}Z", **event})
+                        + "\n"
+                        for i, event in enumerate(journal)
+                    ),
+                    encoding="utf-8",
+                )
+                async with asyncio.timeout(12):
+                    while True:
+                        sessions = edgpt.game.scopes()["sessions"]
+                        if sessions:
+                            data = edgpt.game.state(sessions[0]["scope"], "commander")
+                            if any(
+                                item["kind"] == "balance" and item["value"] == 1200
+                                for item in data["items"]
+                            ):
+                                break
+                        await asyncio.sleep(0.05)
+                self.assertEqual(self.jobs.get(task)["state"], "running")
+                health = await self.gateway.call_tool("edgpt_get_source_health", {})
+                self.assertEqual(health[1]["meta"]["source"], "edgpt")
+            finally:
+                release.set()
+            self.assertEqual((await self.finish(task))["state"], "succeeded")
+        page = await self.gateway.call_tool(
+            "system_get_snapshot", {"category": "resources", "snapshot_id": task}
+        )
+        self.assertEqual(page[1]["data"]["snapshot"]["snapshot_id"], task)
 
     async def test_native_windows_sources(self):
         if sys.platform != "win32":

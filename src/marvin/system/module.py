@@ -8,7 +8,8 @@ import logging
 
 from marvin.core.modules import System
 from marvin.core.storage import audit
-from . import history, observation_api
+from marvin.core.observations import drain_outbox
+from . import history
 from .collect import collect
 from .contracts import EventFilter
 from .sources import SOURCES
@@ -35,11 +36,7 @@ class SystemDiagnostics(System):
 
     async def start(self):
         await super().start()
-        if (
-            self.probe
-            and self.delivery is None
-            and getattr(self, "publish_observation", None)
-        ):
+        if self.probe and self.delivery is None and self.publish_observation:
             self.changed.set()
             self.delivery = asyncio.create_task(self.deliver_observations())
 
@@ -63,7 +60,7 @@ class SystemDiagnostics(System):
             self.changed.clear()
             try:
                 count = await asyncio.to_thread(
-                    observation_api.drain_outbox, self.store, publish
+                    drain_outbox, self.store, publish
                 )
                 if count == 32:
                     continue

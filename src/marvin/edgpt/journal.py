@@ -5,6 +5,7 @@ import json
 import os
 import stat
 from dataclasses import dataclass
+from datetime import datetime
 from decimal import Decimal
 
 from marvin.core.models import now
@@ -137,7 +138,15 @@ def read_batch(stream, digest):
     return batch
 
 
-def commit_batch(db, source, name, generation, header, records):
+def source_seconds(stamp):
+    try:
+        parsed = datetime.fromisoformat(stamp)
+        return parsed.timestamp() if parsed.tzinfo else None
+    except (ValueError, TypeError, OverflowError, OSError):
+        return None
+
+
+def commit_batch(db, source, name, generation, header, records, watch_since=None):
     db.execute("BEGIN IMMEDIATE")
     if generation is None:
         generation = db.execute(
@@ -155,7 +164,7 @@ def commit_batch(db, source, name, generation, header, records):
     for record in records:
         event = field(record.data, "event")
         ctx = identify(ctx, record.data, generation, record.start, name)
-        db.execute(
+        inserted = db.execute(
             """INSERT INTO observations(kind,source,filename,generation,position,end_offset,
                prefix_hash,event,source_time,observed_at,environment,commander,epoch,session,raw,error)
                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
@@ -178,6 +187,11 @@ def commit_batch(db, source, name, generation, header, records):
                 record.error,
             ),
         )
+        if watch_since is not None and not record.error:
+            stamp=source_seconds(field(record.data,"timestamp"))
+            observed_seconds=source_seconds(observed)
+            if stamp is not None and max(int(watch_since),observed_seconds-30)<=stamp<=observed_seconds+2:
+                db.execute("INSERT INTO live_observations(seq) VALUES(?)",(inserted.lastrowid,))
         if record.error:
             ctx = {}
         elif event in {"Shutdown", "ClearSavedGame"}:
@@ -234,7 +248,7 @@ def match_generation(store, stream, header, size):
                 return generation, digest, True
 
 
-def ingest_file(store, source, path, *, except_header=None):
+def ingest_file(store, source, path, *, except_header=None, watch_since=None):
     with path.open("rb") as stream:
         info = os.fstat(stream.fileno())
         stamp = signature(info)
@@ -256,6 +270,13 @@ def ingest_file(store, source, path, *, except_header=None):
             generation, digest, shorter = yield from match_generation(
                 store, stream, header, info.st_size
             )
+            # A newly discovered file (including a copied archive) is historical.
+            # Only verified appends to a stream already registered at this path can be live.
+            if watch_since is not None:
+                tracked=store.run(lambda db: db.execute(
+                    "SELECT generation FROM journal_files WHERE source=? AND name=?",(source,path.name)).fetchone())
+                if not tracked or generation is None or tracked[0]!=generation:
+                    watch_since=None
             while not shorter:
                 batch = read_batch(stream, digest)
                 if not batch:
@@ -263,7 +284,7 @@ def ingest_file(store, source, path, *, except_header=None):
                 if signature(os.fstat(stream.fileno())) != stamp:
                     raise InputError("Файл изменился во время чтения")
                 generation = store.run(
-                    commit_batch, source, path.name, generation, header, batch
+                    commit_batch, source, path.name, generation, header, batch, watch_since
                 )
                 yield header
         else:

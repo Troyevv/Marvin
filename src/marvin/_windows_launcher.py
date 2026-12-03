@@ -1,0 +1,42 @@
+"""Packaged Windows entry point for the shared application bootstrap."""
+
+import ctypes
+import multiprocessing
+import os
+import sys
+import traceback
+from pathlib import Path
+
+
+def launch():
+    log_dir = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Marvin"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    log_path = log_dir / "launcher.log"
+    with log_path.open("a", encoding="utf-8", buffering=1) as log:
+        sys.stdout = sys.stdout or log
+        sys.stderr = sys.stderr or log
+        multiprocessing.set_executable(Path(sys.executable).with_name("pythonw.exe"))
+        try:
+            from .runtime import main
+
+            main()
+        except KeyboardInterrupt:
+            return 0
+        except SystemExit as exc:
+            if not exc.code:
+                return 0
+            show_error(f"Проверьте параметры запуска.\n\n{log_path}")
+            return 68
+        except Exception:
+            traceback.print_exc(file=log)
+            show_error(f"Не удалось запустить Marvin.\n\n{log_path}")
+            return 67
+    return 0
+
+
+def show_error(message):
+    ctypes.windll.user32.MessageBoxW(None, message, "Marvin", 0x10)
+
+
+if __name__ == "__main__":
+    raise SystemExit(launch())
