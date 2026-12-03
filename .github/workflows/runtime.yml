@@ -264,7 +264,7 @@ jobs:
           QT_SCALE_FACTOR: '1'
         run: uv run --no-sync python tests/dot_visual_capture.py "${{ runner.temp }}/dot-pages"
       - name: Publish full-size Dot screenshots
-        if: contains(fromJSON(needs.scope.outputs.plan).visuals, 'dot') && runner.os == 'Windows' && matrix.client == '0.0.13'
+        if: always() && contains(fromJSON(needs.scope.outputs.plan).visuals, 'dot') && runner.os == 'Windows' && matrix.client == '0.0.13'
         uses: actions/upload-artifact@v4
         with:
           name: R1.6-Dot-1920x1080

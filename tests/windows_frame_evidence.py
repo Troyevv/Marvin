@@ -230,10 +230,30 @@ def record(profile, output, assistant, peer_hwnd):
         # Click the real peer while Marvin is minimized, then restore via the taskbar.
         win32gui.ShowWindow(peer_hwnd, wc.SW_RESTORE)
         win32gui.SetWindowPos(peer_hwnd, wc.HWND_TOPMOST, left + 80, top + 100, 360, 220, wc.SWP_SHOWWINDOW)
-        peer_point = (left + 200, top + 160)
-        until(lambda: ctypes.windll.user32.GetAncestor(win32gui.WindowFromPoint(peer_point), 2) == peer_hwnd)
-        click(peer_point)
-        until(lambda: win32gui.GetForegroundWindow() == peer_hwnd)
+        # Establish the peer as Explorer's previous foreground app. A hosted
+        # first-run terminal can take focus between showing the peer and the click.
+        # This is fixture setup. Taskbar restore and Alt+Tab below use single gestures.
+        peer_left, peer_top, _, _ = win32gui.GetWindowRect(peer_hwnd)
+        peer_point = (peer_left + 60, peer_top + 60)
+        def activate_peer():
+            if win32gui.GetForegroundWindow() == peer_hwnd:
+                return True
+            under = win32gui.WindowFromPoint(peer_point)
+            if ctypes.windll.user32.GetAncestor(under, 2) == peer_hwnd:
+                win32api.keybd_event(wc.VK_MENU, 0, 0, 0)
+                win32api.keybd_event(wc.VK_MENU, 0, wc.KEYEVENTF_KEYUP, 0)
+                ctypes.windll.user32.SetForegroundWindow(wintypes.HWND(peer_hwnd))
+                if win32gui.GetForegroundWindow() != peer_hwnd:
+                    click(peer_point)
+            return win32gui.GetForegroundWindow() == peer_hwnd
+        try:
+            until(activate_peer)
+        except TimeoutError:
+            front = win32gui.GetForegroundWindow()
+            info["peer_foreground_timeout"] = {"hwnd": front, "expected": peer_hwnd,
+                                               "title": win32gui.GetWindowText(front) if front else None,
+                                               "class": win32gui.GetClassName(front) if front else None}
+            raise
         win32gui.SetWindowPos(peer_hwnd, wc.HWND_NOTOPMOST, 0, 0, 0, 0,
                               wc.SWP_NOSIZE | wc.SWP_NOMOVE | wc.SWP_NOACTIVATE)
         taskbar = Desktop(backend="uia").window(class_name="Shell_TrayWnd")
