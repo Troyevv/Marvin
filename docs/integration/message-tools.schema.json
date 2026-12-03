@@ -1,0 +1,1499 @@
+{
+  "marvin_show_message": {
+    "$defs": {
+      "Chart": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "chart",
+            "title": "Type",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "line",
+              "bar",
+              "horizontal",
+              "donut"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "unit": {
+            "default": "",
+            "maxLength": 24,
+            "title": "Unit",
+            "type": "string"
+          },
+          "labels": {
+            "items": {
+              "maxLength": 120,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 160,
+            "minItems": 1,
+            "title": "Labels",
+            "type": "array"
+          },
+          "series": {
+            "items": {
+              "$ref": "#/$defs/Series"
+            },
+            "maxItems": 6,
+            "minItems": 1,
+            "title": "Series",
+            "type": "array"
+          }
+        },
+        "required": [
+          "type",
+          "kind",
+          "title",
+          "labels",
+          "series"
+        ],
+        "title": "Chart",
+        "type": "object"
+      },
+      "Code": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "code",
+            "title": "Type",
+            "type": "string"
+          },
+          "language": {
+            "default": "",
+            "maxLength": 32,
+            "title": "Language",
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 4096,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "text"
+        ],
+        "title": "Code",
+        "type": "object"
+      },
+      "Comparison": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "comparison",
+            "title": "Type",
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "maxLength": 512,
+                "type": "string"
+              },
+              {
+                "maximum": 1000000000000000.0,
+                "minimum": -1000000000000000.0,
+                "type": "number"
+              }
+            ],
+            "title": "Before"
+          },
+          "after": {
+            "anyOf": [
+              {
+                "maxLength": 512,
+                "type": "string"
+              },
+              {
+                "maximum": 1000000000000000.0,
+                "minimum": -1000000000000000.0,
+                "type": "number"
+              }
+            ],
+            "title": "After"
+          },
+          "unit": {
+            "default": "",
+            "maxLength": 24,
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "label",
+          "before",
+          "after"
+        ],
+        "title": "Comparison",
+        "type": "object"
+      },
+      "Divider": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "divider",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "Divider",
+        "type": "object"
+      },
+      "Heading": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "heading",
+            "title": "Type",
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          },
+          "level": {
+            "default": 2,
+            "maximum": 3,
+            "minimum": 1,
+            "title": "Level",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "type",
+          "text"
+        ],
+        "title": "Heading",
+        "type": "object"
+      },
+      "Markdown": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "markdown",
+            "title": "Type",
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 4096,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "text"
+        ],
+        "title": "Markdown",
+        "type": "object"
+      },
+      "Metric": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "maxLength": 512,
+                "type": "string"
+              },
+              {
+                "maximum": 1000000000000000.0,
+                "minimum": -1000000000000000.0,
+                "type": "number"
+              }
+            ],
+            "title": "Value"
+          },
+          "unit": {
+            "default": "",
+            "maxLength": 24,
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "value"
+        ],
+        "title": "Metric",
+        "type": "object"
+      },
+      "Metrics": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "metrics",
+            "title": "Type",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/$defs/Metric"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "type",
+          "items"
+        ],
+        "title": "Metrics",
+        "type": "object"
+      },
+      "Progress": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "progress",
+            "title": "Type",
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "maximum": 100,
+            "minimum": 0,
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "type",
+          "label",
+          "value"
+        ],
+        "title": "Progress",
+        "type": "object"
+      },
+      "RichResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "version": {
+            "const": 1,
+            "title": "Version",
+            "type": "integer"
+          },
+          "blocks": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "chart": "#/$defs/Chart",
+                  "code": "#/$defs/Code",
+                  "comparison": "#/$defs/Comparison",
+                  "divider": "#/$defs/Divider",
+                  "heading": "#/$defs/Heading",
+                  "markdown": "#/$defs/Markdown",
+                  "metrics": "#/$defs/Metrics",
+                  "progress": "#/$defs/Progress",
+                  "status": "#/$defs/Status",
+                  "steps": "#/$defs/Steps",
+                  "table": "#/$defs/Table"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/Markdown"
+                },
+                {
+                  "$ref": "#/$defs/Heading"
+                },
+                {
+                  "$ref": "#/$defs/Metrics"
+                },
+                {
+                  "$ref": "#/$defs/Table"
+                },
+                {
+                  "$ref": "#/$defs/Chart"
+                },
+                {
+                  "$ref": "#/$defs/Progress"
+                },
+                {
+                  "$ref": "#/$defs/Status"
+                },
+                {
+                  "$ref": "#/$defs/Steps"
+                },
+                {
+                  "$ref": "#/$defs/Comparison"
+                },
+                {
+                  "$ref": "#/$defs/Code"
+                },
+                {
+                  "$ref": "#/$defs/Divider"
+                }
+              ]
+            },
+            "maxItems": 32,
+            "title": "Blocks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "version",
+          "blocks"
+        ],
+        "title": "RichResponse",
+        "type": "object"
+      },
+      "Series": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "values": {
+            "items": {
+              "anyOf": [
+                {
+                  "maximum": 1000000000000000.0,
+                  "minimum": -1000000000000000.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "maxItems": 160,
+            "minItems": 1,
+            "title": "Values",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "values"
+        ],
+        "title": "Series",
+        "type": "object"
+      },
+      "Status": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "status",
+            "title": "Type",
+            "type": "string"
+          },
+          "tone": {
+            "enum": [
+              "info",
+              "success",
+              "warning",
+              "error"
+            ],
+            "title": "Tone",
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "tone",
+          "text"
+        ],
+        "title": "Status",
+        "type": "object"
+      },
+      "Step": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "pending",
+              "running",
+              "success",
+              "error",
+              "skipped"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "detail": {
+            "default": "",
+            "maxLength": 320,
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "state"
+        ],
+        "title": "Step",
+        "type": "object"
+      },
+      "Steps": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "steps",
+            "title": "Type",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/$defs/Step"
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "type",
+          "items"
+        ],
+        "title": "Steps",
+        "type": "object"
+      },
+      "Table": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "table",
+            "title": "Type",
+            "type": "string"
+          },
+          "columns": {
+            "items": {
+              "maxLength": 120,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 12,
+            "minItems": 1,
+            "title": "Columns",
+            "type": "array"
+          },
+          "rows": {
+            "items": {
+              "items": {
+                "anyOf": [
+                  {
+                    "maxLength": 512,
+                    "type": "string"
+                  },
+                  {
+                    "maximum": 1000000000000000.0,
+                    "minimum": -1000000000000000.0,
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "maxItems": 12,
+              "type": "array"
+            },
+            "maxItems": 64,
+            "title": "Rows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "type",
+          "columns",
+          "rows"
+        ],
+        "title": "Table",
+        "type": "object"
+      }
+    },
+    "properties": {
+      "message_id": {
+        "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+        "title": "Message Id",
+        "type": "string"
+      },
+      "title": {
+        "maxLength": 80,
+        "minLength": 1,
+        "title": "Title",
+        "type": "string"
+      },
+      "source": {
+        "maxLength": 64,
+        "minLength": 1,
+        "title": "Source",
+        "type": "string"
+      },
+      "content_markdown": {
+        "anyOf": [
+          {
+            "maxLength": 2048,
+            "minLength": 1,
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Content Markdown"
+      },
+      "related_task_id": {
+        "anyOf": [
+          {
+            "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Related Task Id"
+      },
+      "persistent": {
+        "default": false,
+        "title": "Persistent",
+        "type": "boolean"
+      },
+      "rich_response": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/RichResponse"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      }
+    },
+    "required": [
+      "message_id",
+      "title",
+      "source"
+    ],
+    "title": "marvin_show_messageArguments",
+    "type": "object",
+    "additionalProperties": false
+  },
+  "marvin_get_message_status": {
+    "properties": {
+      "message_id": {
+        "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+        "title": "Message Id",
+        "type": "string"
+      }
+    },
+    "required": [
+      "message_id"
+    ],
+    "title": "marvin_get_message_statusArguments",
+    "type": "object",
+    "additionalProperties": false
+  },
+  "marvin_update_message": {
+    "$defs": {
+      "Append": {
+        "additionalProperties": false,
+        "properties": {
+          "op": {
+            "const": "append",
+            "title": "Op",
+            "type": "string"
+          },
+          "blocks": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "chart": "#/$defs/Chart",
+                  "code": "#/$defs/Code",
+                  "comparison": "#/$defs/Comparison",
+                  "divider": "#/$defs/Divider",
+                  "heading": "#/$defs/Heading",
+                  "markdown": "#/$defs/Markdown",
+                  "metrics": "#/$defs/Metrics",
+                  "progress": "#/$defs/Progress",
+                  "status": "#/$defs/Status",
+                  "steps": "#/$defs/Steps",
+                  "table": "#/$defs/Table"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/Markdown"
+                },
+                {
+                  "$ref": "#/$defs/Heading"
+                },
+                {
+                  "$ref": "#/$defs/Metrics"
+                },
+                {
+                  "$ref": "#/$defs/Table"
+                },
+                {
+                  "$ref": "#/$defs/Chart"
+                },
+                {
+                  "$ref": "#/$defs/Progress"
+                },
+                {
+                  "$ref": "#/$defs/Status"
+                },
+                {
+                  "$ref": "#/$defs/Steps"
+                },
+                {
+                  "$ref": "#/$defs/Comparison"
+                },
+                {
+                  "$ref": "#/$defs/Code"
+                },
+                {
+                  "$ref": "#/$defs/Divider"
+                }
+              ]
+            },
+            "maxItems": 32,
+            "minItems": 1,
+            "title": "Blocks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "op",
+          "blocks"
+        ],
+        "title": "Append",
+        "type": "object"
+      },
+      "Chart": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "chart",
+            "title": "Type",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "line",
+              "bar",
+              "horizontal",
+              "donut"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "unit": {
+            "default": "",
+            "maxLength": 24,
+            "title": "Unit",
+            "type": "string"
+          },
+          "labels": {
+            "items": {
+              "maxLength": 120,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 160,
+            "minItems": 1,
+            "title": "Labels",
+            "type": "array"
+          },
+          "series": {
+            "items": {
+              "$ref": "#/$defs/Series"
+            },
+            "maxItems": 6,
+            "minItems": 1,
+            "title": "Series",
+            "type": "array"
+          }
+        },
+        "required": [
+          "type",
+          "kind",
+          "title",
+          "labels",
+          "series"
+        ],
+        "title": "Chart",
+        "type": "object"
+      },
+      "Code": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "code",
+            "title": "Type",
+            "type": "string"
+          },
+          "language": {
+            "default": "",
+            "maxLength": 32,
+            "title": "Language",
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 4096,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "text"
+        ],
+        "title": "Code",
+        "type": "object"
+      },
+      "Comparison": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "comparison",
+            "title": "Type",
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "maxLength": 512,
+                "type": "string"
+              },
+              {
+                "maximum": 1000000000000000.0,
+                "minimum": -1000000000000000.0,
+                "type": "number"
+              }
+            ],
+            "title": "Before"
+          },
+          "after": {
+            "anyOf": [
+              {
+                "maxLength": 512,
+                "type": "string"
+              },
+              {
+                "maximum": 1000000000000000.0,
+                "minimum": -1000000000000000.0,
+                "type": "number"
+              }
+            ],
+            "title": "After"
+          },
+          "unit": {
+            "default": "",
+            "maxLength": 24,
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "label",
+          "before",
+          "after"
+        ],
+        "title": "Comparison",
+        "type": "object"
+      },
+      "Create": {
+        "additionalProperties": false,
+        "properties": {
+          "op": {
+            "const": "create",
+            "title": "Op",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "source": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Source",
+            "type": "string"
+          },
+          "persistent": {
+            "default": false,
+            "title": "Persistent",
+            "type": "boolean"
+          },
+          "related_task_id": {
+            "anyOf": [
+              {
+                "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Related Task Id"
+          },
+          "response": {
+            "$ref": "#/$defs/RichResponse"
+          }
+        },
+        "required": [
+          "op",
+          "title",
+          "source",
+          "response"
+        ],
+        "title": "Create",
+        "type": "object"
+      },
+      "Divider": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "divider",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "Divider",
+        "type": "object"
+      },
+      "End": {
+        "additionalProperties": false,
+        "properties": {
+          "op": {
+            "enum": [
+              "finish",
+              "error",
+              "cancel"
+            ],
+            "title": "Op",
+            "type": "string"
+          },
+          "detail": {
+            "default": "",
+            "maxLength": 320,
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "op"
+        ],
+        "title": "End",
+        "type": "object"
+      },
+      "Heading": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "heading",
+            "title": "Type",
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          },
+          "level": {
+            "default": 2,
+            "maximum": 3,
+            "minimum": 1,
+            "title": "Level",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "type",
+          "text"
+        ],
+        "title": "Heading",
+        "type": "object"
+      },
+      "Markdown": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "markdown",
+            "title": "Type",
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 4096,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "text"
+        ],
+        "title": "Markdown",
+        "type": "object"
+      },
+      "Metric": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "maxLength": 512,
+                "type": "string"
+              },
+              {
+                "maximum": 1000000000000000.0,
+                "minimum": -1000000000000000.0,
+                "type": "number"
+              }
+            ],
+            "title": "Value"
+          },
+          "unit": {
+            "default": "",
+            "maxLength": 24,
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "value"
+        ],
+        "title": "Metric",
+        "type": "object"
+      },
+      "Metrics": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "metrics",
+            "title": "Type",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/$defs/Metric"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "type",
+          "items"
+        ],
+        "title": "Metrics",
+        "type": "object"
+      },
+      "Progress": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "progress",
+            "title": "Type",
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "maximum": 100,
+            "minimum": 0,
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "type",
+          "label",
+          "value"
+        ],
+        "title": "Progress",
+        "type": "object"
+      },
+      "Replace": {
+        "additionalProperties": false,
+        "properties": {
+          "op": {
+            "const": "replace",
+            "title": "Op",
+            "type": "string"
+          },
+          "index": {
+            "exclusiveMaximum": 32,
+            "minimum": 0,
+            "title": "Index",
+            "type": "integer"
+          },
+          "block": {
+            "discriminator": {
+              "mapping": {
+                "chart": "#/$defs/Chart",
+                "code": "#/$defs/Code",
+                "comparison": "#/$defs/Comparison",
+                "divider": "#/$defs/Divider",
+                "heading": "#/$defs/Heading",
+                "markdown": "#/$defs/Markdown",
+                "metrics": "#/$defs/Metrics",
+                "progress": "#/$defs/Progress",
+                "status": "#/$defs/Status",
+                "steps": "#/$defs/Steps",
+                "table": "#/$defs/Table"
+              },
+              "propertyName": "type"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/$defs/Markdown"
+              },
+              {
+                "$ref": "#/$defs/Heading"
+              },
+              {
+                "$ref": "#/$defs/Metrics"
+              },
+              {
+                "$ref": "#/$defs/Table"
+              },
+              {
+                "$ref": "#/$defs/Chart"
+              },
+              {
+                "$ref": "#/$defs/Progress"
+              },
+              {
+                "$ref": "#/$defs/Status"
+              },
+              {
+                "$ref": "#/$defs/Steps"
+              },
+              {
+                "$ref": "#/$defs/Comparison"
+              },
+              {
+                "$ref": "#/$defs/Code"
+              },
+              {
+                "$ref": "#/$defs/Divider"
+              }
+            ],
+            "title": "Block"
+          }
+        },
+        "required": [
+          "op",
+          "index",
+          "block"
+        ],
+        "title": "Replace",
+        "type": "object"
+      },
+      "RichResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "version": {
+            "const": 1,
+            "title": "Version",
+            "type": "integer"
+          },
+          "blocks": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "chart": "#/$defs/Chart",
+                  "code": "#/$defs/Code",
+                  "comparison": "#/$defs/Comparison",
+                  "divider": "#/$defs/Divider",
+                  "heading": "#/$defs/Heading",
+                  "markdown": "#/$defs/Markdown",
+                  "metrics": "#/$defs/Metrics",
+                  "progress": "#/$defs/Progress",
+                  "status": "#/$defs/Status",
+                  "steps": "#/$defs/Steps",
+                  "table": "#/$defs/Table"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/Markdown"
+                },
+                {
+                  "$ref": "#/$defs/Heading"
+                },
+                {
+                  "$ref": "#/$defs/Metrics"
+                },
+                {
+                  "$ref": "#/$defs/Table"
+                },
+                {
+                  "$ref": "#/$defs/Chart"
+                },
+                {
+                  "$ref": "#/$defs/Progress"
+                },
+                {
+                  "$ref": "#/$defs/Status"
+                },
+                {
+                  "$ref": "#/$defs/Steps"
+                },
+                {
+                  "$ref": "#/$defs/Comparison"
+                },
+                {
+                  "$ref": "#/$defs/Code"
+                },
+                {
+                  "$ref": "#/$defs/Divider"
+                }
+              ]
+            },
+            "maxItems": 32,
+            "title": "Blocks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "version",
+          "blocks"
+        ],
+        "title": "RichResponse",
+        "type": "object"
+      },
+      "Series": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "values": {
+            "items": {
+              "anyOf": [
+                {
+                  "maximum": 1000000000000000.0,
+                  "minimum": -1000000000000000.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "maxItems": 160,
+            "minItems": 1,
+            "title": "Values",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "values"
+        ],
+        "title": "Series",
+        "type": "object"
+      },
+      "Status": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "status",
+            "title": "Type",
+            "type": "string"
+          },
+          "tone": {
+            "enum": [
+              "info",
+              "success",
+              "warning",
+              "error"
+            ],
+            "title": "Tone",
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "tone",
+          "text"
+        ],
+        "title": "Status",
+        "type": "object"
+      },
+      "Step": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "pending",
+              "running",
+              "success",
+              "error",
+              "skipped"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "detail": {
+            "default": "",
+            "maxLength": 320,
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "state"
+        ],
+        "title": "Step",
+        "type": "object"
+      },
+      "Steps": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "steps",
+            "title": "Type",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/$defs/Step"
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "type",
+          "items"
+        ],
+        "title": "Steps",
+        "type": "object"
+      },
+      "Table": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "table",
+            "title": "Type",
+            "type": "string"
+          },
+          "columns": {
+            "items": {
+              "maxLength": 120,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 12,
+            "minItems": 1,
+            "title": "Columns",
+            "type": "array"
+          },
+          "rows": {
+            "items": {
+              "items": {
+                "anyOf": [
+                  {
+                    "maxLength": 512,
+                    "type": "string"
+                  },
+                  {
+                    "maximum": 1000000000000000.0,
+                    "minimum": -1000000000000000.0,
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "maxItems": 12,
+              "type": "array"
+            },
+            "maxItems": 64,
+            "title": "Rows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "type",
+          "columns",
+          "rows"
+        ],
+        "title": "Table",
+        "type": "object"
+      }
+    },
+    "properties": {
+      "message_id": {
+        "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+        "title": "Message Id",
+        "type": "string"
+      },
+      "revision": {
+        "maximum": 256,
+        "minimum": 1,
+        "title": "Revision",
+        "type": "integer"
+      },
+      "update": {
+        "discriminator": {
+          "mapping": {
+            "append": "#/$defs/Append",
+            "cancel": "#/$defs/End",
+            "create": "#/$defs/Create",
+            "error": "#/$defs/End",
+            "finish": "#/$defs/End",
+            "replace": "#/$defs/Replace"
+          },
+          "propertyName": "op"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/$defs/Create"
+          },
+          {
+            "$ref": "#/$defs/Append"
+          },
+          {
+            "$ref": "#/$defs/Replace"
+          },
+          {
+            "$ref": "#/$defs/End"
+          }
+        ],
+        "title": "Update"
+      }
+    },
+    "required": [
+      "message_id",
+      "revision",
+      "update"
+    ],
+    "title": "marvin_update_messageArguments",
+    "type": "object",
+    "additionalProperties": false
+  },
+  "marvin_get_stream_status": {
+    "properties": {
+      "message_id": {
+        "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+        "title": "Message Id",
+        "type": "string"
+      }
+    },
+    "required": [
+      "message_id"
+    ],
+    "title": "marvin_get_stream_statusArguments",
+    "type": "object",
+    "additionalProperties": false
+  }
+}

@@ -1,9 +1,11 @@
 """Own the official EDGPT-compatible client. Only its control plane uses the route."""
 
+from datetime import datetime, timezone
 import http.client
 import json
 import os
 import re
+import secrets
 import socket
 import subprocess
 import tempfile
@@ -14,6 +16,7 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 from .config import Route, read_key
+from .models import now
 from .tunnel_client import SOCKS_TESTED, check_cancelled, cli, digest, resolve
 
 # Windows process creation flags from processthreadsapi.h.
@@ -178,6 +181,30 @@ def component(port, name):
     return "unknown", None
 
 
+def successful_poll(port):
+    """Both official health --require-control-plane-poll commands use this gauge."""
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=0.6)
+    try:
+        conn.request("GET", "/metrics")
+        reply = conn.getresponse()
+        if reply.status != 200:
+            return None
+        match = re.search(
+            rb"^(?:[a-zA-Z0-9_]+_)?commands_poll_last_successful_timestamp_seconds(?:\{[^}]*\})?\s+([0-9.eE+-]+)\s*$",
+            reply.read(512 * 1024),
+            re.MULTILINE,
+        )
+        if match:
+            stamp = float(match[1])
+            if 0 < stamp <= time.time() + 2:
+                return datetime.fromtimestamp(stamp, timezone.utc).isoformat()
+    except (OSError, ValueError, http.client.HTTPException, OverflowError):
+        pass
+    finally:
+        conn.close()
+    return None
+
+
 def readiness(port):
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=0.6)
     try:
@@ -266,6 +293,14 @@ class Tunnel:
         self.profile, self.port, self.fallback_key = profile, port, fallback_key
         self.child = None
         self.health = None
+        self.observation_lock = threading.Lock()
+        self.transport_tag = None
+        self.user_disconnected = False
+        self.last_request = None
+        self.last_request_id = None
+        self.last_outcome = None
+        self.last_remote = None
+        self.last_remote_tick = None
         self.error = None
 
         self.client = None
@@ -282,6 +317,7 @@ class Tunnel:
             return
         if cancel is None:
             cancel = threading.Event()
+        self.user_disconnected = False
         self.stage = "Проверка совместимости tunnel-client…"
         try:
             if not settings.tunnel_id:
@@ -310,6 +346,10 @@ class Tunnel:
             args, env = launch_spec(
                 settings, str(self.client.path), key, self.health, directory
             )
+            with self.observation_lock:
+                self.transport_tag = uuid4().hex
+            # Per-child provenance for diagnostics only. Never grants MCP access.
+            env["MCP_EXTRA_HEADERS"] = "X-Marvin-Transport: " + self.transport_tag
             self.child = spawn(args, env, self.profile)
         except InterruptedError:
             return
@@ -320,6 +360,31 @@ class Tunnel:
 
         finally:
             self.stage = None
+
+    def current_transport(self, tag):
+        return bool(
+            isinstance(tag, str)
+            and tag.isascii()
+            and self.transport_tag
+            and secrets.compare_digest(tag, self.transport_tag)
+        )
+
+    def request_received(self, tag, request_id):
+        with self.observation_lock:
+            if self.current_transport(tag):
+                self.last_request = now()
+                self.last_request_id = request_id
+                self.last_outcome = "received"
+                self.last_remote_tick = time.monotonic()
+
+    def request_finished(self, tag, request_id, outcome):
+        with self.observation_lock:
+            if not self.current_transport(tag):
+                return
+            if outcome == "succeeded":
+                self.last_remote = now()
+            if request_id == self.last_request_id:
+                self.last_outcome = outcome
 
     def status(self, settings):
         route = settings.route
@@ -332,6 +397,9 @@ class Tunnel:
                 proxy = "unreachable"
         result = {
             "proxy": proxy,
+            "configured": bool(settings.tunnel_id),
+            "automatic": settings.connect_at_start,
+            "admin_probe": "Ожидание запуска клиента",
             "process": "stopped",
             "pid": None,
             "stage": self.stage,
@@ -339,6 +407,7 @@ class Tunnel:
             "client_version": self.client.version if self.client else None,
             "client_source": self.client.source if self.client else None,
             "control_plane": "unknown",
+            "last_transport_poll": None,
             "control_http_status": None,
             "mcp_probe": "unknown",
             "client_readiness": "unknown",
@@ -355,17 +424,26 @@ class Tunnel:
                 result["process"] = "running"
                 result["pid"] = self.child.pid
                 try:
-                    url = urlsplit(self.health.read_text().strip())
+                    result["admin_probe"] = (
+                        "Клиент ещё не опубликовал адрес диагностики"
+                    )
+                    url = urlsplit(self.health.read_text(encoding="utf-8-sig").strip())
                     if (
                         url.scheme == "http"
                         and url.hostname == "127.0.0.1"
                         and url.port
                     ):
                         result["client_readiness"] = readiness(url.port)
+                        result["admin_probe"] = (
+                            "Диагностика отвечает"
+                            if result["client_readiness"] != "unknown"
+                            else "Адрес опубликован, endpoint не отвечает"
+                        )
                         result["control_plane"], result["control_http_status"] = (
                             component(url.port, "control-plane")
                         )
                         result["mcp_probe"], _ = component(url.port, "mcp")
+                        result["last_transport_poll"] = successful_poll(url.port)
                 except (OSError, ValueError):
                     pass
         if not result["error"] and settings.connect_at_start:
@@ -379,15 +457,79 @@ class Tunnel:
                 )
             elif result["control_plane"].startswith(("degraded/", "error/")):
                 result["error"] = (
-                    "Нет связи с OpenAI. Проверьте соединение, Tunnel ID и ключ туннеля."
+                    "Диагностика control-plane сообщает об ошибке. Проверьте маршрут и параметры туннеля."
                 )
             elif result["mcp_probe"].startswith(("degraded/", "error/")):
                 result["error"] = (
                     "Клиент не смог подключиться к локальному MCP. Проверьте адрес и состояние runtime."
                 )
+        return self.describe(result)
+
+    def describe(self, observed):
+        result = dict(observed)
+        health = result["control_plane"]
+        with self.observation_lock:
+            result.update(
+                last_remote_call=self.last_remote,
+                last_remote_request=self.last_request,
+                last_remote_request_id=self.last_request_id,
+                last_remote_outcome=self.last_outcome,
+            )
+            tick = self.last_remote_tick
+        result["channel_source"] = "no_observation"
+        polled = result.get("last_transport_poll")
+        fresh = polled and time.time() - datetime.fromisoformat(polled).timestamp() < 90
+        if result["process"] == "running" and result["proxy"] == "unreachable":
+            channel = "degraded"
+            result["channel_source"] = "proxy"
+        elif result["process"] == "running" and health.startswith("ok/"):
+            channel = "connected"
+            result["channel_source"] = "health"
+        elif health.startswith(("error/", "degraded/", "warning/")):
+            channel = "degraded"
+            result["channel_source"] = "health"
+        elif (
+            result["process"] == "running"
+            and fresh
+            and result["proxy"] != "unreachable"
+        ):
+            channel = "connected"
+            result["channel_source"] = "control_plane_poll"
+        elif (
+            result["process"] == "running"
+            and tick is not None
+            and time.monotonic() - tick < 120
+        ):
+            channel = "recent_activity"
+            result["channel_source"] = "delivered_request"
+        elif self.user_disconnected or result["process"] == "exited":
+            channel = "disconnected"
+            result["channel_source"] = "managed_transport"
+        elif self.stage:
+            channel = "connecting"
+            result["channel_source"] = "startup"
+        else:
+            # Stopping our child is observable. Other clients reaching this
+            # gateway cannot be attributed to OpenAI from loopback alone.
+            channel = "unknown"
+        if result.get("retry_seconds"):
+            phase = "retrying"
+        elif channel == "unknown" and not result.get("configured"):
+            phase = "unconfigured"
+        elif channel == "unknown" and result.get("automatic"):
+            phase = "connecting"
+        elif channel == "unknown" and result.get("configured"):
+            phase = "disconnected"
+        else:
+            phase = channel
+        result["phase"] = phase
+        result["channel"] = channel
         return result
 
     def stop(self):
+        with self.observation_lock:
+            self.transport_tag = None
+            self.last_remote_tick = None
         if self.child:
             terminate(self.child)
             self.child = None

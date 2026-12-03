@@ -1,0 +1,128 @@
+pragma Singleton
+import QtQuick
+
+QtObject {
+    readonly property string profile: panel.preferences.assistant || "marvin"
+    readonly property bool warm: profile === "covas"
+    readonly property color bg: warm ? "#15120f" : "#0c121a"
+    readonly property color surface: warm ? "#201c18" : "#151e29"
+    readonly property color raised: warm ? "#332b22" : "#222e3e"
+    readonly property color border: warm ? "#443a30" : "#304154"
+    readonly property color text: "#e9ecf2"
+    readonly property color muted: "#b4bfce"
+    readonly property color blue: warm ? "#ffb55e" : "#a6d4ff"
+    readonly property color selected: Qt.tint(surface, Qt.rgba(blue.r, blue.g, blue.b, .12))
+    readonly property color hover: Qt.tint(surface, Qt.rgba(blue.r, blue.g, blue.b, .18))
+    readonly property color pressed: Qt.tint(surface, Qt.rgba(blue.r, blue.g, blue.b, .25))
+    readonly property color highlight: Qt.tint(surface, Qt.rgba(blue.r, blue.g, blue.b, .42))
+    readonly property color green: "#8dceb1"
+    readonly property color amber: "#dfbb83"
+    readonly property color danger: "#eea0ab"
+    readonly property string family: Qt.platform.os === "windows" ? "Segoe UI" : "Liberation Sans"
+    readonly property int micro: 130
+    readonly property int transition: 200
+    readonly property int easing: Easing.OutCubic
+    function motion(item, major) {
+        return panel.preferences.animations && item.visible && item.Window.window?.visible && item.Window.window.visibility !== Window.Minimized ? (major ? transition : micro) : 0;
+    }
+    function observationTime(value) {
+        if (!value) return "—";
+        const d = new Date(value);
+        return d.toDateString() === new Date().toDateString()
+            ? d.toLocaleTimeString(Qt.locale("ru_RU"), "HH:mm:ss")
+            : d.toLocaleString(Qt.locale("ru_RU"), "dd.MM.yy HH:mm:ss");
+    }
+    function outcome(s) {
+        return ({received:"Получен", succeeded:"Выполнен", failed:"Ошибка инструмента",permission_denied:"Доступ закрыт"})[s] || (s ? error(s) : "—");
+    }
+    function metric(n) {
+        return n === null || n === undefined ? "—" : Math.round(n).toString();
+    }
+    function diskSize(bytes) {
+        if (bytes == null) return "—";
+        const size = Math.round(bytes / 1073741824 * 10) / 10;
+        return size.toLocaleString(Qt.locale("ru_RU"),"f",Number.isInteger(size) ? 0 : 1) + " ГБ";
+    }
+    function gb(n) {
+        return n === null || n === undefined ? "—" : (n / 1073741824).toLocaleString(Qt.locale("ru_RU"), "f", 1);
+    }
+    function stamp(s) {
+        return s ? new Date(s).toLocaleTimeString(Qt.locale("ru_RU"), "HH:mm:ss") : "—";
+    }
+    readonly property var moduleStyles: ({
+        system: {ink: "#8ccaff", instrument: "hardware"},
+        edgpt: {ink: "#efb369", instrument: "navigation"},
+        desktop: {ink: "#c2a9ff", instrument: "display"}
+    })
+    function moduleStyle(name) {
+        return moduleStyles[name] || {ink: blue, instrument: ""};
+    }
+    function channel(s) {
+        return ({
+                    unconfigured: "Подключение не настроено",
+                    retrying: "Переподключение",
+                    connected: "Транспорт готов",
+                    recent_activity: "Обращение подтверждено",
+                    disconnected: "Туннель отключён",
+                    degraded: "Ошибка канала",
+                    connecting: "Подключение…"
+                })[s] || "Нет сведений";
+    }
+    function status(s) {
+        return ({
+                    running: "Выполняется",
+                    queued: "В очереди",
+                    approved: "Подтверждено",
+                    awaiting_approval: "Ожидает решения",
+                    succeeded: "Завершено",
+                    failed: "Ошибка",
+                    cancelled: "Отменено",
+                    expired: "Срок истёк",
+                    needs_review: "Нужна сверка",
+                    partially_succeeded: "Частично выполнено",
+                    interrupted: "Прервано",
+                    displayed: "Показано",
+                    dismissed: "Закрыто",
+                    applied: "Проверено",
+                    pending: "Ожидает",
+                    not_applied: "Не изменено",
+                    intent: "Проверяется",
+                    observed_before: "Исходное значение",
+                    observed_after: "Новое значение",
+                    observed_other: "Цель изменилась",
+                    ready: "Готов",
+                    connected: "Подключён",
+                    unknown: "Неизвестно",
+                    stopped: "Остановлен",
+                    not_ready: "Не готов",
+                    unreachable: "Недоступен",
+                    reachable: "Доступен",
+                    healthy: "Доступен",
+                    direct: "Напрямую"
+                })[s] || s || "—";
+    }
+    function job(s) {
+        return ({
+                    backup: "Резервная копия",
+                    verify_storage: "Проверка хранилищ",
+                    operation: "Системная операция"
+                })[s] || s;
+    }
+    function error(s) {
+        return ({
+                    permission_denied: "Доступ отозван или запрос отклонён.",
+                    expired_plan: "Истёк срок согласия. Требуется новый план.",
+                    stale_target: "Цель изменилась после подготовки плана.",
+                    helper_unavailable: "Нативный исполнитель недоступен.",
+                    needs_review: "Сверьте текущее состояние перед следующим изменением.",
+                    conflict: "Состав плана изменился.",
+                    cancelled: "Выполнение остановлено.",
+                    FileNotFoundError: "Источник данных не найден.",
+                    PermissionError: "Недостаточно прав для этой операции."
+                })[s] || s || "";
+    }
+    function tone(s) {
+        return ["succeeded", "displayed", "running", "applied"].includes(s) ? green : ["failed", "needs_review"].includes(
+                                                                                  s) ? danger : amber;
+    }
+}

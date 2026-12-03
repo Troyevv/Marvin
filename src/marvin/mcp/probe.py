@@ -7,6 +7,7 @@ import json
 import os
 import signal
 import socket
+import time
 from contextlib import asynccontextmanager
 from getpass import getpass
 from pathlib import Path
@@ -20,6 +21,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import CallToolResult, ImageContent, TextContent, ToolAnnotations
 from pydantic import BaseModel, Field
 
+from marvin.core.rich_response import RichResponse, StreamReceipt, Update, update_message
 from marvin.core.config import Settings
 from marvin.core.tunnel import init_client_profile, launch_spec
 
@@ -133,6 +135,18 @@ class Probe:
             json.dumps(payload, sort_keys=True),
             lambda: self.check("message", epoch),
         )
+        if getattr(self.window, "durable_messages", False) is True:
+            # The native panel consumes the committed outbox, including after restart.
+            # Keep the accepted receipt useful when an overlay is pinned or the UI is offline.
+            until = time.monotonic() + 0.85
+            while (
+                receipt.delivery == "queued"
+                and self.window.process.is_alive()
+                and time.monotonic() < until
+            ):
+                time.sleep(0.10)
+                receipt = self.outbox.status(message_id)
+            return result(receipt, "message_outbox")
         if receipt.delivery == "queued":
             try:
                 self.window.call("message", epoch, payload)
@@ -174,7 +188,11 @@ def create_server(
         "Marvin shows the local approval automatically and executes after consent. Use the operation ID from the "
         "tool result to check progress and report the verified result. Never ask the user to find IDs, run commands "
         "or launch a helper. Sensitive reads need their own local consent. To show requested text locally, "
-        "call marvin_show_message and check its delivery receipt.",
+        "call marvin_show_message and check its delivery receipt."
+        + (" For a progressive local response, use marvin_update_message: create revision 1, then "
+           "append or replace blocks with successive revisions under the same message_id, and finish, "
+           "cancel or report an error. Read marvin_get_stream_status to resume. Each update is an explicit tool call."
+           if jobs else ""),
     )
 
     @mcp.guarded("read", annotations=READ)
@@ -211,12 +229,15 @@ def create_server(
     async def marvin_show_message(
         message_id: Key,
         title: Annotated[str, Field(min_length=1, max_length=80)],
-        content_markdown: Annotated[str, Field(min_length=1, max_length=2048)],
         source: Annotated[str, Field(min_length=1, max_length=64)],
+        content_markdown: Annotated[str, Field(min_length=1, max_length=2048)] | None = None,
         related_task_id: Key | None = None,
         persistent: bool = False,
+        rich_response: RichResponse | None = None,
     ) -> Result[Receipt]:
-        """Deliver literal text to the probe window. Reuse message_id for an identical retry."""
+        """Queue Markdown or a version 1 rich response. Optional Markdown accompanies rich content as a fallback. Retry identical messages with the same ID."""
+        if content_markdown is None and rich_response is None:
+            raise ValueError("invalid_argument")
         payload = {
             "title": title,
             "content_markdown": content_markdown,
@@ -224,6 +245,9 @@ def create_server(
             "related_task_id": related_task_id,
             "persistent": persistent,
         }
+        if rich_response is not None:
+            payload["rich_response"] = rich_response.model_dump()
+            payload["content_markdown"] = content_markdown or title
         epoch = probe.check("message")
         async with probe.message_lock:
             return await anyio.to_thread.run_sync(
@@ -238,6 +262,29 @@ def create_server(
         )
 
     if jobs:
+        @mcp.guarded("message", annotations=WRITE)
+        async def marvin_update_message(message_id: Key, revision: Annotated[int, Field(ge=1, le=256)],
+                                        update: Update) -> Result[StreamReceipt]:
+            """Deliver a revision to the same native response window. Start at revision 1 with create and response.version=1.
+            Append markdown or typed blocks, replace by zero-based index, then finish, error or cancel.
+            Reuse a revision only for an identical retry. This tool receives explicit blocks from its caller.
+            """
+            epoch = probe.check("message")
+            receipt = await asyncio.to_thread(update_message, jobs.core, message_id, revision, update,
+                                              lambda: probe.check("message", epoch))
+            return result(receipt, "message_outbox")
+
+        @mcp.guarded("message", annotations=READ)
+        async def marvin_get_stream_status(message_id: Key) -> Result[StreamReceipt]:
+            """Read the committed revision, delivery and lifecycle to resume an interrupted producer."""
+            from marvin.core.history import History
+            data = await asyncio.to_thread(History(jobs.core).message, message_id)
+            if not data.get("stream"):
+                raise ValueError("source_unavailable")
+            stream = data["stream"]
+            return result(StreamReceipt(message_id=message_id, status="accepted", delivery=data["delivery"],
+                                        revision=stream["revision"], stream_state=stream["state"]), "message_outbox")
+
 
         @mcp.guarded("jobs", annotations=WRITE)
         async def marvin_verify_storage(idempotency_key: Key) -> Result[dict]:

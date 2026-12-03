@@ -13,7 +13,8 @@ from unittest.mock import patch
 
 import httpx
 from PySide6.QtCore import QCoreApplication, QTimer
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QApplication
+from control_center_capture import click, visual_item
 
 from marvin import runtime
 from marvin.core import ipc
@@ -21,31 +22,43 @@ from marvin.core.markers import MarkerRegistry
 from marvin.ui.panel import RuntimePanel
 
 
-def operate_panel(channel, access, profile, focus, shutdown, token):
+def operate_panel(channel, access, profile, focus, shutdown, token, opened=None):
     app = QApplication([])
-    panel = RuntimePanel(channel, access, profile, focus, shutdown, token)
+    panel = RuntimePanel(channel, access, profile, focus, shutdown, token, opened)
+
+    def text_tree(item):
+        if not item.isVisible():
+            return []
+        value = item.property("text")
+        result = [value] if isinstance(value, str) else []
+        for child in item.childItems():
+            result.extend(text_tree(child))
+        return result
 
     def tick():
-        if panel.initial or panel.busy_action:
+        if not panel.snapshot or panel.busy:
             return
-        if not panel.boxes["operations"].isChecked():
-            panel.showMinimized()
-            panel.boxes["operations"].setChecked(True)
-        dialog = panel.plan_dialog
-        if dialog and dialog.isVisible() and not panel.isMinimized():
-            actions = {b.text() for b in dialog.buttons()}
+        if not any(g["name"] == "operations" and g["enabled"] for g in panel.flags):
+            panel.window.go("settings", "", 1)
+            click(panel.window, "grant-operations")
+            click(panel.window, "grant-operations-option-1")
+            panel.window.showMinimized()
+        if (
+            panel.dialog.get("kind") == "plan"
+            and panel.presented == panel.dialog["digest"]
+        ):
+            text = "\n".join(text_tree(panel.consent.contentItem()))
+            names = ["declineDecision", "approveDecision"]
+            buttons = [
+                visual_item(panel.consent, name).property("text") for name in names
+            ]
+            slots = {step["slot"] for step in panel.dialog["plan"]["steps"]}
+            rendered = {slot for slot in ("A", "B") if "MarvinR13Probe" + slot in text}
+            if rendered != slots:
+                return
             with (profile / "test-dialogs.jsonl").open("a", encoding="utf-8") as log:
-                log.write(json.dumps([dialog.text(), sorted(actions)]) + "\n")
-            # Reject the last request, which asks to change only A.
-            role = (
-                QMessageBox.ButtonRole.RejectRole
-                if "ProbeB" not in dialog.text()
-                else QMessageBox.ButtonRole.AcceptRole
-            )
-            for button in dialog.buttons():
-                if dialog.buttonRole(button) == role:
-                    button.click()
-                    break
+                log.write(json.dumps([text, buttons]) + "\n")
+            click(panel.consent, names[1] if "B" in slots else names[0])
 
     timer = QTimer(panel)
     timer.timeout.connect(tick)
@@ -53,9 +66,7 @@ def operate_panel(channel, access, profile, focus, shutdown, token):
     try:
         app.exec()
     finally:
-        panel.disable()
-        panel.executor.shutdown(wait=False, cancel_futures=True)
-        channel.close()
+        panel.close()
 
 
 def run_test_runtime(profile, port):
@@ -181,8 +192,10 @@ class NativeApprovalTest(unittest.TestCase):
             .splitlines()
         ]
         self.assertEqual(len(dialogs), 3)
-        self.assertIn("Результат: A = 1, B = 1", dialogs[0][0])
+        self.assertIn("MarvinR13ProbeA", dialogs[0][0])
+        self.assertIn("MarvinR13ProbeB", dialogs[0][0])
+        self.assertIn("После", dialogs[0][0])
         for text, buttons in dialogs:
-            self.assertEqual(set(buttons), {"Разрешить", "Отклонить"})
-            for field in ("Риск", "Результат", "Повышение прав", "Откат", "HKCU"):
+            self.assertEqual(set(buttons), {"Подтвердить этот план", "Отклонить"})
+            for field in ("Риск", "До", "Повышение прав", "Откат", "HKCU"):
                 self.assertIn(field, text)

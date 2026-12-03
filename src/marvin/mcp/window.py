@@ -305,9 +305,9 @@ class ProbeWindow:
         finally:
             self.lock.release()
 
-    def close(self):
+    def close(self, grace=2):
         self.channel.close()
-        self.process.join(timeout=2)
+        self.process.join(timeout=grace)
         if self.process.is_alive():
             self.process.terminate()
             self.process.join()

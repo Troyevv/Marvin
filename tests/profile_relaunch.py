@@ -1,0 +1,317 @@
+"""Test driver for a full dev runtime and its separately spawned production UI."""
+
+import json
+import os
+import sys
+import time
+import traceback
+from pathlib import Path
+from unittest.mock import patch
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+from marvin import runtime
+from marvin.core import tunnel
+from marvin.core.config import atomic_write
+import psutil
+from marvin.ui.panel import RuntimePanel
+from control_center_capture import click, visual_item
+
+
+def drive_panel(channel, access, profile, focus, shutdown, token, opened=None):
+    app = QApplication([])
+    p = RuntimePanel(channel, access, profile, focus, shutdown, token, opened)
+    w = p.window
+    root = Path(os.environ["MARVIN_RELAUNCH_DIR"])
+    stage = os.environ["MARVIN_RELAUNCH_STAGE"]
+
+    def wait(predicate, timeout=22):
+        until = time.monotonic() + timeout
+        while time.monotonic() < until:
+            QTest.qWait(35)
+            if predicate():
+                return
+        raise AssertionError(
+            f"Timeout {stage}: {p.problem}, tunnel={p.snapshot.get('tunnel', {})}, configured={p.snapshot.get('settings', {}).get('connect_at_start')}"
+        )
+
+    def capture(state):
+        target = os.environ.get("MARVIN_TEST_CAPTURE_CONNECTION")
+        if target and stage == "restore":
+            directory = Path(target)
+            directory.mkdir(parents=True, exist_ok=True)
+            QTest.qWait(230)
+            assert w.grabWindow().save(str(directory / (state + ".png")))
+
+    try:
+        wait(lambda: p.snapshot.get("settings"))
+        if stage == "pending":
+            # Simulate an unrelated, slow runtime response occupying the normal IPC queue.
+            p.schedule("pending-ipc", lambda: time.sleep(6))
+            assert p.preferences["width"] == 402
+            p.setNumber("width", 611)
+            assert p.preference_timer.isActive()
+            (root / "ready-pending").touch()
+            app.exec()
+            return
+        w.resize(1272, 880)
+        w.go("settings", "", 0)
+        QTest.qWait(100)
+        assert visual_item(w, "connection-tunnelId").property("text") == (
+            "tunnel_" + "1" * 32
+        )
+        assert (
+            visual_item(w, "connection-port").property("text")
+            == os.environ["MARVIN_RELAUNCH_PORT"]
+        )
+        assert visual_item(w, "connection-key").property("text") == ""
+        assert not any(row["enabled"] for row in p.grants), (
+            "A session grant survived a full restart"
+        )
+        if stage == "restore":
+            expected = json.loads((root / "expected.json").read_text(encoding="utf8"))
+            assert p.preferences == expected
+            assert p.prefs.assistant == "covas" and w.title().startswith("COVAS")
+            assert round(w.property("zoom") * 100) == expected["scale"] == 110
+            assert not p.access.enabled("edgpt")
+            assert p.snapshot["retention"] == {"messages": 90, "audit": 365}
+            edgpt = next(m for m in p.snapshot["modules"] if m["name"] == "edgpt")
+            assert Path(edgpt["source_directory"]) == root / "journals"
+            p.previewLongAnswer()
+            wait(p.overlay.isExposed)
+            assert p.overlay.width() == expected["width"]
+            assert p.overlay.height() == round(
+                p.app.primaryScreen().availableGeometry().height()
+                * expected["maxHeightPercent"]
+                / 100
+            )
+            w.go("settings", "", 2)
+            QTest.qWait(100)
+            assert (
+                round(visual_item(w, "overlay-maxHeightPercent").property("value"))
+                == expected["maxHeightPercent"]
+            )
+            p.closeAnswer("dismissed")
+        w.go("settings", "", 0)
+        QTest.qWait(80)
+        if stage == "restore":
+            # No test command has been enqueued for this process.
+            wait(
+                lambda: (
+                    p.snapshot["tunnel"].get("last_transport_poll")
+                    and w.property("channel") == "connected"
+                )
+            )
+            assert not p.snapshot["tunnel"].get("last_remote_request")
+            capture("ready-before-first-call")
+            directory = os.environ.get("MARVIN_TEST_CAPTURE_CONNECTION")
+            if directory:
+                data = p.snapshot["tunnel"]
+                report = {
+                    key: data.get(key)
+                    for key in (
+                        "client_version",
+                        "process",
+                        "pid",
+                        "phase",
+                        "proxy",
+                        "client_readiness",
+                        "admin_probe",
+                        "control_plane",
+                        "channel_source",
+                        "last_transport_poll",
+                        "last_remote_request",
+                    )
+                }
+                (Path(directory) / "before-first-call.json").write_text(
+                    json.dumps(report, ensure_ascii=False, indent=2), encoding="utf8"
+                )
+            original_pid = p.snapshot["tunnel"]["pid"]
+            psutil.Process(original_pid).kill()
+            wait(
+                lambda: (
+                    p.snapshot["tunnel"].get("pid") not in (original_pid, None)
+                    and p.snapshot["tunnel"].get("last_transport_poll")
+                    and w.property("channel") == "connected"
+                ),
+                timeout=35,
+            )
+            assert not p.snapshot["tunnel"].get("last_remote_request")
+        previous = p.snapshot["tunnel"].get("pid")
+        saved = []
+        p.connectionSaved.connect(lambda: saved.append(True))
+        click(w, "saveConnection")
+        wait(
+            lambda: (
+                p.snapshot.get("settings", {}).get("connect_at_start")
+                and saved
+                and not p.busy
+                and p.snapshot["tunnel"].get("process") == "running"
+                and p.snapshot["tunnel"].get("pid") != previous
+            )
+        )
+        wait(
+            lambda: (
+                p.snapshot["tunnel"].get("last_transport_poll")
+                and p.snapshot["tunnel"].get("client_readiness") == "ready"
+                and w.property("channel") == "connected"
+            )
+        )
+        assert p.snapshot["tunnel"]["last_remote_request"] is None
+        (root / ("ready-" + stage)).write_text(
+            json.dumps(
+                {
+                    k: p.snapshot["tunnel"].get(k)
+                    for k in (
+                        "client_version",
+                        "pid",
+                        "process",
+                        "proxy",
+                        "client_readiness",
+                        "channel",
+                    )
+                }
+            )
+        )
+        wait(
+            lambda: (
+                p.snapshot["tunnel"].get("last_remote_outcome") == "permission_denied"
+                and w.property("channel") in ("recent_activity", "connected")
+            )
+        )
+        assert (
+            p.snapshot["tunnel"]["last_remote_request"]
+            and not p.snapshot["tunnel"]["last_remote_call"]
+        )
+        status_id = p.snapshot["tunnel"]["last_remote_request_id"]
+        assert visual_item(w, "lastRemoteRequest").property("text") != "—"
+        capture("permission-denied")
+        click(w, "connectionNextAction")
+        QTest.qWait(120)
+        click(w, "grant-read")
+        QTest.qWait(80)
+        click(w, "grant-read-option-1")
+        wait(lambda: any(row["name"] == "read" and row["enabled"] for row in p.grants))
+        atomic_write(root / ("granted-" + stage), status_id.encode())
+        wait(
+            lambda: (
+                p.snapshot["tunnel"].get("last_remote_call")
+                and w.property("channel") in ("connected", "recent_activity")
+            )
+        )
+        assert (
+            p.snapshot["tunnel"]["proxy"] == "reachable"
+            and p.snapshot["mcp"] == "listening"
+        )
+        if stage == "write":
+            journal = root / "journals"
+            journal.mkdir()
+            with patch(
+                "marvin.ui.panel.QFileDialog.getExistingDirectory",
+                return_value=str(journal),
+            ):
+                p.chooseJournal()
+            p.keepDays("messages", 14)
+            p.keepDays("messages", 90)
+            p.keepDays("audit", 365)
+            wait(lambda: p.snapshot.get("retention") == {"messages": 90, "audit": 365})
+            p.module("edgpt", False)
+            wait(lambda: not p.access.enabled("edgpt") and not p.busy)
+            w.go("settings", "", 2)
+            QTest.qWait(100)
+            for name in (
+                "width",
+                "maxHeightPercent",
+                "font",
+                "opacity",
+                "offset",
+                "duration",
+            ):
+                item = visual_item(w, "overlay-" + name)
+                item.forceActiveFocus()
+                QTest.keyClick(w, Qt.Key.Key_Left)
+                QTest.keyClick(w, Qt.Key.Key_Left)
+            w.go("settings", "", 5)
+            QTest.qWait(180)
+            click(w, "profile-covas")
+            click(w, "profile-sound")
+            for control, expected in (("volume", 35), ("intensity", 80)):
+                slider = visual_item(w, "profile-" + control)
+                slider.forceActiveFocus()
+                delta = expected - round(slider.property("value"))
+                for _ in range(abs(delta)):
+                    QTest.keyClick(
+                        w, Qt.Key.Key_Left if delta < 0 else Qt.Key.Key_Right
+                    )
+            assert (
+                p.prefs.sound and p.prefs.volume == 35 and p.prefs.effectIntensity == 80
+            )
+            click(w, "sample-boot")
+            QTest.qWait(250)
+            click(w, "skipStartup")
+            assert visual_item(w, "profilePreview").property("shownMode") == "idle"
+            w.go("settings", "", 2)
+            QTest.qWait(120)
+            p.preference("heightMode", "fixed")
+            p.setNumber("maxHeightPercent", 30)
+            click(w, "overlay-animations")
+            click(w, "overlay-dnd")
+            # Closing through the actual UI immediately after the last edit
+            # exercises the debounce and the parent/child shutdown order.
+            w.go("settings", "", 4)
+            QTest.qWait(70)
+            p.setNumber("scale", 110)
+            p.preference("hotkey", "Ctrl+Alt+F12")
+            p.preference("startHidden", True)
+            p.setNumber("width", 518)
+            assert p.preference_timer.isActive()
+            (root / "expected.json").write_text(
+                p.prefs.model_dump_json(), encoding="utf8"
+            )
+        else:
+            w.go("settings", "", 0)
+            QTest.qWait(120)
+            capture("succeeded")
+            observed = p.snapshot["tunnel"]["last_remote_request"]
+            previous_pid = p.snapshot["tunnel"]["pid"]
+            click(w, "disconnectTunnel")
+            wait(lambda: w.property("channel") == "disconnected" and not p.action)
+            assert not any(row["enabled"] for row in p.grants)
+            assert observed == p.snapshot["tunnel"]["last_remote_request"]
+            capture("disconnected")
+            click(w, "saveConnection")
+            wait(
+                lambda: (
+                    p.snapshot["tunnel"].get("pid") not in (None, previous_pid)
+                    and not p.action
+                )
+            )
+            assert p.snapshot["tunnel"]["channel_source"] != "delivered_request"
+            assert p.snapshot["tunnel"]["last_remote_request"] == observed
+            w.go("settings", "", 4)
+            QTest.qWait(80)
+        click(w, "quitRuntime")
+        wait(shutdown.is_set)
+        (root / ("done-" + stage)).write_text(str(os.getpid()))
+    except BaseException:
+        (root / ("failure-" + stage)).write_text(
+            traceback.format_exc(), encoding="utf8"
+        )
+        p.quitRuntime()
+    finally:
+        p.close()
+
+
+if __name__ == "__main__":
+    original = tunnel.launch_spec
+
+    def local_backend(*args):
+        cmd, env = original(*args)
+        env["CONTROL_PLANE_BASE_URL"] = "http://marvin-control.invalid"
+        return cmd, env
+
+    with (
+        patch.object(runtime, "run_panel", drive_panel),
+        patch.object(tunnel, "launch_spec", local_backend),
+    ):
+        runtime.main()

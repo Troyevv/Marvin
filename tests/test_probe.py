@@ -385,6 +385,41 @@ class WireTest(WireHarness):
     @unittest.skipUnless(
         os.environ.get("MARVIN_TEST_TUNNEL_CLIENT"), "requires official tunnel-client"
     )
+    async def test_successful_forwarded_call_has_distinct_evidence(self):
+        from marvin.core.config import Settings
+        from tunnel_loopback import forward
+
+        await self.ui("grants", ["read"])
+        for use_proxy in (False, True):
+            with self.subTest(http_proxy=use_proxy), ExitStack() as stack:
+                relay = forward(
+                    self.profile,
+                    self.port,
+                    "tools/call",
+                    {"name": "probe_get_state", "arguments": {}},
+                    proxy=use_proxy,
+                    on_client=lambda client: setattr(self.window, "tunnel", client),
+                )
+                client, _, replies = await asyncio.to_thread(stack.enter_context, relay)
+                result = await asyncio.to_thread(replies.get, True, 15)
+                self.assertFalse(result["resp_json"]["result"].get("isError"))
+                health = await asyncio.to_thread(
+                    client.status, Settings(connect_at_start=True)
+                )
+                self.assertIsNotNone(health["last_remote_call"], health)
+                self.assertIn(health["channel"], {"connected", "recent_activity"})
+                previous = client.last_remote
+                async with self.connect() as session:
+                    await session.call_tool("probe_get_state", {})
+                    await session.call_tool("probe_get_state", {"unexpected": True})
+                self.assertEqual(previous, client.last_remote)
+                client.stop()
+                self.assertEqual(client.status(Settings())["process"], "stopped")
+                self.assertEqual(client.status(Settings())["channel"], "unknown")
+
+    @unittest.skipUnless(
+        os.environ.get("MARVIN_TEST_TUNNEL_CLIENT"), "requires official tunnel-client"
+    )
     async def test_tunnel_forwards_approved_png_in_both_formats(self):
         await self.ui("grants", ["image"])
         for args in ({}, {"response_format": "image"}):

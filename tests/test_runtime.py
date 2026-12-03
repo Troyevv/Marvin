@@ -251,15 +251,18 @@ class ServicesTest(unittest.IsolatedAsyncioTestCase):
         for _ in range(2):
             await registry.change("edgpt", True)
         await asyncio.sleep(0.08)
-        # A source I/O error affects only its module and recovers on the next scan.
+        # Observe the collector worker completing its scan, including on busy CI machines.
+        async def wait_state(expected):
+            async with asyncio.timeout(3):
+                while module.health()["state"] != expected:
+                    await asyncio.sleep(.02)
+
         with patch.object(module, "observe", side_effect=PermissionError):
-            await asyncio.sleep(0.08)
-            self.assertEqual(module.health()["state"], "degraded")
+            await wait_state("degraded")
             self.assertEqual(
                 (await registry.change("system", True))["state"], "running"
             )
-        await asyncio.sleep(0.08)
-        self.assertEqual(module.health()["state"], "running")
+        await wait_state("running")
         for _ in range(2):
             await registry.change("edgpt", False)
         self.assertIsNone(module.task)

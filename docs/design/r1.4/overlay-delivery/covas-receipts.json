@@ -1,0 +1,313 @@
+[
+  {
+    "tool": "marvin_show_message",
+    "arguments": {
+      "message_id": "ready",
+      "title": "Готовый ответ",
+      "source": "Внешний MCP-клиент",
+      "content_markdown": "Ответ целиком доставлен одним вызовом. Текст раскрывается локально.\n\nСледующее сообщение будет поступать отдельными ревизиями."
+    },
+    "receipt": {
+      "message_id": "ready",
+      "status": "accepted",
+      "delivery": "queued"
+    }
+  },
+  {
+    "tool": "marvin_update_message",
+    "arguments": {
+      "message_id": "external-stream",
+      "revision": 1,
+      "update": {
+        "op": "create",
+        "title": "Проверка доставки",
+        "source": "Внешний MCP-клиент",
+        "response": {
+          "version": 1,
+          "blocks": [
+            {
+              "type": "markdown",
+              "text": "Окно открыто. Ожидается следующий блок."
+            }
+          ]
+        }
+      }
+    },
+    "receipt": {
+      "message_id": "external-stream",
+      "status": "accepted",
+      "delivery": "queued",
+      "revision": 1,
+      "stream_state": "open"
+    }
+  },
+  {
+    "tool": "marvin_get_stream_status",
+    "arguments": {
+      "message_id": "external-stream"
+    },
+    "receipt": {
+      "message_id": "external-stream",
+      "status": "accepted",
+      "delivery": "queued",
+      "revision": 1,
+      "stream_state": "open"
+    }
+  },
+  {
+    "tool": "marvin_get_stream_status",
+    "arguments": {
+      "message_id": "external-stream"
+    },
+    "receipt": {
+      "message_id": "external-stream",
+      "status": "accepted",
+      "delivery": "queued",
+      "revision": 1,
+      "stream_state": "open"
+    }
+  },
+  {
+    "tool": "marvin_get_stream_status",
+    "arguments": {
+      "message_id": "external-stream"
+    },
+    "receipt": {
+      "message_id": "external-stream",
+      "status": "accepted",
+      "delivery": "displayed",
+      "revision": 1,
+      "stream_state": "open"
+    }
+  },
+  {
+    "tool": "marvin_update_message",
+    "arguments": {
+      "message_id": "external-stream",
+      "revision": 2,
+      "update": {
+        "op": "append",
+        "blocks": [
+          {
+            "type": "heading",
+            "level": 2,
+            "text": "Последовательные обновления"
+          },
+          {
+            "type": "markdown",
+            "text": "Этот абзац пришёл вторым вызовом, уже после открытия окна."
+          }
+        ]
+      }
+    },
+    "receipt": {
+      "message_id": "external-stream",
+      "status": "accepted",
+      "delivery": "displayed",
+      "revision": 2,
+      "stream_state": "open"
+    }
+  },
+  {
+    "tool": "marvin_update_message",
+    "arguments": {
+      "message_id": "external-stream",
+      "revision": 3,
+      "update": {
+        "op": "append",
+        "blocks": [
+          {
+            "type": "table",
+            "columns": [
+              "Ревизия",
+              "Операция",
+              "Принятые блоки"
+            ],
+            "rows": [
+              [
+                1,
+                "Создание",
+                1
+              ],
+              [
+                2,
+                "Добавление",
+                2
+              ],
+              [
+                3,
+                "Добавление таблицы",
+                1
+              ]
+            ]
+          }
+        ]
+      }
+    },
+    "receipt": {
+      "message_id": "external-stream",
+      "status": "accepted",
+      "delivery": "displayed",
+      "revision": 3,
+      "stream_state": "open"
+    }
+  },
+  {
+    "tool": "marvin_update_message",
+    "arguments": {
+      "message_id": "external-stream",
+      "revision": 4,
+      "update": {
+        "op": "replace",
+        "index": 0,
+        "block": {
+          "type": "status",
+          "tone": "success",
+          "text": "Все блоки доставлены"
+        }
+      }
+    },
+    "receipt": {
+      "message_id": "external-stream",
+      "status": "accepted",
+      "delivery": "displayed",
+      "revision": 4,
+      "stream_state": "open"
+    }
+  },
+  {
+    "tool": "marvin_update_message",
+    "arguments": {
+      "message_id": "external-stream",
+      "revision": 5,
+      "update": {
+        "op": "finish"
+      }
+    },
+    "receipt": {
+      "message_id": "external-stream",
+      "status": "accepted",
+      "delivery": "displayed",
+      "revision": 5,
+      "stream_state": "complete"
+    }
+  },
+  {
+    "tool": "marvin_update_message",
+    "arguments": {
+      "message_id": "error",
+      "revision": 1,
+      "update": {
+        "op": "create",
+        "title": "Ошибка источника",
+        "source": "Внешний MCP-клиент",
+        "response": {
+          "version": 1,
+          "blocks": [
+            {
+              "type": "markdown",
+              "text": "Окно открыто. Ожидается следующий блок."
+            }
+          ]
+        }
+      }
+    },
+    "receipt": {
+      "message_id": "error",
+      "status": "accepted",
+      "delivery": "queued",
+      "revision": 1,
+      "stream_state": "open"
+    }
+  },
+  {
+    "tool": "marvin_get_stream_status",
+    "arguments": {
+      "message_id": "error"
+    },
+    "receipt": {
+      "message_id": "error",
+      "status": "accepted",
+      "delivery": "displayed",
+      "revision": 1,
+      "stream_state": "open"
+    }
+  },
+  {
+    "tool": "marvin_update_message",
+    "arguments": {
+      "message_id": "error",
+      "revision": 2,
+      "update": {
+        "op": "error",
+        "detail": "Ошибка источника"
+      }
+    },
+    "receipt": {
+      "message_id": "error",
+      "status": "accepted",
+      "delivery": "displayed",
+      "revision": 2,
+      "stream_state": "error"
+    }
+  },
+  {
+    "tool": "marvin_update_message",
+    "arguments": {
+      "message_id": "cancel",
+      "revision": 1,
+      "update": {
+        "op": "create",
+        "title": "Отмена отправителем",
+        "source": "Внешний MCP-клиент",
+        "response": {
+          "version": 1,
+          "blocks": [
+            {
+              "type": "markdown",
+              "text": "Окно открыто. Ожидается следующий блок."
+            }
+          ]
+        }
+      }
+    },
+    "receipt": {
+      "message_id": "cancel",
+      "status": "accepted",
+      "delivery": "queued",
+      "revision": 1,
+      "stream_state": "open"
+    }
+  },
+  {
+    "tool": "marvin_get_stream_status",
+    "arguments": {
+      "message_id": "cancel"
+    },
+    "receipt": {
+      "message_id": "cancel",
+      "status": "accepted",
+      "delivery": "displayed",
+      "revision": 1,
+      "stream_state": "open"
+    }
+  },
+  {
+    "tool": "marvin_update_message",
+    "arguments": {
+      "message_id": "cancel",
+      "revision": 2,
+      "update": {
+        "op": "cancel",
+        "detail": "Отмена отправителем"
+      }
+    },
+    "receipt": {
+      "message_id": "cancel",
+      "status": "accepted",
+      "delivery": "displayed",
+      "revision": 2,
+      "stream_state": "cancelled"
+    }
+  }
+]

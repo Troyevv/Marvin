@@ -14,7 +14,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from marvin.core import tunnel_client as tc
-from marvin.core.config import Route, Settings
+from marvin.core.config import Route, Settings, load
 from marvin.core.tunnel import Tunnel, client_environment
 from marvin.ui.panel import RuntimePanel
 
@@ -107,15 +107,59 @@ class ClientTest(unittest.TestCase):
         ):
             self.resolve(Settings(client_path=str(path)))
 
+    def test_connection_validation_reports_field_without_secret(self):
+        fields = Settings(
+            tunnel_id="tunnel_test", route=Route(mode="http", port=9090)
+        ).model_dump()
+        options = [
+            ({"tunnel_id": "secret-value"}, "Tunnel ID"),
+            ({"route": {**fields["route"], "port": 9090.5}}, "Порт прокси"),
+            ({"route": {**fields["route"], "port": "65536"}}, "Порт прокси"),
+            ({"route": {**fields["route"], "port": ""}}, "Порт прокси"),
+            (
+                {"route": {**fields["route"], "host": "http://secret-value"}},
+                "Адрес прокси",
+            ),
+            ({"route": "secret-value"}, "Параметры подключения"),
+        ]
+        for invalid, label in options:
+            with self.subTest(label=label):
+                panel = Mock()
+                RuntimePanel.connectTunnel(panel, fields | invalid, "private-key")
+                message = panel.error.call_args.args[0]
+                self.assertIn(label, message)
+                self.assertNotIn("secret-value", message)
+                self.assertNotIn("private-key", message)
+                panel.start_action.assert_not_called()
+        for port in ("9090", 9090.0):
+            panel = Mock()
+            panel.start_action.return_value = False
+            RuntimePanel.connectTunnel(
+                panel, fields | {"route": fields["route"] | {"port": port}}, ""
+            )
+            panel.error.assert_not_called()
+            panel.start_action.assert_called_once_with("connect")
+
+    def test_migrate_auto_connect_only_for_existing_legacy_identity(self):
+        path = self.profile / "settings.json"
+        for fields, expected in [
+            ({}, False),
+            ({"tunnel_id": "tunnel_example"}, True),
+            ({"tunnel_id": "tunnel_example", "connect_at_start": False}, False),
+        ]:
+            with self.subTest(fields=fields):
+                path.write_text(json.dumps(fields))
+                self.assertEqual(load(self.profile).connect_at_start, expected)
+
     def test_panel_keeps_selection_notice_separate_through_recovery(self):
         view = SimpleNamespace(
-            initial=False,
-            display_access=Mock(),
-            banner=Mock(),
-            client_notice=Mock(),
-            info=Mock(),
-            jobs=[],
-            form_error="",
+            snapshot={},
+            metrics={},
+            changed=Mock(),
+            follow_id=None,
+            tray=None,
+            problem="",
+            system_on=lambda: False,
         )
         tunnel = {
             "stage": None,
@@ -137,13 +181,13 @@ class ClientTest(unittest.TestCase):
             "mcp": "listening",
         }
         RuntimePanel.display(view, data)
-        view.banner.assert_called_once_with("HTTP 403")
-        view.client_notice.setVisible.assert_called_with(True)
-        self.assertIn(tunnel["notice"], view.client_notice.setText.call_args.args[0])
-        tunnel["error"] = None
+        self.assertEqual(view.snapshot["tunnel"]["error"], "HTTP 403")
+        self.assertEqual(view.snapshot["tunnel"]["notice"], tunnel["notice"])
+        data = {**data, "tunnel": {**tunnel, "error": None}}
         RuntimePanel.display(view, data)
-        view.banner.assert_called_with("")
-        view.client_notice.setVisible.assert_called_with(True)
+        self.assertIsNone(view.snapshot["tunnel"]["error"])
+        self.assertEqual(view.snapshot["tunnel"]["notice"], tunnel["notice"])
+        self.assertEqual(view.changed.emit.call_count, 2)
 
     def test_verified_fallback_cache_and_failed_replacement(self):
         data = b"test binary"
@@ -190,6 +234,72 @@ class ClientTest(unittest.TestCase):
                 self.resolve(settings)
             self.assertEqual(get.call_count, 2)
 
+    def test_missing_component_health_is_unknown_until_remote_activity(self):
+        runtime = Tunnel(self.profile, 8765, "")
+        runtime.child = Mock(pid=123)
+        runtime.child.poll.return_value = None
+        runtime.health = self.profile / "not-yet-created"
+        runtime.transport_tag = "child-tag"
+        settings = Settings(connect_at_start=True)
+        self.assertEqual(runtime.status(settings)["channel"], "unknown")
+        for tag in (None, "", "wrong-process", "неверный"):
+            runtime.request_received(tag, "local")
+        self.assertIsNone(runtime.status(settings)["last_remote_call"])
+        runtime.request_received("child-tag", "first")
+        self.assertIsNone(runtime.status(settings)["last_remote_call"])
+        runtime.request_finished("child-tag", "first", "succeeded")
+        self.assertEqual(runtime.status(settings)["channel"], "recent_activity")
+        runtime.last_remote_tick -= 121
+        stale = runtime.status(settings)
+        self.assertEqual(stale["channel"], "unknown")
+        self.assertIsNotNone(stale["last_remote_call"])
+
+    def test_transport_observation_expires_and_proxy_failure_wins(self):
+        from datetime import UTC, datetime, timedelta
+
+        tunnel = Tunnel(self.profile, 8765, "")
+        observed = dict(
+            process="running",
+            control_plane="unknown",
+            proxy="reachable",
+            last_transport_poll=datetime.now(UTC).isoformat(),
+        )
+        self.assertEqual(
+            tunnel.describe(observed)["channel_source"], "control_plane_poll"
+        )
+        self.assertIsNone(tunnel.describe(observed)["last_remote_request"])
+        observed["last_transport_poll"] = (
+            datetime.now(UTC) - timedelta(minutes=2)
+        ).isoformat()
+        self.assertEqual(tunnel.describe(observed)["channel"], "unknown")
+        observed.update(control_plane="ok/connected", proxy="unreachable")
+        self.assertEqual(tunnel.describe(observed)["channel"], "degraded")
+        self.assertEqual(tunnel.describe(observed)["channel_source"], "proxy")
+
+    def test_latest_delivery_and_older_completions_across_reconnect(self):
+        tunnel = Tunnel(self.profile, 8765, "")
+        settings = Settings()
+        tunnel.transport_tag = "first-child"
+        tunnel.request_received("first-child", "a")
+        tunnel.request_received("first-child", "b")
+        tunnel.request_finished("first-child", "b", "permission_denied")
+        tunnel.request_finished("first-child", "a", "succeeded")
+        observed = tunnel.status(settings)
+        self.assertEqual(observed["last_remote_request_id"], "b")
+        self.assertEqual(observed["last_remote_outcome"], "permission_denied")
+        self.assertIsNotNone(observed["last_remote_call"])
+        tunnel.stop()
+        tunnel.user_disconnected = True
+        self.assertEqual(tunnel.status(settings)["channel"], "disconnected")
+        tunnel.user_disconnected = False
+        tunnel.transport_tag = "second-child"
+        tunnel.request_received("first-child", "stale")
+        tunnel.request_finished("first-child", "b", "succeeded")
+        state = tunnel.status(settings)
+        self.assertEqual(state["channel"], "unknown")
+        self.assertEqual(state["last_remote_request_id"], "b")
+        self.assertEqual(state["last_remote_outcome"], "permission_denied")
+
     def test_connection_denial_and_recovery(self):
         runtime = Tunnel(self.profile, 8765, "")
         runtime.child = Mock(pid=123)
@@ -216,7 +326,11 @@ class ClientTest(unittest.TestCase):
                 component("control-plane", "ok", "idle"),
                 mcp,
             ]
-            self.assertIn("HTTP 403", runtime.status(settings)["error"])
+            runtime.transport_tag = "child"
+            runtime.request_received("child", "before-outage")
+            failed = runtime.status(settings)
+            self.assertEqual(failed["channel"], "degraded")
+            self.assertIn("HTTP 403", failed["error"])
             self.assertIsNone(runtime.status(settings)["error"])
 
     @unittest.skipUnless(

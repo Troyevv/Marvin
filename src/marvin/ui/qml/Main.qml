@@ -1,0 +1,485 @@
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Layouts
+import QtQuick.Window
+import "."
+
+ApplicationWindow {
+    id: shell
+    objectName: "controlCenter"
+    title: Theme.profile.toUpperCase() + " · Центр управления"
+    visible: false
+    flags: Qt.Window | Qt.FramelessWindowHint | Qt.WindowMinMaxButtonsHint
+    width: Math.min(1272, Screen.desktopAvailableWidth)
+    height: Math.min(920, Screen.desktopAvailableHeight)
+    minimumWidth: Math.min(470, Screen.desktopAvailableWidth)
+    minimumHeight: Math.min(350, Screen.desktopAvailableHeight)
+    color: Theme.bg
+    font.family: Theme.family
+    palette.window: Theme.surface
+    palette.base: Theme.bg
+    palette.text: Theme.text
+    palette.button: Theme.raised
+    palette.buttonText: Theme.text
+    palette.highlight: Theme.highlight
+    palette.windowText: Theme.text
+    property bool booting: false
+    property bool firstExposure: true
+    property real landing: 0
+    readonly property alias flightLayer: flight
+    readonly property var openingArt: opening.item
+    NumberAnimation {
+        id: dock
+        objectName: "startupLanding"
+        target: shell; property: "landing"; from: 0; to: 1
+        duration: 1120; easing.type: Easing.BezierSpline
+        easing.bezierCurve: [0.34, 0, 0.13, 1, 1, 1]
+        onFinished: shell.finishStartup()
+    }
+    function firstOpen() {
+        if (!firstExposure) return;
+        landing = 0;
+        booting = panel.preferences.animations && page === "overview";
+        firstExposure = false;
+    }
+    Shortcut {
+        sequence: "Escape"; context: Qt.WindowShortcut
+        enabled: shell.booting && shell.active
+        onActivated: shell.finishStartup()
+    }
+    // The entry route can be extended when the briefing provider ships.
+    function afterStartup() { go("overview"); }
+    function finishStartup() {
+        if (!booting) return;
+        dock.stop();
+        landing = 1;
+        booting = false;
+        afterStartup();
+    }
+    property string liveSignal: {
+        const recent = shell.eventClock - Date.parse(tunnel.last_remote_request || "") < 5000;
+        if (["degraded","disconnected"].includes(channel)) return "offline";
+        if (panel.errorText || recent && tunnel.last_remote_outcome === "failed" || panel.state.pending_operation || recent && tunnel.last_remote_outcome === "permission_denied") return "alert";
+        if (panel.answer.id && answerPopup.visible) return "answer";
+        if (shell.working) return "work";
+        if (recent && tunnel.last_remote_outcome === "received") return "listen";
+        if (recent && tunnel.last_remote_outcome === "succeeded") return "done";
+        return "idle";
+    }
+    property double eventClock: Date.now()
+    Timer { interval: 1000; running: shell.visible && shell.visibility !== Window.Minimized && shell.page === "overview"; repeat:true; onTriggered:shell.eventClock=Date.now() }
+    onVisibilityChanged: if (booting && (visibility === Window.Hidden || visibility === Window.Minimized)) finishStartup()
+    Connections {
+        target: panel
+        function onPreferencesChanged() { if (!panel.preferences.animations) shell.finishStartup(); }
+    }
+    Loader {
+        id: opening
+        objectName: "openingScreen"
+        anchors.fill: parent
+        z: 1
+        active: shell.booting
+        // Composite the stationary opening artwork as a single surface. The live
+        // overview wave is a sibling, outside this layer.
+        layer.enabled: shell.booting && !!item && item.age > item.duration - .32
+        opacity: shell.booting ? 1 - shell.landing : 0
+        enabled: shell.booting
+        sourceComponent: SignalStage {
+            mode: "boot"; sharedArtwork: true
+            onSkip: shell.finishStartup()
+            onFinishedBootChanged: if (finishedBoot && shell.booting) dock.start()
+        }
+    }
+    Item { id: flight; anchors.fill: parent; z: 2 }
+    property string page: "overview"
+    property string moduleId: ""
+    property int settingsTab: 0
+    property int period: 60
+    property var modules: panel.state.modules || []
+    property var jobs: panel.state.jobs || []
+    property var operations: panel.state.operation_activity || []
+    property var tunnel: panel.state.tunnel || ({})
+    property int activeModules: modules.filter(m => m.state === "running").length
+    property int working: panel.state.counts?.active || 0
+    readonly property string channel: tunnel.channel || "unknown"
+    readonly property bool connected: ["connected", "recent_activity"].includes(channel)
+    readonly property string connectionLabel: Theme.channel(tunnel.phase || channel)
+    readonly property color connectionInk: connected ? Theme.green : ["disconnected", "degraded"].includes(channel)
+                                                       ? Theme.amber : Theme.muted
+    property real zoom: panel.preferences.scale / 100
+    function go(dest, module, tab) {
+        dock.stop();
+        firstExposure = false;
+        booting = false;
+        moduleId = module || "";
+        if (dest === "settings")
+            settingsTab = tab || 0;
+        page = dest;
+        scroller.contentY = 0;
+        updateMonitor();
+    }
+    function updateMonitor() {
+        panel.monitor(page === "overview" || (page === "modules" && (moduleId === "system" || !moduleId)), period);
+    }
+    function inspect(row) {
+        if (row.kind === "message")
+            panel.messageDetails(row.object_id);
+        else if (row.event.startsWith("operation.") || row.event.startsWith("step."))
+            panel.operationDetails(row.object_id);
+        else if (row.event.startsWith("job."))
+            panel.jobDetails(row.object_id);
+        else {
+            auditDetail.entry = row;
+            auditDetail.open();
+        }
+    }
+    onPeriodChanged: updateMonitor()
+    onClosing: function (close) {
+        close.accepted = false;
+        panel.hideCenter();
+    }
+    Connections {
+        target: panel
+        function onNavigate(dest) {
+            shell.go(dest);
+        }
+    }
+    Item {
+        id: frame
+        // Lay out and paint under the opaque artwork before the first travelling
+        // frame. The artwork's opacity alone reveals the page.
+        visible: !shell.firstExposure && (!shell.booting || shell.landing > 0 ||
+                 (!!shell.openingArt && shell.openingArt.age > shell.openingArt.duration - .32))
+        enabled: !shell.booting
+        width: shell.width / shell.zoom
+        height: shell.height / shell.zoom
+        scale: shell.zoom
+        transformOrigin: Item.TopLeft
+        ColumnLayout {
+            anchors.fill: parent
+            spacing: 0
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 51
+                color: Theme.bg
+                MouseArea {
+                    anchors.fill: parent
+                    onPressed: shell.startSystemMove()
+                    onDoubleClicked: shell.visibility === Window.Maximized ? shell.showNormal() : shell.showMaximized()
+                }
+                RowLayout {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 23
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 8
+                    Brand { implicitWidth: 147; implicitHeight: 31 }
+                }
+                Txt {
+                    anchors.centerIn: parent
+                    text: "Центр управления"
+                    size: 13
+                    color: Theme.muted
+                    visible: frame.width > 570
+                }
+                Row {
+                    anchors.right: parent.right
+                    height: parent.height
+                    Repeater {
+                        model: ["minus", "corners-out", "x"]
+                        MarvinButton {
+                            required property string modelData
+                            required property int index
+                            width: 45
+                            height: 51
+                            glyph: modelData
+                            variant: "ghost"
+                            hint: ["Свернуть", "Изменить размер окна", "Скрыть центр управления"][index]
+                            onClicked: index === 0 ? shell.showMinimized() : index === 2 ? panel.hideCenter() :
+                                                                                           shell.visibility
+                                                                                           === Window.Maximized
+                                                                                           ? shell.showNormal() :
+                                                                                             shell.showMaximized()
+                        }
+                    }
+                }
+            }
+            Item {
+                id: workspace
+                Layout.fillWidth:true; Layout.fillHeight:true
+                readonly property bool rail: width >= 1090
+                Rectangle {
+                    id: nav
+                    color: Theme.surface
+                    width: workspace.rail ? 180 : workspace.width
+                    height: workspace.rail ? workspace.height : 52
+                    Grid {
+                        id: navItems
+                        x: workspace.rail ? 10 : 6; y: workspace.rail ? 18 : 4
+                        columns: workspace.rail ? 1 : 5; spacing:workspace.rail ? 6 : 2
+                        Repeater {
+                            model: [["overview","Обзор","squares-four"],["modules","Модули","cube"],["tasks","Задачи","stack"],["history","История","clock-counter-clockwise"],["settings","Настройки","gear-six"]]
+                            MarvinButton {
+                                id: link
+                                required property var modelData
+                                objectName:"nav-"+modelData[0]
+                                width: workspace.rail ? nav.width-20 : implicitWidth
+                                height:43
+                                text: frame.width<585 ? "" : modelData[1]
+                                glyph: modelData[2]; hint:modelData[1]
+                                selected:shell.page===modelData[0]; variant:"ghost"
+                                ink:selected ? Theme.blue : Theme.muted
+                                onClicked:shell.go(modelData[0])
+                                contentItem: RowLayout {
+                                    spacing:10
+                                    Glyph { symbol:link.glyph;color:link.ink;implicitWidth:18;implicitHeight:18 }
+                                    Txt { visible:!!link.text;text:link.text;size:15;strong:link.selected;color:link.ink }
+                                    Item { visible:workspace.rail; Layout.fillWidth:true }
+                                }
+                                Rectangle {
+                                    x:workspace.rail ? 0 : 4; y:workspace.rail ? 8 : parent.height-2
+                                    width:workspace.rail ? 3 : parent.width-8; height:workspace.rail ? parent.height-16 : 2
+                                    radius:2;color:Theme.blue;opacity:link.selected ? 1 : 0
+                                    Behavior on opacity {NumberAnimation{duration:Theme.motion(link);easing.type:Theme.easing}}
+                                }
+                            }
+                        }
+                    }
+                    Grid {
+                        anchors.right:parent.right; anchors.rightMargin:workspace.rail ? 10 : 6
+                        anchors.bottom:parent.bottom;anchors.bottomMargin:workspace.rail ? 16 : 5
+                        columns:workspace.rail ? 1 : 2;spacing:5
+                        MarvinButton {
+                            visible:workspace.rail || frame.width>850
+                            width:workspace.rail ? nav.width-20 : implicitWidth
+                            text:shell.tunnel.phase === "unconfigured" ? "Настроить связь" : shell.connectionLabel
+                            hint:shell.connectionLabel;typeSize:13;glyph:"plug";variant:"ghost";ink:shell.connectionInk
+                            onClicked:shell.go("settings")
+                        }
+                        MarvinButton {
+                            width:workspace.rail ? nav.width-20 : implicitWidth
+                            glyph:"stop-circle"; text:workspace.rail ? "Отозвать доступ" : frame.width<585 ? "" : "Стоп"
+                            typeSize:13;ink:Theme.danger;variant:"ghost";hint:"Немедленно отключить удалённый доступ"
+                            onClicked:panel.stopAccess()
+                        }
+                    }
+                    Rectangle {
+                        anchors.bottom:parent.bottom; anchors.right:parent.right
+                        width:workspace.rail ? 1 : parent.width;height:workspace.rail ? parent.height : 1;color:Theme.border
+                    }
+                }
+            Flickable {
+                id: scroller
+                objectName: "pageScroll"
+                x: workspace.rail ? nav.width : 0
+                y: workspace.rail ? 0 : nav.height
+                width: workspace.width-x
+                height: workspace.height-y
+                clip: true
+                contentWidth: width
+                contentHeight: content.implicitHeight + 2 * content.y
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: MarvinScrollBar {}
+                ColumnLayout {
+                    id: content
+                    x: frame.width < 700 ? 17 : frame.width < 1150 ? 23 : 32
+                    y: frame.width < 700 ? 23 : frame.width < 1150 ? 25 : 30
+                    width: scroller.width - 2 * x
+                    spacing: 18
+                    Notice {
+                        Layout.fillWidth: true
+                        visible: !!panel.errorText
+                        warning: true
+                        message: panel.errorText
+                        MarvinButton {
+                            text: "Закрыть"
+                            variant: "link"
+                            onClicked: panel.clearError()
+                        }
+                    }
+                    Loader {
+                        id: mainLoader
+                        onLoaded: if (Theme.motion(mainLoader,true)) pageEnter.restart()
+                        transform: Translate { id: pageOffset }
+                        ParallelAnimation {
+                            id: pageEnter
+                            NumberAnimation { target: mainLoader; property:"opacity"; from:.35; to:1; duration:Theme.motion(mainLoader,true); easing.type: Theme.easing }
+                            NumberAnimation { target:pageOffset; property:"y";from:14;to:0;duration:Theme.motion(mainLoader,true);easing.type:Theme.easing }
+                        }
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: item ? item.implicitHeight : 0
+                        source: ({
+                                     overview: "Overview.qml",
+                                     modules: shell.moduleId ? "ModuleDetail.qml" : "Catalog.qml",
+                                     tasks: "Tasks.qml",
+                                     history: "History.qml",
+                                     settings: "SettingsPage.qml"
+                                 })[shell.page]
+                    }
+                }
+            }
+            }
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 43
+                color: Theme.bg
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 22
+                    anchors.rightMargin: 14
+                    spacing: 12
+                    Rectangle {
+                        width: 6
+                        height: 6
+                        radius: 3
+                        color: panel.state.pid ? Theme.green : Theme.amber
+                    }
+                    Txt {
+                        text: panel.state.pid ? "Сервис работает" : "Запуск сервиса…"
+                        color: Theme.muted
+                        size: 13
+                    }
+                    Txt {
+                        text: "│   Локальный профиль"
+                        color: Theme.muted
+                        size: 13
+                    }
+                    Item {
+                        Layout.fillWidth: true
+                    }
+                    MarvinButton {
+                        glyph: "tray"
+                        objectName: "openLocalMenu"
+                        hint: "Меню Marvin"
+                        variant: "ghost"
+                        onClicked: localMenu.open()
+                    }
+                }
+                Menu {
+                    id: localMenu
+                    objectName: "localActions"
+                    width: Math.min(310, frame.width - 16)
+                    padding: 6
+                    background: Rectangle { color: Theme.surface; radius: 9; border.color: Theme.border }
+                    component LocalAction: MenuItem {
+                        id: action
+                        implicitHeight: 41
+                        leftPadding: 12
+                        rightPadding: 12
+                        contentItem: Txt {
+                            text: action.text
+                            size: 15
+                            color: action.enabled ? Theme.text : Theme.muted
+                            opacity: action.enabled ? 1 : 0.7
+                            verticalAlignment: Text.AlignVCenter
+                        }
+                        background: Rectangle {
+                            radius: 6
+                            color: action.highlighted ? Theme.raised : "transparent"
+                            border.color: action.visualFocus ? Theme.blue : "transparent"
+                        }
+                    }
+                    x: parent.width - width - 8
+                    y: -height
+                    LocalAction {
+                        text: "Скрыть центр управления"
+                        onTriggered: panel.hideCenter()
+                    }
+                    LocalAction {
+                        text: "Приостановить ввод · нет сеанса"
+                        enabled: false
+                    }
+                    LocalAction {
+                        text: "Отключить удалённый доступ"
+                        onTriggered: panel.stopAccess()
+                    }
+                    LocalAction {
+                        text: "Завершить приложение"
+                        onTriggered: panel.quitRuntime()
+                    }
+                }
+            }
+        }
+    }
+    Repeater {
+        model: [Qt.LeftEdge, Qt.RightEdge, Qt.TopEdge, Qt.BottomEdge, Qt.LeftEdge | Qt.TopEdge, Qt.RightEdge
+            | Qt.TopEdge, Qt.LeftEdge | Qt.BottomEdge, Qt.RightEdge | Qt.BottomEdge]
+        MouseArea {
+            required property int modelData
+            width: (modelData & (Qt.LeftEdge | Qt.RightEdge)) ? 5 : shell.width - 10
+            height: (modelData & (Qt.TopEdge | Qt.BottomEdge)) ? 5 : shell.height - 10
+            x: modelData & Qt.RightEdge ? shell.width - width : modelData & Qt.LeftEdge ? 0 : 5
+            y: modelData & Qt.BottomEdge ? shell.height - height : modelData & Qt.TopEdge ? 0 : 5
+            cursorShape: width === 5 && height === 5 ? Qt.SizeFDiagCursor : width === 5 ? Qt.SizeHorCursor :
+                                                                                          Qt.SizeVerCursor
+            enabled: shell.visibility !== Window.Maximized
+            onPressed: shell.startSystemResize(modelData)
+        }
+    }
+    Popup {
+        id: auditDetail
+        enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.motion(frame,true); easing.type: Theme.easing } }
+        exit: Transition { NumberAnimation { property: "opacity"; to: 0; duration: Theme.motion(frame); easing.type: Theme.easing } }
+        objectName: "auditDetails"
+        focus: true
+        property var entry: ({})
+        anchors.centerIn: parent
+        width: Math.min(shell.width - 45, 490)
+        modal: true
+        padding: 22
+        background: Rectangle {
+            color: Theme.surface
+            radius: 10
+            border.color: Theme.border
+        }
+        contentItem: ColumnLayout {
+            spacing: 14
+            Txt {
+                text: auditDetail.entry.title || ""
+                size: 19
+                strong: true
+            }
+            Pair {
+                Layout.fillWidth: true
+                label: "Объект"
+                value: auditDetail.entry.subject || "—"
+            }
+            Pair {
+                Layout.fillWidth: true
+                label: "Время"
+                value: Theme.stamp(auditDetail.entry.at)
+            }
+            MarvinButton {
+                text: "Закрыть"
+                objectName: "closeAuditDetail"
+                onClicked: auditDetail.close()
+            }
+        }
+    }
+    NoticeWindow {}
+    readonly property size liveAnswerSize: answerPopup.visible ? Qt.size(answerPopup.presentedWidth, answerPopup.presentedHeight) : Qt.size(0, 0)
+    AnswerWindow { id: answerPopup }
+    DecisionWindow {}
+    Window {
+        id: fixtureWindow
+        objectName: "probeFixture"
+        property string code: ""
+        title: "Marvin R1.1 · Тестовое окно"
+        width: 480
+        height: 260
+        color: Theme.bg
+        visible: false
+        Column {
+            anchors.centerIn: parent
+            spacing: 15
+            Txt {
+                text: "Marvin R1.1  ·  " + fixtureWindow.code
+                size: 26
+                strong: true
+            }
+            Txt {
+                text: "Проверка передачи пикселей"
+                color: Theme.muted
+            }
+        }
+    }
+}

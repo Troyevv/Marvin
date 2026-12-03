@@ -59,7 +59,10 @@ def atomic_write(path: Path, data: bytes):
 
 def load(profile: Path):
     try:
-        return Settings.model_validate_json((profile / "settings.json").read_bytes())
+        settings = Settings.model_validate_json((profile / "settings.json").read_bytes())
+        if settings.tunnel_id and "connect_at_start" not in settings.model_fields_set:
+            return settings.model_copy(update={"connect_at_start": True})
+        return settings
     except FileNotFoundError:
         return Settings()
 
@@ -106,8 +109,15 @@ def remember_key(profile, tunnel_id, key):
         raise ValueError("На этом стенде задайте CONTROL_PLANE_API_KEY до запуска")
     import win32crypt
 
-    blob = win32crypt.CryptProtectData(key.encode(), "Marvin", None, None, None, 1)
-    atomic_write(key_path(profile, tunnel_id), blob)
+    import pywintypes
+
+    try:
+        blob = win32crypt.CryptProtectData(key.encode(), "Marvin", None, None, None, 1)
+        atomic_write(key_path(profile, tunnel_id), blob)
+    except (pywintypes.error, OSError) as exc:
+        raise ValueError(
+            "Ключ туннеля — не удалось защитить или сохранить ключ в текущем профиле Windows."
+        ) from exc
 
 
 def read_key(profile, tunnel_id, fallback):
@@ -115,9 +125,16 @@ def read_key(profile, tunnel_id, fallback):
     if os.name == "nt" and path.exists():
         import win32crypt
 
-        return win32crypt.CryptUnprotectData(path.read_bytes(), None, None, None, 1)[
-            1
-        ].decode()
+        import pywintypes
+
+        try:
+            return win32crypt.CryptUnprotectData(
+                path.read_bytes(), None, None, None, 1
+            )[1].decode()
+        except (pywintypes.error, OSError, UnicodeError) as exc:
+            raise ValueError(
+                "Ключ туннеля — Windows не смогла открыть сохранённый ключ текущего пользователя."
+            ) from exc
     if not fallback:
         raise ValueError("Введите ключ туннеля в настройках")
     return fallback

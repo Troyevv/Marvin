@@ -1,0 +1,13 @@
+{
+  "client_version": "0.0.21+714f2d67844b660af25754f1d19b0360b346b13b",
+  "process": "running",
+  "pid": 5772,
+  "phase": "connected",
+  "proxy": "reachable",
+  "client_readiness": "ready",
+  "admin_probe": "Диагностика отвечает",
+  "control_plane": "ok/polling",
+  "channel_source": "health",
+  "last_transport_poll": "2026-12-02T20:46:54+00:00",
+  "last_remote_request": null
+}

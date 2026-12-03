@@ -80,17 +80,17 @@ class BootstrapTest(unittest.TestCase):
         return ipc.request(self.profile, "status")
 
     def stop(self):
-        if self.process.poll() is None:
-            try:
-                ipc.request(self.profile, "shutdown")
-            except (ValueError, OSError):
-                pass
-            try:
-                self.process.wait(10)
-            except subprocess.TimeoutExpired:
-                self.process.kill()
-                self.process.wait(5)
-                self.fail("Runtime did not shut down")
+        if self.process.poll() is not None:
+            return
+        try:
+            # The UI may be reading status on the single management channel.
+            # Wait for an acknowledged shutdown before waiting for process exit.
+            eventually(lambda: self.process.poll() is not None or ipc.request(self.profile, "shutdown") == {}, timeout=8)
+            self.process.wait(20)
+        except (AssertionError, subprocess.TimeoutExpired):
+            self.process.kill()
+            self.process.wait(5)
+            self.fail("Runtime did not acknowledge shutdown or exit")
 
     def test_single_instance_ui_loss_and_jobs(self):
         pid = self.status["pid"]
@@ -180,6 +180,30 @@ class BootstrapTest(unittest.TestCase):
         self.assertTrue(
             any(item["event"] == "module.disabled" for item in history["items"])
         )
+
+    def test_ui_restart_replays_only_accepted_messages(self):
+        from marvin.core.storage import Outbox, Store
+
+        with closing(Store(self.profile, "core")) as store:
+            box = Outbox(store)
+            os.kill(self.status["ui_pid"], signal.SIGTERM)
+            eventually(lambda: ipc.request(self.profile, "status")["ui_pid"] is None)
+            # Model a committed message whose panel died before its first frame.
+            data = json.dumps(
+                dict(
+                    title="Проверка",
+                    content_markdown="Доставка после перезапуска",
+                    persistent=True,
+                    source="test",
+                )
+            )
+            box.accept("replay", data, lambda: None)
+            self.assertEqual(box.status("replay").delivery, "queued")
+            ipc.request(self.profile, "open_ui")
+            eventually(lambda: box.status("replay").delivery == "displayed")
+            self.assertEqual(
+                box.accept("replay", data, lambda: None).delivery, "displayed"
+            )
 
     def test_invalid_ipc(self):
         endpoint = ipc.Endpoint.model_validate_json(
@@ -398,16 +422,29 @@ class BootstrapTest(unittest.TestCase):
                     "http": b"CONNECT marvin-check.invalid:443 HTTP/1.",
                     "socks5": b"\x05\x01\x00",
                 }[mode]
-                # The client's connectivity check can open and close a TCP socket
-                # without sending protocol data. Inspect the first actual handshake.
+                # 0.0.13 can issue an HTTP CONNECT probe concurrently with its
+                # real SOCKS connection. Match the protocol and verify the target.
+                seen = []
                 for _ in range(12):
                     with observer.accept()[0] as conn:
                         conn.settimeout(2)
                         with conn.makefile("rb") as stream:
                             wire = stream.read(len(prefix))
-                    if wire:
-                        break
-                self.assertEqual(wire, prefix)
+                            seen.append(wire)
+                            if wire != prefix:
+                                continue
+                            if mode == "socks5":
+                                conn.sendall(b"\x05\x00")
+                                self.assertEqual(stream.read(4), b"\x05\x01\x00\x03")
+                                length = stream.read(1)[0]
+                                self.assertEqual(
+                                    stream.read(length), b"marvin-check.invalid"
+                                )
+                                self.assertEqual(
+                                    int.from_bytes(stream.read(2), "big"), 443
+                                )
+                            break
+                self.assertIn(prefix, seen)
                 state = client.status(settings)
                 self.assertEqual(state["process"], "running")
                 self.assertIn(state["proxy"], ["direct", "reachable"])

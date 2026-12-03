@@ -1,0 +1,40 @@
+{
+  "platform": "windows",
+  "renderer": "Direct3D11",
+  "dpi": 1.0,
+  "marvin-work": {
+    "seconds": 5.0,
+    "cpu_one_core_percent": 41.9,
+    "rss_mib": 368.9,
+    "gpu_engine_percent": 7.04,
+    "painted_frames": 119
+  },
+  "marvin-idle": {
+    "seconds": 5.02,
+    "cpu_one_core_percent": 15.3,
+    "rss_mib": 369.1,
+    "gpu_engine_percent": 2.38,
+    "painted_frames": 41
+  },
+  "covas-work": {
+    "seconds": 5.0,
+    "cpu_one_core_percent": 40.6,
+    "rss_mib": 370.7,
+    "gpu_engine_percent": 6.93,
+    "painted_frames": 120
+  },
+  "covas-idle": {
+    "seconds": 5.01,
+    "cpu_one_core_percent": 15.3,
+    "rss_mib": 370.8,
+    "gpu_engine_percent": 2.4,
+    "painted_frames": 40
+  },
+  "tray": {
+    "seconds": 5.0,
+    "cpu_one_core_percent": 0.0,
+    "rss_mib": 359.2,
+    "gpu_engine_percent": 0.0,
+    "painted_frames": 0
+  }
+}

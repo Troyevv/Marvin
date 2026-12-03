@@ -9,6 +9,7 @@ from mcp.types import CallToolResult, TextContent
 from pydantic import BaseModel, ValidationError
 
 from .access import OWNERS
+from marvin.core.models import now
 
 
 class Failure(BaseModel):
@@ -65,6 +66,17 @@ class Gateway(FastMCP):
         ]
 
     async def call_tool(self, name, arguments):
+        request_id = uuid4().hex
+        tunnel = getattr(self.probe.window, "tunnel", None)
+        tag = None
+        if tunnel is not None:
+            try:
+                request = self.get_context().request_context.request
+            except ValueError:
+                request = None
+            if request is not None:
+                tag = request.headers.get("x-marvin-transport")
+                tunnel.request_received(tag, request_id)
         try:
             grant = self.grants.get(name)
             if grant is None:
@@ -78,6 +90,13 @@ class Gateway(FastMCP):
             async with asyncio.timeout(40):
                 reply = await super().call_tool(name, arguments)
             self.probe.check(grant, epoch)
+            success = not getattr(reply, "isError", False)
+            if success:
+                self.probe.window.last_call = now()
+            if tunnel is not None:
+                tunnel.request_finished(
+                    tag, request_id, "succeeded" if success else "failed"
+                )
             return reply
         except Exception as exc:  # noqa: BLE001 - Only stable codes cross the MCP boundary.
             code = "source_unavailable"
@@ -93,7 +112,9 @@ class Gateway(FastMCP):
                     code = str(cause)
                     break
                 cause = cause.__cause__
-            error = Failure(request_id=uuid4().hex, code=code, message=ERRORS[code])
+            if tunnel is not None:
+                tunnel.request_finished(tag, request_id, code)
+            error = Failure(request_id=request_id, code=code, message=ERRORS[code])
             return CallToolResult(
                 isError=True,
                 content=[TextContent(type="text", text=error.model_dump_json())],

@@ -22,7 +22,9 @@ from PySide6.QtCore import QCoreApplication, QLockFile
 from .core import ipc
 from .core.component import Components
 from .core.config import load, prepare_profile, save
+from .core.history import History
 from .core.jobs import Jobs
+from uuid import uuid4
 from .core.modules import EventBus, Registry
 from .core.operations import Operations
 from .core.storage import SCHEMAS, Outbox, PermissionJournal, Store
@@ -37,8 +39,11 @@ logger = logging.getLogger(__name__)
 
 
 class PanelHost:
+    durable_messages = True
+
     def __init__(self, profile, access):
         self.profile, self.access = profile, access
+        self.opened = multiprocessing.get_context("spawn").Event()
         self.current = None
 
     @property
@@ -57,10 +62,11 @@ class PanelHost:
             self.focus = context.Event()
             self.shutdown = context.Event()
             self.panel_token = secrets.token_hex(32)
+            self.access.restore_policy()
             self.current = ProbeWindow(
                 self.access,
                 run_panel,
-                (self.profile, self.focus, self.shutdown, self.panel_token),
+                (self.profile, self.focus, self.shutdown, self.panel_token, self.opened),
             )
 
     def call(self, *args):
@@ -72,7 +78,7 @@ class PanelHost:
         self.access.configure(set())
         if self.current:
             self.shutdown.set()
-            self.current.close()
+            self.current.close(grace=12)
             self.current = None
 
 
@@ -82,30 +88,60 @@ class Management:
         self.tunnel, self.registry, self.jobs = tunnel, registry, jobs
         self.components = Components(profile)
         self.settings = load(profile)
+        self.last_prune = 0
         self.closing = False
         self.active = asyncio.Lock()
         self.connecting = None
         self.cancel = threading.Event()
+        self.wake_monitor = asyncio.Event()
+        self.observed = None
 
     def connect(self):
         if self.settings.connect_at_start:
             self.cancel.clear()
-            self.connecting = asyncio.create_task(
-                asyncio.to_thread(self.tunnel.start, self.settings, self.cancel)
-            )
+            self.wake_monitor.clear()
+            self.connecting = asyncio.create_task(self.supervise())
+
+    async def supervise(self):
+        backoff = 2
+        while not self.cancel.is_set():
+            await asyncio.to_thread(self.tunnel.start, self.settings, self.cancel)
+            while not self.cancel.is_set():
+                self.observed = await asyncio.to_thread(
+                    self.tunnel.status, self.settings
+                )
+                running = self.observed["process"] == "running"
+                if self.observed["channel"] == "connected":
+                    backoff = 2
+                delay = 4 if running else backoff
+                if not running:
+                    self.observed["retry_seconds"] = delay
+                    backoff = min(60, backoff * 2)
+                try:
+                    await asyncio.wait_for(self.wake_monitor.wait(), delay)
+                except TimeoutError:
+                    pass
+                if not running:
+                    break
 
     async def disconnect(self):
         self.cancel.set()
+        self.wake_monitor.set()
         if self.connecting:
             await self.connecting
             self.connecting = None
         await asyncio.to_thread(self.tunnel.stop)
+        self.observed = None
 
     async def configure(self, settings):
+        if settings.tunnel_id != self.settings.tunnel_id:
+            await asyncio.to_thread(self.windows.access.revoke_policy)
         self.windows.access.configure(set())
         await self.disconnect()
         await asyncio.to_thread(save, self.profile, settings)
         self.settings = settings
+        if settings.connect_at_start:
+            self.windows.access.restore_policy()
         self.connect()
 
     async def handle(self, cmd):
@@ -117,31 +153,65 @@ class Management:
             return await self.dispatch(cmd)
 
     async def dispatch(self, cmd):
+        if hasattr(cmd, "panel_token") and (
+            not self.windows.is_alive()
+            or not secrets.compare_digest(cmd.panel_token, self.windows.panel_token)
+        ):
+            raise ValueError("permission_denied")
         match cmd.op:
             case "open_ui":
                 await asyncio.to_thread(self.windows.open)
                 self.components.start()
             case "component_retry":
-                if not self.windows.is_alive() or not secrets.compare_digest(
-                    cmd.panel_token, self.windows.panel_token
-                ):
-                    raise ValueError("permission_denied")
                 self.components.start(retry=True)
             case "status":
                 await asyncio.to_thread(self.windows.journal.record)
-                tunnel = await asyncio.to_thread(self.tunnel.status, self.settings)
+                tunnel = (
+                    self.tunnel.describe(self.observed)
+                    if self.observed
+                    else await asyncio.to_thread(self.tunnel.status, self.settings)
+                )
+                history = History(self.jobs.core)
+                if time.monotonic() - self.last_prune > 3600:
+                    await asyncio.to_thread(history.prune)
+                    self.last_prune = time.monotonic()
+                sizes = await asyncio.to_thread(
+                    lambda: [
+                        {"name": name, "bytes": store.path.stat().st_size}
+                        for name, store in self.jobs.stores.items()
+                    ]
+                )
                 return {
+                    "retention": await asyncio.to_thread(history.settings),
+                    "storage": sizes,
                     "pid": os.getpid(),
                     "ui_pid": self.windows.current.process.pid
                     if self.windows.is_alive()
                     else None,
                     "settings": self.settings.model_dump(),
                     "sqlite": pysqlite3.sqlite_version,
+                    "last_call": getattr(self.windows, "last_call", None),
                     "mcp": "listening"
                     if self.server.started and not self.server.should_exit
                     else "starting",
                     "tunnel": tunnel,
                     "modules": [m.health() for m in self.registry.modules.values()],
+                    "counts": await asyncio.to_thread(
+                        self.jobs.core.run,
+                        lambda db: {
+                            "finished": db.execute(
+                                "SELECT count(*) FROM jobs WHERE owner=? AND state='succeeded'",
+                                (self.jobs.owner,),
+                            ).fetchone()[0],
+                            "active": db.execute(
+                                "SELECT count(*) FROM jobs WHERE owner=? AND state IN ('queued','running')",
+                                (self.jobs.owner,),
+                            ).fetchone()[0],
+                            "pending": db.execute(
+                                "SELECT count(*) FROM operations WHERE state='awaiting_approval'"
+                            ).fetchone()[0],
+                        },
+                    ),
                     "jobs": await asyncio.to_thread(self.jobs.recent),
                     "helper": self.components.status(),
                     "operation_activity": await asyncio.to_thread(
@@ -151,12 +221,60 @@ class Management:
                         self.jobs.operations.pending
                     ),
                 }
+            case "retention":
+                await asyncio.to_thread(
+                    History(self.jobs.core).set_days, cmd.category, cmd.days
+                )
+            case "journal_folder":
+                await self.registry.set_journal_folder(Path(cmd.path))
+            case "panel_events":
+                return {
+                    "pending": await asyncio.to_thread(self.jobs.operations.pending),
+                    "message": await asyncio.to_thread(History(self.jobs.core).message, cmd.watch_id,
+                                                       cmd.revision if cmd.watch_id else None, cmd.state, cmd.resume),
+                    "resumed": cmd.resume,
+                }
+            case "task_list":
+                return await asyncio.to_thread(
+                    self.jobs.local_page, cmd.before, cmd.category
+                )
+            case "history":
+                return await asyncio.to_thread(
+                    History(self.jobs.core).page,
+                    cmd.before,
+                    cmd.kind,
+                    cmd.module,
+                    cmd.query,
+                )
+            case "message_get":
+                return await asyncio.to_thread(History(self.jobs.core).message, cmd.id)
+            case "message_state":
+                await asyncio.to_thread(
+                    History(self.jobs.core).delivery, cmd.id, cmd.state
+                )
+            case "operation_get":
+                return (
+                    await asyncio.to_thread(self.jobs.operations.get, cmd.id)
+                ).model_dump(mode="json")
+            case "operation_rollback":
+                epoch = self.windows.access.require("operations")
+                result = await asyncio.to_thread(
+                    self.jobs.operations.rollback, cmd.id, uuid4().hex, epoch
+                )
+                return result.model_dump(mode="json")
             case "configure":
                 await self.configure(cmd.settings)
             case "disconnect":
-                await self.configure(
-                    self.settings.model_copy(update={"connect_at_start": False})
-                )
+                try:
+                    await asyncio.to_thread(self.windows.access.revoke_policy)
+                finally:
+                    # Stop the live channel even if the profile has become read-only.
+                    await self.disconnect()
+                    self.tunnel.user_disconnected = True
+                    self.settings = self.settings.model_copy(
+                        update={"connect_at_start": False}
+                    )
+                    await asyncio.to_thread(save, self.profile, self.settings)
             case "audit":
                 return await asyncio.to_thread(
                     self.jobs.operations.history, cmd.cursor, cmd.limit
@@ -164,10 +282,6 @@ class Management:
             case "module":
                 return await self.registry.configure(cmd.name, cmd.running)
             case "operation_decide":
-                if not self.windows.is_alive() or not secrets.compare_digest(
-                    cmd.panel_token, self.windows.panel_token
-                ):
-                    raise ValueError("permission_denied")
                 await asyncio.to_thread(
                     self.jobs.operations.decide, cmd.id, cmd.digest, cmd.allow
                 )
@@ -207,7 +321,7 @@ async def run(profile, headless, port):
                 )
             else:
                 stack.callback(stores[name].close)
-        access = LocalAccess()
+        access = LocalAccess(profile)
         windows = PanelHost(profile, access)
         windows.journal = PermissionJournal(stores["core"], access)
         await asyncio.to_thread(windows.journal.record)
@@ -231,6 +345,7 @@ async def run(profile, headless, port):
                 app, log_level="warning", access_log=False, timeout_graceful_shutdown=4
             )
         )
+        await asyncio.to_thread(registry.load_source)
         saved = await asyncio.to_thread(registry.settings)
         for name in registry.modules:
             await registry.change(name, saved.get(name, True))
@@ -238,6 +353,7 @@ async def run(profile, headless, port):
         await jobs.start()
         stack.push_async_callback(jobs.stop)
         tunnel = Tunnel(profile, port, os.environ.pop("CONTROL_PLANE_API_KEY", ""))
+        windows.tunnel = tunnel
         management = Management(profile, server, windows, tunnel, registry, jobs)
         stack.push_async_callback(management.disconnect)
         ipc_server = ipc.Server(profile, management.handle)

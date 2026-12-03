@@ -1,0 +1,354 @@
+import QtQuick
+import QtQuick.Window
+import QtQuick.Layouts
+import QtQuick.Controls.Basic
+
+Window {
+    id: dialog
+    objectName: "decisionWindow"
+    transientParent: null
+    flags: Qt.Window | Qt.WindowTitleHint | Qt.WindowCloseButtonHint | Qt.WindowStaysOnTopHint
+    property var d: panel.decision
+    readonly property string kind: d.kind || ""
+    readonly property var plan: d.plan || ({})
+    readonly property bool operation: kind === "plan" || kind === "result"
+    readonly property var steps: plan.steps || []
+    readonly property bool rollback: !!plan.rollback_of
+    readonly property string hive: plan.elevation ? "HKLM" : "HKCU"
+    readonly property string heading: ({
+                                           plan: "Подтверждение операции",
+                                           capture: "Разрешить передачу данных?",
+                                           result: ["approved", "running"].includes(d.state) ? "Выполнение операции" :
+                                                                                               "Результат операции",
+                                           message: "Ответ ChatGPT",
+                                           job: "Подробности задачи"
+                                       })[kind] || "Marvin"
+    title: Theme.profile.toUpperCase() + " · " + heading
+    color: Theme.surface
+    visible: false
+    readonly property int fitWidth: operation && steps.length > 1 ? 724 : kind === "capture" ? 582 : 650
+    readonly property int naturalHeight: Math.ceil(contents.implicitHeight + header.implicitHeight +
+                                                  actions.implicitHeight + 2 + sheet.spacing * 4 + 44)
+    width: 650
+    height: 400
+    property size lastAuto: Qt.size(0,0)
+    property bool fitting: false
+    property bool manualHeight: false
+    property bool manualWidth: false
+    function fitContent() {
+        if (!visible || fitting) return;
+        fitting = true;
+        panel.fitDecision(manualWidth ? width : fitWidth, manualHeight ? height : naturalHeight);
+        lastAuto = Qt.size(width,height);
+        fitting = false;
+    }
+    onFitWidthChanged: Qt.callLater(fitContent)
+    onNaturalHeightChanged: Qt.callLater(fitContent)
+    onWidthChanged: if (visible && !fitting && lastAuto.width && width !== lastAuto.width) manualWidth = true
+    onHeightChanged: if (visible && !fitting && lastAuto.height && height !== lastAuto.height) manualHeight = true
+    minimumWidth: Math.min(360, Screen.desktopAvailableWidth)
+    minimumHeight: 220
+    function val(v) {
+        return v == null ? "отсутствует" : String(v);
+    }
+    function path(s) {
+        return hive + "\\Software\\MarvinR13Probe" + s.slot;
+    }
+    readonly property string consentKey: kind === "plan" ? d.digest : kind === "capture" ? d.requestId : ""
+    onConsentKeyChanged: {
+        scroll.contentY = 0;
+        deny.forceActiveFocus();
+    }
+    function dismiss() {
+        if (consentKey || !panel.preferences.animations) { panel.closeDialog(); return; }
+        if (!dismissal.running) dismissal.start();
+    }
+    onDChanged: { dismissal.stop(); sheet.opacity = 1; }
+    function animateVisibility() {
+        if (visible && panel.preferences.animations) entrance.restart();
+        else { entrance.stop(); dismissal.stop(); sheet.opacity=1; }
+    }
+    NumberAnimation { id: entrance; target: sheet; property: "opacity"; from: 0.86; to: 1; duration: Theme.transition; easing.type: Theme.easing }
+    NumberAnimation { id: dismissal; target: sheet; property: "opacity"; to: 0.55; duration: Theme.micro; easing.type: Theme.easing; onFinished: panel.closeDialog() }
+    onClosing: function (event) {
+        event.accepted = false;
+        dismiss();
+    }
+    Shortcut {
+        sequence: "Escape"
+        enabled: dialog.visible
+        onActivated: dialog.dismiss()
+    }
+    ColumnLayout {
+        id: sheet
+        anchors.fill: parent
+        anchors.margins: 22
+        spacing: 14
+        RowLayout {
+            id: header
+            Layout.fillWidth: true
+            ColumnLayout {
+                Layout.fillWidth: true
+                Txt {
+                    text: dialog.heading
+                    size: 22
+                    strong: true
+                    Layout.fillWidth: true
+                }
+                Txt {
+                    text: dialog.operation ? "Система · локальное решение" : dialog.kind === "capture"
+                                             ? "Однократный запрос · Desktop" : "Локальная история"
+                    color: Theme.muted
+                }
+            }
+            MarvinButton {
+                glyph: "x"
+                hint: "Закрыть"
+                variant: "ghost"
+                onClicked: dialog.dismiss()
+            }
+        }
+        Rectangle {
+            Layout.fillWidth: true
+            height: 1
+            color: Theme.border
+        }
+        Flickable {
+            id: scroll
+            objectName: "decisionScroll"
+            clip: true
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            contentWidth: width
+            contentHeight: contents.implicitHeight
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: MarvinScrollBar {}
+            ColumnLayout {
+                id: contents
+                width: scroll.width - 8
+                spacing: 14
+                OperationView {
+                    visible: dialog.operation
+                    operation: dialog.d
+                    Layout.fillWidth: true
+                }
+                ColumnLayout {
+                    visible: dialog.kind === "capture"
+                    Layout.fillWidth: true
+                    spacing: 13
+                    Notice {
+                        Layout.fillWidth: true
+                        message: "Запрашиваемые данные — один снимок тестового окна Marvin, включая видимый текст."
+                    }
+                    GridLayout {
+                        Layout.fillWidth: true
+                        columns: scroll.width < 440 ? 1 : 2
+                        uniformCellWidths: true
+                        rowSpacing: 10
+                        columnSpacing: 10
+                        Fact {
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            label: "Что передать"
+                            value: "Один PNG"
+                            glyph: "camera"
+                        }
+                        Fact {
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            label: "Размер"
+                            value: "480 px · до 256 КиБ"
+                            glyph: "desktop"
+                        }
+                    }
+                    Fact {
+                        Layout.fillWidth: true
+                        label: "Целевое окно"
+                        value: "Marvin R1.1 · Тестовое окно"
+                        glyph: "monitor"
+                    }
+                    Fact {
+                        Layout.fillWidth: true
+                        label: "Отправитель"
+                        value: "Неизвестен · через MCP"
+                        glyph: "shield-check"
+                        ink: Theme.amber
+                    }
+                    Disclosure {
+                        Layout.fillWidth: true
+                        title: "Идентификатор запроса"
+                        Txt {
+                            text: dialog.d.requestId || ""
+                            Layout.fillWidth: true
+                            color: Theme.muted
+                        }
+                    }
+                    Txt {
+                        text: "Следующий запрос потребует нового решения."
+                        Layout.fillWidth: true
+                        color: Theme.muted
+                    }
+                }
+                ColumnLayout {
+                    visible: dialog.kind === "job"
+                    Layout.fillWidth: true
+                    spacing: 12
+                    SectionTitle {
+                        Layout.fillWidth: true
+                        title: Theme.job(dialog.d.jobKind || "")
+                        glyph: dialog.d.jobKind === "backup" ? "database" : "hard-drives"
+                    }
+                    GridLayout {
+                        Layout.fillWidth: true
+                        columns: 2
+                        uniformCellWidths: true
+                        Fact {
+                            Layout.fillWidth: true
+                            label: "Состояние"
+                            value: Theme.status(dialog.d.state)
+                            glyph: "check-circle"
+                            ink: Theme.tone(dialog.d.state)
+                        }
+                        Fact {
+                            Layout.fillWidth: true
+                            label: "Завершено шагов"
+                            value: (dialog.d.checkpoint || 0) + " / " + (dialog.d.total || 0)
+                            glyph: "list-checks"
+                        }
+                    }
+                    Bar {
+                        Layout.fillWidth: true
+                        value: 100 * (dialog.d.checkpoint || 0) / Math.max(1, dialog.d.total || 0)
+                    }
+                    Repeater {
+                        model: dialog.d.result?.verified || dialog.d.result?.databases || []
+                        Fact {
+                            required property string modelData
+                            Layout.fillWidth: true
+                            label: "Хранилище"
+                            value: modelData + ".sqlite"
+                            glyph: "database"
+                            ink: Theme.green
+                        }
+                    }
+                    Notice {
+                        Layout.fillWidth: true
+                        visible: !!dialog.d.error
+                        warning: true
+                        message: Theme.error(dialog.d.error)
+                    }
+                    Disclosure {
+                        Layout.fillWidth: true
+                        Pair {
+                            Layout.fillWidth: true
+                            label: "Задача"
+                            value: dialog.d.id || ""
+                        }
+                        Pair {
+                            visible: !!dialog.d.result?.backup_id
+                            Layout.fillWidth: true
+                            label: "Копия"
+                            value: dialog.d.result?.backup_id || "—"
+                        }
+                    }
+                }
+                ColumnLayout {
+                    visible: dialog.kind === "message"
+                    Layout.fillWidth: true
+                    Txt {
+                        text: dialog.d.title || ""
+                        strong: true
+                        size: 18
+                        Layout.fillWidth: true
+                    }
+                    RichBody {
+                        objectName: "historyResponseBody"
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: Math.min(350, Math.max(60, naturalHeight + 6))
+                        rich: dialog.d.rich_response || ({})
+                        streamDetail: dialog.d.stream?.detail || ""
+                        markdown: dialog.d.content_markdown || ""
+                    }
+                    Pair {
+                        Layout.fillWidth: true
+                        label: "Доставка"
+                        value: Theme.status(dialog.d.delivery)
+                    }
+                    Pair {
+                        Layout.fillWidth: true
+                        label: "Источник"
+                        value: dialog.d.source || "—"
+                    }
+                }
+            }
+        }
+        Rectangle {
+            Layout.fillWidth: true
+            height: 1
+            color: Theme.border
+        }
+        RowLayout {
+            id: actions
+            Layout.fillWidth: true
+            Item {
+                Layout.fillWidth: true
+            }
+            MarvinButton {
+                text: "Скопировать"
+                visible: dialog.kind === "message"
+                glyph: "copy"
+                onClicked: panel.copyResponse(dialog.d)
+            }
+            MarvinButton {
+                visible: dialog.kind === "result" && (dialog.d.steps || []).includes("applied") && !dialog.rollback
+                text: "Подготовить откат"
+                enabled: !panel.action
+                onClicked: panel.rollback(dialog.plan.operation_id)
+            }
+            MarvinButton {
+                visible: dialog.kind === "job" && ["running", "queued"].includes(dialog.d.state)
+                text: "Отменить задачу"
+                onClicked: {
+                    panel.cancelJob(dialog.d.id);
+                    panel.closeDialog();
+                }
+            }
+            MarvinButton {
+                id: deny
+                objectName: "declineDecision"
+                text: ["plan", "capture"].includes(dialog.kind) ? "Отклонить" : "Закрыть"
+                onClicked: dialog.dismiss()
+            }
+            MarvinButton {
+                objectName: "approveDecision"
+                visible: dialog.kind === "plan" || dialog.kind === "capture"
+                enabled: !!dialog.consentKey && panel.presentedDecision === dialog.consentKey
+                variant: "primary"
+                text: dialog.kind === "capture" ? "Разрешить один раз" : "Подтвердить этот план"
+                property string pressedId: ""
+                property string pressedDigest: ""
+                onPressed: {
+                    pressedId = dialog.plan.operation_id || dialog.d.requestId || "";
+                    pressedDigest = dialog.d.digest || "";
+                }
+                onClicked: {
+                    if (dialog.kind === "plan")
+                        panel.decide(pressedId, pressedDigest, true);
+                    else if (dialog.kind === "capture" && pressedId === dialog.d.requestId)
+                        panel.resolveCapture(true);
+                }
+            }
+        }
+    }
+    onVisibleChanged: {
+        animateVisibility();
+        if (visible) {
+            manualHeight = false;
+            manualWidth = false;
+            lastAuto = Qt.size(0,0);
+            Qt.callLater(fitContent);
+            scroll.contentY = 0;
+            deny.forceActiveFocus();
+        }
+    }
+}

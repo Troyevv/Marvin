@@ -11,6 +11,10 @@ dependencies = [
     "pysqlite3==0.6.2",
     "httpx[socks]>=0.27,<1",
     "pywin32>=311; sys_platform == 'win32'",
+    "psutil>=6,<8",
+    "nvidia-ml-py>=12,<14",
+    "markdown-it-py>=3,<5",
+    "pyside6-addons==6.11.3",
 ]
 
 [build-system]
@@ -25,3 +29,9 @@ environments = [
     "sys_platform == 'win32' and platform_machine == 'AMD64'",
     "sys_platform == 'linux' and platform_machine == 'x86_64'",
 ]
+
+[tool.hatch.build.targets.wheel.force-include]
+"docs/design/r1.4/identity/approved/marvin-icon.svg" = "marvin/ui/identity_assets/marvin-icon.svg"
+"docs/design/r1.4/identity/approved/marvin-wordmark.svg" = "marvin/ui/identity_assets/marvin-wordmark.svg"
+"docs/design/r1.4/identity/approved/covas-icon.svg" = "marvin/ui/identity_assets/covas-icon.svg"
+"docs/design/r1.4/identity/approved/covas-wordmark.svg" = "marvin/ui/identity_assets/covas-wordmark.svg"

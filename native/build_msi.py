@@ -16,7 +16,9 @@ def build(exe: Path, output: Path):
     db = msi.init_database(
         str(output), schema, "Marvin Marker Helper", PRODUCT, "1.3.1", "Marvin"
     )
-    msi.add_data(db, "Property", [("ALLUSERS", "1"), ("ARPNOMODIFY", "1")])
+    msi.add_data(db, "Property", [("ALLUSERS", "1"), ("ARPNOMODIFY", "1"), ("ARPPRODUCTICON","MarvinIcon")])
+    icon = Path(__file__).resolve().parents[1] / "src/marvin/ui/art/marvin.ico"
+    msi.add_data(db, "Icon", [("MarvinIcon", msi.Binary(str(icon)))])
     msi.add_data(
         db,
         "Directory",
