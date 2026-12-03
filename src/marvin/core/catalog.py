@@ -3,7 +3,8 @@ import logging
 from importlib import import_module
 
 from .contract import Catalog, Manifest, Permission
-from .schema import CORE_SCHEMA, SYSTEM_SCHEMA
+from .schema import CORE_SCHEMA
+from marvin.system.descriptor import DESCRIPTOR as SYSTEM
 
 CORE = Manifest("core", 1, schema=CORE_SCHEMA, builtin=True, permissions=(
     Permission("read", "Чтение тестового маркера и состояния ядра", "read"),
@@ -11,9 +12,6 @@ CORE = Manifest("core", 1, schema=CORE_SCHEMA, builtin=True, permissions=(
     Permission("jobs", "Проверка хранилищ и чтение результата", "write"),
     Permission("write", "Изменение тестового маркера", "write"),
 ))
-SYSTEM = Manifest("system", 1, ("module_health",), builtin=True, schema=SYSTEM_SCHEMA, permissions=(
-    Permission("operations", "Планы системных операций", "control"),
-), ui=("Система", "Диагностика Windows", "Оборудование, ресурсы и состояние Windows", "WINDOWS", "cpu"))
 DESKTOP = Manifest("desktop", 1, ("capture_targets", "single_screenshot"), builtin=True, permissions=(
     Permission("desktop_metadata", "Список мониторов и окон Windows", "read"),
     Permission("desktop_capture", "Однократная передача снимка Windows", "capture"),

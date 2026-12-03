@@ -1,0 +1,99 @@
+"""Isolate and bound each native source independently, including hung Windows APIs."""
+import asyncio
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+from pydantic import TypeAdapter, ValidationError
+
+from marvin.core.models import now
+from .contracts import Hardware, Reason, Row, SourceReport
+
+ROW = TypeAdapter(Row)
+ISSUE = TypeAdapter(Reason)
+MAX_ROWS = 1024
+MAX_BYTES = 2 * 1024 * 1024
+HERE = Path(__file__).parent
+
+def command(source, options):
+    system32 = Path(os.environ["SystemRoot"]) / "System32"
+    env = os.environ.copy()
+    if source in {"resources", "nvml", "nvtemp"}:
+        return [sys.executable, "-I", str(HERE / "counters.py"), source], env
+    ps = system32 / "WindowsPowerShell" / "v1.0"
+    # Exclude profile/user modules and never interpolate request data into the program.
+    env.update(PSModulePath=str(ps / "Modules"), MARVIN_DIAGNOSTIC_SOURCE=source,
+               MARVIN_DIAGNOSTIC_FILTER=json.dumps(options))
+    return [str(ps / "powershell.exe"), "-NoLogo", "-NoProfile", "-NonInteractive",
+            "-Command", (HERE / "windows.ps1").read_text(encoding="utf-8")], env
+
+
+async def read_lines(stream, source, rows, issues):
+    size = 0
+    while line := await stream.readline():
+        size += len(line)
+        if size > MAX_BYTES or len(rows) == MAX_ROWS:
+            issues.add("size_limit")
+            return
+        try:
+            data = json.loads(line)
+            if "issue" in data:
+                issues.add(ISSUE.validate_python(data["issue"]))
+                continue
+            row = ROW.validate_python({**data, "source": source})
+        except (ValueError, TypeError, ValidationError):
+            issues.add("invalid_source_data")
+            continue
+        rows.append(row)
+        issues.update(metric.reason for metric in row.metrics if metric.reason)
+        if getattr(row, "health_reason", None):
+            issues.add(row.health_reason)
+
+
+async def collect(source, options, timeout=None):
+    rows, issues = [], set()
+    key = source.key
+    if sys.platform != "win32":
+        issues.add("unsupported")
+    else:
+        argv, env = command(key, options)
+        proc = None
+        try:
+            async with asyncio.timeout(timeout or (48 if key == "resources" else 15)):
+                proc = await asyncio.create_subprocess_exec(
+                    *argv, env=env, cwd=Path(os.environ["SystemRoot"]) / "System32",
+                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                    creationflags=subprocess.CREATE_NO_WINDOW, limit=32768)
+                await read_lines(proc.stdout, key, rows, issues)
+                if "size_limit" not in issues and await proc.wait():
+                    issues.add("source_unavailable")
+        except TimeoutError:
+            issues.add("timeout")
+        except PermissionError:
+            issues.add("access_denied")
+        except OSError:
+            issues.add("source_unavailable")
+        except ValueError:  # asyncio line limit
+            issues.add("size_limit")
+        finally:
+            if proc is not None and proc.returncode is None:
+                try:
+                    proc.kill()
+                except ProcessLookupError:
+                    pass
+                # Drain the bounded pipe after killing, including on cancellation.
+                await proc.communicate()
+    observed = now()
+    count = len(rows)
+    if not rows and key in {"nvtemp", "lhm", "nvml"}:
+        reason = sorted(issues)[0] if issues else "no_sensor"
+        issues.add(reason)
+        missing = [("temperature", "celsius")] if key != "nvml" else [
+            ("gpu_load", "percent"), ("vram_total", "bytes"), ("vram_used", "bytes")]
+        rows.append(Hardware(kind="sensor" if key != "nvml" else "graphics", name=key,
+            observed_at=observed, source=key, metrics=[
+                {"name": name, "unit": unit, "value": None, "reason": reason} for name, unit in missing]))
+    return SourceReport(source=key, coverage=source.coverage, observed_at=observed,
+                        rows=count, issues=sorted(issues)), rows

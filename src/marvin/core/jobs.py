@@ -23,20 +23,37 @@ class Jobs:
         self.stopping = False
         self.worker = None
         self.operations = None
+        self.handlers = {}
+        self.provider_worker = None
+
+    def register_handler(self, kind, execute):
+        """Bind a trusted async execute(job_id, plan, progress) at composition time."""
+        if kind in (*KINDS, "operation", "codex", "edgpt_import") or kind in self.handlers:
+            raise ValueError("conflict")
+        self.handlers[kind] = execute
+
+    def submit_provider(self, kind, key, plan, authorize):
+        if kind not in self.handlers or not isinstance(plan, list) or not plan:
+            raise ValueError("unsupported")
+        return self._submit(kind, key, plan, authorize)
 
     def submit(self, kind, key, authorize=None):
         if kind not in KINDS:
             raise ValueError("unsupported")
 
+        return self._submit(kind, key, self.databases, authorize)
+
+    def _submit(self, kind, key, plan, authorize):
+        params = json.dumps(plan, sort_keys=True)
         def insert(db):
             if authorize:
                 authorize()
             old = db.execute(
-                "SELECT id,kind FROM jobs WHERE owner=? AND request_key=?",
+                "SELECT id,kind,params FROM jobs WHERE owner=? AND request_key=?",
                 (self.owner, key),
             ).fetchone()
             if old:
-                if old["kind"] != kind:
+                if old["kind"] != kind or (kind in self.handlers and old["params"] != params):
                     raise ValueError("conflict")
                 return old["id"]
             if (
@@ -50,7 +67,7 @@ class Jobs:
             timestamp = now()
             db.execute(
                 "INSERT INTO jobs(id,owner,kind,params,state,created,updated,request_key) VALUES (?,?,?,?,'queued',?,?,?)",
-                (job_id, self.owner, kind, json.dumps(self.databases), timestamp, timestamp, key),
+                (job_id, self.owner, kind, params, timestamp, timestamp, key),
             )
             audit(db, "job.submit", job_id)
             return job_id
@@ -263,10 +280,11 @@ class Jobs:
             (now(),),
         )
 
-    def claim(self, db):
+    def claim(self, db, exclude=()):
         row = db.execute(
-            "SELECT id,kind,checkpoint,params FROM jobs WHERE owner=? AND state='queued' ORDER BY created LIMIT 1",
-            (self.owner,),
+            "SELECT id,kind,checkpoint,params FROM jobs WHERE owner=? AND state='queued' "
+            "AND kind NOT IN (SELECT value FROM json_each(?)) ORDER BY created,rowid LIMIT 1",
+            (self.owner, json.dumps(exclude)),
         ).fetchone()
         if row:
             db.execute(
@@ -298,15 +316,57 @@ class Jobs:
             audit(db, "job." + state, job)
         return state
 
+    async def run_provider(self, job_id, kind, params):
+        """One bounded provider lane. Cancellation also interrupts a blocked source read."""
+        def cancelled(db):
+            return db.execute("SELECT cancel_requested FROM jobs WHERE id=?", (job_id,)).fetchone()[0]
+
+        async def progress(step):
+            await asyncio.to_thread(self.core.run, lambda db: db.execute(
+                "UPDATE jobs SET checkpoint=?,updated=? WHERE id=? AND state='running'",
+                (step, now(), job_id)))
+
+        state, error, result = "failed", None, None
+        task = asyncio.create_task(self.handlers[kind](job_id, json.loads(params), progress))
+        try:
+            while not task.done():
+                if self.stopping or await asyncio.to_thread(self.core.run, cancelled):
+                    task.cancel()
+                await asyncio.wait({task}, timeout=0.25)
+            result = await task
+            state = "succeeded"
+        except asyncio.CancelledError:
+            state = "cancelled"
+        except Exception as exc:
+            error = str(exc) if isinstance(exc, ValueError) and str(exc) in {
+                "permission_denied", "source_unavailable", "timeout", "unsupported"
+            } else "source_unavailable"
+        finally:
+            def finish(db):
+                final = "cancelled" if cancelled(db) else state
+                db.execute("UPDATE jobs SET state=?,error=?,result=?,updated=? WHERE id=?",
+                           (final, error if final == "failed" else None,
+                            json.dumps(result) if final == "succeeded" else None, now(), job_id))
+                audit(db, "job." + final, job_id)
+            try:
+                await asyncio.to_thread(self.core.run, finish)
+            finally:
+                self.provider_worker = None
+                self.wake.set()
+
     async def work(self):
         while not self.stopping:
             self.wake.clear()
-            job = await asyncio.to_thread(self.core.run, self.claim)
+            excluded = tuple(self.handlers) if self.provider_worker is not None else ()
+            job = await asyncio.to_thread(self.core.run, self.claim, excluded)
             if not job:
                 await self.wake.wait()
                 continue
             job_id, kind, step, params = job
             try:
+                if kind in self.handlers:
+                    self.provider_worker = asyncio.create_task(self.run_provider(job_id, kind, params))
+                    continue
                 if kind == "operation":
                     await asyncio.to_thread(self.operations.execute, job_id)
                     continue
@@ -353,3 +413,5 @@ class Jobs:
         self.wake.set()
         if self.worker:
             await self.worker
+        if self.provider_worker:
+            await self.provider_worker
