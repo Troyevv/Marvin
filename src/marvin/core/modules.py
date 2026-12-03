@@ -286,6 +286,10 @@ class Registry:
             finally:
                 await asyncio.to_thread(self.core.run, save)
             return result
+        if self.access and (await asyncio.to_thread(self.settings)).get(name) == 0:
+            # A previous stop may have persisted the disabled state while the
+            # separate grant file was read-only. Clear it before reactivation.
+            await asyncio.to_thread(self.access.revoke_policy, name)
         await asyncio.to_thread(self.core.run, save)
         return await self.change(name, True)
 

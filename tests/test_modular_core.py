@@ -130,7 +130,7 @@ class Registration(unittest.IsolatedAsyncioTestCase):
             with closing(Store(profile, "core")) as core:
                 registry = Registry({"core": core}, EventBus(), access)
                 await registry.configure("desktop", True)
-                access.set_policy("image", "session")
+                access.set_policy("image", "always")
                 with patch.object(access, "write_policy", side_effect=OSError("read-only")):
                     with self.assertRaises(OSError):
                         await registry.configure("desktop", False)
@@ -138,3 +138,10 @@ class Registration(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(registry.settings()["desktop"])
                 with self.assertRaises(ValueError):
                     access.require("image")
+                reopened = LocalAccess(profile)
+                after_restart = Registry({"core": core}, EventBus(), reopened)
+                await after_restart.change("desktop", False)
+                await after_restart.configure("desktop", True)
+                reopened.restore_policy()
+                with self.assertRaises(ValueError):
+                    reopened.require("image")
