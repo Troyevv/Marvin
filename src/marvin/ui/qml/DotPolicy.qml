@@ -98,7 +98,7 @@ ColumnLayout {
                 color: Theme.muted
             }
             Repeater {
-                model: page.accessPage ? ["dot_read", "dot_publish", "dot_notify", "dot_events", "dot_image"] : []
+                model: page.accessPage ? ["dot_read", "dot_briefing_read", "dot_publish", "dot_notify", "dot_events", "dot_image"] : []
                 GrantRow {
                     required property string modelData
                     grantName: modelData
@@ -116,7 +116,7 @@ ColumnLayout {
                 }
             }
             SettingRow {
-                visible: !page.accessPage
+                visible: !page.accessPage && !!page.prefs.briefing
                 Layout.fillWidth: true
                 title: "Частота"
                 Choice {
@@ -125,42 +125,62 @@ ColumnLayout {
                     onActivated: index => page.controller.save("frequency", page.modes[index])
                 }
             }
-            SettingRow {
-                visible: !page.accessPage
-                Layout.fillWidth: true
-                title: "Ожидание на экране запуска, с"
-                DotNumber {
-                    label: "Ожидание публикации в секундах"
-                    from: 0
-                    to: 15
-                    value: page.prefs.wait_seconds ?? 3
-                    onValueModified: page.controller.save("wait_seconds", value)
+            Disclosure {
+                visible: !page.accessPage; Layout.fillWidth: true; title: "Параметры ожидания и доставки"
+                SettingRow {
+                    visible: !!page.prefs.briefing
+                    Layout.fillWidth: true
+                    title: "Ожидание при запуске, с"
+                    DotNumber {
+                        label: "Ожидание публикации в секундах"
+                        from: 0
+                        to: 15
+                        value: page.prefs.wait_seconds ?? 3
+                        onValueModified: page.controller.save("wait_seconds", value)
+                    }
+                }
+                SettingRow {
+                    visible: !page.accessPage; Layout.fillWidth: true
+                    title: "Срок запроса брифинга, с"
+                    DotNumber { label: "Срок запроса"; from: 30; to: 900; value: page.prefs.generation_timeout ?? 180
+                        onValueModified: page.controller.save("generation_timeout", value) }
+                }
+                SettingRow {
+                    visible: !page.accessPage; Layout.fillWidth: true
+                    title: "Повторные попытки доставки"
+                    DotNumber { label: "Повторные попытки"; from: 0; to: 2; value: page.prefs.generation_retries ?? 2
+                        onValueModified: page.controller.save("generation_retries", value) }
                 }
             }
-            SettingRow {
-                visible: !page.accessPage; Layout.fillWidth: true
-                title: "Срок запроса брифинга, с"
-                DotNumber { label: "Срок запроса"; from: 30; to: 900; value: page.prefs.generation_timeout ?? 180
-                    onValueModified: page.controller.save("generation_timeout", value) }
+            SectionTitle { visible: !page.accessPage; Layout.fillWidth: true; title: "Доставка брифинга"; glyph: "book-open" }
+            StatusLabel {
+                visible: !page.accessPage; Layout.fillWidth: true; glyph: panel.dot.briefing_subscription?.subscribed ? "check-circle" : "plug"
+                label: Categories.subscriptionStates[panel.dot.briefing_subscription?.state] || "Нет сведений"
+                ink: Theme.stateInk(panel.dot.briefing_subscription?.state)
             }
-            SettingRow {
-                visible: !page.accessPage; Layout.fillWidth: true
-                title: "Повторные попытки доставки"
-                DotNumber { label: "Повторные попытки"; from: 0; to: 2; value: page.prefs.generation_retries ?? 2
-                    onValueModified: page.controller.save("generation_retries", value) }
+            Txt {
+                visible: !page.accessPage && !!panel.dot.briefing_subscription?.pending_url; Layout.fillWidth: true
+                text: Categories.approvalText(panel.dot.briefing_subscription); color: Theme.amber
             }
-            Txt { visible: !page.accessPage; Layout.fillWidth: true; strong: true; text: "Подписка на формирование брифинга" }
-            Txt { visible: !page.accessPage; Layout.fillWidth: true
-                text: panel.dot.briefing_subscription?.pending_url ? Categories.approvalText(panel.dot.briefing_subscription) + "\n" + panel.dot.briefing_subscription.pending_url : (panel.dot.briefing_subscription?.subscribed
-                      ? "Получатель · " + panel.dot.briefing_subscription.receiver_host
-                      : "В Dot выберите событие marvin.briefing.requested. Здесь появится адрес для подтверждения.") }
-            Txt { visible: !page.accessPage; Layout.fillWidth: true
-                text: (Categories.subscriptionStates[panel.dot.briefing_subscription?.state] || "") + (panel.dot.briefing_subscription?.missing_permission ? " · dot_events" : "") }
-            Txt { visible: !page.accessPage && !!panel.dot.generation?.state; Layout.fillWidth: true
-                text: "Последний запрос формирования · " + (panel.dot.generation?.state || "") }
-            Repeater { model: page.accessPage ? [] : (panel.dot.briefing_subscription?.registration || []).slice(0, 4)
-                Txt { required property var modelData; Layout.fillWidth: true; size: 13
-                    text: new Date(modelData.at).toLocaleTimeString() + " · " + (Categories.registration[modelData.stage] || modelData.stage) + " " + modelData.detail } }
+            Pair {
+                visible: !page.accessPage && (!!panel.dot.briefing_subscription?.pending_url || !!panel.dot.briefing_subscription?.subscribed)
+                Layout.fillWidth: true; label: "Получатель"
+                value: panel.dot.briefing_subscription?.pending_url || panel.dot.briefing_subscription?.receiver_host || "—"
+            }
+            Disclosure {
+                visible: !page.accessPage; Layout.fillWidth: true; title: "Подробности подключения"
+                Pair { Layout.fillWidth: true; label: "Событие"; value: "marvin.briefing.requested" }
+                Pair { visible: !!panel.dot.briefing_subscription?.missing_permission; Layout.fillWidth: true; label: "Требуемое право"; value: panel.dot.briefing_subscription?.missing_permission || "—" }
+                Pair { visible: !!panel.dot.generation?.state; Layout.fillWidth: true; label: "Последний запрос"; value: Theme.status(panel.dot.generation?.state) }
+                Repeater {
+                    model: (panel.dot.briefing_subscription?.registration || []).slice(0,4)
+                    Pair {
+                        required property var modelData
+                        Layout.fillWidth: true; label: Qt.formatTime(new Date(modelData.at),"HH:mm:ss")
+                        value: [Categories.registration[modelData.stage] || modelData.stage, modelData.detail].filter(Boolean).join(" · ")
+                    }
+                }
+            }
             MarvinButton {
                 visible: !page.accessPage && !!panel.dot.briefing_subscription?.pending_url
                 text: "Разрешить получение запросов брифинга"; glyph: "shield-check"

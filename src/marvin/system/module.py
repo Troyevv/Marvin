@@ -4,6 +4,7 @@ import asyncio
 from contextlib import suppress
 from threading import Event
 from datetime import UTC, datetime
+import json
 import logging
 
 from marvin.core.modules import System
@@ -195,6 +196,29 @@ class SystemDiagnostics(System):
         self.bus.publish("system", seq)
         self.changed.set()
         return {"snapshot_id": identifier}
+
+    def dashboard_snapshot(self):
+        """Read the completion time of the last permitted saved diagnostic."""
+        try:
+            epoch = self.check("hardware")
+            allowed = []
+            for category in SOURCES:
+                try:
+                    self.check(category, epoch)
+                except ValueError:
+                    continue
+                allowed.append(category)
+            row = self.store.run(lambda db: db.execute(
+                """SELECT category, json_extract(info,'$.completed_at') AS completed_at
+                   FROM diagnostic_snapshots WHERE category IN (SELECT value FROM json_each(?))
+                   ORDER BY seq DESC LIMIT 1""", (json.dumps(allowed),)
+            ).fetchone())
+            if row:
+                self.check(row["category"], epoch)
+                return dict(row)
+        except ValueError:
+            pass
+        return None
 
     async def committed_observations(
         self, revision: int, offset: int = 0, limit: int = 20

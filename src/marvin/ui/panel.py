@@ -71,6 +71,7 @@ def file_decision_view(value):
 class RuntimePanel(QObject):
     dotChanged = Signal()
     dotHistoryLoaded = Signal(str, "QVariantMap")
+    githubProjectsLoaded = Signal(str, "QVariantMap")
     dotLoaded = Signal(str)
     changed = Signal()
     metricsChanged = Signal()
@@ -126,6 +127,7 @@ class RuntimePanel(QObject):
         self.snapshot, self.metrics, self.recent = {}, {}, []
         self.dialog, self.message, self.capture_request = {}, {}, None
         self.resume_stream = True
+        self.review_id = None
         self.current_plan, self.submitted, self.follow_id = None, None, None
         self.paint_candidate = self.presented = ""
         self.module_transition = {}
@@ -240,6 +242,15 @@ class RuntimePanel(QObject):
 
     dotSending = Property(bool, lambda self: self.dot_sending, notify=dotChanged)
 
+    @Slot(str, str, str, str)
+    def githubProjects(self, ticket, revision, query, cursor):
+        self.request(
+            "dot_panel",
+            {"action": "github_projects", "changes": {"revision": revision, "query": query, "cursor": cursor}},
+            lambda data: self.githubProjectsLoaded.emit(ticket, data),
+            key="github-projects-" + ticket, trusted=True,
+        )
+
     @Slot(str)
     def dotHistory(self, before):
         self.request(
@@ -252,7 +263,9 @@ class RuntimePanel(QObject):
 
     @Slot(str, str, "QVariantMap")
     def dotAction(self, action, key, changes):
-        if action == "request":
+        if action in {"read", "initiative_page"} and getattr(self, "window", None) and self.window.property("initiativePendingOnly"):
+            changes = {**changes, "pending_only": True}
+        if action in {"request","connect_initiative"}:
             if self.dot_sending:
                 return
             self.dot_sending = True
@@ -263,6 +276,10 @@ class RuntimePanel(QObject):
 
         def display(data):
             self.dot_read_failed = False
+            initiative = data.get("initiative", {})
+            for field in ("operations", "pending_operations"):
+                if field in initiative:
+                    initiative[field] = file_decision_view(initiative[field])
             self.dot_data = data
             self.dotChanged.emit()
             self.dotLoaded.emit(action)
@@ -349,7 +366,7 @@ class RuntimePanel(QObject):
     @Slot(str, object, object)
     def finish(self, key, future, unused):
         callback = self.pending.pop(key, None)
-        if key == "dot-request":
+        if key in {"dot-request","dot-connect_initiative"}:
             self.dot_sending = False
             self.dotChanged.emit()
         if key == "dot-settings":
@@ -365,6 +382,9 @@ class RuntimePanel(QObject):
         try:
             value = future.result()
         except Exception as exc:
+            if key.startswith("github-projects-"):
+                self.githubProjectsLoaded.emit(key.removeprefix("github-projects-"), {"state":"unavailable"})
+                return
             if key == "codex_refresh":
                 self.codexCheckReady.emit({})
             if key in {"status", "events"} and str(exc) == "runtime_busy":
@@ -445,7 +465,7 @@ class RuntimePanel(QObject):
             self.last_events = t
             watch = self.message.get("id", "")
             self.request(
-                "panel_events", dict(watch_id=watch, revision=stream.get("revision", 0), state=stream.get("state", ""), resume=self.resume_stream and not self.prefs.dnd), callback=self.events, key="events", trusted=True
+                "panel_events", dict(watch_id=watch, review_id=self.review_id, revision=stream.get("revision", 0), state=stream.get("state", ""), resume=self.resume_stream and not self.prefs.dnd), callback=self.events, key="events", trusted=True
             )
         if t - self.last_status >= (
             3 if self.window.isVisible() or self.follow_id else 12
@@ -488,6 +508,9 @@ class RuntimePanel(QObject):
         )
 
     def display(self, data):
+        for field in ("action_center", "pending_operation"):
+            if data.get(field):
+                data[field] = file_decision_view(data[field])
         data["modules"] = module_rows(data["modules"])
         if data != self.snapshot:
             self.snapshot = data
@@ -778,6 +801,46 @@ class RuntimePanel(QObject):
         )
 
     @Slot(str)
+    def reviewPlan(self, oid):
+        self.review_id = oid
+        self.last_events = 0
+
+    @Slot()
+    def openInitiativeMessage(self):
+        message = self.message.copy()
+        self.closeAnswer("dismissed")
+        self.reveal()
+        if message.get("discovery_id"):
+            self.openDiscovery(message["discovery_id"])
+        elif message.get("operation_id"):
+            self.operationDetails(message["operation_id"])
+        elif message.get("id"):
+            self.messageDetails(message["id"])
+
+    @Slot(str)
+    def openDiscovery(self, did):
+        self.reveal()
+        self.window.setProperty("initiativeSection", 0)
+        self.window.setProperty("initiativePendingOnly", False)
+        self.window.setProperty("dotTab",4)
+        self.window.go("modules","dot",0)
+        self.dotAction("discovery_details",did,{})
+
+    @Slot(str, str)
+    def discoveryDecision(self, action, did):
+        if action not in {"send","defer","delete"}:
+            return
+        if self.message.get("discovery_id") == did:
+            self.closeAnswer("dismissed")
+        if action == "send":
+            self.reveal()
+            self.window.setProperty("initiativeSection", 0)
+            self.window.setProperty("initiativePendingOnly", False)
+            self.window.setProperty("dotTab",4)
+            self.window.go("modules","dot",0)
+        self.dotAction("discovery_"+action,did,{})
+
+    @Slot(str)
     def operationDetails(self, oid):
         self.request("operation_get", {"id": oid}, self.show_result, trusted=True)
 
@@ -842,6 +905,12 @@ class RuntimePanel(QObject):
             ):
                 self.set_dialog(dict(op, kind="plan"))
         msg = data["message"]
+        view = data.get("initiative_view") or {}
+        if view and msg and view["id"] == msg["id"]:
+            msg["initiative_view"] = view
+        elif view and view["id"] == self.message.get("id") and view != self.message.get("initiative_view"):
+            self.message = dict(self.message, initiative_view=view)
+            self.messageChanged.emit()
         resumed = data.get("resumed", False)
         if resumed:
             self.resume_stream = False
@@ -921,6 +990,7 @@ class RuntimePanel(QObject):
             or (allow and self.presented != digest)
         ):
             return
+        self.review_id = None
         self.submitted = digest
         self.set_dialog({})
         self.request(
@@ -1349,6 +1419,11 @@ class RuntimePanel(QObject):
         url = QUrl(href)
         if url.isValid() and url.scheme().lower() in {"http", "https"} and url.host() and not url.userInfo():
             QDesktopServices.openUrl(url)
+
+    @Slot()
+    def copyInitiativeSetup(self):
+        from marvin.dot.proactive import CONNECTION_PROMPT
+        self.copy(CONNECTION_PROMPT)
 
     @Slot(str)
     def copy(self, value):

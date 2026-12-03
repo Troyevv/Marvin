@@ -339,30 +339,32 @@ ColumnLayout {
                                 interactive: false
                             }
                         }
-                        Txt {
-                            text: Categories.observations[story.observation] + (Number.isFinite(story.until) ?
-                                  "  ·  Срок до " + Categories.stamp(story.until) : "")
-                            color: story.observation === "fresh" ? Theme.muted : Theme.amber
-                            size: 15
-                            Layout.fillWidth: true
+                        StatusLabel {
+                            Layout.fillWidth: true; glyph: story.observation === "fresh" ? "check-circle" : "clock"
+                            ink: story.observation === "fresh" ? Theme.green : Theme.amber
+                            label: Categories.observations[story.observation]
                         }
-                        Txt {
-                            text: "Источник · " + story.entry.provenance + "   ·   " + (story.entry.observations?.length ? "Время по данным автора " : "Наблюдение ") + Categories.stamp(story.entry.observed_at)
-                            color: Theme.muted
-                            size: 15
-                            Layout.fillWidth: true
+                        Pair { Layout.fillWidth: true; label: "Источник"; value: story.entry.provenance }
+                        Pair {
+                            Layout.fillWidth: true; label: story.entry.observations?.length ? "Время по данным автора" : "Наблюдение"
+                            value: Categories.stamp(story.entry.observed_at)
                         }
+                        Pair { visible: Number.isFinite(story.until); Layout.fillWidth: true; label: "Актуально до"; value: Categories.stamp(story.until) }
                         Repeater {
                             model: story.entry.observations || []
-                            Txt {
+                            ColumnLayout {
                                 required property var modelData
-                                Layout.fillWidth: true
-                                size: 15
-                                readonly property bool expired: modelData.expires !== null && daily.clock.getTime() >= modelData.expires * 1000
-                                color: expired ? Theme.amber : Theme.muted
-                                text: modelData.summary + " · " + (modelData.observed === null ? "Время измерения неизвестно" :
-                                    Categories.stamp(modelData.observed * 1000) + " · " + (expired ? "Устарело" : "Актуально") +
-                                    " (до " + Categories.stamp(modelData.expires * 1000) + ")")
+                                Layout.fillWidth: true; spacing: 3
+                                readonly property bool expired: modelData.expires != null && daily.clock.getTime() >= modelData.expires * 1000
+                                Txt { Layout.fillWidth: true; text: modelData.summary }
+                                StatusLabel {
+                                    Layout.fillWidth: true; glyph: "clock"; ink: expired ? Theme.amber : Theme.muted
+                                    label: modelData.observed == null ? "Время измерения неизвестно" : Categories.stamp(modelData.observed*1000)
+                                }
+                                Pair {
+                                    visible: modelData.expires != null; Layout.fillWidth: true
+                                    label: expired ? "Срок истёк" : "Актуально до"; value: Categories.stamp(modelData.expires*1000)
+                                }
                             }
                         }
                         Repeater {

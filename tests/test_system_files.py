@@ -139,7 +139,7 @@ class FileTests(unittest.IsolatedAsyncioTestCase):
                 self.files, self.ops, "batch", scan, self.access.require("operations")
             )
             self.assertEqual(op.plan.steps[0].target_count, 129)
-            self.assertEqual(self.ops.pending(True)["cleanup_targets"]["total"], 129)
+            self.assertEqual(self.ops.pending(local_details=True)["cleanup_targets"]["total"], 129)
             last = self.files.operations.targets(op.plan, 125, 20)
             self.assertEqual(
                 [r["ordinal"] for r in last["items"]], list(range(125, 129))
@@ -659,7 +659,7 @@ class FileTests(unittest.IsolatedAsyncioTestCase):
             Change(method="create_text", path="b.txt", text="second"),
         )
         self.assertNotIn("file_preview", self.ops.pending())
-        self.assertEqual(self.ops.pending(True)["file_preview"], ["first", "second"])
+        self.assertEqual(self.ops.pending(local_details=True)["file_preview"], ["first", "second"])
         self.assertNotIn("first", self.ops.get(op.plan.operation_id).model_dump_json())
         actual = self.files.operations.apply
 

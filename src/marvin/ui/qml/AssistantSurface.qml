@@ -38,7 +38,7 @@ Rectangle {
         done:1,unconfigured:.83,connecting:1.04,ready:1,idle:.65
     })[stateKey] || 1
     readonly property color field: Theme.warm ? "#1d1712" : "#101e2d"
-    implicitHeight: content.implicitHeight + (narrow ? 28 : 36)
+    implicitHeight: content.implicitHeight + 16
     radius: 12
     color: field
     gradient: Gradient {
@@ -50,7 +50,7 @@ Rectangle {
     ColumnLayout {
         id: content
         anchors.left: parent.left; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-        anchors.leftMargin: face.narrow ? 16 : 26; anchors.rightMargin: anchors.leftMargin
+        anchors.leftMargin: 12; anchors.rightMargin: anchors.leftMargin
         spacing: 0
         RowLayout {
             Layout.fillWidth: true
@@ -68,7 +68,7 @@ Rectangle {
             id: berth
             objectName: "assistantWaveSlot"
             Layout.fillWidth: true
-            Layout.preferredHeight: face.narrow ? 110 : 132
+            Layout.preferredHeight: face.narrow ? 44 : 58
             Layout.topMargin: 4
             SignalStage {
                 id: wave
@@ -112,7 +112,7 @@ Rectangle {
             Layout.fillWidth: true
             text: face.stateText
             horizontalAlignment: Text.AlignHCenter
-            size: face.narrow ? 26 : 33
+            size: face.narrow ? 19 : 23
             font.letterSpacing: Theme.warm ? .4 : -.6
             strong: true
             transform: Translate { id: statusOffset }
@@ -123,12 +123,21 @@ Rectangle {
                 NumberAnimation { target: statusOffset; property: Theme.warm ? "x" : "y"; from: Theme.warm ? 12 : 7; to: 0; duration: Theme.transition; easing.type: Easing.OutCubic }
             }
         }
+        Txt {
+            objectName: "assistantTaskDescription"
+            readonly property var counts: panel.state.counts || ({})
+            visible: counts.running > 0 && !!counts.primary_kind
+            Layout.fillWidth: true
+            horizontalAlignment: Text.AlignHCenter
+            color: Theme.blue
+            text: visible ? (face.stateKey === "work" ? "" : "Выполняется задача · ") + Theme.job(counts.primary_kind,counts.primary_category) + (counts.running > 1 ? "  ·  ещё " + (counts.running - 1) : "") : ""
+        }
         Rectangle {
-            Layout.fillWidth: true; Layout.topMargin: face.narrow ? 15 : 20
+            Layout.fillWidth: true; Layout.topMargin: 6
             implicitHeight: 1; color: Qt.rgba(face.signalInk.r,face.signalInk.g,face.signalInk.b,.19)
         }
         GridLayout {
-            Layout.fillWidth: true; Layout.topMargin: 12
+            Layout.fillWidth: true; Layout.topMargin: 5
             columns: face.width < 380 ? 1 : 3
             uniformCellWidths: true; columnSpacing: face.narrow ? 8 : 22; rowSpacing: 8
             component Reading: ColumnLayout {
@@ -144,7 +153,7 @@ Rectangle {
                     Rectangle { implicitHeight: 5; implicitWidth: 5; radius: Theme.warm ? 0 : 3; color: reading.marker }
                     Txt { Layout.fillWidth: true; text: reading.label; size: 12; color: Theme.muted }
                 }
-                Txt { objectName: reading.name; Layout.fillWidth: true; text: reading.value; size: face.narrow ? 14 : 16; strong: true }
+                Txt { objectName: reading.name; Layout.fillWidth: true; text: reading.value; size: 14; strong: true }
             }
             Reading { label: "Ядро"; value: panel.state.pid ? "На связи" : "Ожидание"; marker: panel.state.pid ? Theme.green : Theme.muted }
             Reading { label: "Транспорт ChatGPT"; value: shell.connectionLabel; marker: shell.connectionInk }

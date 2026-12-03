@@ -10,7 +10,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import httpx
 from PySide6.QtCore import QCoreApplication, QTimer
@@ -39,6 +39,23 @@ class FileDecisionViewTest(unittest.TestCase):
         )
         self.assertIs(view["reversible"], True)
         self.assertEqual(plan["directories"][0]["device"], 2**64 - 1)
+
+
+    def test_action_center_and_dot_panel_preserve_ntfs_identifiers(self):
+        inode = 2**64 - 1
+        operation = {"plan": {"action": "file_changes", "directories": [{"inode": inode}]}}
+        page = {"pending": 1, "items": [operation]}
+        panel = Mock(window=None, tray=None, problem="")
+        RuntimePanel.display(panel, {"modules": [], "action_center": page, "pending_operation": operation})
+        RuntimePanel.dotAction(panel, "read", "", {})
+        display = panel.request.call_args.args[2]
+        display({"initiative": {"operations": page, "pending_operations": page}})
+
+        initiative = panel.dot_data["initiative"]
+        for item in (panel.snapshot["pending_operation"], panel.snapshot["action_center"]["items"][0],
+                     initiative["operations"]["items"][0], initiative["pending_operations"]["items"][0]):
+            self.assertEqual(item["plan"]["directories"][0]["inode"], str(inode))
+        self.assertEqual(operation["plan"]["directories"][0]["inode"], inode)
 
 
 def operate_panel(channel, access, profile, focus, shutdown, token, opened=None):

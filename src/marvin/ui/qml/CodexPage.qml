@@ -127,10 +127,14 @@ GridLayout {
                     id: outputBody
                     anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: 17 }
                     spacing: 7
-                    Txt {
-                        Layout.fillWidth: true; strong: true; size: 14
-                        color: page.focusId ? page.tone(page.resultState) : Theme.muted
-                        text: page.streaming && page.snapshot.partial ? "Получено знаков · " + page.snapshot.partial.length : page.focusId ? Theme.status(page.resultState) : "Ответов пока нет"
+                    StatusLabel {
+                        Layout.fillWidth: true; glyph: page.focusId ? "pulse" : "chat-text"
+                        ink: page.focusId ? page.tone(page.resultState) : Theme.muted
+                        label: page.focusId ? Theme.status(page.resultState) : "Ответов пока нет"
+                    }
+                    Pair {
+                        visible: page.streaming && !!page.snapshot.partial
+                        Layout.fillWidth: true; label: "Получено знаков"; value: String(page.snapshot.partial?.length ?? "—")
                     }
                     Txt {
                         objectName: "codexOutput"
@@ -245,10 +249,10 @@ GridLayout {
                 Layout.fillWidth: true; visible: !!page.connection.last_connected_at; color: Theme.muted; size: 13
                 text: "Последнее соединение " + Theme.observationTime(page.connection.last_connected_at)
             }
-            Txt {
-                Layout.fillWidth: true; size: 14; color: page.ink
-                text: (page.snapshot.route?.mode === "inherit" ? "Маршрут Marvin · " : "Маршрут Codex · ") + page.routeLabel(page.snapshot.effective_route)
-                visible: !!page.snapshot.effective_route
+            Pair {
+                visible: !!page.snapshot.effective_route; Layout.fillWidth: true
+                label: page.snapshot.route?.mode === "inherit" ? "Маршрут Marvin" : "Маршрут Codex"
+                value: page.routeLabel(page.snapshot.effective_route); ink: page.ink
             }
             Repeater {
                 model: Object.entries(page.snapshot.limits || {})
