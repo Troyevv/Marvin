@@ -77,9 +77,14 @@ def capture(dest):
         win = panel.window
         editor = None
         try:
-            panel.request = lambda op, fields=None, callback=None, **kwargs: (
-                callback(panel.dot_data) if callback and op == "dot_panel" else None
-            )
+            def fixture_request(op, fields=None, callback=None, **kwargs):
+                if op != "dot_panel" or not callback:
+                    return
+                if fields and fields.get("action") == "initiative_settings":
+                    policy = panel.dot_data["initiative"]["policy"]
+                    policy.update(Policy.model_validate({**policy, **fields["changes"]}).model_dump())
+                callback(panel.dot_data)
+            panel.request = fixture_request
             panel.preference("typingEnabled", False)
             win.setProperty("firstExposure", False)
             win.setMaximumWidth(4096)
@@ -163,6 +168,22 @@ def capture(dest):
                         assert win.grabWindow().save(
                             str(target / f"dot-{state}-{w}x{h}.png")
                         )
+                    if state == "empty":
+                        # Isolated example of a configured companion without a proactive receiver.
+                        quiet = panel.dot_data["initiative"]
+                        quiet.update(policy=Policy(level="companion").model_dump(),
+                                     subscription=dict(subscribed=False,state="idle"),
+                                     stats=dict(messages=0,research=0,delegations=0,new_findings=0,deferred_findings=0))
+                        panel.dot_data["subscribed"] = True
+                        panel.dotChanged.emit()
+                        win.resize(1060,790)
+                        scroll_to(win,"initiativeTabs")
+                        visual_item(win,"emptyProposalQueue")
+                        visual_item(win,"askDotToConnect")
+                        assert win.grabWindow().save(str(target / "initiative-empty-companion.png"))
+                        click(win,"proposalHistory")
+                        assert visual_item(win,"proposalHistory").property("selected")
+                        click(win,"proposalHistory")
                     if pending:
                         win.resize(1920, 1080)
                         win.go("overview", "", 0)
@@ -382,9 +403,17 @@ def capture(dest):
                 assert win.grabWindow().save(str(target / "dashboard-fullscreen.png"))
                 win.showNormal()
                 win.resize(1920,1080)
-                win.setProperty("initiativePendingOnly", False)
-                win.go("modules","dot",0)
-                visual_item(win,"dotMonitoring").setProperty("tab",4)
+                win.setProperty("initiativePendingOnly", True)
+                win.setProperty("initiativeSection", 2)
+                if profile == "marvin":
+                    click(win,"overviewDotHeading")
+                else:
+                    from PySide6.QtCore import Qt
+                    visual_item(win,"overviewDotHeading").forceActiveFocus(Qt.FocusReason.TabFocusReason)
+                    QTest.keyClick(win,Qt.Key.Key_Return)
+                    QTest.qWait(120)
+                assert win.property("moduleId") == "dot" and win.property("dotTab") == 4
+                assert win.property("initiativeSection") == 0 and not win.property("initiativePendingOnly")
                 for section, name in enumerate(("proposals","chronology","policy")):
                     win.setProperty("initiativeSection",section)
                     QTest.qWait(200)
@@ -399,6 +428,30 @@ def capture(dest):
                             assert max(starts)-min(starts) <= 1, (width, starts)
                     scroll_to(win,"initiativeTabs")
                     assert win.grabWindow().save(str(target / (name + ".png")))
+                def hidden(name):
+                    try:
+                        visual_item(win,name)
+                    except AssertionError:
+                        return True
+                    return False
+
+                assert hidden("initiativeCodexBudget")
+                assert not hidden("initiativeProjects")
+                click(win,"initiative-toggle-discovery")
+                assert hidden("initiativeProjects")
+                click(win,"initiative-toggle-discovery")
+                assert visual_item(win,"initiativeProjects").property("text") == "example/engine"
+                click(win,"initiative-toggle-delegate")
+                click(win,"initiativeCodexBudget-toggle")
+                QTest.qWait(240)
+                assert visual_item(win,"initiative-field-reserve_percent").property("value") == 25
+                click(win,"initiative-toggle-delegate")
+                assert hidden("initiative-field-reserve_percent")
+                click(win,"initiative-mode-off")
+                assert hidden("initiative-toggle-discovery") and hidden("initiativeQuiet")
+                visual_item(win,"initiativeAccess-toggle")
+                click(win,"initiative-mode-active")
+                assert visual_item(win,"initiativeProjects").property("text") == "example/engine"
                 native_focus = sys.platform == "win32" and app.platformName() == "windows" and expected == 1
                 if native_focus:
                     import win32gui
@@ -444,6 +497,7 @@ def capture(dest):
                     copyfile(dest/profile/(name+".png"),review/f"{index:02}-{profile}-{name}.png")
                 for profile in ("marvin","covas"):
                     copyfile(dest/profile/"hardware-two-volumes-1920x1080.png",review/f"{profile}-disks.png")
+                    copyfile(dest/profile/"initiative-empty-companion.png",review/f"{profile}-initiative-empty.png")
                 (review / "README.txt").write_text(
                     "Окна работающего приложения. Все задачи, измерения, находки и предложения в этой серии "
                     "получены из изолированных демонстрационных данных. Codex и операции Windows не запускались.",

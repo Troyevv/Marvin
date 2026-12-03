@@ -13,6 +13,8 @@ ColumnLayout {
         color: Theme.border
     }
     MarvinButton {
+        objectName: section.objectName ? section.objectName + "-toggle" : ""
+        Accessible.description: section.expanded ? "Раздел раскрыт" : "Раздел свёрнут"
         text: section.title
         glyph: section.expanded ? "caret-down" : "caret-right"
         variant: "link"

@@ -358,7 +358,11 @@ if __name__ == "__main__":
         "a=QApplication([]); w=QWidget(); w.setWindowTitle('R1.8 companion window'); "
         "w.setGeometry(80,100,360,220); w.show(); a.exec()"],
         creationflags=subprocess.CREATE_NO_WINDOW)
-    until(lambda: any(win32gui.GetWindowText(h) == "R1.8 companion window" for h in visible_windows()))
+    def peer_ready():
+        if peer.poll() is not None:
+            raise RuntimeError(f"Companion window exited with code {peer.returncode}")
+        return any(win32gui.GetWindowText(h) == "R1.8 companion window" for h in visible_windows())
+    until(peer_ready, 60)
     errors = []
     for assistant in ("marvin", "covas"):
         with tempfile.TemporaryDirectory() as tmp:

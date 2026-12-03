@@ -42,7 +42,6 @@ GridLayout {
     Card {
         Layout.fillWidth: true
         Layout.preferredWidth: 737
-        Layout.minimumHeight: 492
         Layout.alignment: Qt.AlignTop
         spacing: 15
         SectionTitle {
@@ -78,69 +77,67 @@ GridLayout {
             echoMode: TextInput.Password
             Accessible.name: "Ключ туннеля"
         }
-        Txt {
-            text: "Маршрут"
-            size: 16
-            strong: true
-        }
-        GridLayout {
-            Layout.fillWidth: true
-            columns: connection.width < 600 ? 1 : 3
-            uniformCellWidths: true
-            columnSpacing: 8
-            Repeater {
-                model: [["direct", "Напрямую", "Без прокси"], ["http", "HTTP-прокси", "Через HTTP(S)"], ["socks5", "SOCKS5", "Локальный прокси"]]
-                Card {
-                    required property var modelData
-                    Layout.fillWidth: true
-                    Layout.minimumHeight: 82
-                    pad: 10
-                    spacing: 2
-                    color: connection.mode === modelData[0] ? "#202638" : Theme.surface
-                    border.color: connection.mode === modelData[0] ? Theme.blue : Theme.border
-                    MarvinButton {
-                        text: modelData[1]
-                        variant: "link"
-                        typeSize: 14
-                        selected: connection.mode === modelData[0]
-                        onClicked: {
-                            connection.mode = modelData[0];
-                            connection.edited = true;
+        Disclosure {
+            Layout.fillWidth: true; title: "Маршрут и прокси"; expanded: connection.mode !== "direct"
+            GridLayout {
+                Layout.fillWidth: true
+                columns: connection.width < 600 ? 1 : 3
+                uniformCellWidths: true
+                columnSpacing: 8
+                Repeater {
+                    model: [["direct", "Напрямую", "Без прокси"], ["http", "HTTP-прокси", "Через HTTP(S)"], ["socks5", "SOCKS5", "Локальный прокси"]]
+                    Card {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        Layout.minimumHeight: 82
+                        pad: 10
+                        spacing: 2
+                        color: connection.mode === modelData[0] ? "#202638" : Theme.surface
+                        border.color: connection.mode === modelData[0] ? Theme.blue : Theme.border
+                        MarvinButton {
+                            text: modelData[1]
+                            variant: "link"
+                            typeSize: 14
+                            selected: connection.mode === modelData[0]
+                            onClicked: {
+                                connection.mode = modelData[0];
+                                connection.edited = true;
+                            }
                         }
-                    }
-                    Txt {
-                        text: modelData[2]
-                        color: Theme.muted
-                        size: 12
-                    }
-                    TapHandler {
-                        onTapped: {
-                            connection.mode = modelData[0];
-                            connection.edited = true;
+                        Txt {
+                            text: modelData[2]
+                            color: Theme.muted
+                            size: 12
+                        }
+                        TapHandler {
+                            onTapped: {
+                                connection.mode = modelData[0];
+                                connection.edited = true;
+                            }
                         }
                     }
                 }
             }
-        }
-        RowLayout {
-            visible: connection.mode !== "direct"
-            Layout.fillWidth: true
-            Entry {
-                id: host
-                onTextEdited: connection.edited = true
-                objectName: "connection-host"
+            RowLayout {
+                visible: connection.mode !== "direct"
                 Layout.fillWidth: true
-                placeholderText: "Адрес прокси"
-            }
-            Entry {
-                id: port
-                onTextEdited: connection.edited = true
-                objectName: "connection-port"
-                Layout.preferredWidth: 78
-                placeholderText: "Порт"
-                validator: IntValidator {
-                    bottom: 1
-                    top: 65535
+                Entry {
+                    id: host
+                    onTextEdited: connection.edited = true
+                    objectName: "connection-host"
+                    Layout.fillWidth: true
+                    placeholderText: "Адрес прокси"
+                }
+                Entry {
+                    id: port
+                    onTextEdited: connection.edited = true
+                    objectName: "connection-port"
+                    Layout.preferredWidth: 78
+                    placeholderText: "Порт"
+                    validator: IntValidator {
+                        bottom: 1
+                        top: 65535
+                    }
                 }
             }
         }

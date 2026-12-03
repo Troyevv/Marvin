@@ -116,7 +116,7 @@ ColumnLayout {
                 }
             }
             SettingRow {
-                visible: !page.accessPage
+                visible: !page.accessPage && !!page.prefs.briefing
                 Layout.fillWidth: true
                 title: "Частота"
                 Choice {
@@ -125,29 +125,32 @@ ColumnLayout {
                     onActivated: index => page.controller.save("frequency", page.modes[index])
                 }
             }
-            SettingRow {
-                visible: !page.accessPage
-                Layout.fillWidth: true
-                title: "Ожидание на экране запуска, с"
-                DotNumber {
-                    label: "Ожидание публикации в секундах"
-                    from: 0
-                    to: 15
-                    value: page.prefs.wait_seconds ?? 3
-                    onValueModified: page.controller.save("wait_seconds", value)
+            Disclosure {
+                visible: !page.accessPage; Layout.fillWidth: true; title: "Параметры ожидания и доставки"
+                SettingRow {
+                    visible: !!page.prefs.briefing
+                    Layout.fillWidth: true
+                    title: "Ожидание при запуске, с"
+                    DotNumber {
+                        label: "Ожидание публикации в секундах"
+                        from: 0
+                        to: 15
+                        value: page.prefs.wait_seconds ?? 3
+                        onValueModified: page.controller.save("wait_seconds", value)
+                    }
                 }
-            }
-            SettingRow {
-                visible: !page.accessPage; Layout.fillWidth: true
-                title: "Срок запроса брифинга, с"
-                DotNumber { label: "Срок запроса"; from: 30; to: 900; value: page.prefs.generation_timeout ?? 180
-                    onValueModified: page.controller.save("generation_timeout", value) }
-            }
-            SettingRow {
-                visible: !page.accessPage; Layout.fillWidth: true
-                title: "Повторные попытки доставки"
-                DotNumber { label: "Повторные попытки"; from: 0; to: 2; value: page.prefs.generation_retries ?? 2
-                    onValueModified: page.controller.save("generation_retries", value) }
+                SettingRow {
+                    visible: !page.accessPage; Layout.fillWidth: true
+                    title: "Срок запроса брифинга, с"
+                    DotNumber { label: "Срок запроса"; from: 30; to: 900; value: page.prefs.generation_timeout ?? 180
+                        onValueModified: page.controller.save("generation_timeout", value) }
+                }
+                SettingRow {
+                    visible: !page.accessPage; Layout.fillWidth: true
+                    title: "Повторные попытки доставки"
+                    DotNumber { label: "Повторные попытки"; from: 0; to: 2; value: page.prefs.generation_retries ?? 2
+                        onValueModified: page.controller.save("generation_retries", value) }
+                }
             }
             SectionTitle { visible: !page.accessPage; Layout.fillWidth: true; title: "Доставка брифинга"; glyph: "book-open" }
             StatusLabel {

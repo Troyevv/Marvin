@@ -3,6 +3,7 @@ import QtQuick.Layouts
 
 GridLayout {
     id: strip
+    property bool prominent: false
     required property var metrics
     objectName: "metricStrip"
     columns: width < 235 ? 1 : metrics.length || 1
@@ -22,14 +23,14 @@ GridLayout {
                 Glyph {
                     symbol: modelData.icon
                     color: Theme.blue
-                    Layout.preferredWidth: 16
-                    Layout.preferredHeight: 16
+                    Layout.preferredWidth: strip.prominent ? 22 : 16
+                    Layout.preferredHeight: strip.prominent ? 22 : 16
                 }
                 Txt {
                     objectName: "metricValue-" + modelData.icon
                     text: String(modelData.value ?? "—")
                     strong: true
-                    size: 22
+                    size: strip.prominent ? 28 : 22
                 }
             }
             Txt {

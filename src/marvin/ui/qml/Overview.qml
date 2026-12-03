@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Controls.Basic
 import "InitiativeView.js" as View
 
 ColumnLayout {
@@ -93,7 +94,39 @@ ColumnLayout {
         }
         Card {
             Layout.fillWidth: true; Layout.fillHeight: true; pad: 14; spacing: 6
-            Txt { text: "Активность Dot"; size: 18; strong: true }
+            AbstractButton {
+                id: dotHeading
+                objectName: "overviewDotHeading"
+                Layout.fillWidth: true
+                Layout.leftMargin: -5; Layout.rightMargin: -5
+                implicitHeight: 38
+                horizontalPadding: 5; verticalPadding: 3
+                text: "Активность Dot"
+                Accessible.name: "Активность Dot. Перейти к предложениям и находкам"
+                hoverEnabled: true
+                focusPolicy: Qt.StrongFocus
+                onClicked: overview.openDot(0,false)
+                Keys.onReturnPressed: click()
+                Keys.onEnterPressed: click()
+                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                ToolTip.visible: hovered && !pressed
+                ToolTip.delay: 550
+                ToolTip.text: "Предложения и находки Dot"
+                background: Rectangle {
+                    radius: 7
+                    color: dotHeading.down ? Theme.pressed : dotHeading.hovered ? Theme.hover : "transparent"
+                    border.color: dotHeading.visualFocus ? Theme.blue : "transparent"
+                    Behavior on color { ColorAnimation { duration: Theme.motion(dotHeading) } }
+                }
+                contentItem: RowLayout {
+                    Txt { Layout.fillWidth: true; text: dotHeading.text; size: 18; strong: true }
+                    Rectangle {
+                        implicitWidth: 29; implicitHeight: 29; radius: width/2
+                        color: dotHeading.hovered || dotHeading.visualFocus ? Theme.selected : Theme.raised
+                        Glyph { anchors.centerIn: parent; width: 17; height: 17; symbol: "caret-right"; color: Theme.blue }
+                    }
+                }
+            }
             RowLayout {
                 Layout.fillWidth: true; spacing: 12
                 Item { id: companionSlot; objectName: "overviewDotBerth"; Layout.preferredWidth: 62; Layout.preferredHeight: 62 }
@@ -117,7 +150,6 @@ ColumnLayout {
                 visible: !!overview.latestProposal; Layout.fillWidth: true
                 glyph: overview.latestProposal?.glyph || "flag"; label: overview.latestProposal?.title || ""
             }
-            MarvinButton { text: "Открыть инициативу"; variant: "link"; glyph: "caret-right"; onClicked: overview.openDot(0,false) }
         }
     }
     Card {
