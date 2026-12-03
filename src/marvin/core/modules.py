@@ -6,6 +6,7 @@ from importlib import import_module
 import logging
 from .catalog import CATALOG, Manifest
 from .models import now
+from .observations import Observation, Publisher, Receipt
 from .vision import VisionProviders
 from .storage import audit
 
@@ -35,6 +36,7 @@ class Module:
         self.settings = settings
         self.state = "stopped"
         self.error = None
+        self.publish_observation: Publisher | None = None
 
     def register_tools(self, gateway):
         """Install this instance's trusted handlers at composition time."""
@@ -109,6 +111,7 @@ class ModuleContext:
 class Registry:
     def __init__(self, stores, bus, access=None, jobs=None, probe=None, route=None):
         self.vision_providers = VisionProviders()
+        self.observation_receiver = None
         self.core = stores.get("core")
         self.access = access
         self.lifecycle = asyncio.Lock()
@@ -136,11 +139,18 @@ class Registry:
                 if access:
                     access.module(descriptor.name, False)
 
+    def receive_observation(self, owner, kind, observation: Observation) -> Receipt:
+        receiver = self.observation_receiver
+        if receiver is None:
+            raise ValueError("unavailable")
+        return receiver(owner, kind, observation)
+
     def register(self, module):
         name = module.manifest.name
         catalog = self.access.catalog if self.access else CATALOG
         if name in self.modules or catalog.modules.get(name) != module.manifest:
             raise ValueError(f"invalid_provider: {name}")
+        module.publish_observation = catalog.events.bind(name, self.receive_observation)
         self.modules[name] = module
 
     async def set_journal_folder(self, folder):
