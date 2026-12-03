@@ -61,6 +61,15 @@ class HistoryTests(unittest.TestCase):
         self.assertTrue(all(r["component"] == "edgpt" for r in narrowed["rows"]))
         self.assertEqual(history_page(rows, "offer", VERSIONS[1])["version"], VERSIONS[1])
 
+    def test_long_release_survives_summary_and_pagination(self):
+        items = [dict(ITEMS[0], id=f"edgpt.entry-{n}", title=f"Запись {n}") for n in range(53)]
+        doc = notes.assemble("edgpt", "v1.0.0", "b"*40, items, {})
+        self.assertEqual(len(notes.legacy_summary(doc)), 40)
+        rows = page_rows([("v1.0.0", doc["entries"], "")])
+        pages = [history_page(rows, "installed", page=n) for n in range(5)]
+        self.assertEqual([len(p["rows"]) for p in pages], [12, 12, 12, 12, 5])
+        self.assertCountEqual([row["title"] for p in pages for row in p["rows"]], [i["title"] for i in items])
+
     def test_signature_identity_cache_and_history_tampering(self):
         version = VERSIONS[-1]
         with self.assertRaises(ValueError):

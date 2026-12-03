@@ -70,10 +70,10 @@ ColumnLayout {
                 RowLayout {
                     spacing: 7
                     Rectangle { implicitWidth: 7; implicitHeight: 7; radius: 3; color: journal.categoryInk(modelData.kind) }
-                    Txt { Layout.fillWidth: true; text: modelData.category + (modelData.flags ? "   ·   " + modelData.flags : ""); strong: true; size: 15; color: journal.categoryInk(modelData.kind) }
+                    Txt { Layout.fillWidth: true; text: modelData.category + (modelData.flags ? "   ·   " + modelData.flags : ""); strong: true; size: 17; color: journal.categoryInk(modelData.kind) }
                 }
                 Txt { Layout.fillWidth: true; text: modelData.title; strong: true; size: 18 }
-                Txt { Layout.fillWidth: true; text: modelData.detail; size: 16; color: "#d8dfe8" }
+                Txt { objectName: "historyDetail"; Layout.fillWidth: true; text: modelData.detail; size: 18; color: "#d8dfe8" }
             }
         }
     }
@@ -89,7 +89,7 @@ ColumnLayout {
         ColumnLayout {
             Layout.fillWidth: true; spacing: 3
             Txt { Layout.fillWidth: true; text: journal.scope === "offer" ? "Изменения обновления" : "История версий"; size: journal.slim ? 24 : 34; strong: true }
-            Txt { Layout.fillWidth: true; text: journal.scope === "offer" ? journal.update.current + "   →   " + (journal.update.target || journal.update.historyTarget || "") : "Установлено   " + journal.update.current; size: 16; color: Theme.muted; visible: journal.slim || journal.scope === "offer" }
+            Txt { Layout.fillWidth: true; text: journal.scope === "offer" ? journal.update.current + "   →   " + (journal.update.target || journal.update.historyTarget || "") : "Установлено   " + journal.update.current; size: 18; color: Theme.muted; visible: journal.slim || journal.scope === "offer" }
         }
         Choice {
             objectName: "historyModuleFilter"
@@ -131,7 +131,7 @@ ColumnLayout {
                         ColumnLayout {
                             Layout.fillWidth: true; spacing: 2
                             Txt { text: selector.modelData.version; size: 19; strong: true; color: selector.active ? Theme.blue : Theme.text }
-                            Txt { text: journal.dateLabel(selector.modelData.date) + (selector.modelData.version === journal.update.current ? "  ·  Установлена" : ""); size: 14; color: Theme.muted }
+                            Txt { text: journal.dateLabel(selector.modelData.date) + (selector.modelData.version === journal.update.current ? "  ·  Установлена" : ""); size: 16; color: Theme.muted }
                         }
                         Glyph { symbol: selector.active && journal.expanded ? "caret-down" : "caret-right"; Layout.preferredWidth: 15; Layout.preferredHeight: 15 }
                     }
@@ -162,7 +162,7 @@ ColumnLayout {
             }
             RowLayout {
                 visible: !!journal.selection.version
-                Txt { text: journal.dateLabel(journal.selection.date); size: 16; color: Theme.muted }
+                Txt { text: journal.dateLabel(journal.selection.date); size: 18; color: Theme.muted }
                 MarvinButton { variant: "link"; glyph: journal.expanded ? "caret-down" : "caret-right"; text: journal.expanded ? "Свернуть" : "Развернуть"; onClicked: journal.select(journal.selection.version) }
             }
             Repeater {
@@ -178,11 +178,20 @@ ColumnLayout {
                     Rectangle { Layout.fillWidth: true; color: Theme.amber; opacity: .44; implicitHeight: 1 }
                 }
                 GridLayout {
+                    objectName: "historyImportantGrid"
                     Layout.fillWidth: true; columns: width >= 820 ? 2 : 1; uniformCellWidths: true; columnSpacing: 32; rowSpacing: 14
                     Repeater { model: journal.blocks(true); delegate: ModuleGroup { required property var modelData; block: modelData } }
                 }
             }
+            RowLayout {
+                objectName: "historyWhatsNew"
+                visible: journal.expanded && journal.blocks(false).length > 0
+                Layout.fillWidth: true; spacing: 12
+                Txt { text: "Что нового"; size: 21; strong: true }
+                Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.border }
+            }
             GridLayout {
+                objectName: "historyChangeGrid"
                 visible: journal.expanded
                 Layout.fillWidth: true; columns: width >= 820 ? 2 : 1; uniformCellWidths: true; columnSpacing: 32; rowSpacing: 18
                 Repeater { model: journal.blocks(false); delegate: ModuleGroup { required property var modelData; block: modelData } }

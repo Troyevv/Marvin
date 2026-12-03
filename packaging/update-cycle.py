@@ -176,6 +176,12 @@ def main():
         if view["phase"] == "error" and not allow_error:
             raise AssertionError(view["message"])
         return data
+    def capture_history(scope, theme):
+        action = f"history-{scope}-{theme}"
+        (lab / "panel-action").write_text(action)
+        wait(action, lambda: not (lab / "panel-action").exists() and (evidence / (action + ".png")).is_file(), 90)
+        return tx.read(evidence / (action + ".json"))
+
     try:
         def started():
             if initial.poll() is not None:
@@ -206,6 +212,10 @@ def main():
             offer = status()["updates"]
             assert offer["offerStory"]["rows"] and not offer.get("offerNotice"), offer
             assert offer["installedStory"]["rows"] and not offer.get("installedNotice"), offer
+            if candidate == interrupted:
+                for theme in ("marvin", "covas"):
+                    page = capture_history("offer", theme)
+                    assert page["version"] == interrupted and len(page["rows"]) == 12 and len(page["modules"]) >= 5
             if candidate == stable:
                 with closing(sql.connect(tx.PROFILE / "core.sqlite")) as db, db:
                     db.execute("""INSERT INTO jobs (id,owner,kind,params,state,created,updated)
@@ -260,6 +270,10 @@ def main():
             elif should_fail:
                 assert (lab / "offline").exists()
                 assert engine == stable_engine, "Rollback must restore the previous engine"
+            if candidate == interrupted:
+                # The recovered installed session starts with the network blocked.
+                cached = capture_history("installed", "marvin")
+                assert cached["version"] == stable and cached["date"]
             assert (legacy / "backups/manual/keep").read_text() == "manual"
             assert values(tx.PROFILE) == before
             restored_policy = PolicyFiles(tx.PROFILE / "access-policy.json", CATALOG.bindings)

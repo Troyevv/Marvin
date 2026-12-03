@@ -47,6 +47,27 @@ def attach():
         if not command.exists():
             return
         action = command.read_text()
+        if action.startswith("history-"):
+            _, scope, theme = action.split("-")
+            if getattr(self, "_qa_history_action", "") != action:
+                self._qa_history_action = action
+                self.preference("assistant", theme)
+                self.window.resize(1920, 1080)
+                self.updateAction("history", scope + "|||0|0")
+                self.window.go("releaseHistory", scope, 0)
+                return
+            page = update.get("historyPage") or {}
+            expected = update.get("target") if scope == "offer" else update.get("current")
+            if page.get("scope") != scope or page.get("version") != expected or not page.get("rows"):
+                return
+            if (evidence / (action + ".json")).exists():
+                return
+            (evidence / (action + ".json")).write_text(json.dumps(page, ensure_ascii=False), encoding="utf-8")
+            def capture_history():
+                assert self.window.grabWindow().save(str(evidence / (action + ".png")))
+                command.unlink()
+            QTimer.singleShot(500, capture_history)
+            return
         self.window.go("settings", "", 4)
         if action == "autostart":
             command.unlink()

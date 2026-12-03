@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from PySide6.QtCore import QPoint, QPointF, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 from marvin import release_notes as notes
@@ -72,17 +73,58 @@ def capture(output):
                 page = visual_item(window, "releaseHistory")
                 assert len(stories["offer"]) == 14
                 assert len(panel.snapshot["updates"]["historyPage"]["rows"]) == 12
-                page.request(target, "edgpt", 0, 0)
+                assert visual_item(window, "historyWhatsNew")
+                def verify_columns(expected):
+                    QTest.qWait(200)
+                    grids = [visual_item(window, name) for name in ("historyImportantGrid", "historyChangeGrid")]
+                    assert all(g.property("columns") == expected for g in grids), [g.width() for g in grids]
+                    assert all(g.mapToScene(QPointF(g.width(), 0)).x() <= window.width() + 1 for g in grids)
+                verify_columns(2)
+                scroll = visual_item(window, "pageScroll")
+                pos = scroll.mapToScene(QPointF(scroll.width()*.6, scroll.height()*.5))
+                QTest.wheelEvent(window, pos, QPoint(), QPoint(), Qt.NoModifier, Qt.ScrollBegin)
+                for _ in range(40):
+                    if scroll.property("atYEnd"):
+                        break
+                    QTest.wheelEvent(window, pos, QPoint(0,-120), QPoint(0,-140), Qt.NoModifier, Qt.ScrollUpdate)
+                    QTest.qWait(60)
+                QTest.wheelEvent(window, pos, QPoint(), QPoint(), Qt.NoModifier, Qt.ScrollEnd)
+                QTest.qWait(300)
+                assert scroll.property("contentY") > 0, (theme, scroll.property("contentY"), scroll.property("contentHeight"), scroll.height(), pos)
+                assert scroll.property("contentY") + scroll.height() >= scroll.property("contentHeight") - 2, (
+                    theme, scroll.property("contentY"), scroll.height(), scroll.property("contentHeight"), scroll.property("originY"),
+                    scroll.property("atYEnd"), pos)
+                save(theme + "-end")
+                scroll.setProperty("contentY", 0)
+                window.resize(1152,800)
+                panel.preference("scale", 125)
+                verify_columns(1)
+                save(theme + "-125")
+                window.resize(1920,1080)
+                panel.preference("scale", 150)
+                QTest.qWait(150)
+                for name in ("historyChangeGrid", "historyImportantGrid"):
+                    grid = visual_item(window, name)
+                    assert grid.property("columns") == (2 if grid.width() >= 820 else 1)
+                panel.preference("scale", 100)
+                verify_columns(2)
+                choice = visual_item(window, "historyModuleFilter")
+                choice.forceActiveFocus()
+                QTest.keyClick(window, Qt.Key_Space)
+                QTest.qWait(140)
+                index = sorted(panel.snapshot["updates"]["historyPage"]["modules"]).index("edgpt") + 1
+                option = visual_item(window, "historyModuleFilter-option-" + str(index))
+                pos = option.mapToScene(QPointF(option.width()/2, option.height()/2))
+                QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, pos.toPoint())
                 save(theme + "-edgpt")
                 assert panel.snapshot["updates"]["historyPage"]["module"] == "edgpt"
-                page.select(target)
+                visual_item(window, "historyVersion-" + target).click()
                 assert not page.property("expanded")
                 page.request(target, "", 0, 0)
                 QTest.qWait(120)
-                page.select(VERSIONS[2])
+                visual_item(window, "historyVersion-" + VERSIONS[2]).click()
                 QTest.qWait(120)
-                assert panel.snapshot["updates"]["historyPage"]["version"] == VERSIONS[2]
-                from PySide6.QtCore import Qt
+                assert page.property("expanded") and panel.snapshot["updates"]["historyPage"]["version"] == VERSIONS[2]
                 QTest.keyClick(window, Qt.Key_Escape)
                 state("installed")
                 visual_item(window, "openInstalledHistory").click()
