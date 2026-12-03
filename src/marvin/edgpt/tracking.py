@@ -1,5 +1,6 @@
 """Projection facts consumed by later local trackers. Distances are in light years."""
 
+import itertools
 import json
 import math
 
@@ -29,7 +30,7 @@ def length(stops):
     positions = [coordinate(s) for s in stops]
     if any(p is None for p in positions):
         return None
-    return sum(math.dist(a, b) for a, b in zip(positions, positions[1:]))
+    return sum(math.dist(a, b) for a, b in itertools.pairwise(positions))
 
 
 def invalidate_route(e, reason):

@@ -4,7 +4,6 @@ import json
 
 from .domains import combat_exploration, economy_navigation, special_mechanics
 from .equipment import engineering, inventory, ships
-
 from .tracking import progress
 from .values import dump, identifier, records, select
 

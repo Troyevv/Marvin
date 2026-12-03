@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pysqlite3 as sql
 
-from .game import GameData, SECTIONS
+from .game import SECTIONS, GameData
 
 
 class Archive:

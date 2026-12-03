@@ -25,9 +25,11 @@ MATRIX = {
         "Цены относятся к последнему открытию сервиса.",
     ),
     "ships": (
-        "LoadGame Loadout ShipyardBuy ShipyardNew ShipyardSwap SetUserShipName ModuleInfo ModuleBuy "
-        "ModuleSell ModuleStore ModuleRetrieve ModuleSwap MassModuleStore LaunchSRV DockSRV LaunchFighter DockFighter "
-        "Disembark Embark LaunchVessel DockVessel",
+        (
+            "LoadGame Loadout ShipyardBuy ShipyardNew ShipyardSwap SetUserShipName ModuleInfo ModuleBuy "
+            "ModuleSell ModuleStore ModuleRetrieve ModuleSwap MassModuleStore LaunchSRV DockSRV LaunchFighter DockFighter "
+            "Disembark Embark LaunchVessel DockVessel"
+        ),
         "ships",
         "materials_loadouts_odyssey_and_snapshots",
         "Боезапас и здоровье модулей относятся ко времени снимка.",
@@ -39,12 +41,14 @@ MATRIX = {
         "Расположение и состав хранилища наблюдаются при обращении к сервису.",
     ),
     "inventory": (
-        "Materials MaterialCollected MaterialDiscarded MaterialTrade Synthesis TechnologyBroker "
-        "EngineerCraft EngineerContribution MissionCompleted Cargo MarketBuy MarketSell CollectCargo EjectCargo MiningRefined "
-        "CargoTransfer ShipLocker ShipLockerMaterials Backpack BackpackMaterials BackpackChange TransferMicroResources "
-        "BuyMicroResources SellMicroResources TradeMicroResources SuitLoadout SwitchSuitLoadout CreateSuitLoadout "
-        "DeleteSuitLoadout RenameSuitLoadout BuySuit SellSuit UpgradeSuit BuyWeapon SellWeapon UpgradeWeapon "
-        "LoadoutEquipModule LoadoutRemoveModule",
+        (
+            "Materials MaterialCollected MaterialDiscarded MaterialTrade Synthesis TechnologyBroker "
+            "EngineerCraft EngineerContribution MissionCompleted Cargo MarketBuy MarketSell CollectCargo EjectCargo MiningRefined "
+            "CargoTransfer ShipLocker ShipLockerMaterials Backpack BackpackMaterials BackpackChange TransferMicroResources "
+            "BuyMicroResources SellMicroResources TradeMicroResources SuitLoadout SwitchSuitLoadout CreateSuitLoadout "
+            "DeleteSuitLoadout RenameSuitLoadout BuySuit SellSuit UpgradeSuit BuyWeapon SellWeapon UpgradeWeapon "
+            "LoadoutEquipModule LoadoutRemoveModule"
+        ),
         "inventory",
         "materials_loadouts_odyssey_and_snapshots",
         "Количество без исходного снимка неизвестно. Odyssey суммируется по внутреннему имени предмета.",
@@ -56,15 +60,19 @@ MATRIX = {
         "Улучшения подтверждаются наблюдаемым слотом и рецептом.",
     ),
     "missions": (
-        "Missions MissionAccepted MissionCompleted MissionFailed MissionAbandoned MissionRedirected "
-        "CargoDepot Passengers",
+        (
+            "Missions MissionAccepted MissionCompleted MissionFailed MissionAbandoned MissionRedirected "
+            "CargoDepot Passengers"
+        ),
         "missions",
         "mission_battle_redemption_repair_exit",
         "Отсутствие в новом списке активных заданий не сообщает исход миссии.",
     ),
     "navigation": (
-        "Location Docked Undocked FSDJump CarrierJump SupercruiseEntry FSDTarget StartJump "
-        "ApproachBody LeaveBody Touchdown Liftoff NavRoute NavRouteClear Status",
+        (
+            "Location Docked Undocked FSDJump CarrierJump SupercruiseEntry FSDTarget StartJump "
+            "ApproachBody LeaveBody Touchdown Liftoff NavRoute NavRouteClear Status"
+        ),
         "economy_navigation",
         "stations_route_sidecar_and_stale_scopes",
         "Маршрут ограничен сессией. Статус требует корреляции с журналом.",
@@ -94,8 +102,10 @@ MATRIX = {
         "TotalMerits задаёт снимок. MeritsGained уже входит в итог.",
     ),
     "colonisation": (
-        "ColonisationSystemClaim ColonisationSystemClaimRelease ColonisationBeaconDeployed "
-        "ColonisationConstructionDepot ColonisationContribution",
+        (
+            "ColonisationSystemClaim ColonisationSystemClaimRelease ColonisationBeaconDeployed "
+            "ColonisationConstructionDepot ColonisationContribution"
+        ),
         "special_mechanics",
         "extended_event_registry_and_current_state",
         "Вклад сохраняется отдельно от подтверждённого количества на складе.",

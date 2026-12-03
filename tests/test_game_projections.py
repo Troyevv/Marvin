@@ -141,7 +141,7 @@ class ProjectionTests(unittest.TestCase):
         feed = self.game.significant_events(limit=2)
         next_feed = self.game.significant_events(feed["next_revision"])
         self.assertTrue(
-            set(x["id"] for x in feed["events"]).isdisjoint(
+            {x["id"] for x in feed["events"]}.isdisjoint(
                 x["id"] for x in next_feed["events"]
             )
         )

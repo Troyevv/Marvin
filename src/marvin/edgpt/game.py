@@ -10,7 +10,6 @@ import pysqlite3 as sql
 from .projections import VERSION
 from .tracking import observation_id
 
-
 SECTIONS = {
     "commander": ("commander", "statistics"),
     "ships": ("ships", "modules", "damage_observations", "power_panel"),
