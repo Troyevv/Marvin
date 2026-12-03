@@ -191,6 +191,34 @@
         "title": "Heading",
         "type": "object"
       },
+      "InitiativeCorrelation": {
+        "additionalProperties": false,
+        "description": "Copy only from data in the signed significant-event webhook on this device.",
+        "properties": {
+          "event_id": {
+            "pattern": "^[0-9a-f]{32}$",
+            "title": "Event Id",
+            "type": "string"
+          },
+          "device_id": {
+            "pattern": "^[0-9a-f]{32}$",
+            "title": "Device Id",
+            "type": "string"
+          },
+          "reply_token": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Reply Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id",
+          "device_id",
+          "reply_token"
+        ],
+        "title": "InitiativeCorrelation",
+        "type": "object"
+      },
       "Markdown": {
         "additionalProperties": false,
         "properties": {
@@ -661,6 +689,17 @@
         "anyOf": [
           {
             "$ref": "#/$defs/Notification"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      },
+      "initiative": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/InitiativeCorrelation"
           },
           {
             "type": "null"

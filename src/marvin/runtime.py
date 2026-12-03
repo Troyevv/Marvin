@@ -9,6 +9,7 @@ import os
 import re
 import secrets
 import socket
+import sys
 import threading
 import time
 from contextlib import AsyncExitStack, closing, nullcontext
@@ -24,6 +25,7 @@ from .updates.service import Updates
 from .core import ipc
 from .core.component import Components
 from .core.config import load, prepare_profile, save
+from .core.discoveries import ProjectQuery, ProjectSelection, catalog_revision, project_page
 from .core.history import History
 from .core.jobs import Jobs
 from uuid import uuid4
@@ -145,6 +147,7 @@ class Management:
             if getattr(self, "requests", None):
                 self.requests.reset()
                 self.requests.briefings.reset()
+                self.requests.proactive.reset()
             await asyncio.to_thread(self.windows.access.revoke_policy)
         self.windows.access.configure(set())
         await self.disconnect()
@@ -158,8 +161,65 @@ class Management:
             self.windows.access.restore_policy()
         self.connect()
 
+    def initiative_presentation(self, message):
+        """Resolve overlay actions against their owners, independently of the visible queue page."""
+        if not message or not (message.get("discovery_id") or message.get("event_id")):
+            return {}
+        engine = self.requests.proactive
+        view = {"id": message["id"]}
+        if did := message.get("discovery_id"):
+            row = engine.service.store.run(lambda db: db.execute(
+                "SELECT state, category FROM discovery_queue WHERE id=?", (did,)
+            ).fetchone())
+            view["finding_state"] = row["state"] if row else "unavailable"
+            view["activity_category"] = row["category"] if row else None
+        if oid := message.get("operation_id"):
+            try:
+                operation = self.jobs.operations.get(oid)
+                if operation.digest == message.get("plan_digest"):
+                    view["operation_state"] = operation.state
+            except ValueError:
+                pass
+        if eid := message.get("event_id"):
+            category = engine.service.store.run(lambda db: db.execute(
+                "SELECT category FROM significant_events WHERE id=?", (eid,)
+            ).fetchone())
+            view["activity_category"] = category[0] if category else None
+        if message.get("event_id") and message.get("related_task_id"):
+            task = engine.delegation.lookup(message["event_id"])
+            if task and task["task_id"] == message["related_task_id"]:
+                view["task"] = {"state": task["state"], "finished": task["finished"]}
+        return view
+
     async def dot_panel(self, cmd):
         briefings = self.requests.briefings
+        engine = self.requests.proactive
+        if cmd.action == "github_projects":
+            if self.registry.modules["dot"].state != "running":
+                return {"state": "unavailable"}
+            return await project_page(self.registry.modules, ProjectQuery.model_validate(cmd.changes))
+        if cmd.action == "add_github_projects":
+            selection = ProjectSelection.model_validate(cmd.changes)
+            if self.registry.modules["dot"].state != "running" or catalog_revision(self.registry.modules) != selection.revision:
+                raise ValueError("Подключение GitHub изменилось. Откройте список заново.")
+            await asyncio.to_thread(engine.configure, {}, add_repositories=selection.repositories)
+        if cmd.action == "connect_initiative":
+            from .dot.proactive import CONNECTION_PROMPT
+            status = engine.describe()
+            if status["state"] not in {"registered", "approved", "verifying"} and not status["pending_url"]:
+                await self.requests.submit(CONNECTION_PROMPT, initiative_setup=True)
+        if cmd.action in {"discovery_defer","discovery_delete","discovery_send"}:
+            await asyncio.to_thread(engine.discoveries.decide,cmd.key,cmd.action.removeprefix("discovery_"))
+        if cmd.action == "initiative_settings":
+            await asyncio.to_thread(engine.configure, cmd.changes)
+        elif cmd.action == "approve_initiative":
+            engine.approve(cmd.key)
+        elif cmd.action == "forget_initiative":
+            engine.reset()
+        elif cmd.action == "follow_initiative":
+            await self.requests.submit(cmd.changes.get("question",""), parent_event_id=cmd.key)
+        elif cmd.action == "cancel_delegation":
+            await engine.delegation.cancel(cmd.key)
         if cmd.action == "briefing_noticed":
             await asyncio.to_thread(briefings.noticed, cmd.key)
             return {}
@@ -215,6 +275,24 @@ class Management:
         }
         data["enabled"] = self.registry.modules["dot"].state == "running"
         data["briefing_subscription"] = briefings.describe()
+        data["initiative"] = await asyncio.to_thread(engine.snapshot)
+        data["initiative"]["github_project_revision"] = catalog_revision(self.registry.modules)
+        data["initiative"]["discoveries"] = await asyncio.to_thread(engine.discoveries.page,
+                                                               int(cmd.key) if cmd.action=="discovery_page" else 0)
+        if cmd.action in {"discovery_details","discovery_send","discovery_defer"}:
+            data["initiative"]["selected_discovery"] = await asyncio.to_thread(engine.discoveries.details,cmd.key)
+        data["initiative"]["subscription"] = engine.describe()
+        before = int(cmd.key) if cmd.action == "initiative_page" else 0
+        if not 0 <= before < 2**63:
+            raise ValueError("invalid_argument")
+        data["initiative"]["operations"] = await asyncio.to_thread(
+            self.jobs.operations.center, False, before,
+            pending_only=cmd.changes.get("pending_only") is True and cmd.action in {"read", "initiative_page"},
+        )
+        data["initiative"]["pending_operations"] = (
+            data["initiative"]["operations"] if cmd.changes.get("pending_only") and cmd.action in {"read", "initiative_page"}
+            else await asyncio.to_thread(self.jobs.operations.center, False, pending_only=True)
+        )
         data["generation"] = await asyncio.to_thread(briefings.snapshot)
         data["registration"] = list(self.requests.diagnostics)
         data["tunnel_version"] = (self.observed or {}).get("client_version")
@@ -246,11 +324,13 @@ class Management:
         if self.components.worker and self.components.worker.is_alive():
             return "установка машинного компонента"
         if self.requests:
-            owners = (self.requests, self.requests.briefings)
+            owners = (self.requests, self.requests.briefings, self.requests.proactive)
             briefing = self.requests.briefings.snapshot()
             if (briefing.get("state") in {"retry", "sending", "delivered", "running"} and briefing.get("expires", 0) > time.time()
                     or any(owner.jobs or any(ticket[1] > time.time() for ticket in owner.tokens.values()) for owner in owners)):
                 return "ответ или доставка Dot"
+        if getattr(self.registry.modules.get("codex"), "active", None):
+            return "активная задача Codex"
         if self.windows.current and self.windows.current.lock.locked():
             return "локальное действие в панели"
         def pending(db):
@@ -300,6 +380,8 @@ class Management:
                 return await self.dot_panel(cmd)
             case "open_ui":
                 await asyncio.to_thread(self.windows.open)
+                if getattr(self, "requests", None):
+                    self.requests.proactive.signal()
                 self.components.start()
             case "component_retry":
                 self.components.start(retry=True)
@@ -320,6 +402,9 @@ class Management:
                         for name, store in self.jobs.stores.items()
                     ]
                 )
+                center = await asyncio.to_thread(self.jobs.operations.center, True)
+                counts = await asyncio.to_thread(self.jobs.dashboard_counts)
+                last_diagnostic = getattr(self.registry.modules.get("system"), "dashboard_snapshot", None)
                 return {
                     "updates": self.updates.view.copy(),
                     "retention": await asyncio.to_thread(history.settings),
@@ -336,25 +421,12 @@ class Management:
                     else "starting",
                     "tunnel": tunnel,
                     "modules": [self.module_status(m) for m in self.registry.modules.values()],
-                    "counts": await asyncio.to_thread(
-                        self.jobs.core.run,
-                        lambda db: {
-                            "finished": db.execute(
-                                "SELECT count(*) FROM jobs WHERE owner=? AND state='succeeded'",
-                                (self.jobs.owner,),
-                            ).fetchone()[0],
-                            "active": db.execute(
-                                "SELECT count(*) FROM jobs WHERE owner=? AND state IN ('queued','running')",
-                                (self.jobs.owner,),
-                            ).fetchone()[0],
-                            "pending": db.execute(
-                                "SELECT count(*) FROM operations WHERE state='awaiting_approval'"
-                            ).fetchone()[0],
-                        },
-                    ),
+                    "counts": dict(counts, pending=center["pending"]),
+                    "system_snapshot": await asyncio.to_thread(last_diagnostic) if last_diagnostic else None,
                     "jobs": await asyncio.to_thread(self.jobs.recent),
                     "helper": self.components.status(),
                     "policy_problem": self.windows.access.policy_problem,
+                    "action_center": center,
                     "operation_activity": await asyncio.to_thread(
                         self.jobs.operations.activity
                     ),
@@ -366,6 +438,24 @@ class Management:
                 await asyncio.to_thread(
                     History(self.jobs.core).set_days, cmd.category, cmd.days
                 )
+            case "edgpt_cockpit":
+                module = self.registry.modules.get("edgpt")
+                if not hasattr(module, "read_cockpit"):
+                    return {"version": 1, "revision": 0, "context": "", "cards": [], "reset": True}
+                return await asyncio.to_thread(module.read_cockpit, cmd)
+            case "cleanup_targets":
+                def read_targets():
+                    op=self.jobs.operations.get(cmd.id,remote=True)
+                    if op.digest!=cmd.digest or op.plan.action!="file_changes":
+                        raise ValueError("conflict")
+                    return self.jobs.operations.providers[op.plan.action].targets(op.plan,cmd.offset)
+                return await asyncio.to_thread(read_targets)
+            case "file_folder":
+                system = self.registry.modules.get("system")
+                if not system or system.state != "running":
+                    raise ValueError("source_unavailable")
+                await asyncio.to_thread(system.files.scope.select, cmd.path)
+                return {"folder": cmd.path}
             case "journal_folder":
                 await self.registry.set_journal_folder(Path(cmd.path))
             case "panel_events":
@@ -376,12 +466,24 @@ class Management:
                         categories = await asyncio.to_thread(
                             self.dot.notification_categories
                         )
+                        categories.extend(await asyncio.to_thread(self.requests.proactive.discoveries.visible))
+                        self.windows.access.require("dot_proactive")
+                        categories.extend(await asyncio.to_thread(self.requests.proactive.visible_categories))
                     except ValueError:
                         pass
+                history = History(self.jobs.core)
+                message = await asyncio.to_thread(history.message, cmd.watch_id, cmd.revision if cmd.watch_id else None,
+                                                  cmd.state, cmd.resume, categories)
+                reference = message
+                if not reference and cmd.watch_id and cmd.watch_id.startswith("notify:"):
+                    reference = await asyncio.to_thread(history.initiative_reference, cmd.watch_id)
+                initiative_view = await asyncio.to_thread(self.initiative_presentation, reference) if reference else {}
                 return {
-                    "pending": await asyncio.to_thread(self.jobs.operations.pending),
-                    "message": await asyncio.to_thread(History(self.jobs.core).message, cmd.watch_id,
-                                                       cmd.revision if cmd.watch_id else None, cmd.state, cmd.resume, categories),
+                    "pending": await asyncio.to_thread(
+                        self.jobs.operations.pending, cmd.review_id, local_details=True
+                    ),
+                    "message": message,
+                    "initiative_view": initiative_view,
                     "resumed": cmd.resume,
                     "desktop": {
                         "phase": self.windows.desktop.phase,
@@ -390,11 +492,16 @@ class Management:
                                     for entry in list(self.windows.desktop.recent)[:8]],
                     },
                     "dot_proposals": {channel.name: channel.proposal_until for channel in
-                        (self.requests, self.requests.briefings) if channel.pending_url and channel.proposal_until > time.monotonic()}
+                        (self.requests, self.requests.briefings, self.requests.proactive) if channel.pending_url and channel.proposal_until > time.monotonic()}
                         if getattr(self, "requests", None) else {},
                     "briefing_ready": await asyncio.to_thread(self.requests.briefings.notice)
                         if getattr(self, "requests", None) and self.registry.modules["dot"].state == "running" else {},
                 }
+            case "edgpt_notebook":
+                module = self.registry.modules.get("edgpt")
+                if not hasattr(module, "read_notebook"):
+                    raise ValueError("source_unavailable")
+                return await asyncio.to_thread(module.read_notebook, cmd.text, cmd.archived, cmd.cursor)
             case "task_list":
                 return await asyncio.to_thread(
                     self.jobs.local_page, cmd.before, cmd.category
@@ -414,9 +521,7 @@ class Management:
                     History(self.jobs.core).delivery, cmd.id, cmd.state
                 )
             case "operation_get":
-                return (
-                    await asyncio.to_thread(self.jobs.operations.get, cmd.id)
-                ).model_dump(mode="json")
+                return await asyncio.to_thread(self.jobs.operations.local_details, cmd.id)
             case "operation_rollback":
                 epoch = self.windows.access.require("operations")
                 result = await asyncio.to_thread(
@@ -429,6 +534,7 @@ class Management:
                 if getattr(self, "requests", None):
                     self.requests.reset()
                     self.requests.briefings.reset()
+                    self.requests.proactive.reset()
                 try:
                     await asyncio.to_thread(self.windows.access.revoke_policy)
                 finally:
@@ -459,6 +565,7 @@ class Management:
                 ):
                     self.requests.reset()
                     self.requests.briefings.reset()
+                    self.requests.proactive.reset()
                 if not getattr(cmd, "wait", True):
                     if not cmd.running:
                         self.windows.access.module(cmd.name, False)
@@ -541,6 +648,9 @@ async def run(profile, headless, port):
             imported_from=default_profile(False) if profile == update_tx.PROFILE else None,
         )
         jobs.operations = operations
+        for module in registry.modules.values():
+            if bind := getattr(module, "bind_operations", None):
+                bind(operations)
         dot_module = registry.modules.get("dot")
         dot = getattr(dot_module, "service", None)
         requests = getattr(dot_module, "requests", None)
@@ -602,7 +712,10 @@ async def run(profile, headless, port):
         management.maintenance = bool(candidate)
         management.dot, management.requests = dot, requests
         if requests:
-            requests.route = requests.briefings.route = lambda: management.settings.route
+            requests.proactive.operations = jobs.operations
+            jobs.operations.proposal_check = requests.proactive.check_proposal
+            requests.proactive.codex = registry.modules.get("codex")
+            requests.route = requests.briefings.route = requests.proactive.route = lambda: management.settings.route
         stack.push_async_callback(management.disconnect)
         ipc_server = ipc.Server(profile, management.handle)
         serving = asyncio.create_task(server.serve(sockets=[listener]))
@@ -633,6 +746,8 @@ async def run(profile, headless, port):
                     await asyncio.to_thread(windows.open)
                 await asyncio.to_thread(ipc_server.start)
                 stack.push_async_callback(ipc_server.close)
+            if not headless and requests:
+                requests.proactive.signal()
             if not headless:
                 management.components.start()
             logger.info("Runtime ready; SQLite %s", pysqlite3.sqlite_version)
@@ -689,14 +804,14 @@ async def verify_update_start(profile, windows, stores, state):
 
 
 def default_profile(dev):
-    from hashlib import sha256
+    from .dev_profiles import branch_profile, profile_home
 
-    checkout = os.path.normcase(str(Path(__file__).resolve().parent))
-    return (
-        Path(os.environ.get("LOCALAPPDATA", Path.home() / ".local" / "share"))
-        / "Marvin"
-        / ("dev-" + sha256(os.fsencode(checkout)).hexdigest()[:12] if dev else "user")
-    )
+    if dev:
+        checkout = (
+            os.environ.get("MARVIN_DEV_CHECKOUT") or Path(__file__).resolve().parents[2]
+        )
+        return branch_profile(checkout)
+    return profile_home() / "user"
 
 
 def main():
@@ -712,7 +827,19 @@ def main():
     actions.add_argument("--audit", type=int, metavar="AFTER_EVENT_ID")
     actions.add_argument("--module", nargs=2, metavar=("NAME", "on|off"))
     actions.add_argument("--restore", nargs=2, metavar=("DATABASE", "BACKUP_ID"))
+    actions.add_argument("--dev-profile-info", action="store_true")
+    actions.add_argument(
+        "--export-dev-seed",
+        nargs=2,
+        type=Path,
+        metavar=("SOURCE_PROFILE", "NEW_BACKUP"),
+    )
+    actions.add_argument("--init-dev-profile", type=Path, metavar="BACKUP")
     args = parser.parse_args()
+    if (
+        args.dev_profile_info or args.export_dev_seed or args.init_dev_profile
+    ) and not args.dev:
+        parser.error("Эти команды доступны только для профилей разработки (--dev)")
     if not 1 <= args.port <= 65535:
         parser.error("invalid MCP port")
     managed = update_tx.installed()
@@ -726,6 +853,34 @@ def main():
     if args.dev:
         os.environ["MARVIN_DEV_RUN"] = "1"
     app = QCoreApplication.instance() or QCoreApplication([])
+    if args.dev:
+        from . import dev_profiles
+
+        if args.export_dev_seed:
+            dev_profiles.export_seed(*args.export_dev_seed)
+            print("Создана согласованная копия:", args.export_dev_seed[1].resolve())
+            return
+        profile = dev_profiles.dev_destination(profile)
+        if args.dev_profile_info:
+            print(
+                json.dumps(
+                    {
+                        "profile": str(profile),
+                        "previous": str(dev_profiles.legacy_profile()),
+                        "installed": str(update_tx.PROFILE if update_tx.PROFILE.exists() else default_profile(False)),
+                    },
+                    ensure_ascii=True,
+                )
+            )
+            return
+        if args.init_dev_profile:
+            skipped = dev_profiles.initialize_from_seed(args.init_dev_profile, profile)
+            print("Создан профиль разработки:", profile)
+            if skipped:
+                print("Требуют отдельного локального решения:", ", ".join(skipped))
+            return
+        if not (args.status or args.stop or args.audit is not None or args.module):
+            print("Профиль разработки:", profile, file=sys.stderr)
     if managed:
         prepare_profile(update_tx.WORK)
     with update_tx.exclusive(update_tx.WORK / "entry.lock", 45000) if managed else nullcontext():

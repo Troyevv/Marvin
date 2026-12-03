@@ -39,11 +39,12 @@ ColumnLayout {
             Layout.fillWidth: true
             spacing: 2
             Txt {
-                text: "Dot"
+                text: monitor.tab === 4 ? "Инициатива Dot" : "Dot"
                 strong: true
                 size: 34
             }
             Txt {
+                visible: monitor.tab !== 4
                 text: "Персональный фоновый ассистент"
                 color: Theme.muted
                 Layout.fillWidth: true
@@ -77,7 +78,7 @@ ColumnLayout {
         Layout.preferredHeight: childrenRect.height
         spacing: 6
         Repeater {
-            model: [["Мониторинг", "pulse"], ["Брифинг", "book-open"], ["Доступ", "shield-check"], ["Запросы", "chat-text"]]
+            model: [["Мониторинг", "pulse"], ["Брифинг", "book-open"], ["Доступ", "shield-check"], ["Запросы", "chat-text"], ["Инициатива", "shield-check"]]
             MarvinButton {
                 required property int index
                 required property var modelData
@@ -94,7 +95,7 @@ ColumnLayout {
         visible: !panel.dotReadFailed || !!monitor.snapshot.preferences
         Layout.fillWidth: true
         Layout.preferredHeight: item ? item.implicitHeight : 0
-        sourceComponent: [watch, brief, access, requests][monitor.tab]
+        sourceComponent: [watch, brief, access, requests, initiative][monitor.tab]
         onLoaded: if (Theme.motion(view, true))
             enter.restart()
         NumberAnimation {
@@ -106,6 +107,10 @@ ColumnLayout {
             duration: Theme.motion(view, true)
             easing.type: Theme.easing
         }
+    }
+    Component {
+        id: initiative
+        DotInitiative { controller: monitor }
     }
     Component {
         id: watch

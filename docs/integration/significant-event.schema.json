@@ -1,0 +1,114 @@
+{
+  "name": "marvin.context.significant_event",
+  "description": "A permitted observation deserves consideration. Inspect it with dot_investigate_event. If useful, return a Rich Response with marvin_show_message and initiative correlation before reply_by. For relevant briefing changes, read dot_get_latest_briefing and call dot_update_briefing_for_event with only affected cards and the original observation time. Repeated eventId identifies the same event.",
+  "delivery": [
+    "webhook"
+  ],
+  "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "payloadSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "event_id": {
+        "pattern": "^[0-9a-f]{32}$",
+        "title": "Event Id",
+        "type": "string"
+      },
+      "device_id": {
+        "pattern": "^[0-9a-f]{32}$",
+        "title": "Device Id",
+        "type": "string"
+      },
+      "reply_token": {
+        "pattern": "^[0-9a-f]{64}$",
+        "title": "Reply Token",
+        "type": "string"
+      },
+      "schema_version": {
+        "const": 1,
+        "title": "Schema Version",
+        "type": "integer"
+      },
+      "provider": {
+        "title": "Provider",
+        "type": "string"
+      },
+      "kind": {
+        "title": "Kind",
+        "type": "string"
+      },
+      "category": {
+        "enum": [
+          "development",
+          "games",
+          "system",
+          "news",
+          "everyday",
+          "calendar",
+          "tasks"
+        ],
+        "title": "Category",
+        "type": "string"
+      },
+      "priority": {
+        "enum": [
+          "normal",
+          "important",
+          "critical"
+        ],
+        "title": "Priority",
+        "type": "string"
+      },
+      "transition": {
+        "enum": [
+          "point",
+          "entered",
+          "updated",
+          "cleared"
+        ],
+        "title": "Transition",
+        "type": "string"
+      },
+      "observed_at": {
+        "format": "date-time",
+        "title": "Observed At",
+        "type": "string"
+      },
+      "expires_at": {
+        "format": "date-time",
+        "title": "Expires At",
+        "type": "string"
+      },
+      "deliver_by": {
+        "format": "date-time",
+        "title": "Deliver By",
+        "type": "string"
+      },
+      "reply_by": {
+        "format": "date-time",
+        "title": "Reply By",
+        "type": "string"
+      }
+    },
+    "required": [
+      "event_id",
+      "device_id",
+      "reply_token",
+      "schema_version",
+      "provider",
+      "kind",
+      "category",
+      "priority",
+      "transition",
+      "observed_at",
+      "expires_at",
+      "deliver_by",
+      "reply_by"
+    ],
+    "title": "EnvelopeData",
+    "type": "object"
+  }
+}

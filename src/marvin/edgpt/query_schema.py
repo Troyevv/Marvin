@@ -1,0 +1,35 @@
+"""Profile-owned records. Projection replay never drops these tables."""
+
+# Keep the two legacy index dimensions alongside the event so get_elite_state
+# can read counts without decoding every historical Journal payload.
+MIGRATION = (
+    "CREATE TABLE legacy_dimensions (seq INTEGER PRIMARY KEY REFERENCES observations(seq), system TEXT, ship TEXT)",
+    """INSERT INTO legacy_dimensions SELECT seq,json_extract(CAST(raw AS TEXT),'$.StarSystem'),
+       json_extract(CAST(raw AS TEXT),'$.Ship') FROM observations WHERE kind='event' AND json_valid(CAST(raw AS TEXT))""",
+    """CREATE TRIGGER index_legacy_dimensions AFTER INSERT ON observations
+       WHEN NEW.kind='event' AND json_valid(CAST(NEW.raw AS TEXT)) BEGIN
+       INSERT INTO legacy_dimensions VALUES(NEW.seq,json_extract(CAST(NEW.raw AS TEXT),'$.StarSystem'),
+       json_extract(CAST(NEW.raw AS TEXT),'$.Ship')); END""",
+    "CREATE TABLE knowledge_categories (id TEXT PRIMARY KEY)",
+    """INSERT INTO knowledge_categories VALUES ('raw_trader'),('manufactured_trader'),('encoded_trader'),
+       ('farming_site'),('combat_zone'),('engineer'),('ship_shop'),('module_shop'),('exobiology'),('favorite_place'),('note')""",
+    """CREATE TABLE knowledge_entries (
+       id TEXT PRIMARY KEY, revision INTEGER NOT NULL, category TEXT NOT NULL REFERENCES knowledge_categories(id), place TEXT NOT NULL, title_key TEXT NOT NULL,
+       content TEXT NOT NULL, archived INTEGER NOT NULL, created TEXT NOT NULL, updated TEXT NOT NULL)""",
+    "CREATE INDEX knowledge_place ON knowledge_entries(category,place,archived)",
+    """CREATE TABLE knowledge_terms (id TEXT REFERENCES knowledge_entries(id), kind TEXT, term TEXT,
+       PRIMARY KEY(id,kind,term))""",
+    "CREATE INDEX knowledge_search ON knowledge_terms(kind,term,id)",
+    """CREATE TABLE knowledge_history (id TEXT REFERENCES knowledge_entries(id), revision INTEGER,
+       content TEXT NOT NULL, archived INTEGER NOT NULL, changed TEXT NOT NULL, PRIMARY KEY(id,revision))""",
+    """CREATE TABLE knowledge_sources (id TEXT,revision INTEGER,kind TEXT NOT NULL,url TEXT,description TEXT,
+       verification TEXT NOT NULL,observed_at TEXT,verified_at TEXT,PRIMARY KEY(id,revision),
+       FOREIGN KEY(id,revision) REFERENCES knowledge_history(id,revision))""",
+    "CREATE TABLE knowledge_requests (key TEXT PRIMARY KEY, digest TEXT NOT NULL, response TEXT NOT NULL)",
+    """CREATE TABLE game_reports (id TEXT PRIMARY KEY, scope TEXT NOT NULL, kind TEXT NOT NULL,
+       revision INTEGER NOT NULL, metadata TEXT NOT NULL, ready INTEGER NOT NULL DEFAULT 0)""",
+    """CREATE TABLE game_report_items (report TEXT REFERENCES game_reports(id) ON DELETE CASCADE, section TEXT, kind TEXT,
+       owner TEXT, object TEXT, value TEXT NOT NULL, evidence TEXT NOT NULL,
+       PRIMARY KEY(report,section,kind,owner,object))""",
+    "CREATE INDEX query_history_action ON game_history(edition,scope,action,ordering)",
+)

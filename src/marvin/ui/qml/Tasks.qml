@@ -3,7 +3,7 @@ import QtQuick.Layouts
 
 ColumnLayout {
     id: tasks
-    property int filter: 0
+    property int filter: shell.listFilter
     spacing: 20
     property var filtered: []
     property int before: 0

@@ -77,12 +77,23 @@ ColumnLayout {
                 strong: true
             }
             Repeater {
-                model: ["system_inventory", "system_network", "system_event_metadata"]
+                model: ["system_inventory", "system_network", "system_event_metadata", "system_file_metadata", "system_file_read", "system_file_changes"]
                 GrantRow {
                     required property string modelData
                     Layout.fillWidth: true
                     grantName: modelData
                 }
+            }
+            Txt {
+                Layout.fillWidth: true
+                text: (shell.modules.find(m => m.name === "system")?.file_folder || "Папка для файловых операций не выбрана")
+                color: Theme.muted
+            }
+            Flow {
+                Layout.fillWidth: true
+                spacing: 8
+                MarvinButton { text: "Выбрать папку или диск"; onClicked: panel.chooseFiles() }
+                MarvinButton { text: "Отозвать область"; onClicked: panel.revokeFiles() }
             }
             GrantRow {
                 Layout.fillWidth: true
@@ -108,14 +119,15 @@ ColumnLayout {
                 Layout.fillWidth: true
                 grantName: "edgpt_read"
             }
-            SettingRow {
+            GrantRow {
                 Layout.fillWidth: true
-                title: "Вести личный справочник"
-                description: "Запись заметок · R2"
-                Switcher {
-                    enabled: false
-                    label: "Вести справочник"
-                }
+                grantName: "edgpt_game"
+                description: "Игровые проекции, история, отчёты и совместимые запросы."
+            }
+            GrantRow {
+                Layout.fillWidth: true
+                grantName: "edgpt_knowledge"
+                description: "Чтение и ведение заметок. Архивирование подтверждается отдельно."
             }
         }
     }
@@ -133,22 +145,25 @@ ColumnLayout {
             grantName: "image"
             description: "Один снимок тестового окна после отдельного решения."
         }
-        SettingRow {
-            Layout.fillWidth: true
-            title: "Содержимое файлов"
-            description: "Конкретный файл и диапазон · R3"
-            Switcher {
-                enabled: false
-                label: "Содержимое файлов"
+        Disclosure {
+            Layout.fillWidth: true; title: "Недоступные разрешения"
+            SettingRow {
+                Layout.fillWidth: true
+                title: "Содержимое файлов"
+                description: "Конкретный файл и диапазон · R3"
+                Switcher {
+                    enabled: false
+                    label: "Содержимое файлов"
+                }
             }
-        }
-        SettingRow {
-            Layout.fillWidth: true
-            title: "Буфер обмена"
-            description: "Отдельное согласие на передачу · R4"
-            Switcher {
-                enabled: false
-                label: "Буфер обмена"
+            SettingRow {
+                Layout.fillWidth: true
+                title: "Буфер обмена"
+                description: "Отдельное согласие на передачу · R4"
+                Switcher {
+                    enabled: false
+                    label: "Буфер обмена"
+                }
             }
         }
         Notice {

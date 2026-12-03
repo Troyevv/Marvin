@@ -5,6 +5,7 @@ Item {
     id: tabs
     property var labels: []
     property var icons: []
+    property var counts: []
     property bool compact: false
     property int selected: 0
     property int tabHeight: 46
@@ -27,6 +28,7 @@ Item {
                 required property string modelData
                 implicitHeight: tabs.tabHeight
                 text: modelData
+                count: tabs.counts[index] ?? null
                 glyph: tabs.compact ? "" : tabs.icons[index] || ""
                 variant: "ghost"
                 selected: tabs.selected === index

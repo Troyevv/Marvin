@@ -36,7 +36,7 @@ class DotRuntimeTest(unittest.TestCase):
             eid = dot.test_event()
         access = LocalAccess(profile)
         access.module("dot", True)
-        for grant in ["dot_read", "dot_publish", "dot_notify"]:
+        for grant in ["dot_read", "dot_publish", "dot_notify", "dot_briefing_read"]:
             access.set_policy(grant, "always")
         (profile / "appearance.json").write_text('{"animations":false}')
         with socket.socket() as sock:
@@ -125,6 +125,10 @@ class DotRuntimeTest(unittest.TestCase):
             },
         )
         self.assertEqual(receipt["briefing_id"], "native")
+        edition = tool("dot_get_latest_briefing")
+        self.assertEqual(edition["report"]["briefing_id"], receipt["briefing_id"])
+        self.assertEqual(edition["report"]["cards"][0]["event_ids"], [eid])
+        self.assertEqual(len(edition["revision"]), 64)
         msg = tool(
             "marvin_show_message",
             message_id="paint",

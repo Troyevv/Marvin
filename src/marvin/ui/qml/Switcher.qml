@@ -4,22 +4,23 @@ import QtQuick.Controls.Basic
 Switch {
     id: toggle
     property string label
-    implicitWidth: 38
-    implicitHeight: 28
+    property bool large: false
+    implicitWidth: large ? 54 : 38
+    implicitHeight: large ? 42 : 28
     Accessible.name: label
     indicator: Rectangle {
-        width: 35
-        height: 20
-        radius: 10
+        width: toggle.large ? 46 : 35
+        height: toggle.large ? 26 : 20
+        radius: height/2
         anchors.centerIn: parent
         color: toggle.checked ? Theme.blue : "#333842"
         border.color: toggle.visualFocus ? Theme.text : toggle.checked ? Theme.blue : "#444a55"
         Rectangle {
-            width: 14
-            height: 14
+            width: parent.height - 6
+            height: width
             y: 3
-            x: toggle.checked ? 17 : 3
-            radius: 7
+            x: toggle.checked ? parent.width - width - 3 : 3
+            radius: width/2
             color: toggle.checked ? "#f3f6ff" : "#a5adba"
             Behavior on x {
                 NumberAnimation {

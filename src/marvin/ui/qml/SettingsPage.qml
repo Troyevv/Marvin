@@ -53,7 +53,6 @@ ColumnLayout {
                 Layout.fillWidth: true
                 Layout.preferredWidth: 737
                 Layout.alignment: Qt.AlignTop
-                Layout.minimumHeight: 589
                 spacing: 18
                 Txt {
                     text: "Внешний вид окна ответов"
@@ -96,34 +95,44 @@ ColumnLayout {
                         onActivated: index => panel.preference("heightMode", index ? "fixed" : "auto")
                     }
                 }
-                Repeater {
-                    model: [["width", panel.preferences.widthMode === "adaptive" ? "Ширина простого ответа" : "Ширина карточки", 320, 800, " px"], ["maxHeightPercent", panel.preferences.heightMode === "fixed" ? "Высота окна" : "Максимальная высота", 20, 90, "%"], ["font", "Размер текста", 15, 24, " px"],
-                        ["opacity", "Непрозрачность", 60, 100, "%"], ["offset", "Отступ от края", 0, 100, " px"], ["duration",
-                                                                                                                   "Время показа",
-                                                                                                                   3, 120, " сек"]]
-                    ColumnLayout {
-                        required property var modelData
+                component RangeSetting: ColumnLayout {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    Pair {
                         Layout.fillWidth: true
-                        Pair {
-                            Layout.fillWidth: true
-                            label: modelData[1]
-                            value: Math.round(slider.value) + modelData[4]
-                        }
-                        RangeControl {
-                            id: slider
-                            objectName: "overlay-" + modelData[0]
-                            Accessible.name: modelData[1]
-                            Layout.fillWidth: true
-                            from: modelData[2]
-                            to: modelData[3]
-                            value: panel.preferences[modelData[0]]
-                            stepSize: 1
-                            onMoved: panel.setNumber(modelData[0], Math.round(value))
-                        }
+                        label: modelData[1]
+                        value: Math.round(slider.value) + modelData[4]
+                    }
+                    RangeControl {
+                        id: slider
+                        objectName: "overlay-" + modelData[0]
+                        Accessible.name: modelData[1]
+                        Layout.fillWidth: true
+                        from: modelData[2]
+                        to: modelData[3]
+                        value: panel.preferences[modelData[0]]
+                        stepSize: 1
+                        onMoved: panel.setNumber(modelData[0], Math.round(value))
+                    }
+                }
+                Repeater {
+                    model: [["font","Размер текста",15,24," px"],["duration","Время показа",3,120," с"]]
+                    RangeSetting {}
+                }
+                Disclosure {
+                    objectName: "overlayDetails"; Layout.fillWidth: true; title: "Точные размеры и оформление"
+                    Repeater {
+                        model: [
+                            ["width", panel.preferences.widthMode === "adaptive" ? "Ширина простого ответа" : "Ширина карточки",320,800," px"],
+                            ["maxHeightPercent", panel.preferences.heightMode === "fixed" ? "Высота окна" : "Максимальная высота",20,90,"%"],
+                            ["opacity","Непрозрачность",60,100,"%"],["offset","Отступ от края",0,100," px"]
+                        ]
+                        RangeSetting {}
                     }
                 }
                 SettingRow {
                     Layout.fillWidth: true
+                    visible: !!panel.preferences.animations
                     title: "Постепенное появление текста"
                     Switcher {
                         objectName: "overlay-typingEnabled"
@@ -134,8 +143,7 @@ ColumnLayout {
                 }
                 ColumnLayout {
                     Layout.fillWidth: true
-                    visible: panel.preferences.typingEnabled
-                    enabled: panel.preferences.animations
+                    visible: panel.preferences.typingEnabled && panel.preferences.animations
                     Pair { Layout.fillWidth: true; label: "Скорость печати"; value: panel.preferences.typingSpeed + " зн./с" }
                     RangeControl {
                         objectName: "overlay-typingSpeed"
@@ -266,7 +274,6 @@ ColumnLayout {
                 Layout.fillWidth: true
                 Layout.alignment: Qt.AlignTop
                 Layout.preferredWidth: 737
-                Layout.minimumHeight: 511
                 spacing: 18
                 Txt {
                     text: "История и сроки хранения"
@@ -310,7 +317,6 @@ ColumnLayout {
                 Card {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    Layout.minimumHeight: 345
                     spacing: 15
                     Txt {
                         text: "Локальные данные"
@@ -324,21 +330,24 @@ ColumnLayout {
                         size: 29
                         strong: true
                     }
-                    Repeater {
-                        model: panel.state.storage || []
-                        ColumnLayout {
-                            required property var modelData
-                            Layout.fillWidth: true
-                            Pair {
+                    Disclosure {
+                        Layout.fillWidth: true; title: "Занято по хранилищам"
+                        Repeater {
+                            model: panel.state.storage || []
+                            ColumnLayout {
+                                required property var modelData
                                 Layout.fillWidth: true
-                                label: modelData.label || modelData.name + ".sqlite"
-                                value: (modelData.bytes / 1048576).toFixed(2) + " МБ"
-                            }
-                            Bar {
-                                Layout.fillWidth: true
-                                value: 100 * modelData.bytes / Math.max(1, (panel.state.storage || []).reduce((n, s) => n
-                                                                                                                        + s.bytes,
-                                0))
+                                Pair {
+                                    Layout.fillWidth: true
+                                    label: modelData.label || modelData.name + ".sqlite"
+                                    value: (modelData.bytes / 1048576).toFixed(2) + " МБ"
+                                }
+                                Bar {
+                                    Layout.fillWidth: true
+                                    value: 100 * modelData.bytes / Math.max(1, (panel.state.storage || []).reduce((n, s) => n
+                                                                                                                            + s.bytes,
+                                    0))
+                                }
                             }
                         }
                     }
@@ -491,7 +500,6 @@ ColumnLayout {
                     Layout.fillWidth: true
                     Layout.preferredWidth: 447
                     Layout.alignment: Qt.AlignTop
-                    Layout.minimumHeight: 335
                     Txt {
                         text: "О Marvin"
                         strong: true
@@ -507,25 +515,28 @@ ColumnLayout {
                         variant: "link"
                         onClicked: panel.link("https://github.com/Troyevv/Marvin")
                     }
-                    MarvinButton {
-                        text: "Техническое задание"
-                        variant: "link"
-                        onClicked: panel.link("https://github.com/Troyevv/Marvin/blob/main/docs/SPEC_V1.md")
-                    }
-                    Txt {
-                        text: "Нативный исполнитель"
-                        strong: true
-                        size: 16
-                    }
-                    Txt {
-                        text: panel.state.helper?.message || "Ожидание runtime"
-                        color: Theme.muted
-                        Layout.fillWidth: true
-                    }
-                    MarvinButton {
-                        visible: panel.state.helper?.retry || false
-                        text: "Повторить подготовку"
-                        onClicked: panel.retryHelper()
+                    Disclosure {
+                        Layout.fillWidth: true; title: "Технические сведения"; expanded: !!panel.state.helper?.retry
+                        MarvinButton {
+                            text: "Техническое задание"
+                            variant: "link"
+                            onClicked: panel.link("https://github.com/Troyevv/Marvin/blob/main/docs/SPEC_V1.md")
+                        }
+                        Txt {
+                            text: "Нативный исполнитель"
+                            strong: true
+                            size: 16
+                        }
+                        Txt {
+                            text: panel.state.helper?.message || "Ожидание runtime"
+                            color: Theme.muted
+                            Layout.fillWidth: true
+                        }
+                        MarvinButton {
+                            visible: panel.state.helper?.retry || false
+                            text: "Повторить подготовку"
+                            onClicked: panel.retryHelper()
+                        }
                     }
                 }
                 Card {

@@ -1,4 +1,7 @@
 from typing import Literal
+from .observations import Id
+from typing import Annotated
+from pydantic import Field
 from pydantic import AwareDatetime, BaseModel, ConfigDict
 
 Category = Literal[
@@ -10,3 +13,11 @@ class Notification(BaseModel):
     category: Category
     priority: Literal["info", "warning"] = "info"
     expires_at: AwareDatetime
+
+
+class InitiativeCorrelation(BaseModel):
+    """Copy only from data in the signed significant-event webhook on this device."""
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+    event_id: Id
+    device_id: Id
+    reply_token: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]

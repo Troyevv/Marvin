@@ -115,10 +115,11 @@ class Telemetry:
         cpu = psutil.cpu_percent(interval=0.1 if gap else None)
         timestamp = time.monotonic()
         if timestamp - self.last_inventory >= 30 or not self.inventory:
-            self.inventory = {"disks": self.disks(), "processes": len(psutil.pids())}
+            self.inventory = {"disks": self.disks(), "disksMeasuredAt": time.time(), "processes": len(psutil.pids())}
             self.last_inventory = timestamp
         data = dict(
             self.inventory,
+            measuredAt=time.time(),
             cpu=cpu,
             cpuName=self.cpu_name,
             osName=platform.system() + " " + platform.release(),

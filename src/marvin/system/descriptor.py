@@ -27,6 +27,18 @@ SYSTEM_SCHEMA = (
                 CASE json_extract(payload,'$.kind') WHEN 'system.log_error' THEN 'point' ELSE 'measurement' END)
                 WHERE json_type(payload,'$.position') IS NULL""",
         ),
+        (
+            "CREATE TABLE file_scans(id TEXT PRIMARY KEY, selection TEXT NOT NULL, summary TEXT NOT NULL)",
+            "CREATE TABLE file_entries(scan TEXT NOT NULL,path TEXT NOT NULL,bytes INTEGER NOT NULL,provider TEXT,identity TEXT NOT NULL,PRIMARY KEY(scan,path)) WITHOUT ROWID",
+            "CREATE INDEX file_entries_size ON file_entries(scan,bytes DESC,path)",
+            "CREATE TABLE file_scan_progress(id TEXT PRIMARY KEY,selection TEXT NOT NULL,entries INTEGER NOT NULL)",
+            "CREATE TABLE file_material(operation_id TEXT NOT NULL,ordinal INTEGER NOT NULL,content BLOB,original BLOB,after_identity TEXT,outcome TEXT,reason TEXT,estimated INTEGER,free_delta INTEGER,PRIMARY KEY(operation_id,ordinal)) WITHOUT ROWID",
+        ),
+        (
+            "CREATE TABLE file_replace_intent(operation_id TEXT NOT NULL,ordinal INTEGER NOT NULL,staged TEXT NOT NULL,original_hash TEXT NOT NULL,stage_name TEXT,PRIMARY KEY(operation_id,ordinal)) WITHOUT ROWID",
+            "CREATE TABLE cleanup_targets(operation_id TEXT NOT NULL,ordinal INTEGER NOT NULL,path TEXT NOT NULL,bytes INTEGER NOT NULL,provider TEXT NOT NULL,identity TEXT NOT NULL,parent TEXT NOT NULL,physical TEXT,outcome TEXT,reason TEXT,PRIMARY KEY(operation_id,ordinal)) WITHOUT ROWID",
+            "CREATE INDEX cleanup_outcome ON cleanup_targets(operation_id,outcome)",
+        ),
     ),
 )
 
@@ -64,6 +76,9 @@ DESCRIPTOR = Manifest(
         ),
     ),
     permissions=(
+        Permission("system_file_metadata", "Анализ файлов в выбранной папке", "read"),
+        Permission("system_file_read", "Содержимое файла по разовому согласию", "read"),
+        Permission("system_file_changes", "Файловые операции и очистка по плану", "control"),
         Permission("operations", "Планы системных операций", "control"),
         Permission(
             "system_inventory",

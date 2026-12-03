@@ -10,6 +10,7 @@ import pysqlite3
 from pydantic import Field
 
 from .config import Model
+from .file_plan import FilePlan
 from .markers import MarkerRegistry, Scope, Slot, Step, Value
 from .models import now
 from .storage import audit
@@ -46,7 +47,7 @@ class Plan(Model, frozen=True):
 
 
 class Operation(Model):
-    plan: Plan
+    plan: Plan | FilePlan
     digest: Digest
     state: str
     error: str | None
@@ -64,11 +65,23 @@ def sha(value):
 
 class Operations:
     def __init__(self, core, system, check, backend=None, *, imported_from=None):
+        self.providers = {}
         self.system = system
         self.core, self.check = core, check
         self.backend = backend or MarkerRegistry()
+        self.proposal_check = None
         self.profile = sha(str(core.path.parent.resolve()))
         self.history_profile = sha(str(imported_from.resolve())) if imported_from else self.profile
+
+    def register_provider(self, action, provider):
+        if action in self.providers or action == "set_probe_dword":
+            raise ValueError("conflict")
+        self.providers[action] = provider
+
+    def prepare_provider(self, action, key, fingerprint, build, epoch):
+        if action not in self.providers:
+            raise ValueError("unsupported")
+        return self._prepare(action, key, fingerprint, build, epoch, provider=True)
 
     def _view(self, db, oid, *, history=False):
         row = db.execute("SELECT * FROM operations WHERE id=?", (oid,)).fetchone()
@@ -76,7 +89,8 @@ class Operations:
             raise ValueError("source_unavailable")
         if sha(row["manifest"]) != row["digest"]:
             raise ValueError("conflict")
-        plan = Plan.model_validate_json(row["manifest"])
+        model = FilePlan if json.loads(row["manifest"]).get("version") == 2 else Plan
+        plan = model.model_validate_json(row["manifest"])
         allowed = (self.profile, self.history_profile) if history else (self.profile,)
         if plan.operation_id != oid or plan.profile not in allowed:
             raise ValueError("permission_denied")
@@ -116,11 +130,35 @@ class Operations:
         ).fetchall():
             self._finish(db, row[0], "expired", "expired_plan")
 
-    def get(self, oid):
-        self.core.run(self.expire_waiting)
-        return self.core.run(lambda db: self._view(db, oid, history=True))
+    def can_inspect(self, op):
+        if not isinstance(op.plan, FilePlan):
+            return True
+        provider = self.providers.get(op.plan.action)
+        if provider:
+            try:
+                provider.inspect(op.plan)
+                return True
+            except (OSError, ValueError):
+                pass
+        return False
 
-    def page(self, cursor, limit):
+    def get(self, oid, remote=False):
+        self.core.run(self.expire_waiting)
+        op = self.core.run(lambda db: self._view(db, oid, history=True))
+        if remote and not self.can_inspect(op):
+            raise ValueError("permission_denied")
+        return op
+
+    def local_details(self, oid):
+        op = self.get(oid)
+        data = op.model_dump(mode="json")
+        provider = self.providers.get(op.plan.action)
+        if provider:
+            data["file_results"] = provider.report(op)
+            data["cleanup_targets"] = provider.targets(op.plan)
+        return data
+
+    def page(self, cursor, limit, remote=False):
         def fetch(db):
             self.expire_waiting(db)
             rows = db.execute(
@@ -129,16 +167,18 @@ class Operations:
             ).fetchall()
             items = [self._view(db, r["id"], history=True) for r in rows[:limit]]
             return {
-                "items": items,
+                "items": [op for op in items if not remote or self.can_inspect(op)],
                 "next_cursor": rows[limit - 1][0] if len(rows) > limit else None,
             }
 
         return self.core.run(fetch)
 
-    def _prepare(self, kind, key, payload, build, epoch):
-        def insert(db):
+    def _prepare(self, kind, key, payload, build, epoch, *, provider=False, proposal=None, authorize=None):
+        def existing(db):
             self.expire_waiting(db)
             self.check(epoch)
+            if authorize:
+                authorize()
             old = db.execute(
                 "SELECT id,payload FROM operations WHERE owner=? AND kind=? AND request_key=?",
                 (self.profile, kind, key),
@@ -146,7 +186,10 @@ class Operations:
             if old:
                 if old["payload"] != canonical(payload):
                     raise ValueError("conflict")
-                return self._view(db, old["id"])
+                previous = self._view(db, old["id"])
+                if not self.can_inspect(previous):
+                    raise ValueError("permission_denied")
+                return previous
             if (
                 db.execute(
                     "SELECT count(*) FROM operations WHERE state='awaiting_approval'"
@@ -154,20 +197,43 @@ class Operations:
                 >= 16
             ):
                 raise ValueError("queue_full")
-            scope, steps, parent = build(db)
-            if not steps:
-                raise ValueError("conflict")
-            plan = Plan(
-                operation_id=uuid4().hex,
-                profile=self.profile,
-                scope=scope,
-                steps=tuple(steps),
-                expires=int(time.time()) + 300,
-                rollback_of=parent,
-                idempotency_key=key,
-                risk="machine_registry" if scope == "machine" else "user_registry",
-                elevation=scope == "machine",
-            )
+            return None
+
+        # Shell discovery and file preconditions may block. Do not retain Core's
+        # writer or its lock while a module prepares its immutable manifest.
+        prepared = None
+        if provider:
+            old = self.core.run(existing)
+            if old:
+                return old
+            prepared = build(uuid4().hex, self.profile, int(time.time()) + 300)
+
+        def insert(db):
+            old = existing(db)
+            if old:
+                return old
+            if provider:
+                plan = prepared
+                steps = plan.steps
+                self.providers[plan.action].authorize(plan, epoch)
+            else:
+                scope, steps, parent = build(db)
+                if not steps:
+                    raise ValueError("conflict")
+                expires = int(time.time()) + 300
+                if proposal:
+                    expires = min(expires, int(proposal["expires"]))
+                plan = Plan(
+                    operation_id=uuid4().hex,
+                    profile=self.profile,
+                    scope=scope,
+                    steps=tuple(steps),
+                    expires=expires,
+                    rollback_of=parent,
+                    idempotency_key=key,
+                    risk="machine_registry" if scope == "machine" else "user_registry",
+                    elevation=scope == "machine",
+                )
             raw = canonical(plan.model_dump(mode="json"))
             self.check(epoch)
             db.execute(
@@ -187,12 +253,26 @@ class Operations:
                 "INSERT INTO operation_steps VALUES (?,?,'pending')",
                 [(plan.operation_id, i) for i in range(len(steps))],
             )
+            if proposal:
+                authorize()
+                db.execute("INSERT INTO operation_proposals VALUES (?,?,?,?,?,?)",
+                    (plan.operation_id,sha(raw),proposal["id"],proposal["provider"],proposal["observed"],proposal["reason"]))
             audit(db, "operation.prepared", plan.operation_id)
             return self._view(db, plan.operation_id)
 
-        return self.core.run(insert)
+        try:
+            op = self.core.run(insert)
+        finally:
+            # Also remove staged text if two concurrent requests bound the same key.
+            if prepared is not None and not self.core.run(
+                lambda db: db.execute(
+                    "SELECT 1 FROM operations WHERE id=?", (prepared.operation_id,)
+                ).fetchone()
+            ):
+                self.providers[kind].discard(prepared.operation_id)
+        return op
 
-    def prepare(self, key, scope: Scope, slots: list[Slot], value: Value, epoch):
+    def prepare(self, key, scope: Scope, slots: list[Slot], value: Value, epoch, *, proposal=None, authorize=None):
         if len(set(slots)) != len(slots) or (scope == "machine" and len(slots) != 1):
             raise ValueError("invalid_argument")
 
@@ -204,9 +284,18 @@ class Operations:
                     steps.append(Step(slot=slot, before=before, after=value))
             return scope, steps, None
 
-        return self._prepare("set", key, [scope, sorted(slots), value], build, epoch)
+        return self._prepare("initiative_set" if proposal else "set", key, [scope, sorted(slots), value], build, epoch, proposal=proposal, authorize=authorize)
 
     def rollback(self, oid, key, epoch):
+        op = self.get(oid)
+        if op.plan.profile != self.profile:
+            raise ValueError("permission_denied")
+        if isinstance(op.plan, FilePlan):
+            provider = self.providers.get(op.plan.action)
+            if provider is None:
+                raise ValueError("unsupported")
+            return provider.rollback(self, op, key, epoch)
+
         def build(db):
             op = self._view(db, oid)
             if op.state not in ("succeeded", "partially_succeeded", "cancelled"):
@@ -242,6 +331,25 @@ class Operations:
         )
         audit(db, "operation." + state, oid)
 
+    def center(self, compact=False, before=0, *, pending_only=False):
+        def read(db):
+            self.expire_waiting(db)
+            pending = db.execute("SELECT count(*) FROM operations WHERE owner=? AND state='awaiting_approval'",
+                                 (self.profile,)).fetchone()[0]
+            limit = 3 if compact else 20
+            rows = db.execute("""SELECT o.id,o.rowid AS sequence,p.source,p.observed,p.reason,p.event_id,
+                (SELECT at FROM audit WHERE event='operation.prepared' AND object_id=o.id ORDER BY id LIMIT 1) AS proposed_at
+                FROM operations o LEFT JOIN operation_proposals p ON o.id=p.operation_id AND o.digest=p.digest
+                WHERE o.owner=? AND (?=0 OR o.state='awaiting_approval') AND (?=0 OR o.rowid<?)
+                ORDER BY o.rowid DESC LIMIT ?""",(self.profile,int(compact or pending_only),before,before,limit+1)).fetchall()
+            items = []
+            for row in rows[:limit]:
+                op = self._view(db,row["id"])
+                items.append(dict(op.model_dump(mode="json"), source=row["source"], observed=row["observed"],
+                                  reason=row["reason"], event_id=row["event_id"], proposed_at=row["proposed_at"]))
+            return dict(pending=pending,items=items,next_cursor=rows[limit-1]["sequence"] if len(rows)>limit else None)
+        return self.core.run(read)
+
     def activity(self):
         def fetch(db):
             rows = db.execute(
@@ -265,11 +373,15 @@ class Operations:
                     continue
                 goal = "Откат" if op.plan.rollback_of else "Изменение"
                 hive = "HKLM" if op.plan.elevation else "HKCU"
-                slots = ", ".join(step.slot for step in op.plan.steps)
+                if isinstance(op.plan, FilePlan):
+                    title = f"Файловая операция · {len(op.plan.steps)}"
+                else:
+                    slots = ", ".join(step.slot for step in op.plan.steps)
+                    title = f"{goal} DWORD {hive} · {slots}"
                 items.append(
                     {
                         "id": op.plan.operation_id,
-                        "title": f"{goal} DWORD {hive} · {slots}",
+                        "title": title,
                         "state": op.state,
                         "verified": op.steps.count("applied"),
                         "total": len(op.steps),
@@ -280,15 +392,25 @@ class Operations:
 
         return self.core.run(fetch)
 
-    def pending(self):
+    def pending(self, review_id=None, *, local_details=False):
         def fetch(db):
             for row in db.execute(
-                "SELECT id,epoch FROM operations WHERE state='awaiting_approval' ORDER BY rowid"
+                """SELECT id,epoch FROM operations WHERE state='awaiting_approval' AND
+                   (id=? OR NOT EXISTS (SELECT 1 FROM operation_proposals WHERE operation_id=operations.id))
+                   ORDER BY (id=?) DESC,rowid""",(review_id,review_id)
             ).fetchall():
                 try:
                     op = self._view(db, row[0])
-                    self._authorize(op, row[1])
-                    return op.model_dump(mode="json")
+                    self._authorize(db, op, row[1])
+                    data = op.model_dump(mode="json")
+                    if local_details and isinstance(op.plan, FilePlan):
+                        data["cleanup_targets"] = self.providers[
+                            op.plan.action
+                        ].targets(op.plan)
+                        data["file_preview"] = self.providers[op.plan.action].preview(
+                            op.plan
+                        )
+                    return data
                 except ValueError as exc:
                     reason = str(exc)
                     self._finish(
@@ -301,10 +423,30 @@ class Operations:
 
         return self.core.run(fetch)
 
-    def _authorize(self, op, epoch):
+    def _authorize(self, db, op, epoch):
         self.check(epoch)
-        if op.plan.expires <= time.time():
+        if isinstance(op.plan, FilePlan):
+            provider = self.providers.get(op.plan.action)
+            if provider is None:
+                raise ValueError("unsupported")
+            provider.authorize(op.plan, epoch)
+        deadline = op.plan.expires
+        if (
+            isinstance(op.plan, FilePlan)
+            and op.state == "running"
+            and op.plan.steps[0].method == "cleanup_batch"
+        ):
+            deadline += min(24 * 3600, op.plan.steps[0].target_count * 2)
+        if deadline <= time.time():
             raise ValueError("expired_plan")
+        proposal = db.execute("SELECT event_id,digest FROM operation_proposals WHERE operation_id=?",
+                              (op.plan.operation_id,)).fetchone()
+        if proposal:
+            if proposal["digest"] != op.digest:
+                raise ValueError("conflict")
+            if self.proposal_check is None:
+                raise ValueError("source_unavailable")
+            self.proposal_check(proposal["event_id"])
 
     def decide(self, oid, digest, allow):
         def decide(db):
@@ -318,7 +460,7 @@ class Operations:
             epoch = db.execute(
                 "SELECT epoch FROM operations WHERE id=?", (oid,)
             ).fetchone()[0]
-            self._authorize(op, epoch)
+            self._authorize(db, op, epoch)
             task = uuid4().hex
             db.execute(
                 "INSERT INTO jobs(id,owner,kind,params,state,created,updated) VALUES (?,?,'operation',?,'queued',?,?)",
@@ -332,11 +474,13 @@ class Operations:
 
         self.core.run(decide)
 
-    def cancel(self, oid, authorize=None):
+    def cancel(self, oid, authorize=None, remote=False):
         def stop(db):
             if authorize:
                 authorize()
             op = self._view(db, oid)
+            if remote and not self.can_inspect(op):
+                raise ValueError("permission_denied")
             if op.state == "running":
                 db.execute(
                     "UPDATE jobs SET cancel_requested=1 WHERE id=?", (op.task_id,)
@@ -361,6 +505,18 @@ class Operations:
                         zip(op.plan.steps, op.steps, strict=True)
                     ):
                         if status == "intent":
+                            if isinstance(op.plan, FilePlan):
+                                handler = self.providers.get(op.plan.action)
+                                seen = (
+                                    handler.reconcile(op.plan, i)
+                                    if handler
+                                    else "unknown"
+                                )
+                                db.execute(
+                                    "UPDATE operation_steps SET state=? WHERE operation_id=? AND ordinal=?",
+                                    ("observed_" + seen, row[0], i),
+                                )
+                                continue
                             current = self.backend.read(op.plan.scope, s.slot)
                             seen = (
                                 "before"
@@ -394,7 +550,7 @@ class Operations:
         if not oid:
             return
 
-        def check(db):
+        def check(db, starting=False):
             op = self._view(db, oid)
             row = db.execute(
                 "SELECT o.epoch,o.decision_hash,j.cancel_requested FROM operations o JOIN jobs j ON j.id=o.task_id WHERE o.id=?",
@@ -404,7 +560,9 @@ class Operations:
                 raise ValueError("cancelled")
             if row[1] != op.digest:
                 raise ValueError("conflict")
-            self._authorize(op, row[0])
+            if starting and op.plan.expires <= time.time():
+                raise ValueError("expired_plan")
+            self._authorize(db, op, row[0])
             return op
 
         def verify(scope, step):
@@ -416,8 +574,9 @@ class Operations:
                 raise ValueError("needs_review")
 
         completed = 0
+        partial = False
         try:
-            op = self.core.run(check)
+            op = self.core.run(check, True)
             for i, s in enumerate(op.plan.steps):
 
                 def intent(db, i=i):
@@ -428,35 +587,53 @@ class Operations:
                     )
                     audit(db, f"step.{i}.intent", oid)
 
-                if self.backend.read(op.plan.scope, s.slot) != s.before:
-                    raise ValueError("stale_target")
-                self.system.run(
-                    lambda db, s=s: db.execute(
-                        "INSERT INTO marker_recovery VALUES (?,?,?,?)",
-                        (oid, op.digest, s.slot, s.before),
+                outcome = "applied"
+                if isinstance(op.plan, FilePlan):
+                    self.core.run(intent)
+                    outcome = self.providers[op.plan.action].apply(
+                        op.plan, i, lambda: self.core.run(check)
                     )
-                )
-                self.core.run(intent)
-                self.backend.apply(op.plan, s, op.digest, lambda: self.core.run(check))
+                else:
+                    if self.backend.read(op.plan.scope, s.slot) != s.before:
+                        raise ValueError("stale_target")
+                    self.system.run(
+                        lambda db, s=s: db.execute(
+                            "INSERT INTO marker_recovery VALUES (?,?,?,?)",
+                            (oid, op.digest, s.slot, s.before),
+                        )
+                    )
+                    self.core.run(intent)
+                    self.backend.apply(
+                        op.plan, s, op.digest, lambda: self.core.run(check)
+                    )
 
-                verify(op.plan.scope, s)
+                    verify(op.plan.scope, s)
 
                 def record(db, i=i):
                     db.execute(
-                        "UPDATE operation_steps SET state='applied' WHERE operation_id=? AND ordinal=?",
-                        (oid, i),
+                        "UPDATE operation_steps SET state=? WHERE operation_id=? AND ordinal=?",
+                        (outcome, oid, i),
                     )
                     db.execute(
                         "UPDATE jobs SET checkpoint=?,updated=? WHERE id=?",
                         (i + 1, now(), task),
                     )
-                    audit(db, f"step.{i}.applied", oid)
+                    audit(db, f"step.{i}.{outcome}", oid)
 
                 self.core.run(record)
-                completed += 1
-            for step in op.plan.steps:
-                verify(op.plan.scope, step)
-            self.core.run(self._finish, oid, "succeeded")
+                completed += int(outcome == "applied")
+                partial |= outcome == "partial"
+            if not isinstance(op.plan, FilePlan):
+                for step in op.plan.steps:
+                    verify(op.plan.scope, step)
+            state = (
+                "succeeded"
+                if completed == len(op.plan.steps)
+                else "partially_succeeded"
+                if completed or partial
+                else "failed"
+            )
+            self.core.run(self._finish, oid, state)
         except (ValueError, OSError, pysqlite3.Error) as exc:
             error = str(exc) if str(exc) in SAFE_ERRORS else "needs_review"
             state = (

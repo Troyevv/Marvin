@@ -180,6 +180,9 @@ class Diagnostics(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await self.finish(task))["state"], "succeeded")
         store = self.stores["system"]
         pg = store.run(history.page, task, "storage", 0, 2, "VOLUME")
+        saved = self.system.dashboard_snapshot()
+        self.assertEqual(saved["category"], "storage")
+        self.assertEqual(datetime.fromisoformat(saved["completed_at"]), pg.snapshot.completed_at)
         self.assertEqual(pg.snapshot.status, "partial")
         self.assertEqual([r.name for r in pg.items], ["volume0", "volume1"])
         self.assertEqual(

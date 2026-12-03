@@ -11,9 +11,9 @@ from marvin.core.config import atomic_write
 
 
 class SubscriptionFile:
-    def __init__(self, directory, *, briefing=False):
+    def __init__(self, directory, *, briefing=False, proactive=False):
         self.path = directory / (
-            "dot-briefing-subscription.bin" if briefing else "dot-subscription.bin"
+            "dot-proactive-subscription.bin" if proactive else "dot-briefing-subscription.bin" if briefing else "dot-subscription.bin"
         )
 
     def clear(self):

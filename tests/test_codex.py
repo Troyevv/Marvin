@@ -76,6 +76,45 @@ class AdapterTests(unittest.IsolatedAsyncioTestCase):
             while not self.module.active.partial:
                 await asyncio.sleep(0.01)
 
+    async def test_event_delegation_uses_existing_isolated_provider(self):
+        from datetime import UTC, datetime, timedelta
+        import secrets
+        from marvin.core.catalog import CATALOG
+        from marvin.core.observations import Observation
+        from marvin.dot.events import Requests, Subscription
+        from marvin.dot.proactive import Correlation
+        from marvin.dot.service import Service
+
+        self.access.module("dot",True)
+        self.access.configure({"dot_proactive","dot_delegate","dot_read","codex_observations","codex"})
+        store=Store(self.root,"dot")
+        self.addCleanup(store.close)
+        engine=Requests(Service(store,self.jobs.core),self.probe.check,authority=self.access.grant_identity).proactive
+        engine.registry,engine.codex=CATALOG.events,self.module
+        engine.configure(dict(level="active",categories=["development"],delegate=True,delegate_categories=["development"],
+                              debounce=0,quiet_start=0,quiet_end=0))
+        engine.sub=Subscription("test","https://example.org/receiver",secrets.token_bytes(32),
+                                self.probe.check("dot_proactive"),time.time()+300,
+                                correlation_key=secrets.token_bytes(32),grant_id=self.access.grant_identity("dot_proactive"))
+        now=datetime.now(UTC)
+        obs=Observation(schema_version=1,source_event_id="normal-task",subject_id="normal-task",kind="codex.task_completed",
+                        position=1,historical=False,transition="point",observed_at=now,expires_at=now+timedelta(minutes=5),
+                        facts={"duration_seconds":1.25})
+        CATALOG.events.bind("codex",engine.receive)(obs)
+        data=store.run(engine.claim,engine.sub)["data"]
+        correlation=Correlation(**{k:data[k] for k in Correlation.model_fields})
+        self.module.refresh()
+        await self.module.discovery
+        task=await engine.delegation.start(correlation,"analyze_technical_event","low")
+        retry=await engine.delegation.start(correlation,"analyze_technical_event","low")
+        self.assertEqual(task.task_id,retry.task_id)
+        await asyncio.gather(*engine.delegation.watchers)
+        completed=engine.delegation.lookup(correlation.event_id)
+        self.assertEqual(completed["state"],"succeeded")
+        self.assertTrue(completed["result"])
+        self.assertFalse(self.module.repository_route().analysis)
+        self.assertFalse(self.module.repository_route().create_pr)
+
     async def test_text_continue_stream_and_replay(self):
         self.scenario = "wait"
         args = {"idempotency_key": "retry", "prompt": "first"}
