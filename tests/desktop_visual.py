@@ -74,7 +74,6 @@ def run(panel, out, spin, wait, remote, click, visual_item):
     target = next(
         r for r in panel.desktop_targets if r["label"] == "Тестовое окно Marvin"
     )
-    shot("fixture-original", panel.fixture)
     monitor = next(r for r in panel.desktop_targets if r["kind"] == "display")
     click(win, "display-" + monitor["id"])
     assert panel.desktop_filter == monitor["id"]
@@ -104,6 +103,7 @@ def run(panel, out, spin, wait, remote, click, visual_item):
 
     job = request()
     wait(lambda: panel.desktop_info.get("phase") == "consent")
+    shot("fixture-original", panel.fixture)
     shot("04-consent")
     shot("consent-original", panel.consent)
     click(panel.consent, "approveDecision")

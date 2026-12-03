@@ -410,7 +410,7 @@ ColumnLayout {
         Txt {
             visible: !desk.history.length
             Layout.fillWidth: true
-            text: "Пока нет запросов. Здесь появятся цель, результат и время обработки."
+            text: "Завершённых запросов пока нет. Здесь появятся цель, результат и время обработки."
             color: Theme.muted
         }
         Repeater {

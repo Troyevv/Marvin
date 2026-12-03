@@ -465,7 +465,8 @@ ApplicationWindow {
         transientParent: null
         flags: Qt.Window | Qt.WindowTitleHint | Qt.WindowCloseButtonHint
         property string code: ""
-        title: "Marvin R1.1 · Тестовое окно"
+        property bool desktopMode: false
+        title: desktopMode ? "Desktop · Тестовое окно" : "Marvin R1.1 · Тестовое окно"
         width: 480
         height: 260
         color: Theme.bg
@@ -474,7 +475,7 @@ ApplicationWindow {
             anchors.centerIn: parent
             spacing: 15
             Txt {
-                text: "Marvin R1.1  ·  " + fixtureWindow.code
+                text: (fixtureWindow.desktopMode ? "Desktop" : "Marvin R1.1") + "  ·  " + fixtureWindow.code
                 size: 26
                 strong: true
             }

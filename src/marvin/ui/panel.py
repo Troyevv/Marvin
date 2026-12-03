@@ -805,6 +805,7 @@ class RuntimePanel(QObject):
                     if not protect_consent(int(self.consent.winId())):
                         raise ValueError("unsupported")
                 else:
+                    self.fixture.setProperty("desktopMode", False)
                     self.fixture.show()
                 self.fixture.setProperty("code", secrets.token_hex(4).upper())
                 self.capture_request = req
@@ -1316,6 +1317,7 @@ class RuntimePanel(QObject):
 
     @Slot()
     def showCaptureFixture(self):
+        self.fixture.setProperty("desktopMode", True)
         self.fixture.show()
         self.fixture.raise_()
 

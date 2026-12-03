@@ -107,9 +107,9 @@ class DesktopCapture:
                 approved_at = time.monotonic()
                 if allowed is not True:
                     raise ValueError("permission_denied")
+                self.phase = "capturing"
                 recheck()
                 verify(bound, await self.inventory(bool(bound.window)))
-                self.phase = "capturing"
                 png, stamps, metrics = await self.acquire(
                     bound, epoch, min(deadline, time.monotonic() + 8)
                 )

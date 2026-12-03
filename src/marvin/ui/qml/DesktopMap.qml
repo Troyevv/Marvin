@@ -190,11 +190,12 @@ Rectangle {
                     }
                 }
                 Column {
-                    anchors.centerIn: parent
+                    anchors.left: parent.left
+                    anchors.top: parent.top
+                    anchors.margins: 6
                     visible: parent.width >= 95 && parent.height >= 48
                     spacing: 2
                     Txt {
-                        anchors.horizontalCenter: parent.horizontalCenter
                         text: monitor.modelData.label
                         strong: true
                         size: 17
@@ -202,7 +203,6 @@ Rectangle {
                         styleColor: Theme.bg
                     }
                     Txt {
-                        anchors.horizontalCenter: parent.horizontalCenter
                         text: monitor.b.width + " × " + monitor.b.height
                         color: Theme.text
                         size: 13
