@@ -268,6 +268,8 @@ class RuntimePanel(QObject):
         try:
             value = future.result()
         except Exception as exc:
+            if key == "codex_refresh":
+                self.codexCheckReady.emit({})
             if key in {"status", "events"} and str(exc) == "runtime_busy":
                 return
             if key in {"status", "events"}:

@@ -104,6 +104,20 @@ jobs:
           QT_QUICK_BACKEND: software
           MARVIN_CODEX_CAPTURES: ${{ runner.temp }}/codex-captures
         run: uv run --no-sync python tests/visual/codex.py
+      - name: Record automatic and manual checks in both Windows profiles
+        if: runner.os == 'Windows' && matrix.client == '0.0.21'
+        working-directory: 'Marvin исходники'
+        env:
+          QT_QPA_PLATFORM: windows
+          QT_QUICK_BACKEND: software
+        run: uv run --no-sync --with imageio-ffmpeg python tests/visual/codex_connection.py "${{ runner.temp }}/codex-connection"
+      - name: Publish Codex connection recordings and observed stages
+        if: runner.os == 'Windows' && matrix.client == '0.0.21'
+        uses: actions/upload-artifact@v4
+        with:
+          name: R1.5-Windows-Codex-connection
+          path: ${{ runner.temp }}/codex-connection
+          if-no-files-found: error
       - name: Publish full-resolution Codex screenshots
         if: runner.os == 'Windows' && matrix.client == '0.0.21'
         uses: actions/upload-artifact@v4

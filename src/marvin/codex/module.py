@@ -35,13 +35,22 @@ CHECK_INTERVAL = 60
 BACKOFF = (2, 4, 8, 16, 32, 60)
 STAGES = {
     "proxy": "Проверка прокси",
-    "locating": "Поиск Codex", "version": "Проверка версии", "starting": "Запуск App Server",
-    "handshake": "Инициализация протокола", "account": "Проверка авторизации",
-    "models": "Получение моделей и reasoning", "limits": "Получение лимитов",
-    "sandbox": "Проверка безопасного режима", "ready": "Готов к работе",
-    "reconnecting": "Переподключение", "error": "Проверка завершена", "off": "Модуль выключен",
+    "locating": "Поиск Codex",
+    "version": "Проверка версии",
+    "starting": "Запуск App Server",
+    "handshake": "Инициализация протокола",
+    "account": "Проверка авторизации",
+    "models": "Получение моделей и reasoning",
+    "limits": "Получение лимитов",
+    "sandbox": "Проверка безопасного режима",
+    "ready": "Готов к работе",
+    "reconnecting": "Переподключение",
+    "error": "Проверка завершена",
+    "off": "Модуль выключен",
 }
 CHECK_HELP = {
+    "startup.config": "App Server отклонил конфигурацию Codex при запуске. Проверьте config.toml штатным CLI.",
+    "startup.access": "App Server сообщил об отказе в доступе при запуске. Проверьте права текущего пользователя.",
     "process.elevated": "Запустите Marvin из обычной пользовательской сессии Windows.",
     "account.route": "Конфигурация меняет маршрут учётной записи. Требуется штатный провайдер OpenAI.",
     "config.mcp_enabled": "App Server не подтвердил отключение пользовательских инструментов в дочернем процессе.",
@@ -88,7 +97,8 @@ class Codex(Module):
         if self.store is None:
             raise ValueError("storage_unavailable")
         preferences = await asyncio.to_thread(
-            self.store.run, lambda db: dict(db.execute("SELECT name,value FROM preferences"))
+            self.store.run,
+            lambda db: dict(db.execute("SELECT name,value FROM preferences")),
         )
         self.selection.update({key: preferences.get(key) for key in self.selection})
         if "route" in preferences:
@@ -187,10 +197,14 @@ class Codex(Module):
             return
         self.record(dict(self.observation, reason=client.failure or "codex_transport"))
         self.detail_code = "stdio.closed"
-        self.retry()
+        if client.failure in (None, "codex_transport"):
+            self.retry()
+        else:
+            self.transition("error")
+            self.schedule(CHECK_INTERVAL)
 
     def retry(self):
-        delay = BACKOFF[min(self.failures, len(BACKOFF)-1)]
+        delay = BACKOFF[min(self.failures, len(BACKOFF) - 1)]
         self.failures = min(self.failures + 1, len(BACKOFF))
         self.transition("reconnecting")
         self.schedule(delay)
@@ -216,15 +230,24 @@ class Codex(Module):
                     self.connection = client
                     keep = True
                     client.reader.add_done_callback(lambda _: self.lost(client))
-        except Exception as exc:  # isolate optional provider failures
+        except Exception as exc:  # noqa: BLE001 - isolate optional provider failures
             data.update(client.public_data)
             data["reason"] = safe_error(exc)
-            self.detail_code = exc.check if isinstance(exc, PolicyFailure) else client.last_rpc or self.stage
+            self.detail_code = (
+                exc.check
+                if isinstance(exc, PolicyFailure)
+                else client.startup_check or client.last_rpc or self.stage
+            )
         finally:
             if not keep:
                 await client.close()
         self.record(data)
-        if self.supervised and data.get("reason") in {"codex_transport","timeout","codex_proxy","codex_proxy_upstream"}:
+        if self.supervised and data.get("reason") in {
+            "codex_transport",
+            "timeout",
+            "codex_proxy",
+            "codex_proxy_upstream",
+        }:
             self.retry()
         else:
             self.failures = 0
@@ -232,11 +255,18 @@ class Codex(Module):
             self.schedule(CHECK_INTERVAL)
 
     def connection_view(self):
-        return {"stage": self.stage, "label": STAGES[self.stage], "attempt": self.attempt,
-                "checking": self.stage not in {"ready","error","off","reconnecting"},
-                "last_connected_at":self.last_connected, "check":self.detail_code,
-                "trace":self.trace.copy(),
-                "retry_in":max(0, round(self.retry_at-time.monotonic())) if self.stage=="reconnecting" and self.retry_at else None}
+        return {
+            "stage": self.stage,
+            "label": STAGES[self.stage],
+            "attempt": self.attempt,
+            "checking": self.stage not in {"ready", "error", "off", "reconnecting"},
+            "last_connected_at": self.last_connected,
+            "check": self.detail_code,
+            "trace": self.trace.copy(),
+            "retry_in": max(0, round(self.retry_at - time.monotonic()))
+            if self.stage == "reconnecting" and self.retry_at
+            else None,
+        }
 
     def record(self, data):
         self.checked = time.monotonic()
@@ -245,7 +275,12 @@ class Codex(Module):
     def reason(self):
         if self.state != "running":
             return "module_disabled"
-        if self.supervised and self.stage not in {"ready", "off", "error", "reconnecting"}:
+        if self.supervised and self.stage not in {
+            "ready",
+            "off",
+            "error",
+            "reconnecting",
+        }:
             return "codex_checking"
         if not self.checked or time.monotonic() - self.checked > TTL:
             return "codex_stale"
@@ -283,10 +318,16 @@ class Codex(Module):
         if base and self.detail_code:
             detail = CHECK_HELP.get(self.detail_code)
             if ".feature." in self.detail_code:
-                detail = "Не подтверждено отключение возможности " + self.detail_code.rsplit(".", 1)[-1] + "."
+                detail = (
+                    "Не подтверждено отключение возможности "
+                    + self.detail_code.rsplit(".", 1)[-1]
+                    + "."
+                )
             elif not detail and self.detail_code.startswith("config."):
                 detail = "Проверьте параметр конфигурации " + self.detail_code[7:] + "."
-            return " ".join(part for part in (base, detail, f"[{self.detail_code}]") if part)
+            return " ".join(
+                part for part in (base, detail, f"[{self.detail_code}]") if part
+            )
         return base
 
     def availability(self):
@@ -606,7 +647,11 @@ class Codex(Module):
                 else "failed"
             )
             if error in ERRORS or error == "timeout":
-                self.detail_code = exc.check if isinstance(exc, PolicyFailure) else client.last_rpc or "starting"
+                self.detail_code = (
+                    exc.check
+                    if isinstance(exc, PolicyFailure)
+                    else client.last_rpc or "starting"
+                )
                 self.record(dict(self.observation | client.public_data, reason=error))
         finally:
             if not work.done():

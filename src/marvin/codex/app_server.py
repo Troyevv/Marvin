@@ -125,12 +125,18 @@ def executable():
         raise ValueError("codex_missing")
     roots = [Path(v) for v in os.get_exec_path() if v and Path(v).is_absolute()]
     if windows:
-        for key, tail in (("APPDATA", "npm"), ("LOCALAPPDATA", "Programs/OpenAI/Codex/bin"),
-                          ("ProgramFiles", "nodejs"), ("NPM_CONFIG_PREFIX", "")):
+        for key, tail in (
+            ("APPDATA", "npm"),
+            ("LOCALAPPDATA", "Programs/OpenAI/Codex/bin"),
+            ("ProgramFiles", "nodejs"),
+            ("NPM_CONFIG_PREFIX", ""),
+        ):
             if value := os.environ.get(key):
                 roots.append(Path(value) / tail)
     else:
-        roots.extend([Path.home() / ".local/bin", Path("/usr/local/bin"), Path("/usr/bin")])
+        roots.extend(
+            [Path.home() / ".local/bin", Path("/usr/local/bin"), Path("/usr/bin")]
+        )
     for root in dict.fromkeys(roots):
         if not root.is_absolute():
             continue
@@ -144,8 +150,12 @@ def executable():
         for package in packages:
             platform = "win32" if windows else "linux"
             pattern = f"codex-{platform}-*/vendor/*/bin/{suffix}"
-            candidates = {f.resolve() for parent in (package / "node_modules/@openai", package.parent)
-                          for f in parent.glob(pattern) if native(f)}
+            candidates = {
+                f.resolve()
+                for parent in (package / "node_modules/@openai", package.parent)
+                for f in parent.glob(pattern)
+                if native(f)
+            }
             if len(candidates) == 1:
                 return str(candidates.pop())
     raise ValueError("codex_missing")
@@ -182,20 +192,31 @@ def verify_route(config):
     for name in ("respect_system_proxy", "system_proxy_fallback"):
         if (config.get("features") or {}).get(name) is not False:
             raise PolicyFailure("config.feature." + name)
-    if (config.get("forced_login_method") != "chatgpt"
+    if (
+        config.get("forced_login_method") != "chatgpt"
         or config.get("model_provider", "openai") != "openai"
         or config.get("openai_base_url")
         or "openai" in (config.get("model_providers") or {})
-        or config.get("chatgpt_base_url") not in (None, "https://chatgpt.com/backend-api/", "https://chatgpt.com/backend-api")):
+        or config.get("chatgpt_base_url")
+        not in (
+            None,
+            "https://chatgpt.com/backend-api/",
+            "https://chatgpt.com/backend-api",
+        )
+    ):
         raise PolicyFailure("account.route")
 
 
 def verify_config(config):
     verify_route(config)
     profile = (config.get("permissions") or {}).get(PROFILE) or {}
-    if config.get("default_permissions") != PROFILE or any(profile.get(k) for k in ("extends", "credentials", "workspace_roots")):
+    if config.get("default_permissions") != PROFILE or any(
+        profile.get(k) for k in ("extends", "credentials", "workspace_roots")
+    ):
         raise PolicyFailure("config.profile")
-    filesystem = {k: v for k,v in (profile.get("filesystem") or {}).items() if v is not None}
+    filesystem = {
+        k: v for k, v in (profile.get("filesystem") or {}).items() if v is not None
+    }
     if filesystem != {":workspace_roots": "read"}:
         raise PolicyFailure("config.filesystem")
     if (profile.get("network") or {}).get("enabled") is not False:
@@ -206,8 +227,15 @@ def verify_config(config):
     for name in DISABLED:
         if (config.get("features") or {}).get(name) is not False:
             raise PolicyFailure("config.feature." + name)
-    for key in ("model_providers","notify","model_catalog_json","model_instructions_file",
-                "experimental_thread_store_endpoint","otel","rollout_trace"):
+    for key in (
+        "model_providers",
+        "notify",
+        "model_catalog_json",
+        "model_instructions_file",
+        "experimental_thread_store_endpoint",
+        "otel",
+        "rollout_trace",
+    ):
         if config.get(key):
             raise PolicyFailure("config." + key)
     if (config.get("agents") or {}).get("enabled") is not False:
@@ -243,6 +271,7 @@ class AppServer:
 
     def reset_transport(self):
         self.bridge = None
+        self.stderr_reader = self.startup_check = None
         self.proc = self.reader = self.directory = None
         self.pending = {}
         self.sequence = 0
@@ -261,8 +290,13 @@ class AppServer:
         if elevated():
             raise PolicyFailure("process.elevated")
         binary = await asyncio.to_thread(executable)
-        self.public_data["installation"] = ("override" if os.environ.get("MARVIN_CODEX_EXECUTABLE")
-            else "npm" if "node_modules" in Path(binary).parts else "native")
+        self.public_data["installation"] = (
+            "override"
+            if os.environ.get("MARVIN_CODEX_EXECUTABLE")
+            else "npm"
+            if "node_modules" in Path(binary).parts
+            else "native"
+        )
         self.report("version")
         # Only the official process owns subscription credentials. Never inherit API keys,
         # tool bridges, override endpoints, runtime IPC or developer/test injection variables.
@@ -283,7 +317,9 @@ class AppServer:
             "DBUS_SESSION_BUS_ADDRESS",
         )
         env = {k: os.environ[k] for k in keys if k in os.environ}
-        env.update(proxy_environment(self.route.url() if self.route.mode == "http" else None))
+        env.update(
+            proxy_environment(self.route.url() if self.route.mode == "http" else None)
+        )
         self.directory = tempfile.TemporaryDirectory(prefix="marvin-codex-")
         try:
             version_process = await asyncio.create_subprocess_exec(
@@ -302,7 +338,10 @@ class AppServer:
                     with suppress(ProcessLookupError):
                         version_process.kill()
                     await version_process.wait()
-            match = re.fullmatch(rb"codex-cli ([0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}(?:-[0-9a-z.-]{1,24})?)\s*", raw)
+            match = re.fullmatch(
+                rb"codex-cli ([0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}(?:-[0-9a-z.-]{1,24})?)\s*",
+                raw,
+            )
             self.version = match.group(1).decode() if match else None
             self.public_data["version"] = self.version
             if self.version != VERSION:
@@ -311,7 +350,9 @@ class AppServer:
                 self.report("proxy")
                 try:
                     async with asyncio.timeout(3):
-                        _, writer = await asyncio.open_connection(self.route.host, self.route.port)
+                        _, writer = await asyncio.open_connection(
+                            self.route.host, self.route.port
+                        )
                         writer.close()
                         await writer.wait_closed()
                 except (OSError, TimeoutError) as exc:
@@ -326,16 +367,25 @@ class AppServer:
                 "--stdio",
                 "--strict-config",
                 *options(),
-                *(("-c", 'windows.sandbox="unelevated"') if self.restricted_windows else ()),
-                *(arg for name in self.disabled_servers for arg in ("-c", f"mcp_servers.{name}.enabled=false")),
+                *(
+                    ("-c", 'windows.sandbox="unelevated"')
+                    if self.restricted_windows
+                    else ()
+                ),
+                *(
+                    arg
+                    for name in self.disabled_servers
+                    for arg in ("-c", f"mcp_servers.{name}.enabled=false")
+                ),
                 cwd=self.directory.name,
                 env=env,
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.DEVNULL,
+                stderr=asyncio.subprocess.PIPE,
                 creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
                 limit=1024 * 1024,
             )
+            self.stderr_reader = asyncio.create_task(self.classify_stderr())
             self.reader = asyncio.create_task(self.read())
             self.report("handshake")
             hello = await self.rpc(
@@ -375,6 +425,8 @@ class AppServer:
             # Drain the killed child before waiting for asyncio to close the pipe.
             await self.proc.stdout.read()
             await self.proc.wait()
+            if self.stderr_reader:
+                await self.stderr_reader
             self.proc = None
         if self.bridge:
             await self.bridge.close()
@@ -382,6 +434,25 @@ class AppServer:
         if self.directory:
             self.directory.cleanup()
             self.directory = None
+
+    async def classify_stderr(self):
+        # Drain even after a match. Retain only a fixed diagnostic identifier.
+        previous = b""
+        while chunk := await self.proc.stderr.read(4096):
+            text = previous + chunk.lower()
+            previous = text[-64:]
+            if not self.startup_check:
+                for marker, code in (
+                    (b"error loading config", "startup.config"),
+                    (b"failed to load configuration", "startup.config"),
+                    (b"toml parse error", "startup.config"),
+                    (b"unknown field", "startup.config"),
+                    (b"permission denied", "startup.access"),
+                    (b"access is denied", "startup.access"),
+                ):
+                    if marker in text:
+                        self.startup_check = code
+                        break
 
     async def send(self, obj):
         if self.failure:
@@ -410,7 +481,14 @@ class AppServer:
                     future = self.pending.get(msg["id"])
                     if future and not future.done():
                         if "error" in msg:
-                            future.set_exception(ValueError(rpc_error(msg["error"])))
+                            code = rpc_error(msg["error"])
+                            if (
+                                code == "codex_transport"
+                                and self.bridge
+                                and self.bridge.failure
+                            ):
+                                code = self.bridge.failure
+                            future.set_exception(ValueError(code))
                         else:
                             future.set_result(msg["result"])
                 elif msg.get("method") in {
@@ -438,7 +516,13 @@ class AppServer:
         seq = self.sequence
         future = self.pending[seq] = asyncio.get_running_loop().create_future()
         try:
-            await self.send({"id": seq, "method": method, **({"params": params} if params is not None else {})})
+            await self.send(
+                {
+                    "id": seq,
+                    "method": method,
+                    **({"params": params} if params is not None else {}),
+                }
+            )
             return await asyncio.wait_for(future, timeout)
         finally:
             self.pending.pop(seq, None)
@@ -517,16 +601,18 @@ class AppServer:
             reason = "codex_model"
         if ordinary_allowed is False or reached or exhausted(limits):
             reason = "codex_limits"
-        self.public_data.update({
-            "version": self.version,
-            "auth": kind or "signed_out",
-            "plan": plan,
-            "models": models,
-            "limits": limits,
-            "limit_buckets": buckets,
-            "ordinary_usage_allowed": ordinary_allowed,
-            "reason": reason,
-        })
+        self.public_data.update(
+            {
+                "version": self.version,
+                "auth": kind or "signed_out",
+                "plan": plan,
+                "models": models,
+                "limits": limits,
+                "limit_buckets": buckets,
+                "ordinary_usage_allowed": ordinary_allowed,
+                "reason": reason,
+            }
+        )
         return dict(self.public_data)
 
     async def config(self):
@@ -539,16 +625,31 @@ class AppServer:
         servers = config.get("mcp_servers") or {}
         if not isinstance(servers, dict) or len(servers) > 32:
             raise PolicyFailure("config.mcp_inventory")
-        if any(not isinstance(v,dict) for v in servers.values()):
+        if any(not isinstance(v, dict) for v in servers.values()):
             raise PolicyFailure("config.mcp_inventory")
         initialize_windows = False
         if os.name == "nt":
             status = (await self.rpc("windowsSandbox/readiness", None)).get("status")
-            initialize_windows = (status == "notConfigured" and not (config.get("windows") or {}).get("sandbox")
-                                  and not any(key in (config.get("features") or {}) for key in ("experimental_windows_sandbox", "enable_elevated_windows_sandbox")))
+            initialize_windows = (
+                status == "notConfigured"
+                and not (config.get("windows") or {}).get("sandbox")
+                and not any(
+                    key in (config.get("features") or {})
+                    for key in (
+                        "experimental_windows_sandbox",
+                        "enable_elevated_windows_sandbox",
+                    )
+                )
+            )
             if status != "ready" and not initialize_windows:
-                raise PolicyFailure("windows.update_required" if status == "updateRequired" else "windows.not_ready")
-        if initialize_windows or any(v.get("enabled") is not False for v in servers.values()):
+                raise PolicyFailure(
+                    "windows.update_required"
+                    if status == "updateRequired"
+                    else "windows.not_ready"
+                )
+        if initialize_windows or any(
+            v.get("enabled") is not False for v in servers.values()
+        ):
             # TOML table overrides merge recursively. An empty table does not mask a user's tools.
             # Restart only the isolated child with explicit per-registration overrides BEFORE thread/start.
             if any(not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", name) for name in servers):
@@ -563,8 +664,9 @@ class AppServer:
             config = await self.config()
             verify_config(config)
             servers = config.get("mcp_servers") or {}
-            if (set(servers) != set(self.disabled_servers)
-                or any(v.get("enabled") is not False for v in servers.values())):
+            if set(servers) != set(self.disabled_servers) or any(
+                v.get("enabled") is not False for v in servers.values()
+            ):
                 raise PolicyFailure("config.mcp_enabled")
             if account and (await self.identity())[2] != account:
                 raise ValueError("codex_account")
@@ -572,7 +674,11 @@ class AppServer:
         if initialize_windows:
             status = (await self.rpc("windowsSandbox/readiness", None)).get("status")
             if status != "ready":
-                raise PolicyFailure("windows.update_required" if status == "updateRequired" else "windows.not_ready")
+                raise PolicyFailure(
+                    "windows.update_required"
+                    if status == "updateRequired"
+                    else "windows.not_ready"
+                )
         await self.verify_features()
         return set(servers)
 
@@ -590,13 +696,19 @@ class AppServer:
             for feature in page["data"]:
                 if feature["name"] in required:
                     if feature["enabled"] is not False:
-                        raise PolicyFailure(("thread.feature." if thread else "effective.feature.") + feature["name"])
+                        raise PolicyFailure(
+                            ("thread.feature." if thread else "effective.feature.")
+                            + feature["name"]
+                        )
                     required.remove(feature["name"])
             cursor = page.get("nextCursor")
             if not cursor:
                 break
         if required or cursor:
-            raise PolicyFailure(("thread.feature." if thread else "effective.feature.") + (min(required) if required else "pagination"))
+            raise PolicyFailure(
+                ("thread.feature." if thread else "effective.feature.")
+                + (min(required) if required else "pagination")
+            )
 
     async def open_thread(self, model, saved_thread=None, image=False):
         self.verified_thread = None
@@ -629,8 +741,14 @@ class AppServer:
             )
         if (reply.get("activePermissionProfile") or {}).get("id") != PROFILE:
             raise PolicyFailure("thread.profile")
-        expected = {"sandbox": {"type": "readOnly", "networkAccess": False}, "approvalPolicy":"never",
-                    "approvalsReviewer":"user","modelProvider":"openai","model":model,"instructionSources":[]}
+        expected = {
+            "sandbox": {"type": "readOnly", "networkAccess": False},
+            "approvalPolicy": "never",
+            "approvalsReviewer": "user",
+            "modelProvider": "openai",
+            "model": model,
+            "instructionSources": [],
+        }
         for key, value in expected.items():
             if reply.get(key) != value:
                 raise PolicyFailure("thread." + key)
@@ -644,10 +762,16 @@ class AppServer:
         if saved_thread and self.thread != saved_thread:
             raise ValueError("codex_protocol")
         await self.verify_features(self.thread)
-        status = await self.rpc("mcpServerStatus/list", {"threadId": self.thread, "detail": "toolsAndAuthOnly", "limit": 64})
+        status = await self.rpc(
+            "mcpServerStatus/list",
+            {"threadId": self.thread, "detail": "toolsAndAuthOnly", "limit": 64},
+        )
         if status.get("nextCursor") or any(
-            row.get("name") not in disabled_servers or row.get("runtimeStatus") != "disabled"
-            or row.get("tools") != {} or row.get("resources") != [] or row.get("resourceTemplates") != []
+            row.get("name") not in disabled_servers
+            or row.get("runtimeStatus") != "disabled"
+            or row.get("tools") != {}
+            or row.get("resources") != []
+            or row.get("resourceTemplates") != []
             for row in status["data"]
         ):
             raise PolicyFailure("thread.mcp_inventory")

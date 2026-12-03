@@ -19,7 +19,6 @@ Set-Location -LiteralPath '$root'
 [IO.File]::WriteAllText('$status', [string]`$LASTEXITCODE)
 "@
 $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($commands))
-$action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -EncodedCommand $encoded"
 # Hosted runners can keep an administrator token even at RunLevel Limited.
 # A disposable local standard account exercises the same non-admin check as a desktop user.
 $user = "mrv" + [guid]::NewGuid().ToString('N').Substring(0,12)
@@ -35,17 +34,16 @@ try {
     }
     & icacls $dir /grant ("${trustee}:(OI)(CI)M") | Out-Null
     if ($LASTEXITCODE) { throw 'Cannot prepare test output directory' }
-    Register-ScheduledTask -TaskName $name -Action $action -User "$env:COMPUTERNAME\$user" -Password $password -RunLevel Limited | Out-Null
-    Start-ScheduledTask -TaskName $name
-    $deadline = (Get-Date).AddMinutes(2)
-    while (!(Test-Path $status) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
-    if (Test-Path $log) { Get-Content $log }
-    if (!(Test-Path $status)) {
-        $result = (Get-ScheduledTaskInfo -TaskName $name).LastTaskResult
-        throw "Standard-token process did not finish (scheduler $result)"
+    $credential = [pscredential]::new("$env:COMPUTERNAME\$user", (ConvertTo-SecureString $password -AsPlainText -Force))
+    Start-Service seclogon
+    $child = Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Credential $credential -LoadUserProfile -WorkingDirectory $dir -ArgumentList "-NoProfile -NonInteractive -EncodedCommand $encoded" -PassThru
+    if (!$child.WaitForExit(120000)) {
+        $child.Kill()
+        throw 'Standard-user test process timed out'
     }
+    if (Test-Path $log) { Get-Content $log }
+    if (!(Test-Path $status)) { throw "Standard-user test process exited with $($child.ExitCode)" }
     if ((Get-Content $status) -ne '0') { throw 'Standard-token protocol regression failed' }
 } finally {
     Remove-LocalUser -Name $user -ErrorAction SilentlyContinue
-    Unregister-ScheduledTask -TaskName $name -Confirm:$false -ErrorAction SilentlyContinue
 }

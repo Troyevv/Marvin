@@ -24,7 +24,7 @@ Rectangle {
         connection.stage === "reconnecting" ? "Повторная проверка через " + (connection.retry_in ?? 0) + " с. " + (snapshot.diagnostic || "") :
         active ? (snapshot.partial ? "Ответ поступает частями. Его можно читать по мере получения." : "Задача принята Marvin. Ожидается ответ исполнителя.") :
         snapshot.reason === "codex_limits" ? "Проверьте квоту подписки перед следующим запросом." :
-        snapshot.reason === "codex_transport" ? "Повторите проверку подключения перед новой задачей." :
+
         !available ? snapshot.diagnostic || "Получение состояния App Server…" :
         lastState === "succeeded" ? "Завершённый ответ можно открыть в истории или продолжить его сессию через ChatGPT." :
         "Попросите ChatGPT передать задачу Codex через Marvin."

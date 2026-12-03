@@ -17,8 +17,10 @@ def proxy_environment(url=None):
 
 
 def official_origin(host, port):
-    return port == 443 and any(host == root or host.endswith("." + root)
-                               for root in ("chatgpt.com", "openai.com"))
+    return port == 443 and any(
+        host == root or host.endswith("." + root)
+        for root in ("chatgpt.com", "openai.com")
+    )
 
 
 class SocksTunnel:
@@ -32,7 +34,9 @@ class SocksTunnel:
         self.failure = None
 
     async def start(self):
-        self.listener = await asyncio.start_server(self.accept, "127.0.0.1", 0, limit=8192)
+        self.listener = await asyncio.start_server(
+            self.accept, "127.0.0.1", 0, limit=8192
+        )
         port = self.listener.sockets[0].getsockname()[1]
         return f"http://marvin:{self.secret}@127.0.0.1:{port}"
 
@@ -59,23 +63,42 @@ class SocksTunnel:
             async with asyncio.timeout(8):
                 request = await client.readuntil(b"\r\n\r\n")
                 line, *headers = request.split(b"\r\n")
-                match = re.fullmatch(rb"CONNECT ([A-Za-z0-9.-]{1,253}):([0-9]{1,5}) HTTP/1\.[01]", line)
-                expected = b"Basic " + base64.b64encode(("marvin:" + self.secret).encode())
-                if not any(hmac.compare_digest(v.strip(), expected) for h in headers
-                           for k, _, v in [h.partition(b":")] if k.lower() == b"proxy-authorization"):
-                    downstream.write(b'HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm="Codex"\r\nContent-Length: 0\r\n\r\n')
+                match = re.fullmatch(
+                    rb"CONNECT ([A-Za-z0-9.-]{1,253}):([0-9]{1,5}) HTTP/1\.[01]", line
+                )
+                expected = b"Basic " + base64.b64encode(
+                    ("marvin:" + self.secret).encode()
+                )
+                if not any(
+                    hmac.compare_digest(v.strip(), expected)
+                    for h in headers
+                    for k, _, v in [h.partition(b":")]
+                    if k.lower() == b"proxy-authorization"
+                ):
+                    downstream.write(
+                        b'HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm="Codex"\r\nContent-Length: 0\r\n\r\n'
+                    )
                     await downstream.drain()
                     return
-                if not match or not official_origin(match[1].decode().lower(), int(match[2])):
+                if not match or not official_origin(
+                    match[1].decode().lower(), int(match[2])
+                ):
                     downstream.write(b"HTTP/1.1 403 Forbidden\r\n\r\n")
                     await downstream.drain()
                     return
-                peer, upstream = await asyncio.open_connection(self.route.host, self.route.port)
+                peer, upstream = await asyncio.open_connection(
+                    self.route.host, self.route.port
+                )
                 upstream.write(b"\x05\x01\x00")
                 if await peer.readexactly(2) != b"\x05\x00":
                     raise ConnectionError("socks5")
                 host = match[1]
-                upstream.write(b"\x05\x01\x00\x03" + bytes([len(host)]) + host + int(match[2]).to_bytes(2,"big"))
+                upstream.write(
+                    b"\x05\x01\x00\x03"
+                    + bytes([len(host)])
+                    + host
+                    + int(match[2]).to_bytes(2, "big")
+                )
                 version, status, reserved, address_type = await peer.readexactly(4)
                 if (version, status, reserved) != (5, 0, 0):
                     raise ConnectionError("socks5")
@@ -91,10 +114,17 @@ class SocksTunnel:
             async with asyncio.TaskGroup() as group:
                 group.create_task(self.copy(client, upstream))
                 group.create_task(self.copy(peer, downstream))
-        except (OSError, TimeoutError, asyncio.IncompleteReadError, asyncio.LimitOverrunError):
+        except (
+            OSError,
+            TimeoutError,
+            asyncio.IncompleteReadError,
+            asyncio.LimitOverrunError,
+        ):
             self.failure = "codex_proxy_upstream"
             with suppress(OSError):
-                downstream.write(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n")
+                downstream.write(
+                    b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n"
+                )
                 await downstream.drain()
         finally:
             downstream.close()

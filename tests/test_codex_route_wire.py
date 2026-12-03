@@ -4,6 +4,7 @@ The test-only Responses endpoint requires no identity and receives no user data.
 A fixed-destination relay records the outgoing socket port. The TLS origin can
 therefore distinguish a tunneled request from a direct fallback to the same URL.
 """
+
 import asyncio
 import base64
 import hashlib
@@ -16,28 +17,77 @@ import tempfile
 import unittest
 from contextlib import suppress
 from pathlib import Path
-
 from unittest.mock import patch
+
 from marvin.codex.app_server import options
 from marvin.codex.proxy import SocksTunnel, proxy_environment
 from marvin.core.config import Route
 
 
-@unittest.skipUnless(os.getenv("MARVIN_TEST_CODEX_RELEASE") and shutil.which("openssl"), "official Codex and OpenSSL")
+@unittest.skipUnless(
+    os.getenv("MARVIN_TEST_CODEX_RELEASE") and shutil.which("openssl"),
+    "official Codex and OpenSSL",
+)
 class RouteWire(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.connections = []
         self.tunnels = []
         self.denied = False
+        self.attempted = 0
 
         def openssl(*args):
-            subprocess.run(["openssl", *args], cwd=self.root, check=True, capture_output=True)
+            subprocess.run(
+                ["openssl", *args], cwd=self.root, check=True, capture_output=True
+            )
 
-        openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", "ca.key", "-out", "ca.pem", "-subj", "/CN=Marvin test CA", "-days", "1")
-        openssl("req", "-newkey", "rsa:2048", "-nodes", "-keyout", "server.key", "-out", "server.csr", "-subj", "/CN=localhost")
-        (self.root / "ext").write_text("subjectAltName=IP:127.0.0.1,DNS:localhost\nextendedKeyUsage=serverAuth\n")
-        openssl("x509", "-req", "-in", "server.csr", "-CA", "ca.pem", "-CAkey", "ca.key", "-CAcreateserial", "-out", "server.pem", "-days", "1", "-extfile", "ext")
+        openssl(
+            "req",
+            "-x509",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-keyout",
+            "ca.key",
+            "-out",
+            "ca.pem",
+            "-subj",
+            "/CN=Marvin test CA",
+            "-days",
+            "1",
+        )
+        openssl(
+            "req",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-keyout",
+            "server.key",
+            "-out",
+            "server.csr",
+            "-subj",
+            "/CN=localhost",
+        )
+        (self.root / "ext").write_text(
+            "subjectAltName=IP:127.0.0.1,DNS:localhost\nextendedKeyUsage=serverAuth\n"
+        )
+        openssl(
+            "x509",
+            "-req",
+            "-in",
+            "server.csr",
+            "-CA",
+            "ca.pem",
+            "-CAkey",
+            "ca.key",
+            "-CAcreateserial",
+            "-out",
+            "server.pem",
+            "-days",
+            "1",
+            "-extfile",
+            "ext",
+        )
         tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         tls.load_cert_chain(self.root / "server.pem", self.root / "server.key")
         self.origin = await self.listen(self.request, ssl=tls)
@@ -56,13 +106,32 @@ class RouteWire(unittest.IsolatedAsyncioTestCase):
             headers = dict(row.lower().split(": ", 1) for row in fields if ": " in row)
             websocket = headers.get("upgrade") == "websocket"
             if "/responses" in line:
-                self.connections.append(("wss" if websocket else "https", writer.get_extra_info("peername")[1]))
+                self.connections.append(
+                    (
+                        "wss" if websocket else "https",
+                        writer.get_extra_info("peername")[1],
+                    )
+                )
             if websocket:
-                key = next(row.split(": ", 1)[1] for row in fields if row.lower().startswith("sec-websocket-key:"))
-                accept = base64.b64encode(hashlib.sha1((key+"258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest())
-                writer.write(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: "+accept+b"\r\n\r\n")
+                key = next(
+                    row.split(": ", 1)[1]
+                    for row in fields
+                    if row.lower().startswith("sec-websocket-key:")
+                )
+                accept = base64.b64encode(
+                    hashlib.sha1(
+                        (key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()
+                    ).digest()
+                )
+                writer.write(
+                    b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: "
+                    + accept
+                    + b"\r\n\r\n"
+                )
             else:
-                writer.write(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                writer.write(
+                    b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                )
             await writer.drain()
         finally:
             writer.close()
@@ -71,6 +140,7 @@ class RouteWire(unittest.IsolatedAsyncioTestCase):
         upstream, target = await asyncio.open_connection("127.0.0.1", self.origin)
         self.tunnels.append(target.get_extra_info("sockname")[1])
         writer.write(ok)
+
         async def copy(src, dst):
             try:
                 while data := await src.read(16384):
@@ -80,13 +150,18 @@ class RouteWire(unittest.IsolatedAsyncioTestCase):
                 pass
             finally:
                 dst.close()
+
         await asyncio.gather(copy(reader, target), copy(upstream, writer))
 
     async def http_proxy(self, reader, writer):
         try:
             line = (await reader.readuntil(b"\r\n\r\n")).split(b"\r\n")[0]
-            if not self.denied and line == f"CONNECT 127.0.0.1:{self.origin} HTTP/1.1".encode():
-                await self.relay(reader, writer, b"HTTP/1.1 200 Connection established\r\n\r\n")
+            requested = line == f"CONNECT 127.0.0.1:{self.origin} HTTP/1.1".encode()
+            self.attempted += int(requested)
+            if not self.denied and requested:
+                await self.relay(
+                    reader, writer, b"HTTP/1.1 200 Connection established\r\n\r\n"
+                )
             else:
                 writer.write(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n")
         except (ConnectionError, asyncio.IncompleteReadError):
@@ -104,11 +179,15 @@ class RouteWire(unittest.IsolatedAsyncioTestCase):
             if kind == 1:
                 host = ".".join(str(b) for b in await reader.readexactly(4))
             elif kind == 3:
-                host = (await reader.readexactly((await reader.readexactly(1))[0])).decode()
+                host = (
+                    await reader.readexactly((await reader.readexactly(1))[0])
+                ).decode()
             else:
                 return
             port = int.from_bytes(await reader.readexactly(2), "big")
-            if not self.denied and (version, cmd, host, port) == (5, 1, "127.0.0.1", self.origin):
+            requested = (version, cmd, host, port) == (5, 1, "127.0.0.1", self.origin)
+            self.attempted += int(requested)
+            if not self.denied and requested:
                 await self.relay(reader, writer, b"\x05\x00\x00\x01" + bytes(6))
             else:
                 writer.write(b"\x05\x05\x00\x01" + bytes(6))
@@ -118,48 +197,120 @@ class RouteWire(unittest.IsolatedAsyncioTestCase):
             writer.close()
 
     async def exercise(self, mode, websocket):
-        route = Route(mode=mode, port=self.socks if mode=="socks5" else self.http)
+        route = Route(mode=mode, port=self.socks if mode == "socks5" else self.http)
         config = [
-            'model_provider="wire"', 'model="gpt-5.5"', 'model_providers.wire.name="Wire"',
+            'model_provider="wire"',
+            'model="gpt-5.5"',
+            'model_providers.wire.name="Wire"',
             f'model_providers.wire.base_url="https://127.0.0.1:{self.origin}/v1"',
             'model_providers.wire.wire_api="responses"',
-            'model_providers.wire.request_max_retries=0', 'model_providers.wire.stream_max_retries=0',
-            'model_providers.wire.supports_websockets='+str(websocket).lower(),
+            "model_providers.wire.request_max_retries=0",
+            "model_providers.wire.stream_max_retries=0",
+            "model_providers.wire.supports_websockets=" + str(websocket).lower(),
         ]
-        env = {k: v for k,v in os.environ.items() if k.upper() in {"PATH","HOME","USERPROFILE","TEMP","TMP","SYSTEMROOT","WINDIR","APPDATA","LOCALAPPDATA"}}
+        env = {
+            k: v
+            for k, v in os.environ.items()
+            if k.upper()
+            in {
+                "PATH",
+                "HOME",
+                "USERPROFILE",
+                "TEMP",
+                "TMP",
+                "SYSTEMROOT",
+                "WINDIR",
+                "APPDATA",
+                "LOCALAPPDATA",
+            }
+        }
         bridge = None
         url = None if mode == "direct" else route.url()
         if mode == "socks5":
             bridge = SocksTunnel(route)
-            self.enterContext(patch("marvin.codex.proxy.official_origin", lambda h,p: (h,p) == ("127.0.0.1",self.origin)))
+            self.enterContext(
+                patch(
+                    "marvin.codex.proxy.official_origin",
+                    lambda h, p: (h, p) == ("127.0.0.1", self.origin),
+                )
+            )
             url = await bridge.start()
-        env.update(CODEX_HOME=str(self.root), SSL_CERT_FILE=str(self.root/"ca.pem"), **proxy_environment(url))
-        proc = await asyncio.create_subprocess_exec(os.environ["MARVIN_TEST_CODEX_RELEASE"], "app-server","--stdio",*options(), *(a for v in config for a in ("-c",v)), env=env,cwd=self.root, stdin=-1,stdout=-1,stderr=asyncio.subprocess.DEVNULL)
+        env.update(
+            CODEX_HOME=str(self.root),
+            SSL_CERT_FILE=str(self.root / "ca.pem"),
+            **proxy_environment(url),
+        )
+        proc = await asyncio.create_subprocess_exec(
+            os.environ["MARVIN_TEST_CODEX_RELEASE"],
+            "app-server",
+            "--stdio",
+            *options(),
+            *(a for v in config for a in ("-c", v)),
+            env=env,
+            cwd=self.root,
+            stdin=-1,
+            stdout=-1,
+            stderr=asyncio.subprocess.DEVNULL,
+        )
+
         async def rpc(seq, method, params):
-            proc.stdin.write(json.dumps(dict(id=seq,method=method,params=params)).encode()+b"\n")
+            proc.stdin.write(
+                json.dumps({"id": seq, "method": method, "params": params}).encode()
+                + b"\n"
+            )
             while raw := await proc.stdout.readline():
-                msg=json.loads(raw)
-                if msg.get("id")==seq:
-                    self.assertNotIn("error",msg)
+                msg = json.loads(raw)
+                if msg.get("id") == seq:
+                    self.assertNotIn("error", msg)
                     return msg["result"]
             self.fail("native process exited")
+
+        self.attempted = 0
         self.connections.clear()
         self.tunnels.clear()
         try:
             async with asyncio.timeout(25):
-                await rpc(1,"initialize",{"clientInfo":{"name":"wire","version":"1"},"capabilities":{"experimentalApi":True}})
+                await rpc(
+                    1,
+                    "initialize",
+                    {
+                        "clientInfo": {"name": "wire", "version": "1"},
+                        "capabilities": {"experimentalApi": True},
+                    },
+                )
                 proc.stdin.write(b'{"method":"initialized"}\n')
-                thread = await rpc(2,"thread/start",{"ephemeral":True,"environments":[],"dynamicTools":[]})
-                await rpc(3,"turn/start",{"threadId":thread["thread"]["id"],"input":[{"type":"text","text":"local transport test"}]})
+                thread = await rpc(
+                    2,
+                    "thread/start",
+                    {"ephemeral": True, "environments": [], "dynamicTools": []},
+                )
+                await rpc(
+                    3,
+                    "turn/start",
+                    {
+                        "threadId": thread["thread"]["id"],
+                        "input": [{"type": "text", "text": "local transport test"}],
+                    },
+                )
                 while raw := await proc.stdout.readline():
-                    if json.loads(raw).get("method")=="turn/completed":
+                    if json.loads(raw).get("method") == "turn/completed":
                         break
             protocol = "wss" if websocket else "https"
             if self.denied:
+                self.assertGreater(self.attempted, 0)
                 self.assertFalse(self.connections, (mode, protocol, self.connections))
             else:
-                self.assertIn(protocol,[p for p,_ in self.connections],(mode, protocol,self.connections,self.tunnels))
-                self.assertTrue(all((port in self.tunnels)==(mode!="direct") for _,port in self.connections))
+                self.assertIn(
+                    protocol,
+                    [p for p, _ in self.connections],
+                    (mode, protocol, self.connections, self.tunnels),
+                )
+                self.assertTrue(
+                    all(
+                        (port in self.tunnels) == (mode != "direct")
+                        for _, port in self.connections
+                    )
+                )
         finally:
             with suppress(ProcessLookupError):
                 proc.kill()
@@ -168,12 +319,12 @@ class RouteWire(unittest.IsolatedAsyncioTestCase):
                 await bridge.close()
 
     async def test_native_https_and_wss(self):
-        for mode in ("http","socks5","direct"):
-            for ws in (False,True):
-                with self.subTest(mode=mode,ws=ws):
-                    await self.exercise(mode,ws)
+        for mode in ("http", "socks5", "direct"):
+            for ws in (False, True):
+                with self.subTest(mode=mode, ws=ws):
+                    await self.exercise(mode, ws)
         self.denied = True
-        for mode in ("http","socks5"):
-            for ws in (False,True):
-                with self.subTest(denied=mode,ws=ws):
-                    await self.exercise(mode,ws)
+        for mode in ("http", "socks5"):
+            for ws in (False, True):
+                with self.subTest(denied=mode, ws=ws):
+                    await self.exercise(mode, ws)

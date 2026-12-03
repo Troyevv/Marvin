@@ -71,7 +71,7 @@ GridLayout {
     }
     Connections {
         target: panel
-        function onCodexCheckReady(value) { page.requesting = false; page.connection = value; page.load() }
+        function onCodexCheckReady(value) { page.requesting = false; if (value.stage) page.connection = value; page.load() }
         function onCodexPageReady(value) {
             if ((value.before || 0) !== page.before || (value.model_offset || 0) !== page.modelOffset) return
             if ((value.connection?.attempt || 0) < (page.connection.attempt || 0)) return
@@ -80,7 +80,6 @@ GridLayout {
             const models = value.models || []
             if (JSON.stringify(page.catalog) !== JSON.stringify(models)) page.catalog = models
             page.connection = value.connection || ({})
-            page.requesting = false
             page.snapshot = value
         }
         function onCodexTaskReady(value) { if (value.task_id === page.focusId) page.selected = value }
@@ -248,7 +247,7 @@ GridLayout {
                 visible: !!page.snapshot.effective_route
             }
             Disclosure {
-                id: routing
+                id: routing; objectName: "codexRouteDetails"
                 Layout.fillWidth: true; title: "Маршрут App Server"
                 property var modes: ["inherit","direct","http","socks5"]
                 onExpandedChanged: if (expanded) {

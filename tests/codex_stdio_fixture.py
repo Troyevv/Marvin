@@ -48,7 +48,7 @@ for line in sys.stdin:
         result = {"userAgent": "marvin/0.173.0 (fixture)"}
     elif method == "windowsSandbox/readiness":
         assert "params" not in call
-        result = {"status":"ready"}
+        result = {"status": "ready"}
     elif method == "config/read":
         result = {
             "config": {

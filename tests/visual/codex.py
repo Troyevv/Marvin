@@ -123,6 +123,12 @@ class Capture(AdapterTests):
                         page.load()
                         QTest.qWait(250)
                         save(win, profile, label)
+                        if label == "03-empty":
+                            route = visual_item(win, "codexRouteDetails")
+                            route.setProperty("expanded", True)
+                            QTest.qWait(240)
+                            save(win, profile, "09-route")
+                            route.setProperty("expanded", False)
                         if label == "07-error":
                             diagnostic = visual_item(win, "codexTaskDetails")
                             diagnostic.setProperty("expanded", True)

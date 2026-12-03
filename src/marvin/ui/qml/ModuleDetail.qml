@@ -56,6 +56,7 @@ ColumnLayout {
             ink: m.state === "running" ? Theme.green : Theme.muted
         }
         Switcher {
+            objectName: "moduleDetailSwitch"
             label: m.builtin ? "Активировать подсистему" : "Включить модуль"
             checked: m.state === "running"
             enabled: !panel.action
