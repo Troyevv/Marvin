@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 from .contracts import LatestBriefing, Published, Report
-from .service import encode_report, observation_limits, prefs, prune
+from .service import encode_report, observation_limits, prefs, prune, saved_observations
 
 # Initiatives and Daily Briefing have distinct category vocabularies.
 BRIEFING_CATEGORY = {
@@ -84,13 +84,18 @@ def update_for_event(engine, correlation, base_revision, cards, check):
             raise ValueError("briefing_changed")
         previous = Report.model_validate_json(row["report"]) if row else None
         merged = {c.category: c for c in previous.cards} if previous else {}
+        limits = saved_observations(db, row) if row else {}
         observed = datetime.fromtimestamp(event["observed"], UTC)
         source_lifetime = max(1, int(event["expires"] - event["observed"]))
         for category, card in changes.items():
             if card.observed_at != observed:
                 raise ValueError("invalid_argument")
             old = merged.get(category)
-            if old and old.observed_at and old.observed_at >= observed:
+            samples = limits.get(category)
+            has_later_sample = isinstance(samples, list) and any(
+                sample.get("observed") is not None and sample["observed"] > event["observed"] for sample in samples
+            )
+            if has_later_sample or (old and old.observed_at and old.observed_at >= observed):
                 raise ValueError("stale_observation")
             merged[category] = card.model_copy(update={"fresh_for_seconds": min(card.fresh_for_seconds, source_lifetime)})
 
@@ -103,10 +108,6 @@ def update_for_event(engine, correlation, base_revision, cards, check):
         report = Report(version=1, briefing_id=uuid4().hex, generated_at=stamp, valid_until=expires,
                         timezone=previous.timezone if previous else "UTC", cards=list(merged.values()))
         encoded = encode_report(report)
-        if row and row["observation_limits"] is not None:
-            limits = json.loads(row["observation_limits"])
-        else:
-            limits = observation_limits(db, json.loads(row["report"])["cards"]) if row else {}
         cited = observation_limits(db, list(payload.values()), publishing=True)
         for category, card in changes.items():
             limits[category] = [*cited.get(category, []), {

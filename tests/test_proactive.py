@@ -387,6 +387,9 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
         original_samples = self.service.local_snapshot()["report"]["cards"][0]["observations"]
         self.store.run(lambda db: append(db, event_id="sample", revision=2, category="system", kind="cpu",
                        source="test", severity="info", observed=time.time(), summary="newer sample"))
+        # Simulate an older installation that had not materialized evidence per edition.
+        self.store.run(lambda db: db.execute("UPDATE briefings SET observation_limits=NULL WHERE id='initial'"))
+        self.assertEqual(self.service.local_snapshot()["report"]["cards"][0]["observations"], original_samples)
         await self.event()
         event_a = self.delivered[0]["data"]
 

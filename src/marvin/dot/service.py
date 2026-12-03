@@ -179,7 +179,7 @@ def display_links(card):
     return links
 
 
-def observation_limits(db, cards, *, publishing=False):
+def observation_limits(db, cards, *, publishing=False, received_by=None):
     """Freeze the cited samples and their measurement series at publication, before journal retention."""
     limits = {}
     for card in cards:
@@ -190,8 +190,8 @@ def observation_limits(db, cards, *, publishing=False):
         for eid in ids:
             row = db.execute(
                 """SELECT event_id, source, kind, observed, observed + ttl AS expires, summary FROM events WHERE category=? AND event_id=?
-                   ORDER BY revision DESC LIMIT 1""",
-                (card["category"], eid),
+                   AND (? IS NULL OR received<=?) ORDER BY revision DESC LIMIT 1""",
+                (card["category"], eid, received_by, received_by),
             ).fetchone()
             if row is None and publishing:
                 raise ValueError("invalid_argument")
@@ -202,6 +202,15 @@ def observation_limits(db, cards, *, publishing=False):
             )
         limits[card["category"]] = sources
     return limits
+
+
+def saved_observations(db, row):
+    if row["observation_limits"] is not None:
+        return json.loads(row["observation_limits"])
+    # Old editions predate frozen evidence. A later journal revision cannot be
+    # evidence for a report that was already published when it arrived.
+    cutoff = datetime.fromisoformat(row["received"]).timestamp()
+    return observation_limits(db, json.loads(row["report"])["cards"], received_by=cutoff)
 
 
 def encode_report(report):
@@ -402,16 +411,12 @@ class Service:
             ]
             selected = briefing_id or (history[0]["id"] if history else "")
             row = db.execute(
-                "SELECT report, observation_limits FROM briefings WHERE id=?",
+                "SELECT report, observation_limits, received FROM briefings WHERE id=?",
                 (selected,),
             ).fetchone()
             report = json.loads(row[0]) if row else None
             if report:
-                limits = (
-                    json.loads(row[1])
-                    if row[1] is not None
-                    else observation_limits(db, report["cards"])
-                )
+                limits = saved_observations(db, row)
                 for card in report["cards"]:
                     card["links"] = display_links(card)
                     if card["category"] in limits:
@@ -420,7 +425,7 @@ class Service:
                             # Upgrade a historical edition only where retained evidence
                             # still matches its frozen sample, including its lifetime.
                             if any("event_id" not in sample for sample in saved):
-                                resolved = observation_limits(db, [card])[card["category"]]
+                                resolved = observation_limits(db, [card], received_by=datetime.fromisoformat(row["received"]).timestamp())[card["category"]]
                                 changed = False
                                 for old, new in zip(saved, resolved):
                                     if ("event_id" not in old and "event_id" in new and
