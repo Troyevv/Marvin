@@ -502,6 +502,22 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
 
         channel.sender = unavailable
         await channel.tick()
+        # Rotating the webhook signing key must not alter an already issued event.
+        verify = self.requests.briefings.sender
+        channel.sender = lambda sub, data, key, check: (
+            200,
+            json.dumps({"challenge": data["challenge"]}).encode(),
+        )
+        rotated = {
+            "name": "marvin.briefing.requested",
+            "delivery": {
+                "mode": "webhook",
+                "url": channel.sub.url,
+                "secret": "whsec_" + base64.b64encode(os.urandom(32)).decode(),
+            },
+        }
+        await self.requests.rpc("events/subscribe", rotated)
+        channel.sender = verify
         self.assertEqual(channel.snapshot()["state"], "retry")
         self.store.run(lambda db: db.execute("UPDATE briefing_requests SET retry_at=0"))
         await channel.tick()

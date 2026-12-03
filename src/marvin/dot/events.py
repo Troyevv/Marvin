@@ -57,6 +57,7 @@ class Subscription:
     expires: float
     old_key: bytes | None = None
     rotate_until: float = 0
+    correlation_key: bytes | None = None
 
 
 def destination(url):
@@ -170,8 +171,8 @@ class EventSubscription:
         self.approved_url = saved["url"]
         self.candidate_epoch = epoch
         self.pending_url = ""
-        if saved["expires"] > time.time():
-            self.sub = Subscription(**saved, epoch=epoch)
+        # authorize() enforces expiry; keep the identity for renewal and stable event replay.
+        self.sub = Subscription(**saved, epoch=epoch)
         self.parked = None
 
     def send_callback(self, sub, body, event_id, check):
@@ -282,6 +283,11 @@ class EventSubscription:
             )
             sub = Subscription(sid, url, key, epoch, expires)
             old = self.sub
+            if self.name != NAME:
+                if old and old.id == sid:
+                    sub.correlation_key = old.correlation_key or old.key
+                else:
+                    sub.correlation_key = secrets.token_bytes(32)
             if (
                 not old
                 or old.key != key

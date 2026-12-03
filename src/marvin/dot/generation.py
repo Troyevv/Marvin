@@ -62,7 +62,7 @@ class BriefingRequests(EventSubscription):
                 (now,),
             )
             db.execute(
-                "DELETE FROM briefing_requests WHERE created<? AND notify=0",
+                "DELETE FROM briefing_requests WHERE created<?",
                 (now - RETENTION,),
             )
             active = db.execute(
@@ -130,14 +130,20 @@ class BriefingRequests(EventSubscription):
         super().reset(forget=forget)
         if not forget:
             return
-        self.service.store.run(
-            lambda db: db.execute(
+
+        def revoke(db):
+            db.execute(
                 f"UPDATE briefing_requests SET state='cancelled' WHERE state IN {ACTIVE}"
             )
-        )
+            db.execute(
+                "UPDATE briefing_requests SET token_hash=NULL WHERE published_id IS NULL"
+            )
+
+        self.service.store.run(revoke)
 
     def credentials(self, db, correlation):
-        self.authorize(self.sub)
+        sub = self.sub
+        self.authorize(sub)
         row = db.execute(
             "SELECT * FROM briefing_requests WHERE id=?", (correlation.request_id,)
         ).fetchone()
@@ -145,7 +151,7 @@ class BriefingRequests(EventSubscription):
         if (
             correlation.device_id != self.device
             or not row
-            or row["receiver"] != self.sub.id
+            or row["receiver"] != sub.id
             or not row["token_hash"]
             or not hmac.compare_digest(row["token_hash"], digest)
         ):
@@ -207,7 +213,9 @@ class BriefingRequests(EventSubscription):
             self.authorize(sub)
             key = row["id"]
             token = hmac.new(
-                sub.key, ("briefing:" + key).encode(), hashlib.sha256
+                sub.correlation_key or sub.key,
+                ("briefing:" + key).encode(),
+                hashlib.sha256,
             ).hexdigest()
             digest = hashlib.sha256(token.encode()).hexdigest()
             if row["receiver"] and (
