@@ -352,6 +352,12 @@ class Codex(Module):
             )
         return base
 
+    def repository_route(self):
+        # open_thread enforces an empty temporary cwd, readOnly/no network and an empty tool list.
+        from marvin.core.discoveries import RepositoryRoute
+        return RepositoryRoute(provider="codex_app_server",analysis=False,code_write=False,create_pr=False,
+                    reason="module_disabled" if self.state != "running" else "isolated_text_thread")
+
     def availability(self):
         return dict(
             self.observation,
@@ -429,9 +435,12 @@ class Codex(Module):
         image=False,
         frame=None,
         target=None,
+        authorize=None,
     ):
         if not 0 < len(prompt) <= 4096 or not re.fullmatch(r"[a-zA-Z0-9_-]{1,80}", key):
             raise ValueError("invalid_argument")
+        if authorize:
+            authorize()
         epoch = self.probe.check("codex")
         if target is not None:
             epoch = (epoch, self.probe.check("desktop_capture"))
@@ -463,12 +472,12 @@ class Codex(Module):
         # while SQLite was committing. Finish attaching the in-memory worker.
         return await asyncio.shield(
             self.enqueue(
-                epoch, key, digest, prompt, model, effort, session, image, frame, target
+                epoch, key, digest, prompt, model, effort, session, image, frame, target, authorize
             )
         )
 
     async def enqueue(
-        self, epoch, key, digest, prompt, model, effort, session, image, frame, target
+        self, epoch, key, digest, prompt, model, effort, session, image, frame, target, authorize
     ):
         async with self.lock:
             self.check(epoch, image)
@@ -489,7 +498,7 @@ class Codex(Module):
             run = Run(ticket["task_id"], ticket["session_id"], asyncio.Event(), image=image)
             self.active = run
             run.task = asyncio.create_task(
-                self.execute(run, epoch, prompt, model, effort, session, image, frame, target)
+                self.execute(run, epoch, prompt, model, effort, session, image, frame, target, authorize)
             )
             return ticket
 
@@ -508,7 +517,7 @@ class Codex(Module):
             raise ValueError("source_unavailable")
         return row
 
-    async def execute(self, run, epoch, prompt, model, effort, session, image, frame, target):
+    async def execute(self, run, epoch, prompt, model, effort, session, image, frame, target, authorize=None):
         client = self.new_client()
         stage = "starting"
 
@@ -519,6 +528,8 @@ class Codex(Module):
         client.report = report
 
         def check():
+            if authorize:
+                authorize()
             self.check(epoch, image)
             if run.stop.is_set():
                 raise ValueError(run.reason)
@@ -843,6 +854,22 @@ def build(context):
     if context.probe is None:
         return None
     module = Codex(context.stores.get("codex"), context.jobs, context.probe)
+    if context.jobs:
+        from marvin.core.observations import Observation, enqueue
+        from datetime import UTC, datetime, timedelta
+
+        def completed(db, identifier):
+            if context.registry.observation_receiver is None:
+                return
+            row = db.execute("SELECT request_key,created FROM jobs WHERE id=?", (identifier,)).fetchone()
+            if not row or row["request_key"].startswith("codex-dot-delegate-"):
+                return
+            observed = datetime.now(UTC)
+            enqueue(db, Observation(schema_version=1,source_event_id=identifier,kind="codex.task_completed",
+                subject_id=identifier,position=1,observed_at=observed,expires_at=observed+timedelta(minutes=15),
+                transition="point",historical=False,
+                facts={"duration_seconds": max(0.0,(observed-datetime.fromisoformat(row["created"])).total_seconds())}))
+        context.jobs.codex_completed = completed
     module.inherited_route = context.route
     module.providers = context.registry.vision_providers
     module.providers.register(module)

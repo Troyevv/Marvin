@@ -26,7 +26,7 @@ from marvin.core.rich_response import RichResponse, StreamReceipt, Update, updat
 from marvin.core.config import Settings
 from marvin.core.tunnel import init_client_profile, launch_spec
 
-from marvin.core.notification import Notification
+from marvin.core.notification import Notification, InitiativeCorrelation
 from .access import Grant, LocalAccess
 from .fixture import Fixture, FixtureState, Marker, Receipt, now
 from .gateway import Gateway, call_id
@@ -243,7 +243,7 @@ def create_server(
         probe.check("image", epoch)
         return reply
 
-    @mcp.guarded("message", annotations=WRITE, alternatives=('content_markdown', 'rich_response'), conditions=(('notification supplied', 'dot_notify', 'instead_of_primary'),))
+    @mcp.guarded("message", annotations=WRITE, alternatives=('content_markdown', 'rich_response'), conditions=(('notification supplied', 'dot_notify', 'instead_of_primary'), ('initiative supplied','dot_notify','instead_of_primary'), ('initiative supplied','dot_proactive','additional'),))
     async def marvin_show_message(
         message_id: Key,
         title: Annotated[str, Field(min_length=1, max_length=80)],
@@ -253,8 +253,9 @@ def create_server(
         persistent: bool = False,
         rich_response: RichResponse | None = None,
         notification: Notification | None = None,
+        initiative: InitiativeCorrelation | None = None,
     ) -> Result[Receipt]:
-        """Queue Markdown or a version 1 rich response. Use notification for proactive delivery to an approved category with an expiry. Retry identical messages with the same ID."""
+        """Queue Markdown or a version 1 rich response. Use notification for proactive delivery to an approved category with an expiry. For a significant event, pass initiative copied from event data plus rich_response. Requires dot_proactive, dot_notify and source access. Only one message per event; an identical retry returns its receipt. Never include reply_token in display content."""
         if content_markdown is None and rich_response is None:
             raise ValueError("invalid_argument")
         payload = {
@@ -268,6 +269,20 @@ def create_server(
             payload["rich_response"] = rich_response.model_dump()
             payload["content_markdown"] = content_markdown or title
         grant, check = "message", None
+        if initiative is not None:
+            if requests is None or notification is not None or rich_response is None:
+                raise ValueError("invalid_argument")
+            engine = requests.proactive
+            row = await anyio.to_thread.run_sync(engine.service.store.run, engine.correlated, initiative)
+            grant = "dot_notify"
+            message_id = "notify:" + hashlib.sha256(("event."+row["id"]).encode()).hexdigest()
+            payload.update(origin="remote_notification",source="Dot",event_id=row["id"],
+                           initiative_reason=row["kind"],category="initiative."+row["id"],
+                           priority=("info","warning","critical")[row["priority"]],expires_at=row["reply_by"],
+                           operation_id=row["operation_id"], plan_digest=row["plan_digest"])
+            def check(db):
+                engine.service.store.run(engine.correlated, initiative)
+                engine.notification_budget(db)
         if notification is not None:
             if dot is None:
                 raise ValueError("unsupported")
@@ -283,9 +298,12 @@ def create_server(
             check = lambda db: dot.check_notification(db, notification)
         epoch = probe.check(grant)
         async with probe.message_lock:
-            return await anyio.to_thread.run_sync(
-                probe.show, epoch, message_id, payload, grant, check
-            )
+            response = await anyio.to_thread.run_sync(probe.show, epoch, message_id, payload, grant, check)
+            if initiative is not None:
+                await anyio.to_thread.run_sync(engine.service.store.run, lambda db: db.execute(
+                    "UPDATE significant_events SET state='answered',message_id=? WHERE id=? AND state IN ('sending','delivered','answered')",
+                    (message_id,initiative.event_id)))
+            return response
 
     @mcp.guarded("message", annotations=READ, conditions=(('message_id starts with notify:', 'dot_notify', 'instead_of_primary'),))
     async def marvin_get_message_status(message_id: Annotated[str,Field(pattern=r"^(?:[a-zA-Z0-9_-]{1,80}|notify:[a-f0-9]{64})$")]) -> Result[Receipt]:

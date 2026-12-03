@@ -71,7 +71,9 @@ async def collect(source, options, timeout=None):
     else:
         proc = None
         try:
-            async with asyncio.timeout(timeout or (48 if key == "resources" else 15)):
+            # The first CIM read can include starting WMI on a cold Windows session.
+            budget = {"resources": 48, "os": 45}.get(key, 15)
+            async with asyncio.timeout(timeout or budget):
                 argv, env = await asyncio.to_thread(command, key, options)
                 proc = await asyncio.create_subprocess_exec(
                     *argv,

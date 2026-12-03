@@ -83,6 +83,10 @@ class IntegratedProfile(unittest.TestCase):
             self.assertTrue(set(represented.values()) <= tools())
             catalogue = tools(with_schemas=True)
             self.assertIn("codex_analyze_screenshot", catalogue)
+            initiative = {"dot_get_discovery_scope","dot_begin_research","dot_complete_research","dot_investigate_event","dot_propose_probe_operation","dot_get_delegation_availability",
+                          "dot_delegate_event","dot_get_delegation","dot_cancel_delegation",
+                          "dot_get_latest_briefing","dot_update_briefing_for_event"}
+            self.assertTrue(initiative <= catalogue.keys())
             diagnostics = {"system_collect_snapshot", "system_get_snapshot",
                            "system_list_snapshots", "system_get_observations"}
             from jsonschema import validate
@@ -92,6 +96,11 @@ class IntegratedProfile(unittest.TestCase):
                 self.assertEqual(catalogue[name], published["tools"][name])
                 validate(published["examples"][name], catalogue[name]["inputSchema"])
             self.assertTrue(diagnostics <= catalogue.keys())
+            files = json.loads((self.source.parent / "docs/integration/file-tools.json").read_text(encoding="utf8"))
+            for name, schema in files["tools"].items():
+                self.assertEqual(catalogue[name], schema)
+            for name, example in files["examples"].items():
+                validate(example, catalogue[name]["inputSchema"])
             edgpt_contract = json.loads((self.source.parent / "docs/integration/edgpt-r23-tools.json").read_text(encoding="utf8"))
             for name, metadata in edgpt_contract["tools"].items():
                 schema = metadata.copy()
@@ -99,7 +108,7 @@ class IntegratedProfile(unittest.TestCase):
                     schema["outputSchema"] = edgpt_contract["outputSchemas"][schema.pop("outputSchemaRef")]
                 self.assertEqual(catalogue[name], schema, name)
                 validate(edgpt_contract["examples"][name], schema["inputSchema"])
-            self.assertEqual(len(catalogue.keys() - diagnostics - edgpt_contract["tools"].keys()), 41)
+            self.assertEqual(len(catalogue.keys() - initiative - diagnostics - edgpt_contract["tools"].keys() - files["examples"].keys()), 41)
             transition = ipc.request(self.profile, "module", name="codex", running=False, wait=False)
             self.assertEqual(transition["state"], "stopping")
             self.assertNotIn("codex_analyze_screenshot", tools())

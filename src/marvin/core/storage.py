@@ -144,6 +144,11 @@ class Store:
                         settings["allowed"] = []
                         put(stage, "preferences", settings)
                         stage.execute("DELETE FROM alerts")
+                        stage.execute("DELETE FROM settings WHERE name='initiative'")
+                        stage.execute("UPDATE discovery_research SET grant_id=''")
+                        stage.execute("UPDATE discovery_queue SET notify=0,grant_id=''")
+                        stage.execute("UPDATE significant_events SET state='revoked',receiver=NULL,grant_id=NULL")
+                        stage.execute("UPDATE delegations SET state='interrupted',finished=unixepoch() WHERE finished IS NULL")
                         stage.execute("UPDATE requests SET state='interrupted' WHERE state IN ('pending','sent')")
                 snapshot(
                     self.db,
@@ -233,6 +238,22 @@ class Outbox:
             return Receipt(message_id=message_id, status="accepted", delivery=delivery)
 
         return self.core.run(apply)
+
+    def initiative_messages(self):
+        """Local panel projection of accepted proactive messages and their receipt times."""
+        def read(db):
+            query = """FROM audit a JOIN messages m ON m.id=a.object_id
+                       WHERE a.event='message.accept' AND json_extract(m.payload,'$.source')='Dot' AND (
+                         json_extract(m.payload,'$.category') GLOB 'initiative.*' OR
+                         json_extract(m.payload,'$.category') GLOB 'discovery.*')"""
+            count = db.execute("SELECT count(*) " + query +
+                               " AND julianday(a.at)>=julianday('now','-1 day')").fetchone()[0]
+            rows = db.execute("""SELECT m.id, m.delivery, a.at, json_extract(m.payload,'$.title') AS title,
+                                json_extract(m.payload,'$.category') AS category """ + query +
+                              " ORDER BY a.id DESC LIMIT 100")
+            return count, [dict(row) for row in rows]
+
+        return self.core.run(read)
 
     def acknowledge(self, message_id):
         self.core.run(

@@ -32,6 +32,10 @@ class Failure(BaseModel):
 
 
 ERRORS = {
+    "quota_unknown": "Доступный остаток квоты Codex неизвестен.",
+    "briefing_changed": "Вышел новый брифинг. Перечитайте его и пересмотрите изменяемые карточки.",
+    "stale_observation": "В карточке уже есть наблюдение того же времени или новее.",
+    "expired": "Срок актуальности события истёк.",
     "size_limit": "Выберите меньшую область в физических пикселях.",
     "permission_denied": "Проверьте разрешение в локальной панели.",
     "approval_required": "Marvin ожидает решения в открывающемся локальном окне.",
@@ -138,7 +142,7 @@ class Gateway(FastMCP):
             if (
                 name == "marvin_show_message"
                 and arguments
-                and arguments.get("notification") is not None
+                and (arguments.get("notification") is not None or arguments.get("initiative") is not None)
             ):
                 grant = "dot_notify"
             if (

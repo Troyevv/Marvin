@@ -35,7 +35,7 @@ class PanelRequest(Model):
     version: Literal[1]
     id: str = Field(pattern=r"^[0-9a-f]{32}$")
     deadline: float
-    grant: Literal["image", "message", "dot_image", "desktop_capture", "edgpt_knowledge"]
+    grant: Literal["image", "message", "dot_image", "desktop_capture", "edgpt_knowledge", "system_file_read"]
     epoch: int
     payload: dict[str, str | bool | None] | None
 
@@ -277,7 +277,7 @@ class ProbeWindow:
             raise ValueError("busy")
         try:
             request_id = uuid4().hex
-            deadline = time.monotonic() + (CONSENT_SECONDS if grant in {"image", "dot_image", "desktop_capture", "edgpt_knowledge"} else 3)
+            deadline = time.monotonic() + (CONSENT_SECONDS if grant in {"image", "dot_image", "desktop_capture", "edgpt_knowledge", "system_file_read"} else 3)
             self.channel.send_bytes(
                 PanelRequest(
                     version=1,

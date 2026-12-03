@@ -1,3 +1,5 @@
+from .observations import OUTBOX_SCHEMA
+
 CORE_SCHEMA = (
         0x4D5601,
         (
@@ -23,5 +25,8 @@ CORE_SCHEMA = (
                 "CREATE INDEX messages_delivery ON messages(delivery)",
             ),
             ("CREATE TABLE message_revisions (id TEXT NOT NULL, revision INTEGER NOT NULL, digest TEXT NOT NULL, PRIMARY KEY(id, revision))",),
+            (OUTBOX_SCHEMA,
+             """CREATE TABLE operation_proposals (operation_id TEXT PRIMARY KEY, digest TEXT NOT NULL,
+                event_id TEXT UNIQUE NOT NULL, source TEXT NOT NULL, observed REAL NOT NULL, reason TEXT NOT NULL)"""),
         ),
     )

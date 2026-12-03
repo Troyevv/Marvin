@@ -13,7 +13,11 @@ ColumnLayout {
     spacing: 5
     RowLayout {
         Layout.fillWidth: true
-        Txt { Layout.fillWidth: true; text: quota.label + (quota.durationText ? "  ·  " + quota.durationText : ""); strong: true; size: 15 }
+        ColumnLayout {
+            Layout.fillWidth: true; spacing: 1
+            Txt { Layout.fillWidth: true; text: quota.label; strong: true }
+            StatusLabel { visible: !!quota.durationText; glyph: "clock"; label: quota.durationText }
+        }
         Txt { text: quota.percent == null ? "—" : "Доступно " + quota.percent + "%"; size: 21; strong: true; color: quota.ink; Accessible.name: quota.percent == null ? "Остаток неизвестен" : text }
     }
     Bar { visible: quota.percent != null; Layout.fillWidth: true; value: quota.percent ?? 0; ink: quota.ink }

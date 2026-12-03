@@ -86,7 +86,7 @@ ColumnLayout {
             Switcher { objectName:"profile-motion"; checked:panel.preferences.animations; label:"Анимации интерфейса"; onClicked:panel.preference("animations",!panel.preferences.animations) }
         }
         SettingRow {
-            Layout.fillWidth:true; title:"Интенсивность"; description:panel.preferences.effectIntensity+"%"
+            visible: !!panel.preferences.animations; Layout.fillWidth:true; title:"Интенсивность"; description:panel.preferences.effectIntensity+"%"
             RangeControl { objectName:"profile-intensity"; implicitWidth:Math.min(165,editor.width*.31); from:30;to:150;stepSize:1; value:panel.preferences.effectIntensity; onMoved:panel.setNumber("effectIntensity",Math.round(value)) }
         }
         SettingRow {
@@ -94,7 +94,7 @@ ColumnLayout {
             Switcher { objectName:"profile-sound";checked:panel.preferences.sound;label:"Звук запуска";onClicked:panel.preference("sound",!panel.preferences.sound) }
         }
         SettingRow {
-            Layout.fillWidth:true; title:"Громкость"; description:panel.preferences.volume+"%"
+            visible: !!panel.preferences.sound; Layout.fillWidth:true; title:"Громкость"; description:panel.preferences.volume+"%"
             RangeControl { objectName:"profile-volume"; implicitWidth:Math.min(165,editor.width*.31);from:0;to:100;stepSize:1;value:panel.preferences.volume;onMoved:panel.setNumber("volume",Math.round(value)) }
         }
     }
