@@ -1,102 +1,56 @@
 name: Windows x64 package
-
+run-name: PR 80 · verify ${{ inputs.mode }} · artifact from ${{ inputs.run_id }}
 on:
-  pull_request:
   workflow_dispatch:
     inputs:
-      revision:
-        description: 'Полный SHA для проверки сборки (по умолчанию выбранная ветка)'
-        type: string
-      version:
-        description: 'Версия Stable или Preview для сборки установщика (по умолчанию portable acceptance)'
-        type: string
-      test_public_key:
-        description: 'Открытый ключ Ed25519 для ручной проверки подписи (необязательно)'
-        type: string
-  workflow_call:
-    inputs:
-      revision:
+      run_id:
         required: true
         type: string
       version:
         required: true
         type: string
-    outputs:
-      artifact:
-        value: ${{ jobs.package.outputs.artifact }}
-      installable:
-        value: ${{ jobs.package.outputs.installable }}
-
+      revision:
+        required: true
+        type: string
+      mode:
+        required: true
+        type: choice
+        options: [historical, rehearsal]
 permissions:
+  actions: read
   contents: read
-
 jobs:
-  package:
-    runs-on: windows-2022
-    timeout-minutes: 35
-    outputs:
-      artifact: ${{ steps.package.outputs.artifact }}
-      installable: ${{ steps.installer.outcome == 'success' }}
+  verify:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ inputs.revision || github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-          architecture: x64
       - uses: astral-sh/setup-uv@v7
-      - name: Install the locked test environment
-        run: uv sync --locked --python 3.12
-      - name: Test the selected revision on Windows
+      - run: uv sync --locked --python 3.12
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.run_id }}
+          name: Marvin-${{ inputs.version }}-Windows-x64-attempt-1
+          path: release
+      - name: Check installer, full package and release metadata
         env:
-          QT_QPA_PLATFORM: offscreen
-          MARVIN_NO_PAUSE: '1'
-          PYTHONUTF8: '1'
-        run: uv run --no-sync python -m unittest discover -s tests -v
-      - name: Build and start the extracted Marvin.exe
-        id: package
-        shell: pwsh
-        env:
+          MODE: ${{ inputs.mode }}
           VERSION: ${{ inputs.version }}
           REVISION: ${{ inputs.revision }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $PSNativeCommandUseErrorActionPreference = $true
-          if (!$env:VERSION) {
-              $base = python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])"
-              $env:VERSION = "v$base-acceptance.$env:GITHUB_RUN_NUMBER"
-          }
-          if (!$env:REVISION) { $env:REVISION = git rev-parse HEAD }
-          & ./packaging/windows-package.ps1 -Version $env:VERSION -Revision $env:REVISION -OutputDirectory "$env:RUNNER_TEMP/dist"
-          "artifact=Marvin-$env:VERSION-Windows-x64-attempt-$env:GITHUB_RUN_ATTEMPT" >> $env:GITHUB_OUTPUT
-      # Older revisions predate the installer. Their release artifact is portable only.
-      - name: Set up .NET SDK for Velopack
-        id: sdk
-        if: inputs.version && !contains(inputs.version, '-acceptance.') && hashFiles('packaging/windows-installer.ps1') != ''
-        uses: actions/setup-dotnet@v5
-        with:
-          dotnet-version: '10.0.x'
-      # The portable smoke test deliberately removes developer tools from PATH.
-      - name: Build the Windows installer from the tested bundle
-        id: installer
-        if: steps.sdk.outcome == 'success'
-        shell: pwsh
-        env:
-          MARVIN_UPDATE_PUBLIC_KEY: ${{ inputs.test_public_key || vars.MARVIN_UPDATE_PUBLIC_KEY }}
-          VERSION: ${{ inputs.version }}
-        run: |
-          $installer = Join-Path $env:RUNNER_TEMP 'marvin-installer'
-          & ./packaging/windows-installer.ps1 -Bundle "$env:RUNNER_TEMP/Marvin bundle" -Version $env:VERSION -Destination $installer -PublicKey $env:MARVIN_UPDATE_PUBLIC_KEY
-          foreach ($pattern in '*-Setup.exe', '*-full.nupkg') {
-              $files = @(Get-ChildItem -LiteralPath $installer -Filter $pattern -File)
-              if ($files.Count -ne 1 -or !$files[0].Length) { throw "Expected one nonempty $pattern" }
-              Copy-Item -LiteralPath $files[0].FullName -Destination "$env:RUNNER_TEMP/dist"
-          }
+          PRODUCTION_PUBLIC_KEY: ${{ vars.MARVIN_UPDATE_PUBLIC_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: uv run --no-sync python verify-release-artifact.py "$MODE"
       - uses: actions/upload-artifact@v4
+        if: inputs.mode == 'rehearsal'
         with:
-          name: ${{ steps.package.outputs.artifact }}
-          path: ${{ runner.temp }}/dist/
+          name: test-signed-metadata
+          path: |
+            release/marvin-update.json*
+            release/release-notes-v1.json*
           if-no-files-found: error
-          compression-level: 0
