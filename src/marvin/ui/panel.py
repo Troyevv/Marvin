@@ -95,6 +95,7 @@ class RuntimePanel(QObject):
         self.desktop_info = {"phase": "idle", "history": []}
         self.desktop_targets = []
         self.desktop_inventory_state = "unloaded"
+        self.desktop_observed_at = ""
         self.desktop_filter = ""
         self.pending = {}
         self.completed.connect(self.finish, Qt.ConnectionType.QueuedConnection)
@@ -1310,6 +1311,7 @@ class RuntimePanel(QObject):
     desktopInfo = Property("QVariantMap", lambda s: s.desktop_info, notify=desktopChanged)
     desktopTargets = Property("QVariantList", lambda s: s.desktop_targets, notify=desktopChanged)
     desktopInventoryState = Property(str, lambda s: s.desktop_inventory_state, notify=desktopChanged)
+    desktopObservedAt = Property(str, lambda s: s.desktop_observed_at, notify=desktopChanged)
     desktopFilter = Property(str, lambda s: s.desktop_filter, notify=desktopChanged)
 
     @Slot()
@@ -1339,6 +1341,7 @@ class RuntimePanel(QObject):
         def load():
             from .app_icon import class_icon
 
+            observed_at = now()
             state, _, handles = inventory()
             icons = {}
             rows = [
@@ -1356,10 +1359,10 @@ class RuntimePanel(QObject):
                 rows.append(dict(id=w.window_id, kind="window", label=name, pid=w.pid,
                                  active=w.foreground, minimized=w.minimized, display_id=w.display_id,
                                  bounds=w.bounds.model_dump(), icon=icon))
-            return rows
+            return rows, observed_at
 
-        def loaded(rows):
-            self.desktop_targets = rows
+        def loaded(result):
+            self.desktop_targets, self.desktop_observed_at = result
             self.desktop_inventory_state = "ready"
             self.desktopChanged.emit()
 

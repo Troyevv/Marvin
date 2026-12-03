@@ -170,6 +170,7 @@ class DesktopCapture:
                 )
                 raise
             finally:
+                entry["end_phase"] = self.phase
                 self.phase = "idle"
                 self.current = {}
                 entry["elapsed_ms"] = round((time.monotonic() - start) * 1000)
