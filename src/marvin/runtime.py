@@ -135,7 +135,7 @@ class Management:
 
     async def configure(self, settings):
         if settings.tunnel_id != self.settings.tunnel_id:
-            if getattr(self,"requests",None):
+            if getattr(self, "requests", None):
                 self.requests.reset()
                 self.requests.briefings.reset()
             await asyncio.to_thread(self.windows.access.revoke_policy)
@@ -199,15 +199,7 @@ class Management:
         data["registration"] = list(self.requests.diagnostics)
         data["tunnel_version"] = (self.observed or {}).get("client_version")
         data["callback_route"] = self.settings.route.mode
-        data["pending_url"] = self.requests.pending_url
-        try:
-            self.requests.authorize(self.requests.sub)
-            from urllib.parse import urlsplit
-
-            data["receiver_host"] = urlsplit(self.requests.sub.url).hostname
-            data["subscribed"] = True
-        except (ValueError, AttributeError):
-            data["subscribed"] = False
+        data.update(self.requests.describe())
         return data
 
     async def handle(self, cmd):
@@ -313,7 +305,7 @@ class Management:
                                                        cmd.revision if cmd.watch_id else None, cmd.state, cmd.resume, categories),
                     "resumed": cmd.resume,
                     "briefing_ready": await asyncio.to_thread(self.requests.briefings.notice)
-                        if getattr(self,"requests",None) and self.registry.modules["dot"].state == "running" else {},
+                        if getattr(self, "requests", None) and self.registry.modules["dot"].state == "running" else {},
                 }
             case "task_list":
                 return await asyncio.to_thread(
