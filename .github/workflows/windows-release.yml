@@ -1,8 +1,7 @@
 name: Windows x64 prerelease
 
 on:
-  pull_request_target:
-    types: [closed]
+  push:
     branches: [main]
   workflow_dispatch:
     inputs:
@@ -21,7 +20,7 @@ permissions: {}
 jobs:
   prepare:
     if: >-
-      (github.event_name == 'pull_request_target' && github.event.pull_request.merged) ||
+      (github.event_name == 'push' && !github.event.deleted && !github.event.forced) ||
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     permissions:
@@ -45,8 +44,8 @@ jobs:
         id: plan
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
-          EVENT_MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          EVENT_MERGE_SHA: ${{ github.event_name == 'push' && github.event.after || '' }}
         run: |
           python packaging/windows-release.py prepare --notes release-notes.md
           echo "notes=release-notes-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
@@ -71,7 +70,7 @@ jobs:
     needs: [prepare, build]
     if: >-
       success() &&
-      (github.event_name == 'pull_request_target' || inputs.publish)
+      (github.event_name == 'push' || inputs.publish)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     concurrency:
