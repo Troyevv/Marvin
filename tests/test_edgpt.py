@@ -92,6 +92,42 @@ class Fixture(unittest.TestCase):
             ],
         )
 
+    def test_feed_and_rate_follow_committed_events(self):
+        self.log.write_bytes(
+            HEADER + b"bad\n" + b"".join(line(f"Test{i}") for i in range(7))
+        )
+        (self.folder / "Status.json").write_bytes(line("Status"))
+        with patch("marvin.edgpt.collector.time.monotonic", return_value=100):
+            self.collector = Collector(self.store, self.folder)
+            metrics = self.scan()
+        self.assertEqual(metrics["activity"], [])
+        self.assertTrue(metrics["inventory_ready"])
+        recent = metrics["recent_events"]
+        self.assertEqual(
+            [r["event"] for r in recent], [f"Test{i}" for i in range(6, 1, -1)]
+        )
+        self.assertEqual(metrics["last_event"], recent[0])
+        self.assertEqual(
+            set(recent[0]), {"seq", "event", "source_time", "observed_at", "filename"}
+        )
+        self.assertEqual({r["filename"] for r in recent}, {self.log.name})
+        with patch("marvin.edgpt.collector.time.monotonic", return_value=102):
+            self.assertEqual(self.scan()["activity"], [[-2, 0, 4]])
+        shutil.copyfile(self.log, self.folder / "Journal.copy.log")
+        with patch("marvin.edgpt.collector.time.monotonic", return_value=104):
+            self.assertEqual(self.scan()["activity"], [[-4, -2, 4], [-2, 0, 0]])
+        with patch("marvin.edgpt.collector.time.monotonic", return_value=120):
+            self.assertEqual(self.scan()["activity"], [[-20, -18, 4], [-18, -16, 0]])
+            self.collector = Collector(self.store, self.folder)
+        with patch("marvin.edgpt.collector.time.monotonic", return_value=122):
+            self.assertEqual(self.scan()["activity"], [[-2, 0, 0]])
+        for t in range(123, 200):
+            with patch("marvin.edgpt.collector.time.monotonic", return_value=t):
+                samples = self.collector.activity_samples(8)
+        self.assertEqual(
+            (len(samples), samples[0], samples[-1]), (60, [-60, -59, 0], [-1, 0, 0])
+        )
+
     def test_windows_path_and_handle_share_file_signature(self):
         self.log.write_bytes(HEADER)
         stat = self.log.stat()

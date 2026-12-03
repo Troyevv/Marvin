@@ -15,7 +15,6 @@ Card {
     readonly property bool hero: kind === "hero"
     readonly property bool tiny: width < (["processes","applications","materials"].includes(spec.id) ? 820 : 650)
     signal openTab(int index)
-    signal journalRequested
     property bool moduleEnabled: true
     function matches(row) {
         const cells = row.map(c => typeof c === "string" ? c : (c.text || "") + " " + (c.detail || "")).join(
@@ -142,9 +141,7 @@ Card {
                 }
                 Badge {
                     visible: !search.visible && !!text
-                    text: section.observed.badge || (section.kind === "journal" ? "Локально" : Object.keys(
-                                                                                      section.observed).length ? "" :
-                                                                                                                 section.stage)
+                    text: section.observed.badge || (Object.keys(section.observed).length ? "" : section.stage)
                     ink: section.observed.tone === "success" ? Theme.green : Theme.muted
                 }
             }
@@ -289,7 +286,7 @@ Card {
         }
     }
     Inset {
-        visible: section.kind === "missions" || section.kind === "journal"
+        visible: section.kind === "missions"
         Repeater {
             model: section.observed.missions || []
             RowLayout {
@@ -345,35 +342,7 @@ Card {
             text: section.unavailable
             color: Theme.muted
         }
-        Txt {
-            visible: section.kind === "journal"
-            text: "Папка журналов Elite Dangerous"
-            color: Theme.muted
-        }
-        Entry {
-            visible: section.kind === "journal"
-            Layout.fillWidth: true
-            readOnly: true
-            text: section.observed.path || ""
-            placeholderText: "Источник не задан"
-        }
-        Flow {
-            visible: section.kind === "journal"
-            Layout.fillWidth: true
-            Layout.preferredHeight: childrenRect.height
-            spacing: 10
-            MarvinButton {
-                text: "Выбрать папку"
-                glyph: "folder-open"
-                enabled: section.moduleEnabled
-                onClicked: section.journalRequested()
-            }
-            Txt {
-                text: "История импортируется автоматически"
-                color: Theme.muted
-                size: 13
-            }
-        }
+
     }
     Inset {
         visible: ["materials","missions"].includes(section.spec.id)

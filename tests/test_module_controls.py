@@ -37,6 +37,25 @@ def check():
     ):
         p = RuntimePanel(Mock(), LocalAccess(), Path(directory), Mock(), Mock(), "")
         try:
+            collector = {
+                "done": 2,
+                "total": 3,
+                "records": 127,
+                "inventory_ready": True,
+                "storage_bytes": 4 * 2**20,
+                "damaged": 1,
+                "pending": 0,
+                "recent_events": [
+                    dict(
+                        seq=128,
+                        event="UnknownSyntheticEvent",
+                        source_time="2026-01-01T04:12:33Z",
+                        observed_at="2026-01-02T08:13:44Z",
+                        filename="Journal.test.log",
+                    )
+                ],
+                "activity": [[-4, -2, 0], [-2, 0, 4]],
+            }
             p.display(
                 dict(
                     modules=[
@@ -52,9 +71,12 @@ def check():
                                 }
                             },
                         ),
-                        dict(name="edgpt", state="running", collecting=True,
-                             collector={"done": 2, "total": 3, "records": 127,
-                                        "last_event": {"event": "UnknownSyntheticEvent"}}),
+                        dict(
+                            name="edgpt",
+                            state="running",
+                            collecting=True,
+                            collector=collector,
+                        ),
                     ]
                 )
             )
@@ -137,14 +159,87 @@ def check():
                     w.resize(width, height)
                     QTest.qWait(230)
                     assert w.grabWindow().save(str(dest / (name + ".png")))
+            w.resize(1920, 1080)
             w.go("modules", "edgpt", 0)
             QTest.qWait(60)
             assert visual_item(w, "section-location").isVisible()
             assert not any(item == "Beta" for item in visible_text(w.contentItem()))
             click(w, "tab-5")
             QTest.qWait(70)
-            facts = visible_text(visual_item(w,"section-collection"))
-            assert {"2 / 3", "127", "UnknownSyntheticEvent", "Импорт истории"} <= set(facts), facts
+
+            def facts():
+                return set(visible_text(visual_item(w, "section-collection")))
+
+            assert {
+                "2 / 3",
+                "66 %",
+                "127",
+                "UnknownSyntheticEvent",
+                "Импорт истории",
+                "Время игры",
+                "Принято",
+                "Journal.test.log",
+                "Пик 4,0 событий/с",
+            } <= facts(), facts()
+            tabs = list(detail.property("tabs").toVariant())
+            assert tabs == [
+                "Сводка",
+                "Корабль",
+                "Материалы",
+                "Миссии",
+                "Сессии",
+                "Источники",
+                "Справочник",
+            ]
+            click(w, "tab-6")
+            click(w, "tab-5")
+            w.resize(768, 650)
+            QTest.qWait(100)
+            section = visual_item(w, "section-collection")
+            assert not section.property("wide") and 0 < section.width() < 768
+            assert "UnknownSyntheticEvent" in facts()
+            p.display(
+                dict(
+                    modules=[
+                        dict(
+                            name="edgpt",
+                            state="running",
+                            collecting=True,
+                            collector={
+                                "inventory_ready": False,
+                                "directory_error": "нет доступа",
+                                "error": "нет доступа",
+                            },
+                        )
+                    ]
+                )
+            )
+            QTest.qWait(60)
+            assert {
+                "Ошибка чтения",
+                "Каталог недоступен",
+                "нет доступа",
+                "Подтверждённых событий пока нет",
+            } <= facts(), facts()
+            assert "100 %" not in facts() and "0" not in facts()
+            p.display(
+                dict(
+                    modules=[
+                        dict(
+                            name="edgpt",
+                            state="stopped",
+                            collecting=False,
+                            collector=collector,
+                        )
+                    ]
+                )
+            )
+            QTest.qWait(60)
+            assert {
+                "Остановлен",
+                "Последние замеры",
+                "UnknownSyntheticEvent",
+            } <= facts(), facts()
         finally:
             p.close()
 

@@ -93,7 +93,7 @@ ColumnLayout {
         observation: detail.m.sections?.analyses?.[detail.drive] || ({})
     }
     Repeater {
-        model: (system || ed) && !(ed && tab === 6) ? Pages.groups(shell.moduleId, detail.tab) : []
+        model: (system || ed) && !(ed && tab >= 5) ? Pages.groups(shell.moduleId, detail.tab) : []
         GridLayout {
             required property var modelData
             Layout.fillWidth: true
@@ -111,11 +111,16 @@ ColumnLayout {
                     observation: detail.observation(spec.id)
                     moduleEnabled: detail.ed ? !!detail.m.collecting : detail.m.state === "running"
                     stage: detail.ed ? "R2" : "R3"
-                    onJournalRequested: panel.chooseJournal()
                     onOpenTab: index => detail.tab = index
                 }
             }
         }
+    }
+    Loader {
+        active: detail.ed && detail.tab === 5
+        visible: active
+        Layout.fillWidth: true
+        sourceComponent: EdSources { module: detail.m }
     }
     Notebook {
         visible: detail.ed && detail.tab === 6

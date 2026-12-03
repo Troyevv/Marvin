@@ -3,6 +3,7 @@
 import hashlib
 import os
 import time
+from collections import deque
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
@@ -161,6 +162,14 @@ class Collector:
         self.status_health = (None, None, None)
         self.last_scan = None
         self.verify_inputs = True
+        self.inventory_ready = False
+        self.activity = deque(maxlen=64)
+        self.sample_time = time.monotonic()
+        self.sample_records = store.run(
+            lambda db: db.execute(
+                "SELECT coalesce(sum(events),0) FROM generations"
+            ).fetchone()[0]
+        )
 
     def register(self, db):
         directory = os.path.normcase(str(self.directory.resolve()))
@@ -249,6 +258,7 @@ class Collector:
     def scan(self):
         self.done = self.total = 0
         self.scan_error = None
+        self.inventory_ready = False
         scan_id = uuid4().hex
         started_ns = time.time_ns()
         last_live = time.monotonic()
@@ -267,6 +277,7 @@ class Collector:
                     self.store.run(self.discover, entries, scan_id)
                     entries.clear()
         self.store.run(self.discover, entries, scan_id)
+        self.inventory_ready = True
         self.store.run(diagnostic, self.source, "", None)
         self.directory_error = None
         after = ""
@@ -347,13 +358,34 @@ class Collector:
             self.iteration.close()
         self.heartbeat()
 
+    def activity_samples(self, records):
+        """Relative monotonic seconds and mean committed events/s for measured intervals."""
+        end = time.monotonic()
+        elapsed = end - self.sample_time
+        if elapsed >= 1:
+            if elapsed <= 10 and records >= self.sample_records:
+                self.activity.append(
+                    (self.sample_time, end, (records - self.sample_records) / elapsed)
+                )
+            self.sample_time, self.sample_records = end, records
+        return [
+            [round(start - end, 3), round(stop - end, 3), round(rate, 2)]
+            for start, stop, rate in self.activity
+            if stop > end - 60
+        ]
+
     def metrics(self, db):
         records, damaged, generations = db.execute(
             "SELECT coalesce(sum(events),0),coalesce(sum(damaged),0),count(*) FROM generations"
         ).fetchone()
-        last = db.execute(
-            "SELECT substr(event,1,160) AS event,source_time,observed_at FROM observations WHERE kind='event' ORDER BY seq DESC LIMIT 1"
-        ).fetchone()
+        recent = [
+            dict(row)
+            for row in db.execute(
+                """SELECT seq,substr(event,1,160) AS event,substr(source_time,1,64) AS source_time,
+                      observed_at,filename FROM observations
+               WHERE kind='event' ORDER BY seq DESC LIMIT 5"""
+            )
+        ]
         sources = [
             dict(row)
             for row in db.execute(
@@ -382,7 +414,11 @@ class Collector:
             "revision": db.execute(
                 "SELECT coalesce(max(seq),0) FROM observations"
             ).fetchone()[0],
-            "last_event": dict(last) if last else None,
+            "last_event": recent[0] if recent else None,
+            "recent_events": recent,
+            "activity": self.activity_samples(records),
+            "inventory_ready": self.inventory_ready,
+            "directory_error": self.directory_error,
             "sidecars": sources,
             "storage_bytes": size,
             "done": self.done,

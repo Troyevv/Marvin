@@ -20,9 +20,9 @@ MODULES = {
     "edgpt": (
         "EDGPT",
         "Elite Dangerous",
-        "Корабль, сессии и игровые данные Elite Dangerous",
+        "Бортовая телеметрия Elite Dangerous",
         "ELITE DANGEROUS",
-        "planet",
+        "edgpt-emblem",
     ),
     "desktop": (
         "Desktop",
