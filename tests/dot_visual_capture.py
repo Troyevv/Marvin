@@ -3,6 +3,7 @@
 import os
 import sys
 import tempfile
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -255,6 +256,13 @@ def capture(dest, width=1920, height=1080):
                 fail_read = False
                 state(report=report, history=history)
                 win.go("overview", "", 0)
+                passage = visual_item(win, "dotPassage")
+                deadline = time.monotonic() + 4
+                while passage.property("moving") and time.monotonic() < deadline:
+                    QTest.qWait(20)
+                assert win.property("page") == "overview" and not passage.property(
+                    "moving"
+                )
                 win.setProperty("lateAfter", stamp(-3))
                 QTest.qWait(350)
                 frame = win.grabWindow()
@@ -300,6 +308,27 @@ def capture(dest, width=1920, height=1080):
                 assert frame.size() == win.size()
                 assert frame.save(str(folder / "27-reading-local.png"))
                 win.setProperty("checkBriefing", False)
+                for status in (
+                    "pending",
+                    "sent",
+                    "running",
+                    "answered",
+                    "failed",
+                    "disabled",
+                ):
+                    state(
+                        enabled=status != "disabled",
+                        requests=[] if status == "disabled" else [{"state": status}],
+                    )
+                    QTest.qWait(180)
+                    avatar = visual_item(win, "sharedDot")
+                    assert avatar.property("activity") == (
+                        "error" if status == "failed" else status
+                    )
+                    assert win.grabWindow().save(
+                        str(folder / ("overview-" + status + ".png"))
+                    )
+
         finally:
             panel.close()
             app.processEvents()
