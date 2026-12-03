@@ -46,7 +46,9 @@ def focused_editor():
     try:
         until = time.monotonic() + 15
         while time.monotonic() < until:
-            hwnd = win32gui.FindWindow(None, EDITOR_TITLE)
+            matches = []
+            win32gui.EnumWindows(lambda h, _: matches.append(h) if win32gui.GetWindowText(h) == EDITOR_TITLE else None, None)
+            hwnd = next(iter(matches), None)
             if hwnd and win32gui.IsWindowVisible(hwnd):
                 win32api.SetCursorPos(win32gui.ClientToScreen(hwnd,(35,40)))
                 win32api.mouse_event(win32con.MOUSEEVENTF_LEFTDOWN,0,0)
@@ -89,6 +91,8 @@ def capture(dest):
             (dest / "display.json").write_text(json.dumps(dict(platform=app.platformName(),
                 screen=win.screen().name(), window_dpr=ratio, requested_scale=expected)))
             for profile in ("marvin", "covas"):
+                win.setProperty("initiativeSection", 0)
+                win.setProperty("initiativePendingOnly", False)
                 panel.preference("assistant", profile)
                 target = dest / profile
                 target.mkdir(parents=True, exist_ok=True)
@@ -211,6 +215,7 @@ def capture(dest):
                 click(win, "overview-approvals")
                 assert win.property("moduleId") == "dot" and win.property("dotTab") == 4
                 counts(0, 0)
+                win.setProperty("initiativePendingOnly", False)
                 # The finding is synthetic. No repository or model is contacted.
                 did = "d" * 32
                 sha = "1" * 40
@@ -286,7 +291,7 @@ def capture(dest):
                     reason="Проверить изменение параметра в реестре пользователя.",
                     event_id=eid, state="awaiting_approval", steps=["pending"],
                 )])
-                task = dict(id="b"*32, event_id="b"*32, state="succeeded", reason="explain_measurements",
+                task = dict(id="b"*32, task_id="a"*32, event_id="b"*32, state="succeeded", reason="explain_measurements",
                             created=now-300, finished=now-30, model="Codex", result="Изменение не потребовалось.")
                 initiative.pop("selected_discovery", None)
                 initiative.update(subscription=dict(subscribed=True), operations=queue, delegations=[task],
@@ -325,16 +330,26 @@ def capture(dest):
                 for name, title, body, context in (
                     ("discovery","example/engine","Посмотрел сохранение. Похоже, при пустом имени теряется аргумент. Отправить Codex на проверку?",dict(discovery_id="c"*32, activity_category="development")),
                     ("operation","Проверка параметра","Нашёл расхождение в настройке. Посмотри план изменения, прежде чем его запускать.",dict(event_id=eid, operation_id=plan["operation_id"], plan_digest="f"*64,activity_category="system")),
-                    ("codex-result","Проверка завершена","Codex проверил наблюдение. Изменение не потребовалось.",dict(event_id=task["event_id"],activity_category="development")),
+                    ("codex-result","Проверка завершена","Codex проверил наблюдение. Изменение не потребовалось.",dict(event_id=task["event_id"],related_task_id=task["task_id"],activity_category="development")),
                 ):
-                    panel.show_message(dict(id="notify:"+name, source="Dot",title=title,origin="remote_notification",
+                    view = {"discovery": {"finding_state":"new"}, "operation": {"operation_state":"awaiting_approval"},
+                            "codex-result": {"task": {"state":task["state"], "finished":task["finished"]}}}[name]
+                    panel.show_message(dict(id="notify:"+name,initiative_view=view, source="Dot",title=title,origin="remote_notification",
                                             content_markdown=body,rich_response=dict(version=1,blocks=[dict(type="markdown",text=body)]),
                                             accepted_at=stamp, persistent=False, delivery="queued", **context))
                     for _ in range(10):
                         QTest.qWait(35)
                         if native_focus:
                             assert win32gui.GetForegroundWindow() == foreground and win.visibility().name == "Minimized", name
-                    assert panel.overlay.grabWindow().save(str(target / (name + "-overlay.png")))
+                    path = target / (name + "-overlay.png")
+                    if native_focus:
+                        import win32con
+                        from PIL import ImageGrab
+                        hwnd = int(panel.overlay.winId())
+                        assert win32gui.GetWindowLong(hwnd,win32con.GWL_EXSTYLE) & win32con.WS_EX_TOPMOST
+                        ImageGrab.grab(bbox=win32gui.GetWindowRect(hwnd)).save(path)
+                    else:
+                        assert panel.overlay.grabWindow().save(str(path))
                     panel.closeAnswer("dismissed")
                 if editor:
                     editor.terminate()

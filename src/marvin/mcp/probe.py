@@ -277,7 +277,7 @@ def create_server(
             grant = "dot_notify"
             message_id = "notify:" + hashlib.sha256(("event."+row["id"]).encode()).hexdigest()
             payload.update(origin="remote_notification",source="Dot",event_id=row["id"],
-                           initiative_reason=row["kind"],activity_category=row["category"],category="initiative."+row["id"],
+                           initiative_reason=row["kind"],category="initiative."+row["id"],
                            priority=("info","warning","critical")[row["priority"]],expires_at=row["reply_by"],
                            operation_id=row["operation_id"], plan_digest=row["plan_digest"])
             def check(db):

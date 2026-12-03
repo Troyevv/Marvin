@@ -387,7 +387,6 @@ class Discoveries:
                     source="Dot",
                     title=item.repository,
                     discovery_id=did,
-                    activity_category=row["category"],
                     persistent=False,
                     priority="info",
                     expires_at=expires,

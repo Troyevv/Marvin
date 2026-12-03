@@ -766,6 +766,7 @@ class RuntimePanel(QObject):
     def openDiscovery(self, did):
         self.reveal()
         self.window.setProperty("initiativeSection", 0)
+        self.window.setProperty("initiativePendingOnly", False)
         self.window.setProperty("dotTab",4)
         self.window.go("modules","dot",0)
         self.dotAction("discovery_details",did,{})
@@ -779,6 +780,7 @@ class RuntimePanel(QObject):
         if action == "send":
             self.reveal()
             self.window.setProperty("initiativeSection", 0)
+            self.window.setProperty("initiativePendingOnly", False)
             self.window.setProperty("dotTab",4)
             self.window.go("modules","dot",0)
         self.dotAction("discovery_"+action,did,{})
@@ -848,6 +850,12 @@ class RuntimePanel(QObject):
             ):
                 self.set_dialog(dict(op, kind="plan"))
         msg = data["message"]
+        view = data.get("initiative_view") or {}
+        if view and msg and view["id"] == msg["id"]:
+            msg["initiative_view"] = view
+        elif view and view["id"] == self.message.get("id") and view != self.message.get("initiative_view"):
+            self.message = dict(self.message, initiative_view=view)
+            self.messageChanged.emit()
         resumed = data.get("resumed", False)
         if resumed:
             self.resume_stream = False
@@ -1504,8 +1512,6 @@ class RuntimePanel(QObject):
     def show_message(self, message):
         if not self.overlay.isVisible() or message.get("id") != self.message.get("id"):
             self.active_display = self.foreground_display()
-        if message.get("event_id") or message.get("discovery_id"):
-            self.dotAction("read", "", {})
         self.message = message
         self.acked = None
         self.messageChanged.emit()

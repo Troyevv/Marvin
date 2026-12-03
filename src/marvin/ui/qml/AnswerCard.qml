@@ -11,11 +11,14 @@ Rectangle {
     property bool presented: true
     readonly property bool initiative: message.origin === "remote_notification" && !!(message.event_id || message.discovery_id)
     readonly property bool fromDot: message.origin === "dot_reply" || initiative
-    readonly property var op: message.operation_id ? (panel.state.action_center?.items || []).find(o => o.plan.operation_id === message.operation_id && o.digest === message.plan_digest) : null
-    readonly property var delegation: message.event_id ? (panel.dot.initiative?.delegations || []).find(d => d.event_id === message.event_id) : null
-    readonly property bool requiresDecision: initiative && (!!message.discovery_id || !!op)
+    readonly property var view: message.initiative_view || ({})
+    readonly property bool actionableFinding: view.finding_state === "new" && !!message.discovery_id
+    readonly property bool pendingPlan: view.operation_state === "awaiting_approval" && !!message.operation_id
+    readonly property var delegation: view.task
+    readonly property string taskState: delegation && delegation.finished && Date.parse(message.accepted_at) >= delegation.finished*1000 ? delegation.state : "running"
+    readonly property bool requiresDecision: initiative && (actionableFinding || pendingPlan)
     readonly property string categoryLabel: message.discovery_id ? "Находка" : message.operation_id ? "Предложенная операция" :
-        delegation ? delegation.state === "succeeded" ? "Результат Codex" : delegation.state === "running" ? "Codex в работе" : Theme.status(delegation.state) + " · Codex" :
+        delegation ? taskState === "succeeded" ? "Результат Codex" : taskState === "running" ? "Codex в работе" : Theme.status(taskState) + " · Codex" :
         message.priority === "critical" ? "Важное предупреждение" : "Инициатива"
     readonly property color accent: requiresDecision || message.priority === "critical" ? Theme.amber : Theme.blue
     readonly property bool revealing: body.revealing
@@ -35,7 +38,7 @@ Rectangle {
     signal closeRequested(string reason)
     radius: 12
     color: Theme.surface
-    border.color: initiative ? Qt.tint(Theme.border, Qt.rgba(accent.r,accent.g,accent.b,.45)) : Theme.border
+    border.color: message.priority === "warning" || message.priority === "critical" ? Theme.amber : initiative ? Qt.tint(Theme.border, Qt.rgba(accent.r,accent.g,accent.b,.45)) : Theme.border
     readonly property string life: ({"open":"Обновляется", "complete":"Обновление завершено", "error":"Ошибка", "cancelled":"Отменено", "timeout":"Обновление прервано"})[message.stream?.state] || ""
     component Action: MarvinButton {
         implicitHeight: card.compactChrome ? 28 : 37
@@ -57,7 +60,7 @@ Rectangle {
                 visible: card.fromDot; Layout.fillWidth: true; spacing: 1
                 Txt { text: "Dot"; strong: true; size: 19 }
                 Txt { visible: card.initiative; Layout.fillWidth: true; size: 14; color: Theme.muted
-                    text: [card.categoryLabel, View.labels[card.message.activity_category]].filter(Boolean).join(" · ") }
+                    text: [card.categoryLabel, View.labels[card.view.activity_category || card.message.activity_category]].filter(Boolean).join(" · ") }
             }
             Txt { visible: card.initiative && !!card.message.accepted_at; text: Theme.stamp(card.message.accepted_at); color: Theme.muted; size: 13 }
             Brand { visible: !card.fromDot; implicitWidth: card.compactChrome ? 92 : 122; implicitHeight: card.compactChrome ? 22 : 29 }
@@ -182,10 +185,10 @@ Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: childrenRect.height
             spacing: 5
-            MarvinButton { visible: !!card.message.discovery_id; enabled: card.interactive; text: "Отправить Codex"; variant: "primary"; onClicked: panel.discoveryDecision("send",card.message.discovery_id) }
-            MarvinButton { visible: !!card.message.discovery_id; enabled: card.interactive; text: "Не сейчас"; onClicked: panel.discoveryDecision("defer",card.message.discovery_id) }
-            MarvinButton { visible: !!card.op; enabled: card.interactive; text: "Рассмотреть план"; variant: "primary"; onClicked: panel.reviewPlan(card.message.operation_id) }
-            MarvinButton { enabled: card.interactive; text: "Подробнее"; variant: "link"; onClicked: panel.openInitiativeMessage()  }
+            MarvinButton { visible: card.actionableFinding; enabled: card.interactive; text: "Отправить Codex"; variant: "primary"; onClicked: panel.discoveryDecision("send",card.message.discovery_id) }
+            MarvinButton { visible: card.actionableFinding; enabled: card.interactive; text: "Не сейчас"; onClicked: panel.discoveryDecision("defer",card.message.discovery_id) }
+            MarvinButton { visible: card.pendingPlan; enabled: card.interactive; text: "Рассмотреть план"; variant: "primary"; onClicked: panel.reviewPlan(card.message.operation_id) }
+            MarvinButton { enabled: card.interactive && !["rejected","unavailable"].includes(card.view.finding_state); text: "Подробнее"; variant: "link"; onClicked: panel.openInitiativeMessage() }
         }
         RowLayout {
             id: footer
@@ -195,8 +198,7 @@ Rectangle {
             Layout.fillWidth: true
             Txt {
                 text: !card.message.id ? "Предпросмотр" : card.fromDot ? "Dot" : card.message.origin === "local_rule" ? "Локальное правило Marvin" :
-                      card.message.discovery_id ? "Dot · Находка" : card.message.event_id ? "Dot · Инициатива" :
-                      card.message.origin === "remote_notification" ? "Удалённое уведомление MCP" : "MCP · " + (card.message.source || "Ответ")
+                      card.message.origin === "remote_notification" ? "Уведомление" : card.message.source || "Ответ"
                 maximumLineCount: 1; elide: Text.ElideRight
                 size: 13
                 color: Theme.muted

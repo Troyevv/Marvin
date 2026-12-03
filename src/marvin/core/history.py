@@ -111,6 +111,19 @@ class History:
 
         return self.store.run(read)
 
+    def initiative_reference(self, mid):
+        """Read only the stable links while the native overlay is watching this receipt."""
+        row = self.store.run(lambda db: db.execute(
+            """SELECT id, json_extract(payload,'$.discovery_id') AS discovery_id,
+                      json_extract(payload,'$.operation_id') AS operation_id,
+                      json_extract(payload,'$.plan_digest') AS plan_digest,
+                      json_extract(payload,'$.event_id') AS event_id,
+                      json_extract(payload,'$.related_task_id') AS related_task_id
+               FROM messages WHERE id=? AND json_extract(payload,'$.origin')='remote_notification'
+                 AND json_extract(payload,'$.source')='Dot'""", (mid,)
+        ).fetchone())
+        return dict(row) if row else {}
+
     def delivery(self, mid, state):
         previous = "queued" if state == "displayed" else "displayed"
 

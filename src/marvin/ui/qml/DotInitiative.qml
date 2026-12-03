@@ -62,14 +62,15 @@ ColumnLayout {
                 Txt { Layout.fillWidth: true; color: Theme.muted; text: "За 24 часа   ·   Сообщения  " + (proposals.stats.messages ?? "—")
                       + "   ·   Исследования  " + (proposals.stats.research ?? "—") + "   ·   Codex  " + (proposals.stats.delegations ?? "—") }
             }
-            Txt { Layout.fillWidth: true; text: "Требуют решения  ·  " + (proposals.pending + proposals.fresh); strong: true; size: 21 }
-            Txt { visible: proposals.pending + proposals.fresh === 0; text: "Новых предложений нет"; color: Theme.muted }
+            Txt { Layout.fillWidth: true; text: shell.initiativePendingOnly ? "Ожидают подтверждения  ·  " + proposals.pending : "Требуют решения  ·  " + (proposals.pending + proposals.fresh); strong: true; size: 21 }
+            Txt { visible: proposals.pending + (shell.initiativePendingOnly ? 0 : proposals.fresh) === 0; text: "Новых предложений нет"; color: Theme.muted }
             ActionCenter { Layout.fillWidth: true; queue: proposals.decisions }
             MarvinButton { visible: !!proposals.decisions.next_cursor; text: "Ещё ожидающие операции"; onClicked: { shell.initiativePendingOnly = true; panel.dotAction("initiative_page",String(proposals.decisions.next_cursor),{}) } }
-            DotDiscoveries { objectName: "discoveryQueue"; Layout.fillWidth: true; initiative: hub.snapshot; group: "new" }
-            Txt { Layout.fillWidth: true; text: "Отложенные  ·  " + proposals.deferred; strong: true; size: 18 }
-            DotDiscoveries { Layout.fillWidth: true; initiative: hub.snapshot; group: "deferred" }
-            MarvinButton { text: proposals.showHistory ? "Свернуть историю" : "История предложений"; glyph: proposals.showHistory ? "caret-down" : "caret-right"; variant: "link"; onClicked: { proposals.showHistory = !proposals.showHistory; shell.initiativePendingOnly = false; panel.dotAction("read","",{}) } }
+            MarvinButton { visible: shell.initiativePendingOnly; text: "Все предложения"; variant: "link"; onClicked: { shell.initiativePendingOnly = false; panel.dotAction("read","",{}) } }
+            DotDiscoveries { visible: !shell.initiativePendingOnly; objectName: "discoveryQueue"; Layout.fillWidth: true; initiative: hub.snapshot; group: "new" }
+            Txt { visible: !shell.initiativePendingOnly; Layout.fillWidth: true; text: "Отложенные  ·  " + proposals.deferred; strong: true; size: 18 }
+            DotDiscoveries { visible: !shell.initiativePendingOnly; Layout.fillWidth: true; initiative: hub.snapshot; group: "deferred" }
+            MarvinButton { visible: !shell.initiativePendingOnly; text: proposals.showHistory ? "Свернуть историю" : "История предложений"; glyph: proposals.showHistory ? "caret-down" : "caret-right"; variant: "link"; onClicked: { proposals.showHistory = !proposals.showHistory; shell.initiativePendingOnly = false; panel.dotAction("read","",{}) } }
             ActionCenter { visible: proposals.showHistory; Layout.fillWidth: true; history: true; queue: proposals.queue }
             DotDiscoveries { visible: proposals.showHistory || !!hub.snapshot.selected_discovery; Layout.fillWidth: true; initiative: hub.snapshot; group: "history" }
             MarvinButton { visible: proposals.showHistory && !!proposals.queue.next_cursor; text: "Более ранние операции"; onClicked: panel.dotAction("initiative_page",String(proposals.queue.next_cursor),{}) }

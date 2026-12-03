@@ -188,6 +188,11 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
         again = self.engine.propose_probe(c, "Контрольный тест", "user", ["A"], 1)
         self.assertEqual(again.digest, op.digest)
         self.assertEqual(self.ops.center(True)["pending"], 1)
+        from marvin.runtime import Management
+        manager = Mock(requests=self.requests, jobs=Mock(operations=self.ops))
+        reference = dict(id="overlay", event_id=c.event_id, operation_id=op.plan.operation_id, plan_digest=op.digest)
+        self.assertEqual(Management.initiative_presentation(manager, reference)["operation_state"], "awaiting_approval")
+        self.assertNotIn("operation_state", Management.initiative_presentation(manager, dict(reference,plan_digest="0"*64)))
         self.assertIsNone(self.ops.pending())
         self.assertEqual(self.ops.pending(op.plan.operation_id)["digest"], op.digest)
         self.assertRaises(
@@ -200,6 +205,7 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
             0,
         )
         self.ops.decide(op.plan.operation_id, op.digest, False)
+        self.assertEqual(Management.initiative_presentation(manager, reference)["operation_state"], "cancelled")
         self.assertRaises(
             ValueError, self.ops.decide, op.plan.operation_id, op.digest, True
         )

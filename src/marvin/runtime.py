@@ -153,6 +153,36 @@ class Management:
             self.windows.access.restore_policy()
         self.connect()
 
+    def initiative_presentation(self, message):
+        """Resolve overlay actions against their owners, independently of the visible queue page."""
+        if not message or not (message.get("discovery_id") or message.get("event_id")):
+            return {}
+        engine = self.requests.proactive
+        view = {"id": message["id"]}
+        if did := message.get("discovery_id"):
+            row = engine.service.store.run(lambda db: db.execute(
+                "SELECT state, category FROM discovery_queue WHERE id=?", (did,)
+            ).fetchone())
+            view["finding_state"] = row["state"] if row else "unavailable"
+            view["activity_category"] = row["category"] if row else None
+        if oid := message.get("operation_id"):
+            try:
+                operation = self.jobs.operations.get(oid)
+                if operation.digest == message.get("plan_digest"):
+                    view["operation_state"] = operation.state
+            except ValueError:
+                pass
+        if eid := message.get("event_id"):
+            category = engine.service.store.run(lambda db: db.execute(
+                "SELECT category FROM significant_events WHERE id=?", (eid,)
+            ).fetchone())
+            view["activity_category"] = category[0] if category else None
+        if message.get("event_id") and message.get("related_task_id"):
+            task = engine.delegation.lookup(message["event_id"])
+            if task and task["task_id"] == message["related_task_id"]:
+                view["task"] = {"state": task["state"], "finished": task["finished"]}
+        return view
+
     async def dot_panel(self, cmd):
         briefings = self.requests.briefings
         engine = self.requests.proactive
@@ -366,10 +396,17 @@ class Management:
                         categories.extend(await asyncio.to_thread(self.requests.proactive.visible_categories))
                     except ValueError:
                         pass
+                history = History(self.jobs.core)
+                message = await asyncio.to_thread(history.message, cmd.watch_id, cmd.revision if cmd.watch_id else None,
+                                                  cmd.state, cmd.resume, categories)
+                reference = message
+                if not reference and cmd.watch_id and cmd.watch_id.startswith("notify:"):
+                    reference = await asyncio.to_thread(history.initiative_reference, cmd.watch_id)
+                initiative_view = await asyncio.to_thread(self.initiative_presentation, reference) if reference else {}
                 return {
                     "pending": await asyncio.to_thread(self.jobs.operations.pending, cmd.review_id),
-                    "message": await asyncio.to_thread(History(self.jobs.core).message, cmd.watch_id,
-                                                       cmd.revision if cmd.watch_id else None, cmd.state, cmd.resume, categories),
+                    "message": message,
+                    "initiative_view": initiative_view,
                     "resumed": cmd.resume,
                     "desktop": {
                         "phase": self.windows.desktop.phase,
