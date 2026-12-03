@@ -159,7 +159,7 @@ async def exercise(profile, name, out):
                     def collect(hwnd, _):
                         if (
                             gui.IsWindowVisible(hwnd)
-                            and gui.GetWindowText(hwnd) == title
+                            and gui.GetWindowText(hwnd).startswith(title)
                         ):
                             matches.append(hwnd)
 
