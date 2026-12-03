@@ -2,7 +2,7 @@
   "tools": {
     "system_collect_snapshot": {
       "name": "system_collect_snapshot",
-      "description": "Queue a read-only Windows diagnostic. Poll marvin_get_task(task_id), cancel with\n        marvin_cancel_task. On success read system_get_snapshot using result.snapshot_id.\n        Requires system_inventory and jobs, plus system_network for network data or\n        system_event_metadata for events. Persisted locally, bounded to 1024 rows/2 MiB per\n        source. Repeat the same key and request in the same grant session to reuse the task.\n        Each native source has 15 s (48 s for six CPU intervals). Event filters apply only\n        to System log headers. Reachability sends at most two local ICMP echoes, no user target.\n        Errors include permission_denied, invalid_argument, queue_full and conflict.",
+      "description": "Queue a read-only Windows diagnostic. Poll marvin_get_task(task_id), cancel with\n        marvin_cancel_task. On success read system_get_snapshot using result.snapshot_id.\n        Requires system_inventory and jobs, plus system_network for network data or\n        system_event_metadata for events. Persisted locally, bounded to 1024 rows/2 MiB per\n        source. Repeat the same key and request in the same grant session to reuse the task.\n        Native sources have 15 s, the initial Windows OS query 45 s, and the six CPU intervals 48 s. Event filters apply only\n        to System log headers. Reachability sends at most two local ICMP echoes, no user target.\n        Errors include permission_denied, invalid_argument, queue_full and conflict.",
       "inputSchema": {
         "$defs": {
           "EventFilter": {

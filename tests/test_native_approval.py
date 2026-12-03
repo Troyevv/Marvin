@@ -1,5 +1,6 @@
 """Disposable Windows runner: drive the real native dialog, IPC and MCP endpoint."""
 
+import base64
 import json
 import multiprocessing
 import os
@@ -43,6 +44,48 @@ def operate_panel(channel, access, profile, focus, shutdown, token, opened=None)
             click(panel.window, "grant-operations")
             click(panel.window, "grant-operations-option-1")
             panel.window.showMinimized()
+        selection = profile / "file-fixture"
+        if selection.is_file():
+            for grant in ["system_file_changes", "system_file_read"]:
+                if not any(g["name"] == grant and g["enabled"] for g in panel.flags):
+                    panel.grantPolicy(grant, "session")
+                    return
+            folder = selection.read_text(encoding="utf-8")
+            if not (profile / "scope-ready").exists():
+                panel.request(
+                    "file_folder",
+                    {"path": folder},
+                    lambda _: (profile / "scope-ready").touch(),
+                    key="fixture-folder",
+                    trusted=True,
+                )
+                return
+            if (
+                panel.dialog.get("kind") == "capture"
+                and panel.presented == panel.dialog["requestId"]
+            ):
+                text = "\n".join(text_tree(panel.consent.contentItem()))
+                if (
+                    str(Path(folder) / "approved.txt") in text
+                    and "Ответ на текущий запрос MCP" in text
+                ):
+                    if "2 + 3" in text:
+                        click(panel.consent, "approveDecision")
+                    elif "1 + 4" in text:
+                        click(panel.consent, "declineDecision")
+                return
+            if (
+                panel.dialog.get("kind") == "plan"
+                and panel.presented == panel.dialog["digest"]
+            ):
+                text = "\n".join(text_tree(panel.consent.contentItem()))
+                if (
+                    "Создать текст" in text
+                    and "approved.txt" in text
+                    and folder in text
+                ):
+                    click(panel.consent, "approveDecision")
+                return
         if (
             panel.dialog.get("kind") == "plan"
             and panel.presented == panel.dialog["digest"]
@@ -109,7 +152,7 @@ class NativeApprovalTest(unittest.TestCase):
                         proc.join(3)
 
         self.addCleanup(shutdown)
-        client = self.enterContext(httpx.Client(trust_env=False, timeout=5))
+        client = self.enterContext(httpx.Client(trust_env=False, timeout=35))
 
         def call(name, args):
             response = client.post(
@@ -199,3 +242,26 @@ class NativeApprovalTest(unittest.TestCase):
             self.assertEqual(set(buttons), {"Подтвердить этот план", "Отклонить"})
             for field in ("Риск", "До", "Повышение прав", "Откат", "HKCU"):
                 self.assertIn(field, text)
+
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        (profile / "file-fixture").write_text(str(folder), encoding="utf-8")
+        wait(lambda: (profile / "scope-ready").is_file())
+        execute(
+            "system_prepare_file_changes",
+            {
+                "idempotency_key": "native-file",
+                "changes": [
+                    {"method": "create_text", "path": "approved.txt", "text": "abcdef"}
+                ],
+            },
+        )
+        reply = call(
+            "system_read_file", {"path": "approved.txt", "offset": 2, "length": 3}
+        )
+        self.assertEqual(
+            base64.b64decode(reply["structuredContent"]["data"]["data"]), b"cde"
+        )
+        denied = call(
+            "system_read_file", {"path": "approved.txt", "offset": 1, "length": 4}
+        )
+        self.assertTrue(denied["isError"])

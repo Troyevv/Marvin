@@ -61,7 +61,7 @@ def register(mcp, system):
         Requires system_inventory and jobs, plus system_network for network data or
         system_event_metadata for events. Persisted locally, bounded to 1024 rows/2 MiB per
         source. Repeat the same key and request in the same grant session to reuse the task.
-        Each native source has 15 s (48 s for six CPU intervals). Event filters apply only
+        Native sources have 15 s, the initial Windows OS query 45 s, and the six CPU intervals 48 s. Event filters apply only
         to System log headers. Reachability sends at most two local ICMP echoes, no user target.
         Errors include permission_denied, invalid_argument, queue_full and conflict."""
         return result(

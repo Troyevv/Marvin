@@ -300,6 +300,82 @@ class FileTests(unittest.IsolatedAsyncioTestCase):
             self.ops.decide(op.plan.operation_id, op.digest, True)
         self.assertTrue((self.root / "a.txt").exists())
 
+    def test_replaced_parent_after_approval(self):
+        parent = self.root / "folder"
+        parent.mkdir()
+        op = self.plan(
+            Change(method="create_text", path="folder/note.txt", text="private")
+        )
+        self.ops.decide(op.plan.operation_id, op.digest, True)
+        task = self.ops.get(op.plan.operation_id).task_id
+        parent.rename(self.root / "moved")
+        parent.mkdir()
+        self.ops.execute(task)
+        self.assertEqual(self.ops.get(op.plan.operation_id).steps, ["skipped"])
+        self.assertFalse((parent / "note.txt").exists())
+
+    async def test_cancel_background_scan_without_committing_results(self):
+        from threading import Event
+
+        entered = Event()
+
+        def waiting(scope, selection, directory, authorize, progress):
+            entered.set()
+            while True:
+                authorize()
+                time.sleep(0.02)
+
+        jobs = self.files.jobs
+        with patch("marvin.system.disk_scan.scan", waiting):
+            await jobs.start()
+            try:
+                identifier = await self.files.submit(".", "cancel-scan")
+                self.assertTrue(await asyncio.to_thread(entered.wait, 5))
+                jobs.cancel(identifier)
+                async with asyncio.timeout(6):
+                    while jobs.get(identifier)["state"] not in ("cancelled", "failed"):
+                        await asyncio.sleep(0.05)
+                self.assertEqual(jobs.get(identifier)["state"], "cancelled")
+                with self.assertRaisesRegex(ValueError, "source_unavailable"):
+                    self.files.find(identifier, "", 0, False, 0, 10)
+            finally:
+                await jobs.stop()
+
+    def test_upgrade_v4_snapshot_and_recovery_tables(self):
+        from contextlib import closing
+        import pysqlite3
+        from marvin.system.descriptor import SYSTEM_SCHEMA
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)
+            with closing(pysqlite3.connect(path / "system.sqlite")) as db, db:
+                for migration in SYSTEM_SCHEMA[1][:4]:
+                    for statement in migration:
+                        db.execute(statement)
+                db.execute(f"PRAGMA application_id={SYSTEM_SCHEMA[0]}")
+                db.execute("PRAGMA user_version=4")
+                db.execute("INSERT INTO marker_recovery VALUES('fixture','hash','A',1)")
+            with closing(Store(path, "system")) as upgraded:
+                self.assertEqual(
+                    upgraded.db.execute("PRAGMA user_version").fetchone()[0], 5
+                )
+                self.assertEqual(
+                    upgraded.db.execute("SELECT slot FROM marker_recovery").fetchone()[
+                        0
+                    ],
+                    "A",
+                )
+                self.assertEqual(
+                    upgraded.db.execute(
+                        "SELECT COUNT(*) FROM file_material"
+                    ).fetchone()[0],
+                    0,
+                )
+            with closing(
+                pysqlite3.connect(path / "backups/before-v4/system.sqlite")
+            ) as backup:
+                self.assertEqual(backup.execute("PRAGMA user_version").fetchone()[0], 4)
+
     @unittest.skipUnless(os.name == "nt", "requires Windows junctions")
     async def test_junction_outside_and_directory_cycle(self):
         import subprocess
@@ -332,6 +408,19 @@ class FileTests(unittest.IsolatedAsyncioTestCase):
         os.name == "nt", "requires Windows shell and sharing semantics"
     )
     def test_real_recycle_scoped_empty_and_locked_target(self):
+        from marvin.system import recycling
+        import traceback
+
+        native_delete = recycling.delete_shell
+
+        def checked_delete(*args):
+            try:
+                return native_delete(*args)
+            except Exception:
+                traceback.print_exc()
+                raise
+
+        self.enterContext(patch.object(recycling, "delete_shell", checked_delete))
         a = self.root / "r32-test.txt"
         a.write_text("fixture")
         with open_file(a, write=True):

@@ -410,17 +410,40 @@ class FileOperations:
                             raise ValueError("needs_review")
                         after = stream_identity(stream)
                     elif step.method == "copy":
-                        effect()
-                        target = stack.enter_context(
-                            open_file(dest, write=True, create=True)
+                        # Only expose the destination name after the complete copy was verified.
+                        # The temporary file is exclusively owned by this plan and shares its volume.
+                        temporary = dest.with_name(
+                            ".marvin-copy-" + plan.operation_id + "-" + str(index)
                         )
-                        while block := stream.read(1024 * 1024):
-                            authorize()
-                            target.write(block)
-                        os.fsync(target.fileno())
-                        after = stream_identity(target)
-                        if after.size != step.before.size:
-                            raise ValueError("needs_review")
+                        authorize()
+                        with open_file(
+                            temporary, write=True, create=True, delete_access=True
+                        ) as target:
+                            published = False
+                            try:
+                                source_hash = sha256()
+                                while block := stream.read(1024 * 1024):
+                                    authorize()
+                                    source_hash.update(block)
+                                    target.write(block)
+                                os.fsync(target.fileno())
+                                target.seek(0)
+                                copied_hash = sha256()
+                                while block := target.read(1024 * 1024):
+                                    authorize()
+                                    copied_hash.update(block)
+                                after = stream_identity(target)
+                                if (
+                                    after.size != step.before.size
+                                    or source_hash.digest() != copied_hash.digest()
+                                ):
+                                    raise ValueError("conflict")
+                                effect()
+                                remove_or_move(target, temporary, dest)
+                                published = True
+                            finally:
+                                if not published:
+                                    remove_or_move(target, temporary, None)
                     elif shell:
                         if step.method == "recycle":
                             stack.enter_context(recycling.apartment())
@@ -528,10 +551,58 @@ class FileOperations:
         return outcome
 
     def reconcile(self, plan, index):
+        # Recovery observes the approved names only. It never grants a new selection,
+        # sends contents to MCP, or repeats an interrupted external effect.
+        from .file_scope import FileScope
+
+        scope = FileScope(self.store.path.parent)
         step = plan.steps[index]
         try:
-            with self.scope.pinned(step.path, plan.selection) as path:
-                return "before" if file_info(path) == step.before else "other"
+            scope.select(plan.scope)
+            root, token = scope.current()
+            target = step.destination or step.path
+            with scope.pinned(target, token) as path:
+                for anchor in plan.directories:
+                    directory = root / anchor.path
+                    if path.is_relative_to(directory):
+                        current = directory.lstat()
+                        if (current.st_dev, current.st_ino) != (
+                            anchor.device,
+                            anchor.inode,
+                        ):
+                            return "other"
+                if step.method == "empty_recycle":
+                    return "unknown"
+                if not os.path.lexists(path):
+                    return (
+                        "after"
+                        if step.method
+                        in ("delete", "recycle", "remove_empty_directory")
+                        else "before"
+                        if step.before is None
+                        else "unknown"
+                    )
+                if step.method in ("create_directory", "remove_empty_directory"):
+                    observed = stamp(path.lstat())
+                else:
+                    observed = file_info(path)
+                row = self.store.run(
+                    lambda db: db.execute(
+                        "SELECT after_identity FROM file_material WHERE operation_id=? AND ordinal=?",
+                        (plan.operation_id, index),
+                    ).fetchone()
+                )
+                if (
+                    row
+                    and row[0]
+                    and observed == FileIdentity.model_validate_json(row[0])
+                ):
+                    return "after"
+                return (
+                    "before"
+                    if observed == step.before and not step.destination
+                    else "other"
+                )
         except (ValueError, OSError):
             return "unknown"
 
