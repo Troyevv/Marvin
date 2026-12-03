@@ -7,6 +7,14 @@ from marvin.core.config import Model
 
 class Preferences(Model):
     version: Literal[1] = 1
+    gameplayEnabled: bool = True
+    gameplayQuiet: bool = False
+    gameplaySeconds: Literal[3, 5, 10] = 5
+    gameplayAnchor: int = Field(2, ge=0, le=8)
+    gameplayFuel: int = Field(2, ge=1, le=10)
+    gameplayHull: int = Field(40, ge=10, le=90)
+    gameplayCategories: list[Literal["missions", "navigation", "warnings", "combat", "inventory", "exploration", "station", "commander"]] = Field(
+        default_factory=lambda: ["missions", "navigation", "warnings", "combat", "inventory", "exploration", "station", "commander"], max_length=8)
     assistant: Literal["marvin", "covas"] = "marvin"
     effectIntensity: int = Field(100, ge=30, le=150)
     sound: bool = False

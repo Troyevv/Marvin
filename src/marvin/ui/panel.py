@@ -51,6 +51,7 @@ from .identity import ASSETS, contours
 from .hotkey import EmergencyKey
 from .placement import anchor_point, display_keys, foreground_screen, notification_point
 from .preferences import Preferences
+from .gameplay import Gameplay
 from .telemetry import Telemetry
 from .vision_probe import render_challenge
 
@@ -76,6 +77,7 @@ class RuntimePanel(QObject):
     changed = Signal()
     metricsChanged = Signal()
     desktopChanged = Signal()
+    gameplayChanged = Signal()
     preferencesChanged = Signal()
     overlayGeometryChanged = Signal()
     accessChanged = Signal()
@@ -125,6 +127,7 @@ class RuntimePanel(QObject):
         self.dot_saving = False
         self.dot_sending = False
         self.last_briefing_notice = ""
+        self.gameplay = Gameplay(self)
         self.snapshot, self.metrics, self.recent = {}, {}, []
         self.dialog, self.message, self.capture_request = {}, {}, None
         self.resume_stream = True
@@ -388,7 +391,7 @@ class RuntimePanel(QObject):
                 return
             if key == "codex_refresh":
                 self.codexCheckReady.emit({})
-            if key in {"status", "events"} and str(exc) == "runtime_busy":
+            if key in {"status", "events", "gameplay"} and str(exc) == "runtime_busy":
                 return
             if key in {"status", "events"}:
                 if self.snapshot:
@@ -397,6 +400,11 @@ class RuntimePanel(QObject):
                 if self.dialog.get("kind") == "plan":
                     self.set_dialog({})
                 self.error("Нет связи с локальным runtime · " + str(exc))
+            elif key == "gameplay":
+                self.gameplay.clear()
+                self.gameplay.revision = -1
+                self.gameplay.dashboard = {}
+                self.gameplayChanged.emit()
             elif key == "dot-read":
                 self.dot_read_failed = True
                 self.dotChanged.emit()
@@ -461,6 +469,7 @@ class RuntimePanel(QObject):
             and self.dialog.get("kind") == "plan"
         ):
             self.set_dialog({})
+        self.gameplay.poll(t)
         stream = self.message.get("stream", {})
         if t - self.last_events >= (0.22 if stream.get("state") == "open" else 0.8):
             self.last_events = t
@@ -1345,11 +1354,38 @@ class RuntimePanel(QObject):
             return
         self.apply_preferences(updated)
 
+    gameplayView = Property("QVariantMap", lambda s: s.gameplay.dashboard, notify=gameplayChanged)
+
+    @Slot(bool)
+    def watchGameplay(self, active):
+        self.gameplay.open = active
+        self.gameplay.last = self.gameplay.last_dashboard = 0
+
+    @Slot(str)
+    def toggleGameplayCategory(self, name):
+        categories = self.prefs.gameplayCategories
+        self.preference("gameplayCategories", [c for c in categories if c != name]
+                        if name in categories else [*categories, name])
+
+    @Slot(int, int)
+    def gameplayPage(self, missions, history):
+        view = self.gameplay
+        view.offsets[0] = max(0, view.offsets[0] + missions)
+        if history > 0 and view.dashboard.get("more_history") and view.offsets[1] == view.dashboard.get("history_offset"):
+            view.previous_history.append(view.offsets[1])
+            view.offsets[1] = view.dashboard["next_history"]
+        if history < 0 and view.previous_history:
+            view.offsets[1] = view.previous_history.pop()
+        view.last = view.last_dashboard = 0
+
     def apply_preferences(self, updated):
         old = self.prefs
         if old == updated:
             return
         self.prefs = updated
+        if updated.dnd or any(getattr(old, k) != getattr(updated, k)
+                              for k in type(old).model_fields if k.startswith("gameplay")):
+            self.gameplay.clear()
         if old.assistant != updated.assistant:
             self.apply_identity()
         if old.hotkey != updated.hotkey:
@@ -1530,7 +1566,8 @@ class RuntimePanel(QObject):
         if self.notice_area is None:
             return
         occupied = self.overlay.geometry() if self.overlay.isVisible() and self.overlay.screen() == self.notification.screen() else None
-        point = notification_point(self.notice_area, self.notification.size(), self.prefs.anchor, occupied)
+        anchor = self.prefs.gameplayAnchor if self.notification.property("isGame") else self.prefs.anchor
+        point = notification_point(self.notice_area, self.notification.size(), anchor, occupied)
         if self.notification.position() != point:
             self.notification.setPosition(point)
 

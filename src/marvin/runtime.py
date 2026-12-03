@@ -400,6 +400,11 @@ class Management:
                 await asyncio.to_thread(
                     History(self.jobs.core).set_days, cmd.category, cmd.days
                 )
+            case "edgpt_cockpit":
+                module = self.registry.modules.get("edgpt")
+                if not hasattr(module, "read_cockpit"):
+                    return {"version": 1, "revision": 0, "context": "", "cards": [], "reset": True}
+                return await asyncio.to_thread(module.read_cockpit, cmd)
             case "cleanup_targets":
                 def read_targets():
                     op=self.jobs.operations.get(cmd.id,remote=True)

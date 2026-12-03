@@ -171,6 +171,10 @@ class EDGPT(Module):
             self.reported = False
         await super().stop()
 
+    def read_cockpit(self, cmd):
+        from .live import Cockpit
+        return Cockpit(self).read(cmd)
+
     def source_observation(self):
         """Publish availability separately from the last valid game timestamp."""
         if self.state != "running" or not self.store:

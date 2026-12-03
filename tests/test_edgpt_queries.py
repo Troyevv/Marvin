@@ -521,6 +521,31 @@ class PublicQueries(unittest.IsolatedAsyncioTestCase):
             end="2026-03-02",
         )
 
+    async def test_private_cockpit_and_notebook_coexist_with_public_queries(self):
+        from pydantic import TypeAdapter
+        from marvin.core.ipc import Command
+        from marvin.runtime import Management
+
+        self.module.state = "running"
+        token = "a" * 64
+        manager = SimpleNamespace(
+            registry=self.registry, windows=SimpleNamespace(panel_token=token, is_alive=lambda: True)
+        )
+        commands = TypeAdapter(Command)
+        state = await self.call("edgpt_get_state")
+        for name in ("edgpt_cockpit", "edgpt_notebook"):
+            with self.subTest(command=name):
+                self.assertNotIn(name, {tool.name for tool in await self.gateway.list_tools()})
+                cmd = commands.validate_python({"op": name, "panel_token": "b" * 64})
+                with self.assertRaisesRegex(ValueError, "permission_denied"):
+                    await Management.dispatch(manager, cmd)
+                data = await Management.dispatch(manager, cmd.model_copy(update={"panel_token": token}))
+                if name == "edgpt_cockpit":
+                    self.assertTrue(data["context"])
+                    self.assertEqual(data["revision"], state["revision"])
+                else:
+                    self.assertEqual(data["entries"], [])
+
     async def test_notebook_permissions_revisions_confirmation_and_backup(self):
         record = {
             "category": "farming_site",

@@ -10,6 +10,8 @@
 
 QA-02 [#53](https://github.com/Troyevv/Marvin/issues/53) проверяет прямое чтение PNG обычным ChatGPT, QA-03 [#54](https://github.com/Troyevv/Marvin/issues/54) — автоматическое обновление клиентского каталога, QA-14 [#55](https://github.com/Troyevv/Marvin/issues/55) — доставку обоих событий Dot после полной перезагрузки Windows. [Дорожная карта](ROADMAP.md)
 
+В EDGPT → Полёт доступны активные миссии, маршрут, хронология и локальный игровой HUD. Экранные уведомления формируются на ПК игрока по проекциям EDGPT. [Проверка R2.4 и примеры COVAS](docs/integration/R2.4.md)
+
 ## Первый запуск на Windows
 
 Скачайте предварительный Windows x64 ZIP, распакуйте его полностью и запустите `Marvin.exe`. Установленный Python не требуется. [Релизы](https://github.com/Troyevv/Marvin/releases) · [Проверка архива и порядок выпуска](docs/integration/Windows-Releases.md)

@@ -64,6 +64,7 @@ QA-02 [#53](https://github.com/Troyevv/Marvin/issues/53) проверяет пр
 
 | Этап | Объём и зависимости |
 |---|---|
+| [R2.4 · #62](https://github.com/Troyevv/Marvin/issues/62) | Локальный игровой HUD и трекер EDGPT после R2.1, R2.2, R1.4 и Modular Core. Реализовано в отдельной ветке, ожидает физического игрового сеанса. [Протокол и матрица источников](docs/integration/R2.4.md) |
 | [R1.6.1 · #49](https://github.com/Troyevv/Marvin/issues/49) | Proactive Assistant, единый Event Engine, Action Center и делегирование Dot → Codex с отдельным согласием, корреляцией, лимитами и защитой от циклов. После базовых Dot и R1.8. [Общий контракт #58](https://github.com/Troyevv/Marvin/pull/58), [реализация на проверке #57](https://github.com/Troyevv/Marvin/pull/57). Устойчивая очередь Autonomous Discovery принадлежит Dot; репозиторный PR/CI — приёмка R12.6 (#50). Сквозная приёмка у владельца открыта. |
 | [R12 · #50](https://github.com/Troyevv/Marvin/issues/50) | GitHub Integration & Development Center. Мониторинг репозиториев, PR, issues и CI, фирменная иконка GitHub и обновление окна «О Marvin» по фактическим метаданным. После #15 и #45, с интеграциями Dot, Codex и Action Center по готовности. |
 | [R13 · #51](https://github.com/Troyevv/Marvin/issues/51) | Steam Integration & Steam Market Notifications. Библиотека, сессии и уведомления площадки из подтверждённых источников. После #15 и #45, без автоматической торговли. |

@@ -81,6 +81,18 @@ class CodexConnection(RetryComponent):
     route: CodexRoute
 
 
+class CockpitRead(RetryComponent):
+    op: Literal["edgpt_cockpit"]
+    after: Annotated[int, Field(ge=-1, le=2**63 - 1)] = -1
+    context: Annotated[str, Field(max_length=64)] = ""
+    checked_ms: Annotated[int, Field(ge=0, le=2**53 - 1)] = 0
+    dashboard: bool = False
+    mission_offset: Annotated[int, Field(ge=0, le=2**31 - 1)] = 0
+    history_offset: Annotated[int, Field(ge=0, le=2**31 - 1)] = 0
+    fuel: Annotated[int, Field(ge=1, le=10)] = 2
+    hull: Annotated[int, Field(ge=10, le=90)] = 40
+
+
 class CleanupTargets(RetryComponent):
     op: Literal["cleanup_targets"]
     id: Id
@@ -176,6 +188,7 @@ Command = Annotated[
     | CodexTask
     | CodexConnection
     | CodexSelection
+    | CockpitRead
     | CleanupTargets
     | FileFolder
     | JournalFolder
