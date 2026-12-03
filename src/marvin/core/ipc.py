@@ -81,6 +81,18 @@ class CodexConnection(RetryComponent):
     route: CodexRoute
 
 
+class CleanupTargets(RetryComponent):
+    op: Literal["cleanup_targets"]
+    id: Id
+    digest: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+    offset: Annotated[int, Field(ge=0,le=2**63-1)]
+
+
+class FileFolder(RetryComponent):
+    op: Literal["file_folder"]
+    path: Annotated[str, Field(max_length=2048)]
+
+
 class JournalFolder(RetryComponent):
     op: Literal["journal_folder"]
     path: Annotated[str, Field(min_length=1, max_length=2048)]
@@ -157,6 +169,8 @@ Command = Annotated[
     | CodexTask
     | CodexConnection
     | CodexSelection
+    | CleanupTargets
+    | FileFolder
     | JournalFolder
     | PanelRead
     | DotCommand

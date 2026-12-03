@@ -12,6 +12,8 @@ var icons = {message:"chat-text", research:"magnifying-glass", finding:"magnifyi
 var titles = {message:"Сообщение Dot", research:"Исследование", finding:"Находка", codex:"Задача Codex", event:"Событие", operation:"Операция"}
 
 function operationTitle(op) {
+    if (op.plan.action === "file_changes")
+        return op.plan.rollback_of ? "Восстановление файлов" : "Файловая операция"
     return (op.plan.rollback_of ? "Восстановление значения" : "Изменение значения") +
            (op.plan.scope === "user" ? " в реестре пользователя" : " в системном реестре")
 }

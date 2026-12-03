@@ -96,7 +96,12 @@ class IntegratedProfile(unittest.TestCase):
                 self.assertEqual(catalogue[name], published["tools"][name])
                 validate(published["examples"][name], catalogue[name]["inputSchema"])
             self.assertTrue(diagnostics <= catalogue.keys())
-            self.assertEqual(len(catalogue.keys() - initiative - diagnostics), 41)
+            files = json.loads((self.source.parent / "docs/integration/file-tools.json").read_text(encoding="utf8"))
+            for name, schema in files["tools"].items():
+                self.assertEqual(catalogue[name], schema)
+            for name, example in files["examples"].items():
+                validate(example, catalogue[name]["inputSchema"])
+            self.assertEqual(len(catalogue.keys() - initiative - diagnostics - files["examples"].keys()), 41)
             transition = ipc.request(self.profile, "module", name="codex", running=False, wait=False)
             self.assertEqual(transition["state"], "stopping")
             self.assertNotIn("codex_analyze_screenshot", tools())

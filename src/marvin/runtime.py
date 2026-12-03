@@ -400,6 +400,19 @@ class Management:
                 await asyncio.to_thread(
                     History(self.jobs.core).set_days, cmd.category, cmd.days
                 )
+            case "cleanup_targets":
+                def read_targets():
+                    op=self.jobs.operations.get(cmd.id,remote=True)
+                    if op.digest!=cmd.digest or op.plan.action!="file_changes":
+                        raise ValueError("conflict")
+                    return self.jobs.operations.providers[op.plan.action].targets(op.plan,cmd.offset)
+                return await asyncio.to_thread(read_targets)
+            case "file_folder":
+                system = self.registry.modules.get("system")
+                if not system or system.state != "running":
+                    raise ValueError("source_unavailable")
+                await asyncio.to_thread(system.files.scope.select, cmd.path)
+                return {"folder": cmd.path}
             case "journal_folder":
                 await self.registry.set_journal_folder(Path(cmd.path))
             case "panel_events":
@@ -423,7 +436,9 @@ class Management:
                     reference = await asyncio.to_thread(history.initiative_reference, cmd.watch_id)
                 initiative_view = await asyncio.to_thread(self.initiative_presentation, reference) if reference else {}
                 return {
-                    "pending": await asyncio.to_thread(self.jobs.operations.pending, cmd.review_id),
+                    "pending": await asyncio.to_thread(
+                        self.jobs.operations.pending, cmd.review_id, local_details=True
+                    ),
                     "message": message,
                     "initiative_view": initiative_view,
                     "resumed": cmd.resume,
@@ -458,9 +473,7 @@ class Management:
                     History(self.jobs.core).delivery, cmd.id, cmd.state
                 )
             case "operation_get":
-                return (
-                    await asyncio.to_thread(self.jobs.operations.get, cmd.id)
-                ).model_dump(mode="json")
+                return await asyncio.to_thread(self.jobs.operations.local_details, cmd.id)
             case "operation_rollback":
                 epoch = self.windows.access.require("operations")
                 result = await asyncio.to_thread(
@@ -586,6 +599,9 @@ async def run(profile, headless, port):
             lambda epoch: probe.check("operations", epoch),
         )
         jobs.operations = operations
+        for module in registry.modules.values():
+            if bind := getattr(module, "bind_operations", None):
+                bind(operations)
         dot_module = registry.modules.get("dot")
         dot = getattr(dot_module, "service", None)
         requests = getattr(dot_module, "requests", None)

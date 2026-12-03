@@ -1,5 +1,6 @@
 """Disposable Windows runner: drive the real native dialog, IPC and MCP endpoint."""
 
+import base64
 import json
 import multiprocessing
 import os
@@ -9,7 +10,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import httpx
 from PySide6.QtCore import QCoreApplication, QTimer
@@ -19,7 +20,42 @@ from control_center_capture import click, visual_item
 from marvin import runtime
 from marvin.core import ipc
 from marvin.core.markers import MarkerRegistry
-from marvin.ui.panel import RuntimePanel
+from marvin.ui.panel import RuntimePanel, file_decision_view
+
+
+class FileDecisionViewTest(unittest.TestCase):
+    def test_native_identifiers_keep_all_digits_in_the_qml_view(self):
+        plan = {
+            "directories": [{"device": 2**64 - 1, "inode": 2**100}],
+            "steps": [{"bytes": 42, "before": {"changed_ns": 2**63 + 75}}],
+            "reversible": True,
+        }
+        view = file_decision_view(plan)
+        self.assertEqual(
+            view["directories"], [{"device": str(2**64 - 1), "inode": str(2**100)}]
+        )
+        self.assertEqual(
+            view["steps"][0], {"bytes": 42, "before": {"changed_ns": str(2**63 + 75)}}
+        )
+        self.assertIs(view["reversible"], True)
+        self.assertEqual(plan["directories"][0]["device"], 2**64 - 1)
+
+
+    def test_action_center_and_dot_panel_preserve_ntfs_identifiers(self):
+        inode = 2**64 - 1
+        operation = {"plan": {"action": "file_changes", "directories": [{"inode": inode}]}}
+        page = {"pending": 1, "items": [operation]}
+        panel = Mock(window=None, tray=None, problem="")
+        RuntimePanel.display(panel, {"modules": [], "action_center": page, "pending_operation": operation})
+        RuntimePanel.dotAction(panel, "read", "", {})
+        display = panel.request.call_args.args[2]
+        display({"initiative": {"operations": page, "pending_operations": page}})
+
+        initiative = panel.dot_data["initiative"]
+        for item in (panel.snapshot["pending_operation"], panel.snapshot["action_center"]["items"][0],
+                     initiative["operations"]["items"][0], initiative["pending_operations"]["items"][0]):
+            self.assertEqual(item["plan"]["directories"][0]["inode"], str(inode))
+        self.assertEqual(operation["plan"]["directories"][0]["inode"], inode)
 
 
 def operate_panel(channel, access, profile, focus, shutdown, token, opened=None):
@@ -35,14 +71,97 @@ def operate_panel(channel, access, profile, focus, shutdown, token, opened=None)
             result.extend(text_tree(child))
         return result
 
+    grant_stage = "navigate"
+    last_file_state = None
+
+    def shows_path(labels, expected):
+        for label in labels:
+            candidate = Path(label)
+            try:
+                if candidate.is_absolute() and candidate.samefile(expected):
+                    return True
+            except (OSError, ValueError):
+                continue
+        return False
+
     def tick():
+        nonlocal grant_stage, last_file_state
         if not panel.snapshot or panel.busy:
             return
         if not any(g["name"] == "operations" and g["enabled"] for g in panel.flags):
-            panel.window.go("settings", "", 1)
-            click(panel.window, "grant-operations")
-            click(panel.window, "grant-operations-option-1")
+            # Navigation, popup layout and the access snapshot settle on separate Qt turns.
+            if grant_stage == "navigate":
+                panel.window.showNormal()
+                panel.window.resize(1200, 820)
+                panel.window.go("settings", "", 1)
+                grant_stage = "open"
+            elif grant_stage == "open":
+                click(panel.window, "grant-operations")
+                grant_stage = "select"
+            elif grant_stage == "select":
+                click(panel.window, "grant-operations-option-1")
+                grant_stage = "confirmed"
+            return
+        if grant_stage == "confirmed":
             panel.window.showMinimized()
+            grant_stage = "done"
+        selection = profile / "file-fixture"
+        if selection.is_file():
+            for grant in ["system_file_changes", "system_file_read"]:
+                if not any(g["name"] == grant and g["enabled"] for g in panel.flags):
+                    panel.grantPolicy(grant, "session")
+                    return
+            folder = selection.read_text(encoding="utf-8")
+            if not (profile / "scope-ready").exists():
+                panel.request(
+                    "file_folder",
+                    {"path": folder},
+                    lambda _: (profile / "scope-ready").touch(),
+                    key="fixture-folder",
+                    trusted=True,
+                )
+                return
+            labels = (
+                text_tree(panel.consent.contentItem())
+                if panel.consent.isVisible()
+                else []
+            )
+            text = "\n".join(labels)
+            state = (
+                panel.dialog.get("kind"),
+                panel.consent.isVisible(),
+                panel.presented == panel.consent_id(),
+                "Создать текст" in labels,
+                shows_path(labels, folder),
+                "approved.txt" in text,
+            )
+            if state != last_file_state:
+                print(
+                    "Fixture decision (kind,visible,painted,create,folder,file):",
+                    state,
+                    flush=True,
+                )
+                last_file_state = state
+            if (
+                panel.dialog.get("kind") == "capture"
+                and panel.presented == panel.dialog["requestId"]
+            ):
+                if (
+                    shows_path(labels, Path(folder) / "approved.txt")
+                    and "Ответ на текущий запрос MCP" in text
+                ):
+                    if "2 + 3" in text:
+                        click(panel.consent, "approveDecision")
+                    elif "1 + 4" in text:
+                        click(panel.consent, "declineDecision")
+                return
+            if (
+                panel.dialog.get("kind") == "plan"
+                and panel.presented == panel.dialog["digest"]
+            ):
+                if state[3:] == (True, True, True):
+                    click(panel.consent, "approveDecision")
+                return
         if (
             panel.dialog.get("kind") == "plan"
             and panel.presented == panel.dialog["digest"]
@@ -70,6 +189,11 @@ def operate_panel(channel, access, profile, focus, shutdown, token, opened=None)
 
 
 def run_test_runtime(profile, port):
+    if os.name == "nt":
+        # The suite uses offscreen for headless tests. This scenario drives real
+        # Windows consent windows and requires a presentable Qt Windows surface.
+        os.environ["QT_QPA_PLATFORM"] = "windows"
+        os.environ["QT_QUICK_BACKEND"] = "software"
     with (
         patch.object(runtime, "run_panel", operate_panel),
         patch.object(
@@ -109,7 +233,7 @@ class NativeApprovalTest(unittest.TestCase):
                         proc.join(3)
 
         self.addCleanup(shutdown)
-        client = self.enterContext(httpx.Client(trust_env=False, timeout=5))
+        client = self.enterContext(httpx.Client(trust_env=False, timeout=35))
 
         def call(name, args):
             response = client.post(
@@ -145,10 +269,16 @@ class NativeApprovalTest(unittest.TestCase):
             self.assertFalse(reply["isError"], reply)
             oid = reply["structuredContent"]["data"]["plan"]["operation_id"]
 
+            previous = None
+
             def done():
+                nonlocal previous
                 op = call("operations_get", {"operation_id": oid})["structuredContent"][
                     "data"
                 ]
+                if op["state"] != previous:
+                    print("Fixture operation", name, op["state"], flush=True)
+                    previous = op["state"]
                 self.assertIn(
                     op["state"],
                     ("awaiting_approval", "approved", "running", expected),
@@ -199,3 +329,26 @@ class NativeApprovalTest(unittest.TestCase):
             self.assertEqual(set(buttons), {"Подтвердить этот план", "Отклонить"})
             for field in ("Риск", "До", "Повышение прав", "Откат", "HKCU"):
                 self.assertIn(field, text)
+
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        (profile / "file-fixture").write_text(str(folder), encoding="utf-8")
+        wait(lambda: (profile / "scope-ready").is_file())
+        execute(
+            "system_prepare_file_changes",
+            {
+                "idempotency_key": "native-file",
+                "changes": [
+                    {"method": "create_text", "path": "approved.txt", "text": "abcdef"}
+                ],
+            },
+        )
+        reply = call(
+            "system_read_file", {"path": "approved.txt", "offset": 2, "length": 3}
+        )
+        self.assertEqual(
+            base64.b64decode(reply["structuredContent"]["data"]["data"]), b"cde"
+        )
+        denied = call(
+            "system_read_file", {"path": "approved.txt", "offset": 1, "length": 4}
+        )
+        self.assertTrue(denied["isError"])

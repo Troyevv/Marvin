@@ -57,6 +57,17 @@ from .vision_probe import render_challenge
 QML = Path(__file__).with_name("qml")
 
 
+def file_decision_view(value):
+    """Keep exact large integers displayable across the Qt QVariant/JavaScript boundary."""
+    if isinstance(value, dict):
+        return {key: file_decision_view(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [file_decision_view(item) for item in value]
+    if type(value) is int and abs(value) >= 2**53:
+        return str(value)
+    return value
+
+
 class RuntimePanel(QObject):
     dotChanged = Signal()
     dotHistoryLoaded = Signal(str, "QVariantMap")
@@ -265,6 +276,10 @@ class RuntimePanel(QObject):
 
         def display(data):
             self.dot_read_failed = False
+            initiative = data.get("initiative", {})
+            for field in ("operations", "pending_operations"):
+                if field in initiative:
+                    initiative[field] = file_decision_view(initiative[field])
             self.dot_data = data
             self.dotChanged.emit()
             self.dotLoaded.emit(action)
@@ -493,6 +508,9 @@ class RuntimePanel(QObject):
         )
 
     def display(self, data):
+        for field in ("action_center", "pending_operation"):
+            if data.get(field):
+                data[field] = file_decision_view(data[field])
         data["modules"] = module_rows(data["modules"])
         if data != self.snapshot:
             self.snapshot = data
@@ -687,6 +705,30 @@ class RuntimePanel(QObject):
                 return "TCP-порт прокси доступен. Авторизацию проверяет tunnel-client при подключении."
 
         self.schedule("test-route", check, self.info.emit)
+
+    @Slot(int)
+    def cleanupPage(self, offset):
+        plan=self.dialog.get("plan",{})
+        digest=self.dialog.get("digest")
+        if not digest or plan.get("action")!="file_changes":
+            return
+        def display(page):
+            if self.dialog.get("digest")==digest:
+                self.set_dialog(dict(self.dialog, cleanup_targets=page, cleanup_offset=offset))
+        self.request("cleanup_targets",{"id":plan["operation_id"],"digest":digest,"offset":offset},
+                     display,key="cleanup-page",trusted=True)
+
+    @Slot()
+    def chooseFiles(self):
+        path = QFileDialog.getExistingDirectory(None, "Папка или диск для файловых операций")
+        if path:
+            self.request("file_folder", {"path": path}, lambda r: self.info.emit("Область файлов: " + r["folder"]),
+                         key="files-folder", trusted=True)
+
+    @Slot()
+    def revokeFiles(self):
+        self.request("file_folder", {"path": ""}, lambda _: self.info.emit("Область файлов отозвана"),
+                     key="files-folder", trusted=True)
 
     @Slot()
     def chooseJournal(self):
@@ -917,6 +959,9 @@ class RuntimePanel(QObject):
             self.consentPainted.emit()
 
     def set_dialog(self, data):
+        if data.get("plan", {}).get("action") == "file_changes":
+            # Core retains the typed, hashed plan used by decide().
+            data = file_decision_view(data)
         if self.consent_id() and data and data.get("kind") not in {"plan", "capture"}:
             return
         fresh = data.get("kind") in {"plan", "capture"} and data != self.dialog
@@ -990,15 +1035,19 @@ class RuntimePanel(QObject):
             try:
                 self.access.require(req.grant, req.epoch)
                 if (
-                    req.grant not in {"dot_image", "image", "desktop_capture"}
-                    or not self.access.enabled("desktop")
+                    req.grant not in {"dot_image", "image", "desktop_capture", "system_file_read"}
+                    or (req.grant != "system_file_read" and not self.access.enabled("desktop"))
                     or req.deadline <= time.monotonic()
                 ):
                     raise ValueError("timeout")
                 if self.dialog.get("kind") in {"plan", "capture"}:
                     raise ValueError("busy")
                 details = {}
-                if req.grant == "desktop_capture":
+                if req.grant == "system_file_read":
+                    details = req.payload or {}
+                    if not details.get("file") or not details.get("byte_range"):
+                        raise ValueError("invalid_argument")
+                elif req.grant == "desktop_capture":
                     from marvin.desktop.windows import protect_consent
 
                     self.fixture.setProperty("code", secrets.token_hex(4).upper())
@@ -1040,6 +1089,9 @@ class RuntimePanel(QObject):
                 raise ValueError("timeout")
             if not allow or self.presented != req.id:
                 raise ValueError("permission_denied")
+            if req.grant == "system_file_read":
+                self.reply_capture(req)
+                return
             if req.grant == "desktop_capture":
                 if self.desktop_filter and self.desktop_filter != req.payload["source_id"]:
                     raise ValueError("permission_denied")
