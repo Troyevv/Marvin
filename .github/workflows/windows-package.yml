@@ -10,6 +10,9 @@ on:
       version:
         description: 'Версия Stable или Preview для сборки установщика (по умолчанию portable acceptance)'
         type: string
+      test_public_key:
+        description: 'Открытый ключ Ed25519 для ручной проверки подписи (необязательно)'
+        type: string
   workflow_call:
     inputs:
       revision:
@@ -81,7 +84,7 @@ jobs:
         if: steps.sdk.outcome == 'success'
         shell: pwsh
         env:
-          MARVIN_UPDATE_PUBLIC_KEY: ${{ vars.MARVIN_UPDATE_PUBLIC_KEY }}
+          MARVIN_UPDATE_PUBLIC_KEY: ${{ inputs.test_public_key || vars.MARVIN_UPDATE_PUBLIC_KEY }}
           VERSION: ${{ inputs.version }}
         run: |
           $installer = Join-Path $env:RUNNER_TEMP 'marvin-installer'
