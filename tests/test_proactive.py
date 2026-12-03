@@ -301,6 +301,12 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(self.ops.center(pending_only=True)["pending"], 2)
         center = {row["digest"]: row for row in self.ops.center()["items"]}
+        result = await self.server.call_tool("dot_propose_probe_operation", {
+            "correlation": event.model_dump(mode="json"), "reason": "Контрольный тест",
+            "scope": "user", "slots": ["A"], "value": 1,
+        })
+        self.assertEqual(result[1]["digest"], proposal.digest)
+        self.assertEqual(result[1]["plan"]["action"], "set_probe_dword")
         self.assertEqual(center[proposal.digest]["event_id"], event.event_id)
         self.assertIsNone(center[change.digest]["event_id"])
         self.assertNotIn("file_preview", self.ops.pending())
