@@ -69,7 +69,8 @@ class SourceLink(Contract):
     def web_link(cls, value):
         target = urlsplit(value)
         if (
-            target.scheme not in {"https", "http"}
+            target.port == 0
+            or target.scheme not in {"https", "http"}
             or not target.hostname
             or target.username is not None
             or target.password is not None

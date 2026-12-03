@@ -165,7 +165,7 @@ ColumnLayout {
                 Txt {
                     Layout.fillWidth: true
                     color: Theme.muted
-                    text: daily.report.generated_at ? "Сформирована " + Categories.stamp(daily.report.generated_at) + " · " + daily.report.timezone : panel.dotReadFailed ? "Связь с хранилищем брифингов прервана." : !daily.snapshot.enabled ? "Dot выключен. Сохранённых брифингов на устройстве нет." : "Сводка появится, когда получатель опубликует её через Gateway."
+                    text: daily.report.generated_at ? "Сформирована " + Categories.stamp(daily.report.generated_at) + " по времени устройства · Часовой пояс выпуска " + daily.report.timezone : panel.dotReadFailed ? "Связь с хранилищем брифингов прервана." : !daily.snapshot.enabled ? "Dot выключен. Сохранённых брифингов на устройстве нет." : "Сводка появится, когда получатель опубликует её через Gateway."
                 }
                 Rectangle {
                     visible: !!daily.report.valid_until && !!daily.report.generated_at
@@ -301,13 +301,10 @@ ColumnLayout {
                             size: story.index === 0 ? 27 : 21
                             Layout.fillWidth: true
                         }
-                        RichBody {
+                        Txt {
                             Layout.fillWidth: true
-                            Layout.preferredHeight: naturalHeight
-                            interactive: false
-                            textSize: 18
-                            markdown: story.entry.text
-                            rich: ({})
+                            size: 18
+                            text: story.entry.text
                         }
                         Loader {
                             Layout.fillWidth: true
@@ -328,14 +325,26 @@ ColumnLayout {
                             Layout.fillWidth: true
                         }
                         Txt {
-                            text: "Источник · " + story.entry.provenance + "   ·   Наблюдение " + Categories.stamp(story.entry.observed_at)
+                            text: "Источник · " + story.entry.provenance + "   ·   " + (story.entry.observations?.length ? "Время по данным автора " : "Наблюдение ") + Categories.stamp(story.entry.observed_at)
                             color: Theme.muted
                             size: 15
                             Layout.fillWidth: true
                         }
                         Repeater {
-                            model: (story.entry.links || []).concat(/^https?:\/\//i.test(story.entry.provenance)
-                                ? [{label:"Открыть источник",url:story.entry.provenance}] : [])
+                            model: story.entry.observations || []
+                            Txt {
+                                required property var modelData
+                                Layout.fillWidth: true
+                                size: 15
+                                readonly property bool expired: modelData.expires !== null && daily.clock.getTime() >= modelData.expires * 1000
+                                color: expired ? Theme.amber : Theme.muted
+                                text: modelData.summary + " · " + (modelData.observed === null ? "Время измерения неизвестно" :
+                                    Categories.stamp(modelData.observed * 1000) + " · " + (expired ? "Устарело" : "Актуально") +
+                                    " (до " + Categories.stamp(modelData.expires * 1000) + ")")
+                            }
+                        }
+                        Repeater {
+                            model: story.entry.links || []
                             AbstractButton {
                                 id: source
                                 required property var modelData

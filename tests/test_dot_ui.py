@@ -17,6 +17,7 @@ class BriefingUITest(unittest.TestCase):
                         str(Path(__file__).with_name("dot_rich_evidence.py")),
                         profile,
                     ],
+                    check=False,
                     env=os.environ
                     | {"QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
                     capture_output=True,

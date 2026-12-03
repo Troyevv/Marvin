@@ -213,23 +213,23 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
         ev = self.dot.event_page(0, 1).events[0]
         self.assertEqual(ev.freshness, "stale")
         self.assertEqual(ev.valid_until, t + timedelta(seconds=120))
-        card = dict(
-            title="Memory",
-            text="Measured",
-            category="system",
-            provenance="local",
-            observed_at=t,
-            event_ids=["ram"],
-            fresh_for_seconds=3600,
-        )
-        data = dict(
-            version=1,
-            briefing_id="observed",
-            generated_at=t,
-            valid_until=t + timedelta(hours=1),
-            timezone="UTC",
-            cards=[card],
-        )
+        card = {
+            "title": "Memory",
+            "text": "Measured",
+            "category": "system",
+            "provenance": "local",
+            "observed_at": t,
+            "event_ids": ["ram"],
+            "fresh_for_seconds": 3600,
+        }
+        data = {
+            "version": 1,
+            "briefing_id": "observed",
+            "generated_at": t,
+            "valid_until": t + timedelta(hours=1),
+            "timezone": "UTC",
+            "cards": [card],
+        }
         rich = {
             "version": 1,
             "blocks": [{"type": "progress", "label": "RAM", "value": 40}],
@@ -251,6 +251,16 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(first, self.dot.publish(report, lambda: None))
         entry = self.dot.local_snapshot()["report"]["cards"][0]
         self.assertEqual(entry["source_deadline"], ev.valid_until.timestamp())
+        self.assertEqual(
+            entry["observations"],
+            [
+                {
+                    "observed": t.timestamp(),
+                    "expires": ev.valid_until.timestamp(),
+                    "summary": "Memory sample",
+                }
+            ],
+        )
         self.assertEqual(entry["rich_response"], rich)
         self.assertEqual(self.dot.status().freshness, "fresh")
         legacy = Report.model_validate(data)
@@ -277,11 +287,31 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
                     | {"cards": [card | {"links": [{"label": "Link", "url": url}]}]}
                 )
 
+    def test_legacy_text_and_source_urls(self):
+        from marvin.dot.service import display_links
+
+        card = {
+            "text": "See (https://example.org/a_(b)).\nhttps://example.org/source",
+            "provenance": "https://example.org/source",
+        }
+        links = display_links(card)
+        self.assertEqual(
+            [link["url"] for link in links],
+            ["https://example.org/source", "https://example.org/a_(b)"],
+        )
+        card["text"] = (
+            "Source https://name:password@example.org and https://example.org:bad"
+        )
+        self.assertEqual(display_links(card), links[:1])
+
     async def test_registration_failures_leave_redacted_receipts(self):
         self.authorize()
         url = "https://example.org/private-callback?private=private-query"
         secret = "whsec_" + base64.b64encode(os.urandom(32)).decode()
-        params = dict(name=NAME, delivery=dict(url=url, mode="webhook", secret=secret))
+        params = {
+            "name": NAME,
+            "delivery": {"url": url, "mode": "webhook", "secret": secret},
+        }
         with self.assertLogs("marvin.dot.events", level="INFO") as logs:
             with self.assertRaisesRegex(ValueError, "approval_required"):
                 await self.requests.rpc("events/subscribe", params)

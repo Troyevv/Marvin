@@ -160,6 +160,11 @@ Flickable {
                 Component {
                     id: chartBlock
                     ResponseChart {
+                        objectName: "richChart-" + block.index
+                        // Inline documents scroll in the outer page. Isolate this plot's
+                        // vector nodes without allocating a texture for the entire article.
+                        layer.enabled: !view.interactive
+                        layer.smooth: true
                         dataBlock: block.modelData; textSize: view.textSize
                         paintPlot: view.visible && !!view.Window.window?.visible
                                    && block.y < view.contentY + view.height + 160

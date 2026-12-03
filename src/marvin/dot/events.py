@@ -172,7 +172,7 @@ class Requests:
     def trace(self, stage, detail=""):
         # Callers pass only protocol constants, route modes or numeric HTTP status.
         self.diagnostics.appendleft(
-            dict(at=datetime.now(UTC).isoformat(), stage=stage, detail=detail)
+            {"at": datetime.now(UTC).isoformat(), "stage": stage, "detail": detail}
         )
         logging.getLogger(__name__).info("Dot MCP Events %s %s", stage, detail)
 
@@ -216,9 +216,9 @@ class Requests:
         url = delivery.get("url", "")
         try:
             if not isinstance(url, str):
-                raise ValueError("invalid_argument")
+                raise TypeError("invalid_argument")
             destination(url)
-        except ValueError:
+        except (ValueError, TypeError):
             self.trace("invalid.callback_url")
             raise ValueError("invalid_argument") from None
         if method == "events/unsubscribe" and self.pending_url == url:

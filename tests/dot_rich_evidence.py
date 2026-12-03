@@ -9,11 +9,13 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QApplication
-
 from control_center_capture import click, visual_item
 from dot_companion_evidence import Capture, rect, until, wait
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QDesktopServices
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+
 from marvin.core.storage import Store
 from marvin.dot.contracts import Report
 from marvin.dot.service import Service
@@ -24,14 +26,14 @@ from marvin.ui.panel import RuntimePanel
 def edition(now):
     earlier = now - timedelta(minutes=3)
     cards = [
-        dict(
-            category="system",
-            title="Оперативная память",
-            text="Последний замер сохранён в журнале. Его можно сравнить с предыдущими наблюдениями.",
-            provenance="Приёмочный профиль · журнал измерений",
-            observed_at=earlier,
-            fresh_for_seconds=120,
-            rich_response={
+        {
+            "category": "system",
+            "title": "Оперативная память",
+            "text": "Последний замер сохранён в журнале. Его можно сравнить с предыдущими наблюдениями.",
+            "provenance": "Приёмочный профиль · журнал измерений",
+            "observed_at": earlier,
+            "fresh_for_seconds": 120,
+            "rich_response": {
                 "version": 1,
                 "blocks": [
                     {
@@ -53,14 +55,14 @@ def edition(now):
                     },
                 ],
             },
-        ),
-        dict(
-            category="projects",
-            title="Приёмка Daily Briefing",
-            text="Три сценария чтения сводки в двух профилях оформления.",
-            provenance="Приёмочный профиль · план проверки",
-            observed_at=earlier,
-            rich_response={
+        },
+        {
+            "category": "projects",
+            "title": "Приёмка Daily Briefing",
+            "text": "Три сценария чтения сводки в двух профилях оформления.",
+            "provenance": "Приёмочный профиль · план проверки",
+            "observed_at": earlier,
+            "rich_response": {
                 "version": 1,
                 "blocks": [
                     {
@@ -75,20 +77,20 @@ def edition(now):
                     {"type": "progress", "label": "Проверено сценариев", "value": 67},
                 ],
             },
-            links=[
+            "links": [
                 {
                     "label": "Открыть задачу R1.6",
                     "url": "https://github.com/Troyevv/Marvin/issues/29",
                 }
             ],
-        ),
-        dict(
-            category="news",
-            title="События в MCP",
-            text="Документация описывает регистрацию подписки и проверку получателя.",
-            provenance="OpenAI Developers",
-            observed_at=earlier,
-            rich_response={
+        },
+        {
+            "category": "news",
+            "title": "События в MCP",
+            "text": "Документация описывает регистрацию подписки и проверку получателя.",
+            "provenance": "OpenAI Developers",
+            "observed_at": earlier,
+            "rich_response": {
                 "version": 1,
                 "blocks": [
                     {
@@ -97,13 +99,13 @@ def edition(now):
                     }
                 ],
             },
-            links=[
+            "links": [
                 {
                     "label": "Документация источника",
                     "url": "https://developers.openai.com/plugins/build/mcp-events",
                 }
             ],
-        ),
+        },
     ]
     return Report(
         version=1,
@@ -194,6 +196,35 @@ def exercise(profile, directory):
                 wait(900 if capture else 25)
                 click(window, "backToCategories-" + category)
                 wait(650)
+            if not capture:
+                window.resize(600, 820)
+                panel.preference("scale", 125)
+                wait(220)
+                tile = visual_item(window, "category-calendar")
+                tile.forceActiveFocus()
+                QTest.keyClick(window, Qt.Key.Key_Space)
+                wait(480)
+                daily = visual_item(window, "dailyBriefing")
+                assert daily.property("selectedCategory") == "calendar"
+                assert not daily.property("wide")
+                assert rect(daily).right() <= window.width() + 1
+                click(window, "category-projects")
+                wait(650)
+                story = visual_item(window, "story-projects")
+                viewport = rect(visual_item(window, "pageScroll"))
+                assert viewport.intersects(rect(story))
+                assert rect(story).right() <= window.width() + 1
+                # A clipped vector chart must not paint into the title bar or navigation
+                # when the actual window scrolls the chart above the viewport.
+                chart = visual_item(window, "richChart-1")
+                before = window.grabWindow()
+                chart.setProperty("paintPlot", False)
+                wait(130)
+                after = window.grabWindow()
+                height = int(viewport.top() * before.devicePixelRatio())
+                assert before.copy(0, 0, before.width(), height) == after.copy(
+                    0, 0, after.width(), height
+                )
             window.closeBriefing()
             wait(1400)
         finally:

@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 import time
 from datetime import UTC, datetime
 from uuid import uuid4
@@ -18,6 +19,7 @@ from .contracts import (
     Published,
     RemoteSettings,
     Report,
+    SourceLink,
 )
 
 RETENTION = 30 * 86400
@@ -150,6 +152,30 @@ def prune(db):
     db.execute("DELETE FROM alerts WHERE expires<=?", (time.time(),))
 
 
+def display_links(card):
+    """Keep legacy plain text verbatim and expose its web references on user action."""
+    links = list(card.get("links", []))
+    known = {link["url"] for link in links}
+    candidates = [(card["provenance"], "Открыть источник")]
+    for match in re.finditer(r"""https?://[^\s<>"']+""", card["text"], re.IGNORECASE):
+        url = match.group().rstrip(".,;:!?»]")
+        while url.endswith(")") and url.count(")") > url.count("("):
+            url = url[:-1]
+        candidates.append((url, url[:96]))
+    for url, label in candidates:
+        if len(links) >= 8:
+            break
+        if url in known or not url.lower().startswith(("http://", "https://")):
+            continue
+        try:
+            link = SourceLink(url=url, label=label)
+        except ValueError:
+            continue
+        links.append(link.model_dump())
+        known.add(url)
+    return links
+
+
 def observation_limits(db, cards, *, publishing=False):
     """Freeze the shortest cited source lifetime at publication, before journal retention."""
     limits = {}
@@ -157,17 +183,21 @@ def observation_limits(db, cards, *, publishing=False):
         ids = card.get("event_ids", [])
         if not ids:
             continue
-        deadlines = []
+        sources = []
         for eid in ids:
             row = db.execute(
-                """SELECT observed + ttl FROM events WHERE category=? AND event_id=?
+                """SELECT observed, observed + ttl AS expires, summary FROM events WHERE category=? AND event_id=?
                    ORDER BY revision DESC LIMIT 1""",
                 (card["category"], eid),
             ).fetchone()
             if row is None and publishing:
                 raise ValueError("invalid_argument")
-            deadlines.append(row[0] if row is not None else None)
-        limits[card["category"]] = None if None in deadlines else min(deadlines)
+            sources.append(
+                dict(row)
+                if row is not None
+                else {"observed": None, "expires": None, "summary": eid}
+            )
+        limits[card["category"]] = sources
     return limits
 
 
@@ -361,8 +391,18 @@ class Service:
                     else observation_limits(db, report["cards"])
                 )
                 for card in report["cards"]:
+                    card["links"] = display_links(card)
                     if card["category"] in limits:
-                        card["source_deadline"] = limits[card["category"]]
+                        saved = limits[card["category"]]
+                        if isinstance(saved, list):
+                            card["observations"] = saved
+                            deadlines = [source["expires"] for source in saved]
+                            card["source_deadline"] = (
+                                None if None in deadlines else min(deadlines)
+                            )
+                        else:
+                            # Early R1.6 previews stored the deadline alone.
+                            card["source_deadline"] = saved
                 report["cards"] = sorted(
                     (
                         c
