@@ -405,6 +405,19 @@ class Service:
                     if card["category"] in limits:
                         saved = limits[card["category"]]
                         if isinstance(saved, list):
+                            # Upgrade a historical edition only where retained evidence
+                            # still matches its frozen sample, including its lifetime.
+                            if any("event_id" not in sample for sample in saved):
+                                resolved = observation_limits(db, [card])[card["category"]]
+                                changed = False
+                                for old, new in zip(saved, resolved):
+                                    if ("event_id" not in old and "event_id" in new and
+                                            all(old.get(k) == new[k] for k in ("observed", "expires", "summary"))):
+                                        old.update(new)
+                                        changed = True
+                                if changed:
+                                    db.execute("UPDATE briefings SET observation_limits=? WHERE id=?",
+                                               (json.dumps(limits), selected))
                             card["observations"] = saved
                             # Historical samples of one metric only bound its latest point.
                             # Legacy rows without a series key retain individual deadlines.

@@ -676,7 +676,33 @@
     ],
     "title": "marvin_show_messageArguments",
     "type": "object",
-    "additionalProperties": false
+    "additionalProperties": false,
+    "anyOf": [
+      {
+        "required": [
+          "content_markdown"
+        ],
+        "properties": {
+          "content_markdown": {
+            "not": {
+              "type": "null"
+            }
+          }
+        }
+      },
+      {
+        "required": [
+          "rich_response"
+        ],
+        "properties": {
+          "rich_response": {
+            "not": {
+              "type": "null"
+            }
+          }
+        }
+      }
+    ]
   },
   "marvin_get_message_status": {
     "properties": {

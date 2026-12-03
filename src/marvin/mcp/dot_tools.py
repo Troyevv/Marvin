@@ -62,7 +62,7 @@ def register(mcp, service, requests, probe):
         """Return the latest permitted publication receipt and current freshness."""
         return await asyncio.to_thread(service.status)
 
-    @mcp.guarded("dot_publish", annotations=WRITE)
+    @mcp.guarded("dot_publish", annotations=WRITE, conditions=(('correlation supplied', 'dot_events', 'additional'),))
     async def dot_publish_briefing(report: Report, correlation: Correlation | None = None) -> Published:
         """Publish one versioned report using its stable briefing_id. Provide only approved categories."""
         correlate = None
@@ -87,7 +87,7 @@ def register(mcp, service, requests, probe):
             requests.started, request_id, device_id, reply_token
         )
 
-    @mcp.guarded("dot_events", annotations=WRITE)
+    @mcp.guarded("dot_events", annotations=WRITE, alternatives=('answer', 'rich_response'))
     async def dot_answer_request(
         request_id: Key,
         device_id: Key,

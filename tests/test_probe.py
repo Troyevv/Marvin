@@ -155,6 +155,7 @@ class WireHarness(unittest.IsolatedAsyncioTestCase):
         ):
             handshake = await session.initialize()
             self.assertEqual(handshake.protocolVersion, "2025-11-25")
+            self.assertFalse(handshake.capabilities.tools.listChanged)
             yield session
 
     async def ui(self, command, value=None):
@@ -180,7 +181,14 @@ class RuntimeJobWireTest(WireHarness):
                 "value": 1,
                 "idempotency_key": "wire",
             }
-            self.access.configure({"operations", "jobs"})
+            self.access.configure({"read", "operations", "jobs"})
+            caps = (await session.call_tool("marvin_get_capabilities", {})).structuredContent["data"]
+            rule, = caps["conditional_permissions"]["marvin_show_message"]
+            self.assertEqual((rule["grant"], rule["mode"]), ("dot_notify", "instead_of_primary"))
+            schemas = {tool.name: tool for tool in (await session.list_tools()).tools}
+            self.assertEqual({item["required"][0] for item in schemas["marvin_show_message"].inputSchema["anyOf"]},
+                             {"content_markdown", "rich_response"})
+            self.assertTrue((await session.call_tool("marvin_list_tasks", {"limit": "2"})).isError)
             bad = await session.call_tool(
                 "system_prepare_probe_markers",
                 {**args, "slots": ["untrusted-secret-path"]},

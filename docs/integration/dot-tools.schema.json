@@ -618,7 +618,7 @@
                 "pattern": "^[A-Za-z0-9_-]{1,80}$",
                 "type": "string"
               },
-              "maxItems": 4,
+              "maxItems": 32,
               "title": "Event Ids",
               "type": "array"
             }
@@ -2056,7 +2056,33 @@
       ],
       "title": "dot_answer_requestArguments",
       "type": "object",
-      "additionalProperties": false
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "required": [
+            "answer"
+          ],
+          "properties": {
+            "answer": {
+              "not": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "required": [
+            "rich_response"
+          ],
+          "properties": {
+            "rich_response": {
+              "not": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      ]
     },
     "output": {
       "additionalProperties": false,

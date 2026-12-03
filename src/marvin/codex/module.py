@@ -73,6 +73,7 @@ class Run:
     id: str
     session: str
     stop: asyncio.Event
+    image: int = 0
     partial: str = ""
     reason: str = "cancelled"
     task: asyncio.Task | None = None
@@ -482,7 +483,7 @@ class Codex(Module):
                 session or uuid4().hex,
                 lambda: self.check(epoch, image),
             )
-            run = Run(ticket["task_id"], ticket["session_id"], asyncio.Event())
+            run = Run(ticket["task_id"], ticket["session_id"], asyncio.Event(), image=image)
             self.active = run
             run.task = asyncio.create_task(
                 self.execute(run, epoch, prompt, model, effort, session, image, frame, target)
@@ -695,9 +696,10 @@ class Codex(Module):
                 self.active = None
 
     async def cancel(self, task_id, local=False):
+        view = await self.status(task_id, local=local)
         if self.active and self.active.id == task_id:
             self.active.stop.set()
-        return await self.status(task_id, local=local)
+        return view
 
     async def status(self, task, local=False):
         job = await asyncio.to_thread(self.jobs.get, task)
@@ -709,8 +711,10 @@ class Codex(Module):
                 "SELECT session,model,image,result FROM turns WHERE task=?", (task,)
             ).fetchone(),
         )
-        if not local and row and row["image"]:
-            self.probe.check("desktop_capture" if row["image"] == 2 else "image")
+        active = self.active if self.active and self.active.id == task else None
+        mode = row["image"] if row else active.image if active else 0
+        if not local and mode:
+            self.probe.check("desktop_capture" if mode == 2 else "image")
         result = (
             json.loads(row["result"])
             if job["state"] == "succeeded" and row and row["result"]

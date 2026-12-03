@@ -52,6 +52,8 @@ class Gateway(FastMCP):
         self.registering = None
         self.grants = {}
         self.parameters = {}
+        self.conditions = {}
+        self.alternatives = {}
         self.dot_calls = deque()
         super().__init__(*args, **kwargs)
 
@@ -73,12 +75,12 @@ class Gateway(FastMCP):
         except Exception:
             for name in set(self.grants) - existing:
                 self.remove_tool(name)
-                del self.grants[name], self.parameters[name]
+                del self.grants[name], self.parameters[name], self.conditions[name], self.alternatives[name]
             raise
         finally:
             self.registering = None
 
-    def guarded(self, grant, **kwargs):
+    def guarded(self, grant, *, conditions=(), alternatives=(), **kwargs):
         def register(fn):
             owner = self.probe.access.catalog.owners.get(grant)
             name = kwargs.get("name") or fn.__name__
@@ -87,15 +89,15 @@ class Gateway(FastMCP):
             registered = self.tool(**kwargs)(fn)
             self.parameters[name] = frozenset(inspect.signature(fn).parameters)
             self.grants[name] = grant
+            self.conditions[name] = conditions
+            self.alternatives[name] = alternatives
             return registered
 
         return register
 
-    @staticmethod
-    def input_schema(tool):
+    def input_schema(self, tool):
         schema = {**tool.inputSchema, "additionalProperties": False}
-        choices = {"marvin_show_message": ("content_markdown", "rich_response"),
-                   "dot_answer_request": ("answer", "rich_response")}.get(tool.name)
+        choices = self.alternatives.get(tool.name)
         if choices:
             schema["anyOf"] = [{"required": [key], "properties": {key: {"not": {"type": "null"}}}}
                                for key in choices]

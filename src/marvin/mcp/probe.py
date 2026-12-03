@@ -243,7 +243,7 @@ def create_server(
         probe.check("image", epoch)
         return reply
 
-    @mcp.guarded("message", annotations=WRITE)
+    @mcp.guarded("message", annotations=WRITE, alternatives=('content_markdown', 'rich_response'), conditions=(('notification supplied', 'dot_notify', 'instead_of_primary'),))
     async def marvin_show_message(
         message_id: Key,
         title: Annotated[str, Field(min_length=1, max_length=80)],
@@ -287,7 +287,7 @@ def create_server(
                 probe.show, epoch, message_id, payload, grant, check
             )
 
-    @mcp.guarded("message", annotations=READ)
+    @mcp.guarded("message", annotations=READ, conditions=(('message_id starts with notify:', 'dot_notify', 'instead_of_primary'),))
     async def marvin_get_message_status(message_id: Annotated[str,Field(pattern=r"^(?:[a-zA-Z0-9_-]{1,80}|notify:[a-f0-9]{64})$")]) -> Result[Receipt]:
         """Read the local paint acknowledgement for a previously accepted message."""
         grant = "dot_notify" if message_id.startswith("notify:") else "message"
@@ -336,7 +336,7 @@ def create_server(
             jobs.wake.set()
             return result({"task_id": task_id}, "task_manager")
 
-        @mcp.guarded("jobs", annotations=READ)
+        @mcp.guarded("jobs", annotations=READ, conditions=(('linked operation', 'operations', 'additional'),))
         async def marvin_get_task(
             task_id: Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")],
         ) -> Result[JobState]:
@@ -348,7 +348,7 @@ def create_server(
             probe.check("jobs", epoch)
             return result(task, "task_manager", task["updated"])
 
-        @mcp.guarded("jobs", annotations=WRITE)
+        @mcp.guarded("jobs", annotations=WRITE, conditions=(('linked operation', 'operations', 'additional'),))
         async def marvin_cancel_task(
             task_id: Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")],
         ) -> Result[JobState]:

@@ -1,7 +1,8 @@
 """Thin runtime adapters. The native approval capability has no MCP adapter."""
 
+import json
 from hashlib import sha256
-from typing import Annotated
+from typing import Annotated, Literal
 
 import anyio
 from pydantic import Field
@@ -26,10 +27,17 @@ class SourceHealth(Model):
     revision: int | None
 
 
+class ConditionalPermission(Model):
+    when: str
+    grant: str
+    mode: Literal["additional", "instead_of_primary"]
+    module_enabled: bool
+
+
 class Capabilities(Model):
     modules: dict[str, str]
     tools: dict[str, str]
-    conditional_permissions: dict[str, dict[str, str]]
+    conditional_permissions: dict[str, list[ConditionalPermission]]
     catalogue_revision: str
 
 
@@ -47,7 +55,7 @@ class TaskPage(Model):
 
 
 def register(gateway, ops, registry, probe, jobs):
-    @gateway.guarded("jobs", annotations=READ)
+    @gateway.guarded("jobs", annotations=READ, conditions=(('include linked operations', 'operations', 'additional'),))
     async def marvin_list_tasks(
         cursor: Annotated[int, Field(ge=0, le=2**63 - 1)] = 0,
         limit: Annotated[int, Field(ge=1, le=25)] = 10,
@@ -72,19 +80,21 @@ def register(gateway, ops, registry, probe, jobs):
     async def marvin_get_capabilities() -> Result[Capabilities]:
         """List module states and available tools with their required local grants."""
         tools = await gateway.list_tools()
-        names = {tool.name for tool in tools}
-        conditions = {
-            "marvin_show_message": {"notification": "dot_notify"},
-            "marvin_get_message_status": {"notification": "dot_notify"},
-            "codex_analyze_probe": {"probe image": "image"},
-            "codex_analyze_screenshot": {"desktop image": "desktop_capture"},
-            "codex_get_task": {"probe image": "image", "desktop image": "desktop_capture"},
-            "codex_cancel_task": {"probe image": "image", "desktop image": "desktop_capture"},
-        }
+        variants = {}
+        for tool in tools:
+            rules = gateway.conditions[tool.name]
+            if rules:
+                variants[tool.name] = [
+                    ConditionalPermission(when=when, grant=grant, mode=mode,
+                        module_enabled=probe.access.enabled(probe.access.catalog.owners.get(grant)))
+                    for when, grant, mode in rules
+                ]
+        schemas = [(tool.name, tool.inputSchema, tool.outputSchema, gateway.grants[tool.name],
+                    gateway.conditions[tool.name]) for tool in sorted(tools, key=lambda tool: tool.name)]
         return result(
             Capabilities(
-                conditional_permissions={k: v for k, v in conditions.items() if k in names},
-                catalogue_revision=sha256("\n".join(sorted(names)).encode()).hexdigest(),
+                conditional_permissions=variants,
+                catalogue_revision=sha256(json.dumps(schemas, sort_keys=True).encode()).hexdigest(),
                 modules={n: m.state for n, m in registry.modules.items()},
                 tools={t.name: gateway.grants[t.name] for t in tools},
             ),

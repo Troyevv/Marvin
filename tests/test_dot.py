@@ -209,6 +209,13 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
         data = dict(version=1, briefing_id="series", generated_at=t, valid_until=t + timedelta(hours=1),
                     timezone="UTC", cards=[card])
         self.dot.publish(Report.model_validate(data), lambda: None)
+        def historical(db):
+            saved = json.loads(db.execute("SELECT observation_limits FROM briefings WHERE id='series'").fetchone()[0])
+            for item in saved["system"]:
+                for key in ("event_id", "source", "kind"):
+                    del item[key]
+            db.execute("UPDATE briefings SET observation_limits=? WHERE id='series'", (json.dumps(saved),))
+        self.store.run(historical)
         expected = stamps[-1].timestamp() + 120
         self.assertEqual(self.dot.local_snapshot("series")["report"]["cards"][0]["source_deadline"], expected)
         self.store.run(lambda db: append(db, event_id="disk", category="system", kind="disk",
