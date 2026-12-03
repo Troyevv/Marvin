@@ -293,6 +293,53 @@ class Flight(unittest.TestCase):
             self.page()["cards"][0]["instrument"]["value"], "Название пока неизвестно"
         )
 
+    def test_many_candidate_names_fit_ipc_and_remain_in_history(self):
+        from marvin.core.ipc import REPLY_LIMIT, Reply
+
+        names = ["Патруль " + "дальнего сектора " * 4 + str(i) for i in range(20)]
+        self.append(
+            *[
+                (
+                    "MissionAccepted",
+                    {
+                        "MissionID": i + 1,
+                        "LocalisedName": title,
+                        "KillCount": 8,
+                        "TargetFaction": "Raiders",
+                        "TargetType": "Pirate",
+                    },
+                )
+                for i, title in enumerate(names)
+            ]
+        )
+        self.page()
+        self.append(
+            *[
+                ("Bounty", {"VictimFaction": "Raiders", "TotalReward": 1250})
+                for _ in range(18)
+            ]
+        )
+        page = self.page()
+
+        def verify(payload):
+            packet = Reply(version=1, id="0" * 32, result=payload)
+            self.assertLess(len(packet.model_dump_json().encode()), REPLY_LIMIT)
+
+        verify(page)
+        self.assertIn("ещё в хронологии", page["cards"][0]["instrument"]["state"])
+        ids = set()
+        while True:
+            history = page["dashboard"]
+            for row in history["history"]:
+                if row["category"] == "combat":
+                    self.assertTrue(set(names) <= {f["label"] for f in row["facts"]})
+                    ids.add(row["id"])
+            if not history["more_history"]:
+                break
+            page = self.page(history_offset=history["next_history"])
+            verify(page)
+        self.assertEqual(len(ids), 18)
+
     def test_unknown_game_tokens_and_ids_stay_out_of_player_fields(self):
         self.append(
             (

@@ -13,6 +13,7 @@ class Gameplay:
         self.dashboard = {}
         self.open = False
         self.offsets = [0, 0]
+        self.previous_history = []
         self.last = self.last_dashboard = 0
         self.pending = []
         self.generation = 0
@@ -56,6 +57,7 @@ class Gameplay:
                 self.clear()
                 if self.context != result["context"]:
                     self.offsets = [0, 0]
+                    self.previous_history.clear()
                     self.dashboard = {}
                     p.gameplayChanged.emit()
             self.revision, self.context = result["revision"], result["context"]

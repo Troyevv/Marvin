@@ -1248,9 +1248,14 @@ class RuntimePanel(QObject):
 
     @Slot(int, int)
     def gameplayPage(self, missions, history):
-        for i, delta in enumerate((missions, history)):
-            self.gameplay.offsets[i] = max(0, self.gameplay.offsets[i] + delta)
-        self.gameplay.last = self.gameplay.last_dashboard = 0
+        view = self.gameplay
+        view.offsets[0] = max(0, view.offsets[0] + missions)
+        if history > 0 and view.dashboard.get("more_history") and view.offsets[1] == view.dashboard.get("history_offset"):
+            view.previous_history.append(view.offsets[1])
+            view.offsets[1] = view.dashboard["next_history"]
+        if history < 0 and view.previous_history:
+            view.offsets[1] = view.previous_history.pop()
+        view.last = view.last_dashboard = 0
 
     def apply_preferences(self, updated):
         old = self.prefs

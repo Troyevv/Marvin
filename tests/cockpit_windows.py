@@ -91,6 +91,7 @@ def exercise(root, profile_name, mode, output):
     import win32api
     import win32con
     import win32gui as gui
+    import win32process
     from PIL import ImageGrab
     from PySide6.QtCore import QCoreApplication
 
@@ -190,11 +191,33 @@ def exercise(root, profile_name, mode, output):
                     + "\n"
                 )
 
+            panel_pid = ipc.request(profile, "status")["ui_pid"]
+
+            def panel_windows():
+                windows = {}
+
+                def collect(handle, _):
+                    if (
+                        gui.IsWindowVisible(handle)
+                        and win32process.GetWindowThreadProcessId(handle)[1]
+                        == panel_pid
+                    ):
+                        windows[handle] = gui.GetWindowText(handle)
+
+                gui.EnumWindows(collect, None)
+                return windows
+
             def notice():
                 if gui.GetForegroundWindow() != hwnd:
                     raise AssertionError("Foreground lost during game notification")
-                win = gui.FindWindow(None, profile_name.upper() + " · Полёт")
-                return win if win and gui.IsWindowVisible(win) else None
+                return next(
+                    (
+                        h
+                        for h, title in panel_windows().items()
+                        if title.startswith(profile_name.upper() + " · Полёт")
+                    ),
+                    None,
+                )
 
             window = until(notice)
             time.sleep(0.3)
@@ -220,7 +243,7 @@ def exercise(root, profile_name, mode, output):
         except Exception:
             trace = profile / "flight-trace.jsonl"
             if trace.exists():
-                print(trace.read_text(encoding="utf-8")[-900:])
+                print(trace.read_text(encoding="utf-8")[-6000:])
             import pysqlite3
 
             db_path = profile / "edgpt.sqlite"

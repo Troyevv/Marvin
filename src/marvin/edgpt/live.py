@@ -100,7 +100,7 @@ def warning(db, base, c, threshold):
     fuel = c["section"] == "jumps"
     if fuel and (d.get("Taxi") or d.get("Multicrew")):
         return None
-    if not fuel and (d.get("PlayerPilot") is False or d.get("Fighter") is True):
+    if not fuel and (d.get("PlayerPilot") is not True or d.get("Fighter") is True):
         return None
     ship = d.get("ship_id") if fuel else c["object"]
     if not ship:
@@ -120,7 +120,7 @@ def warning(db, base, c, threshold):
         " AND json_extract(details,'$.ship_id')=? AND coalesce(json_extract(details,'$.Taxi'),0)=0"
         " AND coalesce(json_extract(details,'$.Multicrew'),0)=0"
         if fuel
-        else " AND object=? AND coalesce(json_extract(details,'$.PlayerPilot'),1)=1"
+        else " AND object=? AND json_extract(details,'$.PlayerPilot')=1"
         " AND coalesce(json_extract(details,'$.Fighter'),0)=0 AND " + expr + "<=1"
     )
     previous = db.execute(
@@ -266,8 +266,6 @@ class Cockpit:
                                 goal or "Цель не указана",
                             )
                         )
-                    if len(names) >= 6:
-                        break
                 d["named_candidates"] = names
             card = activity_card(c)
             if card and action == "Promotion":
@@ -422,6 +420,13 @@ class Cockpit:
                 key=lambda x: (x["priority"], x["revision"]),
                 reverse=True,
             )[:12]
+            if (
+                len(json.dumps(result["cards"], ensure_ascii=False).encode())
+                > 44 * 1024
+            ):
+                # The overlay reads instrument data. Full evidence remains on history pages.
+                for card in result["cards"]:
+                    card["facts"] = []
             return result
 
     def dashboard(self, db, base, session, cmd, now, control):
@@ -463,8 +468,15 @@ class Cockpit:
             + " AND o.source=? ORDER BY h.ordering DESC,h.section,h.object LIMIT 13 OFFSET ?",
             (*base, *ACTIONS, *SECTIONS, session["source"], cmd.history_offset),
         ).fetchall()
+        consumed = used = 0
         for row in rows[:12]:
-            history.extend(self.cards(db, base[0], row, cmd))
+            entries = self.cards(db, base[0], row, cmd)
+            cost = len(json.dumps(entries, ensure_ascii=False).encode())
+            if consumed and used + cost > 54 * 1024:
+                break
+            history.extend(entries)
+            used += cost
+            consumed += 1
         pilot = db.execute(
             """SELECT data FROM entities WHERE edition=? AND scope=? AND section='commander'
                 AND object IN ('LoadGame','Commander','NewCommander') ORDER BY seq DESC LIMIT 1""",
@@ -493,5 +505,6 @@ class Cockpit:
             "missions": missions,
             "more_missions": more_missions,
             "history": history,
-            "more_history": len(rows) > 12,
+            "more_history": len(rows) > consumed,
+            "next_history": cmd.history_offset + consumed,
         }

@@ -367,6 +367,8 @@ def activity_card(change):
             "caution" if candidates else "normal",
             links[:2] or facts[1:],
         )
+        if len(links) > 2:
+            hud.state += f" · ещё в хронологии: {len(links) - 2}"
         hud.quantity = amount if type(amount) in (float, int) else None
         return Card("combat", "Боевая награда", status, facts, instrument=hud)
     if (
