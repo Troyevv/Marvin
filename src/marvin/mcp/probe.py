@@ -356,6 +356,9 @@ def create_server(
     if operations is not None:
         from .operation_tools import register
 
+        if "codex" in registry.modules:
+            from marvin.codex.tools import register as register_codex
+            register_codex(mcp, registry.modules["codex"])
         register(mcp, operations, registry, probe, jobs)
         registry.bind_tools(mcp.grants, probe.access.catalog.owners)
     return mcp

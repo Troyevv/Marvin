@@ -13,6 +13,8 @@ MARKDOWN.renderer.rules["th_open"] = lambda *args: '<th bgcolor="#303746">'
 MODULES = {k: m.ui for k, m in CATALOG.modules.items() if m.ui}
 GRANT_LABELS = {k: p.title for k, p in CATALOG.permissions.items()}
 EVENTS = {
+    "codex.transfer_authorized": "Разрешена передача кадра Codex",
+    "codex.turn_accepted": "Запрос принят внешним Codex",
     "module.enabled": "Модуль включён",
     "module.disabled": "Модуль выключен",
     "grant.enabled": "Доступ разрешён",

@@ -316,6 +316,8 @@ class RuntimePanel(QObject):
         try:
             value = future.result()
         except Exception as exc:
+            if key == "codex_refresh":
+                self.codexCheckReady.emit({})
             if key in {"status", "events"} and str(exc) == "runtime_busy":
                 return
             if key in {"status", "events"}:
@@ -648,6 +650,31 @@ class RuntimePanel(QObject):
         if self.start_action("component_retry"):
             self.request("component_retry", trusted=True)
 
+    codexCheckReady = Signal("QVariantMap")
+    codexPageReady = Signal("QVariantMap")
+    codexTaskReady = Signal("QVariantMap")
+
+    @Slot(int, int)
+    def codexPage(self, before, model_offset):
+        self.request("codex_page", {"before": before, "model_offset": model_offset}, lambda value: self.codexPageReady.emit(
+            dict(value, before=before)), key=f"codex-page-{before}-{model_offset}", trusted=True)
+
+    @Slot()
+    def refreshCodex(self):
+        self.request("codex_refresh", callback=self.codexCheckReady.emit, trusted=True)
+
+    @Slot(str, str, int)
+    def saveCodexRoute(self, mode, host, port):
+        self.request("codex_route", {"route": {"mode": mode, "host": host, "port": port}}, trusted=True)
+
+    @Slot(str, str)
+    def chooseCodex(self, model, effort):
+        self.request("codex_selection", dict(model=model, effort=effort), trusted=True)
+
+    @Slot(str)
+    def codexTask(self, task):
+        self.request("codex_task", dict(id=task), self.codexTaskReady.emit, trusted=True)
+
     @Slot(str)
     def startJob(self, kind):
         if self.start_action("job"):
@@ -841,7 +868,10 @@ class RuntimePanel(QObject):
                     raise ValueError("timeout")
                 if self.dialog.get("kind") in {"plan", "capture"}:
                     raise ValueError("busy")
-                code = secrets.token_hex(6).upper()
+                recipient = (req.payload or {}).get("recipient")
+                if recipient == "codex":
+                    self.access.require("codex", req.epoch)
+                code = secrets.token_hex(3 if recipient == "codex" else 6).upper()
                 self.fixture.setProperty("code", code)
                 if req.grant == "dot_image":
                     pixels = render_challenge(code, self.prefs.assistant)
@@ -852,7 +882,7 @@ class RuntimePanel(QObject):
                 self.capture_request = req
                 self.fixture.show()
                 self.set_dialog(
-                    dict(kind="capture", requestId=req.id, dot=req.grant == "dot_image")
+                    dict(kind="capture", requestId=req.id, recipient=recipient, dot=req.grant == "dot_image")
                 )
             except ValueError as exc:
                 self.reply_capture(req, error=str(exc))
@@ -913,6 +943,8 @@ class RuntimePanel(QObject):
                 png=pixels,
                 metadata=dict(
                     window_id=self.fixture_id,
+                    **({"probe_code": self.fixture.property("code")} if
+                       (req.payload or {}).get("recipient") == "codex" else {}),
                     snapshot_id=req.id,
                     captured_at=captured,
                     width=width,

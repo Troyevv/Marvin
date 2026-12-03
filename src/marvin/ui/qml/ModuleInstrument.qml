@@ -14,7 +14,7 @@ Rectangle {
     Loader {
         anchors.fill: parent
         anchors.margins: 10
-        sourceComponent: instrument.kind === "hardware" ? hardware : instrument.kind === "navigation" ? navigation : instrument.kind === "display" ? display : generic
+        sourceComponent: instrument.kind === "hardware" ? hardware : instrument.kind === "navigation" ? navigation : instrument.kind === "display" ? display : instrument.kind === "codex" ? codex : generic
     }
     Component {
         id: hardware
@@ -95,6 +95,20 @@ Rectangle {
                 Layout.fillWidth:true
                 Txt { text:"Захват экрана";strong:true }
                 Txt { text:instrument.running && panel.grants.some(g=>g.name==="image" && g.enabled) ? "С локальным согласием" : "Доступ закрыт";color:instrument.ink;size:13;Layout.fillWidth:true }
+            }
+        }
+    }
+    Component {
+        id: codex
+        RowLayout {
+            spacing: 10
+            CodexSignal {
+                Layout.preferredWidth: 75; Layout.fillHeight: true
+                phase: instrument.running ? "idle" : "off"
+            }
+            Txt {
+                Layout.fillWidth: true; size: 14
+                text: !instrument.running ? "App Server остановлен" : instrument.module.ready ? "Готов к запросу" : "Анализ недоступен"
             }
         }
     }

@@ -113,6 +113,7 @@ ColumnLayout {
             size: 17
             strong: true
         }
+        CodexGrant { Layout.fillWidth: true }
         GrantRow {
             Layout.fillWidth: true
             grantName: "image"

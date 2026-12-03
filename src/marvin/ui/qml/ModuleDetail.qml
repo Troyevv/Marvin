@@ -56,15 +56,16 @@ ColumnLayout {
             ink: m.state === "running" ? Theme.green : Theme.muted
         }
         Switcher {
-            label: "Включить модуль"
+            objectName: "moduleDetailSwitch"
+            label: m.builtin ? "Активировать подсистему" : "Включить модуль"
             checked: detail.ed ? !!m.collecting : m.state === "running"
             enabled: !panel.action
             onClicked: panel.module(shell.moduleId, detail.ed ? !m.collecting : m.state !== "running")
         }
     }
-    ModuleInstrument { module:detail.m; Layout.fillWidth:true }
+    ModuleInstrument { visible: shell.moduleId !== "codex"; module:detail.m; Layout.fillWidth:true }
     Notice {
-        visible: m.state !== "running"
+        visible: m.state !== "running" && shell.moduleId !== "codex"
         Layout.fillWidth: true
         warning: true
         message: m.error || "Модуль выключен. Фоновая работа остановлена, история сохранена."
@@ -127,6 +128,12 @@ ColumnLayout {
         Layout.fillWidth: true
         entries: detail.m.sections?.notebook?.cards || []
     }
+    Loader {
+        active: shell.moduleId === "codex"
+        visible: active
+        Layout.fillWidth: true
+        source: active ? "CodexPage.qml" : ""
+    }
     DesktopPage {
         visible: desktop
         Layout.fillWidth: true
@@ -140,7 +147,7 @@ ColumnLayout {
         }
         Txt {
             Layout.fillWidth: true
-            text: detail.system ? "system.sqlite" : detail.ed ? "edgpt.sqlite · Journal / Status.json" :
+            text: shell.moduleId === "codex" ? "codex.sqlite" : detail.system ? "system.sqlite" : detail.ed ? "edgpt.sqlite · Journal / Status.json" :
               detail.desktop ? "Windows · рабочий стол" : ""
             size: 13
             color: Theme.muted

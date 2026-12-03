@@ -23,6 +23,7 @@
 | [R1.2 · #3](https://github.com/Troyevv/Marvin/issues/3) | Runtime, модули, задачи, IPC, SQLite и start_dev.bat | [R1.1](https://github.com/Troyevv/Marvin/issues/2) | На ПК подтверждены BAT, Amnezia HTTP, задача и сохранение после перезапуска. [Запуск и приёмка на ПК](docs/integration/R1.2.md) |
 | [R1.3 · #4](https://github.com/Troyevv/Marvin/issues/4) | Gateway, разрешения, операции и helper | [R1.1](https://github.com/Troyevv/Marvin/issues/2), [R1.2](https://github.com/Troyevv/Marvin/issues/3) | Gateway, автоматическая подготовка исполнителя и локальное подтверждение всего плана реализованы. На ПК владельца проверены согласие, отказ, несколько шагов, повышение и откат. Отказ UAC и получение пикселей в ChatGPT остаются открытыми. [Протокол](docs/integration/R1.3.md) |
 | [R1.4 · #5](https://github.com/Troyevv/Marvin/issues/5) | Overlay, трей, обзор, каталог модулей и оформление согласия, прогресса и истории по утверждённому макету | [R1.2](https://github.com/Troyevv/Marvin/issues/3), [R1.3](https://github.com/Troyevv/Marvin/issues/4) | Владелец принял реализованные функции и визуальные решения 03.12.2026. [Проверки](docs/integration/R1.4.md) |
+| [R1.5 · #25](https://github.com/Troyevv/Marvin/issues/25) | Делегирование Codex и адаптер одиночного кадра | R1.2, R1.3, R1.4 | Реализация в отдельной ветке. Подписочная проверка на ПК открыта. [Протокол](docs/integration/R1.5.md) |
 | [R2.1 · #6](https://github.com/Troyevv/Marvin/issues/6) | Сбор, исторический импорт и raw-хранилище | [R1.1](https://github.com/Troyevv/Marvin/issues/2), [R1.2](https://github.com/Troyevv/Marvin/issues/3) | Реализовано, проверено на синтетических журналах. [Приёмка владельцем](docs/integration/R2.1.md) |
 | [R2.2 · #7](https://github.com/Troyevv/Marvin/issues/7) | Игровое состояние, проекции и история | [R2.1](https://github.com/Troyevv/Marvin/issues/6) | Запланировано |
 | [R2.3 · #8](https://github.com/Troyevv/Marvin/issues/8) | MCP-запросы, сравнения, аналитика и личный справочник командира | [R2.2](https://github.com/Troyevv/Marvin/issues/7), [R1.3](https://github.com/Troyevv/Marvin/issues/4) | Запланировано |
@@ -65,7 +66,8 @@
 | STORE-01 | [R1.2 · #3](https://github.com/Troyevv/Marvin/issues/3), [R2.1 · #6](https://github.com/Troyevv/Marvin/issues/6), [R4.3 · #15](https://github.com/Troyevv/Marvin/issues/15) |
 | OPS-01 | [R1.3 · #4](https://github.com/Troyevv/Marvin/issues/4) |
 | UI-01 | [R1.4 · #5](https://github.com/Troyevv/Marvin/issues/5) |
-| ED-01 | [R2.1 · #6](https://github.com/Troyevv/Marvin/issues/6) |
+| ED-01 | [R1.5 · #25](https://github.com/Troyevv/Marvin/issues/25) | Делегирование Codex и адаптер одиночного кадра | R1.2, R1.3, R1.4 | Реализация в отдельной ветке. Подписочная проверка на ПК открыта. [Протокол](docs/integration/R1.5.md) |
+| [R2.1 · #6](https://github.com/Troyevv/Marvin/issues/6) |
 | ED-02 | [R2.2 · #7](https://github.com/Troyevv/Marvin/issues/7) |
 | ED-03 | [R2.3 · #8](https://github.com/Troyevv/Marvin/issues/8) |
 | SYS-01 | [R3.1 · #9](https://github.com/Troyevv/Marvin/issues/9) |

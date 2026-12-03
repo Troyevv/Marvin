@@ -13,7 +13,7 @@ from uuid import uuid4
 from pydantic import Field
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 
-from .config import Model, Settings, atomic_write
+from .config import CodexRoute, Model, Settings, atomic_write
 
 LIMIT = 32768
 REPLY_LIMIT = 65536  # Bounded local briefing plus its history and source metadata.
@@ -55,6 +55,28 @@ class AuditPage(Model):
 class RetryComponent(Model):
     op: Literal["component_retry"]
     panel_token: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+
+
+class CodexPage(RetryComponent):
+    op: Literal["codex_page", "codex_refresh"]
+    before: Annotated[int, Field(ge=0, le=2**63-1)] = 0
+    model_offset: Annotated[int, Field(ge=0, le=256)] = 0
+
+
+class CodexTask(RetryComponent):
+    op: Literal["codex_task"]
+    id: Id
+
+
+class CodexSelection(RetryComponent):
+    op: Literal["codex_selection"]
+    model: Annotated[str, Field(max_length=128)]
+    effort: Annotated[str, Field(max_length=32)]
+
+
+class CodexConnection(RetryComponent):
+    op: Literal["codex_route"]
+    route: CodexRoute
 
 
 class JournalFolder(RetryComponent):
@@ -126,6 +148,10 @@ Command = Annotated[
     | ModuleRequest
     | Decision
     | Retention
+    | CodexPage
+    | CodexTask
+    | CodexConnection
+    | CodexSelection
     | JournalFolder
     | PanelRead
     | DotCommand

@@ -11,6 +11,7 @@ from .catalog import CATALOG, Manifest
 from marvin.edgpt.collector import Collector
 from marvin.edgpt.source import journal_directory
 from .models import now
+from .vision import VisionProviders
 from .storage import audit
 
 
@@ -58,6 +59,7 @@ class Module:
             "ui": self.manifest.ui,
             "capabilities": self.manifest.capabilities,
             "settings": self.settings,
+            "builtin": self.manifest.name in {"system", "desktop"},
             "state": self.state,
             "error": self.error,
         }
@@ -253,6 +255,7 @@ class DotModule(Module):
 
 class Registry:
     def __init__(self, stores, bus, access=None, jobs=None):
+        self.vision_providers = VisionProviders()
         self.core = stores.get("core")
         self.access = access
         self.lifecycle = asyncio.Lock()

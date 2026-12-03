@@ -139,7 +139,10 @@ class Management:
         self.windows.access.configure(set())
         await self.disconnect()
         await asyncio.to_thread(save, self.profile, settings)
+        route_changed = self.settings.route != settings.route
         self.settings = settings
+        if route_changed and (codex := self.registry.modules.get("codex")):
+            await codex.configure_route(settings.route, inherited=True)
         if settings.connect_at_start:
             self.windows.access.restore_policy()
         self.connect()
@@ -359,7 +362,22 @@ class Management:
                 return {"task_id": id_}
             case "job_get":
                 return await asyncio.to_thread(self.jobs.get, cmd.id)
+            case "codex_page":
+                return await self.registry.modules["codex"].page(cmd.before, cmd.model_offset)
+            case "codex_task":
+                return await self.registry.modules["codex"].status(cmd.id, local=True)
+            case "codex_refresh":
+                codex = self.registry.modules["codex"]
+                codex.refresh()
+                return codex.connection_view()
+            case "codex_route":
+                await self.registry.modules["codex"].configure_route(cmd.route)
+            case "codex_selection":
+                await self.registry.modules["codex"].configure_selection(cmd.model, cmd.effort)
             case "job_cancel":
+                codex = self.registry.modules.get("codex")
+                if codex and codex.active and codex.active.id == cmd.id:
+                    return await codex.cancel(cmd.id, local=True)
                 return await asyncio.to_thread(self.jobs.cancel, cmd.id)
             case "shutdown":
                 self.windows.access.configure(set())
@@ -398,6 +416,14 @@ async def run(profile, headless, port):
         )
         jobs = Jobs(stores, profile)
         registry = Registry(stores, EventBus(), access, jobs)
+        try:
+            from .codex.module import Codex
+        except ImportError:
+            logger.warning("Codex module is unavailable")
+        else:
+            registry.modules["codex"] = Codex(stores.get("codex"), jobs, probe)
+            registry.modules["codex"].inherited_route = (await asyncio.to_thread(load, profile)).route
+            registry.vision_providers.register(registry.modules["codex"])
         operations = Operations(
             stores["core"],
             stores.get("system"),

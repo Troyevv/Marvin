@@ -44,6 +44,14 @@ SCHEMAS = {
             ("CREATE TABLE message_revisions (id TEXT NOT NULL, revision INTEGER NOT NULL, digest TEXT NOT NULL, PRIMARY KEY(id, revision))",),
         ),
     ),
+    "codex": (
+        0x4D5604,
+        ((
+            "CREATE TABLE turns (task TEXT PRIMARY KEY, session TEXT NOT NULL, thread TEXT, account TEXT NOT NULL, model TEXT NOT NULL, image INTEGER NOT NULL, created TEXT NOT NULL, result TEXT)",
+            "CREATE INDEX turns_session ON turns(session)",
+            "CREATE TABLE preferences (name TEXT PRIMARY KEY, value TEXT)",
+        ),),
+    ),
     "edgpt": (
         0x4D5602,
         (

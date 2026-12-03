@@ -193,7 +193,7 @@ class ServicesTest(unittest.IsolatedAsyncioTestCase):
             await self.jobs.stop()
         self.assertEqual(
             Jobs(self.stores, self.profile).get(safe, True)["result"]["verified"],
-            ["edgpt", "system", "core", "dot"],
+            ["edgpt", "system", "core", "dot", "codex"],
         )
         self.assertEqual(self.jobs.get(uncertain)["state"], "interrupted")
         self.assertEqual(self.jobs.get(uncertain)["error"], "needs_review")

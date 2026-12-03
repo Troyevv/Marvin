@@ -5,6 +5,7 @@ import "."
 
 Button {
     id: control
+    property bool spinning: false
     property string glyph: ""
     property string variant: "normal"
     property string hint: ""
@@ -27,6 +28,10 @@ Button {
         }
         Glyph {
             visible: !!control.glyph
+            RotationAnimator on rotation {
+                running: control.spinning && Theme.motion(control, true) > 0
+                from: 0; to: 360; duration: 850; loops: Animation.Infinite
+            }
             symbol: control.glyph
             color: control.ink
             Layout.preferredWidth: 18
