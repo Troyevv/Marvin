@@ -1,4 +1,4 @@
-"""Exercise the native Setup, normal UI consent, two real Update.exe applies and offline rollback."""
+"""Exercise the native Setup, normal UI consent, native Update.exe applies and offline rollback."""
 import json
 import os
 import shutil
@@ -9,11 +9,14 @@ import time
 from pathlib import Path
 from contextlib import closing
 import pysqlite3 as sql
+import psutil
 
 from PySide6.QtCore import QCoreApplication
 from marvin.core import ipc
 from marvin.core.storage import Store
 from marvin.core.component import MSI_SHA256
+from marvin.core.catalog import CATALOG
+from marvin.mcp.policy import PolicyFiles
 from marvin.updates import transaction as tx
 from marvin.updates.feed import digest
 
@@ -58,6 +61,8 @@ def seed(legacy):
             for command in commands:
                 store.run(lambda db: db.execute(command))
     (legacy / "access-policy.json").write_text('{"version":1,"allowed":["read"]}')
+    policy = legacy / "access-policy.json"
+    PolicyFiles(policy, CATALOG.bindings).save({"read", "dot_read"}, reviewed="dot_read")
     (legacy / "settings.json").write_text('{"version":1,"connect_at_start":false,"qa_preserve":true}')
 
 
@@ -71,11 +76,43 @@ def values(root):
     return result
 
 
+def launch_during_profile_switch(lab, port):
+    assert not tx.PROFILE.exists()
+    launchers = [subprocess.Popen([str(tx.CURRENT / "Marvin.exe"), "--port", str(port)]) for _ in range(2)]
+    for process in launchers:
+        assert process.wait(timeout=60) == 0
+    assert not tx.PROFILE.exists(), "parallel launch created a new profile in the rename gap"
+    (lab / "profile-gap-continue").touch()
+    print("Two concurrent native launchers left the profile rename gap intact", flush=True)
+
+
+def interrupt_and_recover(lab):
+    from win32com.shell import shell, shellcon
+    state = tx.read(tx.JOURNAL)
+    txn = tx.WORK / state["id"]
+    worker = txn / "runner/python/pythonw.exe"
+    processes = [p for p in psutil.process_iter(["exe"], ad_value=None) if p.info["exe"] and Path(p.info["exe"]) == worker]
+    process, = processes
+    process.kill()
+    process.wait(30)
+    # Reproduce a partial binary switch with the old VERSION.txt intact.
+    shutil.copyfile(txn / "runner/VERSION.txt", tx.CURRENT / "VERSION.txt")
+    version_digest = digest(tx.CURRENT / "VERSION.txt")
+    (tx.CURRENT / "sq.version").write_bytes(b"incomplete manifest")
+    (tx.CURRENT / "Marvin.exe").rename(txn / "missing-launcher.exe")
+    (tx.ROOT / "Update.exe").write_bytes(b"incomplete updater")
+    assert digest(tx.CURRENT / "VERSION.txt") == version_digest and (lab / "offline").exists()
+    (lab / "partial-install-continue").touch()
+    programs = Path(shell.SHGetFolderPath(0, shellcon.CSIDL_PROGRAMS, None, 0))
+    os.startfile(str(programs / "Восстановление Marvin.lnk"))
+    print("Started offline recovery via the Cyrillic shell link with partial binaries and surviving VERSION.txt", flush=True)
+
+
 def main():
     app = QCoreApplication([])
     lab = Path(os.environ["MARVIN_QA_RELEASES"])
     evidence = Path(os.environ["MARVIN_QA_EVIDENCE"])
-    versions = ["v0.1.0-preview.1", "v0.1.0", "v0.1.1-preview.1"]
+    versions = ["v0.1.0-preview.1", "v0.1.0", "v0.1.1-preview.1", "v0.1.2"]
     if tx.ROOT.exists() or tx.DATA.exists():
         raise RuntimeError("QA requires a clean Windows user account")
     # Historical ZIP profile, existing backups, and unrelated dev data.
@@ -103,9 +140,11 @@ def main():
     dev_runtime = subprocess.Popen([str(Path("start_dev.bat").resolve()), "--headless", "--profile", str(dev), "--port", str(dev_port)])
     dev_pid = wait("independent dev runtime", lambda: ipc.request(dev, "status")["pid"])
     assert (tx.CURRENT / "velopack_libc.dll").is_file()
+    installed_engine = digest(tx.ROOT / "Update.exe")
+    stable_engine = None
     initial = subprocess.Popen([str(tx.CURRENT / "Marvin.exe"), "--port", str(port)])
     last_state = None
-    def status():
+    def status(allow_error=False):
         nonlocal last_state
         data = ipc.request(tx.PROFILE, "status")
         view = data["updates"]
@@ -113,7 +152,7 @@ def main():
         if detail != last_state:
             print("Panel:", *detail, flush=True)
             last_state = detail
-        if view["phase"] == "error":
+        if view["phase"] == "error" and not allow_error:
             raise AssertionError(view["message"])
         return data
     try:
@@ -122,15 +161,18 @@ def main():
                 raise AssertionError(f"Installed EXE exited with {initial.returncode:#x}")
             return status()["updates"]["current"] == versions[0]
         wait("installed runtime", started)
-        for candidate, expected in [(versions[1], versions[1]), (versions[2], versions[1])]:
+        for candidate, expected in [(versions[1], versions[1]), (versions[2], versions[1]), (versions[3], versions[3])]:
             (lab / "offer").write_text(candidate)
             control = lab / "panel-action"
             if candidate == versions[2]:
                 control.write_text("preview")
+            elif candidate == versions[3]:
+                (lab / "offline").unlink()
+                control.write_text("stable")
             else:
                 control.write_text("autostart")
                 wait("per-user Windows startup", lambda: not control.exists() and tx.autostart())
-            wait("signed offer " + candidate, lambda: status()["updates"]["target"] == candidate)
+            wait("signed offer " + candidate, lambda: status(allow_error=candidate == versions[3])["updates"]["target"] == candidate)
             # The Stable offer was found by the periodic check; exercise manual recheck too.
             control.write_text("check")
             wait("manual check", lambda: not control.exists())
@@ -146,32 +188,55 @@ def main():
                 assert not tx.JOURNAL.exists() and tx.current_version() == versions[0]
                 with closing(sql.connect(tx.PROFILE / "core.sqlite")) as db, db:
                     db.execute("UPDATE jobs SET state='succeeded' WHERE id='qa-active'")
+            last_phase = None
             def completed():
-                if tx.JOURNAL.exists() or not (tx.WORK / "result.json").exists():
+                nonlocal last_phase
+                if (lab / "profile-gap").exists() and not (lab / "profile-gap-continue").exists():
+                    launch_during_profile_switch(lab, port)
+                if (lab / "partial-install").exists() and not (lab / "partial-install-continue").exists():
+                    interrupt_and_recover(lab)
+                if tx.JOURNAL.exists():
+                    phase = tx.read(tx.JOURNAL)["phase"]
+                    if phase != last_phase:
+                        print("Transaction:", phase, flush=True)
+                        last_phase = phase
+                    return False
+                if not (tx.WORK / "result.json").exists():
                     return False
                 result = tx.read(tx.WORK / "result.json")
                 failed = result["failed"]
                 if candidate == versions[1] and failed:
                     raise AssertionError(result)
-                return (bool(failed) == (candidate == versions[2]) and status()["updates"]["current"] == expected)
+                return (bool(failed) == (candidate == versions[2]) and status(allow_error=candidate == versions[2])["updates"]["current"] == expected)
             wait("native update / recovery " + candidate, completed)
             assert digest(tx.PROFILE / "qa-history.bin") == digest(legacy / "qa-history.bin")
             dev_status = ipc.request(dev, "status")
             assert dev_status["pid"] == dev_pid and not dev_status["updates"]["enabled"]
             assert (dev / "keep").read_text() == "dev"
             assert tx.autostart()
+            engine = digest(tx.ROOT / "Update.exe")
+            if candidate == versions[1]:
+                assert engine != installed_engine, "Stable must install its new Velopack engine"
+                stable_engine = engine
+            elif candidate == versions[2]:
+                assert (lab / "offline").exists()
+                assert engine == stable_engine, "Rollback must restore the previous engine"
             assert (legacy / "backups/manual/keep").read_text() == "manual"
             assert values(tx.PROFILE) == before
-            assert json.loads((tx.PROFILE / "access-policy.json").read_text())["allowed"] == ["read"]
+            restored_policy = PolicyFiles(tx.PROFILE / "access-policy.json", CATALOG.bindings)
+            previous_policy = PolicyFiles(legacy / "access-policy.json", CATALOG.bindings)
+            assert restored_policy.allowed == previous_policy.allowed == {"read", "dot_read"}
+            assert restored_policy.saved.grant_ids == previous_policy.saved.grant_ids
             assert json.loads((tx.PROFILE / "settings.json").read_text())["qa_preserve"]
             assert not (tx.PROFILE / "backups/manual/keep").exists()
             print(candidate, tx.read(tx.WORK / "result.json"), flush=True)
-        assert (lab / "offline").exists()
+        assert (lab / "profile-gap-continue").exists() and (lab / "partial-install-continue").exists()
+        assert len(list(tx.WORK.glob("*/profile"))) == 1
         (evidence / "cycle.json").write_text(json.dumps(dict(installed=versions[0], updated=versions[1],
-                                                              rejected=versions[2], restored=tx.current_version())))
+                                                              rejected=versions[2], restored=versions[1], next_update=tx.current_version())))
     finally:
         try:
-            latest = status()
+            latest = status(allow_error=True)
             (evidence / "latest-status.json").write_text(json.dumps(latest.get("updates", {}), ensure_ascii=False))
         except Exception:
             pass

@@ -11,7 +11,7 @@ import secrets
 import socket
 import threading
 import time
-from contextlib import AsyncExitStack, closing
+from contextlib import AsyncExitStack, closing, nullcontext
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -726,13 +726,26 @@ def main():
         parser.error("Установленный и dev-профили должны быть раздельными")
     if args.dev:
         os.environ["MARVIN_DEV_RUN"] = "1"
-    if managed and profile == update_tx.PROFILE:
-        if update_tx.JOURNAL.exists() and not os.environ.get("MARVIN_UPDATE_PROBE"):
-            update_tx.restart_pending()
-            return
-        update_tx.first_profile(default_profile(False))
     app = QCoreApplication.instance() or QCoreApplication([])
-    prepare_profile(profile)
+    if managed:
+        prepare_profile(update_tx.WORK)
+    with update_tx.exclusive(update_tx.WORK / "entry.lock", 45000) if managed else nullcontext():
+        if managed and profile == update_tx.PROFILE:
+            if update_tx.JOURNAL.exists() and not os.environ.get("MARVIN_UPDATE_PROBE"):
+                update_tx.restart_pending()
+                return
+            if os.environ.get("MARVIN_UPDATE_PROBE"):
+                state = update_tx.read(update_tx.JOURNAL)
+                if state["phase"] != "probe" or state["nonce"] != os.environ["MARVIN_UPDATE_PROBE"]:
+                    raise ValueError("Неизвестный сеанс проверки")
+                update_tx.require_databases(profile, state["databases"])
+            update_tx.first_profile(default_profile(False))
+        prepare_profile(profile)
+        lock = QLockFile(str(profile / "runtime.lock"))
+        lock.setStaleLockTime(0)
+        acquired = False
+        if args.audit is None and not (args.module or args.status or args.stop):
+            acquired = lock.tryLock(0)
     if args.audit is not None:
         print(json.dumps(ipc.request(profile, "audit", cursor=args.audit)))
         return
@@ -752,9 +765,7 @@ def main():
             )
         )
         return
-    lock = QLockFile(str(profile / "runtime.lock"))
-    lock.setStaleLockTime(0)
-    if not lock.tryLock(0):
+    if not acquired:
         if args.restore:
             raise ValueError("Перед восстановлением завершите Marvin")
         for attempt in range(30):

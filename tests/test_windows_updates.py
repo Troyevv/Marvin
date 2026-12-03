@@ -75,6 +75,22 @@ class SignedUpdates(unittest.TestCase):
 
 
 class ProfileSnapshot(unittest.TestCase):
+    def test_trial_cannot_recreate_a_missing_module_database(self):
+        from marvin.updates import transaction as tx
+        with tempfile.TemporaryDirectory() as directory:
+            profile = Path(directory)
+            with closing(Store(profile, "edgpt")):
+                pass
+            existing = tx.database_files(profile)
+            path = profile / "edgpt.sqlite"
+            path.rename(profile / "original")
+            with self.assertRaisesRegex(ValueError, "edgpt.sqlite"):
+                tx.require_databases(profile, existing)
+            with closing(Store(profile, "edgpt")):
+                pass
+            with self.assertRaisesRegex(ValueError, "заменена"):
+                tx.require_databases(profile, existing)
+
     def test_oldest_and_previous_owner_schemas_migrate_on_copies(self):
         for previous in (False, True):
             with self.subTest(previous=previous), tempfile.TemporaryDirectory() as temporary:
@@ -172,3 +188,53 @@ class BackupRetention(unittest.TestCase):
             self.assertFalse(old.exists())
             self.assertTrue(new.is_dir() and manual.is_dir())
             self.assertEqual(tx.read(tx.WORK / "last.json"), {"id": new.name})
+
+
+class InterruptedProfileSwitch(unittest.TestCase):
+    def test_replay_after_each_directory_move(self):
+        from contextlib import nullcontext
+        from zipfile import ZipFile
+        from marvin.updates import transaction as tx
+
+        for boundary in ("before_switch", "saved_original", "candidate_live", "backups_moved", "rejected", "restored"):
+            with self.subTest(boundary=boundary), tempfile.TemporaryDirectory() as temporary:
+                base = Path(temporary)
+                current, live, txn = base / "current", base / "user", base / "transaction"
+                for path in (current, live, txn, base / "packages"):
+                    path.mkdir()
+                (current / "VERSION.txt").write_text("v2.0.0")
+                (current / "sq.version").write_text("candidate")
+                (live / "history").write_text("previous records")
+                (live / "backups").mkdir()
+                (live / "backups/manual").write_text("large archive")
+                tx.write(txn / "profile-inventory.json", tx.inventory(live))
+                package = txn / "previous.nupkg"
+                with ZipFile(package, "w") as archive:
+                    archive.writestr("lib/app/Squirrel.exe", b"old updater")
+                    archive.writestr("MarvinApp.nuspec", b"<package/>")
+                old = dict(version="v1.0.0", filename="previous.nupkg", sha256=feed.digest(package))
+                state = dict(old=old, new={"sha256": "failed hash"}, phase="switch")
+                journal = base / "journal.json"
+                tx.write(journal, state)
+                if boundary != "before_switch":
+                    live.rename(txn / "profile")
+                if boundary in {"candidate_live", "backups_moved", "rejected", "restored"}:
+                    live.mkdir()
+                    (live / "history").write_text("candidate records")
+                if boundary == "backups_moved":
+                    (txn / "profile/backups").rename(live / "backups")
+                if boundary in {"rejected", "restored"}:
+                    live.rename(txn / "rejected-profile")
+                if boundary == "restored":
+                    (txn / "profile").rename(live)
+                def apply(engine, previous):
+                    self.assertEqual(engine.read_bytes(), b"old updater")
+                    self.assertEqual(feed.digest(previous), old["sha256"])
+                    (current / "VERSION.txt").write_text(old["version"])
+                with (patch.multiple(tx, JOURNAL=journal, PROFILE=live, WORK=base, ROOT=base, CURRENT=current),
+                      patch.object(tx, "locked_package", return_value=nullcontext()), patch.object(tx, "apply", apply)):
+                    tx.rollback(txn, state)
+                self.assertEqual((live / "history").read_text(), "previous records")
+                self.assertEqual((live / "backups/manual").read_text(), "large archive")
+                self.assertEqual((base / "Update.exe").read_bytes(), b"old updater")
+                self.assertFalse(journal.exists())

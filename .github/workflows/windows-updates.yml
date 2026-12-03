@@ -1,6 +1,8 @@
 name: Windows installed update and rollback
 on:
   workflow_dispatch:
+  push:
+    branches: [feat/windows-app-updates]
   pull_request:
     paths:
       - '.github/workflows/windows-updates.yml'
@@ -15,6 +17,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   installed:
+    if: github.event_name != 'pull_request' || github.head_ref != 'feat/windows-app-updates' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: windows-2022
     timeout-minutes: 60
     steps:
@@ -27,6 +30,8 @@ jobs:
           python-version: '3.12'
       - uses: astral-sh/setup-uv@v7
       - run: uv sync --locked --python 3.12
+      - name: Verify Cyrillic Windows shell links
+        run: uv run --no-sync python packaging/update-shortcuts.py
       - name: Install, update, fail startup and recover on Windows
         shell: pwsh
         run: ./packaging/windows-update-test.ps1

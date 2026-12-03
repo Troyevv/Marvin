@@ -1,4 +1,4 @@
-"""Loaded only by the three disposable packages built by windows-update-test.ps1."""
+"""Loaded only by the disposable packages built by windows-update-test.ps1."""
 import json
 import os
 import sys
@@ -20,7 +20,8 @@ def attach():
         def __iter__(self):
             with self.path.open("rb") as stream:
                 while chunk := stream.read(262144):
-                    time.sleep(.006)
+                    if stream.tell() % (4 * 1024**2) == 0:
+                        time.sleep(.08)
                     yield chunk
     def fixture(request):
         if (lab / "offline").exists():
@@ -50,9 +51,9 @@ def attach():
         if action == "autostart":
             command.unlink()
             self.updateAction("autostart", "on")
-        elif action == "preview":
+        elif action in {"preview", "stable"}:
             command.unlink()
-            self.updateAction("channel", "Preview")
+            self.updateAction("channel", action.title())
         elif action == "check":
             command.unlink()
             self.updateAction("check", "")
@@ -67,6 +68,7 @@ def attach():
             button = visible(self.window.contentItem())
             if button is not None and button.property("visible"):
                 command.unlink()
+                (evidence / "offer.json").write_text(json.dumps(update, ensure_ascii=False), encoding="utf-8")
                 self.window.setMaximumWidth(8192)
                 self.window.setMaximumHeight(8192)
                 self.window.resize(1920, 1080)
@@ -99,3 +101,41 @@ def attach():
 # when the packaged interpreter is inside a disposable QA installation.
 if os.environ.get("MARVIN_QA_RELEASES") and "marvinapp" in str(sys.executable).lower():
     attach()
+
+
+def instrument_worker(namespace):
+    """Test-only synchronization at the real NTFS rename and rollback boundaries."""
+    lab = Path(os.environ["MARVIN_QA_RELEASES"])
+    original_move = namespace["move"]
+    original_rollback = namespace["rollback"]
+
+    def barrier(name):
+        (lab / name).touch()
+        for _ in range(1800):
+            if (lab / (name + "-continue")).exists():
+                return
+            time.sleep(.1)
+        raise TimeoutError(name)
+
+    def move(source, destination, **options):
+        original_move(source, destination, **options)
+        if source == namespace["PROFILE"] and destination.name == "profile" and not (lab / "profile-gap-continue").exists():
+            barrier("profile-gap")
+
+    def rollback(txn, state):
+        if state["new"]["version"] == "v0.1.1-preview.1" and not (lab / "partial-install-continue").exists():
+            barrier("partial-install")
+        return original_rollback(txn, state)
+
+    namespace.update(move=move, rollback=rollback)
+
+
+if __name__ == "__main__":
+    # Only the lab packages receive instrumentation. The ordinary release never
+    # imports the fixture or accepts a barrier controlled by an environment flag.
+    path = Path(sys.argv[1])
+    source = path.read_text(encoding="utf-8")
+    entry = 'if __name__ == "__main__":'
+    assert source.count(entry) == 1
+    path.write_text(source.replace(entry, entry + "\n    from marvin_update_qa import instrument_worker\n    instrument_worker(globals())"),
+                    encoding="utf-8")

@@ -482,7 +482,7 @@ class RuntimePanel(QObject):
 
     def display(self, data):
         update = data.get("updates", {})
-        if (self.tray and update.get("phase") == "available" and update.get("target")
+        if (self.tray and not self.prefs.dnd and update.get("phase") == "available" and update.get("target")
                 and update["target"] not in {update.get("notified"), getattr(self, "notified_version", "")}):
             self.notified_version = update["target"]
             self.tray_update = True

@@ -34,8 +34,7 @@ CREATE_FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 def installed():
-    return (os.name == "nt" and Path(sys.executable).resolve().parent == CURRENT / "python"
-            and (ROOT / "Update.exe").is_file() and (CURRENT / "update-key.txt").is_file())
+    return os.name == "nt" and Path(sys.executable).resolve().parent == CURRENT / "python"
 
 
 def move(source, destination, *, replace=False):
@@ -165,6 +164,10 @@ def first_profile(legacy):
         return
     prepare_profile(PROFILE.parent)
     with exclusive(PROFILE.parent / "first-install.lock"):
+        # Record the Setup-delivered bytes at first launch, before ordinary use.
+        prepare_profile(WORK)
+        with exclusive(WORK / "install.lock"):
+            previous_package()
         if not PROFILE.exists():
             if legacy.exists():
                 temporary = PROFILE.parent / "importing"
@@ -188,6 +191,17 @@ def inventory(profile):
     # unknown durable files. SQLite recreates shared-memory index files.
     return {p.relative_to(profile).as_posix(): digest(p) for p in files(profile, profile=True)
             if not p.name.endswith(".sqlite-shm")}
+
+
+def database_files(profile):
+    return {path.name: path.stat().st_ino for path in profile.glob("*.sqlite")}
+
+
+def require_databases(profile, expected):
+    actual = database_files(profile)
+    for name, identity in expected.items():
+        if actual.get(name) != identity:
+            raise UpdateError(f"Рабочая база отсутствует или заменена: {name}")
 
 
 def migrate(profile):
@@ -308,7 +322,7 @@ def prepare(release, port):
 
 
 def begin(txn, state):
-    with exclusive(WORK / "install.lock"):
+    with exclusive(WORK / "entry.lock", 45000), exclusive(WORK / "install.lock"):
         if JOURNAL.exists():
             raise UpdateError("Обновление уже выполняется")
         write(JOURNAL, state)
@@ -343,25 +357,32 @@ def autostart(enable=None):
         return enable
 
 
+def save_recovery_link(path, executable, directory):
+    import pythoncom
+    from win32com.shell import shell
+    # PyWin32's Unicode IShellLinkW and IPersistFile use UTF-16 end to end.
+    link = pythoncom.CoCreateInstance(shell.CLSID_ShellLink, None, pythoncom.CLSCTX_INPROC_SERVER, shell.IID_IShellLink)
+    link.SetPath(str(executable))
+    link.SetArguments("-I -m marvin.updates.transaction")
+    link.SetWorkingDirectory(str(directory))
+    link.SetDescription("Восстановление Marvin")
+    temporary = path.with_name(uuid.uuid4().hex + ".lnk")
+    try:
+        link.QueryInterface(pythoncom.IID_IPersistFile).Save(str(temporary), 1)
+        move(temporary, path, replace=True)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 def recovery_shortcut(txn):
     import pythoncom
-    from win32com.client import Dispatch
+    from win32com.shell import shell, shellcon
     pythoncom.CoInitialize()
     try:
-        _shortcut(txn, Dispatch)
+        programs = Path(shell.SHGetFolderPath(0, shellcon.CSIDL_PROGRAMS, None, 0))
+        save_recovery_link(programs / "Восстановление Marvin.lnk", txn / "runner/python/pythonw.exe", WORK)
     finally:
         pythoncom.CoUninitialize()
-
-
-def _shortcut(txn, Dispatch):
-    shell = Dispatch("WScript.Shell")
-    from win32com.shell import shell as folders, shellcon
-    programs = Path(folders.SHGetFolderPath(0, shellcon.CSIDL_PROGRAMS, None, 0))
-    link = shell.CreateShortcut(str(programs / "Восстановление Marvin.lnk"))
-    link.TargetPath = str(txn / "runner/python/pythonw.exe")
-    link.Arguments = "-I -m marvin.updates.transaction"
-    link.WorkingDirectory = str(WORK)
-    link.Save()
 
 
 def spawn_worker(txn):
@@ -436,11 +457,24 @@ def rollback(txn, state):
         if digest(txn / "previous.nupkg") != old["sha256"]:
             raise UpdateError("Пакет возврата изменился")
         archive_updater(txn / "previous.nupkg", txn / "old-update.exe")
-        if not (CURRENT / "sq.version").is_file() or not (CURRENT / "VERSION.txt").is_file():
+        switched = read(JOURNAL)["phase"] in {"apply", "switch", "probe"}
+        if (switched or not (CURRENT / "Marvin.exe").is_file() or not (CURRENT / "VERSION.txt").is_file()
+                or current_version() != old["version"]):
+            # A power loss may leave valid version text among mixed binaries. Keep
+            # the damaged generation aside and bootstrap Velopack with only the
+            # known package's locator, never running a hook from the damaged tree.
+            replace_engine(txn / "old-update.exe")
             if CURRENT.exists():
-                CURRENT.rename(txn / "damaged-bundle")
-            shutil.copytree(txn / "runner", CURRENT)
-        if current_version() != old["version"] or read(JOURNAL)["phase"] in {"apply", "switch", "probe"}:
+                damaged = txn / "damaged-bundle"
+                if damaged.exists():
+                    damaged = txn / "interrupted-repair"
+                    if damaged.exists():
+                        shutil.rmtree(damaged)
+                move(CURRENT, damaged)
+            CURRENT.mkdir()
+            with ZipFile(txn / "previous.nupkg") as archive:
+                spec, = [name for name in archive.namelist() if "/" not in name and name.endswith(".nuspec")]
+                (CURRENT / "sq.version").write_bytes(archive.read(spec))
             apply(txn / "old-update.exe", txn / "previous.nupkg")
     # Restore the engine even if apply failed halfway before switching current.
     replace_engine(txn / "old-update.exe")
@@ -457,6 +491,8 @@ def rollback(txn, state):
     JOURNAL.unlink()
     shutil.rmtree(txn / "rejected-profile", ignore_errors=True)
     shutil.rmtree(txn / "stage", ignore_errors=True)
+    for name in ("damaged-bundle", "interrupted-repair"):
+        shutil.rmtree(txn / name, ignore_errors=True)
 
 
 def replace_engine(source):
@@ -493,6 +529,8 @@ def execute(txn, state):
         raise UpdateError("Старая версия не подтвердила завершение задач. Пакет не применён.")
     with lock_profile():
         check_space(WORK, size(PROFILE, profile=True) * 2 + release.unpacked)
+        if any(not (PROFILE / (name + ".sqlite")).is_file() for name in state["stores"]):
+            raise UpdateError("После остановки отсутствует база работающего хранилища")
         record("copy")
         duplicate_profile(PROFILE, txn / "stage")
         original = inventory(PROFILE)
@@ -516,10 +554,12 @@ def execute(txn, state):
     replace_engine(txn / "new-update.exe")
     if current_version() != release.version:
         raise UpdateError("Установлена неожиданная версия")
+    previous_databases = database_files(txn / "stage")
     subprocess.run([str(CURRENT / "python/python.exe"), "-I", "-m", "marvin.updates.transaction", "migrate", str(txn / "stage")],
                    check=True, creationflags=CREATE_FLAGS)
     verify_stage(txn / "stage", read(txn / "profile-inventory.json"))
-    record("switch")
+    require_databases(txn / "stage", previous_databases)
+    record("switch", databases=database_files(txn / "stage"))
     # Do not rename a directory containing an open Windows QLockFile. The
     # maintenance guard used by every new launch spans both directory renames.
     with lock_profile():
@@ -570,10 +610,13 @@ def finish_commit(txn, state):
     old_cache = ROOT / "packages" / state["old"]["filename"]
     if old_cache.name != new["filename"]:
         old_cache.unlink(missing_ok=True)
-    JOURNAL.unlink()
     for path in CACHE.iterdir():
         if path.is_file():
-            path.unlink()
+            try:
+                path.unlink()
+            except OSError:
+                pass  # the next download clears its own cache before use
+    JOURNAL.unlink()
 
 
 def worker():

@@ -177,6 +177,7 @@ class Updates:
                     busy = self.host.update_blocker()
                     if not busy:
                         # Admission, the final queue check and shutdown share one loop turn.
+                        state["stores"] = list(self.host.jobs.stores)
                         state["modules"] = [name for name, module in self.host.registry.modules.items()
                                             if not getattr(module, "registration_error", None)]
                         tx.begin(txn, state)
