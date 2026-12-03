@@ -13,8 +13,9 @@ $zip = Join-Path $OutputDirectory $zipName
 
 & "$PSScriptRoot/windows-bundle.ps1" -Destination $stage -Version $Version -Revision $Revision
 New-Item -ItemType Directory -Path $OutputDirectory, $extract | Out-Null
-tar.exe -a -cf $zip -C $stage .
-tar.exe -xf $zip -C $extract
+# ZipFile uses Unicode paths on Windows, including the extraction directory.
+[IO.Compression.ZipFile]::CreateFromDirectory($stage, $zip)
+[IO.Compression.ZipFile]::ExtractToDirectory($zip, $extract)
 $exe = Join-Path $extract 'Marvin.exe'
 if ((Get-Item -LiteralPath $exe).VersionInfo.ProductVersion -cne $Version) {
     throw 'Windows ProductVersion does not match'

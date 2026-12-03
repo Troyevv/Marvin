@@ -1,8 +1,6 @@
 name: Windows x64 prerelease
 
 on:
-  pull_request:
-    types: [synchronize]
   pull_request_target:
     types: [closed]
     branches: [main]
@@ -21,18 +19,6 @@ on:
 permissions: {}
 
 jobs:
-  queue-probe:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        candidate: [1, 2, 3]
-    concurrency:
-      group: marvin-windows-prerelease-queue-probe
-      queue: max
-    steps:
-      - run: sleep 15
   prepare:
     if: >-
       (github.event_name == 'pull_request_target' && github.event.pull_request.merged) ||

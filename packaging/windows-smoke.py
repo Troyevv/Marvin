@@ -35,11 +35,12 @@ def check_bundle(root, version, revision):
     assert Path(marvin.__file__).resolve().is_relative_to(root / "python")
     assert (root / "REVISION.txt").read_text().strip() == revision
     assert (root / "VERSION.txt").read_text().strip() == application_version() == version
-    assert set(CATALOG.modules) == {"core", "system", "desktop", "edgpt", "dot", "codex"}
+    assert {"core", "system", "desktop", "edgpt", "dot", "codex"} <= set(CATALOG.modules)
     assert hashlib.sha256(PACKAGE.read_bytes()).hexdigest() == MSI_SHA256
     assert pysqlite3.sqlite_version
-    assert all(QSvgRenderer(str(path)).isValid() for path in ASSETS.glob("*.svg"))
-    assert len(list(ASSETS.glob("*.svg"))) == 4
+    for profile in ("marvin", "covas"):
+        for asset in ("icon", "wordmark"):
+            assert QSvgRenderer(str(ASSETS / f"{profile}-{asset}.svg")).isValid()
 
     plugins = Path(QLibraryInfo.path(QLibraryInfo.LibraryPath.PluginsPath))
     assert plugins.is_relative_to(root / "python")

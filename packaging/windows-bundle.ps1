@@ -23,7 +23,7 @@ try {
     $python = Join-Path $runtime 'python.exe'
 
     $requirements = Join-Path $build 'requirements.txt'
-    uv export --locked --no-dev --no-emit-project -o $requirements
+    uv export --locked --no-dev --no-emit-project --quiet -o $requirements
     uv pip install --python $python --break-system-packages --require-hashes -r $requirements
     uv build --wheel --out-dir "$build/wheel"
     $wheel = (Get-ChildItem "$build/wheel" -Filter '*.whl').FullName
