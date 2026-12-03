@@ -1,0 +1,38 @@
+name: EDGPT native Qt presentation surface
+on:
+  push:
+    branches: [experiment/r433-edgpt-pilot]
+    paths:
+      - 'experiments/edgpt-surface/**'
+      - '.github/workflows/edgpt-native-surface.yml'
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: windows-2022
+    timeout-minutes: 8
+    env:
+      PYTHONUTF8: '1'
+      QT_QPA_PLATFORM: windows
+      QT_QUICK_BACKEND: software
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v7
+      - shell: pwsh
+        run: |
+          $prefix = Join-Path $env:RUNNER_TEMP pilot-python
+          uv python install 3.12.14 --install-dir $prefix
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          uv sync --locked --python 3.12.14 --no-install-project
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          uv run --no-sync python experiments/edgpt/build.py "$prefix/cpython-3.12.14-windows-x86_64-none" "$env:RUNNER_TEMP/edgpt-lab"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          uv run --no-sync python experiments/edgpt/render.py "$env:RUNNER_TEMP/edgpt-lab"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          uv run --no-sync python experiments/edgpt-surface/native_surface.py measure "$env:RUNNER_TEMP/edgpt-lab"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: edgpt-native-surface
+          path: ${{ runner.temp }}/edgpt-lab/native-surface.json
+          retention-days: 14
+          if-no-files-found: error
