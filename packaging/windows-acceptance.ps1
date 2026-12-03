@@ -24,6 +24,19 @@ set "PYTHONPATH="
 "%~dp0python\python.exe" -I -m marvin --dev %*
 if errorlevel 1 pause
 '@ | Set-Content (Join-Path $root 'Marvin.cmd') -Encoding ascii
+$recorder = Join-Path $root 'recording'
+New-Item -ItemType Directory -Path $recorder
+Copy-Item 'tests/windows_frame_evidence.py' $recorder
+uv pip install --python $python --target "$recorder/recorder_lib" --no-deps pillow==13.0.0 imageio-ffmpeg==0.8.2 pywinauto==0.6.9 comtypes==1.5.0 six==1.17.0
+@'
+@echo off
+setlocal
+echo This records the Windows desktop while Marvin tests its window controls.
+echo Close private windows first. Videos and measurements stay in the recordings folder.
+pause
+"%~dp0python\python.exe" -I "%~dp0recording\windows_frame_evidence.py" "%~dp0recordings"
+pause
+'@ | Set-Content (Join-Path $root 'Record-window.cmd') -Encoding ascii
 git rev-parse HEAD | Set-Content (Join-Path $root 'REVISION.txt') -Encoding ascii
 # Verify from a different location, with the source checkout absent from sys.path.
 $stage = Join-Path $env:RUNNER_TEMP 'Приёмка Marvin x64'

@@ -30,7 +30,6 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: Marvin-R1.8-Windows-x64
-      - uses: astral-sh/setup-uv@v7
       - name: Record the x64 app on the Windows 11 Explorer desktop
         shell: pwsh
         run: |
@@ -40,8 +39,7 @@ jobs:
           New-Item -ItemType Directory -Path $app
           tar.exe -xf Marvin-R1.8-Windows-x64.zip -C $app
           $python = Join-Path $app 'python/python.exe'
-          uv pip install --python $python --break-system-packages pillow imageio-ffmpeg pywinauto
-          & $python -I tests/windows_frame_evidence.py "$env:RUNNER_TEMP/window-evidence"
+          & $python -I "$app/recording/windows_frame_evidence.py" "$env:RUNNER_TEMP/window-evidence"
       - if: always()
         uses: actions/upload-artifact@v4
         with:

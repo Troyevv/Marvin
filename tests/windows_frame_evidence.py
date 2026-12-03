@@ -6,11 +6,17 @@ import json
 import os
 from pathlib import Path
 import platform
+import socket
 import subprocess
 import sys
 import tempfile
 import threading
 import time
+
+# The portable distribution keeps the optional recorder out of the app's imports.
+recorder_lib = Path(__file__).resolve().with_name("recorder_lib")
+if recorder_lib.is_dir():
+    sys.path.insert(0, str(recorder_lib))
 
 import imageio_ffmpeg
 import psutil
@@ -141,15 +147,24 @@ def check_monitors(hwnd):
 def record(profile, output, assistant):
     (profile / "helper-install-declined").write_text(MSI_SHA256)
     (profile / "appearance.json").write_text(json.dumps({"assistant": assistant}))
-    process = subprocess.Popen([sys.executable, "-I", "-m", "marvin", "--profile", str(profile)],
+    with socket.socket() as port_probe:
+        port_probe.bind(("127.0.0.1", 0))
+        port = port_probe.getsockname()[1]
+    process = subprocess.Popen([sys.executable, "-I", "-m", "marvin", "--profile", str(profile), "--port", str(port)],
                                creationflags=subprocess.CREATE_NO_WINDOW)
     stop, ready = threading.Event(), threading.Event()
     camera = threading.Thread(target=film, args=(output / f"{assistant}.mp4", stop, ready))
     info = {"os": platform.platform(), "monitors": [r[2] for r in win32api.EnumDisplayMonitors()]}
     try:
+        def panel_pid():
+            try:
+                return ipc.request(profile, "status").get("ui_pid")
+            except (FileNotFoundError, ConnectionError):
+                return None
+        pid = until(panel_pid, 60)
         def main_window():
             return next((h for h in visible_windows()
-                         if win32gui.GetWindowText(h) == assistant.upper() + " · Центр управления"), None)
+                         if win32process.GetWindowThreadProcessId(h)[1] == pid and win32gui.GetWindowText(h) == assistant.upper() + " · Центр управления"), None)
         hwnd = until(main_window, 45)
         time.sleep(8)
         style = win32gui.GetWindowLong(hwnd, wc.GWL_STYLE)
@@ -201,9 +216,7 @@ def record(profile, output, assistant):
         for item in taskbar.descendants():
             title = item.window_text()
             app_id = item.element_info.automation_id
-            if "marvin" in (title + app_id).lower():
-                candidates.insert(0, item)
-            elif title.startswith("Python - ") and "running window" in title:
+            if app_id.casefold() == "appid: troyevv.marvin.controlcenter":
                 candidates.append(item)
         info["taskbar_items"] = [(item.window_text(), item.element_info.automation_id) for item in candidates]
         for item in candidates:
@@ -252,7 +265,25 @@ def record(profile, output, assistant):
         click(layout_point)
         until(lambda: win32gui.GetWindowRect(hwnd) != original)
         time.sleep(1)
-        info["layout_selection"] = win32gui.GetWindowRect(hwnd)
+        selected = info["layout_selection"] = win32gui.GetWindowRect(hwnd)
+        mid = (left + right) / 2
+        left_half = abs(selected[0] - left) < 30 and abs(selected[2] - mid) < 40
+        right_half = abs(selected[0] - mid) < 40 and abs(selected[2] - right) < 30
+        assert left_half or right_half, selected
+        # A suggested group may already have placed a companion. The shell
+        # offers the remaining space when the user selects an unpaired zone.
+        adjacent = (mid, right) if left_half else (left, mid)
+        def visible_companions():
+            result = []
+            for other in visible_windows():
+                if other == hwnd or win32gui.IsIconic(other):
+                    continue
+                rect = win32gui.GetWindowRect(other)
+                if (abs(rect[0] - adjacent[0]) < 30 and abs(rect[2] - adjacent[1]) < 30
+                        and abs(rect[1] - top) < 30 and abs(rect[3] - bottom) < 30):
+                    result.append(win32gui.GetClassName(other))
+            return result
+        info["adjacent_windows"] = visible_companions()
         # Restore the initial test geometry before the separate keyboard snap.
         win32api.keybd_event(wc.VK_ESCAPE, 0, 0, 0)
         win32api.keybd_event(wc.VK_ESCAPE, 0, wc.KEYEVENTF_KEYUP, 0)
@@ -264,8 +295,38 @@ def record(profile, output, assistant):
         until(lambda: win32gui.GetWindowRect(hwnd) != original)
         time.sleep(1.2)
         info["win_left"] = win32gui.GetWindowRect(hwnd)
-        for rect in (info["layout_selection"], info["win_left"]):
-            assert abs(rect[0] - left) < 30 and abs(rect[2] - (left + right) / 2) < 40, rect
+        rect = info["win_left"]
+        assert abs(rect[0] - left) < 30 and abs(rect[2] - mid) < 40, rect
+        win32api.keybd_event(wc.VK_ESCAPE, 0, 0, 0)
+        win32api.keybd_event(wc.VK_ESCAPE, 0, wc.KEYEVENTF_KEYUP, 0)
+        time.sleep(.5)
+        click(button(0))
+        until(lambda: not win32gui.IsWindowVisible(hwnd))
+        assert not win32gui.IsIconic(hwnd)
+        assert ipc.request(profile, "status")["ui_pid"] == pid
+        ipc.request(profile, "open_ui")
+        until(lambda: win32gui.IsWindowVisible(hwnd) and not win32gui.IsIconic(hwnd))
+        info["hide_and_reopen"] = True
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            # Exercise both system settings only on the disposable VM.
+            saved = bool(animation[1])
+            try:
+                for enabled in (False, True):
+                    animation[1] = enabled
+                    assert ctypes.windll.user32.SystemParametersInfoW(0x0049, 8, animation, 2)
+                    check = (wintypes.UINT * 2)(8, 0)
+                    assert ctypes.windll.user32.SystemParametersInfoW(0x0048, 8, check, 0)
+                    assert bool(check[1]) == enabled
+                    win32gui.PostMessage(hwnd, wc.WM_SYSCOMMAND, wc.SC_MINIMIZE, 0)
+                    until(lambda: win32gui.IsIconic(hwnd))
+                    time.sleep(.7)
+                    win32gui.PostMessage(hwnd, wc.WM_SYSCOMMAND, wc.SC_RESTORE, 0)
+                    until(lambda: not win32gui.IsIconic(hwnd))
+                    time.sleep(.7)
+                info["native_animation_settings_exercised"] = [False, True]
+            finally:
+                animation[1] = saved
+                ctypes.windll.user32.SystemParametersInfoW(0x0049, 8, animation, 2)
     finally:
         stop.set()
         if camera.ident:
@@ -286,7 +347,10 @@ if __name__ == "__main__":
     app = QCoreApplication([])
     assert sys.getwindowsversion().product_type == 1 and sys.getwindowsversion().build >= 22000
     output = Path(sys.argv[1])
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        output = output / time.strftime("%Y%m%d-%H%M%S")
     output.mkdir(exist_ok=True, parents=True)
+    print("Recording folder:", output, flush=True)
     prepare_hosted_desktop()
     # A second ordinary app gives Alt+Tab and Snap Assist a real peer.
     peer = subprocess.Popen([sys.executable, "-I", "-c",
