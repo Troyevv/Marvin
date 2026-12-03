@@ -31,6 +31,7 @@ def exercise():
 
     from control_center_capture import visual_item
     from PySide6.QtCore import QCoreApplication
+    from PySide6.QtGui import QImage
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication
 
@@ -141,7 +142,7 @@ def exercise():
                 panel.dispatch_capture()
                 QTest.qWait(100)
                 code = panel.fixture.property("code")
-                assert code not in codes
+                assert len(code) == 12 and code not in codes
                 codes.add(code)
                 visible_png = panel.fixture.property("challengeImage").removeprefix(
                     "data:image/png;base64,"
@@ -156,8 +157,32 @@ def exercise():
                         reply.png == visible_png
                         and reply.metadata["source"] == "marvin_dot_synthetic_probe"
                     )
-                    assert code not in str(reply.metadata) and reply.png not in images
-                    assert base64.b64decode(reply.png).startswith(b"\x89PNG")
+                    assert code not in str(reply.metadata), "metadata exposed the code"
+                    assert reply.png not in images, (
+                        "identical frames for distinct codes"
+                    )
+                    from marvin.ui.vision_probe import GLYPHS
+
+                    image = QImage.fromData(base64.b64decode(reply.png), "PNG")
+                    assert (image.width(), image.height()) == (480, 260)
+                    decoded = []
+                    for pos in range(12):
+                        rows = []
+                        for row in range(7):
+                            bits = 0
+                            for col in range(5):
+                                x = 64 + (pos * 6 + col) * 5
+                                bright = image.pixelColor(x, 112 + row * 5).red() > 200
+                                bits = (bits << 1) | int(bright)
+                            rows.append(bits)
+                        decoded.append(
+                            next(
+                                c for c, glyph in GLYPHS.items() if glyph == tuple(rows)
+                            )
+                        )
+                    assert "".join(decoded) == code, (
+                        "displayed pixels encode the wrong challenge"
+                    )
                     images.add(reply.png)
                 else:
                     assert not reply.png and reply.error == "permission_denied"

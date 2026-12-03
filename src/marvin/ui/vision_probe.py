@@ -7,6 +7,27 @@ from PySide6.QtGui import QColor, QFont, QImage, QPainter
 
 from marvin.mcp.window import MAX_PNG
 
+# A small fixed glyph set keeps the challenge legible on headless Qt platforms
+# as well as on desktops with different system fonts. Each row is five pixels.
+GLYPHS = {
+    "0": (14, 17, 19, 21, 25, 17, 14),
+    "1": (4, 12, 4, 4, 4, 4, 14),
+    "2": (14, 17, 1, 2, 4, 8, 31),
+    "3": (30, 1, 1, 14, 1, 1, 30),
+    "4": (2, 6, 10, 18, 31, 2, 2),
+    "5": (31, 16, 16, 30, 1, 1, 30),
+    "6": (14, 16, 16, 30, 17, 17, 14),
+    "7": (31, 1, 2, 4, 8, 8, 8),
+    "8": (14, 17, 17, 14, 17, 17, 14),
+    "9": (14, 17, 17, 15, 1, 1, 14),
+    "A": (14, 17, 17, 31, 17, 17, 17),
+    "B": (30, 17, 17, 30, 17, 17, 30),
+    "C": (15, 16, 16, 16, 16, 16, 15),
+    "D": (30, 17, 17, 17, 17, 17, 30),
+    "E": (31, 16, 16, 30, 16, 16, 31),
+    "F": (31, 16, 16, 30, 16, 16, 16),
+}
+
 
 def render_challenge(code, profile):
     image = QImage(480, 260, QImage.Format.Format_RGB32)
@@ -23,11 +44,21 @@ def render_challenge(code, profile):
             Qt.AlignmentFlag.AlignCenter,
             profile.upper() + " · Dot Vision",
         )
-        font.setPixelSize(38)
-        font.setBold(True)
-        painter.setFont(font)
-        painter.setPen(QColor("#f4f6fa"))
-        painter.drawText(QRect(12, 85, 456, 85), Qt.AlignmentFlag.AlignCenter, code)
+        scale = 5
+        start_x = (image.width() - (len(code) * 6 - 1) * scale) // 2
+        ink = QColor("#f4f6fa")
+        for index, char in enumerate(code):
+            for row, bits in enumerate(GLYPHS[char]):
+                for col in range(5):
+                    if bits & (16 >> col):
+                        painter.fillRect(
+                            start_x + (6 * index + col) * scale,
+                            110 + row * scale,
+                            scale,
+                            scale,
+                            ink,
+                        )
+        painter.setPen(ink)
         font.setPixelSize(18)
         font.setBold(False)
         painter.setFont(font)

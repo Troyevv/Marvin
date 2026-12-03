@@ -76,7 +76,7 @@ jobs:
           path: ${{ runner.temp }}/transport
           if-no-files-found: warn
       - name: Record both native Daily Briefing profiles
-        if: runner.os == 'Windows' && matrix.client == '0.0.21'
+        if: ${{ !cancelled() && runner.os == 'Windows' && matrix.client == '0.0.21' }}
         working-directory: 'Marvin исходники'
         env:
           QT_QPA_PLATFORM: windows
