@@ -163,6 +163,11 @@ def capture_panel(channel, access, profile, focus, shutdown, token, opened=None)
         return result["structuredContent"]["data"]
 
     try:
+        if os.environ.get("MARVIN_DESKTOP_VISUAL"):
+            from desktop_visual import run
+            run(panel, out, spin, wait, remote, click, visual_item)
+            (out / "verified.txt").write_text("Desktop native UI verified")
+            return
         if os.environ.get("MARVIN_R17_EVIDENCE"):
             from desktop_windows import run
             run(panel, out, spin, wait, call, remote, click)
@@ -571,7 +576,12 @@ def launch(profile, port):
 
         app = QCoreApplication([])
         prepare_profile(profile)
-        asyncio.run(runtime.run(profile, False, port))
+        if os.environ.get("MARVIN_DESKTOP_VISUAL"):
+            from desktop_visual import observe_stages
+            with observe_stages(Path(os.environ["MARVIN_CAPTURE_DEST"])):
+                asyncio.run(runtime.run(profile, False, port))
+        else:
+            asyncio.run(runtime.run(profile, False, port))
 
 
 if __name__ == "__main__":

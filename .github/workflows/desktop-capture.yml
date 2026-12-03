@@ -47,3 +47,30 @@ jobs:
             ${{ runner.temp }}/r17/metrics.json
             ${{ runner.temp }}/r17/gpu.json
             ${{ runner.temp }}/r17/failure.txt
+
+  interface:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [marvin, covas]
+    env:
+      QT_QPA_PLATFORM: windows
+      QT_QUICK_BACKEND: software
+      MARVIN_DESKTOP_VISUAL: ${{ matrix.profile }}
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync --locked --python 3.12
+      - name: Review full-size Desktop surfaces with a real Gateway request
+        run: uv run --locked --with pillow python tests/control_center_capture.py "${{ runner.temp }}/visual"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Desktop-1080p-${{ matrix.profile }}
+          path: |
+            ${{ runner.temp }}/visual/*.png
+            ${{ runner.temp }}/visual/observations.json
+            ${{ runner.temp }}/visual/failure.txt

@@ -235,6 +235,7 @@ class Management:
                     "resumed": cmd.resume,
                     "desktop": {
                         "phase": self.windows.desktop.phase,
+                        "current": dict(self.windows.desktop.current),
                         "history": [{k: v for k, v in entry.items() if k != "metadata"}
                                     for entry in list(self.windows.desktop.recent)[:8]],
                     },

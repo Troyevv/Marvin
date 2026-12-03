@@ -17,6 +17,7 @@ class DesktopCapture:
         self.lock = asyncio.Lock()
         self.recent = deque(maxlen=24)
         self.phase = "idle"
+        self.current = {}
 
     async def inventory(self, include_windows=True):
         state, _, _ = await asyncio.wait_for(
@@ -81,12 +82,14 @@ class DesktopCapture:
 
             try:
                 recheck()
+                self.current = entry
                 self.phase = "resolving"
                 bound = bind(target, await self.inventory())
                 box = bound.bounds
                 geometry = f"{box.width} × {box.height} px · ({box.x}, {box.y})"
                 entry.update(
-                    source_id=bound.source_id, target=bound.label, geometry=geometry
+                    source_id=bound.source_id, target=bound.label, geometry=geometry,
+                    bounds=box.model_dump(), kind=bound.kind
                 )
                 self.phase = "consent"
                 recheck()
@@ -138,7 +141,7 @@ class DesktopCapture:
                     VisionFrame(png, metadata), authorize_transfer
                 )
                 entry.update(
-                    status="prepared",
+                    status="prepared", png_bytes=len(png),
                     metadata=metadata.model_dump(mode="json"),
                     after_consent_ms=round((time.monotonic() - approved_at) * 1000),
                     **metrics,
@@ -168,5 +171,6 @@ class DesktopCapture:
                 raise
             finally:
                 self.phase = "idle"
+                self.current = {}
                 entry["elapsed_ms"] = round((time.monotonic() - start) * 1000)
                 self.recent.appendleft(entry)

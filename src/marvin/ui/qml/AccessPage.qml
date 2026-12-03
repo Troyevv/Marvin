@@ -54,6 +54,12 @@ ColumnLayout {
             }
         }
     }
+    Card {
+        Layout.fillWidth:true
+        SectionTitle { Layout.fillWidth:true;title:"Рабочий стол";glyph:"desktop-focus";ink:Theme.moduleStyle("desktop").ink }
+        GrantRow { Layout.fillWidth:true;grantName:"desktop_metadata" }
+        GrantRow { Layout.fillWidth:true;grantName:"desktop_capture";description:"Каждый кадр и его получатель требуют отдельного согласия." }
+    }
     GridLayout {
         Layout.fillWidth: true
         columns: accessPage.width < 820 ? 1 : 2
@@ -117,15 +123,6 @@ ColumnLayout {
             Layout.fillWidth: true
             grantName: "image"
             description: "Один снимок тестового окна после отдельного решения."
-        }
-        GrantRow {
-            Layout.fillWidth: true
-            grantName: "desktop_metadata"
-        }
-        GrantRow {
-            Layout.fillWidth: true
-            grantName: "desktop_capture"
-            description: "Каждая передача требует локального согласия на цель и получателя."
         }
         SettingRow {
             Layout.fillWidth: true

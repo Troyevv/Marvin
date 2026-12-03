@@ -133,7 +133,29 @@ Window {
                     Layout.fillWidth: true
                 }
                 ColumnLayout {
-                    visible: dialog.kind === "capture"
+                    visible: dialog.kind === "capture" && !!dialog.d.target
+                    Layout.fillWidth: true
+                    spacing: 15
+                    RowLayout {
+                        Layout.fillWidth:true;spacing:12
+                        Tile { glyph:"desktop-focus";ink:Theme.moduleStyle("desktop").ink;implicitWidth:54;implicitHeight:54 }
+                        ColumnLayout {
+                            Layout.fillWidth:true
+                            Txt { text:"Цель захвата";color:Theme.muted;size:13 }
+                            Txt { Layout.fillWidth:true;text:dialog.d.target || "";strong:true;size:21 }
+                            Txt { Layout.fillWidth:true;text:dialog.d.geometry || "";color:Theme.muted }
+                        }
+                    }
+                    Rectangle { Layout.fillWidth:true;height:1;color:Theme.border }
+                    Fact { Layout.fillWidth:true;label:"Получатель одного PNG";value:dialog.d.recipient || "";glyph:"shield-check";ink:Theme.amber }
+                    Txt { Layout.fillWidth:true;text:"Снимок включает видимый текст. Для следующей передачи потребуется новое решение.";color:Theme.muted }
+                    Disclosure {
+                        Layout.fillWidth:true; title:"Идентификатор запроса"
+                        Txt { Layout.fillWidth:true;text:dialog.d.requestId || "";size:13;color:Theme.muted }
+                    }
+                }
+                ColumnLayout {
+                    visible: dialog.kind === "capture" && !dialog.d.target
                     Layout.fillWidth: true
                     spacing: 13
                     Notice {

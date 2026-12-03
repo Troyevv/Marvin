@@ -94,6 +94,7 @@ class RuntimePanel(QObject):
         self.sensors = Telemetry()
         self.desktop_info = {"phase": "idle", "history": []}
         self.desktop_targets = []
+        self.desktop_inventory_state = "unloaded"
         self.desktop_filter = ""
         self.pending = {}
         self.completed.connect(self.finish, Qt.ConnectionType.QueuedConnection)
@@ -281,6 +282,10 @@ class RuntimePanel(QObject):
                 if self.dialog.get("kind") == "plan":
                     self.set_dialog({})
                 self.error("Нет связи с локальным runtime · " + str(exc))
+            elif key == "desktop_targets":
+                self.desktop_targets = []
+                self.desktop_inventory_state = "unavailable"
+                self.desktopChanged.emit()
             elif key == "appearance":
                 self.error("Не удалось сохранить appearance.json в профиле Marvin.")
             elif not key.startswith("paint-"):
@@ -1304,6 +1309,7 @@ class RuntimePanel(QObject):
 
     desktopInfo = Property("QVariantMap", lambda s: s.desktop_info, notify=desktopChanged)
     desktopTargets = Property("QVariantList", lambda s: s.desktop_targets, notify=desktopChanged)
+    desktopInventoryState = Property(str, lambda s: s.desktop_inventory_state, notify=desktopChanged)
     desktopFilter = Property(str, lambda s: s.desktop_filter, notify=desktopChanged)
 
     @Slot()
@@ -1324,24 +1330,37 @@ class RuntimePanel(QObject):
     def refreshDesktop(self):
         from marvin.desktop.windows import inventory
 
+        if "desktop_targets" in self.pending or self.closed:
+            return
         fixture = int(self.fixture.winId())
+        self.desktop_inventory_state = "loading"
+        self.desktopChanged.emit()
 
         def load():
+            from .app_icon import class_icon
+
             state, _, handles = inventory()
-            rows = []
-            for d in state.displays:
-                rows.append(dict(id=d.display_id, label=d.name, box=d.bounds))
+            icons = {}
+            rows = [
+                dict(id=d.display_id, kind="display", label=d.name, bounds=d.bounds.model_dump(),
+                     primary=d.primary, dpi=d.dpi, active=d.active_window_display)
+                for d in state.displays
+            ]
             for w in state.windows:
-                name = "Тестовое окно Marvin" if handles[w.window_id] == fixture else w.process
-                if not w.minimized:
-                    rows.append(dict(id=w.window_id, label=f"{name} · PID {w.pid} · {w.window_id[:10]}", box=w.bounds))
-            for row in rows:
-                b = row.pop("box")
-                row["label"] += f" · {b.width} × {b.height} ({b.x}, {b.y})"
+                hwnd = handles[w.window_id]
+                name = "Тестовое окно Marvin" if hwnd == fixture else w.process
+                try:
+                    icon = class_icon(hwnd, icons)
+                except OSError:
+                    icon = ""
+                rows.append(dict(id=w.window_id, kind="window", label=name, pid=w.pid,
+                                 active=w.foreground, minimized=w.minimized, display_id=w.display_id,
+                                 bounds=w.bounds.model_dump(), icon=icon))
             return rows
 
         def loaded(rows):
             self.desktop_targets = rows
+            self.desktop_inventory_state = "ready"
             self.desktopChanged.emit()
 
         self.schedule("desktop_targets", load, loaded)
