@@ -2,7 +2,7 @@
 
 Общий трекер: [Marvin v1.0 — #1](https://github.com/Troyevv/Marvin/issues/1). Нормативная база: [ТЗ](docs/SPEC_V1.md), [EDGPT](docs/EDGPT_DATA.md), [Windows/Desktop](docs/WINDOWS_DESKTOP.md), [приёмка](docs/ACCEPTANCE.md).
 
-**В общем трекере зафиксированы 17 обязательных задач v1. Совместная проверка R1.1 и R1.2 на ПК владельца выполнена частично.** Номер R обозначает устойчивый идентификатор работы, а номер GitHub — конкретную issue. Не переиспользовать один R-номер для другой механики.
+**Обязательный план v1 включает 18 задач с учётом R1.8. Владелец принял общую сборку R1.8 на Windows.** Номер R обозначает устойчивый идентификатор работы, а номер GitHub — конкретную issue. Не переиспользовать один R-номер для другой механики.
 
 ## Этапы
 
@@ -23,8 +23,11 @@
 | [R1.2 · #3](https://github.com/Troyevv/Marvin/issues/3) | Runtime, модули, задачи, IPC, SQLite и start_dev.bat | [R1.1](https://github.com/Troyevv/Marvin/issues/2) | На ПК подтверждены BAT, Amnezia HTTP, задача и сохранение после перезапуска. [Запуск и приёмка на ПК](docs/integration/R1.2.md) |
 | [R1.3 · #4](https://github.com/Troyevv/Marvin/issues/4) | Gateway, разрешения, операции и helper | [R1.1](https://github.com/Troyevv/Marvin/issues/2), [R1.2](https://github.com/Troyevv/Marvin/issues/3) | Gateway, автоматическая подготовка исполнителя и локальное подтверждение всего плана реализованы. На ПК владельца проверены согласие, отказ, несколько шагов, повышение и откат. Отказ UAC и получение пикселей в ChatGPT остаются открытыми. [Протокол](docs/integration/R1.3.md) |
 | [R1.4 · #5](https://github.com/Troyevv/Marvin/issues/5) | Overlay, трей, обзор, каталог модулей и оформление согласия, прогресса и истории по утверждённому макету | [R1.2](https://github.com/Troyevv/Marvin/issues/3), [R1.3](https://github.com/Troyevv/Marvin/issues/4) | Владелец принял реализованные функции и визуальные решения 03.12.2026. [Проверки](docs/integration/R1.4.md) |
-| [R1.5 · #25](https://github.com/Troyevv/Marvin/issues/25) | Делегирование Codex и адаптер одиночного кадра | R1.2, R1.3, R1.4 | Основная функциональность принята владельцем на Windows в сборке R1.5. [Протокол](docs/integration/R1.5.md) |
-| [R2.1 · #6](https://github.com/Troyevv/Marvin/issues/6) | Сбор, исторический импорт и raw-хранилище | [R1.1](https://github.com/Troyevv/Marvin/issues/2), [R1.2](https://github.com/Troyevv/Marvin/issues/3) | Реализовано, проверено на синтетических журналах. [Приёмка владельцем](docs/integration/R2.1.md) |
+| [R1.5 · #25](https://github.com/Troyevv/Marvin/issues/25) | Делегирование Codex и адаптер одиночного кадра | R1.2, R1.3, R1.4 | Принято на Windows. Сквозные текст и Vision подтверждены в общей сборке. [Протокол](docs/integration/R1.5.md) |
+| [R1.6 · #29](https://github.com/Troyevv/Marvin/issues/29) | Dot, обычные запросы и автоматический Daily Briefing | R1.5, R1.8 для общей поставки | Рабочий обмен принят. Открыты серия замеров квоты и профильные Vision-сценарии, доставка после перезагрузки в #55 |
+| [R1.7 · #33](https://github.com/Troyevv/Marvin/issues/33) | Одиночный Windows Capture | R1.4 | Захват и Codex проверены. Открыты живые сценарии Dot со свежей меткой и проверка разрешённого игрового окна |
+| [R1.8 · #45](https://github.com/Troyevv/Marvin/issues/45) | Модульное ядро и общая совместимость | R1.2–R1.4, интеграция #39–42 | Принято владельцем и в main. Остаточная приёмка #53–55 |
+| [R2.1 · #6](https://github.com/Troyevv/Marvin/issues/6) | Сбор, исторический импорт и raw-хранилище | [R1.1](https://github.com/Troyevv/Marvin/issues/2), [R1.2](https://github.com/Troyevv/Marvin/issues/3) | Сбор и публичная телеметрия работают. Открыта профильная сверка реальных журналов и восстановления копии. [Приёмка владельцем](docs/integration/R2.1.md) |
 | [R2.2 · #7](https://github.com/Troyevv/Marvin/issues/7) | Игровое состояние, проекции и история | [R2.1](https://github.com/Troyevv/Marvin/issues/6) | Запланировано |
 | [R2.3 · #8](https://github.com/Troyevv/Marvin/issues/8) | MCP-запросы, сравнения, аналитика и личный справочник командира | [R2.2](https://github.com/Troyevv/Marvin/issues/7), [R1.3](https://github.com/Troyevv/Marvin/issues/4) | Запланировано |
 | [R3.1 · #9](https://github.com/Troyevv/Marvin/issues/9) | Системная диагностика и провайдеры | [R1.2](https://github.com/Troyevv/Marvin/issues/3), [R1.3](https://github.com/Troyevv/Marvin/issues/4) | Запланировано |
@@ -33,6 +36,7 @@
 | [R3.4 · #12](https://github.com/Troyevv/Marvin/issues/12) | Процессы и приложения | [R3.1](https://github.com/Troyevv/Marvin/issues/9), [R1.3](https://github.com/Troyevv/Marvin/issues/4), [R1.4](https://github.com/Troyevv/Marvin/issues/5) | Запланировано |
 | [R4.1 · #13](https://github.com/Troyevv/Marvin/issues/13) | Окна, снимки, UIA и координаты | [R1.1](https://github.com/Troyevv/Marvin/issues/2), [R1.2](https://github.com/Troyevv/Marvin/issues/3), [R1.3](https://github.com/Troyevv/Marvin/issues/4) | Запланировано |
 | [R4.2 · #14](https://github.com/Troyevv/Marvin/issues/14) | Ввод, управление и экстренная остановка | [R4.1](https://github.com/Troyevv/Marvin/issues/13), [R1.3](https://github.com/Troyevv/Marvin/issues/4), [R1.4](https://github.com/Troyevv/Marvin/issues/5) | Запланировано |
+| [R4.4 · #28](https://github.com/Troyevv/Marvin/issues/28) | Vision Provider и управляемая визуальная сессия | R4.1, R4.2, R1.5 | Запланировано, до R4.3 |
 | [R4.3 · #15](https://github.com/Troyevv/Marvin/issues/15) | Стабилизация, приёмка и Windows-релиз (Marvin.exe) | Все предыдущие задачи | Запланировано |
 
 К исходным задачам выпуска в трекере добавлены [R1.5 · Codex](https://github.com/Troyevv/Marvin/issues/25), [R1.7 · захват Windows](https://github.com/Troyevv/Marvin/issues/33) и [R4.4 · визуальное управление](https://github.com/Troyevv/Marvin/issues/28). При внешних ограничениях платформы выпуск v1 может состояться до завершения [R1.6 · Dot и Daily Briefing](https://github.com/Troyevv/Marvin/issues/29). Актуальный порядок и зависимости согласованы в [трекере проекта](https://github.com/Troyevv/Marvin/issues/1).
@@ -44,17 +48,25 @@
 
 В R1.2 реализованы сохранение маршрута Secure MCP Tunnel (напрямую, HTTP или SOCKS5), запуск через общий bootstrap, профильный запуск EDGPT с клиентами 0.0.13 и 0.0.21, проверенная резервная загрузка и диагностика подключения. На ПК остаются direct, SOCKS5 и обрыв действующего прокси по A04. В R4.3 сценарии повторяются через EXE по A35. [Сценарии приёмки](docs/ACCEPTANCE.md#проверка-прокси-secure-mcp-tunnel--a04--a35)
 
-В ветке R1.6 реализованы локальный журнал, правила, брифинги, read-only probe и отдельные событийные подписки для вопросов и автоматического запроса брифинга. Владелец подтвердил публикацию брифинга и сквозной текстовый запрос на Windows. Для новой автоматизации открыта проверка регистрации события marvin.briefing.requested в Dot. [Настройка и сценарии](docs/integration/R1.6.md)
-
 ## Порядок работы
 
-1. Аудит исходников EDGPT завершён. Связь через BAT и HTTP-прокси подтверждена. Остались визуальная приёмка в обычном ChatGPT и дополнительные сетевые сценарии. [Чек-лист на Windows](docs/integration/R1.2.md#совместная-приёмка-r11-и-r12-на-пк)
-2. Зафиксировать результаты чтения, записи, снимка, сообщения и трёх сетевых маршрутов в задачах #2 и #3. Gateway и операции реализованы в R1.3. Владелец принял нативный интерфейс R1.4 с профилями MARVIN и COVAS. В панели доступны постоянные и сеансовые правила доступа.
-3. После общей основы EDGPT, диагностика Windows и наблюдение Desktop могут разрабатываться параллельно. Номер этапа R4 не заставляет откладывать проверку скриншотов до конца R3.
-4. Очистка, автозагрузка и прочие изменения требуют рабочего подтверждения и общего исполнителя. Desktop-ввод требует готовых наблюдений и локального управления сессией.
-5. R4.3 объединяет все направления и выпускает приложение после реальной Windows/MCP-приёмки.
+1. Начать с R2.2 (#7) на существующем сборщике EDGPT. Сохранить его архивный контракт и параллельно оформить доказательства для #6. После согласования проекций и идентичности данных перейти к R2.3 (#8).
+2. Параллельно вести R3.1 (#9) и R4.1 (#13) в отдельных ветках. R3.1 задаёт источники диагностики для R3.2–R3.4. После стабилизации этих контрактов три подэтапа могут идти параллельно с общим механизмом планов, согласия и аудита. R4.1 развивает уже принятый сервис одиночного захвата, добавляя UIA и наблюдение.
+3. После R4.1 реализовать R4.2 (#14) с вводом, проверкой цели и экстренной остановкой. R4.4 (#28) использует их через общий контракт визуальных сессий. R4.3 (#15) завершает обязательные направления, сквозную приёмку и поставку Marvin.exe.
+4. R1.6.1 (#49) можно готовить параллельно на локальных событиях после согласования стабильных контрактов R2/R3 и планов операций. Интеграцию Action Center с Windows и делегирование Dot → Codex привязывать к готовности провайдеров и событийного контура. Выпуск v1 сохраняет приоритет.
 
-Не заменять этот план неопределённым «сначала урезанный MVP». Внутренние итерации допустимы, согласованные функции v1 остаются в задачах.
+QA-02 [#53](https://github.com/Troyevv/Marvin/issues/53) проверяет прямое чтение PNG обычным ChatGPT, QA-03 [#54](https://github.com/Troyevv/Marvin/issues/54) — автоматическое обновление клиентского каталога, QA-14 [#55](https://github.com/Troyevv/Marvin/issues/55) — доставку обоих событий Dot после полной перезагрузки Windows.
+
+## Опциональные расширения
+
+Требования R5–R11 остаются в [главном трекере](https://github.com/Troyevv/Marvin/issues/1) и исходных задачах.
+
+| Этап | Объём и зависимости |
+|---|---|
+| [R1.6.1 · #49](https://github.com/Troyevv/Marvin/issues/49) | Proactive Assistant, единый Event Engine, Action Center и делегирование Dot → Codex с отдельным согласием, корреляцией, лимитами и защитой от циклов. После базовых Dot и R1.8. Интеграции по мере готовности поставщиков. |
+| [R12 · #50](https://github.com/Troyevv/Marvin/issues/50) | GitHub Integration & Development Center. Мониторинг репозиториев, PR, issues и CI, фирменная иконка GitHub и обновление окна «О Marvin» по фактическим метаданным. После #15 и #45, с интеграциями Dot, Codex и Action Center по готовности. |
+| [R13 · #51](https://github.com/Troyevv/Marvin/issues/51) | Steam Integration & Steam Market Notifications. Библиотека, сессии и уведомления площадки из подтверждённых источников. После #15 и #45, без автоматической торговли. |
+| [R14 · #52](https://github.com/Troyevv/Marvin/issues/52) | Finance & Banking с приоритетом Т-Банка и Совкомбанка. Выписки, официальные адаптеры при доступности, зашифрованное локальное хранение и аналитика. После #15 и #45. Банковский доступ только на чтение. |
 
 ## Трассировка требований
 
@@ -66,7 +78,7 @@
 | STORE-01 | [R1.2 · #3](https://github.com/Troyevv/Marvin/issues/3), [R2.1 · #6](https://github.com/Troyevv/Marvin/issues/6), [R4.3 · #15](https://github.com/Troyevv/Marvin/issues/15) |
 | OPS-01 | [R1.3 · #4](https://github.com/Troyevv/Marvin/issues/4) |
 | UI-01 | [R1.4 · #5](https://github.com/Troyevv/Marvin/issues/5) |
-| ED-01 | [R1.5 · #25](https://github.com/Troyevv/Marvin/issues/25) | Делегирование Codex и адаптер одиночного кадра | R1.2, R1.3, R1.4 | Основная функциональность принята владельцем на Windows в сборке R1.5. [Протокол](docs/integration/R1.5.md) |
+| ED-01 | [R1.5 · #25](https://github.com/Troyevv/Marvin/issues/25) | Делегирование Codex и адаптер одиночного кадра | R1.2, R1.3, R1.4 | Принято на Windows. Сквозные текст и Vision подтверждены в общей сборке. [Протокол](docs/integration/R1.5.md) |
 | [R2.1 · #6](https://github.com/Troyevv/Marvin/issues/6) |
 | ED-02 | [R2.2 · #7](https://github.com/Troyevv/Marvin/issues/7) |
 | ED-03 | [R2.3 · #8](https://github.com/Troyevv/Marvin/issues/8) |
@@ -88,8 +100,4 @@
 
 ## Текущая контрольная точка
 
-Результаты совместной проверки на ПК и открытые сценарии записаны в [отчёте R1.1](docs/integration/R1.1-results.md) и [протоколе R1.2](docs/integration/R1.2.md). В Windows CI прошли 17 тестов, включая BAT, native IPC, DPAPI и реальный tunnel-client. В Ubuntu CI прошли 15 применимых тестов. [Отчёт CI](https://github.com/Troyevv/Marvin/actions/runs/46853219265)
-
-R1.8 (#45) объединяет контракт модулей и безопасное чтение профилей. Это обязательная зависимость выпуска #15. Приёмка включает интеграцию #39–42 и совместный запуск на Windows.
-
-Ветка R1.7 реализует [одиночный Desktop Capture](docs/integration/R1.7.md). До ручной приёмки задача #33 открыта. #13 расширяет тот же сервис, #15 проверяет его в поставке.
+Общая сборка R1.8 принята, все шесть веток интегрированы. Статусы оставшихся критериев и сведения о повторных запусках CI приведены в [протоколе R1.8](docs/integration/R1.8.md).
