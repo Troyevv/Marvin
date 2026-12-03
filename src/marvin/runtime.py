@@ -397,7 +397,7 @@ async def run(profile, headless, port):
             Fixture(profile / "fixture"), windows, access, Outbox(stores["core"])
         )
         jobs = Jobs(stores, profile)
-        registry = Registry(stores, EventBus(), access)
+        registry = Registry(stores, EventBus(), access, jobs)
         operations = Operations(
             stores["core"],
             stores.get("system"),
@@ -453,11 +453,11 @@ async def run(profile, headless, port):
         )
         await asyncio.to_thread(registry.load_source)
         saved = await asyncio.to_thread(registry.settings)
+        await jobs.start()
+        stack.push_async_callback(jobs.stop)
         for name in registry.modules:
             await registry.change(name, saved.get(name, name != "dot"))
             stack.push_async_callback(registry.change, name, False)
-        await jobs.start()
-        stack.push_async_callback(jobs.stop)
         tunnel = Tunnel(profile, port, os.environ.pop("CONTROL_PLANE_API_KEY", ""))
         windows.tunnel = tunnel
         management = Management(profile, server, windows, tunnel, registry, jobs)

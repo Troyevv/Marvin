@@ -211,7 +211,7 @@ Window {
                         }
                         Fact {
                             Layout.fillWidth: true
-                            label: "Завершено шагов"
+                            label: dialog.d.jobKind === "edgpt_import" ? "Прочитано файлов" : "Завершено шагов"
                             value: (dialog.d.checkpoint || 0) + " / " + (dialog.d.total || 0)
                             glyph: "list-checks"
                         }
@@ -306,7 +306,7 @@ Window {
                 onClicked: panel.rollback(dialog.plan.operation_id)
             }
             MarvinButton {
-                visible: dialog.kind === "job" && ["running", "queued"].includes(dialog.d.state)
+                visible: dialog.kind === "job" && dialog.d.jobKind !== "edgpt_import" && ["running", "queued"].includes(dialog.d.state)
                 text: "Отменить задачу"
                 onClicked: {
                     panel.cancelJob(dialog.d.id);

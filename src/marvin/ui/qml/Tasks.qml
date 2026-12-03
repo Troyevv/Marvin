@@ -129,7 +129,7 @@ ColumnLayout {
                             strong: true
                         }
                         Txt {
-                            text: "Проверено шагов: " + modelData.checkpoint + " / " + modelData.total
+                            text: (modelData.kind === "edgpt_import" ? "Прочитано файлов: " : "Проверено шагов: ") + modelData.checkpoint + " / " + modelData.total
                             size: 13
                             color: Theme.muted
                         }

@@ -104,6 +104,7 @@ QtObject {
     function job(s) {
         return ({
                     backup: "Резервная копия",
+                    edgpt_import: "Импорт журналов Elite Dangerous",
                     verify_storage: "Проверка хранилищ",
                     operation: "Системная операция"
                 })[s] || s;

@@ -3,12 +3,13 @@
 import asyncio
 import os
 import time
-import psutil
-import stat as statmod
-from .catalog import CATALOG, Manifest
-from datetime import datetime
 from pathlib import Path
-
+from datetime import datetime
+import psutil
+import pysqlite3
+from .catalog import CATALOG, Manifest
+from marvin.edgpt.collector import Collector
+from marvin.edgpt.source import journal_directory
 from .models import now
 from .storage import audit
 
@@ -63,17 +64,19 @@ class Module:
 
 
 class EDGPT(Module):
-    def __init__(self, store, bus, source, interval=5):
+    def __init__(self, store, bus, source, interval=1, jobs=None):
         super().__init__(
             CATALOG.modules["edgpt"], {"interval": interval}
         )
         self.store, self.bus, self.source = store, bus, Path(source) / "Status.json"
-        self.task = None
-        self.available = None
-        self.last_observation = None
-        self.revision = None
+        self.jobs = jobs
+        self.task = self.collector = None
+        self.available = self.last_observation = self.revision = None
         self.game_running = None
         self.game_checked = 0
+        self.metrics = {}
+        self.reported = False
+        self.last_report = 0
 
     def observe(self):
         if os.name == "nt" and time.monotonic() - self.game_checked > 30:
@@ -86,41 +89,63 @@ class EDGPT(Module):
                 )
             except psutil.Error:
                 self.game_running = None
-        try:
-            stat = self.source.stat()
-            if not statmod.S_ISREG(stat.st_mode):
-                raise OSError("Status.json is not a regular file")
-            values = (1, stat.st_mtime_ns, stat.st_size)
-        except FileNotFoundError:
-            values = (0, None, None)
-
-        def commit(db):
-            old = db.execute(
-                "SELECT available,modified_ns,size,revision FROM source_health WHERE source='Status.json'"
-            ).fetchone()
-            if old is not None and tuple(old)[:3] == values:
-                return old[3]
-            revision = old[3] + 1 if old else 1
-            db.execute(
-                "INSERT OR REPLACE INTO source_health VALUES ('Status.json',?,?,?,?,?)",
-                (*values, now(), revision),
-            )
-            return revision
-
-        return bool(values[0]), self.store.run(commit)
+        if self.collector is None:
+            self.collector = Collector(self.store, self.source.parent)
+        c = self.collector
+        more = c.tick(self.settings["interval"])
+        if not more or time.monotonic() - self.last_report >= 0.5:
+            metrics = self.store.run(c.metrics)
+            if self.jobs and not self.reported:
+                state = (
+                    "failed"
+                    if metrics["error"]
+                    else "succeeded"
+                    if c.complete
+                    else "running"
+                )
+                state = self.jobs.import_progress(
+                    c.import_id, c.source, c.done, c.total, state, metrics["error"]
+                )
+                self.reported = state == "succeeded"
+            self.metrics = metrics
+            self.last_report = time.monotonic()
+        return more
 
     async def collect(self):
         while not self.stopping.is_set():
+            old_revision = self.metrics.get("revision")
             try:
-                self.available, revision = await asyncio.to_thread(self.observe)
+                more = await asyncio.to_thread(self.observe)
+                self.available, self.revision, self.last_observation = (
+                    self.collector.status_health
+                )
                 self.state, self.error = "running", None
-                self.last_observation = now()
-                if revision != self.revision:
-                    self.revision = revision
+                revision = self.metrics.get("revision")
+                if revision is not None and revision != old_revision:
                     self.bus.publish("edgpt", revision)
-            except Exception as exc:  # noqa: BLE001 - isolate built-in module failures
-                self.available = None
-                self.state, self.error = "degraded", type(exc).__name__
+                if more:
+                    continue
+            except Exception as exc:  # noqa: BLE001 - retry from committed offsets
+                self.state = "degraded"
+                self.error = (
+                    getattr(exc, "sqlite_errorname", None)
+                    or str(exc)[:180]
+                    or type(exc).__name__
+                )
+                if self.jobs and self.collector and not self.reported:
+                    c = self.collector
+                    try:
+                        await asyncio.to_thread(
+                            self.jobs.import_progress,
+                            c.import_id,
+                            c.source,
+                            c.done,
+                            c.total,
+                            "failed",
+                            self.error,
+                        )
+                    except (OSError, pysqlite3.Error):
+                        pass  # core.sqlite can be on the same full disk
             try:
                 await asyncio.wait_for(self.stopping.wait(), self.settings["interval"])
             except TimeoutError:
@@ -139,6 +164,25 @@ class EDGPT(Module):
             self.stopping.set()
             await self.task
             self.task = None
+            c, self.collector = self.collector, None
+            if c:
+                try:
+                    await asyncio.to_thread(c.close)
+                except (OSError, pysqlite3.Error) as exc:
+                    self.error = str(exc)[:180]
+                if self.jobs and not self.reported:
+                    try:
+                        await asyncio.to_thread(
+                            self.jobs.import_progress,
+                            c.import_id,
+                            c.source,
+                            c.done,
+                            c.total,
+                            "interrupted",
+                        )
+                    except (OSError, pysqlite3.Error) as exc:
+                        self.error = str(exc)[:180]
+            self.reported = False
         await super().stop()
 
     def source_observation(self):
@@ -157,10 +201,20 @@ class EDGPT(Module):
     def health(self):
         return {
             **super().health(),
+            "collector": self.metrics,
+            "collecting": self.task is not None,
             "source_available": self.available,
             "source_path": str(self.source),
             "source_directory": str(self.source.parent),
-            "source_time": self.last_observation,
+            "source_time": next(
+                (
+                    s["source_time"]
+                    for s in self.metrics.get("sidecars", ())
+                    if s["name"] == "Status.json"
+                ),
+                None,
+            ),
+            "observed_at": self.last_observation,
             "game_running": self.game_running if self.state == "running" else None,
             "revision": self.revision,
         }
@@ -198,15 +252,12 @@ class DotModule(Module):
 
 
 class Registry:
-    def __init__(self, stores, bus, access=None):
+    def __init__(self, stores, bus, access=None, jobs=None):
         self.core = stores.get("core")
         self.access = access
-        source = os.environ.get(
-            "ELITE_JOURNAL_DIR",
-            Path.home() / "Saved Games" / "Frontier Developments" / "Elite Dangerous",
-        )
+        self.lifecycle = asyncio.Lock()
         modules = [
-            EDGPT(stores.get("edgpt"), bus, source),
+            EDGPT(stores.get("edgpt"), bus, journal_directory(), jobs=jobs),
             System(stores.get("system")),
             DotModule(stores.get("dot")),
             Module(CATALOG.modules["desktop"], {}),
@@ -232,6 +283,10 @@ class Registry:
             self.modules["edgpt"].source = Path(row[0]) / "Status.json"
 
     async def set_journal_folder(self, folder):
+        async with self.lifecycle:
+            await self._set_journal_folder(folder)
+
+    async def _set_journal_folder(self, folder):
         if not folder.is_absolute() or not await asyncio.to_thread(folder.is_dir):
             raise ValueError("Папка журналов недоступна")
         module = self.modules["edgpt"]
@@ -246,7 +301,8 @@ class Registry:
         if running:
             await module.stop()
         module.source = folder / "Status.json"
-        module.available = module.revision = None
+        module.metrics = {}
+        module.available = module.revision = module.last_observation = None
         if running:
             await module.start()
 
@@ -267,6 +323,10 @@ class Registry:
         )
 
     async def configure(self, name, running):
+        async with self.lifecycle:
+            return await self._configure(name, running)
+
+    async def _configure(self, name, running):
         if name not in self.modules:
             raise ValueError("unsupported")
         if self.access and name in self.access.modules and not running:

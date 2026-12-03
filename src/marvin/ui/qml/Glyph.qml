@@ -9,7 +9,7 @@ Item {
     implicitHeight: 20
     IconImage {
         anchors.fill: parent
-        source: glyph.symbol ? Qt.resolvedUrl("icons/" + glyph.symbol + ".svg") : ""
+        source: glyph.symbol === "edgpt-emblem" ? Qt.resolvedUrl("../art/edgpt-emblem.svg") : glyph.symbol ? Qt.resolvedUrl("icons/" + glyph.symbol + ".svg") : ""
         mipmap: true
         color: glyph.color
         sourceSize.width: Math.ceil(width * Screen.devicePixelRatio)

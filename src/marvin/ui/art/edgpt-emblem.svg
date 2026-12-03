@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>EDGPT</title>
+  <g fill="#efb369">
+    <path d="M2 25 19 8h20l-5 5H21L7 27v7l-5 5zM62 39 45 56H25l5-5h13l14-14v-7l5-5z"/>
+    <path d="M13 24h21l-4 5H17l-2 4h13l-4 5H12l-2 4h13l-4 5H2z"/>
+    <path fill-rule="evenodd" d="M39 18h13l8 9-12 17H25zm3 6-8 14h11l8-11-3-3z"/>
+  </g>
+</svg>
