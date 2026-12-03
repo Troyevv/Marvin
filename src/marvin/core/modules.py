@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from importlib import import_module
 import logging
 from .catalog import CATALOG, Manifest
-from .discoveries import DiscoveryView
+from .discoveries import DiscoveryView, ProjectCatalog
 from .models import now
 from .observations import Observation, Publisher, Receipt
 from .vision import VisionProviders
@@ -32,6 +32,8 @@ class EventBus:
 
 
 class Module:
+    project_catalog: ProjectCatalog | None = None
+
     def __init__(self, manifest, settings):
         self.manifest = manifest
         self.settings = settings

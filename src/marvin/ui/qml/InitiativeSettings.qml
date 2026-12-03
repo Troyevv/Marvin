@@ -155,6 +155,16 @@ ColumnLayout {
                     text: (form.policy.repositories || []).join(", ")
                     onEditingFinished: form.scope.save("repositories", text.split(",").map(x => x.trim()).filter(Boolean))
                 }
+                Loader {
+                    Layout.fillWidth: true
+                    active: form.mayResearch && !!form.policy.discovery && !!form.scope.snapshot.github_project_revision
+                    visible: active
+                    sourceComponent: ProjectPicker {
+                        revision: form.scope.snapshot.github_project_revision || ""
+                        allowed: form.policy.repositories || []
+                        onAddProjects: projects => panel.dotAction("add_github_projects","",{revision:revision,repositories:projects})
+                    }
+                }
                 Disclosure {
                     Layout.fillWidth: true; title: "Частота исследований"
                     Field { title: "Исследований за сутки"; setting: "research_per_day"; minimum: 1; maximum: 24 }

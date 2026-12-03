@@ -8,11 +8,12 @@ import logging
 import time
 from datetime import UTC, datetime
 from http.client import HTTPException
-from typing import Annotated, Literal
+from typing import Literal
 from uuid import uuid4
 
 from pydantic import Field, model_validator
 
+from marvin.core.discoveries import RepositoryName
 from marvin.core.notification import InitiativeCorrelation as Correlation
 from marvin.core.observations import Observation, Receipt, advance
 from .contracts import Contract
@@ -59,11 +60,7 @@ DEFINITION = {
 
 class Policy(Contract):
     discovery: bool = False
-    repositories: list[
-        Annotated[
-            str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}$")
-        ]
-    ] = Field(default_factory=list, max_length=30)
+    repositories: list[RepositoryName] = Field(default_factory=list, max_length=30)
     research_per_day: int = Field(2, ge=1, le=24)
     research_interval: int = Field(3600, ge=60, le=86400)
     level: Literal["off", "important", "active", "companion"] = "off"
@@ -155,10 +152,19 @@ class SignificantEvents(EventSubscription):
             )
         self.signal()
 
-    def configure(self, changes):
+    def configure(self, changes, *, add_repositories=()):
         def save(db):
             previous = policy(db)
-            updated = Policy.model_validate(previous.model_dump() | changes)
+            values = previous.model_dump() | changes
+            if add_repositories:
+                projects = list(previous.repositories)
+                seen = {name.casefold() for name in projects}
+                for name in add_repositories:
+                    if name.casefold() not in seen:
+                        projects.append(name)
+                        seen.add(name.casefold())
+                values["repositories"] = projects
+            updated = Policy.model_validate(values)
             if previous.delegate and (
                 not updated.delegate
                 or set(previous.delegate_categories) - set(updated.delegate_categories)

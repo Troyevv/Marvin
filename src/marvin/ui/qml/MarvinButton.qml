@@ -49,7 +49,7 @@ Button {
             active: control.count != null
             visible: active
             Layout.leftMargin: 5
-            sourceComponent: Badge { text: String(control.count ?? ""); ink: control.selected ? Theme.blue : Theme.muted }
+            sourceComponent: Badge { text: String(control.count ?? ""); ink: control.variant === "primary" ? control.ink : control.selected ? Theme.blue : Theme.muted }
         }
         Item {
             Layout.fillWidth: true

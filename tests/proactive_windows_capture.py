@@ -80,6 +80,15 @@ def capture(dest):
             def fixture_request(op, fields=None, callback=None, **kwargs):
                 if op != "dot_panel" or not callback:
                     return
+                if fields and fields.get("action") == "github_projects":
+                    change = fields["changes"]
+                    names = ["example/engine","example/tools"] if not change["cursor"] else ["example/demo"]
+                    if change["query"]:
+                        names = [name for name in names if change["query"] in name]
+                    callback(dict(state="ready",repositories=names,next_cursor="" if change["cursor"] or change["query"] else "next"))
+                    return
+                if fields and fields.get("action") == "add_github_projects":
+                    panel.dot_data["initiative"]["policy"]["repositories"].extend(fields["changes"]["repositories"])
                 if fields and fields.get("action") == "initiative_settings":
                     policy = panel.dot_data["initiative"]["policy"]
                     policy.update(Policy.model_validate({**policy, **fields["changes"]}).model_dump())
@@ -452,6 +461,27 @@ def capture(dest):
                 visual_item(win,"initiativeAccess-toggle")
                 click(win,"initiative-mode-active")
                 assert visual_item(win,"initiativeProjects").property("text") == "example/engine"
+                assert hidden("chooseGithubProjects")
+                initiative["github_project_revision"] = "fixture-account"
+                panel.dotChanged.emit()
+                QTest.qWait(120)
+                click(win,"chooseGithubProjects")
+                assert not visual_item(win,"github-project-example/engine").isEnabled()
+                click(win,"github-project-example/tools")
+                click(win,"nextGithubProjects")
+                click(win,"github-project-example/demo")
+                click(win,"previousGithubProjects")
+                visual_item(win,"githubProjectSearch").setProperty("text","tools")
+                click(win,"searchGithubProjects")
+                assert hidden("github-project-example/engine")
+                assert visual_item(win,"github-project-example/tools").property("selected")
+                assert win.grabWindow().save(str(target / "projects-with-test-provider.png"))
+                click(win,"addGithubProjects")
+                initiative.pop("github_project_revision")
+                panel.dotChanged.emit()
+                QTest.qWait(120)
+                assert hidden("chooseGithubProjects")
+                assert visual_item(win,"initiativeProjects").property("text") == "example/engine, example/tools, example/demo"
                 native_focus = sys.platform == "win32" and app.platformName() == "windows" and expected == 1
                 if native_focus:
                     import win32gui

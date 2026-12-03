@@ -60,6 +60,7 @@ QML = Path(__file__).with_name("qml")
 class RuntimePanel(QObject):
     dotChanged = Signal()
     dotHistoryLoaded = Signal(str, "QVariantMap")
+    githubProjectsLoaded = Signal(str, "QVariantMap")
     dotLoaded = Signal(str)
     changed = Signal()
     metricsChanged = Signal()
@@ -230,6 +231,15 @@ class RuntimePanel(QObject):
 
     dotSending = Property(bool, lambda self: self.dot_sending, notify=dotChanged)
 
+    @Slot(str, str, str, str)
+    def githubProjects(self, ticket, revision, query, cursor):
+        self.request(
+            "dot_panel",
+            {"action": "github_projects", "changes": {"revision": revision, "query": query, "cursor": cursor}},
+            lambda data: self.githubProjectsLoaded.emit(ticket, data),
+            key="github-projects-" + ticket, trusted=True,
+        )
+
     @Slot(str)
     def dotHistory(self, before):
         self.request(
@@ -357,6 +367,9 @@ class RuntimePanel(QObject):
         try:
             value = future.result()
         except Exception as exc:
+            if key.startswith("github-projects-"):
+                self.githubProjectsLoaded.emit(key.removeprefix("github-projects-"), {"state":"unavailable"})
+                return
             if key == "codex_refresh":
                 self.codexCheckReady.emit({})
             if key in {"status", "events"} and str(exc) == "runtime_busy":

@@ -22,6 +22,7 @@ from PySide6.QtCore import QCoreApplication, QLockFile
 from .core import ipc
 from .core.component import Components
 from .core.config import load, prepare_profile, save
+from .core.discoveries import ProjectQuery, ProjectSelection, catalog_revision, project_page
 from .core.history import History
 from .core.jobs import Jobs
 from uuid import uuid4
@@ -186,6 +187,15 @@ class Management:
     async def dot_panel(self, cmd):
         briefings = self.requests.briefings
         engine = self.requests.proactive
+        if cmd.action == "github_projects":
+            if self.registry.modules["dot"].state != "running":
+                return {"state": "unavailable"}
+            return await project_page(self.registry.modules, ProjectQuery.model_validate(cmd.changes))
+        if cmd.action == "add_github_projects":
+            selection = ProjectSelection.model_validate(cmd.changes)
+            if self.registry.modules["dot"].state != "running" or catalog_revision(self.registry.modules) != selection.revision:
+                raise ValueError("Подключение GitHub изменилось. Откройте список заново.")
+            await asyncio.to_thread(engine.configure, {}, add_repositories=selection.repositories)
         if cmd.action == "connect_initiative":
             from .dot.proactive import CONNECTION_PROMPT
             status = engine.describe()
@@ -259,6 +269,7 @@ class Management:
         data["enabled"] = self.registry.modules["dot"].state == "running"
         data["briefing_subscription"] = briefings.describe()
         data["initiative"] = await asyncio.to_thread(engine.snapshot)
+        data["initiative"]["github_project_revision"] = catalog_revision(self.registry.modules)
         data["initiative"]["discoveries"] = await asyncio.to_thread(engine.discoveries.page,
                                                                int(cmd.key) if cmd.action=="discovery_page" else 0)
         if cmd.action in {"discovery_details","discovery_send","discovery_defer"}:

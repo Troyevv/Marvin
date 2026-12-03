@@ -6,9 +6,10 @@ import tempfile
 import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 from uuid import uuid4
 
+from marvin.core.discoveries import PROJECT_CATALOG_V1, ProjectQuery, catalog_revision, project_page
 from marvin.core.catalog import CATALOG
 from marvin.core.observations import EventKind, Facts, Observation
 from marvin.core.operations import Operations
@@ -61,6 +62,34 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
         )
         self.sink = CATALOG.events.bind("codex", self.engine.receive)
         self.addAsyncCleanup(self.requests.close)
+
+    async def test_connected_github_catalog_and_durable_project_selection(self):
+        modules = {}
+        query = ProjectQuery(revision="account-1", query="engine", cursor="next")
+        self.assertIsNone(catalog_revision(modules))
+        provider = Mock(revision=query.revision)
+        provider.projects = AsyncMock(return_value={"repositories":["owner/engine"], "next_cursor":""})
+        github = modules["github"] = Mock(state="running", project_catalog=provider)
+        github.manifest.capabilities = (PROJECT_CATALOG_V1,)
+        self.assertEqual(await project_page(modules,query), {"state":"ready","repositories":["owner/engine"],"next_cursor":""})
+        provider.projects.assert_awaited_once_with(query)
+
+        self.engine.configure({"repositories":["manual/project"]})
+        self.engine.configure({}, add_repositories=["owner/engine","MANUAL/project","owner/engine"])
+        github.state = "stopped"
+        self.assertEqual(await project_page(modules,query), {"state":"unavailable"})
+        restored = Requests(self.service, self.probe.check, authority=self.access.grant_identity)
+        self.assertEqual(restored.proactive.snapshot()["policy"]["repositories"], ["manual/project","owner/engine"])
+        self.assertEqual(self.engine.snapshot()["policy"]["delegate"], False)
+
+        async def change_account(_):
+            provider.revision = "account-2"
+            return {"repositories":["private/old"]}
+        github.state = "running"
+        provider.projects.side_effect = change_account
+        self.assertEqual(await project_page(modules,query), {"state":"unavailable"})
+        github.manifest.capabilities = ()
+        self.assertIsNone(catalog_revision(modules))
 
     async def subscribe(self):
         def sender(sub, event, key, check):
