@@ -1,0 +1,117 @@
+name: Windows x64 prerelease
+
+on:
+  pull_request:
+    types: [synchronize]
+  pull_request_target:
+    types: [closed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: 'Номер PR, уже слитого в main'
+        required: true
+        type: string
+      publish:
+        description: 'Опубликовать после проверки (иначе только артефакт Actions)'
+        required: true
+        type: boolean
+        default: false
+
+permissions: {}
+
+jobs:
+  queue-probe:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        candidate: [1, 2, 3]
+    concurrency:
+      group: marvin-windows-prerelease-queue-probe
+      queue: max
+    steps:
+      - run: sleep 15
+  prepare:
+    if: >-
+      (github.event_name == 'pull_request_target' && github.event.pull_request.merged) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      eligible: ${{ steps.plan.outputs.eligible }}
+      revision: ${{ steps.plan.outputs.revision }}
+      version: ${{ steps.plan.outputs.version }}
+      notes: ${{ steps.plan.outputs.notes }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Check merged PR files and resolve the version
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+          EVENT_MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          python packaging/windows-release.py prepare --notes release-notes.md
+          echo "notes=release-notes-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: steps.plan.outputs.eligible == 'true'
+        with:
+          name: ${{ steps.plan.outputs.notes }}
+          path: release-notes.md
+          if-no-files-found: error
+
+  build:
+    needs: prepare
+    if: needs.prepare.outputs.eligible == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/windows-package.yml
+    with:
+      revision: ${{ needs.prepare.outputs.revision }}
+      version: ${{ needs.prepare.outputs.version }}
+
+  publish:
+    needs: [prepare, build]
+    if: >-
+      success() &&
+      (github.event_name == 'pull_request_target' || inputs.publish)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: marvin-windows-prerelease-publish
+      queue: max
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.prepare.outputs.notes }}
+          path: release
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build.outputs.artifact }}
+          path: release
+      - name: Verify assets and publish the prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          REVISION: ${{ needs.prepare.outputs.revision }}
+        run: python packaging/windows-release.py publish --notes release/release-notes.md --assets release

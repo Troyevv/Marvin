@@ -50,8 +50,15 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR arguments, int) {
     const BOOL exited = wait == WAIT_OBJECT_0 && GetExitCodeProcess(child.hProcess, &result);
     const DWORD error = exited ? result : GetLastError();
     CloseHandle(child.hProcess);
-    if (!exited || result > 2) {
+    // The Python bootstrap reports exceptions itself using these two exit codes.
+    if (exited && result == 67) {
+        return 1;
+    }
+    if (exited && result == 68) {
+        return 2;
+    }
+    if (!exited || result != 0) {
         return startup_error(L"Marvin exited unexpectedly", error);
     }
-    return static_cast<int>(result);
+    return 0;
 }

@@ -44,7 +44,7 @@ from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QSystemTrayIcon
 from marvin.core import ipc
 from marvin.core.models import now
 from marvin.mcp.window import PanelRequest, PanelReply, MAX_PNG
-from ..version import application_version
+from marvin.version import application_version
 
 from .formatting import display_number, dot_response_blocks, response_blocks, response_text, GRANT_LABELS, markdown_blocks, history_rows, module_rows
 from .identity import ASSETS, contours
@@ -1676,6 +1676,7 @@ def run_panel(channel, access, profile, focus, shutdown, panel_token, opened=Non
         )
     app = QApplication([])
     app.setApplicationName("Marvin")
+    app.setApplicationVersion(application_version())
     panel = RuntimePanel(channel, access, profile, focus, shutdown, panel_token, opened)
     try:
         app.exec()

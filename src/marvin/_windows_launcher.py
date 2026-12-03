@@ -26,11 +26,11 @@ def launch():
             if not exc.code:
                 return 0
             show_error(f"Проверьте параметры запуска.\n\n{log_path}")
-            return 2
+            return 68
         except Exception:
             traceback.print_exc(file=log)
             show_error(f"Не удалось запустить Marvin.\n\n{log_path}")
-            return 1
+            return 67
     return 0
 
 
