@@ -4,7 +4,7 @@ project(MarvinLauncher LANGUAGES CXX RC)
 if(NOT MSVC OR NOT CMAKE_GENERATOR_PLATFORM STREQUAL "x64")
     message(FATAL_ERROR "Build the Marvin launcher with MSVC for x64")
 endif()
-if(NOT MARVIN_VERSION MATCHES "^v([0-9]+)\\.([0-9]+)\\.([0-9]+)-(preview|acceptance)\\.([0-9]+)$")
+if(NOT MARVIN_VERSION MATCHES "^v([0-9]+)\\.([0-9]+)\\.([0-9]+)(-(preview|acceptance)\\.([0-9]+))?$")
     message(FATAL_ERROR "Invalid Marvin version")
 endif()
 
