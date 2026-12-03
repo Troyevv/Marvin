@@ -32,6 +32,8 @@ ColumnLayout {
                 Layout.alignment: Qt.AlignTop
                 spacing: 3
                 UsageRing {
+                    objectName: "resource-icon-" + meter.modelData
+                    Layout.alignment: Qt.AlignHCenter
                     glyph: ["cpu","memory","graphics-card"][meter.index]
                     value: meter.percent
                     ink: meter.critical ? Theme.danger : Theme.blue
@@ -39,15 +41,18 @@ ColumnLayout {
                     Layout.preferredHeight: 60
                     Accessible.name: meter.modelData.toUpperCase() + ", " + meter.display
                 }
-                Txt { text: meter.modelData.toUpperCase(); size: 13; color: Theme.muted }
                 Txt {
-                    Layout.fillWidth: true; text: meter.display
+                    Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter
+                    text: meter.modelData.toUpperCase(); size: 13; color: Theme.muted
+                }
+                Txt {
+                    Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; text: meter.display
                     size: meter.percent == null ? 14 : 22
                     strong: meter.percent != null
                     color: meter.critical ? Theme.danger : meter.percent == null ? Theme.muted : Theme.text
                 }
                 StatusLabel {
-                    visible: meter.critical; Layout.fillWidth: true
+                    visible: meter.critical; Layout.alignment: Qt.AlignHCenter; Layout.maximumWidth: meter.width
                     glyph: "warning"; label: "Высокая нагрузка"; ink: Theme.danger
                 }
             }

@@ -343,6 +343,11 @@ def capture(dest):
                     win.resize(w,h)
                     QTest.qWait(130)
                     scroll_to(win,"overviewDisks")
+                    for key in ("cpu","ram","gpu"):
+                        cell = visual_item(win,"resource-" + key)
+                        icon = visual_item(win,"resource-icon-" + key)
+                        center = icon.mapToItem(cell,icon.width()/2,0).x()
+                        assert abs(center - cell.width()/2) <= 1, (w,key,center,cell.width())
                     assert win.grabWindow().save(str(target / f"hardware-two-volumes-{w}x{h}.png"))
                 panel.update_metrics(measurements)
                 visual_item(win,"pageScroll").setProperty("contentY",0)
