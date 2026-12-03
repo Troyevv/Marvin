@@ -1346,16 +1346,6 @@ class RuntimePanel(QObject):
 
         self.schedule("desktop_targets", load, loaded)
 
-    @Property("QVariantMap", constant=True)
-    def captureTarget(self):
-        return dict(
-            title=self.fixture.title(),
-            application=Path(sys.executable).name,
-            pid=os.getpid(),
-            sensitivity="Содержимое тестового окна",
-            detail=f"{Path(sys.executable).name} · Тестовое окно · {self.fixture.width()} × {self.fixture.height()}",
-        )
-
     @Property("QVariantMap", notify=preferencesChanged)
     def longPreviewContent(self):
         sample = dict(self.previewContent)

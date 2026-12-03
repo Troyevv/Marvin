@@ -7,6 +7,8 @@ from io import BytesIO
 
 from PIL import Image
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor
+from PySide6.QtWidgets import QWidget
 
 from marvin.desktop.windows import inventory
 
@@ -15,6 +17,10 @@ def visual_code(png):
     # Read the two fiducials and 32 cells painted next to the human-readable code.
     image = Image.open(BytesIO(png)).convert("RGB")
     raw = image.tobytes()
+    assert bytes.fromhex("13f7a1") * 12 not in raw, (
+        "В кадр попал индикатор диалога согласия"
+    )
+    assert bytes.fromhex("4fd721") * 12 not in raw, "В кадр попало перекрывающее окно"
     left = bytes.fromhex("fa14ce")
     right = bytes.fromhex("12e5cf")
     for y in range(image.height):
@@ -33,6 +39,7 @@ def visual_code(png):
 
 
 def run(panel, out, spin, wait, call, remote, click):
+    panel.consent.setColor(QColor("#13f7a1"))
     panel.grant("desktop_capture", True)
     panel.grant("desktop_metadata", True)
     panel.fixture.setFlag(Qt.WindowType.WindowStaysOnTopHint, True)
@@ -68,8 +75,11 @@ def run(panel, out, spin, wait, call, remote, click):
         codes.add(code)
         assert panel.dialog["recipient"].startswith("Неизвестный получатель")
         consent = time.monotonic()
-        if action == "hide":
-            panel.fixture.hide()
+        if action == "minimize":
+            panel.fixture.showMinimized()
+        if action == "close":
+            panel.fixture.close()
+            panel.fixture.destroy()
         if action == "revoke":
             panel.grant("desktop_capture", False)
         elif action != "timeout":
@@ -89,7 +99,8 @@ def run(panel, out, spin, wait, call, remote, click):
                     "deny": {"permission_denied"},
                     "revoke": {"permission_denied"},
                     "timeout": {"permission_denied", "timeout"},
-                    "hide": {"stale_target"},
+                    "minimize": {"stale_target"},
+                    "close": {"stale_target"},
                 }[action]
             )
             return
@@ -106,6 +117,11 @@ def run(panel, out, spin, wait, call, remote, click):
             },
         )
         assert code not in json.dumps(metadata)
+        public_fields = {key: value for key, value in reply.items() if key != "content"}
+        assert code not in json.dumps(public_fields)
+        assert all(
+            code not in block["text"] for block in blocks if block["type"] == "text"
+        )
         assert [b["type"] for b in blocks] == (
             ["image"] if fmt == "image" else ["text", "image"]
         )
@@ -127,6 +143,8 @@ def run(panel, out, spin, wait, call, remote, click):
         measurements.append(
             dict(
                 kind=selector["kind"],
+                width=metadata["bounds"]["width"],
+                height=metadata["bounds"]["height"],
                 png_bytes=len(png),
                 to_consent_ms=round((consent - begin) * 1000),
                 **{
@@ -174,11 +192,37 @@ def run(panel, out, spin, wait, call, remote, click):
             screenshot(selector, fmt)
         except AssertionError as error:
             failures.append((selector["kind"], str(error)))
+    # A different window from the same PID covers every pixel of the selected one.
+    cover = QWidget(
+        None,
+        Qt.WindowType.Window
+        | Qt.WindowType.FramelessWindowHint
+        | Qt.WindowType.WindowStaysOnTopHint,
+    )
+    cover.setStyleSheet("background-color: #4fd721")
+    cover.setGeometry(panel.fixture.frameGeometry().adjusted(-5, -5, 5, 5))
+    cover.show()
+    cover.raise_()
+    cover.activateWindow()
+    import win32gui
+
+    wait(lambda: win32gui.GetForegroundWindow() == int(cover.winId()))
+    assert call("desktop_get_active_window", {})["window_id"] != wid
+    try:
+        screenshot(target)
+    finally:
+        cover.close()
     screenshot(target, action="deny")
     screenshot(target, action="timeout")
     screenshot(target, action="revoke")
     panel.grant("desktop_capture", True)
-    screenshot(target, action="hide")
+    screenshot(target, action="minimize")
+    panel.fixture.showNormal()
+    spin(0.4)
+    screenshot(target, action="close")
+    assert all(w["window_id"] != wid for w in call("desktop_list_windows", {}))
+    assert not list(panel.profile.rglob("*.png")), "PNG обнаружен в профиле"
+
     (out / "metrics.json").write_text(
         json.dumps(measurements, indent=2), encoding="utf8"
     )

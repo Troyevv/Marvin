@@ -177,6 +177,40 @@ class CapturePolicy(IsolatedAsyncioTestCase):
             self.assertEqual(reply.structuredContent["code"], "stale_target", reply)
             self.assertEqual([b.type for b in reply.content], ["text"])
 
+    async def test_switching_the_provider_session_requires_new_consent(self):
+        from marvin.desktop.contracts import Destination
+
+        recipient = MCPRecipient("image")
+        recipient.destination = Destination(
+            "vision_provider", "session-one", "Local adapter"
+        )
+
+        async def switch(*_):
+            recipient.destination = Destination(
+                "vision_provider", "session-two", "Local adapter"
+            )
+            return self.png, [self.stamp], {}
+
+        self.service.acquire.side_effect = switch
+        with self.assertRaisesRegex(ValueError, "permission_denied"):
+            await self.service.deliver(target("primary"), recipient)
+        self.assertNotIn("metadata", self.service.recent[0])
+
+    async def test_local_target_change_does_not_grant_capture_or_revoke_system_tickets(
+        self,
+    ):
+        self.access.configure({"desktop_capture", "operations"})
+        capture = self.access.require("desktop_capture")
+        system = self.access.require("operations")
+        self.access.invalidate_capture()
+        self.access.require("operations", system)
+        with self.assertRaisesRegex(ValueError, "permission_denied"):
+            self.access.require("desktop_capture", capture)
+        self.access.set_grant("desktop_capture", False)
+        self.access.invalidate_capture()
+        with self.assertRaisesRegex(ValueError, "permission_denied"):
+            self.access.require("desktop_capture")
+
     async def test_revocation_cannot_be_repaired_by_regrant(self):
         async def revoke(*_):
             self.access.set_grant("desktop_capture", False)

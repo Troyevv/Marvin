@@ -166,7 +166,7 @@ def run(channel, bound, access, epoch, deadline):
                 },
             )
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - only stable failure codes cross the worker pipe.
         code = (
             str(exc)
             if isinstance(exc, ValueError)

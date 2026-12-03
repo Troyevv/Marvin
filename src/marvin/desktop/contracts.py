@@ -125,10 +125,18 @@ class VisionFrame:
     metadata: Snapshot
 
 
+@dataclass(frozen=True)
+class Destination:
+    route: Literal["mcp_reply", "vision_provider"]
+    session_id: str  # Opaque local binding. Never a caller-supplied identity.
+    label: str
+
+
 class VisionRecipient(Protocol):
     """Implemented by a trusted, capability-checked local provider adapter."""
 
-    label: str
+    @property
+    def destination(self) -> Destination: ...
 
     def require_available(self) -> None: ...
 

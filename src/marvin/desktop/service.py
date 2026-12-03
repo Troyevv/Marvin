@@ -63,15 +63,19 @@ class DesktopCapture:
             epoch = self.check("desktop_capture")
             start = time.monotonic()
             deadline = start + 38
+            destination = recipient.destination
             entry = {
                 "requested_at": now(),
+                "route": destination.route,
                 "snapshot_id": uuid4().hex,
-                "recipient": recipient.label,
+                "recipient": destination.label,
             }
 
             def recheck():
                 self.check("desktop_capture", epoch)
                 recipient.require_available()
+                if recipient.destination != destination:
+                    raise ValueError("permission_denied")
                 if time.monotonic() >= deadline:
                     raise ValueError("timeout")
 
@@ -93,7 +97,7 @@ class DesktopCapture:
                     {
                         "target": bound.label,
                         "geometry": geometry,
-                        "recipient": recipient.label,
+                        "recipient": destination.label,
                         "source_id": bound.source_id,
                     },
                 )

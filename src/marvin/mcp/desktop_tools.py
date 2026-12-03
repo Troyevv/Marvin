@@ -4,10 +4,11 @@ import asyncio
 import base64
 import json
 from typing import Literal
+from uuid import uuid4
 
 from mcp.types import CallToolResult, ImageContent, TextContent
 
-from marvin.desktop.contracts import Display, Id, Snapshot, Target, Window
+from marvin.desktop.contracts import Destination, Display, Id, Snapshot, Target, Window
 
 from .probe import READ, Result, result
 
@@ -17,6 +18,7 @@ class MCPRecipient:
 
     def __init__(self, response_format):
         self.response_format = response_format
+        self.destination = Destination("mcp_reply", uuid4().hex, self.label)
 
     def require_available(self):
         pass  # Bound to the current request. MCP supplies no authenticated client name.
@@ -85,7 +87,7 @@ def register(mcp, desktop):
         for entry in desktop.recent:
             if (
                 entry["snapshot_id"] == snapshot_id
-                and entry.get("recipient") == MCPRecipient.label
+                and entry.get("route") == "mcp_reply"
                 and "metadata" in entry
             ):
                 meta = Snapshot.model_validate_json(json.dumps(entry["metadata"]))

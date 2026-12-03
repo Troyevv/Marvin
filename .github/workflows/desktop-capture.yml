@@ -36,6 +36,8 @@ jobs:
               ConvertTo-Json | Out-File "$dest/gpu.json"
             Remove-Job $gpu
           }
+          Get-Content "$dest/gpu.json"
+          if (Test-Path "$dest/metrics.json") { Get-Content "$dest/metrics.json" }
           exit $result
       - if: always()
         uses: actions/upload-artifact@v4
