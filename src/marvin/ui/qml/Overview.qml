@@ -30,6 +30,11 @@ ColumnLayout {
         shell.initiativePendingOnly = pending
         shell.go("modules","dot")
     }
+    MarvinButton {
+        visible: panel.state.onboarding?.mode === "paused"
+        text: "Продолжить настройку Marvin"
+        onClicked: shell.go("onboarding")
+    }
     spacing: 12
     RowLayout {
         Layout.fillWidth: true

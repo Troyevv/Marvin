@@ -294,6 +294,10 @@ class Tunnel:
         self.child = None
         self.health = None
         self.observation_lock = threading.Lock()
+        self.testing = False
+        self.check_armed = False
+        self.check_requests = set()
+        self.check_result = None
         self.transport_tag = None
         self.user_disconnected = False
         self.last_request = None
@@ -311,7 +315,7 @@ class Tunnel:
         self.stage = stage
         self.notices = list(notices)
 
-    def start(self, settings, cancel=None):
+    def start(self, settings, cancel=None, sealed=None):
         self.stop()
         if not settings.connect_at_start:
             return
@@ -322,7 +326,7 @@ class Tunnel:
         try:
             if not settings.tunnel_id:
                 raise ValueError("Укажите Tunnel ID")
-            key = read_key(self.profile, settings.tunnel_id, self.fallback_key)
+            key = read_key(self.profile, settings.tunnel_id, self.fallback_key, sealed)
             self.client, self.notices = resolve(
                 settings,
                 self.profile,
@@ -369,9 +373,17 @@ class Tunnel:
             and secrets.compare_digest(tag, self.transport_tag)
         )
 
-    def request_received(self, tag, request_id):
+    def begin_check(self):
+        with self.observation_lock:
+            self.check_requests.clear()
+            self.check_result = None
+            self.check_armed = True
+
+    def request_received(self, tag, request_id, tool=None):
         with self.observation_lock:
             if self.current_transport(tag):
+                if self.check_armed and tool == "marvin_get_status":
+                    self.check_requests.add(request_id)
                 self.last_request = now()
                 self.last_request_id = request_id
                 self.last_outcome = "received"
@@ -381,6 +393,10 @@ class Tunnel:
         with self.observation_lock:
             if not self.current_transport(tag):
                 return
+            if request_id in self.check_requests:
+                self.check_requests.discard(request_id)
+                if self.check_result != "succeeded":
+                    self.check_result = outcome
             if outcome == "succeeded":
                 self.last_remote = now()
             if request_id == self.last_request_id:
@@ -470,6 +486,8 @@ class Tunnel:
         health = result["control_plane"]
         with self.observation_lock:
             result.update(
+                setup_check=self.check_result,
+                setup_armed=self.check_armed,
                 last_remote_call=self.last_remote,
                 last_remote_request=self.last_request,
                 last_remote_request_id=self.last_request_id,
@@ -529,6 +547,9 @@ class Tunnel:
     def stop(self):
         with self.observation_lock:
             self.transport_tag = None
+            self.check_requests.clear()
+            self.check_armed = False
+            self.check_result = None
             self.last_remote_tick = None
         if self.child:
             terminate(self.child)

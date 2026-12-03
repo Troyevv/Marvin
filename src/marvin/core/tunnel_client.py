@@ -156,7 +156,7 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def download(url, route, path, cancel):
+def download(url, route, path, cancel, *, limit=LIMIT, timeout=120, report=None):
     def official(request):
         if request.url.scheme != "https" or request.url.host not in {
             "github.com",
@@ -166,7 +166,7 @@ def download(url, route, path, cancel):
             raise ValueError("недопустимый адрес перенаправления GitHub")
 
     proxy = None if route.mode == "direct" else route.url()
-    until = time.monotonic() + 120
+    until = time.monotonic() + timeout
     try:
         with (
             httpx.Client(
@@ -181,11 +181,15 @@ def download(url, route, path, cancel):
             path.open("wb") as out,
         ):
             response.raise_for_status()
+            length = response.headers.get("content-length", "")
+            total = int(length) if length.isdecimal() else None
             for chunk in response.iter_bytes(64 * 1024):
                 check_cancelled(cancel)
-                if time.monotonic() > until or out.tell() + len(chunk) > LIMIT:
+                if time.monotonic() > until or out.tell() + len(chunk) > limit:
                     raise ValueError("превышен лимит времени или размера загрузки")
                 out.write(chunk)
+                if report:
+                    report(out.tell(), total)
     except httpx.HTTPError as exc:
         code = (
             f"HTTP {exc.response.status_code}"
@@ -230,7 +234,8 @@ def resolve(settings, profile, env, progress, cancel):
     managed = profile / "clients" / RELEASE / name
     reasons = []
     seen = set()
-    for path, source in candidates(settings.client_path, name):
+    external = () if settings.client_path == "@marvin" else candidates(settings.client_path, name)
+    for path, source in external:
         check_cancelled(cancel)
         if not path.is_file():
             if source == "настройки":

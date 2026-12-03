@@ -12,6 +12,12 @@ ColumnLayout {
         subtitle: "Подключение, разрешения, окно ответов и хранение данных."
 
     }
+    MarvinButton {
+        objectName: "openOnboarding"
+        text: panel.state.onboarding?.mode === "paused" ? "Продолжить настройку" : "Первоначальная настройка"
+        glyph: "compass"
+        onClicked: shell.go("onboarding")
+    }
     Tabs {
         Layout.fillWidth: true
         compact: settings.width < 820

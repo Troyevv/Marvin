@@ -93,6 +93,7 @@ GridLayout {
             Layout.fillWidth: true; snapshot: page.snapshot; connection: page.connection; moduleOn: page.enabledModule
             lastState: page.before === 0 ? page.latest.state || "" : ""
         }
+        CodexSetup { Layout.fillWidth: true; controller: page }
         Card {
             id: response
             Layout.fillWidth: true; spacing: 12

@@ -16,7 +16,7 @@ from uuid import uuid4
 from pydantic import ValidationError
 
 # Load the settings schema before Qt installs its import introspection in a spawned UI.
-from marvin.core.config import Route, Settings, atomic_write, remember_key
+from marvin.core.config import Route, Settings, atomic_write, protect_key, remember_key
 
 from PySide6.QtCore import (
     QObject,
@@ -81,6 +81,7 @@ class RuntimePanel(QObject):
     completed = Signal(str, object, object)
     selectedFile = Signal(str)
     connectionSaved = Signal()
+    setupMoved = Signal("QVariantMap")
     info = Signal(str)
 
     def __init__(self, channel, access, profile, focus, shutdown, panel_token, opened=None):
@@ -604,7 +605,8 @@ class RuntimePanel(QObject):
             self.request("module", dict(name=name, running=running, wait=False), key="module")
 
     @Slot("QVariantMap", str)
-    def connectTunnel(self, fields, secret):
+    @Slot("QVariantMap", str, str)
+    def connectTunnel(self, fields, secret, previous_id=None):
         # A JS object in QVariantMap carries Number as double even for 9090.
         # Convert only the UI representation. Keep the runtime IPC schema strict.
         fields = dict(fields)
@@ -656,12 +658,24 @@ class RuntimePanel(QObject):
             self.sync_grants()
 
             def connect():
+                if previous_id is not None:
+                    sealed = base64.b64encode(protect_key(secret)).decode() if secret else ""
+                    return ipc.request(self.profile, "check_connection", settings=settings.model_dump(),
+                                       previous_id=previous_id, sealed_key=sealed, panel_token=self.token)
                 remember_key(self.profile, settings.tunnel_id, secret)
                 return ipc.request(
                     self.profile, "configure", settings=settings.model_dump()
                 )
 
             self.schedule("connect", connect, lambda _: self.connectionSaved.emit())
+
+    @Slot(str, str)
+    def setupStep(self, step, action):
+        if self.start_action("onboarding"):
+            def received(value):
+                self.last_status = 0
+                self.setupMoved.emit(value)
+            self.request("onboarding", dict(step=step, action=action), received, trusted=True)
 
     @Slot()
     def browseClient(self):
@@ -716,6 +730,30 @@ class RuntimePanel(QObject):
     codexCheckReady = Signal("QVariantMap")
     codexPageReady = Signal("QVariantMap")
     codexTaskReady = Signal("QVariantMap")
+
+    @Slot(str, str)
+    def setupCodex(self, action, value):
+        if action == "browse":
+            value = QFileDialog.getExistingDirectory(None, "Выберите рабочий каталог")
+            if not value:
+                return
+            action = "select"
+        if action == "file":
+            value, _ = QFileDialog.getOpenFileName(None, "Выберите фрагмент для предпросмотра", value)
+            if not value:
+                return
+            action = "preview"
+        if not self.start_action("codex_setup"):
+            return
+        def received(data):
+            if data.get("url"):
+                self.link(data["url"])
+            if data.get("task_id"):
+                self.codexSetupTask.emit(data["task_id"])
+        self.request("codex_setup", dict(action=action, path=value if action in {"select", "remove", "preview"} else "",
+                                        key=value if action == "send" else uuid4().hex), received, trusted=True)
+
+    codexSetupTask = Signal(str)
 
     @Slot(int, int)
     def codexPage(self, before, model_offset):

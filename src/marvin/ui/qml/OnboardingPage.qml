@@ -1,0 +1,188 @@
+import QtQuick
+import QtQuick.Layouts
+import QtQuick.Controls.Basic
+
+ColumnLayout {
+    id: wizard
+    objectName: "onboardingPage"
+    spacing: 16
+    readonly property var saved: panel.state.settings || ({})
+    readonly property var check: panel.state.connection_check || ({})
+    readonly property var steps: ["welcome", "account", "key", "connecting", "plugin", "test", "ready"]
+    readonly property var groups: ["Этот компьютер", "Подключение", "Плагин", "Проверка"]
+    readonly property var groupMap: [0, 1, 1, 1, 2, 3, 3]
+    property string step: "welcome"
+    property string completion: ""
+    property bool leaving: false
+    property bool checkedLocally: false
+    property bool replacing: false
+    property string routeMode: "direct"
+    readonly property bool online: shell.connected && !shell.tunnel.error
+    readonly property bool readAllowed: panel.grants.some(g => g.name === "read" && g.enabled)
+    readonly property bool changing: !!saved.tunnel_id && saved.tunnel_id !== number.text.trim()
+    readonly property string prompt: "С помощью Marvin прочитай состояние модулей на этом ПК инструментом marvin_get_status и перечисли работающие модули."
+    readonly property var titles: ({
+        welcome: "Настроить Marvin", account: "Создайте подключение для этого ПК",
+        key: "Подключите свой аккаунт", connecting: "Проверка соединения",
+        plugin: "Добавьте Marvin в ChatGPT", test: "Отправьте первый запрос", ready: "Настройка завершена"
+    })
+    readonly property var hints: ({
+        welcome: "Подключите ChatGPT или начните пользоваться Marvin на этом компьютере.",
+        account: "В браузере понадобятся ваша организация OpenAI и пространство ChatGPT, где вы будете пользоваться Marvin.",
+        key: "Номер определяет подключение. Ключ позволяет этому компьютеру им пользоваться.",
+        connecting: "Marvin проверяет программу подключения и связь с OpenAI.",
+        plugin: "Marvin готов принимать запросы. Осталось добавить его в вашем пространстве.",
+        test: "Убедитесь, что ответ в чате пришёл с этого компьютера.",
+        ready: completion === "connected" ? "Вы получили ответ этого Marvin в ChatGPT." : "Можно пользоваться локальными функциями. Подключение доступно в настройках."
+    })
+    function visit(destination) { panel.setupStep(destination, "visit") }
+    function openSite(url) { panel.link(url) }
+    function restore() {
+        const p = panel.state.onboarding || {};
+        step = ["active", "paused"].includes(p.mode) ? (p.step || "welcome") : "welcome";
+        number.text = saved.tunnel_id || "";
+        routeMode = saved.route?.mode || "direct";
+        host.text = saved.route?.host || "127.0.0.1";
+        port.text = String(saved.route?.port || 1080);
+        if (step === "test") visit("test");
+    }
+    Component.onCompleted: restore()
+    Connections {
+        target: panel
+        function onSetupMoved(value) {
+            if (value.mode === "paused" && wizard.leaving) { shell.go("overview"); return; }
+            wizard.step = value.step;
+            wizard.completion = value.mode;
+            wizard.checkedLocally = value.local_ready;
+            headline.forceActiveFocus();
+        }
+        function onConnectionSaved() {
+            key.clear();
+            wizard.visit("connecting");
+        }
+    }
+    Connections {
+        target: shell
+        function onVisibleChanged() { if (!shell.visible) key.clear() }
+    }
+    Flow {
+        Layout.fillWidth: true; spacing: 8
+        Repeater {
+            model: wizard.groups
+            Rectangle {
+                required property int index
+                required property string modelData
+                readonly property bool current: index === wizard.groupMap[wizard.steps.indexOf(wizard.step)]
+                implicitWidth: group.implicitWidth + 18; implicitHeight: 30
+                color: current ? Theme.selected : Theme.bg; radius: 6
+                border.color: current ? Theme.blue : Theme.border
+                Txt { id: group; anchors.centerIn: parent; text: (index+1) + "  " + modelData; size: 13; color: current ? Theme.blue : Theme.muted }
+            }
+        }
+    }
+    Heading { id: headline; Layout.fillWidth: true; title: wizard.titles[wizard.step]; subtitle: wizard.hints[wizard.step] }
+    Card {
+        Layout.fillWidth: true; spacing: 14
+        visible: wizard.step === "welcome"
+        Pair { Layout.fillWidth: true; label: "Приложение"; value: panel.state.pid ? "Запущено" : "Проверяем…" }
+        Pair { Layout.fillWidth: true; label: "Хранилище"; value: panel.state.sqlite ? "Открыто" : "Проверяем…" }
+        Pair { Layout.fillWidth: true; label: "Служба подключения"; value: panel.state.mcp === "listening" ? "Готова" : "Проверяем…" }
+        Flow {
+            Layout.fillWidth: true; spacing: 12
+            MarvinButton { objectName: "startSetupChat"; text: "Подключить ChatGPT"; variant: "primary"; enabled: !panel.action && !!panel.state.settings; onClicked: wizard.visit(wizard.online ? "plugin" : "account") }
+            MarvinButton { objectName: "finishSetupLocal"; text: "Пользоваться на этом ПК"; enabled: !panel.action; onClicked: panel.setupStep("ready", "local") }
+        }
+    }
+    Card {
+        Layout.fillWidth: true; visible: wizard.step === "account"
+        Txt { Layout.fillWidth: true; strong: true; text: "1. Проверьте доступ в ChatGPT" }
+        Txt { Layout.fillWidth: true; text: "Откройте плагины в нужном пространстве. В меню «+» найдите Add custom MCP server. Если пункта нет, проверьте аккаунт и разрешения пространства." }
+        MarvinButton { text: "Открыть плагины"; glyph: "arrow-square-out"; onClicked: wizard.openSite("https://chatgpt.com/plugins") }
+        Txt { Layout.fillWidth: true; strong: true; text: "2. Создайте туннель в OpenAI Platform" }
+        SetupGuide { Layout.fillWidth: true; site: "platform.openai.com"; location: "Настройки организации"; items: ["Tunnels", "Marvin", "Ваше пространство"] }
+        Txt { Layout.fillWidth: true; text: "Создайте отдельный туннель, назовите его Marvin и добавьте своё пространство ChatGPT. Если уже есть туннель для этого ПК, откройте его. Скопируйте номер, начинающийся с tunnel_." }
+        Flow {
+            Layout.fillWidth: true; spacing: 10
+            MarvinButton { text: "Открыть туннели"; glyph: "arrow-square-out"; onClicked: wizard.openSite("https://platform.openai.com/settings/organization/tunnels") }
+            MarvinButton { objectName: "setupHasNumber"; text: "Номер получен"; variant: "primary"; onClicked: wizard.visit("key") }
+        }
+        Disclosure {
+            Layout.fillWidth: true; title: "Нет нужного пункта"
+            Txt { Layout.fillWidth: true; text: "Для создания туннеля нужны права Read и Manage в организации OpenAI. Для использования — Read и Use. В Business плагины создают администраторы и владельцы. В Enterprise и Edu это право также может выдать администратор." }
+            MarvinButton { text: "Условия для моего аккаунта"; onClicked: wizard.openSite("https://help.openai.com/en/articles/12584461") }
+        }
+    }
+    Card {
+        Layout.fillWidth: true; visible: wizard.step === "key"
+        Entry { id: number; objectName: "setupTunnelNumber"; Layout.fillWidth: true; placeholderText: "Номер подключения · tunnel_…"; Accessible.name: "Номер подключения"; onTextEdited: wizard.replacing = false }
+        SetupGuide { Layout.fillWidth: true; site: "platform.openai.com"; location: "Ключи вашей организации"; items: ["API keys", "Create new secret key", "Restricted"] }
+        Txt { Layout.fillWidth: true; text: "В своей организации создайте отдельный ограниченный ключ Marvin. Владельцу ключа нужны права чтения и использования туннеля. Скопируйте показанный ключ сюда. Его не нужно отправлять в чат." }
+        MarvinButton { text: "Открыть страницу ключей"; onClicked: wizard.openSite("https://platform.openai.com/settings/organization/api-keys") }
+        Entry { id: key; objectName: "setupRuntimeKey"; Layout.fillWidth: true; echoMode: TextInput.Password; placeholderText: wizard.saved.tunnel_id && !wizard.changing ? "Оставьте пустым для сохранённого ключа" : "Ключ подключения"; Accessible.name: "Ключ подключения"; maximumLength: 4096 }
+        Disclosure {
+            Layout.fillWidth: true; title: "Маршрут подключения"
+            Choice { model: ["Напрямую", "HTTP-прокси", "SOCKS5"]; currentIndex: ["direct", "http", "socks5"].indexOf(wizard.routeMode); onActivated: i => wizard.routeMode = ["direct", "http", "socks5"][i] }
+            Entry { id: host; visible: wizard.routeMode !== "direct"; Layout.fillWidth: true; placeholderText: "Адрес прокси"; Accessible.name: "Адрес прокси" }
+            Entry { id: port; visible: wizard.routeMode !== "direct"; placeholderText: "Порт"; Accessible.name: "Порт"; validator: IntValidator { bottom: 1; top: 65535 } }
+        }
+        CheckBox { visible: wizard.changing; checked: wizard.replacing; onToggled: wizard.replacing = checked; text: "Сменить туннель и отозвать прежние права и привязки Dot" }
+        MarvinButton {
+            text: "Подключить"; variant: "primary"
+            enabled: !panel.action && /^tunnel_(?:[a-z0-9]{4}_)?[a-z0-9]{32}$/.test(number.text.trim()) && (!wizard.changing || wizard.replacing) && (!!key.text || number.text.trim() === wizard.saved.tunnel_id)
+            onClicked: panel.connectTunnel({tunnel_id: number.text.trim(), client_path: wizard.saved.tunnel_id ? wizard.saved.client_path : "@marvin",
+                connect_at_start: true, route: {mode: wizard.routeMode, host: host.text, port: port.text}}, key.text.trim(), wizard.saved.tunnel_id || "")
+        }
+        Txt { Layout.fillWidth: true; visible: !!number.text && !/^tunnel_(?:[a-z0-9]{4}_)?[a-z0-9]{32}$/.test(number.text.trim()); color: Theme.amber; text: "Скопируйте номер целиком со страницы туннеля." }
+    }
+    Card {
+        Layout.fillWidth: true; visible: wizard.step === "connecting"
+        Pair { Layout.fillWidth: true; label: "Подключение"; value: wizard.check.state === "checking" ? (shell.tunnel.stage || "Проверяем связь…") : shell.connectionLabel }
+        Notice { Layout.fillWidth: true; visible: !!message; warning: true; message: wizard.check.message || shell.tunnel.error || "" }
+        MarvinButton { visible: wizard.online && wizard.check.state !== "checking"; text: "Добавить плагин"; variant: "primary"; enabled: !panel.action; onClicked: wizard.visit("plugin") }
+        MarvinButton { visible: wizard.check.state !== "checking" && !wizard.online; text: "Проверить параметры"; onClicked: wizard.visit("key") }
+    }
+    Card {
+        Layout.fillWidth: true; visible: wizard.step === "plugin"
+        SetupGuide { Layout.fillWidth: true; site: "chatgpt.com/plugins"; location: "Plugins  →  +"; items: ["Add custom MCP server", "Connection: Tunnel", "No authentication"] }
+        Txt { Layout.fillWidth: true; text: "Введите имя Marvin, выберите Tunnel и свой номер. В поле авторизации выберите No authentication. Прочитайте предупреждение, подтвердите и нажмите Create as a plugin." }
+        Flow {
+            Layout.fillWidth: true; spacing: 10
+            MarvinButton { text: "Открыть плагины"; variant: "primary"; onClicked: wizard.openSite("https://chatgpt.com/plugins") }
+            MarvinButton { text: "Скопировать имя"; onClicked: panel.copy("Marvin") }
+            MarvinButton { text: "Скопировать номер"; enabled: !!wizard.saved.tunnel_id; onClicked: panel.copy(wizard.saved.tunnel_id) }
+        }
+        Txt { Layout.fillWidth: true; text: "В карточке своего плагина проверьте список инструментов и нажмите Install. Если Marvin уже установлен, переходите к проверке." }
+        MarvinButton { objectName: "setupPluginInstalled"; text: "Плагин установлен"; enabled: !panel.action; onClicked: wizard.visit("test") }
+    }
+    Card {
+        Layout.fillWidth: true; visible: wizard.step === "test"
+        SetupGuide { Layout.fillWidth: true; site: "chatgpt.com"; location: "Новый чат"; items: ["@Marvin", "Отправить запрос"] }
+        Txt { Layout.fillWidth: true; text: wizard.readAllowed ? "Чтение состояния разрешено. В новом чате наберите @ и выберите свой Marvin. Вставьте проверочный запрос и отправьте." : "Для проверки разрешите ChatGPT на этот сеанс прочитать состояние ядра и список модулей." }
+        MarvinButton { visible: !wizard.readAllowed; text: "Разрешить чтение на сеанс"; onClicked: panel.grantPolicy("read", "session") }
+        Flow {
+            Layout.fillWidth: true; spacing: 10
+            MarvinButton { text: "Скопировать запрос"; enabled: wizard.readAllowed; onClicked: panel.copy(wizard.prompt) }
+            MarvinButton { text: "Открыть чат"; onClicked: wizard.openSite("https://chatgpt.com/") }
+        }
+        Txt { Layout.fillWidth: true; color: Theme.blue; text: shell.tunnel.setup_check === "succeeded" ? "Состояние отправлено. Сверьте ответ в чате." : shell.tunnel.setup_check === "permission_denied" ? "Запрос получен. Разрешите чтение и отправьте запрос ещё раз." : "Ожидаем запрос из вашего чата…" }
+        MarvinButton { visible: !shell.tunnel.setup_armed; text: "Начать проверку"; onClicked: wizard.visit("test") }
+        MarvinButton { text: "Вижу ответ в чате"; variant: "primary"; enabled: shell.tunnel.setup_check === "succeeded" && !panel.action; onClicked: panel.setupStep("ready", "confirm") }
+    }
+    Card {
+        Layout.fillWidth: true; visible: wizard.step === "ready"
+        Pair { Layout.fillWidth: true; label: "Локальные функции"; value: panel.state.pid ? "Готовы" : "Проверяем…" }
+        Pair { Layout.fillWidth: true; label: "ChatGPT"; value: wizard.completion === "connected" ? "Запрос подтверждён" : "Настройка отложена" }
+        Flow {
+            Layout.fillWidth: true; spacing: 10
+            MarvinButton { objectName: "finishSetup"; text: "Открыть Marvin"; variant: "primary"; onClicked: shell.go("overview") }
+            MarvinButton { text: "Модули"; onClicked: shell.go("modules") }
+            MarvinButton { text: "Codex"; onClicked: shell.go("modules", "codex") }
+            MarvinButton { text: "Разрешения"; onClicked: shell.go("settings", "", 1) }
+        }
+    }
+    Flow {
+        Layout.fillWidth: true; spacing: 10; visible: wizard.step !== "ready"; enabled: !panel.action
+        MarvinButton { visible: wizard.step !== "welcome" && wizard.check.state !== "checking"; text: "Назад"; onClicked: wizard.visit(wizard.steps[wizard.steps.indexOf(wizard.step)-1]) }
+        MarvinButton { objectName: "pauseSetup"; text: "Продолжить позже"; variant: "link"; onClicked: { key.clear(); wizard.leaving = true; panel.setupStep(wizard.step, "pause") } }
+    }
+}

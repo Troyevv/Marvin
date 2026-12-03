@@ -7,6 +7,7 @@ import logging
 import multiprocessing
 import os
 import re
+import base64
 import secrets
 import socket
 import sys
@@ -21,8 +22,9 @@ import uvicorn
 from PySide6.QtCore import QCoreApplication, QLockFile
 
 from .core import ipc
+from .core.onboarding import ConnectionCommit, Onboarding, project_preview, recover_connection, user_profile
 from .core.component import Components
-from .core.config import load, prepare_profile, save
+from .core.config import atomic_write, load, prepare_profile, save
 from .core.discoveries import ProjectQuery, ProjectSelection, catalog_revision, project_page
 from .core.history import History
 from .core.jobs import Jobs
@@ -74,6 +76,10 @@ class PanelHost:
     def call(self, *args):
         if not self.is_alive():
             raise ValueError("source_unavailable")
+        if args and args[0] == "system_file_read":
+            if project_preview.get():
+                grant, epoch, fields = args
+                args = (grant, epoch, {**fields, "recipient": "Предпросмотр в Marvin перед передачей в OpenAI Codex"})
         return self.current.call(*args)
 
     def close(self):
@@ -94,6 +100,9 @@ class Management:
         self.closing = False
         self.active = asyncio.Lock()
         self.transitions = {}
+        self.trial = None
+        self.trial_cancel = threading.Event()
+        self.trial_status = {}
         self.connecting = None
         self.cancel = threading.Event()
         self.wake_monitor = asyncio.Event()
@@ -135,6 +144,66 @@ class Management:
             self.connecting = None
         await asyncio.to_thread(self.tunnel.stop)
         self.observed = None
+
+    async def cancel_trial(self):
+        if self.trial and not self.trial.done():
+            self.trial_cancel.set()
+            await self.trial
+
+    async def check_connection(self, cmd):
+        # The active configuration and DPAPI blob are untouched until a successful poll.
+        self.tunnel.testing = True
+        self.windows.access.configure(set())
+        committed = False
+        try:
+            await self.disconnect()
+            sealed = base64.b64decode(cmd.sealed_key, validate=True)
+            await asyncio.to_thread(self.tunnel.start, cmd.settings, self.trial_cancel, sealed)
+            until = time.monotonic() + 45
+            while not self.trial_cancel.is_set():
+                state = await asyncio.to_thread(self.tunnel.status, cmd.settings)
+                self.observed = state
+                if state["error"]:
+                    raise ValueError(state["error"])
+                if state["channel"] == "connected":
+                    async with asyncio.timeout(5):
+                        self.setup.local_ready = await self.setup.probe(self.tunnel.port)
+                    if not self.setup.local_ready:
+                        raise ValueError("Проверка инструментов Marvin не прошла.")
+                    break
+                if time.monotonic() >= until:
+                    raise ValueError("OpenAI не ответил. Проверьте интернет и выбранный маршрут.")
+                await asyncio.sleep(0.3)
+            if self.trial_cancel.is_set():
+                raise ValueError("Проверка отменена.")
+            # Revoke old-recipient authorities before making a new identity durable.
+            if self.settings.tunnel_id != cmd.settings.tunnel_id:
+                if self.requests:
+                    self.requests.reset()
+                    self.requests.briefings.reset()
+                    self.requests.proactive.reset()
+                await asyncio.to_thread(self.windows.access.revoke_policy)
+            entry = ConnectionCommit(settings=cmd.settings, sealed_key=cmd.sealed_key)
+            await asyncio.to_thread(atomic_write, self.profile / "connection-commit.json", entry.model_dump_json().encode())
+            committed = True
+            await asyncio.to_thread(entry.publish, self.profile)
+            changed_route = self.settings.route != cmd.settings.route
+            self.settings = cmd.settings
+            codex = self.registry.modules.get("codex")
+            if changed_route and hasattr(codex, "configure_route"):
+                await codex.configure_route(self.settings.route, inherited=True)
+            self.trial_status = {"state": "succeeded"}
+        except Exception as exc:
+            self.trial_status = {"state": "error", "message": str(exc) if isinstance(exc, ValueError)
+                                 else "Не удалось завершить проверку. Повторите её или откройте диагностику."}
+        finally:
+            await asyncio.to_thread(self.tunnel.stop)
+            self.observed = None
+            self.tunnel.testing = False
+            if not committed or self.trial_status["state"] == "succeeded":
+                if self.settings.connect_at_start:
+                    self.windows.access.restore_policy()
+                self.connect()
 
     async def configure(self, settings):
         if settings.tunnel_id != self.settings.tunnel_id:
@@ -337,6 +406,38 @@ class Management:
             if not hasattr(codex, "connection_view"):
                 raise ValueError("source_unavailable")
         match cmd.op:
+            case "check_connection":
+                if self.trial and not self.trial.done():
+                    raise ValueError("Проверка уже выполняется.")
+                if cmd.previous_id != self.settings.tunnel_id or not cmd.settings.tunnel_id or not cmd.settings.connect_at_start:
+                    raise ValueError("Параметры подключения изменились. Откройте настройку ещё раз.")
+                self.trial_status = {"state": "checking"}
+                self.trial_cancel.clear()
+                self.trial = asyncio.create_task(self.check_connection(cmd))
+                return {"state": "checking"}
+            case "onboarding":
+                if cmd.action == "probe":
+                    self.setup.local_ready = False
+                    try:
+                        async with asyncio.timeout(5):
+                            self.setup.local_ready = await self.setup.probe(self.tunnel.port)
+                    except Exception:
+                        pass
+                    if not self.setup.local_ready:
+                        raise ValueError("Сервер Marvin не ответил. Повторите проверку.")
+                elif cmd.action == "confirm":
+                    if self.tunnel.check_result != "succeeded":
+                        raise ValueError("Сначала получите ответ Marvin в чате.")
+                    await asyncio.to_thread(self.setup.save, "ready", "connected")
+                elif cmd.action == "local":
+                    await asyncio.to_thread(self.setup.save, "ready", "local")
+                else:
+                    await asyncio.to_thread(self.setup.save, cmd.step, "paused" if cmd.action == "pause" else "active")
+                    if cmd.action == "pause":
+                        self.trial_cancel.set()
+                    if cmd.action == "visit" and cmd.step == "test":
+                        self.tunnel.begin_check()
+                return self.setup.view()
             case "dot_panel":
                 if not self.dot:
                     raise ValueError("source_unavailable")
@@ -371,6 +472,8 @@ class Management:
                 return {
                     "retention": await asyncio.to_thread(history.settings),
                     "storage": sizes,
+                    "onboarding": self.setup.view(),
+                    "connection_check": self.trial_status,
                     "pid": os.getpid(),
                     "ui_pid": self.windows.current.process.pid
                     if self.windows.is_alive()
@@ -468,8 +571,10 @@ class Management:
                 )
                 return result.model_dump(mode="json")
             case "configure":
+                await self.cancel_trial()
                 await self.configure(cmd.settings)
             case "disconnect":
+                await self.cancel_trial()
                 if getattr(self, "requests", None):
                     self.requests.reset()
                     self.requests.briefings.reset()
@@ -523,6 +628,24 @@ class Management:
                 return {"task_id": id_}
             case "job_get":
                 return await asyncio.to_thread(self.jobs.get, cmd.id)
+            case "codex_setup":
+                if codex.state != "running":
+                    raise ValueError("Включите модуль Codex.")
+                setup = codex.setup
+                if cmd.action in {"install", "login", "preview"}:
+                    setup.start(cmd.action, getattr(self.registry.modules.get("system"), "files", None), cmd.path)
+                elif cmd.action == "open_login":
+                    url, setup.login_url = setup.login_url, None
+                    return {"url": url or ""}
+                elif cmd.action == "cancel":
+                    await setup.stop()
+                elif cmd.action in {"select", "remove"}:
+                    await setup.select(cmd.path, cmd.action == "remove")
+                elif cmd.action in {"test", "send"}:
+                    return await setup.submit(cmd.key, cmd.key if cmd.action == "send" else "")
+                elif cmd.action == "discard":
+                    setup.preview = None
+                return {}
             case "codex_page":
                 return await codex.page(cmd.before, cmd.model_offset)
             case "codex_task":
@@ -554,6 +677,8 @@ async def run(profile, headless, port):
             listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         listener.bind(("127.0.0.1", port))
         listener.listen()
+        await asyncio.to_thread(recover_connection, profile)
+        setup = Onboarding(profile, first_open=user_profile(profile) and not os.environ.get("MARVIN_UPDATE_PROBE"))
         stores = {}
         for name in SCHEMAS:
             try:
@@ -618,9 +743,11 @@ async def run(profile, headless, port):
         for name in registry.modules:
             await registry.change(name, saved.get(name, access.catalog.modules[name].default_enabled))
             stack.push_async_callback(registry.change, name, False)
-        tunnel = Tunnel(profile, port, os.environ.pop("CONTROL_PLANE_API_KEY", ""))
+        fallback_key = os.environ.pop("CONTROL_PLANE_API_KEY", "")
+        tunnel = Tunnel(profile, port, "" if user_profile(profile) else fallback_key)
         windows.tunnel = tunnel
         management = Management(profile, server, windows, tunnel, registry, jobs)
+        management.setup = setup
         management.dot, management.requests = dot, requests
         if requests:
             requests.proactive.operations = jobs.operations
@@ -628,6 +755,7 @@ async def run(profile, headless, port):
             requests.proactive.codex = registry.modules.get("codex")
             requests.route = requests.briefings.route = requests.proactive.route = lambda: management.settings.route
         stack.push_async_callback(management.disconnect)
+        stack.push_async_callback(management.cancel_trial)
         ipc_server = ipc.Server(profile, management.handle)
         serving = asyncio.create_task(server.serve(sockets=[listener]))
         try:
