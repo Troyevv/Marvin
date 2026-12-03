@@ -133,9 +133,9 @@ class Operations:
         provider = self.providers.get(op.plan.action)
         if provider:
             try:
-                provider.inspect()
+                provider.inspect(op.plan)
                 return True
-            except ValueError:
+            except (OSError, ValueError):
                 pass
         return False
 
@@ -152,6 +152,7 @@ class Operations:
         provider = self.providers.get(op.plan.action)
         if provider:
             data["file_results"] = provider.report(op)
+            data["cleanup_targets"] = provider.targets(op.plan)
         return data
 
     def page(self, cursor, limit, remote=False):
@@ -180,7 +181,10 @@ class Operations:
             if old:
                 if old["payload"] != canonical(payload):
                     raise ValueError("conflict")
-                return self._view(db, old["id"])
+                previous = self._view(db, old["id"])
+                if not self.can_inspect(previous):
+                    raise ValueError("permission_denied")
+                return previous
             if (
                 db.execute(
                     "SELECT count(*) FROM operations WHERE state='awaiting_approval'"
@@ -365,6 +369,9 @@ class Operations:
                     self._authorize(op, row[1])
                     data = op.model_dump(mode="json")
                     if local_details and isinstance(op.plan, FilePlan):
+                        data["cleanup_targets"] = self.providers[
+                            op.plan.action
+                        ].targets(op.plan)
                         data["file_preview"] = self.providers[op.plan.action].preview(
                             op.plan
                         )
@@ -388,7 +395,14 @@ class Operations:
             if provider is None:
                 raise ValueError("unsupported")
             provider.authorize(op.plan, epoch)
-        if op.plan.expires <= time.time():
+        deadline = op.plan.expires
+        if (
+            isinstance(op.plan, FilePlan)
+            and op.state == "running"
+            and op.plan.steps[0].method == "cleanup_batch"
+        ):
+            deadline += min(24 * 3600, op.plan.steps[0].target_count * 2)
+        if deadline <= time.time():
             raise ValueError("expired_plan")
 
     def decide(self, oid, digest, allow):
@@ -483,6 +497,10 @@ class Operations:
             ).fetchone()
             if row is None or row["state"] != "approved":
                 return None
+            approved = self._view(db, row["id"])
+            if approved.plan.expires <= time.time():
+                self._finish(db, row["id"], "expired", "expired_plan")
+                return None
             db.execute("UPDATE operations SET state='running' WHERE id=?", (row["id"],))
             audit(db, "operation.running", row["id"])
             return row["id"]
@@ -513,6 +531,7 @@ class Operations:
                 raise ValueError("needs_review")
 
         completed = 0
+        partial = False
         try:
             op = self.core.run(check)
             for i, s in enumerate(op.plan.steps):
@@ -560,6 +579,7 @@ class Operations:
 
                 self.core.run(record)
                 completed += int(outcome == "applied")
+                partial |= outcome == "partial"
             if not isinstance(op.plan, FilePlan):
                 for step in op.plan.steps:
                     verify(op.plan.scope, step)
@@ -567,7 +587,7 @@ class Operations:
                 "succeeded"
                 if completed == len(op.plan.steps)
                 else "partially_succeeded"
-                if completed
+                if completed or partial
                 else "failed"
             )
             self.core.run(self._finish, oid, state)

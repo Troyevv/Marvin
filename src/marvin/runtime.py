@@ -330,6 +330,13 @@ class Management:
                 await asyncio.to_thread(
                     History(self.jobs.core).set_days, cmd.category, cmd.days
                 )
+            case "cleanup_targets":
+                def read_targets():
+                    op=self.jobs.operations.get(cmd.id,remote=True)
+                    if op.digest!=cmd.digest or op.plan.action!="file_changes":
+                        raise ValueError("conflict")
+                    return self.jobs.operations.providers[op.plan.action].targets(op.plan,cmd.offset)
+                return await asyncio.to_thread(read_targets)
             case "file_folder":
                 system = self.registry.modules.get("system")
                 if not system or system.state != "running":

@@ -8,6 +8,7 @@ from marvin.core.config import Model
 from marvin.core.file_plan import FileAction, Identifier, ShortPath
 from marvin.core.operations import Operation
 from marvin.mcp.probe import Key, READ, WRITE, Result, TaskId, result
+from . import cleanup_batch
 from .file_operations import Change
 
 
@@ -64,6 +65,23 @@ class StepResult(Model):
     measured_free_delta: int | None
 
 
+class CleanupTarget(Model):
+    ordinal: int
+    path: str
+    bytes: int
+    provider: str
+    outcome: str | None
+    reason: str | None
+
+
+class CleanupPage(Model):
+    total: int
+    manifest_hash: str
+    counts: dict[str, int]
+    items: list[CleanupTarget]
+    next_offset: int | None
+
+
 def register(gateway, files):
     @gateway.guarded(
         "system_file_metadata",
@@ -86,7 +104,7 @@ def register(gateway, files):
         name_contains: Annotated[str, Field(max_length=128)] = "",
         min_bytes: Annotated[int, Field(ge=0, le=2**63 - 1)] = 0,
         candidates_only: bool = False,
-        offset: Annotated[int, Field(ge=0, le=50000)] = 0,
+        offset: Annotated[int, Field(ge=0, le=2**63 - 1)] = 0,
         limit: Annotated[int, Field(ge=1, le=50)] = 20,
     ) -> Result[Page]:
         """Page the four retained scan results, largest first. Shows logical distribution, exclusions,
@@ -149,13 +167,30 @@ def register(gateway, files):
     @gateway.guarded("system_file_changes", annotations=WRITE, conditions=conditions)
     async def system_prepare_cleanup(
         idempotency_key: Key,
-        mode: Literal["temporary", "empty_recycle"],
+        mode: Literal["temporary", "empty_recycle", "all_scan_candidates"],
         paths: Annotated[list[ShortPath], Field(max_length=32)],
         scan_id: Identifier | None = None,
     ) -> Result[Operation]:
         """Prepare permanent removal of named temporary candidates from the referenced scan. For empty_recycle
         omit scan_id and list original relative names, or supply paths=[] for all eligible files (max 32) originally inside the local selection.
-        A later bin entry is outside that plan. No general undo. Poll operations_get and system_get_file_report."""
+        For all_scan_candidates pass paths=[] and a completed scan_id. One approval binds the entire exact candidate manifest; page it with system_get_cleanup_targets. A later bin entry is outside that plan. No general undo. Poll operations_get and system_get_file_report."""
+        if mode == "all_scan_candidates":
+            if paths or not scan_id:
+                raise ValueError("invalid_argument")
+            epoch = files.check("system_file_changes")
+            files.check("operations", epoch)
+            files.check("system_file_metadata", epoch)
+            return result(
+                await asyncio.to_thread(
+                    cleanup_batch.prepare,
+                    files,
+                    files.jobs.operations,
+                    idempotency_key,
+                    scan_id,
+                    epoch,
+                ),
+                "operations",
+            )
         if mode == "empty_recycle":
             if scan_id:
                 raise ValueError("invalid_argument")
@@ -175,7 +210,7 @@ def register(gateway, files):
         Recycle reports zero estimated removed bytes. Simultaneous disk activity can affect the measured delta."""
         epoch = files.check("system_file_changes")
         files.check("operations", epoch)
-        op = await asyncio.to_thread(files.jobs.operations.get, operation_id)
+        op = await asyncio.to_thread(files.jobs.operations.get, operation_id, True)
         if op.plan.action != "file_changes":
             raise ValueError("invalid_argument")
         items = [
@@ -183,4 +218,23 @@ def register(gateway, files):
             for row in await asyncio.to_thread(files.operations.report, op)
         ]
         files.check("system_file_changes", epoch)
+        files.operations.inspect(op.plan)
         return result(items, "system_files")
+
+    @gateway.guarded("system_file_changes", annotations=READ, conditions=conditions)
+    async def system_get_cleanup_targets(
+        operation_id: Identifier,
+        offset: Annotated[int, Field(ge=0, le=2**63 - 1)] = 0,
+        limit: Annotated[int, Field(ge=1, le=100)] = 25,
+    ) -> Result[CleanupPage]:
+        """Page the fixed targets and per-file outcomes of an all_scan_candidates plan. Reuse next_offset.
+        Requires the current local folder selection and operations grant. Later scan results never add targets."""
+        epoch = files.check("system_file_changes")
+        files.check("operations", epoch)
+        op = await asyncio.to_thread(files.jobs.operations.get, operation_id, True)
+        page = await asyncio.to_thread(
+            cleanup_batch.page, files.store, op.plan, offset, limit
+        )
+        files.check("system_file_changes", epoch)
+        files.operations.inspect(op.plan)
+        return result(CleanupPage(**page), "system_files")

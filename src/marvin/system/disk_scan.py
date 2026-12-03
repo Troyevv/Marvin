@@ -5,94 +5,132 @@ import json
 import os
 from pathlib import Path
 import stat
+import pysqlite3 as sqlite3
+from contextlib import closing
 import time
 
-from .file_scope import file_info, is_link, stamp, temp_provider
+from .file_scope import file_info, is_link, temp_provider
 
 
-def scan(
-    scope, selection, start, authorize, progress, *, max_entries=50000, seconds=120
-):
-    dirs = [start]
-    entries = []
+def scan(scope, selection, start, authorize, progress, *, flush=None):
+    """Use a disk-backed traversal queue; publish bounded batches through the store owner."""
+    root, _ = scope.current()
+    pending_rows = []
     skipped = Counter()
-    groups = Counter()
     errors = []
-    seen = set()
-    total = visited = folders = 0
-    deadline = time.monotonic() + seconds
+    total = visited = folders = count = 0
 
     def skip(reason, target):
         skipped[reason] += 1
         if len(errors) < 32:
             errors.append({"path": target, "reason": reason})
 
-    while dirs:
-        authorize()
-        rel = dirs.pop()
-        try:
-            with scope.pinned(rel, selection, directory=True) as folder:
-                st = folder.stat()
-                key = (st.st_dev, st.st_ino)
-                if key in seen:
-                    skip("directory_cycle", rel)
-                    continue
-                seen.add(key)
-                folders += 1
-                with os.scandir(folder) as listing:
-                    for entry in listing:
-                        visited += 1
-                        if visited % 128 == 0:
-                            authorize()
-                            progress(visited)
-                        if visited > max_entries or time.monotonic() >= deadline:
-                            skip("scan_limit", rel)
-                            dirs.clear()
-                            break
-                        item = Path(entry.path)
-                        name = str(item.relative_to(scope.root))
-                        try:
-                            if scope.blocked(item):
-                                skip("protected", name)
-                                continue
-                            info = item.lstat()
-                            if is_link(info) or info.st_dev != scope.identity[0]:
-                                skip("link_or_volume", name)
-                            elif stat.S_ISDIR(info.st_mode):
-                                dirs.append(name)
-                            elif stat.S_ISREG(info.st_mode):
-                                candidate = (
-                                    temp_provider(item, info.st_mtime, time.time())
-                                    if info.st_nlink == 1
-                                    else None
-                                )
-                                group = item.relative_to(scope.root / start).parts
-                                groups[group[0] if len(group) > 1 else "."] += (
-                                    info.st_size
-                                )
-                                total += info.st_size
-                                entries.append(
-                                    (
-                                        name,
-                                        info.st_size,
-                                        candidate,
-                                        (
-                                            file_info(item)
-                                            if candidate
-                                            else stamp(info)
-                                        ).model_dump_json(),
+    # An empty SQLite filename is a private temporary database removed on close.
+    with closing(sqlite3.connect("")) as queue:
+        queue.executescript(
+            "CREATE TABLE dirs(path TEXT); CREATE TABLE seen(id TEXT PRIMARY KEY); "
+            "CREATE TABLE groups(name TEXT PRIMARY KEY,bytes INTEGER NOT NULL)"
+        )
+        queue.execute("INSERT INTO dirs VALUES(?)", (start,))
+        while row := queue.execute(
+            "SELECT rowid,path FROM dirs ORDER BY rowid DESC LIMIT 1"
+        ).fetchone():
+            authorize()
+            rel = row[1]
+            queue.execute("DELETE FROM dirs WHERE rowid=?", (row[0],))
+            try:
+                with scope.pinned(
+                    rel, selection, directory=True, inventory=True
+                ) as folder:
+                    st = folder.stat()
+                    key = f"{st.st_dev}:{st.st_ino}"
+                    if not queue.execute(
+                        "INSERT OR IGNORE INTO seen VALUES(?)", (key,)
+                    ).rowcount:
+                        skip("directory_cycle", rel)
+                        continue
+                    folders += 1
+                    folder_bytes = 0
+                    with os.scandir(folder) as listing:
+                        for entry in listing:
+                            visited += 1
+                            if visited % 128 == 0:
+                                authorize()
+                                progress(visited)
+                            item = Path(entry.path)
+                            name = str(item.relative_to(root))
+                            try:
+                                protected = scope.blocked(item)
+                                if protected and not scope.aggregate_only(item):
+                                    skip("protected", name.split(os.sep)[0])
+                                    continue
+                                info = item.lstat()
+                                if is_link(info) or info.st_dev != scope.identity[0]:
+                                    skip(
+                                        "link_or_volume",
+                                        name if not protected else rel.split(os.sep)[0],
                                     )
+                                elif stat.S_ISDIR(info.st_mode):
+                                    queue.execute("INSERT INTO dirs VALUES(?)", (name,))
+                                elif stat.S_ISREG(info.st_mode):
+                                    folder_bytes += info.st_size
+                                    if protected:
+                                        continue
+                                    provider = (
+                                        temp_provider(item, info.st_mtime, time.time())
+                                        if info.st_nlink == 1
+                                        else None
+                                    )
+                                    pending_rows.append(
+                                        (
+                                            name,
+                                            info.st_size,
+                                            provider,
+                                            file_info(item).model_dump_json()
+                                            if provider
+                                            else "",
+                                        )
+                                    )
+                                    count += 1
+                                    if flush and len(pending_rows) >= 512:
+                                        flush(pending_rows)
+                                        pending_rows.clear()
+                                else:
+                                    skip(
+                                        "special_file",
+                                        name
+                                        if not protected
+                                        else name.split(os.sep)[0],
+                                    )
+                            except (OSError, ValueError):
+                                skip(
+                                    "entry_unavailable",
+                                    name if not protected else rel.split(os.sep)[0],
                                 )
-                            else:
-                                skip("special_file", name)
-                        except OSError:
-                            skip("entry_unavailable", name)
-        except (OSError, ValueError):
-            skip("directory_unavailable", rel)
+                    group = folder.relative_to(root / start).parts
+                    queue.execute(
+                        "INSERT INTO groups VALUES(?,?) ON CONFLICT(name) DO UPDATE SET bytes=bytes+excluded.bytes",
+                        (group[0] if group else ".", folder_bytes),
+                    )
+                    total += folder_bytes
+            except (OSError, ValueError):
+                authorize()
+                skip(
+                    "directory_unavailable",
+                    rel.split(os.sep)[0] if scope.blocked(root / rel) else rel,
+                )
+        groups = dict(
+            queue.execute(
+                "SELECT name,bytes FROM groups ORDER BY bytes DESC,name LIMIT 32"
+            )
+        )
     authorize()
+    if flush and pending_rows:
+        flush(pending_rows)
+        pending_rows.clear()
     return dict(
         directory=start,
-        entries=len(entries),
+        entries=count,
         directories=folders,
         logical_bytes=total,
         observed_entries=visited,
@@ -100,8 +138,8 @@ def scan(
         skipped=dict(skipped),
         examples=errors,
         partial=bool(skipped),
-        groups=dict(groups.most_common(32)),
-    ), entries
+        groups=groups,
+    ), pending_rows
 
 
 def save_scan(db, identifier, selection, summary, entries, authorize):

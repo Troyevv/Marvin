@@ -170,6 +170,7 @@ class Jobs:
             if operation_access is None:
                 raise ValueError("permission_denied")
             operation_access()
+            self.operations.get(linked[0], remote=True)
             remote = False
 
         def fetch(db):
@@ -202,6 +203,8 @@ class Jobs:
                 "items": [
                     {k: r[k] for k in ("id", "kind", "state", "checkpoint", "updated")}
                     for r in rows[:limit]
+                    if r["kind"] != "operation" or self.operations.can_inspect(
+                        self.operations._view(db, self.linked_operation(r["id"])[0]))
                 ],
                 "next_cursor": rows[limit - 1][0] if len(rows) > limit else None,
             }
@@ -254,6 +257,8 @@ class Jobs:
                         raise ValueError("permission_denied")
                     operation_access()
 
+            if remote:
+                self.operations.get(linked[0], remote=True)
             self.operations.cancel(linked[0], check)
             return self.get(job_id, remote, operation_access)
 

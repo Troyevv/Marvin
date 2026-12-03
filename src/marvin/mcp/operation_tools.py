@@ -153,6 +153,7 @@ def register(gateway, ops, registry, probe, jobs):
     ) -> Result[Operation]:
         """Prepare a separate compensating plan for applied steps. Requires new local approval."""
         epoch = probe.check("operations")
+        await anyio.to_thread.run_sync(ops.get, operation_id, True)
         return result(
             await anyio.to_thread.run_sync(
                 ops.rollback, operation_id, idempotency_key, epoch

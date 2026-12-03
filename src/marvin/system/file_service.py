@@ -18,8 +18,20 @@ class Files:
         self.module = module
         self.store, self.jobs = module.store, module.jobs
         self.scope = FileScope(module.jobs.profile)
-        self.operations = FileOperations(self.scope, self.store, self.check)
+        self.operations = FileOperations(
+            self.scope, self.store, self.check, self.jobs.core
+        )
+        # Module composition runs once before the Task Manager starts its workers.
+        if self.store is not None:
+            self.store.run(self._discard_interrupted_scans)
         self.jobs.register_handler(SCAN, self.execute_scan)
+
+    @staticmethod
+    def _discard_interrupted_scans(db):
+        db.execute(
+            "DELETE FROM file_entries WHERE scan NOT IN (SELECT id FROM file_scans)"
+        )
+        db.execute("DELETE FROM file_scan_progress")
 
     def check(self, grant, epoch=None):
         if self.module.state != "running":
@@ -81,9 +93,25 @@ class Files:
                     )
                     last = time.monotonic()
 
+            published = False
+
+            def flush(rows):
+                authorize()
+                self.store.run(
+                    lambda db: db.executemany(
+                        "INSERT INTO file_entries VALUES(?,?,?,?,?)",
+                        ((identifier, *row) for row in rows),
+                    )
+                )
+
             try:
                 summary, rows = disk_scan.scan(
-                    self.scope, req["selection"], req["directory"], authorize, report
+                    self.scope,
+                    req["selection"],
+                    req["directory"],
+                    authorize,
+                    report,
+                    flush=flush,
                 )
                 self.store.run(
                     disk_scan.save_scan,
@@ -93,7 +121,14 @@ class Files:
                     rows,
                     authorize,
                 )
+                published = True
             finally:
+                if not published:
+                    self.store.run(
+                        lambda db: db.execute(
+                            "DELETE FROM file_entries WHERE scan=?", (identifier,)
+                        )
+                    )
                 self.store.run(
                     lambda db: db.execute(
                         "DELETE FROM file_scan_progress WHERE id=?", (identifier,)

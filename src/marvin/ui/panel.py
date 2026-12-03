@@ -672,6 +672,18 @@ class RuntimePanel(QObject):
 
         self.schedule("test-route", check, self.info.emit)
 
+    @Slot(int)
+    def cleanupPage(self, offset):
+        plan=self.dialog.get("plan",{})
+        digest=self.dialog.get("digest")
+        if not digest or plan.get("action")!="file_changes":
+            return
+        def display(page):
+            if self.dialog.get("digest")==digest:
+                self.set_dialog(dict(self.dialog, cleanup_targets=page, cleanup_offset=offset))
+        self.request("cleanup_targets",{"id":plan["operation_id"],"digest":digest,"offset":offset},
+                     display,key="cleanup-page",trusted=True)
+
     @Slot()
     def chooseFiles(self):
         path = QFileDialog.getExistingDirectory(None, "Папка или диск для файловых операций")

@@ -48,6 +48,33 @@ def local_path(path):
     return path
 
 
+def require_normalized_handle(handle, path):
+    """Compare the normalized DOS name of the opened object, including its leaf."""
+    import ctypes
+    from ctypes import wintypes
+
+    fn = ctypes.WinDLL("kernel32", use_last_error=True).GetFinalPathNameByHandleW
+    fn.argtypes = [wintypes.HANDLE, wintypes.LPWSTR, wintypes.DWORD, wintypes.DWORD]
+    fn.restype = wintypes.DWORD
+    buffer = ctypes.create_unicode_buffer(32768)
+    length = fn(int(handle), buffer, len(buffer), 0)
+    if not length:
+        raise ctypes.WinError(ctypes.get_last_error())
+    if length >= len(buffer):
+        raise ValueError("permission_denied")
+    name = buffer.value
+    prefix = chr(92) * 2 + "?" + chr(92)
+    if not name.startswith(prefix):
+        raise ValueError("permission_denied")
+    actual = Path(name[len(prefix) :])
+    if (
+        not actual.drive.endswith(":")
+        or actual != path
+        or actual.parts[1:] != path.parts[1:]
+    ):
+        raise ValueError("permission_denied")
+
+
 @contextmanager
 def directory_lock(path):
     if os.name != "nt":
@@ -62,6 +89,7 @@ def directory_lock(path):
         str(path), 0x80, 3, None, wc.OPEN_EXISTING, 0x02200000, None
     )
     try:
+        require_normalized_handle(h, path)
         attrs = win32file.GetFileInformationByHandle(h)[0]
         if attrs & 0x400 or not attrs & 0x10:
             raise ValueError("permission_denied")
@@ -89,11 +117,25 @@ class FileScope:
             for p in code.parents
             if (p / ".git").exists() or (p / "Marvin.exe").exists()
         )
+        self.os_roots = set()
+        self.private_roots = self.protected.copy()
         for var in ("SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramData"):
             if os.environ.get(var):
-                self.protected.add(Path(os.environ[var]).resolve())
+                directory = Path(os.environ[var]).resolve()
+                self.protected.add(directory)
+                if var != "ProgramData":
+                    self.os_roots.add(directory)
         if os.environ.get("LOCALAPPDATA"):
-            self.protected.add(Path(os.environ["LOCALAPPDATA"]) / "Marvin")
+            private = Path(os.environ["LOCALAPPDATA"]) / "Marvin"
+            self.private_roots.add(private)
+            self.protected.add(private)
+
+    def aggregate_only(self, path):
+        return (
+            any(path.is_relative_to(p) for p in self.os_roots)
+            and not any(path.is_relative_to(p) for p in self.private_roots)
+            and not any(part.startswith(".") for part in path.parts)
+        )
 
     def blocked(self, path):
         return any(path.is_relative_to(p) for p in self.protected) or any(
@@ -117,6 +159,11 @@ class FileScope:
             root = local_path(path)
             if self.blocked(root) or any(is_link(p.lstat()) for p in directories(root)):
                 raise ValueError("permission_denied")
+            root = root.resolve(strict=True)
+            if self.blocked(root) or any(
+                self.profile_directory(p) for p in directories(root)
+            ):
+                raise ValueError("permission_denied")
             st = root.stat()
             if not stat.S_ISDIR(st.st_mode):
                 raise ValueError("invalid_argument")
@@ -132,7 +179,7 @@ class FileScope:
                 raise ValueError("permission_denied")
             return self.root, self.selection
 
-    def path(self, rel, selection):
+    def path(self, rel, selection, inventory=False):
         root, token = self.current()
         if token != selection:
             raise ValueError("stale_target")
@@ -149,15 +196,15 @@ class FileScope:
         ):
             raise ValueError("invalid_argument")
         path = root.joinpath(*parts)
-        if self.blocked(path):
+        if self.blocked(path) and not (inventory and self.aggregate_only(path)):
             raise ValueError("permission_denied")
         return path
 
     @contextmanager
-    def pinned(self, rel, selection, directory=False):
+    def pinned(self, rel, selection, directory=False, inventory=False):
         with ExitStack() as stack:
             with self.lock:
-                path = self.path(rel, selection)
+                path = self.path(rel, selection, inventory)
                 root = self.root
                 parent = path if directory else path.parent
                 if not parent.is_relative_to(root):
@@ -171,6 +218,9 @@ class FileScope:
                         self.profile_directory(p)
                         or p.is_relative_to(root)
                         and self.blocked(p.resolve(strict=True))
+                        and not (
+                            inventory and self.aggregate_only(p.resolve(strict=True))
+                        )
                     ):
                         raise ValueError("permission_denied")
                     if p == root and (st.st_dev, st.st_ino) != self.identity:
@@ -235,6 +285,7 @@ def file_info(path):
 
         handle = win32file.CreateFile(str(path), 0x80, 7, None, 3, 0x00200000, None)
         try:
+            require_normalized_handle(handle, path)
             if win32file.GetFileInformationByHandle(handle)[0] & (0x10 | 0x400):
                 raise ValueError("permission_denied")
             return native_stamp(handle)
@@ -281,6 +332,7 @@ def open_file(path, *, write=False, create=False, delete_access=False, shell=Fal
             None,
         )
         try:
+            require_normalized_handle(handle, path)
             attrs = win32file.GetFileInformationByHandle(handle)[0]
             if attrs & (0x400 | 0x10):
                 raise ValueError("permission_denied")
@@ -353,6 +405,7 @@ def remove_empty_directory(path, expected, authorize):
 
         handle = win32file.CreateFile(str(path), 0x10080, 3, None, 3, 0x02200000, None)
         try:
+            require_normalized_handle(handle, path)
             attrs = win32file.GetFileInformationByHandle(handle)[0]
             current = path.lstat()
             if (

@@ -148,7 +148,7 @@ Window {
                             required property var modelData
                             required property int index
                             Layout.fillWidth: true
-                            Txt { Layout.fillWidth:true;strong:true;text:({"create_text":"Создать текст","replace_text":"Заменить текст","create_directory":"Создать каталог","remove_empty_directory":"Удалить пустой каталог","copy":"Копировать","move":"Переместить","recycle":"В Корзину","delete":"Удалить окончательно","empty_recycle":"Удалить из Корзины"})[modelData.method] || "" }
+                            Txt { Layout.fillWidth:true;strong:true;text:({"cleanup_batch":"Окончательная очистка по списку","create_text":"Создать текст","replace_text":"Заменить текст","create_directory":"Создать каталог","remove_empty_directory":"Удалить пустой каталог","copy":"Копировать","move":"Переместить","recycle":"В Корзину","delete":"Удалить окончательно","empty_recycle":"Удалить из Корзины"})[modelData.method] || "" }
                             Txt { Layout.fillWidth:true;text:modelData.path + (modelData.destination ? " → " + modelData.destination : "") }
                             Txt { Layout.fillWidth:true;text:modelData.bytes + " байт" + (modelData.before ? " · исходный размер " + modelData.before.size : "") }
                             Disclosure {
@@ -167,6 +167,22 @@ Window {
                                 Layout.fillWidth:true;visible:receipt.measured_free_delta != null
                                 text:"Оценка удалённых данных: " + receipt.estimated_removed_bytes + " Б · изменение свободного места: " + receipt.measured_free_delta + " Б"
                             }
+                        }
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        visible: !!dialog.d.cleanup_targets
+                        readonly property var page: dialog.d.cleanup_targets || ({})
+                        Txt { Layout.fillWidth:true; strong:true; text:"Цели очистки: " + (parent.page.total || 0) }
+                        Txt { Layout.fillWidth:true; text:"SHA-256: " + (parent.page.manifest_hash || ""); wrapMode: Text.WrapAnywhere }
+                        Repeater {
+                            model: dialog.d.cleanup_targets?.items || []
+                            Txt { required property var modelData; Layout.fillWidth:true
+                                text: (modelData.ordinal+1) + ". " + modelData.path + " · " + modelData.bytes + " Б · " + modelData.provider + (modelData.reason ? " · " + modelData.reason : "") }
+                        }
+                        RowLayout {
+                            MarvinButton { text:"Назад"; enabled: (dialog.d.cleanup_offset || 0)>0; onClicked:panel.cleanupPage(Math.max(0,dialog.d.cleanup_offset-20)) }
+                            MarvinButton { text:"Далее"; enabled:dialog.d.cleanup_targets?.next_offset != null; onClicked:panel.cleanupPage(dialog.d.cleanup_targets.next_offset) }
                         }
                     }
                     Txt { Layout.fillWidth:true;text:dialog.plan.reversible ? "Восстановление потребует нового решения и проверки файлов." : "Общий откат плана недоступен." }

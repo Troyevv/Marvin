@@ -87,6 +87,239 @@ class FileTests(unittest.IsolatedAsyncioTestCase):
             )
         return done
 
+    async def completed_scan(self):
+        identifier = await self.files.submit(".", "scan")
+        row = self.stores["core"].run(
+            lambda db: db.execute(
+                "SELECT params FROM jobs WHERE id=?", (identifier,)
+            ).fetchone()
+        )
+        await self.files.execute_scan(
+            identifier, json.loads(row[0]), lambda _: asyncio.sleep(0)
+        )
+        return identifier
+
+    async def test_batch_one_decision_exact_manifest_and_paging(self):
+        from marvin.system import cleanup_batch
+
+        with patch(
+            "marvin.system.file_scope.tempfile.gettempdir", return_value=str(self.root)
+        ):
+            for i in range(129):
+                path = self.root / f"{i:03}.tmp"
+                path.write_bytes(b"temp")
+                os.utime(path, (time.time() - 9 * 86400,) * 2)
+            scan = await self.completed_scan()
+            op = cleanup_batch.prepare(
+                self.files, self.ops, "batch", scan, self.access.require("operations")
+            )
+            self.assertEqual(op.plan.steps[0].target_count, 129)
+            self.assertEqual(self.ops.pending(True)["cleanup_targets"]["total"], 129)
+            last = self.files.operations.targets(op.plan, 125, 20)
+            self.assertEqual(
+                [r["ordinal"] for r in last["items"]], list(range(125, 129))
+            )
+            (self.root / "128.tmp").write_bytes(b"modified")
+            (self.root / "new.tmp").write_bytes(b"new")
+            done = self.run_plan(op)
+            self.assertEqual(done.state, "partially_succeeded")
+            self.assertEqual(
+                self.files.operations.targets(op.plan)["counts"],
+                {"applied": 128, "skipped": 1},
+            )
+            self.assertEqual(
+                self.files.operations.report(done)[0]["estimated_removed_bytes"], 512
+            )
+            self.assertEqual(
+                sorted(p.name for p in self.root.iterdir()), ["128.tmp", "new.tmp"]
+            )
+            self.ops.execute(done.task_id)
+            self.assertEqual((self.root / "128.tmp").read_bytes(), b"modified")
+
+    async def test_batch_tamper_and_expired_queue_have_no_effect(self):
+        from marvin.system import cleanup_batch
+
+        path = self.root / "old.tmp"
+        path.write_bytes(b"safe")
+        os.utime(path, (time.time() - 9 * 86400,) * 2)
+        with patch(
+            "marvin.system.file_scope.tempfile.gettempdir", return_value=str(self.root)
+        ):
+            scan = await self.completed_scan()
+            for case in ("manifest", "expired"):
+                op = cleanup_batch.prepare(
+                    self.files, self.ops, case, scan, self.access.require("operations")
+                )
+                self.ops.decide(op.plan.operation_id, op.digest, True)
+                task = self.ops.get(op.plan.operation_id).task_id
+                if case == "manifest":
+                    self.stores["system"].run(
+                        lambda db: db.execute(
+                            "UPDATE cleanup_targets SET bytes=0 WHERE operation_id=?",
+                            (op.plan.operation_id,),
+                        )
+                    )
+                    self.ops.execute(task)
+                else:
+                    with patch(
+                        "marvin.core.operations.time.time",
+                        return_value=op.plan.expires + 1,
+                    ):
+                        self.ops.execute(task)
+                    self.assertEqual(
+                        self.ops.get(op.plan.operation_id).state, "expired"
+                    )
+                self.assertEqual(path.read_bytes(), b"safe")
+
+    def test_replace_recovery_on_both_sides_of_publication(self):
+        from marvin.system import atomic_text
+
+        for after in (False, True):
+            name = f"crash-{after}.txt"
+            path = self.root / name
+            path.write_bytes(b"before")
+            if os.name != "nt":
+                path.chmod(0o640)
+            op = self.plan(
+                Change(method="replace_text", path=name, text="after"), key=name
+            )
+            self.ops.decide(op.plan.operation_id, op.digest, True)
+            publish = atomic_text.publish
+
+            def interrupt(*args):
+                if after:
+                    publish(*args)
+                raise SystemExit(90)
+
+            task = self.ops.get(op.plan.operation_id).task_id
+            with (
+                patch.object(atomic_text, "publish", side_effect=interrupt),
+                self.assertRaises(SystemExit),
+            ):
+                self.ops.execute(task)
+            self.ops.recover()
+            recovered = self.ops.get(op.plan.operation_id)
+            self.assertEqual(
+                recovered.steps, ["observed_after" if after else "observed_before"]
+            )
+            self.assertEqual(path.read_bytes(), b"after" if after else b"before")
+            self.assertFalse(list(self.root.glob(".marvin-*")))
+            self.ops.execute(task)
+            if after:
+                rollback = self.ops.rollback(
+                    op.plan.operation_id, "restore", self.access.require("operations")
+                )
+                self.assertEqual(self.run_plan(rollback).state, "succeeded")
+                self.assertEqual(path.read_bytes(), b"before")
+            if os.name != "nt":
+                self.assertEqual(path.stat().st_mode & 0o777, 0o640)
+
+    async def test_mcp_history_requires_current_selection(self):
+        from marvin.mcp.gateway import Gateway
+        from marvin.mcp import operation_tools
+        from marvin.system import file_tools
+
+        probe = self.files.module.probe
+        gateway = Gateway("review", probe=probe)
+        file_tools.register(gateway, self.files)
+        operation_tools.register(
+            gateway, self.ops, SimpleNamespace(modules={}), probe, self.files.jobs
+        )
+        op = self.run_plan(
+            self.plan(Change(method="create_text", path="historical.txt", text="safe"))
+        )
+        oid = op.plan.operation_id
+        response = await gateway.call_tool(
+            "system_get_file_report", {"operation_id": oid}
+        )
+        self.assertIn("historical.txt", str(response))
+        other = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.files.scope.select(str(other))
+        for tool, parameters in (
+            ("system_get_file_report", {"operation_id": oid}),
+            ("system_get_cleanup_targets", {"operation_id": oid}),
+            ("operations_get", {"operation_id": oid}),
+            ("operations_cancel", {"operation_id": oid}),
+            (
+                "operations_prepare_rollback",
+                {"operation_id": oid, "idempotency_key": "undo"},
+            ),
+        ):
+            with self.subTest(tool=tool):
+                denied = await gateway.call_tool(tool, parameters)
+                self.assertIn("permission_denied", str(denied))
+                self.assertNotIn("historical.txt", str(denied))
+        for tool, identifier in (
+            ("operations_list", oid),
+            ("marvin_list_tasks", op.task_id),
+        ):
+            self.assertNotIn(identifier, str(await gateway.call_tool(tool, {})))
+        with self.assertRaisesRegex(ValueError, "permission_denied"):
+            self.files.jobs.get(
+                op.task_id, True, lambda: self.access.require("operations")
+            )
+        self.files.scope.select(str(self.root))
+        self.assertIn(
+            "permission_denied",
+            str(
+                await gateway.call_tool("system_get_file_report", {"operation_id": oid})
+            ),
+        )
+
+    @unittest.skipUnless(os.name == "nt", "requires NTFS metadata")
+    def test_native_replace_preserves_named_stream_and_security(self):
+        import win32security
+
+        path = self.root / "metadata.txt"
+        path.write_bytes(b"before")
+        stream = Path(str(path) + ":review")
+        stream.write_bytes(b"metadata")
+        flags = win32security.DACL_SECURITY_INFORMATION
+
+        def dacl():
+            descriptor = win32security.GetFileSecurity(str(path), flags)
+            return win32security.ConvertSecurityDescriptorToStringSecurityDescriptor(
+                descriptor, 1, flags
+            )
+
+        original = dacl()
+        op = self.plan(Change(method="replace_text", path=path.name, text="after"))
+        self.assertEqual(self.run_plan(op).state, "succeeded")
+        self.assertEqual(
+            (path.read_bytes(), stream.read_bytes(), dacl()),
+            (b"after", b"metadata", original),
+        )
+
+    @unittest.skipUnless(os.name == "nt", "requires Windows short-name support")
+    def test_native_short_name_boundary(self):
+        import win32api
+
+        protected = self.root / "Protected fixture directory"
+        protected.mkdir()
+        target = protected / "original.txt"
+        target.write_bytes(b"fixture")
+        self.files.scope.protected.add(protected)
+        alias = Path(win32api.GetShortPathName(str(protected))).name
+        if alias.casefold() == protected.name.casefold():
+            self.skipTest("volume did not allocate an 8.3 alias")
+        with self.assertRaises(ValueError):
+            self.plan(Change(method="delete", path=str(Path(alias) / target.name)))
+        with self.assertRaises(ValueError):
+            self.files.scope.select(str(self.root / alias))
+        self.assertEqual(target.read_bytes(), b"fixture")
+
+    @unittest.skipIf(
+        os.name == "nt", "physical high-entry-count regression runs in Linux CI"
+    )
+    async def test_scan_publishes_last_of_more_than_fifty_thousand_entries(self):
+        for i in range(50003):
+            (self.root / f"{i:05}.bin").touch()
+        scan = await self.completed_scan()
+        result = self.files.find(scan, "", 0, False, 50002, 2)
+        self.assertEqual(result["summary"]["entries"], 50003)
+        self.assertEqual([item["path"] for item in result["items"]], ["50002.bin"])
+        self.assertIsNone(result["next_offset"])
+
     def test_create_copy_move_restore_and_retry(self):
         created = self.plan(Change(method="create_text", path="a.txt", text="данные"))
         self.assertFalse((self.root / "a.txt").exists())
@@ -351,7 +584,7 @@ class FileTests(unittest.IsolatedAsyncioTestCase):
 
         entered = Event()
 
-        def waiting(scope, selection, directory, authorize, progress):
+        def waiting(scope, selection, directory, authorize, progress, **options):
             entered.set()
             while True:
                 authorize()
@@ -389,7 +622,7 @@ class FileTests(unittest.IsolatedAsyncioTestCase):
                 db.execute("INSERT INTO marker_recovery VALUES('fixture','hash','A',1)")
             with closing(Store(path, "system")) as upgraded:
                 self.assertEqual(
-                    upgraded.db.execute("PRAGMA user_version").fetchone()[0], 5
+                    upgraded.db.execute("PRAGMA user_version").fetchone()[0], 6
                 )
                 self.assertEqual(
                     upgraded.db.execute("SELECT slot FROM marker_recovery").fetchone()[

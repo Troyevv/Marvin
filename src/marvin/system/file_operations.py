@@ -19,7 +19,7 @@ from marvin.core.file_plan import (
     FileStep,
     ShortPath,
 )
-from . import recycling
+from . import atomic_text, cleanup_batch, recycling
 from .file_tree import tree_plan
 from .file_scope import (
     file_info,
@@ -67,15 +67,23 @@ def free(path):
 
 
 class FileOperations:
-    def __init__(self, scope, store, check):
+    disk_free = staticmethod(free)
+
+    def __init__(self, scope, store, check, core):
+        self.core = core
         self.scope, self.store, self.check = scope, store, check
 
     def discard(self, identifier):
-        self.store.run(
-            lambda db: db.execute(
-                "DELETE FROM file_material WHERE operation_id=?", (identifier,)
-            )
-        )
+        def forget(db):
+            for table in ("file_material", "cleanup_targets"):
+                db.execute(f"DELETE FROM {table} WHERE operation_id=?", (identifier,))
+
+        self.store.run(forget)
+
+    def targets(self, plan, offset=0, limit=20):
+        if plan.action != "file_changes" or plan.steps[0].method != "cleanup_batch":
+            return None
+        return cleanup_batch.page(self.store, plan, offset, limit)
 
     def preview(self, plan):
         rows = self.store.run(
@@ -105,6 +113,14 @@ class FileOperations:
         )
         if len(rows) != len(op.plan.steps):
             raise ValueError("needs_review")
+        batch_removed = None
+        if op.plan.steps[0].method == "cleanup_batch":
+            batch_removed = self.store.run(
+                lambda db: db.execute(
+                    "SELECT coalesce(sum(bytes),0) FROM cleanup_targets WHERE operation_id=? AND outcome='applied'",
+                    (op.plan.operation_id,),
+                ).fetchone()[0]
+            )
         return [
             dict(
                 ordinal=i,
@@ -113,14 +129,21 @@ class FileOperations:
                 destination=step.destination,
                 outcome=row["outcome"] or op.steps[i],
                 reason=row["reason"],
-                estimated_removed_bytes=row["estimated"] or 0,
+                estimated_removed_bytes=batch_removed
+                if batch_removed is not None
+                else row["estimated"] or 0,
                 measured_free_delta=row["free_delta"],
             )
             for i, (step, row) in enumerate(zip(op.plan.steps, rows, strict=True))
         ]
 
-    def inspect(self):
+    def inspect(self, plan):
         self.check("system_file_changes")
+        root, token = self.scope.current()
+        if token != plan.selection or str(root) != plan.scope:
+            raise ValueError("permission_denied")
+        with self.scope.pinned(".", token, directory=True):
+            pass
 
     def authorize(self, plan, epoch):
         self.check("system_file_changes", epoch)
@@ -334,6 +357,8 @@ class FileOperations:
         return None
 
     def apply(self, plan, index, authorize):
+        if plan.steps[index].method == "cleanup_batch":
+            return cleanup_batch.execute(self, plan, authorize)
         step = plan.steps[index]
         # Distinguish failures before the first external effect from uncertain post-effect outcomes.
         started = False
@@ -406,25 +431,18 @@ class FileOperations:
                         open_file(
                             path,
                             create=create,
-                            write=writes,
-                            shell=shell,
+                            write=create,
+                            shell=shell or step.method == "replace_text",
                             delete_access=step.method in ("delete", "move"),
                         )
                     )
                     if not create and stream_identity(stream) != step.before:
                         raise ValueError("stale_target")
-                    if writes:
-                        old = stream.read(TEXT_LIMIT + 1) if not create else None
-                        if old is not None:
-                            if len(old) > TEXT_LIMIT:
-                                raise ValueError("stale_target")
-                            old.decode("utf8")
-                            self.store.run(
-                                lambda db: db.execute(
-                                    "UPDATE file_material SET original=? WHERE operation_id=? AND ordinal=?",
-                                    (old, plan.operation_id, index),
-                                )
-                            )
+                    if step.method == "replace_text":
+                        after = atomic_text.replace(
+                            self.store, plan, index, path, stream, data, effect
+                        )
+                    elif create:
                         effect()
                         stream.seek(0)
                         stream.write(data)
@@ -571,6 +589,9 @@ class FileOperations:
                 ),
             )
         )
+        if outcome == "applied" and step.method == "replace_text":
+            with self.scope.pinned(step.path, plan.selection) as path:
+                atomic_text.clean_private(self.store, plan, index, path)
         if outcome == "error":
             raise ValueError("needs_review")
         return outcome
@@ -611,6 +632,36 @@ class FileOperations:
                     observed = stamp(path.lstat())
                 else:
                     observed = file_info(path)
+                if step.method == "replace_text":
+                    intent = self.store.run(
+                        lambda db: db.execute(
+                            "SELECT staged FROM file_replace_intent WHERE operation_id=? AND ordinal=?",
+                            (plan.operation_id, index),
+                        ).fetchone()
+                    )
+                    if intent and atomic_text.same_object(
+                        observed, FileIdentity.model_validate_json(intent[0])
+                    ):
+                        with open_file(path) as check_file:
+                            if (
+                                digest(check_file.read(TEXT_LIMIT + 1))
+                                == step.content_hash
+                            ):
+                                self.store.run(
+                                    lambda db: db.execute(
+                                        "UPDATE file_material SET after_identity=? WHERE operation_id=? AND ordinal=?",
+                                        (
+                                            observed.model_dump_json(),
+                                            plan.operation_id,
+                                            index,
+                                        ),
+                                    )
+                                )
+                                atomic_text.clean_private(self.store, plan, index, path)
+                                return "after"
+                    if observed == step.before:
+                        atomic_text.clean_private(self.store, plan, index, path)
+                        return "before"
                 row = self.store.run(
                     lambda db: db.execute(
                         "SELECT after_identity FROM file_material WHERE operation_id=? AND ordinal=?",
@@ -635,6 +686,7 @@ class FileOperations:
         if op.plan.rollback_of or op.state not in (
             "succeeded",
             "partially_succeeded",
+            "needs_review",
             "cancelled",
         ):
             raise ValueError("conflict")
@@ -648,7 +700,13 @@ class FileOperations:
             planned_dirs = set()
             for i in reversed(range(len(op.plan.steps))):
                 step = op.plan.steps[i]
-                if op.steps[i] != "applied" or step.method not in REVERSIBLE:
+                if (
+                    op.steps[i] != "applied"
+                    and not (
+                        op.steps[i] == "observed_after"
+                        and step.method == "replace_text"
+                    )
+                ) or step.method not in REVERSIBLE:
                     continue
                 row = self.store.run(
                     lambda db: db.execute(

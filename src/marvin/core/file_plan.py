@@ -13,6 +13,7 @@ FileAction = Literal[
     "recycle",
     "delete",
     "empty_recycle",
+    "cleanup_batch",
     "create_directory",
     "remove_empty_directory",
 ]
@@ -43,6 +44,8 @@ class FileStep(Model, frozen=True):
     content_hash: Hash | None = None
     bytes: int = Field(ge=0)
     recycle_item: str | None = None
+    manifest_hash: Hash | None = None
+    target_count: int | None = Field(default=None, ge=1)
 
 
 class FilePlan(Model, frozen=True):
