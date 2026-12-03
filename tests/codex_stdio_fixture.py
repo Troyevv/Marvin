@@ -44,6 +44,9 @@ for line in sys.stdin:
         continue
     result = {}
     if method == "initialize":
+        if scenario == "bad_config":
+            print("error loading config: private-canary", file=sys.stderr, flush=True)
+            sys.exit(1)
         assert params["capabilities"]["experimentalApi"]
         result = {"userAgent": "marvin/0.173.0 (fixture)"}
     elif method == "windowsSandbox/readiness":

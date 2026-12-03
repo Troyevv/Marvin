@@ -307,6 +307,14 @@ class AdapterTests(unittest.IsolatedAsyncioTestCase):
         old = self.jobs.find_codex("power-loss", "digest")
         self.assertEqual(self.jobs.get(old["task_id"])["state"], "interrupted")
 
+    async def test_startup_diagnostic_is_sanitized(self):
+        self.scenario = "bad_config"
+        await self.module.inspect()
+        status = await self.module.page()
+        self.assertEqual(status["connection"]["check"], "startup.config")
+        self.assertNotIn("private-canary", str(status))
+        self.assertFalse(status["ready"])
+
     async def test_sandbox_refusal_preserves_discovery_and_blocks_turn(self):
         self.scenario = "unsafe"
         (self.root / "visual-quota").touch()

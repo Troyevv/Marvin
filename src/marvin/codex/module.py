@@ -135,34 +135,38 @@ class Codex(Module):
         return client
 
     async def configure_route(self, route, *, inherited=False):
-        if inherited:
-            self.inherited_route = route
-            if self.route.mode != "inherit":
-                return
-        else:
-            if self.active:
-                raise ValueError("busy")
-            await asyncio.to_thread(
-                self.store.run,
-                lambda db: db.execute(
-                    "INSERT OR REPLACE INTO preferences VALUES ('route', ?)",
-                    (route.model_dump_json(),),
-                ),
-            )
-            self.route = route
-        self.cancel_timer()
-        if self.discovery and not self.discovery.done():
-            self.discovery.cancel()
-            await asyncio.gather(self.discovery, return_exceptions=True)
-        if self.connection:
-            previous, self.connection = self.connection, None
-            await previous.close()
-        self.checked = 0
-        self.observation = {}
-        self.last_connected = None
-        self.failures = 0
-        if self.supervised:
-            self.refresh()
+        async with self.lock:
+            if inherited:
+                self.inherited_route = route
+                if self.route.mode != "inherit":
+                    return
+                if self.active:
+                    self.active.stop.set()
+                    await self.active.task
+            else:
+                if self.active:
+                    raise ValueError("busy")
+                await asyncio.to_thread(
+                    self.store.run,
+                    lambda db: db.execute(
+                        "INSERT OR REPLACE INTO preferences VALUES ('route', ?)",
+                        (route.model_dump_json(),),
+                    ),
+                )
+                self.route = route
+            self.cancel_timer()
+            if self.discovery and not self.discovery.done():
+                self.discovery.cancel()
+                await asyncio.gather(self.discovery, return_exceptions=True)
+            if self.connection:
+                previous, self.connection = self.connection, None
+                await previous.close()
+            self.checked = 0
+            self.observation = {}
+            self.last_connected = None
+            self.failures = 0
+            if self.supervised:
+                self.refresh()
 
     def cancel_timer(self):
         if self.timer:

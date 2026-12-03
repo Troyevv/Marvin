@@ -63,7 +63,11 @@ def launch():
     disabled = SidAttributes(ctypes.addressof(admin), 0)
     integrity = SidAttributes(ctypes.addressof(medium), 0x20)  # SE_GROUP_INTEGRITY
     token = win32security.OpenProcessToken(
-        win32api.GetCurrentProcess(), win32con.TOKEN_DUPLICATE | win32con.TOKEN_QUERY
+        win32api.GetCurrentProcess(),
+        win32con.TOKEN_DUPLICATE
+        | win32con.TOKEN_QUERY
+        | win32con.TOKEN_ADJUST_DEFAULT
+        | win32con.TOKEN_ASSIGN_PRIMARY,
     )
     handle = wintypes.HANDLE()
     if not restrict(
