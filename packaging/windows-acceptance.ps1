@@ -2,20 +2,10 @@
 $ErrorActionPreference = "Stop"
 $PSNativeCommandUseErrorActionPreference = $true
 $root = Join-Path $env:RUNNER_TEMP 'Marvin-R1.8'
-$runtime = Join-Path $root 'python'
-$install = Join-Path $env:RUNNER_TEMP 'marvin-cpython'
-uv python install 3.12.14 --install-dir $install
-$source = Get-ChildItem $install -Directory -Filter 'cpython-3.12.14-windows-x86_64-none' | Select-Object -First 1
-if (!$source) { throw 'CPython x64 was not installed' }
-New-Item -ItemType Directory -Path $root
-Copy-Item $source.FullName $runtime -Recurse
-$python = Join-Path $runtime 'python.exe'
-$requirements = Join-Path $env:RUNNER_TEMP 'marvin-requirements.txt'
-uv export --locked --no-dev --no-emit-project -o $requirements
-uv pip install --python $python --break-system-packages --require-hashes -r $requirements
-uv build --wheel --out-dir "$env:RUNNER_TEMP/marvin-wheel"
-$wheel = (Get-ChildItem "$env:RUNNER_TEMP/marvin-wheel" -Filter '*.whl').FullName
-uv pip install --python $python --break-system-packages --no-deps $wheel
+$revision = git rev-parse HEAD
+$version = uv run --no-project --python 3.12 python -c "import tomllib; print('v'+tomllib.load(open('pyproject.toml', 'rb'))['project']['version']+'-acceptance.0')"
+& "$PSScriptRoot/windows-bundle.ps1" -Destination $root -Version $version -Revision $revision
+$python = Join-Path $root 'python/python.exe'
 @'
 @echo off
 setlocal
@@ -37,7 +27,6 @@ pause
 "%~dp0python\python.exe" -I "%~dp0recording\windows_frame_evidence.py" "%~dp0recordings"
 pause
 '@ | Set-Content (Join-Path $root 'Record-window.cmd') -Encoding ascii
-git rev-parse HEAD | Set-Content (Join-Path $root 'REVISION.txt') -Encoding ascii
 # Verify from a different location, with the source checkout absent from sys.path.
 $stage = Join-Path $env:RUNNER_TEMP 'Приёмка Marvin x64'
 Move-Item $root $stage
