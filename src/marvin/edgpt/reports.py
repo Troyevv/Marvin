@@ -248,6 +248,7 @@ class Reports:
                                 recent=False,
                                 limit=100,
                                 offset=offset,
+                                envelope=env,
                             )["items"]
                             for item in batch:
                                 insert(section, item_row(item))

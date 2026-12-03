@@ -205,8 +205,19 @@ class PublicQueries(unittest.IsolatedAsyncioTestCase):
     async def test_compare_evidence_without_value_change(self):
         self.module.state = "running"
         self.module.available = self.module.game_running = True
-        before = await self.prepare("snapshot", "observed")
-        self.module.game_running = False
+        # A collector transition during the first snapshot affects the next report.
+        health = self.module.game.collector_health
+
+        def observe_then_stop():
+            observed = health()
+            self.module.game_running = False
+            return observed
+
+        with patch.object(
+            self.module.game, "collector_health", side_effect=observe_then_stop
+        ):
+            before = await self.prepare("snapshot", "observed")
+        self.assertFalse(self.module.game_running)
         after = await self.prepare("snapshot", "offline")
         changes = await self.call(
             "edgpt_compare_states",
