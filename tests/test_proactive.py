@@ -137,6 +137,38 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.sink(observation).status, "duplicate")
         return Correlation(**{k: event["data"][k] for k in Correlation.model_fields})
 
+    async def test_setup_request_uses_existing_receiver_without_granting_initiative(self):
+        from marvin.dot.events import NAME as REQUEST
+        from marvin.dot.proactive import CONNECTION_PROMPT
+        seen = []
+
+        def receive(sub, event, key, check):
+            check()
+            if "challenge" in event:
+                return 200, json.dumps({"challenge":event["challenge"]}).encode()
+            seen.append(event)
+            return 202, b""
+
+        self.requests.sender = receive
+        url = "https://receiver.example/requests"
+        registering = asyncio.create_task(self.requests.rpc("events/subscribe",dict(name=REQUEST,delivery=dict(
+            mode="webhook",url=url,secret="whsec_"+base64.b64encode(secrets.token_bytes(32)).decode()
+        ))))
+        async with asyncio.timeout(2):
+            while self.requests.pending_url != url:
+                await asyncio.sleep(.01)
+        self.requests.approve(url)
+        await registering
+        first, retry = await asyncio.gather(
+            *(self.requests.submit(CONNECTION_PROMPT,initiative_setup=True) for _ in range(2))
+        )
+        self.assertEqual(first,retry)
+        await asyncio.gather(*self.requests.jobs)
+        self.assertEqual([e["data"]["text"] for e in seen], [CONNECTION_PROMPT])
+        self.assertEqual(self.engine.snapshot()["setup_request"]["state"],"sent")
+        self.assertFalse(self.engine.describe()["subscribed"])
+        self.assertFalse(self.engine.approved_url)
+
     async def test_subscription_reply_retry_and_real_outbox(self):
         c = await self.event()
         names = [

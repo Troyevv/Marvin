@@ -130,7 +130,7 @@ Rectangle {
             Layout.fillWidth: true
             horizontalAlignment: Text.AlignHCenter
             color: Theme.blue
-            text: visible ? (face.stateKey === "work" ? "" : "Выполняется задача · ") + Theme.job(counts.primary_kind) + (counts.running > 1 ? "  ·  ещё " + (counts.running - 1) : "") : ""
+            text: visible ? (face.stateKey === "work" ? "" : "Выполняется задача · ") + Theme.job(counts.primary_kind,counts.primary_category) + (counts.running > 1 ? "  ·  ещё " + (counts.running - 1) : "") : ""
         }
         Rectangle {
             Layout.fillWidth: true; Layout.topMargin: 6

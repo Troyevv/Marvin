@@ -105,7 +105,14 @@ QtObject {
                     direct: "Напрямую"
                 })[s] || s || "—";
     }
-    function job(s) {
+    function job(s, category) {
+        if (s === "system_diagnostics") {
+            return ({hardware:"Диагностика оборудования",resources:"Анализ загрузки компьютера",gpu:"Диагностика GPU",
+                     storage:"Анализ накопителей",temperatures:"Проверка температур",processes:"Анализ процессов",
+                     applications:"Проверка приложений",services:"Проверка служб",scheduler:"Проверка планировщика",
+                     adapters:"Проверка сетевых адаптеров",connections:"Проверка соединений",
+                     reachability:"Проверка доступности сети",events:"Анализ журнала Windows"})[category] || "Диагностика Windows"
+        }
         return ({
                     codex: "Анализ Codex",
                     backup: "Резервная копия",

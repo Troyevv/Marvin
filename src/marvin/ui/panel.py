@@ -244,7 +244,7 @@ class RuntimePanel(QObject):
     def dotAction(self, action, key, changes):
         if action in {"read", "initiative_page"} and getattr(self, "window", None) and self.window.property("initiativePendingOnly"):
             changes = {**changes, "pending_only": True}
-        if action == "request":
+        if action in {"request","connect_initiative"}:
             if self.dot_sending:
                 return
             self.dot_sending = True
@@ -341,7 +341,7 @@ class RuntimePanel(QObject):
     @Slot(str, object, object)
     def finish(self, key, future, unused):
         callback = self.pending.pop(key, None)
-        if key == "dot-request":
+        if key in {"dot-request","dot-connect_initiative"}:
             self.dot_sending = False
             self.dotChanged.emit()
         if key == "dot-settings":
@@ -1354,6 +1354,11 @@ class RuntimePanel(QObject):
         url = QUrl(href)
         if url.isValid() and url.scheme().lower() in {"http", "https"} and url.host() and not url.userInfo():
             QDesktopServices.openUrl(url)
+
+    @Slot()
+    def copyInitiativeSetup(self):
+        from marvin.dot.proactive import CONNECTION_PROMPT
+        self.copy(CONNECTION_PROMPT)
 
     @Slot(str)
     def copy(self, value):

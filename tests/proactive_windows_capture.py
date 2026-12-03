@@ -72,6 +72,7 @@ def capture(dest):
     ):
         access = LocalAccess()
         access.module("dot", True)
+        access.set_policy("dot_notify", "session")
         panel = RuntimePanel(Mock(), access, Path(directory), Mock(), Mock(), "")
         win = panel.window
         editor = None
@@ -294,12 +295,12 @@ def capture(dest):
                 task = dict(id="b"*32, task_id="a"*32, event_id="b"*32, state="succeeded", reason="explain_measurements",
                             created=now-300, finished=now-30, model="Codex", result="Изменение не потребовалось.")
                 initiative.pop("selected_discovery", None)
-                initiative.update(subscription=dict(subscribed=True), operations=queue, delegations=[task],
+                initiative.update(subscription=dict(subscribed=True,state="registered"), operations=queue, delegations=[task],
                                   discoveries=dict(items=[dict(sample, id="c"*32, state="new", updated=now), sample]),
                                   stats=dict(messages=1, research=1, delegations=1, new_findings=1, deferred_findings=1))
                 panel.dotChanged.emit()
                 panel.display(dict(pid=os.getpid(), modules=[dict(name=n,state="running") for n in ("dot","codex","system")],
-                                   counts=dict(active=2,running=2,primary_kind="verify_storage"), action_center=queue,
+                                   counts=dict(active=2,running=2,primary_kind="system_diagnostics",primary_category="storage"), action_center=queue,
                                    tunnel=dict(phase="connected",last_remote_request=stamp)))
                 panel.update_metrics(dict(cpu=18,ram=46,gpu=None,measuredAt=now,disksMeasuredAt=now-4,
                                           disks=[dict(system=True,free=214*1024**3,percent=55)]))
@@ -307,8 +308,23 @@ def capture(dest):
                 win.go("overview","",0)
                 QTest.qWait(240)
                 subtitle = visual_item(win,"assistantTaskDescription")
-                assert subtitle.property("visible") and subtitle.property("text") == "Проверка хранилищ  ·  ещё 1"
+                assert subtitle.property("visible") and subtitle.property("text") == "Анализ накопителей  ·  ещё 1"
                 assert win.grabWindow().save(str(target / "dashboard-running.png"))
+                panel.dot_data["subscribed"] = True
+                connection = visual_item(win,"initiativeConnection")
+                for stage, status in (
+                    ("permission",dict(subscribed=False,state="permission_error")),
+                    ("ask",dict(subscribed=False,state="idle")),
+                    ("approve",dict(subscribed=False,state="waiting_approval",pending_url="https://example.org/dot")),
+                    ("verify",dict(subscribed=False,state="verifying")),
+                    ("ready",dict(subscribed=True,state="registered")),
+                ):
+                    initiative["subscription"] = status
+                    panel.dotChanged.emit()
+                    QTest.qWait(120)
+                    assert connection.property("stage") == stage, (profile,stage,connection.property("stage"))
+                    if stage in ("ask","approve"):
+                        assert win.grabWindow().save(str(target / ("connect-" + stage + ".png")))
                 win.showFullScreen()
                 QTest.qWait(280)
                 assert win.grabWindow().save(str(target / "dashboard-fullscreen.png"))

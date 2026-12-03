@@ -11,14 +11,6 @@ var findingStates = {new:"Новая находка", deferred:"Отложена
 var icons = {message:"chat-text", research:"magnifying-glass", finding:"magnifying-glass", codex:"codex-branch", event:"pulse", operation:"shield-check"}
 var titles = {message:"Сообщение Dot", research:"Исследование", finding:"Находка", codex:"Задача Codex", event:"Событие", operation:"Операция"}
 
-function delivery(sub) {
-    if (!sub) return "Доставка · нет данных"
-    const states = {expired:"Срок подписки истёк", verifying:"Проверка получателя", waiting_approval:"Ожидает разрешения",
-                    delivery_error:"Ошибка доставки", external_error:"Получатель недоступен", restore_required:"Требуется подключение",
-                    permission_error:"Доступ к доставке закрыт"}
-    return states[sub.state] || (sub.subscribed ? "Доставка подключена" : "Доставка не подключена")
-}
-
 function operationTitle(op) {
     return (op.plan.rollback_of ? "Восстановление значения" : "Изменение значения") +
            (op.plan.scope === "user" ? " в реестре пользователя" : " в системном реестре")

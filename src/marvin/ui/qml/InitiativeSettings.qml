@@ -98,7 +98,7 @@ GridLayout {
             CategorySet { title: "Важные категории"; setting: "priority_categories" }
             MarvinButton {
                 id: accessButton
-                property bool expanded: false
+                property bool expanded: form.scope.sub.state === "permission_error"
                 text: expanded ? "Скрыть разрешения" : "Настроить разрешения"
                 glyph: "key"; onClicked: expanded = !expanded
             }

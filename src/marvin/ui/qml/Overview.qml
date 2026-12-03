@@ -93,6 +93,12 @@ ColumnLayout {
             Txt { Layout.fillWidth: true; size: 13; color: Theme.muted
                 text: panel.hardware.measuredAt ? "Измерено " + Theme.observationTime(panel.hardware.measuredAt*1000) +
                       (overview.disk && panel.hardware.disksMeasuredAt ? " · диск " + Theme.stamp(panel.hardware.disksMeasuredAt*1000) : "") : "Время измерения недоступно" }
+            Txt {
+                Layout.fillWidth: true; size: 13; color: Theme.muted
+                visible: !!panel.state.system_snapshot?.completed_at
+                text: visible ? "Сохранённый снимок · " + Theme.job("system_diagnostics",panel.state.system_snapshot.category) +
+                                " · " + Theme.observationTime(panel.state.system_snapshot.completed_at) : ""
+            }
             Repeater {
                 model: (overview.initiative.history || []).filter(e => e.category === "system" && ["waiting","delivered"].includes(e.state) && e.priority > 0 && e.expires > shell.eventClock/1000).slice(0,2)
                 Txt { required property var modelData; Layout.fillWidth: true; color: Theme.amber; text: "Предупреждение System · " + Theme.observationTime(modelData.observed*1000) }
@@ -109,9 +115,9 @@ ColumnLayout {
                     Txt { Layout.fillWidth: true; strong: true; text: View.modes.find(m => m[0] === overview.initiative.policy?.level)?.[1] || "Режим неизвестен" }
                     Txt { Layout.fillWidth: true; size: 14; color: Theme.muted
                         text: ({disabled:"Dot выключен",error:"Dot недоступен",pending:"Отправка запроса",running:"В работе",unread:"Новый брифинг",sent:"Ожидает ответа",answered:"Ответ получен",waiting:"Ожидает брифинг",idle:"Готов"})[shell.dotActivity] || "Нет данных" }
-                    Txt { Layout.fillWidth: true; size: 14; color: Theme.muted; text: View.delivery(overview.initiative.subscription) }
                 }
             }
+            InitiativeConnection { Layout.fillWidth: true }
             Txt { Layout.fillWidth: true; size: 14; text: "Исследования за сутки  " + (overview.stats.research ?? "—") +
                 "    Новые  " + (overview.stats.new_findings ?? "—") + "    Отложены  " + (overview.stats.deferred_findings ?? "—") }
             Txt { visible: !!overview.latestProposal; Layout.fillWidth: true; text: overview.latestProposal; maximumLineCount: 2; elide: Text.ElideRight }

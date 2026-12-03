@@ -30,15 +30,3 @@ CORE_SCHEMA = (
                 event_id TEXT UNIQUE NOT NULL, source TEXT NOT NULL, observed REAL NOT NULL, reason TEXT NOT NULL)"""),
         ),
     )
-
-SYSTEM_SCHEMA = (
-        0x4D5603,
-        (
-            (
-                "CREATE TABLE module_health (module TEXT PRIMARY KEY, started TEXT NOT NULL)",
-            ),
-            (
-                "CREATE TABLE marker_recovery (operation_id TEXT NOT NULL, digest TEXT NOT NULL, slot TEXT NOT NULL, before_value INTEGER, PRIMARY KEY(operation_id,slot))",
-            ),
-        ),
-    )

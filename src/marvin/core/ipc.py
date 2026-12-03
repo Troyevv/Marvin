@@ -106,7 +106,7 @@ class DotCommand(RetryComponent):
     action: Literal[
         "read", "settings", "test", "seen", "request", "cancel", "approve_callback", "request_history",
         "refresh_briefing", "approve_briefing", "forget_briefing", "forget_callback", "briefing_noticed", "initiative_settings", "initiative_page", "approve_initiative",
-        "forget_initiative", "follow_initiative", "cancel_delegation", "discovery_details", "discovery_defer", "discovery_delete", "discovery_send", "discovery_page"
+        "forget_initiative", "connect_initiative", "follow_initiative", "cancel_delegation", "discovery_details", "discovery_defer", "discovery_delete", "discovery_send", "discovery_page"
     ]
     key: str = Field("", max_length=2048)
     changes: dict = Field(default_factory=dict)

@@ -54,10 +54,8 @@ ColumnLayout {
                 ColumnLayout {
                     Layout.fillWidth: true; spacing: 3
                     Txt { Layout.fillWidth: true; strong: true; size: 19; text: hub.mode?.[1] || "Режим неизвестен" }
-                    Txt { Layout.fillWidth: true; color: Theme.muted
-                        text: !hub.controller.dotOn ? "Dot выключен" : hub.p.paused_until > Date.now()/1000 ? "Инициатива на паузе" :
-                              View.delivery(hub.snapshot.subscription) }
-                    MarvinButton { visible: !!hub.sub.pending_url; text: "Проверить получателя"; onClicked: shell.initiativeSection = 2 }
+                    Txt { visible: hub.p.paused_until > Date.now()/1000; text: "Инициатива на паузе"; color: Theme.amber }
+                    InitiativeConnection { Layout.fillWidth: true }
                 }
                 Txt { Layout.fillWidth: true; color: Theme.muted; text: "За 24 часа   ·   Сообщения  " + (proposals.stats.messages ?? "—")
                       + "   ·   Исследования  " + (proposals.stats.research ?? "—") + "   ·   Codex  " + (proposals.stats.delegations ?? "—") }

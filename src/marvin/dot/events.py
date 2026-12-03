@@ -505,7 +505,7 @@ class Requests(EventSubscription):
             return await self.briefings.rpc(method, params)
         return await super().rpc(method, params)
 
-    async def submit(self, question, *, parent_event_id=None):
+    async def submit(self, question, *, parent_event_id=None, initiative_setup=False):
         if not isinstance(question,str) or not 0 < len(question.strip()) <= 500:
             raise ValueError("invalid_argument")
         self.reconcile()
@@ -517,6 +517,15 @@ class Requests(EventSubscription):
         created = time.time()
 
         def insert(db):
+            if initiative_setup:
+                self.check("dot_proactive")
+                self.check("dot_notify")
+                existing = db.execute(
+                    "SELECT id FROM requests WHERE id=? AND state IN ('pending','sent','running') AND expires>?",
+                    (get(db, "initiative_setup_request", None), created),
+                ).fetchone()
+                if existing:
+                    return existing["id"]
             if parent_event_id and not db.execute("SELECT 1 FROM significant_events WHERE id=? AND message_id IS NOT NULL",(parent_event_id,)).fetchone():
                 raise ValueError("source_unavailable")
             db.execute(
@@ -535,7 +544,13 @@ class Requests(EventSubscription):
                 (key, self.device, created, created + 120, "pending", question,parent_event_id),
             )
 
-        await asyncio.to_thread(self.service.store.run, insert)
+            if initiative_setup:
+                put(db, "initiative_setup_request", key)
+            return key
+
+        saved = await asyncio.to_thread(self.service.store.run, insert)
+        if saved != key:
+            return saved
         self.tokens = {k: v for k, v in self.tokens.items() if v[1] > created}
         self.tokens[key] = (token, created + 120, sub.id, sub.epoch)
         await asyncio.to_thread(self.service.record, "request.created", key)

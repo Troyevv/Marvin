@@ -186,6 +186,11 @@ class Management:
     async def dot_panel(self, cmd):
         briefings = self.requests.briefings
         engine = self.requests.proactive
+        if cmd.action == "connect_initiative":
+            from .dot.proactive import CONNECTION_PROMPT
+            status = engine.describe()
+            if status["state"] not in {"registered", "approved", "verifying"} and not status["pending_url"]:
+                await self.requests.submit(CONNECTION_PROMPT, initiative_setup=True)
         if cmd.action in {"discovery_defer","discovery_delete","discovery_send"}:
             await asyncio.to_thread(engine.discoveries.decide,cmd.key,cmd.action.removeprefix("discovery_"))
         if cmd.action == "initiative_settings":
@@ -350,6 +355,7 @@ class Management:
                 )
                 center = await asyncio.to_thread(self.jobs.operations.center, True)
                 counts = await asyncio.to_thread(self.jobs.dashboard_counts)
+                last_diagnostic = getattr(self.registry.modules.get("system"), "dashboard_snapshot", None)
                 return {
                     "retention": await asyncio.to_thread(history.settings),
                     "storage": sizes,
@@ -366,6 +372,7 @@ class Management:
                     "tunnel": tunnel,
                     "modules": [self.module_status(m) for m in self.registry.modules.values()],
                     "counts": dict(counts, pending=center["pending"]),
+                    "system_snapshot": await asyncio.to_thread(last_diagnostic) if last_diagnostic else None,
                     "jobs": await asyncio.to_thread(self.jobs.recent),
                     "helper": self.components.status(),
                     "policy_problem": self.windows.access.policy_problem,

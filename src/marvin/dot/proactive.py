@@ -20,6 +20,12 @@ from .events import EventSubscription
 from .service import get, put
 
 NAME = "marvin.context.significant_event"
+CONNECTION_PROMPT = (
+    "Подключи отдельную событийную задачу Dot к Marvin для события marvin.context.significant_event. "
+    "Когда приходит значимое событие, исследуй его в пределах разрешений и сообщи пользователю через "
+    "Rich Response, если есть полезный результат. Используй событийный триггер без расписания. "
+    "Если регистрация триггера в этой среде недоступна, сообщи об этом. Для подключения не запускай Codex или операции."
+)
 Category = Literal[
     "development", "games", "system", "news", "everyday", "calendar", "tasks"
 ]
@@ -507,8 +513,13 @@ class SignificantEvents(EventSubscription):
 
     def snapshot(self):
         def read(db):
+            setup = db.execute(
+                "SELECT id, state, created, expires FROM requests WHERE id=?",
+                (get(db, "initiative_setup_request", None),),
+            ).fetchone()
             return dict(
                 policy=policy(db).model_dump(),
+                setup_request=dict(setup) if setup else None,
                 history=[
                     dict(row)
                     for row in db.execute(

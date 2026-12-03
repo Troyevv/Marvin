@@ -86,7 +86,16 @@ class IntegratedProfile(unittest.TestCase):
             initiative = {"dot_get_discovery_scope","dot_begin_research","dot_complete_research","dot_investigate_event","dot_propose_probe_operation","dot_get_delegation_availability",
                           "dot_delegate_event","dot_get_delegation","dot_cancel_delegation"}
             self.assertTrue(initiative <= catalogue.keys())
-            self.assertEqual(len(catalogue.keys() - initiative), 41)
+            diagnostics = {"system_collect_snapshot", "system_get_snapshot",
+                           "system_list_snapshots", "system_get_observations"}
+            from jsonschema import validate
+            published = json.loads((self.source.parent / "docs/integration/system-tools.json").read_text(encoding="utf8"))
+            self.assertEqual(diagnostics, set(published["tools"]))
+            for name in diagnostics:
+                self.assertEqual(catalogue[name], published["tools"][name])
+                validate(published["examples"][name], catalogue[name]["inputSchema"])
+            self.assertTrue(diagnostics <= catalogue.keys())
+            self.assertEqual(len(catalogue.keys() - initiative - diagnostics), 41)
             transition = ipc.request(self.profile, "module", name="codex", running=False, wait=False)
             self.assertEqual(transition["state"], "stopping")
             self.assertNotIn("codex_analyze_screenshot", tools())

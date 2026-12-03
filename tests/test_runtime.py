@@ -179,7 +179,7 @@ class ServicesTest(unittest.IsolatedAsyncioTestCase):
             "UPDATE jobs SET state='running' WHERE id IN (?,?,?)", (oldest, next_job, other)
         ))
         self.assertEqual(self.jobs.dashboard_counts(), {
-            "active": 3, "running": 2, "finished": 0, "primary_kind": "backup"
+            "active": 3, "running": 2, "finished": 0, "primary_kind": "backup", "primary_category": None
         })
         core.run(lambda db: db.execute("UPDATE jobs SET state='succeeded' WHERE id=?", (oldest,)))
         self.assertEqual(self.jobs.dashboard_counts()["primary_kind"], "verify_storage")
