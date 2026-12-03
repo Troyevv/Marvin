@@ -259,8 +259,18 @@ class Flight(unittest.TestCase):
         )
         card = next(c for c in page["cards"] if c["category"] == "missions")
         self.assertIn({"label": "Сдача", "value": "Galileo"}, card["facts"])
-        self.assertTrue(any(c["title"] == "Сеанс завершён" for c in page["cards"]))
+        summary = next(c for c in page["cards"] if c["title"] == "Сеанс завершён")
+        self.assertIn(
+            {"label": "По известным операциям", "value": "220 CR"},
+            summary["instrument"]["readings"],
+        )
         self.assertFalse(page["dashboard"]["fresh"])
+
+    def test_session_without_known_transactions_omits_credit_total(self):
+        self.append(("Shutdown", {}))
+        summary = self.page()["cards"][0]
+        self.assertEqual(summary["instrument"]["readings"], [])
+        self.assertEqual(summary["instrument"]["value"], "0")
 
     def test_single_candidate_id_is_not_a_count_and_rank_is_named(self):
         self.append(

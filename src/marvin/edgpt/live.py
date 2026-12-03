@@ -235,20 +235,22 @@ class Cockpit:
                 "SELECT sum(amount) FROM ledger l JOIN journal_order j ON j.seq=l.seq WHERE edition=? AND scope=? AND session=? AND j.ordering<=?",
                 (*base, c["session"], c["ordering"]),
             ).fetchone()
+            finances = (
+                [fact("По известным операциям", number(credits, " CR"))]
+                if credits is not None
+                else []
+            )
             card = Card(
                 "commander",
                 "Сеанс завершён",
-                facts=[
-                    fact("Гиперпрыжки", jumps),
-                    fact("Учтённые операции", number(credits, " CR")),
-                ],
+                facts=[fact("Гиперпрыжки", jumps), *finances],
                 instrument=Instrument(
                     "session",
                     "clock",
                     "ГИПЕРПРЫЖКИ",
                     number(jumps),
                     state="Сеанс закрыт",
-                    readings=[fact("Учтено", number(credits, " CR"))],
+                    readings=finances,
                 ),
             )
         else:
