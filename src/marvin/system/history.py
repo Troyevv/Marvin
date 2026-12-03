@@ -2,9 +2,10 @@
 
 import hashlib
 import json
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 from marvin.core.models import now
+from . import observation_api
 from .collect import ROW
 from .contracts import (
     Disk,
@@ -25,42 +26,53 @@ def opaque(*parts):
 
 def evidence(row):
     values = {metric.name: metric.value for metric in row.metrics}
-    at, transition = row.observed_at, "point"
+    at, transition = row.observed_at, "measurement"
     if isinstance(row, Disk) and row.kind == "volume" and row.device_id:
         free, total = values.get("free"), values.get("capacity")
         if free is None or total is None or not 0 <= free <= total or total == 0:
             return None
         kind, subject = "system.volume_space", row.device_id
-        facts, transition = {"free_bytes": free, "capacity_bytes": total}, "updated"
+        facts = {"free_bytes": free, "capacity_bytes": total}
     elif row.kind == "cpu" and values.get("cpu_min_interval_load") is not None:
         minimum, duration = (
             values["cpu_min_interval_load"],
             values.get("cpu_sample_duration"),
         )
-        if duration is None or not 30 <= duration <= 40 or minimum < 90:
+        if duration is None or not 30 <= duration <= 40:
             return None
         kind, subject = "system.cpu_load", "total"
         facts = {"minimum_percent": minimum, "interval_seconds": duration}
     elif isinstance(row, Event) and row.level in (1, 2):
-        at = row.event_time
+        at, transition = row.event_time, "point"
+        if row.observed_at < at or row.observed_at >= at + timedelta(minutes=15):
+            return None
         kind, subject = "system.log_error", row.name
         facts = {"event_id": row.event_id, "level": row.level}
     elif (
         isinstance(row, Disk)
         and row.device_id
-        and row.health in ("Warning", "Unhealthy")
+        and row.health in ("Healthy", "Warning", "Unhealthy")
     ):
         kind, subject = "system.disk_health", row.device_id
         facts = {"health": row.health}
     else:
         return None
-    subject_id = opaque(row.source, subject)
+    # Record IDs can restart when a Windows log is cleared. Point events identify
+    # the individual header, so an unrelated new record cannot clear its episode.
+    subject_id = (
+        opaque(row.source, subject, at.isoformat(), row.record_id)
+        if isinstance(row, Event)
+        else opaque(row.source, subject)
+    )
+    position = (at - datetime(1970, 1, 1, tzinfo=UTC)) // timedelta(microseconds=1)
     return Evidence(
         kind=kind,
         subject_id=subject_id,
         observed_at=at,
         expires_at=at + timedelta(minutes=15),
         transition=transition,
+        historical=False,
+        position=position,
         facts=facts,
         source_event_id=opaque(
             kind, subject_id, at.isoformat(), getattr(row, "record_id", None)
@@ -94,14 +106,16 @@ def save(db, identifier, category, reports, rows, authorize):
             for i, row in enumerate(rows)
         ),
     )
-    observations = (item for row in rows if (item := evidence(row)) is not None)
-    db.executemany(
-        "INSERT INTO diagnostic_evidence VALUES(?,?,?)",
-        (
-            (identifier, i, item.model_dump_json())
-            for i, item in enumerate(observations)
-        ),
-    )
+    ordinal = 0
+    for row in rows:
+        item = evidence(row)
+        if item is not None:
+            db.execute(
+                "INSERT INTO diagnostic_evidence VALUES(?,?,?)",
+                (identifier, ordinal, item.model_dump_json()),
+            )
+            observation_api.record(db, item)
+            ordinal += 1
     expired = db.execute(
         "SELECT id FROM diagnostic_snapshots WHERE category=? ORDER BY seq DESC LIMIT -1 OFFSET ?",
         (category, RETAIN_PER_CATEGORY),

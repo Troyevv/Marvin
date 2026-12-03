@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from importlib import import_module
 import logging
 from .catalog import CATALOG, Manifest
+from .models import now
 from .vision import VisionProviders
 from .storage import audit
 
@@ -62,6 +63,24 @@ class Module:
             "state": self.state,
             "error": self.error,
         }
+
+
+class System(Module):
+    def __init__(self, store):
+        super().__init__(CATALOG.modules["system"], {})
+        self.store = store
+
+    async def start(self):
+        if self.store is None:
+            raise RuntimeError("storage_unavailable")
+        if self.state != "running":
+            await asyncio.to_thread(
+                self.store.run,
+                lambda db: db.execute(
+                    "INSERT OR REPLACE INTO module_health VALUES ('system',?)", (now(),)
+                ),
+            )
+            await super().start()
 
 
 class DesktopModule(Module):

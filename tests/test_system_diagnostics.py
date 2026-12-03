@@ -15,7 +15,7 @@ from marvin.core.modules import EventBus, Registry
 from marvin.core.storage import Store
 from marvin.mcp.access import LocalAccess
 from marvin.mcp.gateway import Gateway
-from marvin.system import history
+from marvin.system import history, observation_api
 from marvin.system.collect import read_lines
 from marvin.system.contracts import Disk, Event, EventFilter, Hardware, SourceReport
 from marvin.system.sources import SOURCES
@@ -42,6 +42,7 @@ class Diagnostics(unittest.IsolatedAsyncioTestCase):
         )
         await self.jobs.start()
         self.addAsyncCleanup(self.jobs.stop)
+        self.addAsyncCleanup(self.system.stop)
 
     async def finish(self, identifier, timeout=6):
         async with asyncio.timeout(timeout):
@@ -301,13 +302,13 @@ class Diagnostics(unittest.IsolatedAsyncioTestCase):
         cpu.metrics[1].value = 30.1
         self.assertEqual(history.evidence(cpu).kind, "system.cpu_load")
         cpu.metrics[0].value = 89
-        self.assertIsNone(history.evidence(cpu))
+        self.assertEqual(history.evidence(cpu).facts.minimum_percent, 89)
         event = Event(
             kind="event",
             name="provider",
             source="event",
             observed_at=at,
-            event_time=at - timedelta(minutes=20),
+            event_time=at - timedelta(minutes=2),
             record_id=19,
             event_id=4,
             level=2,
@@ -315,9 +316,66 @@ class Diagnostics(unittest.IsolatedAsyncioTestCase):
         first = history.evidence(event)
         event.observed_at += timedelta(minutes=1)
         self.assertEqual(first, history.evidence(event))
-        self.assertLess(first.expires_at, at)
+        self.assertGreater(first.expires_at, at)
+        event.observed_at += timedelta(minutes=20)
+        self.assertIsNone(history.evidence(event))
         event.level = 4
         self.assertIsNone(history.evidence(event))
+
+    @unittest.skipUnless(
+        observation_api.EventKind, "requires the shared Core contract from #58"
+    )
+    async def test_shared_outbox_receipt(self):
+        from marvin.core.observations import Receipt
+
+        at = datetime.now(UTC)
+        row = Disk(
+            kind="volume",
+            name="test",
+            device_id="test-volume",
+            observed_at=at,
+            source="volumes",
+            metrics=[
+                {"name": "free", "value": 5, "unit": "bytes"},
+                {"name": "capacity", "value": 100, "unit": "bytes"},
+            ],
+        )
+        db = self.stores["system"]
+
+        def collect():
+            return db.run(history.save, "d" * 32, "storage", [], [row], lambda: None)
+
+        await asyncio.to_thread(collect)
+
+        def status():
+            return db.run(
+                lambda cx: cx.execute(
+                    "SELECT status FROM observation_outbox"
+                ).fetchone()[0]
+            )
+
+        self.assertEqual(status(), "pending")
+        acknowledgements = []
+
+        def receive(owner, kind, event):
+            acknowledgements.append((owner, kind.name, event))
+            return Receipt(status="accepted", event_id="0" * 32)
+
+        self.registry.observation_receiver = receive
+        self.system.changed.set()
+        async with asyncio.timeout(3):
+            while status() == "pending":
+                await asyncio.sleep(0.02)
+        self.assertEqual(status(), "delivered")
+        self.assertEqual(len(acknowledgements), 1)
+        owner, kind, event = acknowledgements[0]
+        self.assertEqual(
+            (owner, kind, event.transition),
+            ("system", "system.volume_space", "measurement"),
+        )
+        self.assertEqual(event.facts, {"free_bytes": 5, "capacity_bytes": 100})
+        self.assertGreater(event.position, 0)
+        self.assertFalse(event.historical)
 
     async def test_native_windows_sources(self):
         if sys.platform != "win32":

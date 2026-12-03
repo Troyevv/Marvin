@@ -5,6 +5,8 @@ from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
+from .observation_api import Facts
+
 Category = Literal[
     "hardware",
     "resources",
@@ -203,23 +205,23 @@ class SourceReport(Model):
     unavailable_fields: list[UnavailableField] = Field(default_factory=list)
 
 
-class VolumeFacts(Model):
+class VolumeFacts(Facts):
     free_bytes: int
     capacity_bytes: int
 
 
-class LoadFacts(Model):
+class LoadFacts(Facts):
     minimum_percent: float
     interval_seconds: float
 
 
-class ErrorFacts(Model):
+class ErrorFacts(Facts):
     event_id: int
     level: int
 
 
-class HealthFacts(Model):
-    health: Literal["Warning", "Unhealthy"]
+class HealthFacts(Facts):
+    health: Literal["Healthy", "Warning", "Unhealthy"]
 
 
 class Evidence(Model):
@@ -234,7 +236,9 @@ class Evidence(Model):
     ]
     observed_at: AwareDatetime
     expires_at: AwareDatetime
-    transition: Literal["point", "updated"]
+    transition: Literal["point", "measurement"]
+    position: Annotated[int, Field(ge=0, le=2**63 - 1)]
+    historical: bool
     facts: VolumeFacts | LoadFacts | ErrorFacts | HealthFacts
     parent_event_id: None = None
 

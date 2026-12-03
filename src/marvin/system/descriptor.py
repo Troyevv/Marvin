@@ -1,5 +1,7 @@
 from marvin.core.contract import Manifest, Permission
 
+from . import observation_api
+
 SYSTEM_SCHEMA = (
     0x4D5603,
     (
@@ -15,6 +17,15 @@ SYSTEM_SCHEMA = (
             "CREATE TABLE diagnostic_rows (snapshot TEXT NOT NULL, ordinal INTEGER NOT NULL, label TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(snapshot,ordinal)) WITHOUT ROWID",
             "CREATE TABLE diagnostic_evidence (snapshot TEXT NOT NULL, ordinal INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(snapshot,ordinal)) WITHOUT ROWID",
         ),
+        (
+            observation_api.OUTBOX_SCHEMA,
+            # Evidence retained from an earlier R3.1 preview is historical.
+            """UPDATE diagnostic_evidence SET payload=json_set(payload,
+                '$.position', (SELECT seq FROM diagnostic_snapshots WHERE id=snapshot),
+                '$.historical', json('true'), '$.transition',
+                CASE json_extract(payload,'$.kind') WHEN 'system.log_error' THEN 'point' ELSE 'measurement' END)
+                WHERE json_type(payload,'$.position') IS NULL""",
+        ),
     ),
 )
 
@@ -25,6 +36,7 @@ DESCRIPTOR = Manifest(
     builtin=True,
     schema=SYSTEM_SCHEMA,
     provider="marvin.system.module",
+    **observation_api.manifest_fields(),
     permissions=(
         Permission("operations", "Планы системных операций", "control"),
         Permission(

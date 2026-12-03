@@ -106,8 +106,8 @@ def register(mcp, system):
         category: Category, snapshot_id: Id, offset: Offset = 0, limit: Limit = 20
     ) -> DiagnosticResult[EvidencePage]:
         """Read local evidence from this snapshot for a proactive consumer. Volume space
-        reports measured bytes. CPU evidence requires six consecutive five-second intervals
-        at or above 90 percent. Critical/error event headers and storage warnings are
+        reports measured bytes. CPU evidence includes the minimum of six consecutive five-second intervals.
+        The consumer applies its own load threshold. Critical/error event headers and storage warnings are
         observations, not causal diagnoses. IDs and expiration survive retries. No notification
         or action is triggered. Same category grants and paging as system_get_snapshot."""
         data = await system.read(

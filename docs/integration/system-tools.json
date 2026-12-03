@@ -1740,7 +1740,7 @@
     },
     "system_get_observations": {
       "name": "system_get_observations",
-      "description": "Read local evidence from this snapshot for a proactive consumer. Volume space\n        reports measured bytes. CPU evidence requires six consecutive five-second intervals\n        at or above 90 percent. Critical/error event headers and storage warnings are\n        observations, not causal diagnoses. IDs and expiration survive retries. No notification\n        or action is triggered. Same category grants and paging as system_get_snapshot.",
+      "description": "Read local evidence from this snapshot for a proactive consumer. Volume space\n        reports measured bytes. CPU evidence includes the minimum of six consecutive five-second intervals.\n        The consumer applies its own load threshold. Critical/error event headers and storage warnings are\n        observations, not causal diagnoses. IDs and expiration survive retries. No notification\n        or action is triggered. Same category grants and paging as system_get_snapshot.",
       "inputSchema": {
         "properties": {
           "category": {
@@ -1851,10 +1851,20 @@
               "transition": {
                 "enum": [
                   "point",
-                  "updated"
+                  "measurement"
                 ],
                 "title": "Transition",
                 "type": "string"
+              },
+              "position": {
+                "maximum": 9223372036854775807,
+                "minimum": 0,
+                "title": "Position",
+                "type": "integer"
+              },
+              "historical": {
+                "title": "Historical",
+                "type": "boolean"
               },
               "facts": {
                 "anyOf": [
@@ -1886,6 +1896,8 @@
               "observed_at",
               "expires_at",
               "transition",
+              "position",
+              "historical",
               "facts"
             ],
             "title": "Evidence",
@@ -1929,6 +1941,7 @@
             "properties": {
               "health": {
                 "enum": [
+                  "Healthy",
                   "Warning",
                   "Unhealthy"
                 ],

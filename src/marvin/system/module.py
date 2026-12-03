@@ -3,14 +3,14 @@
 import asyncio
 from contextlib import suppress
 from threading import Event
+from datetime import UTC, datetime
+import logging
 
-from marvin.core.modules import Module
-from marvin.core.models import now
+from marvin.core.modules import System
 from marvin.core.storage import audit
-from . import history
+from . import history, observation_api
 from .collect import collect
 from .contracts import EventFilter
-from .descriptor import DESCRIPTOR
 from .sources import SOURCES
 
 KIND = "system_diagnostics"
@@ -24,29 +24,67 @@ def grant_for(category):
     return "system_inventory"
 
 
-class System(Module):
+class SystemDiagnostics(System):
     def __init__(self, context):
-        super().__init__(DESCRIPTOR, {})
-        self.store = context.stores.get("system")
+        super().__init__(context.stores.get("system"))
+        self.delivery = None
+        self.changed = asyncio.Event()
         self.jobs, self.bus, self.probe = context.jobs, context.bus, context.probe
         if self.jobs and self.probe:
             self.jobs.register_handler(KIND, self.execute)
 
     async def start(self):
-        if self.store is None:
-            raise ValueError("source_unavailable")
-        await asyncio.to_thread(
-            self.store.run,
-            lambda db: db.execute(
-                "INSERT OR REPLACE INTO module_health VALUES ('system',?)", (now(),)
-            ),
-        )
         await super().start()
+        if (
+            self.probe
+            and self.delivery is None
+            and getattr(self, "publish_observation", None)
+        ):
+            self.changed.set()
+            self.delivery = asyncio.create_task(self.deliver_observations())
 
     async def stop(self):
         await super().stop()
+        self.changed.set()
+        if self.delivery:
+            await self.delivery
+            self.delivery = None
         if self.jobs and self.probe:
             await asyncio.to_thread(self.jobs.cancel_provider, KIND)
+
+    async def deliver_observations(self):
+        def publish(item):
+            if datetime.now(UTC) >= item.expires_at:
+                raise ValueError("expired")
+            self.check("events" if item.kind == "system.log_error" else "storage")
+            return self.publish_observation(item)
+
+        while self.state == "running":
+            self.changed.clear()
+            try:
+                count = await asyncio.to_thread(
+                    observation_api.drain_outbox, self.store, publish
+                )
+                if count == 32:
+                    continue
+            except Exception as exc:
+                # A failed receiver must not fail the diagnostic or lose its pending receipt.
+                if not isinstance(exc, ValueError) or str(exc) not in {
+                    "unavailable",
+                    "queue_full",
+                    "permission_denied",
+                    "source_unavailable",
+                }:
+                    logging.getLogger(__name__).warning(
+                        "Observation delivery: %s", type(exc).__name__
+                    )
+                try:
+                    await asyncio.wait_for(self.changed.wait(), timeout=30)
+                except TimeoutError:
+                    pass
+                continue
+            if self.state == "running":
+                await self.changed.wait()
 
     def register_tools(self, gateway):
         if self.probe and self.jobs:
@@ -143,6 +181,7 @@ class System(Module):
                 await writing
             raise
         self.bus.publish("system", seq)
+        self.changed.set()
         return {"snapshot_id": identifier}
 
     async def committed_observations(
@@ -176,4 +215,4 @@ class System(Module):
 
 
 def build(context):
-    return System(context)
+    return SystemDiagnostics(context)
