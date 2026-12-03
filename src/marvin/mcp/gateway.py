@@ -4,6 +4,9 @@ import asyncio
 import inspect
 from contextlib import contextmanager
 from uuid import uuid4
+from contextvars import ContextVar
+
+call_id = ContextVar("marvin_call_id", default=None)
 
 from mcp.server.fastmcp import FastMCP
 from mcp.types import CallToolResult, TextContent
@@ -108,7 +111,11 @@ class Gateway(FastMCP):
             if arguments and arguments.keys() - self.parameters[name]:
                 raise ValueError("invalid_argument")
             async with asyncio.timeout(40):
+                token = call_id.set(request_id)
+            try:
                 reply = await super().call_tool(name, arguments)
+            finally:
+                call_id.reset(token)
             self.probe.check(grant, epoch)
             success = not getattr(reply, "isError", False)
             if success:

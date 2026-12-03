@@ -120,6 +120,7 @@ class Operations:
 
     def page(self, cursor, limit):
         def fetch(db):
+            self.expire_waiting(db)
             rows = db.execute(
                 "SELECT rowid,id FROM operations WHERE rowid>? AND json_extract(manifest,'$.profile')=? ORDER BY rowid LIMIT ?",
                 (cursor, self.profile, limit + 1),

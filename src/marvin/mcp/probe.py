@@ -27,7 +27,7 @@ from marvin.core.tunnel import init_client_profile, launch_spec
 
 from .access import Grant, LocalAccess
 from .fixture import Fixture, FixtureState, Marker, Receipt, now
-from .gateway import Gateway
+from .gateway import Gateway, call_id
 from .window import ProbeWindow
 
 Key = Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{1,80}$")]
@@ -59,7 +59,7 @@ class Metadata(BaseModel):
 
 class Result[T](BaseModel):
     schema_version: Literal["1"] = "1"
-    request_id: str = Field(default_factory=lambda: uuid4().hex)
+    request_id: str = Field(default_factory=lambda: call_id.get() or uuid4().hex)
     status: Literal["ok"] = "ok"
     data: T
     meta: Metadata
