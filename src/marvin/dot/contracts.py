@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime
 from typing import Annotated, Literal, get_args
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import (
@@ -12,6 +13,8 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+
+from marvin.core.rich_response import RichResponse
 
 Category = Literal[
     "calendar", "system", "projects", "edgpt", "news", "tasks", "recommendations"
@@ -57,6 +60,25 @@ class Preferences(Contract):
     rule: Rule = Field(default_factory=Rule)
 
 
+class SourceLink(Contract):
+    label: str = Field(min_length=1, max_length=100)
+    url: str = Field(min_length=1, max_length=2048)
+
+    @field_validator("url")
+    @classmethod
+    def web_link(cls, value):
+        target = urlsplit(value)
+        if (
+            target.scheme not in {"https", "http"}
+            or not target.hostname
+            or target.username is not None
+            or target.password is not None
+            or any(c.isspace() or ord(c) < 32 or c == chr(92) for c in value)
+        ):
+            raise ValueError("invalid_argument")
+        return value
+
+
 class Card(Contract):
     category: Category
     title: str = Field(min_length=1, max_length=100)
@@ -66,6 +88,8 @@ class Card(Contract):
     severity: Severity = "info"
     availability: Literal["available", "last_known", "unavailable"] = "available"
     fresh_for_seconds: int = Field(3600, ge=1, le=86400)
+    rich_response: RichResponse | None = None
+    links: list[SourceLink] = Field(default_factory=list, max_length=8)
     event_ids: list[Key] = Field(default_factory=list, max_length=4)
 
 
@@ -113,6 +137,7 @@ class Event(Contract):
     severity: Severity
     observed_at: AwareDatetime | None
     received_at: AwareDatetime
+    valid_until: AwareDatetime | None
     freshness: Freshness
     revision: int
     completeness: Literal["complete", "partial"]

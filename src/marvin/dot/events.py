@@ -7,15 +7,20 @@ import hmac
 import http.client
 import ipaddress
 import json
+import logging
 import secrets
 import socket
 import ssl
 import time
+from collections import deque
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from urllib.parse import urlsplit
 from uuid import uuid4
 
+from marvin.core.config import Route
+
+from .callback_route import connection
 from .contracts import Contract, Key
 from .service import get, put
 from .subscription import SubscriptionFile
@@ -70,7 +75,8 @@ def destination(url):
     return parsed
 
 
-def post(sub, body, event_id, check):
+def post(sub, body, event_id, check, route=None):
+    check()
     target = destination(sub.url)
     addresses = socket.getaddrinfo(target.hostname, 443, type=socket.SOCK_STREAM)
     ips = [ipaddress.ip_address(a[4][0]) for a in addresses]
@@ -97,7 +103,7 @@ def post(sub, body, event_id, check):
     )
     # Pin the resolved public address; authenticate TLS using the original hostname.
     with (
-        socket.create_connection((str(ips[0]), 443), timeout=4) as sock,
+        connection(ips[0], route or Route()) as sock,
         ssl.create_default_context().wrap_socket(
             sock, server_hostname=target.hostname
         ) as tls,
@@ -122,8 +128,14 @@ def post(sub, body, event_id, check):
 
 
 class Requests:
-    def __init__(self, service, check, sender=post):
-        self.service, self.check, self.sender = service, check, sender
+    def __init__(self, service, check, sender=None):
+        self.service, self.check = service, check
+        self.route = Route
+        self.sender = sender or self.send_callback
+        self.diagnostics = deque(maxlen=32)
+        self.approval_changed = asyncio.Event()
+        self.approval_seconds = 22
+        self.verified_until = 0.0
         self.sub = None
         self.lock = asyncio.Lock()
         self.jobs = set()
@@ -154,6 +166,16 @@ class Requests:
 
         self.device = service.store.run(startup)
 
+    def send_callback(self, sub, body, event_id, check):
+        return post(sub, body, event_id, check, self.route())
+
+    def trace(self, stage, detail=""):
+        # Callers pass only protocol constants, route modes or numeric HTTP status.
+        self.diagnostics.appendleft(
+            dict(at=datetime.now(UTC).isoformat(), stage=stage, detail=detail)
+        )
+        logging.getLogger(__name__).info("Dot MCP Events %s %s", stage, detail)
+
     def approve(self, url):
         if not url or url != self.pending_url:
             raise ValueError("stale_target")
@@ -169,6 +191,8 @@ class Requests:
         self.parked = None
         self.approved_url = url
         self.pending_url = ""
+        self.trace("approval.granted")
+        self.approval_changed.set()
 
     def authorize(self, sub):
         if sub is None:
@@ -180,36 +204,68 @@ class Requests:
     async def rpc(self, method, params):
         epoch = self.check("dot_events")
         if method == "events/list":
+            self.trace("catalog.returned")
             return {"events": [DEFINITION]}
         if params.get("name") != NAME or params.get("arguments", {}) != {}:
+            self.trace("invalid.event_or_arguments")
             raise ValueError("invalid_argument")
         delivery = params.get("delivery")
         if not isinstance(delivery, dict) or delivery.get("mode") != "webhook":
+            self.trace("invalid.delivery")
             raise ValueError("invalid_argument")
         url = delivery.get("url", "")
-        destination(url)
+        try:
+            if not isinstance(url, str):
+                raise ValueError("invalid_argument")
+            destination(url)
+        except ValueError:
+            self.trace("invalid.callback_url")
+            raise ValueError("invalid_argument") from None
+        if method == "events/unsubscribe" and self.pending_url == url:
+            self.pending_url = self.approved_url = ""
+            self.approval_changed.set()
         async with self.lock:
             if method == "events/unsubscribe":
                 if (self.sub and self.sub.url == url) or (
                     self.parked and self.parked["url"] == url
                 ):
                     self.reset()
+                self.trace("unsubscribe.complete")
                 return {}
             if method != "events/subscribe":
                 raise ValueError("unsupported")
             secret = delivery.get("secret", "")
-            if not secret.startswith("whsec_"):
-                raise ValueError("invalid_argument")
-            key = base64.b64decode(secret[6:], validate=True)
-            if not 24 <= len(key) <= 64:
+            try:
+                if (
+                    not isinstance(secret, str)
+                    or not secret.startswith("whsec_")
+                    or len(secret) > 94
+                ):
+                    raise ValueError
+                key = base64.b64decode(secret[6:], validate=True)
+                if not 24 <= len(key) <= 64:
+                    raise ValueError
+            except ValueError:
+                self.trace("invalid.signing_key")
+                raise ValueError("invalid_argument") from None
+            ttl = params.get("ttlMs")
+            if ttl is not None and (type(ttl) != int or ttl <= 0):
+                self.trace("invalid.lifetime")
                 raise ValueError("invalid_argument")
             if self.candidate_epoch != epoch or self.approved_url != url:
                 self.pending_url, self.candidate_epoch = url, epoch
                 self.approved_url = ""
-                raise ValueError("approval_required")
-            ttl = params.get("ttlMs")
-            if ttl is not None and (type(ttl) != int or ttl <= 0):
-                raise ValueError("invalid_argument")
+                self.approval_changed.clear()
+                self.trace("approval.requested")
+                try:
+                    await asyncio.wait_for(
+                        self.approval_changed.wait(), self.approval_seconds
+                    )
+                except TimeoutError:
+                    raise ValueError("approval_required") from None
+                self.check("dot_events", epoch)
+                if self.approved_url != url or self.candidate_epoch != epoch:
+                    raise ValueError("permission_denied")
             expires = time.time() + min(3_600_000, ttl or 3_600_000) / 1000
             sid = (
                 "sub_"
@@ -223,6 +279,7 @@ class Requests:
                 or old.url != url
                 or old.epoch != epoch
                 or old.expires <= time.time()
+                or self.verified_until <= time.monotonic()
             ):
                 challenge = secrets.token_urlsafe(32)
                 deadline = time.monotonic() + 8
@@ -232,30 +289,72 @@ class Requests:
                     if self.approved_url != url or time.monotonic() >= deadline:
                         raise ValueError("timeout")
 
-                async with asyncio.timeout(8):
-                    status, raw = await asyncio.to_thread(
-                        self.sender,
-                        sub,
-                        {"type": "verification", "challenge": challenge},
-                        uuid4().hex,
-                        verify_access,
+                self.trace("challenge.started", self.route().mode)
+                try:
+                    async with asyncio.timeout(8):
+                        status, raw = await asyncio.to_thread(
+                            self.sender,
+                            sub,
+                            {"type": "verification", "challenge": challenge},
+                            uuid4().hex,
+                            verify_access,
+                        )
+                except TimeoutError:
+                    self.trace("challenge.timeout")
+                    raise
+                except socket.gaierror:
+                    self.trace("challenge.dns_error")
+                    raise ValueError("challenge_failed") from None
+                except ssl.SSLError:
+                    self.trace("challenge.tls_error")
+                    raise ValueError("challenge_failed") from None
+                except (OSError, http.client.HTTPException):
+                    self.trace("challenge.connection_error", self.route().mode)
+                    raise ValueError("challenge_failed") from None
+                self.trace("challenge.http_status", str(status))
+                try:
+                    echoed = json.loads(raw) if len(raw) <= 4096 else None
+                    valid = (
+                        isinstance(echoed, dict)
+                        and isinstance(echoed.get("challenge"), str)
+                        and hmac.compare_digest(
+                            echoed["challenge"].encode(), challenge.encode()
+                        )
                     )
-                if not 200 <= status < 300 or not hmac.compare_digest(
-                    json.loads(raw).get("challenge", ""), challenge
-                ):
+                except (ValueError, RecursionError):
+                    valid = False
+                if not 200 <= status < 300 or not valid:
+                    self.trace("challenge.rejected")
                     raise ValueError("challenge_failed")
+                self.trace("challenge.verified")
+                self.verified_until = time.monotonic() + 600
                 if old and old.id == sid and old.key != key and old.epoch == epoch:
                     sub.old_key, sub.rotate_until = old.key, time.time() + 30
             self.check("dot_events", epoch)
             if self.approved_url != url:
                 raise ValueError("permission_denied")
-            await asyncio.to_thread(self.file.save, sub)
-            self.check("dot_events", epoch)
+            try:
+                await asyncio.to_thread(self.file.save, sub)
+            except OSError:
+                self.trace("subscription.storage_error")
+                raise ValueError("storage_unavailable") from None
+            try:
+                self.check("dot_events", epoch)
+                if self.approved_url != url:
+                    raise ValueError("permission_denied")
+            except ValueError:
+                self.file.clear()
+                raise
             if old and old.key == key and old.epoch == epoch and old.url == url:
                 old.expires = expires
             else:
                 self.sub = sub
             self.service.record("subscribed", sid)
+            self.trace(
+                "subscription.refreshed"
+                if old and old.id == sid
+                else "subscription.saved"
+            )
             return {
                 "id": sid,
                 "refreshBefore": datetime.fromtimestamp(expires, UTC).isoformat(),
@@ -264,6 +363,8 @@ class Requests:
             }
 
     def reset(self, *, forget=True):
+        self.verified_until = 0.0
+        self.approval_changed.set()
         self.sub = None
         self.parked = None
         if forget:

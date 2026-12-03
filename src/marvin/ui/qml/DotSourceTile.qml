@@ -6,14 +6,24 @@ Rectangle {
     id: tile
     required property string category
     required property var entry
-    property bool stale: false
+    property bool selected: false
+    signal activated()
+    objectName: "category-" + category
+    activeFocusOnTab: true
+    Accessible.role: Accessible.Button
+    Accessible.name: Categories.labels[category] + " · " + stateLabel
+    Accessible.onPressAction: activated()
+    Keys.onSpacePressed: activated()
+    Keys.onReturnPressed: activated()
+    TapHandler { onTapped: tile.activated() }
+    HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
     property date clock
     readonly property color ink: Categories.colors[category] || Theme.blue
-    readonly property string stateLabel: !entry ? "Нет сведений" : entry.availability === "unavailable" ? "Недоступно" : !entry.observed_at ? "Время неизвестно" : stale || entry.availability === "last_known" || clock.getTime() - Date.parse(entry.observed_at) > (entry.fresh_for_seconds ?? 3600) * 1000 ? "Устарело" : "В сводке"
+    readonly property string stateLabel: Categories.observations[Categories.observation(entry, clock.getTime())]
     implicitWidth: 165
     implicitHeight: Math.max(100, contents.implicitHeight + 28)
     radius: 9
-    border.color: Qt.tint(Theme.border, Qt.rgba(ink.r, ink.g, ink.b, .27))
+    border.color: selected || activeFocus || hover.hovered ? ink : Qt.tint(Theme.border, Qt.rgba(ink.r, ink.g, ink.b, .27))
     gradient: Gradient {
         orientation: Gradient.Horizontal
         GradientStop {

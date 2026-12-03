@@ -89,6 +89,24 @@ ApplicationWindow {
         if (["failed", "expired", "interrupted"].includes(state)) return "error";
         return ["pending", "sent", "running", "answered"].includes(state) ? state : "idle";
     }
+    readonly property alias briefingScroll: scroller
+    property int dotTab: 0
+    function scrollBriefingTo(item) {
+        if (!item || passage.moving) return;
+        categoryScroll.stop();
+        scroller.cancelFlick();
+        const y = item.mapToItem(scroller.contentItem, 0, 0).y - 18;
+        const dest = Math.max(0, Math.min(scroller.contentHeight - scroller.height, y));
+        if (Theme.motion(item, true) && Math.abs(scroller.contentY - dest) > 2) {
+            categoryScroll.from = scroller.contentY;
+            categoryScroll.to = dest;
+            categoryScroll.start();
+        } else scroller.contentY = dest;
+    }
+    NumberAnimation {
+        id: categoryScroll
+        target: scroller; property: "contentY"; duration: 370; easing.type: Easing.InOutCubic
+    }
     readonly property real pageViewportWidth: Math.max(0, Math.min(scroller.width, width / zoom) - 2 * content.x)
     readonly property alias dotPassage: passage
     function readLatestBriefing() {
@@ -122,7 +140,7 @@ ApplicationWindow {
     Timer { id: waitDeadline; onTriggered: shell.finishWaiting() }
     Timer {
         interval: shell.waitingBriefing ? 600 : 4000; repeat: true
-        running: shell.visible && shell.visibility !== Window.Minimized && !shell.booting && ((shell.page === "overview" && shell.dotEnabled) || shell.page === "briefing" || shell.moduleId === "dot" || !!shell.lateAfter)
+        running: shell.visible && shell.visibility !== Window.Minimized && !shell.booting && (shell.dotEnabled || shell.page === "briefing" || shell.moduleId === "dot" || !!shell.lateAfter)
         onTriggered: panel.dotAction("read", shell.selectedBriefing, {})
     }
     Connections {
@@ -222,6 +240,7 @@ ApplicationWindow {
         if (dest === "settings")
             settingsTab = tab || 0;
         page = dest;
+        categoryScroll.stop();
         scroller.contentY = 0;
         updateMonitor();
     }
@@ -376,6 +395,7 @@ ApplicationWindow {
                 }
             Flickable {
                 id: scroller
+                onMovementStarted: categoryScroll.stop()
                 objectName: "pageScroll"
                 x: workspace.rail ? nav.width : 0
                 y: workspace.rail ? 0 : nav.height
@@ -397,6 +417,16 @@ ApplicationWindow {
                         visible: shell.checkBriefing
                         DotSync { phase:"reading"; compact:true; Layout.preferredWidth:48; Layout.preferredHeight:38 }
                         Txt { text: "Чтение настроек и сохранённого брифинга…"; color: Theme.muted }
+                    }
+                    Notice {
+                        Layout.fillWidth: true
+                        visible: !!panel.dot.pending_url && !(shell.moduleId === "dot" && shell.dotTab === 3)
+                        warning: true
+                        message: "Получатель событий запрашивает разрешение на обратное HTTPS-соединение."
+                        MarvinButton {
+                            text: "Проверить адрес"
+                            onClicked: { shell.dotTab = 3; shell.go("modules", "dot"); }
+                        }
                     }
                     Notice {
                         Layout.fillWidth: true

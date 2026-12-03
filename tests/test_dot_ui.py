@@ -4,9 +4,34 @@ import os
 import subprocess
 import sys
 import unittest
+from pathlib import Path
 
 
 class BriefingUITest(unittest.TestCase):
+    def test_rich_category_navigation_and_source_links(self):
+        for profile in ("marvin", "covas"):
+            with self.subTest(profile=profile):
+                run = subprocess.run(
+                    [
+                        sys.executable,
+                        str(Path(__file__).with_name("dot_rich_evidence.py")),
+                        profile,
+                    ],
+                    env=os.environ
+                    | {"QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+                    capture_output=True,
+                    text=True,
+                    timeout=40,
+                )
+                self.assertEqual(run.returncode, 0, run.stderr)
+                for marker in (
+                    "TypeError:",
+                    "ReferenceError:",
+                    "Cannot assign",
+                    "Binding loop",
+                ):
+                    self.assertNotIn(marker, run.stderr)
+
     def test_pages_and_startup_policy(self):
         child = subprocess.run(
             [sys.executable, __file__],

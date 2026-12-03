@@ -175,6 +175,9 @@ class Management:
             else "unknown",
         }
         data["enabled"] = self.registry.modules["dot"].state == "running"
+        data["registration"] = list(self.requests.diagnostics)
+        data["tunnel_version"] = (self.observed or {}).get("client_version")
+        data["callback_route"] = self.settings.route.mode
         data["pending_url"] = self.requests.pending_url
         try:
             self.requests.authorize(self.requests.sub)
@@ -458,6 +461,8 @@ async def run(profile, headless, port):
         windows.tunnel = tunnel
         management = Management(profile, server, windows, tunnel, registry, jobs)
         management.dot, management.requests = dot, requests
+        if requests:
+            requests.route = lambda: management.settings.route
         if dot:
             worker = asyncio.create_task(monitor(dot, registry))
             stack.push_async_callback(requests.close)

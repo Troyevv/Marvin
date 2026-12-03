@@ -85,6 +85,22 @@ jobs:
         env:
           MARVIN_TEST_CAPTURE_CONNECTION: ${{ runner.temp }}/transport
         run: uv run --no-sync python -m unittest discover -s tests -v
+      - name: Verify MCP Events using the official 0.0.22 client
+        if: matrix.client == '0.0.21'
+        working-directory: 'Marvin исходники'
+        shell: pwsh
+        run: |
+          $platform = if ($IsWindows) { 'windows' } else { 'linux' }
+          $digest = if ($IsWindows) { '20dc25781971fdb99e6fe60fcdd154f1f1b49f4159438f5f63bb0e5e685727b1' } else { '6705617905a007c3985e97833d809d451777ad6288d64d5fcbc08295db644f60' }
+          $archive = Join-Path $env:RUNNER_TEMP 'client22.zip'
+          Invoke-WebRequest "https://github.com/openai/tunnel-client/releases/download/v0.0.22/tunnel-client-v0.0.22-$platform-amd64.zip" -OutFile $archive
+          if ((Get-FileHash $archive).Hash -ne $digest) { throw 'tunnel-client checksum mismatch' }
+          $dest = Join-Path $env:RUNNER_TEMP 'client22'
+          Expand-Archive $archive $dest
+          $env:MARVIN_TEST_TUNNEL_CLIENT = Join-Path $dest $(if ($IsWindows) { 'tunnel-client.exe' } else { 'tunnel-client' })
+          if (!$IsWindows) { chmod +x $env:MARVIN_TEST_TUNNEL_CLIENT }
+          $env:PYTHONPATH = 'tests'
+          uv run --no-sync python -m unittest -v test_dot.DotTests.test_official_client_forwards_catalog_and_subscription
       - name: Publish pre-request transport evidence
         if: always()
         uses: actions/upload-artifact@v4

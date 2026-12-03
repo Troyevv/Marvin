@@ -50,11 +50,12 @@ def as_event(row):
         severity=row["severity"],
         received_at=row["received"],
         observed_at=observed,
+        valid_until=None if observed is None else observed + row["ttl"],
         freshness=(
             "unknown"
             if observed is None
             else "stale"
-            if time.time() - observed > row["ttl"]
+            if time.time() >= observed + row["ttl"]
             else "fresh"
         ),
         revision=row["revision"],
@@ -147,6 +148,27 @@ def prune(db):
     )
     db.execute("DELETE FROM requests WHERE created<?", (time.time() - 86400,))
     db.execute("DELETE FROM alerts WHERE expires<=?", (time.time(),))
+
+
+def observation_limits(db, cards, *, publishing=False):
+    """Freeze the shortest cited source lifetime at publication, before journal retention."""
+    limits = {}
+    for card in cards:
+        ids = card.get("event_ids", [])
+        if not ids:
+            continue
+        deadlines = []
+        for eid in ids:
+            row = db.execute(
+                """SELECT observed + ttl FROM events WHERE category=? AND event_id=?
+                   ORDER BY revision DESC LIMIT 1""",
+                (card["category"], eid),
+            ).fetchone()
+            if row is None and publishing:
+                raise ValueError("invalid_argument")
+            deadlines.append(row[0] if row is not None else None)
+        limits[card["category"]] = None if None in deadlines else min(deadlines)
+    return limits
 
 
 class Service:
@@ -243,7 +265,12 @@ class Service:
         )
 
     def publish(self, report, check):
-        encoded = report.model_dump_json()
+        # Optional display fields must not consume legacy text reports' byte budget.
+        unused = {
+            i: {name for name in ("rich_response", "links") if not getattr(card, name)}
+            for i, card in enumerate(report.cards)
+        }
+        encoded = report.model_dump_json(exclude={"cards": unused})
         if (
             len(encoded.encode()) > 16384
             or report.generated_at.timestamp() < time.time() - RETENTION
@@ -261,25 +288,22 @@ class Service:
                 (report.briefing_id,),
             ).fetchone()
             if old:
-                if old["report"] != encoded:
+                if Report.model_validate_json(old["report"]) != report:
                     raise ValueError("conflict")
                 received = old["received"]
             else:
-                for card in report.cards:
-                    for eid in card.event_ids:
-                        if not db.execute(
-                            "SELECT 1 FROM events WHERE category=? AND event_id=?",
-                            (card.category, eid),
-                        ).fetchone():
-                            raise ValueError("invalid_argument")
+                limits = observation_limits(
+                    db, json.loads(encoded)["cards"], publishing=True
+                )
                 received = now()
                 db.execute(
-                    "INSERT INTO briefings VALUES (?,?,?,?)",
+                    "INSERT INTO briefings (id,generated,received,report,observation_limits) VALUES (?,?,?,?,?)",
                     (
                         report.briefing_id,
                         report.generated_at.timestamp(),
                         received,
                         encoded,
+                        json.dumps(limits),
                     ),
                 )
                 prune(db)
@@ -326,10 +350,19 @@ class Service:
             ]
             selected = briefing_id or (history[0]["id"] if history else "")
             row = db.execute(
-                "SELECT report FROM briefings WHERE id=?", (selected,)
+                "SELECT report, observation_limits FROM briefings WHERE id=?",
+                (selected,),
             ).fetchone()
             report = json.loads(row[0]) if row else None
             if report:
+                limits = (
+                    json.loads(row[1])
+                    if row[1] is not None
+                    else observation_limits(db, report["cards"])
+                )
+                for card in report["cards"]:
+                    if card["category"] in limits:
+                        card["source_deadline"] = limits[card["category"]]
                 report["cards"] = sorted(
                     (
                         c

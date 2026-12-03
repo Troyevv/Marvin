@@ -39,6 +39,7 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
         )
         self.probe = Probe(None, self.window, self.access, Outbox(self.core))
         self.requests = Requests(self.dot, self.probe.check)
+        self.requests.approval_seconds = 0.03
         self.addAsyncCleanup(self.requests.close)
         self.mcp = create_server(self.probe, dot=self.dot, requests=self.requests)
 
@@ -191,6 +192,127 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
             "permission_denied",
         )
         self.assertEqual(len(self.dot.local_snapshot()["history"]), 1)
+
+    async def test_observation_deadline_survives_retention_and_legacy_replay(self):
+        self.authorize()
+        t = datetime.now(UTC) - timedelta(minutes=3)
+        self.store.run(
+            lambda db: append(
+                db,
+                event_id="ram",
+                category="system",
+                kind="ram",
+                source="local_monitor",
+                severity="info",
+                observed=t.timestamp(),
+                ttl=120,
+                summary="Memory sample",
+                value=40,
+            )
+        )
+        ev = self.dot.event_page(0, 1).events[0]
+        self.assertEqual(ev.freshness, "stale")
+        self.assertEqual(ev.valid_until, t + timedelta(seconds=120))
+        card = dict(
+            title="Memory",
+            text="Measured",
+            category="system",
+            provenance="local",
+            observed_at=t,
+            event_ids=["ram"],
+            fresh_for_seconds=3600,
+        )
+        data = dict(
+            version=1,
+            briefing_id="observed",
+            generated_at=t,
+            valid_until=t + timedelta(hours=1),
+            timezone="UTC",
+            cards=[card],
+        )
+        rich = {
+            "version": 1,
+            "blocks": [{"type": "progress", "label": "RAM", "value": 40}],
+        }
+        report = Report.model_validate(
+            data
+            | {
+                "cards": [
+                    card
+                    | {
+                        "rich_response": rich,
+                        "links": [{"label": "Source", "url": "https://example.org"}],
+                    }
+                ]
+            }
+        )
+        first = self.dot.publish(report, lambda: None)
+        self.store.run(lambda db: db.execute("DELETE FROM events"))
+        self.assertEqual(first, self.dot.publish(report, lambda: None))
+        entry = self.dot.local_snapshot()["report"]["cards"][0]
+        self.assertEqual(entry["source_deadline"], ev.valid_until.timestamp())
+        self.assertEqual(entry["rich_response"], rich)
+        self.assertEqual(self.dot.status().freshness, "fresh")
+        legacy = Report.model_validate(data)
+        raw = legacy.model_dump_json(
+            exclude={"cards": {"__all__": {"rich_response", "links"}}}
+        )
+        self.store.run(
+            lambda db: db.execute(
+                "UPDATE briefings SET report=?, observation_limits=NULL", (raw,)
+            )
+        )
+        self.assertEqual(first, self.dot.publish(legacy, lambda: None))
+        self.assertIsNone(
+            self.dot.local_snapshot()["report"]["cards"][0]["source_deadline"]
+        )
+        for url in (
+            "file:///tmp/x",
+            "javascript:void(0)",
+            "https://user:pass@example.org",
+        ):
+            with self.assertRaises(ValueError):
+                Report.model_validate(
+                    data
+                    | {"cards": [card | {"links": [{"label": "Link", "url": url}]}]}
+                )
+
+    async def test_registration_failures_leave_redacted_receipts(self):
+        self.authorize()
+        url = "https://example.org/private-callback?private=private-query"
+        secret = "whsec_" + base64.b64encode(os.urandom(32)).decode()
+        params = dict(name=NAME, delivery=dict(url=url, mode="webhook", secret=secret))
+        with self.assertLogs("marvin.dot.events", level="INFO") as logs:
+            with self.assertRaisesRegex(ValueError, "approval_required"):
+                await self.requests.rpc("events/subscribe", params)
+            self.requests.approve(url)
+            self.requests.sender = lambda *a: (302, b"private-response")
+            with self.assertRaisesRegex(ValueError, "challenge_failed"):
+                await self.requests.rpc("events/subscribe", params)
+            self.assertIsNone(self.requests.sub)
+            params["delivery"]["secret"] = "private-malformed-key"
+            with self.assertRaisesRegex(ValueError, "invalid_argument"):
+                await self.requests.rpc("events/subscribe", params)
+        audit = json.dumps(list(self.requests.diagnostics)) + str(logs.output)
+        for expected in (
+            "approval.requested",
+            "approval.granted",
+            "challenge.started",
+            "challenge.http_status",
+            "302",
+            "challenge.rejected",
+            "invalid.signing_key",
+        ):
+            self.assertIn(expected, audit)
+        for private in (
+            url,
+            secret,
+            "private-query",
+            "private-response",
+            "private-malformed-key",
+            "reply_token",
+        ):
+            self.assertNotIn(private, audit)
 
     async def test_protocol_to_local_answer_cancel_and_revocation(self):
         self.authorize()
@@ -368,9 +490,9 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
     @unittest.skipUnless(
         os.environ.get("MARVIN_TEST_TUNNEL_CLIENT"), "requires official tunnel-client"
     )
-    async def test_official_client_forwards_events_list(self):
+    async def test_official_client_forwards_catalog_and_subscription(self):
         import uvicorn
-        from tunnel_loopback import forward
+        from tunnel_loopback import command_for, forward
 
         self.authorize()
         with socket.socket() as listener:
@@ -387,11 +509,18 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
                     while not server.started:
                         await asyncio.sleep(0.02)
                 with ExitStack() as stack:
+                    queues = []
+                    self.requests.approval_seconds = 8
+                    self.requests.sender = lambda sub, data, key, check: (
+                        200,
+                        json.dumps({"challenge": data["challenge"]}).encode(),
+                    )
                     relay = forward(
                         self.profile,
                         port,
                         "events/list",
                         {},
+                        on_queue=queues.append,
                         on_client=lambda client: setattr(self.window, "tunnel", client),
                     )
                     _, _, replies = await asyncio.to_thread(stack.enter_context, relay)
@@ -399,6 +528,38 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(
                         reply["resp_json"]["result"]["events"][0]["name"], NAME
                     )
+                    url = "https://example.org/callback"
+                    params = {
+                        "name": NAME,
+                        "arguments": {},
+                        "cursor": None,
+                        "delivery": {
+                            "mode": "webhook",
+                            "url": url,
+                            "secret": "whsec_" + base64.b64encode(bytes(32)).decode(),
+                        },
+                    }
+                    queues[0].put(command_for("events/subscribe", params))
+                    async with asyncio.timeout(7):
+                        while self.requests.pending_url != url:
+                            await asyncio.sleep(0.02)
+                    self.requests.approve(url)
+                    reply = await asyncio.to_thread(replies.get, True, 15)
+                    sid = reply["resp_json"]["result"]["id"]
+                    queues[0].put(command_for("events/subscribe", params))
+                    again = await asyncio.to_thread(replies.get, True, 15)
+                    self.assertEqual(again["resp_json"]["result"]["id"], sid)
+                    stages = [row["stage"] for row in self.requests.diagnostics]
+                    for stage in (
+                        "events/list",
+                        "events/subscribe",
+                        "approval.granted",
+                        "challenge.verified",
+                        "subscription.saved",
+                        "subscription.refreshed",
+                    ):
+                        self.assertIn(stage, stages)
+                    self.assertEqual(stages.count("challenge.verified"), 1)
             finally:
                 server.should_exit = True
                 await task

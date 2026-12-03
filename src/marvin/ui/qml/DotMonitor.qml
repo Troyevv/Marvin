@@ -7,7 +7,9 @@ ColumnLayout {
     objectName: "dotMonitoring"
     spacing: 16
     enabled: !panel.dotSaving
-    property int tab: 0
+    property int tab: shell.dotTab
+    onTabChanged: shell.dotTab = tab
+    Connections { target: shell; function onDotTabChanged() { monitor.tab = shell.dotTab } }
     property string draft: ""
     Connections {
         target: panel

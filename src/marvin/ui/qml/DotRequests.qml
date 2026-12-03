@@ -120,7 +120,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 visible: !!page.snapshot.pending_url
                 Txt {
-                    text: "Запрошено прямое соединение HTTPS"
+                    text: "Подтвердите адрес для исходящего HTTPS"
                     strong: true
                     color: Theme.amber
                     Layout.fillWidth: true
@@ -233,6 +233,43 @@ ColumnLayout {
                         text: "Отменить"
                         onClicked: panel.dotAction("cancel", modelData.id, {})
                     }
+                }
+            }
+        }
+    }
+    Card {
+        Layout.fillWidth: true
+        property bool expanded: false
+        id: registration
+        RowLayout {
+            Layout.fillWidth: true
+            Glyph { symbol: "plugs-connected"; color: Theme.blue }
+            Txt { text: "Регистрация подписки"; size: 20; strong: true; Layout.fillWidth: true }
+            MarvinButton {
+                text: registration.expanded ? "Свернуть" : "Все этапы"
+                variant: "link"; onClicked: registration.expanded = !registration.expanded
+            }
+        }
+        Txt {
+            Layout.fillWidth: true
+            text: "Обратный HTTPS · " + ({direct:"напрямую", http:"HTTP-прокси", socks5:"SOCKS5-прокси"}[page.snapshot.callback_route] || "маршрут неизвестен") + (page.snapshot.tunnel_version ? "   ·   tunnel-client " + page.snapshot.tunnel_version : "")
+            color: Theme.muted
+        }
+        Txt {
+            visible: !page.snapshot.registration?.length
+            Layout.fillWidth: true
+            text: "В этом сеансе Marvin ещё не зарегистрировал входящих вызовов MCP Events."
+        }
+        Repeater {
+            model: (page.snapshot.registration || []).slice(0, registration.expanded ? 32 : 4)
+            RowLayout {
+                required property var modelData
+                Layout.fillWidth: true
+                Txt { text: Qt.formatTime(new Date(modelData.at), "HH:mm:ss"); color: Theme.muted; size: 14 }
+                Txt {
+                    Layout.fillWidth: true
+                    text: (Categories.registration[modelData.stage] || modelData.stage) + (modelData.detail ? " · " + modelData.detail : "")
+                    color: /error|rejected|invalid|timeout/.test(modelData.stage) ? Theme.amber : Theme.text
                 }
             }
         }

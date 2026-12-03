@@ -14,5 +14,6 @@ SCHEMA = (
             "CREATE TABLE alerts (id TEXT PRIMARY KEY, expires REAL NOT NULL, body TEXT NOT NULL)",
             "CREATE TABLE requests (id TEXT PRIMARY KEY, device TEXT NOT NULL, created REAL NOT NULL, expires REAL NOT NULL, state TEXT NOT NULL, question TEXT NOT NULL, answer TEXT)",
         ),
+        ("ALTER TABLE briefings ADD COLUMN observation_limits TEXT",),
     ),
 )

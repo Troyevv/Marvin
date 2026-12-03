@@ -69,6 +69,7 @@ def install_events(app, gateway, requests):
                             response = json.loads(body)
                             if "result" in response:
                                 response["result"]["capabilities"]["events"] = {}
+                                requests.trace("capability.advertised")
                                 body = json.dumps(response).encode()
                         headers = [
                             (k, v)
@@ -87,6 +88,7 @@ def install_events(app, gateway, requests):
             return await app(scope, replay, advertise)
         if method not in ("events/list", "events/subscribe", "events/unsubscribe"):
             return await app(scope, replay, send)
+        requests.trace(method)
         response = {"jsonrpc": "2.0", "id": rpc["id"]}
         try:
             params = rpc.get("params", {})
@@ -105,6 +107,7 @@ def install_events(app, gateway, requests):
         ) as exc:
             reason = "timeout" if isinstance(exc, TimeoutError) else str(exc)
             if reason not in {
+                "storage_unavailable",
                 "busy",
                 "invalid_argument",
                 "approval_required",
@@ -113,8 +116,13 @@ def install_events(app, gateway, requests):
                 "timeout",
             }:
                 reason = "challenge_failed"
+            requests.trace("rpc.error", reason)
             response["error"] = {
-                "code": -32015 if reason in ("challenge_failed", "timeout") else -32602,
+                "code": -32015
+                if reason in ("challenge_failed", "timeout")
+                else -32602
+                if reason == "invalid_argument"
+                else -32000,
                 "message": reason,
                 "data": {"reason": reason},
             }

@@ -10,3 +10,35 @@ function stamp(value) {
 }
 var freshness = {fresh:"Свежие данные", stale:"Устарело", unknown:"Время неизвестно"}
 var colors = {calendar:"#ddb6e7",system:"#9ed2fc",projects:"#b5c5fc",edgpt:"#f5bd80",news:"#88d5cf",tasks:"#acd39b",recommendations:"#ecd196"}
+
+function deadline(card) {
+    if (!card || !card.observed_at || card.source_deadline === null) return NaN
+    const stated = Date.parse(card.observed_at) + (card.fresh_for_seconds ?? 3600) * 1000
+    return card.source_deadline === undefined ? stated : Math.min(stated, card.source_deadline * 1000)
+}
+function observation(card, now) {
+    if (!card) return "absent"
+    if (card.availability === "unavailable") return "unavailable"
+    if (card.availability === "last_known") return "stale"
+    const until = deadline(card)
+    return !Number.isFinite(until) ? "unknown" : now >= until ? "stale" : "fresh"
+}
+var observations = {absent:"Нет сведений", unavailable:"Источник недоступен", unknown:"Свежесть неизвестна",
+                    stale:"Наблюдение устарело", fresh:"Наблюдение актуально"}
+
+var registration = {
+    "capability.advertised":"Marvin объявил поддержку событий",
+    "events/list":"Получен events/list", "catalog.returned":"Каталог событий отправлен",
+    "events/subscribe":"Получен events/subscribe", "events/unsubscribe":"Получен events/unsubscribe",
+    "invalid.event_or_arguments":"Неизвестное событие или фильтры", "invalid.delivery":"Неизвестный способ доставки",
+    "invalid.callback_url":"Недопустимый адрес HTTPS", "invalid.signing_key":"Неверный формат ключа",
+    "invalid.lifetime":"Недопустимый срок подписки", "approval.requested":"Ожидается разрешение на устройстве",
+    "approval.granted":"Адрес подтверждён на устройстве", "challenge.started":"Отправка проверочного запроса",
+    "challenge.http_status":"HTTP-ответ получателя", "challenge.rejected":"Получатель не подтвердил проверку",
+    "challenge.timeout":"Истёк срок проверки", "challenge.dns_error":"Ошибка разрешения адреса",
+    "challenge.tls_error":"Ошибка защищённого соединения", "challenge.connection_error":"Соединение не установлено",
+    "challenge.verified":"Получатель подтвердил проверку", "subscription.saved":"Подписка сохранена",
+    "subscription.refreshed":"Подписка продлена", "unsubscribe.complete":"Отписка обработана",
+    "subscription.storage_error":"Не удалось сохранить подписку на устройстве",
+    "rpc.error":"Регистрация завершилась ошибкой"
+}

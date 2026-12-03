@@ -1170,7 +1170,7 @@ class RuntimePanel(QObject):
     @Slot(str)
     def link(self, href):
         url = QUrl(href)
-        if url.scheme().lower() in {"http", "https"} and url.host():
+        if url.isValid() and url.scheme().lower() in {"http", "https"} and url.host() and not url.userInfo():
             QDesktopServices.openUrl(url)
 
     @Slot(str)

@@ -14,7 +14,8 @@ ColumnLayout {
     property date clock: new Date()
     readonly property var snapshot: panel.dot
     readonly property var report: snapshot.report || ({})
-    readonly property var cards: report.cards || []
+    readonly property string serializedCards: JSON.stringify(report.cards || [])
+    readonly property var cards: JSON.parse(serializedCards)
     readonly property var shown: snapshot.preferences?.categories || Object.keys(Categories.labels)
     readonly property bool stale: !!report.valid_until && Date.parse(report.valid_until) <= clock.getTime()
     readonly property var history: snapshot.history || []
@@ -22,6 +23,15 @@ ColumnLayout {
     readonly property bool wide: width >= 820
     readonly property string status: panel.dotReadFailed ? (report.briefing_id ? "Последняя сохранённая сводка" : "Сводка недоступна") : shell.waitingBriefing ? "Ожидаем публикацию" : !report.briefing_id ? "Публикаций пока нет" : stale ? "Сводка устарела" : shell.selectedBriefing ? "Сводка из истории" : "Свежая сводка"
     property real editionOpacity: 1
+    property string selectedCategory: ""
+    function selectCategory(category) {
+        selectedCategory = category;
+        const index = cards.findIndex(c => c.category === category);
+        Qt.callLater(() => {
+            const item = index < 0 ? missing : stories.itemAt(index);
+            if (item) { item.forceActiveFocus(Qt.OtherFocusReason); shell.scrollBriefingTo(item); }
+        });
+    }
     property bool allHistory: false
     readonly property string edition: report.briefing_id || ""
     onEditionChanged: if (edition && !shell.dotPassage.moving && Theme.motion(daily, true) > 0)
@@ -177,7 +187,7 @@ ColumnLayout {
                 }
                 Txt {
                     visible: !!daily.report.valid_until
-                    text: "Срок свежести до " + Categories.stamp(daily.report.valid_until)
+                    text: "Сводка актуальна до " + Categories.stamp(daily.report.valid_until)
                     size: 14
                     color: daily.stale ? Theme.amber : Theme.muted
                     Layout.fillWidth: true
@@ -220,6 +230,8 @@ ColumnLayout {
         rowSpacing: 16
         ColumnLayout {
             id: articles
+            Layout.row: daily.wide ? 0 : 1
+            Layout.column: 0
             opacity: daily.editionOpacity * daily.revealAt(.68,.89)
             transform: Translate { y: 18 * (1 - daily.revealAt(.68,.89)) }
             Layout.fillWidth: true
@@ -232,6 +244,7 @@ ColumnLayout {
                 size: 22
             }
             Repeater {
+                id: stories
                 model: daily.cards
                 Rectangle {
                     id: story
@@ -239,11 +252,13 @@ ColumnLayout {
                     required property int index
                     readonly property var entry: modelData
                     readonly property color ink: Categories.colors[entry.category] || Theme.blue
-                    readonly property string freshness: entry.availability === "unavailable" ? "Источник недоступен" : !entry.observed_at ? "Свежесть неизвестна" : entry.availability === "last_known" || daily.stale || daily.clock.getTime() - Date.parse(entry.observed_at) > (entry.fresh_for_seconds ?? 3600) * 1000 ? "Данные устарели" : ""
+                    objectName: "story-" + entry.category
+                    readonly property string observation: Categories.observation(entry, daily.clock.getTime())
+                    readonly property real until: Categories.deadline(entry)
                     Layout.fillWidth: true
                     implicitHeight: copy.implicitHeight + 36
                     color: Qt.tint(Theme.surface, Qt.rgba(ink.r, ink.g, ink.b, .055))
-                    border.color: Qt.tint(Theme.border, Qt.rgba(ink.r, ink.g, ink.b, .18))
+                    border.color: daily.selectedCategory === entry.category ? ink : Qt.tint(Theme.border, Qt.rgba(ink.r, ink.g, ink.b, .18))
                     radius: 10
                     Rectangle {
                         x: 0
@@ -286,26 +301,76 @@ ColumnLayout {
                             size: story.index === 0 ? 27 : 21
                             Layout.fillWidth: true
                         }
+                        RichBody {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: naturalHeight
+                            interactive: false
+                            textSize: 18
+                            markdown: story.entry.text
+                            rich: ({})
+                        }
+                        Loader {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: item ? item.naturalHeight : 0
+                            active: !!story.entry.rich_response?.blocks?.length
+                            visible: active
+                            sourceComponent: RichBody {
+                                rich: story.entry.rich_response || ({})
+                                textSize: 18
+                                interactive: false
+                            }
+                        }
                         Txt {
-                            text: story.entry.text
-                            size: 16
+                            text: Categories.observations[story.observation] + (Number.isFinite(story.until) ?
+                                  "  ·  Срок до " + Categories.stamp(story.until) : "")
+                            color: story.observation === "fresh" ? Theme.muted : Theme.amber
+                            size: 15
                             Layout.fillWidth: true
                         }
                         Txt {
-                            visible: !!text
-                            text: story.freshness
-                            color: Theme.amber
-                            strong: true
-                            Layout.fillWidth: true
-                        }
-                        Txt {
-                            text: "Заявленный источник · " + story.entry.provenance + "   ·   Наблюдение " + Categories.stamp(story.entry.observed_at)
+                            text: "Источник · " + story.entry.provenance + "   ·   Наблюдение " + Categories.stamp(story.entry.observed_at)
                             color: Theme.muted
-                            size: 13
+                            size: 15
                             Layout.fillWidth: true
+                        }
+                        Repeater {
+                            model: (story.entry.links || []).concat(/^https?:\/\//i.test(story.entry.provenance)
+                                ? [{label:"Открыть источник",url:story.entry.provenance}] : [])
+                            AbstractButton {
+                                id: source
+                                required property var modelData
+                                required property int index
+                                objectName: "storyLink-" + story.entry.category + "-" + index
+                                Layout.fillWidth: true
+                                implicitHeight: Math.max(28, contentItem.implicitHeight)
+                                Accessible.name: modelData.label
+                                hoverEnabled: true
+                                contentItem: RowLayout {
+                                    spacing: 8
+                                    Glyph { symbol: "link"; color: Theme.blue; Layout.preferredWidth: 17; Layout.preferredHeight: 17 }
+                                    Txt {
+                                        Layout.fillWidth: true; text: source.modelData.label; color: Theme.blue
+                                        font.underline: source.hovered || source.visualFocus
+                                    }
+                                }
+                                onClicked: panel.link(modelData.url)
+                            }
+                        }
+                        MarvinButton {
+                            objectName: "backToCategories-" + story.entry.category
+                            variant: "link"; glyph: "list-checks"; text: "К категориям"
+                            onClicked: { categoryGrid.forceActiveFocus(); shell.scrollBriefingTo(daily.wide ? articles : categoryGrid); }
                         }
                     }
                 }
+            }
+            Card {
+                id: missing
+                visible: daily.selectedCategory !== "" && !daily.cards.some(c => c.category === daily.selectedCategory)
+                Layout.fillWidth: true
+                Txt { strong: true; size: 22; text: Categories.labels[daily.selectedCategory] || "" }
+                Txt { Layout.fillWidth: true; text: "В этой публикации нет наблюдений из выбранной категории." }
+                MarvinButton { text: "К категориям"; variant: "link"; onClicked: shell.scrollBriefingTo(daily.wide ? articles : categoryGrid) }
             }
             Card {
                 visible: !daily.cards.length
@@ -378,6 +443,18 @@ ColumnLayout {
         }
         ColumnLayout {
             Layout.fillWidth: true
+            id: categoryGrid
+            transform: Translate {
+                y: {
+                    if (!daily.wide || shell.dotPassage.moving || categoryGrid.height + 36 >= shell.briefingScroll.height)
+                        return 0;
+                    const offset = shell.briefingScroll.contentY;
+                    const top = categoryGrid.parent.mapToItem(shell.briefingScroll.contentItem, 0, categoryGrid.y).y;
+                    return Math.max(0, Math.min(articles.height - categoryGrid.height, offset - top + 18));
+                }
+            }
+            Layout.row: 0
+            Layout.column: daily.wide ? 1 : 0
             Layout.preferredWidth: 545
             Layout.alignment: Qt.AlignTop
             Layout.maximumHeight: implicitHeight
@@ -406,7 +483,8 @@ ColumnLayout {
                         transform: Translate { y: 16 * (1 - sourceTile.opacity) }
                         category: modelData
                         entry: daily.cards.find(c => c.category === modelData) || null
-                        stale: daily.stale
+                        selected: daily.selectedCategory === category
+                        onActivated: daily.selectCategory(modelData)
                         clock: daily.clock
                     }
                 }
