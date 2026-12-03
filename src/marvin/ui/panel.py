@@ -486,7 +486,7 @@ class RuntimePanel(QObject):
                 and update["target"] not in {update.get("notified"), getattr(self, "notified_version", "")}):
             self.notified_version = update["target"]
             self.tray.showMessage("Обновление Marvin", "Версия " + update["target"] + " доступна в настройках.")
-            self.updateAction("later", "")
+            self.updateAction("notified", "")
         data["modules"] = module_rows(data["modules"])
         if data != self.snapshot:
             self.snapshot = data
@@ -1693,12 +1693,12 @@ def run_panel(channel, access, profile, focus, shutdown, panel_token, opened=Non
         state = tx.read(tx.JOURNAL)
         if state["nonce"] != os.environ["MARVIN_UPDATE_PROBE"]:
             raise ValueError("Неверный сеанс обновления")
-        panel.window.setProperty("enabled", False)
+        panel.window.contentItem().setEnabled(False)
         panel.timer.stop()
         (tx.WORK / state["id"] / "panel-ready").touch()
         def await_commit():
             if not tx.JOURNAL.exists():
-                panel.window.setProperty("enabled", True)
+                panel.window.contentItem().setEnabled(True)
                 panel.timer.start()
             elif (tx.WORK / state["id"] / "abort").exists() or not multiprocessing.parent_process().is_alive():
                 app.quit()

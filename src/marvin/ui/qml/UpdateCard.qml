@@ -54,10 +54,10 @@ Card {
     }
     Flow {
         Layout.fillWidth: true
-        implicitHeight: childrenRect.height
         spacing: 8
         MarvinButton {
             visible: !!card.update.consent && !card.busy
+            variant: "primary"
             objectName: "confirmMarvinUpdate"
             text: "Обновить"
             onClicked: panel.updateAction("install", card.update.consent)
@@ -67,6 +67,11 @@ Card {
             objectName: "checkMarvinUpdate"
             text: "Проверить"
             onClicked: panel.updateAction("check", "")
+        }
+        MarvinButton {
+            visible: card.update.phase === "available"
+            text: "Позже"
+            onClicked: panel.updateAction("later", "")
         }
         MarvinButton {
             visible: card.fetching || card.waiting

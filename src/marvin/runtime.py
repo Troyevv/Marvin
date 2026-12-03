@@ -230,7 +230,7 @@ class Management:
         if self.closing or self.maintenance and cmd.op not in {"status", "update_action"}:
             raise ValueError("runtime_stopping")
         async with self.active:
-            if self.closing:
+            if self.closing or self.maintenance and cmd.op not in {"status", "update_action"}:
                 raise ValueError("runtime_stopping")
             return await self.dispatch(cmd)
 
@@ -239,6 +239,10 @@ class Management:
             return "активный запрос Marvin"
         if self.components.worker and self.components.worker.is_alive():
             return "установка машинного компонента"
+        if self.requests:
+            owners = (self.requests, self.requests.briefings)
+            if any(owner.jobs or any(ticket[1] > time.time() for ticket in owner.tokens.values()) for owner in owners):
+                return "ответ или доставка Dot"
         if self.windows.current and self.windows.current.lock.locked():
             return "локальное действие в панели"
         def pending(db):
@@ -558,6 +562,8 @@ async def run(profile, headless, port):
                 await send({"type": "http.response.start", "status": 503, "headers": []})
                 await send({"type": "http.response.body", "body": b"Marvin is updating"})
                 return
+            if scope.get("method") == "GET":
+                return await module_app(scope, receive, send)
             management.active_requests += 1
             try:
                 await module_app(scope, receive, send)
@@ -653,7 +659,7 @@ async def verify_update_start(profile, windows):
         else:
             raise RuntimeError("Координатор не подтвердил установку")
     finally:
-        await asyncio.to_thread(probe.close)
+        await probe.close()
     os.environ.pop("MARVIN_UPDATE_PROBE", None)
 
 
@@ -686,6 +692,8 @@ def main():
         parser.error("invalid MCP port")
     managed = update_tx.installed()
     profile = (args.profile or (update_tx.PROFILE if managed and not args.dev else default_profile(args.dev))).resolve()
+    if managed and (args.dev or profile != update_tx.PROFILE):
+        parser.error("Установленная копия использует только собственный профиль")
     if profile.is_relative_to(update_tx.WORK) or (
         profile.is_relative_to(update_tx.PROFILE.parent) and (not managed or args.dev or profile != update_tx.PROFILE)
     ) or (args.dev and profile == default_profile(False).resolve()):

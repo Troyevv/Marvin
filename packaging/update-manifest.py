@@ -18,7 +18,7 @@ def main():
     parser.add_argument("revision")
     parser.add_argument("notes", type=Path)
     args = parser.parse_args()
-    key = Ed25519PrivateKey.from_private_bytes(base64.b64decode(os.environ["MARVIN_SIGNING_KEY"], validate=True))
+    key = Ed25519PrivateKey.from_private_bytes(base64.b64decode(os.environ["MARVIN_SIGNING_KEY"].strip(), validate=True))
     package, = args.directory.glob("*-full.nupkg")
     with ZipFile(package) as bundle:
         version_file, = [n for n in bundle.namelist() if re.fullmatch(r"lib/[^/]+/VERSION.txt", n)]

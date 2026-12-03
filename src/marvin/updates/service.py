@@ -2,6 +2,7 @@ import asyncio
 import logging
 import os
 import random
+import shutil
 import threading
 import time
 from datetime import datetime
@@ -21,6 +22,7 @@ class Updates:
         self.port = port
         self.enabled = tx.installed() and management.profile == tx.PROFILE and not os.environ.get("MARVIN_DEV_RUN")
         self.offer = None
+        self.metadata = {}
         self.task = None
         self.timer = None
         self.cancel = threading.Event()
@@ -40,7 +42,7 @@ class Updates:
         while True:
             if not self.task or self.task.done():
                 self.launch(self.check())
-                await self.task
+                await asyncio.shield(self.task)
             await asyncio.sleep(getattr(self, "retry", 12 * 3600))
 
     def launch(self, coroutine):
@@ -69,7 +71,7 @@ class Updates:
         self.offer = None
         def fetch():
             with client() as http:
-                return discover(http, self.view["current"], self.view["channel"], (tx.CURRENT / "update-key.txt").read_bytes())
+                return discover(http, self.view["current"], self.view["channel"], (tx.CURRENT / "update-key.txt").read_bytes(), self.metadata)
         self.offer = await asyncio.to_thread(fetch)
         self.view["checked"] = datetime.now().astimezone().strftime("%d.%m %H:%M")
         self.retry = 12 * 3600
@@ -90,10 +92,12 @@ class Updates:
         if operation == "cancel":
             self.cancel.set()
             return
-        if operation == "later":
+        if operation in {"later", "notified"}:
             self.preferences["notified"] = self.view["target"]
             self.view["notified"] = self.view["target"]
             tx.write(self.path, self.preferences)
+            if operation == "later":
+                self.view.update(phase="deferred", message="Установка отложена")
             return
         if self.task and not self.task.done():
             return
@@ -113,34 +117,43 @@ class Updates:
     async def install(self):
         release, raw, sig = self.offer
         prepare_profile(tx.CACHE)
+        for path in tx.CACHE.iterdir():
+            if path.is_file() and (path.suffix in {".part", ".nupkg"} or path.name in {MANIFEST, MANIFEST + ".sig"}):
+                path.unlink()
         self.view.update(phase="download", received=0, message="Скачивание пакета")
         def fetch():
+            tx.check_space(tx.WORK, release.size + release.unpacked + 2 * tx.size(tx.PROFILE, profile=True))
             with client() as http:
                 return download(http, release, tx.CACHE, lambda n: self.view.update(received=n), self.cancel)
         await asyncio.to_thread(fetch)
         atomic_write(tx.CACHE / MANIFEST, raw)
         atomic_write(tx.CACHE / (MANIFEST + ".sig"), sig)
+        self.view.update(phase="prepare", message="Подготовка локального пакета возврата")
+        txn, state = await asyncio.to_thread(tx.prepare, release, self.port)
         self.view.update(phase="waiting", message="Проверяем активные задачи")
-        deadline = time.monotonic() + 120
-        while not self.cancel.is_set():
-            # No await between closing admission and taking the queue snapshot.
-            self.host.maintenance = True
-            try:
-                busy = self.host.update_blocker()
-                if not busy:
-                    self.view.update(phase="prepare", message="Подготовка резервной копии")
-                    await asyncio.to_thread(tx.start, release, self.port)
-                    self.host.closing = True
-                    self.host.server.should_exit = True
-                    return
-            finally:
-                if not self.host.closing:
-                    self.host.maintenance = False
-            self.view["message"] = "Ожидаем: " + busy
-            if time.monotonic() >= deadline:
-                break
-            await asyncio.sleep(1)
-        self.view.update(phase="available", message="Установка отложена")
+        try:
+            deadline = time.monotonic() + 120
+            while not self.cancel.is_set():
+                self.host.maintenance = True
+                try:
+                    busy = self.host.update_blocker()
+                    if not busy:
+                        # Admission, the final queue check and shutdown share one loop turn.
+                        tx.begin(txn, state)
+                        self.host.closing = True
+                        self.host.server.should_exit = True
+                        return
+                finally:
+                    if not self.host.closing:
+                        self.host.maintenance = False
+                self.view["message"] = "Ожидаем: " + busy
+                if time.monotonic() >= deadline:
+                    break
+                await asyncio.sleep(1)
+            self.view.update(phase="available", message="Установка отложена")
+        finally:
+            if not self.host.closing:
+                await asyncio.to_thread(shutil.rmtree, txn, True)
 
     async def close(self):
         self.cancel.set()

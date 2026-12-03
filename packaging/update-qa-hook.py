@@ -9,7 +9,8 @@ def attach():
     import httpx
     from marvin.updates import feed, service
     from marvin.ui.panel import RuntimePanel
-    from PySide6.QtCore import QObject, QTimer
+    from PySide6.QtCore import Qt, QPointF, QTimer
+    from PySide6.QtTest import QTest
 
     lab = Path(os.environ["MARVIN_QA_RELEASES"])
     evidence = Path(os.environ["MARVIN_QA_EVIDENCE"])
@@ -45,11 +46,25 @@ def attach():
             command.unlink()
             self.updateAction("check", "")
         elif action == "confirm" and update.get("phase") == "available":
-            button = self.window.findChild(QObject, "confirmMarvinUpdate")
+            def visible(item):
+                if item.objectName() == "confirmMarvinUpdate" and item.isVisible():
+                    return item
+                for child in item.childItems():
+                    found = visible(child)
+                    if found is not None:
+                        return found
+            button = visible(self.window.contentItem())
             if button is not None and button.property("visible"):
                 command.unlink()
-                self.window.grabWindow().save(str(evidence / (update["target"] + ".png")))
-                button.clicked()
+                self.window.setMaximumSize(self.window.maximumSize().expandedTo(self.window.size() * 3))
+                self.window.resize(1920, 1080)
+                theme = "marvin" if update["target"].endswith(".2") else "covas"
+                self.preference("assistant", theme)
+                def confirm():
+                    self.window.grabWindow().save(str(evidence / (theme + "-offer.png")))
+                    pos = button.mapToScene(QPointF(button.width() / 2, button.height() / 2)).toPoint()
+                    QTest.mouseClick(self.window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, pos)
+                QTimer.singleShot(800, confirm)
     RuntimePanel.display = display
 
 

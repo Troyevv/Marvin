@@ -9,6 +9,7 @@ import time
 import uuid
 from contextlib import closing, contextmanager
 from pathlib import Path
+from xml.etree import ElementTree
 from zipfile import ZipFile
 
 import psutil
@@ -104,7 +105,7 @@ def duplicate_profile(source, target):
             (target / (base / d).relative_to(source)).mkdir(exist_ok=True)
     for path in files(source, profile=True):
         dest = target / path.relative_to(source)
-        if path.name.endswith(("-wal", "-shm", "-journal")) and path.with_name(path.name.rsplit("-", 1)[0]).is_file():
+        if path.name.endswith(("-wal", "-shm", "-journal")) and path.name.rsplit("-", 1)[0].endswith(".sqlite"):
             continue
         if path.suffix == ".sqlite":
             if path.parent == source and path.stem not in SCHEMAS:
@@ -153,6 +154,34 @@ def migrate(profile):
                 raise ValueError(f"Нарушена связь данных {name}")
 
 
+@contextmanager
+def locked_package(path):
+    """Allow Velopack to read the verified bytes but prevent write/delete until it exits."""
+    import win32con
+    import win32file
+    handle = win32file.CreateFile(str(path), win32con.GENERIC_READ, win32con.FILE_SHARE_READ,
+                                  None, win32con.OPEN_EXISTING, 0, None)
+    try:
+        yield
+    finally:
+        handle.Close()
+
+
+def validate_package(package, release):
+    with ZipFile(package) as archive:
+        if sum(item.file_size for item in archive.infolist()) != release.unpacked:
+            raise ValueError("Размер распакованной сборки не совпадает")
+        spec, = [name for name in archive.namelist() if "/" not in name and name.endswith(".nuspec")]
+        root = ElementTree.fromstring(archive.read(spec))
+        meta = root.find("{*}metadata")
+        if (meta.findtext("{*}id"), meta.findtext("{*}version")) != ("MarvinApp", release.version[1:]):
+            raise ValueError("Манифест Velopack относится к другой сборке")
+        marker, = [n for n in archive.namelist() if n.startswith("lib/") and n.count("/") == 2 and n.endswith("/VERSION.txt")]
+        if (archive.read(marker).decode().strip() != release.version or
+                archive.read(marker.removesuffix("VERSION.txt") + "REVISION.txt").decode().strip() != release.revision):
+            raise ValueError("Ревизия пакета не совпадает с подписью")
+
+
 def archive_updater(package, path):
     with ZipFile(package) as archive:
         member, = [m for m in archive.namelist() if m.endswith("/Squirrel.exe") or m == "Squirrel.exe"]
@@ -184,39 +213,59 @@ def previous_package():
     return path, info
 
 
-def start(release, port):
+def prepare(release, port):
     prepare_profile(WORK)
     with exclusive(WORK / "install.lock"):
-        for other in WORK.iterdir():
-            if other.is_dir() and len(other.name) == 32 and (other / "rolled-back").exists():
-                shutil.rmtree(other)
         if JOURNAL.exists():
             raise ValueError("Сначала завершите восстановление")
+        for other in WORK.iterdir():
+            if (other.is_dir() and len(other.name) == 32 and not (other / "profile").exists()
+                    and ((other / "preparing").exists() or (other / "rolled-back").exists())):
+                shutil.rmtree(other)
         previous, old = previous_package()
         check_space(WORK, size(PROFILE, profile=True) * 2 + release.unpacked + previous.stat().st_size)
         txn = WORK / uuid.uuid4().hex
         txn.mkdir()
+        (txn / "preparing").touch()
         try:
             # Immutable program files can be hard-linked on the same NTFS volume.
-            for p in files(CURRENT):
-                pass  # reject junctions in program trees before linking
             shutil.copytree(CURRENT, txn / "runner", copy_function=os.link)
             os.link(previous, txn / "previous.nupkg")
             archive_updater(previous, txn / "old-update.exe")
             state = dict(id=txn.name, phase="waiting", old=old, new=release.model_dump(),
                          port=port, nonce=uuid.uuid4().hex, owner=os.getpid(),
                          started=psutil.Process().create_time())
-            write(JOURNAL, state)
             recovery_shortcut(txn)
-            spawn_worker(txn)
+            return txn, state
         except BaseException:
-            JOURNAL.unlink(missing_ok=True)
             shutil.rmtree(txn)
             raise
 
 
+def begin(txn, state):
+    with exclusive(WORK / "install.lock"):
+        if JOURNAL.exists():
+            raise ValueError("Обновление уже выполняется")
+        write(JOURNAL, state)
+        try:
+            spawn_worker(txn)
+        except OSError:
+            JOURNAL.unlink()
+            raise
+        (txn / "preparing").unlink(missing_ok=True)
+
+
 def recovery_shortcut(txn):
+    import pythoncom
     from win32com.client import Dispatch
+    pythoncom.CoInitialize()
+    try:
+        _shortcut(txn, Dispatch)
+    finally:
+        pythoncom.CoUninitialize()
+
+
+def _shortcut(txn, Dispatch):
     shell = Dispatch("WScript.Shell")
     link = shell.CreateShortcut(str(Path(shell.SpecialFolders("Programs")) / "Восстановление Marvin.lnk"))
     link.TargetPath = str(txn / "runner/python/pythonw.exe")
@@ -266,10 +315,15 @@ def rollback(txn, state):
                 (PROFILE / "backups").rename(txn / "profile/backups")
             PROFILE.rename(txn / "rejected-profile")
         (txn / "profile").rename(PROFILE)
-    if not CURRENT.exists():
-        shutil.copytree(txn / "runner", CURRENT, copy_function=os.link)
-    if current_version() != old["version"]:
-        apply(txn / "old-update.exe", txn / "previous.nupkg")
+    with locked_package(txn / "previous.nupkg"):
+        if digest(txn / "previous.nupkg") != old["sha256"]:
+            raise ValueError("Пакет возврата изменился")
+        if not (CURRENT / "sq.version").is_file() or not (CURRENT / "VERSION.txt").is_file():
+            if CURRENT.exists():
+                CURRENT.rename(txn / "damaged-bundle")
+            shutil.copytree(txn / "runner", CURRENT, copy_function=os.link)
+        if current_version() != old["version"]:
+            apply(txn / "old-update.exe", txn / "previous.nupkg")
     # Restore the engine even if apply failed halfway before switching current.
     replace_engine(txn / "old-update.exe")
     if current_version() != old["version"]:
@@ -322,8 +376,12 @@ def execute(txn, state):
     # All packaged entry points consult the journal before acquiring runtime.lock.
     # A legacy ZIP can still take the old lock. Verify ownership again before swap.
     record("apply")
-    archive_updater(package, txn / "new-update.exe")
-    apply(txn / "new-update.exe", package)
+    with locked_package(package):
+        if digest(package) != release.sha256:
+            raise ValueError("Пакет изменён перед применением")
+        validate_package(package, release)
+        archive_updater(package, txn / "new-update.exe")
+        apply(txn / "new-update.exe", package)
     replace_engine(txn / "new-update.exe")
     if current_version() != release.version:
         raise ValueError("Установлена неожиданная версия")
@@ -382,7 +440,11 @@ def finish_commit(txn, state):
 
 
 def worker():
-    with exclusive(WORK / "worker.lock"):
+    lock = QLockFile(str(WORK / "worker.lock"))
+    lock.setStaleLockTime(0)
+    if not lock.tryLock(0):
+        return
+    try:
         if not JOURNAL.exists():
             return
         state = read(JOURNAL)
@@ -406,12 +468,21 @@ def worker():
                 pass
         rollback(txn, state)
         subprocess.Popen([str(CURRENT / "Marvin.exe"), "--port", str(state["port"])], cwd=ROOT)
+    finally:
+        lock.unlock()
 
 
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "migrate":
         migrate(Path(sys.argv[2]))
     elif len(sys.argv) == 1:
-        worker()
+        try:
+            worker()
+        except Exception as error:
+            write(WORK / "error.json", dict(message=str(error)))
+            if not os.environ.get("MARVIN_QA_RELEASES"):
+                from marvin._windows_launcher import show_error
+                show_error(f"Не удалось восстановить Marvin. Данные сохранены.\n{error}\n{WORK}")
+            raise
     else:
         raise SystemExit(2)
