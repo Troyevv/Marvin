@@ -39,7 +39,7 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
             tag == "test-forwarder"
         )
         self.probe = Probe(None, self.window, self.access, Outbox(self.core))
-        self.requests = Requests(self.dot, self.probe.check)
+        self.requests = Requests(self.dot, self.probe.check, authority=self.access.grant_identity)
         self.requests.approval_seconds = 0.03
         self.addAsyncCleanup(self.requests.close)
         self.mcp = create_server(self.probe, dot=self.dot, requests=self.requests)
@@ -197,13 +197,13 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
     def test_history_keeps_latest_deadline_per_independent_series(self):
         self.authorize()
         t = datetime.now(UTC).replace(microsecond=0)
-        stamps = [t - timedelta(seconds=n) for n in (270, 212, 151, 91)]
+        stamps = [t - timedelta(seconds=n) for n in (271, 213, 152, 92)]
         ids = []
-        for i, at in enumerate(stamps):
+        for i, (at, percent) in enumerate(zip(stamps, (60.9, 59.7, 60.6, 60.7), strict=True)):
             key = f"ram-{i}"
             ids.append(key)
             self.store.run(lambda db: append(db, event_id=key, category="system", kind="memory",
-                source="local_monitor", severity="info", observed=at.timestamp(), ttl=120, summary=key))
+                source="local_monitor", severity="info", observed=at.timestamp(), ttl=120, summary=f"RAM {percent}%"))
         card = dict(category="system", title="RAM", text="Samples", provenance="local",
                     observed_at=stamps[-1], event_ids=ids)
         data = dict(version=1, briefing_id="series", generated_at=t, valid_until=t + timedelta(hours=1),
@@ -217,6 +217,7 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
             db.execute("UPDATE briefings SET observation_limits=? WHERE id='series'", (json.dumps(saved),))
         self.store.run(historical)
         expected = stamps[-1].timestamp() + 120
+        self.assertEqual(expected - t.timestamp(), 28)
         self.assertEqual(self.dot.local_snapshot("series")["report"]["cards"][0]["source_deadline"], expected)
         self.store.run(lambda db: append(db, event_id="disk", category="system", kind="disk",
             source="local_monitor", severity="info", observed=stamps[0].timestamp(), ttl=60, summary="disk"))
@@ -338,6 +339,81 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(display_links(card), links[:1])
 
+    async def test_answer_schema_and_redacted_validation(self):
+        self.authorize()
+        catalog = {t.name: t for t in await self.mcp.list_tools()}
+        schema = catalog["dot_answer_request"].inputSchema
+        published = Path(__file__).resolve().parents[1] / "docs/integration/dot-tools.schema.json"
+        self.assertEqual(schema, json.loads(published.read_text(encoding="utf-8"))["dot_answer_request"]["input"])
+        self.assertFalse({"anyOf", "allOf", "oneOf", "if", "then"} & schema.keys())
+        self.assertEqual(schema["type"], "object")
+        self.assertNotIn("anyOf", schema)
+        self.assertEqual(set(schema["required"]), {"request_id", "device_id", "reply_token"})
+        self.assertEqual(set(schema["properties"]), set(schema["required"]) | {"answer", "rich_response"})
+        self.assertEqual(schema["properties"]["reply_token"], catalog["dot_acknowledge_request"].inputSchema["properties"]["reply_token"])
+        args = dict(request_id="test", device_id="device", reply_token="X" * 43)
+        for fields, label in ((args, "answer"), (dict(args, answer="ok", reply_token="private-invalid-token"), "reply_token"),
+                              ({"answer": "ok"}, "request_id"), (dict(args, rich_response={"blocks": []}), "rich_response")):
+            reply = await self.call("dot_answer_request", **fields)
+            self.assertEqual(reply["code"], "invalid_argument")
+            self.assertIn(label, reply["message"])
+            self.assertNotIn("private-invalid-token", str(reply))
+            self.assertNotIn("X" * 43, str(reply))
+
+    async def test_both_leases_restore_and_deliver_only_under_original_grant(self):
+        from marvin.dot.generation import BRIEFING
+        self.access = LocalAccess(self.profile)
+        self.access.module("dot", True)
+        self.access.set_policy("dot_events", "always")
+        self.probe.access = self.access
+        delivered = []
+        def receiver(sub, body, event_id, check):
+            check()
+            if "challenge" in body:
+                return 200, json.dumps({"challenge": body["challenge"]}).encode()
+            delivered.append(body["name"])
+            return 202, b""
+        def open_subscriptions():
+            instance = Requests(self.dot, self.probe.check, receiver, authority=self.probe.access.grant_identity)
+            self.addAsyncCleanup(instance.close)
+            return instance
+        saved = open_subscriptions()
+        keys = []
+        for channel in (saved, saved.briefings):
+            url = "https://example.org/" + channel.name
+            params = {"name": channel.name, "delivery": {"mode": "webhook", "url": url,
+                      "secret": "whsec_" + base64.b64encode(os.urandom(32)).decode()}}
+            pending = asyncio.create_task(channel.rpc("events/subscribe", params))
+            async with asyncio.timeout(1):
+                while not channel.pending_url:
+                    await asyncio.sleep(.01)
+            channel.approve(url)
+            keys.append((await pending)["id"])
+        await saved.close()
+        restarted = LocalAccess(self.profile)
+        restarted.module("dot", True)
+        restarted.restore_policy()
+        self.probe.access = restarted
+        loaded = open_subscriptions()
+        await loaded.submit("post-restart delivery")
+        await asyncio.gather(*loaded.jobs)
+        loaded.briefings.request(True)
+        await loaded.briefings.tick()
+        self.assertEqual(delivered, [NAME, BRIEFING])
+        self.assertEqual([loaded.sub.id, loaded.briefings.sub.id], keys)
+        restarted.configure(set())
+        self.assertFalse(loaded.describe()["subscribed"])
+        restarted.restore_policy()
+        self.assertTrue(loaded.describe()["subscribed"])
+        loaded.reset()
+        await loaded.close()
+        restored = open_subscriptions()
+        self.assertFalse(restored.describe()["subscribed"])
+        restarted.set_policy("dot_events", "denied")
+        restarted.set_policy("dot_events", "always")
+        self.assertFalse(restored.briefings.describe()["subscribed"])
+        self.assertIsNone(restored.briefings.sub)
+
     async def test_registration_failures_leave_redacted_receipts(self):
         self.authorize()
         url = "https://example.org/private-callback?private=private-query"
@@ -443,7 +519,7 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((event["eventId"], event["name"]), (rid, BRIEFING))
         auth = {k: v for k, v in event["data"].items() if k != "expires_at"}
         # A new runtime resumes the approved leased receiver; an accepted event is never resent.
-        resumed = Requests(self.dot, self.probe.check)
+        resumed = Requests(self.dot, self.probe.check, authority=self.access.grant_identity)
         self.addAsyncCleanup(resumed.close)
         resumed.briefings.sender = lambda *_: self.fail("unexpected webhook replay")
         self.assertEqual(resumed.briefings.request(), rid)
@@ -838,9 +914,9 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(
                 self.dot.local_snapshot()["requests"][0]["state"], "expired"
             )
-            recovered = Requests(self.dot, self.probe.check, echo)
+            recovered = Requests(self.dot, self.probe.check, echo, authority=self.access.grant_identity)
             self.assertIsNone(recovered.sub)
-            recovered.approve(recovered.pending_url)
+            self.assertTrue(recovered.describe()["subscribed"])
             self.assertEqual(recovered.sub.id, sub)
             await recovered.close()
             self.access.set_grant("dot_events", False)
@@ -940,6 +1016,35 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
                     queues[0].put(command_for("events/subscribe", params))
                     again = await asyncio.to_thread(replies.get, True, 15)
                     self.assertEqual(again["resp_json"]["result"]["id"], sid)
+                    async def wire(method, params):
+                        queues[0].put(command_for(method, params))
+                        reply = await asyncio.to_thread(replies.get, True, 15)
+                        return reply["resp_json"]["result"]
+
+                    tools = {t["name"]: t for t in (await wire("tools/list", {}))["tools"]}
+                    schema = tools["dot_answer_request"]["inputSchema"]
+                    self.assertEqual(schema["type"], "object")
+                    self.assertNotIn("anyOf", schema)
+                    self.assertEqual(set(schema["required"]), {"request_id", "device_id", "reply_token"})
+                    rich = {"version": 1, "blocks": [
+                        {"type": "metrics", "items": [{"label": "RAM", "value": 61}]},
+                        {"type": "table", "columns": ["RAM"], "rows": [[61]]},
+                        {"type": "chart", "kind": "line", "title": "RAM", "labels": ["now"],
+                         "series": [{"name": "RAM", "values": [61]}]}]}
+                    receipts = []
+                    def receive(sub, body, key, check):
+                        check()
+                        if "challenge" in body:
+                            return 200, json.dumps({"challenge": body["challenge"]}).encode()
+                        receipts.append(body)
+                        return 202, b""
+                    self.requests.sender = receive
+                    for fields in ({"answer": "ok"}, {"rich_response": rich}, {"answer": "ok", "rich_response": rich}):
+                        await self.requests.submit("local wire check")
+                        await asyncio.gather(*self.requests.jobs)
+                        auth = {k: v for k, v in receipts[-1]["data"].items() if k != "text"}
+                        result = await wire("tools/call", {"name": "dot_answer_request", "arguments": auth | fields})
+                        self.assertEqual(result["structuredContent"]["state"], "answered", result.get("isError"))
                     stages = [row["stage"] for row in self.requests.diagnostics]
                     for stage in (
                         "events/list",
@@ -968,6 +1073,12 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
                     confirmed = await asyncio.to_thread(replies.get, True, 15)
                     self.assertNotEqual(confirmed["resp_json"]["result"]["id"], sid)
                     self.assertEqual(self.requests.sub.id, sid)
+                    self.access.module("dot", False)
+                    off = await wire("tools/list", {})
+                    self.assertNotIn("dot_answer_request", {tool["name"] for tool in off["tools"]})
+                    self.access.module("dot", True)
+                    restored = await wire("tools/list", {})
+                    self.assertIn("dot_answer_request", {tool["name"] for tool in restored["tools"]})
 
             finally:
                 server.should_exit = True

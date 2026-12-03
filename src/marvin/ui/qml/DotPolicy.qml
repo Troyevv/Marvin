@@ -151,7 +151,7 @@ ColumnLayout {
             }
             Txt { visible: !page.accessPage; Layout.fillWidth: true; strong: true; text: "Подписка на формирование брифинга" }
             Txt { visible: !page.accessPage; Layout.fillWidth: true
-                text: panel.dot.briefing_subscription?.pending_url || (panel.dot.briefing_subscription?.subscribed
+                text: panel.dot.briefing_subscription?.pending_url ? Categories.approvalText(panel.dot.briefing_subscription) + "\n" + panel.dot.briefing_subscription.pending_url : (panel.dot.briefing_subscription?.subscribed
                       ? "Получатель · " + panel.dot.briefing_subscription.receiver_host
                       : "В Dot выберите событие marvin.briefing.requested. Здесь появится адрес для подтверждения.") }
             Txt { visible: !page.accessPage; Layout.fillWidth: true

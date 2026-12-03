@@ -145,6 +145,9 @@ for line in sys.stdin:
             and params["approvalPolicy"] == "never"
         )
         if method == "thread/start":
+            if type(params["ephemeral"]) is not bool or scenario == "bad-thread-params":
+                emit({"id": call["id"], "error": {"code": -32600, "message": "fixture-private-data"}})
+                continue
             assert params["environments"] == [] and params["dynamicTools"] == []
         else:
             assert params["threadId"] == thread and params["excludeTurns"]
@@ -201,7 +204,8 @@ for line in sys.stdin:
             data = base64.b64decode(
                 image["url"].removeprefix("data:image/png;base64,"), validate=True
             )
-            assert data == (path / "expected.png").read_bytes()
+            if scenario != "native-desktop":
+                assert data == (path / "expected.png").read_bytes()
             assert "probe_code" not in line and "localImage" not in line
             # Pixel-derived code from a synthetic 6x1 PNG; no OCR/model claim.
             from PySide6.QtGui import QImage
@@ -228,7 +232,12 @@ for line in sys.stdin:
                 }
             )
             if set(params["outputSchema"]["required"]) == {"observation"}:
-                answer = json.dumps({"observation": "single permitted frame"})
+                observation = "single permitted frame"
+                if scenario == "native-desktop":
+                    from desktop_marker import decode
+                    rgb = bitmap.convertToFormat(QImage.Format.Format_RGB888)
+                    observation = decode(bytes(rgb.constBits()), rgb.width(), rgb.height(), rgb.bytesPerLine())
+                answer = json.dumps({"observation": observation})
         event(
             "item/completed",
             dict(address, item={"type": "agentMessage", "text": answer}),

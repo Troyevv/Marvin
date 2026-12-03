@@ -253,7 +253,7 @@ class RouteWire(unittest.IsolatedAsyncioTestCase):
             stderr=asyncio.subprocess.DEVNULL,
         )
 
-        async def rpc(seq, method, params):
+        async def rpc(seq, method, params, *, expected_error=None):
             proc.stdin.write(
                 json.dumps({"id": seq, "method": method, "params": params}).encode()
                 + b"\n"
@@ -261,6 +261,9 @@ class RouteWire(unittest.IsolatedAsyncioTestCase):
             while raw := await proc.stdout.readline():
                 msg = json.loads(raw)
                 if msg.get("id") == seq:
+                    if expected_error is not None:
+                        self.assertEqual(msg["error"]["code"], expected_error)
+                        return
                     self.assertNotIn("error", msg)
                     return msg["result"]
             self.fail("native process exited")
@@ -279,6 +282,7 @@ class RouteWire(unittest.IsolatedAsyncioTestCase):
                     },
                 )
                 proc.stdin.write(b'{"method":"initialized"}\n')
+                await rpc(10, "thread/start", {"ephemeral": 2}, expected_error=-32600)
                 thread = await rpc(
                     2,
                     "thread/start",

@@ -67,6 +67,6 @@ def build(context):
     module.service = None
     if module.store and context.probe:
         module.service = Service(module.store, context.stores["core"], source_state)
-        module.requests = Requests(module.service, context.probe.check)
+        module.requests = Requests(module.service, context.probe.check, authority=context.probe.access.grant_identity)
         module.monitor = lambda stopping: monitor(module.service, context.registry, stopping)
     return module

@@ -189,6 +189,8 @@ class Management:
             else:
                 briefings.approve(cmd.key)
                 briefings.wake.set()
+        elif cmd.action == "forget_callback":
+            self.requests.reset()
         elif cmd.action == "forget_briefing":
             briefings.reset()
         data = await asyncio.to_thread(
@@ -351,6 +353,9 @@ class Management:
                         "history": [{k: v for k, v in entry.items() if k != "metadata"}
                                     for entry in list(self.windows.desktop.recent)[:8]],
                     },
+                    "dot_proposals": {channel.name: channel.proposal_until for channel in
+                        (self.requests, self.requests.briefings) if channel.pending_url and channel.proposal_until > time.monotonic()}
+                        if getattr(self, "requests", None) else {},
                     "briefing_ready": await asyncio.to_thread(self.requests.briefings.notice)
                         if getattr(self, "requests", None) and self.registry.modules["dot"].state == "running" else {},
                 }

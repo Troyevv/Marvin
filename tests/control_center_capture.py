@@ -579,7 +579,21 @@ def launch(profile, port):
 
         app = QCoreApplication([])
         prepare_profile(profile)
-        if os.environ.get("MARVIN_DESKTOP_VISUAL"):
+        if os.environ.get("MARVIN_R17_EVIDENCE") and not os.environ.get("MARVIN_DESKTOP_VISUAL"):
+            import sys
+            spawn = asyncio.create_subprocess_exec
+
+            async def peer(binary, *args, **kwargs):
+                if binary == sys.executable and (args == ("--version",) or args[:1] == ("app-server",)):
+                    return await spawn(binary, str(Path(__file__).with_name("codex_stdio_fixture.py")),
+                                       "native-desktop", str(profile), *args, **kwargs)
+                return await spawn(binary, *args, **kwargs)
+
+            with (patch("marvin.codex.app_server.executable", return_value=sys.executable),
+                  patch("marvin.codex.app_server.elevated", return_value=False),
+                  patch("asyncio.create_subprocess_exec", peer)):
+                asyncio.run(runtime.run(profile, False, port))
+        elif os.environ.get("MARVIN_DESKTOP_VISUAL"):
             from desktop_visual import observe_stages
             with observe_stages(Path(os.environ["MARVIN_CAPTURE_DEST"])):
                 asyncio.run(runtime.run(profile, False, port))

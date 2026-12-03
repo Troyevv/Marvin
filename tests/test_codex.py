@@ -207,6 +207,16 @@ class AdapterTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "permission_denied"):
             await self.module.analyze(frame, request_key="recipient", prompt="describe")
 
+    async def test_rpc_refusal_is_distinct_from_process_death(self):
+        self.scenario = "bad-thread-params"
+        job = await self.finish(await self.module.submit("bad-thread", "example"))
+        self.assertEqual(job["error"], "codex_rpc_argument")
+        details = job["failure_context"]
+        self.assertEqual((details["rpc"], details["rpc_error_code"]), ("thread/start", -32600))
+        self.assertEqual(details["exit_code"], 0)
+        self.assertFalse(details["terminated_by_marvin"])
+        self.assertNotIn("fixture-private-data", str(job))
+
     async def test_gateway_desktop_to_codex_large_frame(self):
         from datetime import UTC, datetime
         from unittest.mock import AsyncMock
@@ -236,6 +246,11 @@ class AdapterTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Codex", self.window.call.call_args.args[2]["recipient"])
         self.assertEqual((await self.gateway.call_tool("codex_analyze_screenshot", args))[1]["data"], receipt)
         capture.acquire.assert_awaited_once()
+        self.assertEqual((await self.finish(await self.module.submit("after-screen", "text")))["state"], "succeeded")
+        self.access.set_grant("image", True)
+        self.prepare_image()
+        known = await self.finish(await self.module.submit("after-screen-probe", PROBE_PROMPT, image=True))
+        self.assertTrue(known["result"]["code_verified"])
         self.access.set_grant("desktop_capture", False)
         with self.assertRaisesRegex(ValueError, "permission_denied"):
             await self.module.status(receipt["task_id"])

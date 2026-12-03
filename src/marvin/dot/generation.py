@@ -54,8 +54,8 @@ def expire_requests(db, now):
 
 
 class BriefingRequests(EventSubscription):
-    def __init__(self, service, check, sender=None):
-        super().__init__(service, check, BRIEFING, sender)
+    def __init__(self, service, check, sender=None, *, authority):
+        super().__init__(service, check, BRIEFING, sender, authority=authority)
         self.wake = asyncio.Event()
         self.boot_checked = False
 
@@ -255,15 +255,10 @@ class BriefingRequests(EventSubscription):
 
     async def tick(self):
         try:
-            self.resume_briefing_consent()
+            self.reconcile()
             self.authorize(self.sub)
             sub = self.sub
         except ValueError:
-            if self.candidate_epoch is not None:
-                try:
-                    self.check("dot_events", self.candidate_epoch)
-                except ValueError:
-                    self.reset()
             sub = None
         event = await asyncio.to_thread(self.prepare, sub)
         if not event:

@@ -57,7 +57,12 @@ class DesktopCapture:
                 child.close()
             rx.close()
 
-    async def deliver(self, target, recipient: VisionRecipient):
+    async def deliver(self, target, recipient: VisionRecipient, *, progress=None):
+        def stage(name):
+            self.phase = name
+            if progress is not None:
+                progress("desktop." + name)
+
         if self.lock.locked():
             raise ValueError("busy")
         async with self.lock:
@@ -83,7 +88,7 @@ class DesktopCapture:
             try:
                 recheck()
                 self.current = entry
-                self.phase = "resolving"
+                stage("resolving")
                 bound = bind(target, await self.inventory())
                 box = bound.bounds
                 geometry = f"{box.width} × {box.height} px · ({box.x}, {box.y})"
@@ -91,7 +96,7 @@ class DesktopCapture:
                     source_id=bound.source_id, target=bound.label, geometry=geometry,
                     bounds=box.model_dump(), kind=bound.kind
                 )
-                self.phase = "consent"
+                stage("consent")
                 recheck()
                 allowed = await asyncio.to_thread(
                     self.panel.call,
@@ -107,7 +112,7 @@ class DesktopCapture:
                 approved_at = time.monotonic()
                 if allowed is not True:
                     raise ValueError("permission_denied")
-                self.phase = "capturing"
+                stage("capturing")
                 recheck()
                 verify(bound, await self.inventory(bool(bound.window)))
                 png, stamps, metrics = await self.acquire(
@@ -130,7 +135,7 @@ class DesktopCapture:
                     limitations=["protected_content_may_be_blank"]
                     + (["non_simultaneous_displays"] if len(stamps) > 1 else []),
                 )
-                self.phase = "delivering"
+                stage("delivering")
 
                 async def authorize_transfer():
                     recheck()
@@ -148,6 +153,8 @@ class DesktopCapture:
                 )
                 return result
             except asyncio.CancelledError:
+                if self.phase == "consent":
+                    self.panel.access.invalidate_capture()
                 entry["status"] = "cancelled"
                 raise
             except TimeoutError:

@@ -26,6 +26,12 @@ function observation(card, now) {
 var observations = {absent:"Нет сведений", unavailable:"Источник недоступен", unknown:"Свежесть неизвестна",
                     stale:"Наблюдение устарело", fresh:"Наблюдение актуально"}
 
+function approvalText(lease) {
+    const reasons = {new_receiver: "Новый получатель", receiver_changed: "Адрес получателя изменился",
+        grant_changed: "Права изменились или сохранённое согласие требует обновления", expired: "Срок подписки истёк"}
+    return (reasons[lease?.approval_reason] || "Подтвердите адрес") +
+        (lease?.proposal_expires_at ? " · Подтверждение до " + new Date(lease.proposal_expires_at * 1000).toLocaleTimeString(Qt.locale("ru_RU"), "HH:mm:ss") : "")
+}
 var subscriptionStates = {
     idle: "Запрос регистрации пока не поступал", waiting_approval: "Ожидается локальное подтверждение",
     approved: "Получатель подтверждён · ожидаем регистрацию", verifying: "Проверяется обратное соединение",
@@ -46,6 +52,7 @@ var registration = {
     "challenge.timeout":"Истёк срок проверки", "challenge.dns_error":"Ошибка разрешения адреса",
     "challenge.tls_error":"Ошибка защищённого соединения", "challenge.connection_error":"Соединение не установлено",
     "challenge.verified":"Получатель подтвердил проверку", "subscription.saved":"Подписка сохранена",
+    "subscription.resumed":"Сохранённая подписка восстановлена",
     "subscription.refreshed":"Подписка продлена", "unsubscribe.complete":"Отписка обработана",
     "subscription.storage_error":"Не удалось сохранить подписку на устройстве",
     "rpc.error":"Регистрация завершилась ошибкой"

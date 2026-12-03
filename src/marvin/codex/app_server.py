@@ -117,6 +117,8 @@ ERRORS = {
     "codex_model": "Модель или уровень reasoning недоступны.",
     "codex_policy": "App Server не подтвердил ограничения режима анализа.",
     "codex_transport": "Соединение с App Server прервано.",
+    "codex_rpc_error": "App Server сообщил об ошибке запроса.",
+    "codex_rpc_argument": "App Server отклонил параметры запроса.",
     "codex_protocol": "Ответ App Server не соответствует контракту.",
     "codex_output": "Ответ превысил лимит или нарушил схему.",
     "codex_account": "Учётная запись или рабочая область изменилась.",
@@ -126,6 +128,8 @@ ERRORS = {
 
 
 def rpc_error(error):
+    if error.get("code") in (-32600, -32602):
+        return "codex_rpc_argument"
     info = error.get("codexErrorInfo") or (error.get("data") or {}).get(
         "codexErrorInfo"
     )
@@ -138,7 +142,7 @@ def rpc_error(error):
         "modelNotFound": "codex_model",
         "unauthorized": "codex_login",
         "sandboxError": "codex_policy",
-    }.get(info, "codex_transport")
+    }.get(info, "codex_rpc_error")
 
 
 class PolicyFailure(ValueError):
@@ -363,7 +367,8 @@ class AppServer:
         self.terminal = False
         self.version = None
         self.account = None
-        self.last_rpc = None
+        self.last_rpc = self.rpc_error_code = self.exit_code = None
+        self.terminated_by_marvin = False
 
     async def __aenter__(self):
         self.report("locating")
@@ -499,6 +504,7 @@ class AppServer:
             if self.proc.returncode is None:
                 with suppress(ProcessLookupError):
                     self.proc.kill()
+                    self.terminated_by_marvin = True
             if self.reader:
                 await self.reader
             # A rejected oversized frame can leave stdout paused at its high-water mark.
@@ -507,6 +513,7 @@ class AppServer:
             await self.proc.wait()
             if self.stderr_reader:
                 await self.stderr_reader
+            self.exit_code = self.proc.returncode
             self.proc = None
         if self.bridge:
             await self.bridge.close()
@@ -527,6 +534,8 @@ class AppServer:
                     (b"failed to load configuration", "startup.config"),
                     (b"toml parse error", "startup.config"),
                     (b"unknown field", "startup.config"),
+                    (b"invalid type", "protocol.type"),
+                    (b"panicked at", "process.panic"),
                     (b"permission denied", "startup.access"),
                     (b"access is denied", "startup.access"),
                 ):
@@ -561,9 +570,11 @@ class AppServer:
                     future = self.pending.get(msg["id"])
                     if future and not future.done():
                         if "error" in msg:
+                            numeric = msg["error"].get("code")
+                            self.rpc_error_code = numeric if type(numeric) is int else None
                             code = rpc_error(msg["error"])
                             if (
-                                code == "codex_transport"
+                                code == "codex_rpc_error"
                                 and self.bridge
                                 and self.bridge.failure
                             ):
@@ -806,7 +817,7 @@ class AppServer:
                 "thread/start",
                 dict(
                     params,
-                    ephemeral=image,
+                    ephemeral=bool(image),
                     environments=[],
                     runtimeWorkspaceRoots=[],
                     selectedCapabilityRoots=[],
@@ -873,6 +884,7 @@ class AppServer:
                 and frame.png.startswith(b"\x89PNG\r\n\x1a\n")
             ):
                 raise ValueError("invalid_argument")
+            self.report("png.encode")
             inputs.append(
                 {
                     "type": "image",
@@ -895,16 +907,19 @@ class AppServer:
         if kind != "chatgpt" or owner != self.account:
             raise ValueError("codex_account")
         if frame:
+            self.report("recipient.verify")
             if frame.before_transfer is not None:
                 await frame.before_transfer()
             frame.authorize()
             if time.monotonic() >= frame.deadline:
                 raise ValueError("timeout")
         check()
+        self.report("turn.start")
         self.dispatched = True
         reply = await self.rpc("turn/start", params)
         self.turn = reply["turn"]["id"]
         await accepted()
+        self.report("turn.result")
         partial = final = ""
         item_id = None
         while True:

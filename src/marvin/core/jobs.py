@@ -113,11 +113,11 @@ class Jobs:
             return {"task_id": identifier, "session_id": session}
         return self.core.run(insert)
 
-    def finish_codex(self, identifier, state, error):
+    def finish_codex(self, identifier, state, error, context=None):
         def finish(db):
-            db.execute("UPDATE jobs SET state=?,error=?,checkpoint=?,updated=? WHERE id=? AND "
+            db.execute("UPDATE jobs SET state=?,error=?,checkpoint=?,result=?,updated=? WHERE id=? AND "
                        "owner=? AND kind='codex' AND state='running'", (state, error, int(state == "succeeded"),
-                       now(), identifier, self.owner))
+                       json.dumps(context) if context else None, now(), identifier, self.owner))
             audit(db, "job." + state, identifier)
         self.core.run(finish)
 

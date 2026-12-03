@@ -13,7 +13,7 @@ import socket
 import ssl
 import time
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -58,6 +58,7 @@ class Subscription:
     old_key: bytes | None = None
     rotate_until: float = 0
     correlation_key: bytes | None = None
+    grant_id: str | None = None
 
 
 def destination(url):
@@ -129,8 +130,10 @@ def post(sub, body, event_id, check, route=None):
 
 
 class EventSubscription:
-    def __init__(self, service, check, name, sender=None):
+    def __init__(self, service, check, name, sender=None, *, authority):
         self.name = name
+        self.authority = authority
+        self.approval_reason = "new_receiver"
         self.service, self.check = service, check
         self.route = Route
         self.sender = sender or self.send_callback
@@ -148,16 +151,14 @@ class EventSubscription:
         self.pending_url = ""
         self.candidate_epoch = None
         self.file = SubscriptionFile(service.store.path.parent, briefing=name != NAME)
-        # Restore the leased identity, but require local consent to resume on this device.
+        # The live grant and device identity are checked after policy restoration.
         try:
-            self.parked = self.file.load(keep_expired=name != NAME)
-        except (OSError, ValueError, TypeError, KeyError):
+            self.parked = self.file.load(keep_expired=True)
+            if self.parked:
+                destination(self.parked["url"])
+        except (OSError, ValueError, TypeError, KeyError, OverflowError):
             self.parked = None
             service.record("subscription.unreadable", "local")
-        if self.parked and name == NAME:
-            self.pending_url = self.parked["url"]
-            self.proposal_until = time.monotonic() + max(0, self.parked["expires"] - time.time())
-
         def identity(db):
             device = get(db, "device") or uuid4().hex
             put(db, "device", device)
@@ -165,18 +166,35 @@ class EventSubscription:
 
         self.device = service.store.run(identity)
 
-    def resume_briefing_consent(self):
-        # Only the independently approved briefing recipient can resume automatically.
-        if self.name == NAME or not self.parked:
-            return
-        saved = self.parked
+    def receiver_id(self, url):
+        return "sub_" + hashlib.sha256((self.device + self.name + url).encode()).hexdigest()[:32]
+
+    def reconcile(self):
+        """Resume a verified lease only with the same live grant and device/event identity."""
         epoch = self.check("dot_events")
-        self.approved_url = saved["url"]
-        self.candidate_epoch = epoch
-        self.pending_url = ""
-        # authorize() enforces expiry; keep the identity for renewal and stable event replay.
-        self.sub = Subscription(**saved, epoch=epoch)
-        self.parked = None
+        if self.parked:
+            saved = self.parked
+            grant_id = self.authority("dot_events")
+            self.parked = None
+            if saved["expires"] <= time.time():
+                self.phase, self.approval_reason = "expired", "expired"
+                self.file.clear()
+            elif (not saved.get("grant_id") or saved["grant_id"] != grant_id
+                  or saved["id"] != self.receiver_id(saved["url"])):
+                self.phase, self.approval_reason = "restore_required", "grant_changed"
+                self.file.clear()
+            else:
+                self.sub = Subscription(**saved, epoch=epoch)
+                self.approved_url, self.candidate_epoch = self.sub.url, epoch
+                self.phase = "registered"
+                self.trace("subscription.resumed")
+        elif self.sub and self.sub.epoch != epoch and self.sub.url == self.approved_url:
+            if self.sub.grant_id == self.authority("dot_events"):
+                self.sub = replace(self.sub, epoch=epoch)
+                self.candidate_epoch = epoch
+            else:
+                self.reset()
+                self.phase, self.approval_reason = "restore_required", "grant_changed"
 
     def send_callback(self, sub, body, event_id, check):
         return post(sub, body, event_id, check, self.route())
@@ -192,13 +210,6 @@ class EventSubscription:
         if not url or url != self.pending_url or time.monotonic() >= self.proposal_until:
             raise ValueError("stale_target")
         epoch = self.check("dot_events")
-        if (
-            self.parked
-            and self.parked["url"] == url
-            and self.parked["expires"] > time.time()
-        ):
-            self.sub = Subscription(**self.parked, epoch=epoch)
-            self.service.record("subscription.resumed", self.sub.id)
         self.candidate_epoch = epoch
         self.parked = None
         self.approved_url = url
@@ -219,7 +230,7 @@ class EventSubscription:
         if method == "events/list":
             self.trace("catalog.returned")
             return {"events": [DEFINITION]}
-        self.resume_briefing_consent()
+        self.reconcile()
         if params.get("name") != self.name or params.get("arguments", {}) != {}:
             self.trace("invalid.event_or_arguments")
             raise ValueError("invalid_argument")
@@ -268,7 +279,11 @@ class EventSubscription:
                 self.trace("invalid.lifetime")
                 raise ValueError("invalid_argument")
             if (self.candidate_epoch != epoch or self.approved_url != url
+                    or (self.sub and self.sub.expires <= time.time() and self.phase != "approved")
                     or (not self.sub and time.monotonic() >= self.proposal_until)):
+                if self.sub:
+                    self.approval_reason = "receiver_changed" if self.sub.url != url else (
+                        "expired" if self.sub.expires <= time.time() else "grant_changed")
                 self.pending_url, self.candidate_epoch = url, epoch
                 self.proposal_until = time.monotonic() + 300
                 self.phase = "waiting_approval"
@@ -285,11 +300,8 @@ class EventSubscription:
                 if self.approved_url != url or self.candidate_epoch != epoch:
                     raise ValueError("permission_denied")
             expires = time.time() + min(3_600_000, ttl or 3_600_000) / 1000
-            sid = (
-                "sub_"
-                + hashlib.sha256((self.device + self.name + url).encode()).hexdigest()[:32]
-            )
-            sub = Subscription(sid, url, key, epoch, expires)
+            sid = self.receiver_id(url)
+            sub = Subscription(sid, url, key, epoch, expires, grant_id=self.authority("dot_events"))
             old = self.sub
             if self.name != NAME:
                 if old and old.id == sid:
@@ -394,6 +406,7 @@ class EventSubscription:
 
     def reset(self, *, forget=True):
         self.phase = "idle"
+        self.approval_reason = "new_receiver"
         self.proposal_until = 0.0
         self.verified_until = 0.0
         self.approval_changed.set()
@@ -405,6 +418,10 @@ class EventSubscription:
         self.tokens.clear()
 
     def describe(self):
+        try:
+            self.reconcile()
+        except ValueError:
+            pass  # Panel still explains the missing grant without restoring access.
         if self.pending_url and time.monotonic() >= self.proposal_until:
             self.pending_url = ""
             self.phase = "restore_required"
@@ -419,7 +436,9 @@ class EventSubscription:
             state = "restore_required"
         status = {"pending_url": self.pending_url, "subscribed": False,
                   "approved": bool(self.approved_url or self.parked), "state": state,
-                  "registration": list(self.diagnostics)}
+                  "registration": list(self.diagnostics), "approval_reason": self.approval_reason,
+                  "proposal_expires_at": (time.time() + max(0, self.proposal_until - time.monotonic())
+                                          if self.pending_url else None)}
         try:
             self.check("dot_events")
         except ValueError:
@@ -438,10 +457,10 @@ class EventSubscription:
 
 
 class Requests(EventSubscription):
-    def __init__(self, service, check, sender=None):
-        super().__init__(service, check, NAME, sender)
+    def __init__(self, service, check, sender=None, *, authority):
+        super().__init__(service, check, NAME, sender, authority=authority)
         from .generation import BriefingRequests
-        self.briefings = BriefingRequests(service, check, sender)
+        self.briefings = BriefingRequests(service, check, sender, authority=authority)
         # In-flight questions are never resent on a new runtime session.
         def startup(db):
             db.execute(
@@ -463,6 +482,7 @@ class Requests(EventSubscription):
         return await super().rpc(method, params)
 
     async def submit(self, question):
+        self.reconcile()
         sub = self.sub
         if not sub:
             raise ValueError("source_unavailable")

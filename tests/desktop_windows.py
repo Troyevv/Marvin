@@ -17,25 +17,8 @@ def visual_code(png):
     # Read the two fiducials and 32 cells painted next to the human-readable code.
     image = Image.open(BytesIO(png)).convert("RGB")
     raw = image.tobytes()
-    assert bytes.fromhex("13f7a1") * 12 not in raw, (
-        "В кадр попал индикатор диалога согласия"
-    )
-    assert bytes.fromhex("4fd721") * 12 not in raw, "В кадр попало перекрывающее окно"
-    left = bytes.fromhex("fa14ce")
-    right = bytes.fromhex("12e5cf")
-    for y in range(image.height):
-        row = raw[y * image.width * 3 : (y + 1) * image.width * 3]
-        a, b = row.find(left), row.find(right)
-        if a >= 0 and a % 3 == 0 and b > a and b % 3 == 0:
-            start, step = a / 3, (b - a) / (3 * 33)
-            if step < 2:
-                continue
-            bits = [
-                image.getpixel((int(start + (i + 1.5) * step), y))[0] > 128
-                for i in range(32)
-            ]
-            return f"{int(''.join('1' if bit else '0' for bit in bits), 2):08X}"
-    raise AssertionError("Код тестового окна отсутствует в пикселях")
+    from desktop_marker import decode
+    return decode(raw, image.width, image.height, image.width * 3)
 
 
 def run(panel, out, spin, wait, call, remote, click):
@@ -199,6 +182,43 @@ def run(panel, out, spin, wait, call, remote, click):
             screenshot(selector, fmt)
         except AssertionError as error:
             failures.append((selector["kind"], str(error)))
+    # Only the paid model is replaced. Desktop Capture, recipient, task manager,
+    # stdio protocol, native capture and the local consent dialog are production paths.
+    panel.module("codex", True)
+    wait(lambda: panel.access.enabled("codex"))
+    panel.grant("codex", True)
+    wait(lambda: call("codex_get_availability", {})["ready"], 30)
+    def codex_frame(selector, action="approve"):
+        panel.fixture.requestActivate()
+        spin(.2)
+        receipt = call("codex_analyze_screenshot", {"idempotency_key": "native-" + selector["kind"] + action,
+                       "prompt": "Read the visual marker", "target": selector})
+        args = {"task_id": receipt["task_id"]}
+        wait(lambda: panel.dialog.get("kind") == "capture" and panel.presented == panel.dialog.get("requestId"))
+        assert "OpenAI Codex" in panel.dialog["recipient"]
+        code = panel.fixture.property("code")
+        if action == "cancel":
+            call("codex_cancel_task", args)
+        else:
+            click(panel.consent, "approveDecision" if action == "approve" else "declineDecision")
+        wait(lambda: call("codex_get_task", args)["state"] in {"failed", "succeeded", "cancelled"}, 30)
+        view = call("codex_get_task", args)
+        if action == "approve":
+            assert view["state"] == "succeeded", view["diagnostic"]
+            assert view["result"]["text"] == code
+            measurements.append({"provider": "stdio-marker-decoder", "kind": selector["kind"],
+                                 "bounds": view["result"]["snapshot"]["bounds"], "verified": True})
+        else:
+            assert view["error"] == ("cancelled" if action == "cancel" else "permission_denied"), view
+        wait(lambda: panel.dialog.get("kind") != "capture")
+    for selector in (target, {"kind": "foreground_window"}, {"kind": "primary"},
+                     {"kind": "display", "display_id": display["display_id"], "revision": display["revision"]},
+                     {"kind": "region", "bounds": window["bounds"], "revision": display["revision"]}):
+        codex_frame(selector)
+    codex_frame(target, "deny")
+    codex_frame(target, "cancel")
+    text = call("codex_start_task", {"idempotency_key": "after-native", "prompt": "Return fixture text"})
+    wait(lambda: call("codex_get_task", {"task_id": text["task_id"]})["state"] == "succeeded")
     # A different window from the same PID covers every pixel of the selected one.
     cover = QWidget(
         None,

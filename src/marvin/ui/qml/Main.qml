@@ -440,12 +440,15 @@ ApplicationWindow {
                     }
                     Notice {
                         Layout.fillWidth: true
-                        visible: !!panel.dot.pending_url && !(shell.moduleId === "dot" && shell.dotTab === 3)
+                        id: dotConsentNotice
+                        readonly property int destinationTab: panel.dot.pending_url ? 3 : 1
+                        visible: (!!panel.dot.pending_url || !!panel.dot.briefing_subscription?.pending_url)
+                            && !(shell.page === "modules" && shell.moduleId === "dot" && shell.dotTab === destinationTab)
                         warning: true
                         message: "Получатель событий запрашивает разрешение на обратное HTTPS-соединение."
                         MarvinButton {
                             text: "Проверить адрес"
-                            onClicked: { shell.dotTab = 3; shell.go("modules", "dot"); }
+                            onClicked: { shell.dotTab = dotConsentNotice.destinationTab; shell.go("modules", "dot"); }
                         }
                     }
                     Notice {

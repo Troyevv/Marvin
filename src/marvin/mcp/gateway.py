@@ -17,6 +17,12 @@ from pydantic import BaseModel, ValidationError
 from marvin.core.models import now
 
 
+class ArgumentIssue(ValueError):
+    def __init__(self, field, reason):
+        super().__init__("invalid_argument")
+        self.field, self.reason = field, reason
+
+
 class Failure(BaseModel):
     schema_version: str = "1"
     status: str = "error"
@@ -179,8 +185,22 @@ class Gateway(FastMCP):
         except Exception as exc:  # noqa: BLE001 - Only stable codes cross the MCP boundary.
             code = "source_unavailable"
             cause = exc
+            problem = ""
             while cause is not None:
+                if isinstance(cause, ArgumentIssue):
+                    problem = f" {cause.field} ({cause.reason})."
+                    code = "invalid_argument"
+                    break
                 if isinstance(cause, ValidationError):
+                    # Only public parameter names and validator categories; never echo input or loc tails.
+                    fields = []
+                    for item in cause.errors(include_input=False, include_context=False, include_url=False):
+                        loc = item["loc"]
+                        if loc and loc[0] in self.parameters.get(name, ()):
+                            fields.append(f"{loc[0]} ({item['type']})")
+                    if fields:
+                        problem = " " + ", ".join(dict.fromkeys(fields)) + "."
+
                     code = "invalid_argument"
                     break
                 if isinstance(cause, TimeoutError):
@@ -199,7 +219,7 @@ class Gateway(FastMCP):
                 and code != "busy"
             ):
                 await asyncio.to_thread(self.dot.record, "tool." + code, name)
-            error = Failure(request_id=request_id, code=code, message=self.errors[code])
+            error = Failure(request_id=request_id, code=code, message=self.errors[code] + problem)
             return CallToolResult(
                 isError=True,
                 content=[TextContent(type="text", text=error.model_dump_json())],

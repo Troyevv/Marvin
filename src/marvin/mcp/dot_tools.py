@@ -25,7 +25,10 @@ from marvin.dot.events import Response
 from marvin.dot.generation import Correlation
 from marvin.dot.vision import DotVisionProvider
 
+from .gateway import ArgumentIssue
 from .probe import READ, WRITE
+
+ReplyToken = Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{43}$", description="43-character Base64URL reply_token from this request event.")]
 
 
 def register(mcp, service, requests, probe):
@@ -80,22 +83,28 @@ def register(mcp, service, requests, probe):
     async def dot_acknowledge_request(
         request_id: Key,
         device_id: Key,
-        reply_token: Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{43}$")],
+        reply_token: ReplyToken,
     ) -> Response:
         """Optionally report that this receiver began work on the correlated request."""
         return await asyncio.to_thread(
             requests.started, request_id, device_id, reply_token
         )
 
-    @mcp.guarded("dot_events", annotations=WRITE, alternatives=('answer', 'rich_response'))
+    @mcp.guarded("dot_events", annotations=WRITE)
     async def dot_answer_request(
         request_id: Key,
         device_id: Key,
-        reply_token: Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{43}$")],
+        reply_token: ReplyToken,
         answer: Annotated[str, Field(min_length=1, max_length=4096)] | None = None,
         rich_response: RichResponse | None = None,
     ) -> Response:
-        """Return text, a version 1 rich response, or both for a pending local request."""
+        """Answer one marvin.request.created event on this device. Copy request_id, device_id
+        and the 43-character reply_token from that event into three top-level arguments.
+        Include answer (plain text), rich_response (version 1 with blocks), or both.
+        Identical retries return the existing receipt. A different second answer is a conflict.
+        """
+        if not answer and rich_response is None:
+            raise ArgumentIssue("answer / rich_response", "one_required")
         return await asyncio.to_thread(
             requests.complete, request_id, device_id, reply_token, answer, rich_response
         )

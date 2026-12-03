@@ -1412,6 +1412,7 @@
           "type": "string"
         },
         "reply_token": {
+          "description": "43-character Base64URL reply_token from this request event.",
           "pattern": "^[a-zA-Z0-9_-]{43}$",
           "title": "Reply Token",
           "type": "string"
@@ -2019,6 +2020,7 @@
           "type": "string"
         },
         "reply_token": {
+          "description": "43-character Base64URL reply_token from this request event.",
           "pattern": "^[a-zA-Z0-9_-]{43}$",
           "title": "Reply Token",
           "type": "string"
@@ -2056,33 +2058,7 @@
       ],
       "title": "dot_answer_requestArguments",
       "type": "object",
-      "additionalProperties": false,
-      "anyOf": [
-        {
-          "required": [
-            "answer"
-          ],
-          "properties": {
-            "answer": {
-              "not": {
-                "type": "null"
-              }
-            }
-          }
-        },
-        {
-          "required": [
-            "rich_response"
-          ],
-          "properties": {
-            "rich_response": {
-              "not": {
-                "type": "null"
-              }
-            }
-          }
-        }
-      ]
+      "additionalProperties": false
     },
     "output": {
       "additionalProperties": false,

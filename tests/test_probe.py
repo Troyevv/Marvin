@@ -173,6 +173,30 @@ class WireHarness(unittest.IsolatedAsyncioTestCase):
 class RuntimeJobWireTest(WireHarness):
     runtime_jobs = True
 
+    async def test_public_source_and_observation_times(self):
+        module = self.registry.modules["edgpt"]
+        folder = self.profile / "journals"
+        folder.mkdir()
+        module.source = folder / "Status.json"
+        module.source.write_text('{"timestamp":"2026-01-01T14:24:03Z","event":"Status"}')
+        await self.registry.change("edgpt", True)
+        self.addAsyncCleanup(self.registry.change, "edgpt", False)
+        self.access.configure({"edgpt_read"})
+        async with self.connect() as session:
+            async with asyncio.timeout(8):
+                while True:
+                    output = (await session.call_tool("edgpt_get_source_health", {})).structuredContent
+                    if output["data"]["source_time"]:
+                        break
+                    await asyncio.sleep(.1)
+        data = output["data"]
+        self.assertTrue(data["source_time"].startswith("2026-01-01T14:24:03"))
+        self.assertTrue(data["source_available"])
+        self.assertTrue(data["processed_at"])
+        self.assertEqual(data["observed_at"], output["meta"]["observed_at"])
+        self.assertEqual(data["source_time"], output["meta"]["source_time"])
+        self.assertNotEqual(data["observed_at"], data["source_time"])
+
     async def test_module_gate_and_operation_over_mcp(self):
         async with self.connect() as session:
             args = {

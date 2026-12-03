@@ -41,7 +41,17 @@ class AnalysisResult(BaseModel):
     rich_response: RichResponse
 
 
+class FailureContext(BaseModel):
+    stage: str
+    rpc: str | None
+    rpc_error_code: int | None
+    exit_code: int | None
+    terminated_by_marvin: bool
+    stderr_category: str | None
+
+
 class TaskStatus(BaseModel):
+    failure_context: FailureContext | None = None
     task_id: str
     session_id: str | None
     state: str

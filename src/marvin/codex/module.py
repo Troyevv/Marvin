@@ -99,6 +99,7 @@ class Codex(Module):
         self.failures = self.attempt = 0
         self.retry_at = self.last_connected = self.detail_code = None
         self.stage = "off"
+        self.check_trigger = None
         self.trace = []
         self.selection = {"model": None, "effort": None}
 
@@ -116,7 +117,7 @@ class Codex(Module):
             self.route = CodexRoute.model_validate_json(preferences["route"])
         await super().start()
         self.supervised = True
-        self.refresh()
+        self.refresh("startup")
 
     async def stop(self):
         self.state = "stopped"
@@ -184,19 +185,20 @@ class Codex(Module):
             self.timer.cancel()
         self.timer = self.retry_at = None
 
-    def schedule(self, delay):
+    def schedule(self, delay, trigger="scheduled"):
         self.cancel_timer()
         if self.supervised:
             self.retry_at = time.monotonic() + delay
-            self.timer = asyncio.get_running_loop().call_later(delay, self.refresh)
+            self.timer = asyncio.get_running_loop().call_later(delay, self.refresh, trigger)
 
-    def refresh(self):
+    def refresh(self, trigger="requested"):
         if self.state != "running" or (self.discovery and not self.discovery.done()):
             return
         if self.active:
-            self.schedule(2)
+            self.schedule(2, trigger)
             return
         self.cancel_timer()
+        self.check_trigger = trigger
         self.attempt += 1
         self.trace = []
         self.transition("locating")
@@ -222,7 +224,7 @@ class Codex(Module):
         delay = BACKOFF[min(self.failures, len(BACKOFF) - 1)]
         self.failures = min(self.failures + 1, len(BACKOFF))
         self.transition("reconnecting")
-        self.schedule(delay)
+        self.schedule(delay, "retry")
 
     async def inspect(self):
         client = self.new_client()
@@ -274,6 +276,7 @@ class Codex(Module):
             "stage": self.stage,
             "label": STAGES[self.stage],
             "attempt": self.attempt,
+            "trigger": self.check_trigger,
             "checking": self.stage not in {"ready", "error", "off", "reconnecting"},
             "last_connected_at": self.last_connected,
             "check": self.detail_code,
@@ -507,6 +510,13 @@ class Codex(Module):
 
     async def execute(self, run, epoch, prompt, model, effort, session, image, frame, target):
         client = self.new_client()
+        stage = "starting"
+
+        def report(value):
+            nonlocal stage
+            stage = value
+
+        client.report = report
 
         def check():
             self.check(epoch, image)
@@ -539,6 +549,7 @@ class Codex(Module):
                 ):
                     raise ValueError("codex_account")
                 check()
+                report("thread")
                 thread = await client.open_thread(
                     selected, previous["thread"] if previous else None, image
                 )
@@ -563,9 +574,11 @@ class Codex(Module):
                 if target is not None:
                     from .desktop import DesktopRecipient
                     recipient = DesktopRecipient(self.providers, self, check)
-                    actual = await self.probe.desktop.deliver(target, recipient)
+                    report("desktop.resolving")
+                    actual = await self.probe.desktop.deliver(target, recipient, progress=report)
                 elif image and not actual:
                     check()
+                    report("probe.consent")
                     png, meta = await asyncio.to_thread(
                         self.probe.window.call, "image", epoch, {"recipient": "codex"}
                     )
@@ -594,6 +607,7 @@ class Codex(Module):
                         self.jobs.core.run, audit, "codex.turn_accepted", run.id
                     )
 
+                report("transfer")
                 answer = await client.run_turn(
                     prompt, level, actual, check, progress, accepted
                 )
@@ -601,6 +615,7 @@ class Codex(Module):
                     display_result(answer)
                 except ValidationError:
                     raise ValueError("codex_output") from None
+                report("result")
                 result = {"text": answer, "model": selected, "provider": "codex"}
                 if actual:
                     try:
@@ -679,7 +694,7 @@ class Codex(Module):
                 }
                 else "failed"
             )
-            if error in ERRORS or error == "timeout":
+            if (error in ERRORS or error == "timeout") and error not in {"codex_rpc_argument", "codex_rpc_error"}:
                 self.detail_code = (
                     exc.check
                     if isinstance(exc, PolicyFailure)
@@ -691,7 +706,13 @@ class Codex(Module):
                 work.cancel()
             await asyncio.gather(work, return_exceptions=True)
             try:
-                await asyncio.to_thread(self.jobs.finish_codex, run.id, state, error)
+                context = None
+                if error:
+                    context = {"stage": stage, "rpc": client.last_rpc,
+                               "rpc_error_code": client.rpc_error_code, "exit_code": client.exit_code,
+                               "terminated_by_marvin": client.terminated_by_marvin,
+                               "stderr_category": client.startup_check}
+                await asyncio.to_thread(self.jobs.finish_codex, run.id, state, error, context)
             finally:
                 self.active = None
 
@@ -724,12 +745,22 @@ class Codex(Module):
             result = {"text": result["text"]}
         if result and not local:
             result["rich_response"] = display_result(result["text"]).model_dump()
+        failure = job["result"] if job["error"] and isinstance(job["result"], dict) else None
+        message = DIAGNOSTICS.get(job["error"])
+        if failure:
+            fields = [failure["stage"], failure.get("rpc"), failure.get("stderr_category")]
+            if failure.get("rpc_error_code") is not None:
+                fields.append(f"RPC {failure['rpc_error_code']}")
+            if failure.get("exit_code") is not None:
+                fields.append(f"exit {failure['exit_code']}")
+            message = (message or job["error"]) + " · " + " / ".join(filter(None, fields))
         view = {
             "task_id": task,
+            "failure_context": failure,
             "session_id": row["session"] if row else None,
             "state": job["state"],
             "error": job["error"],
-            "diagnostic": DIAGNOSTICS.get(job["error"]),
+            "diagnostic": message,
             "result": result,
             "partial": self.active.partial
             if self.active and self.active.id == task

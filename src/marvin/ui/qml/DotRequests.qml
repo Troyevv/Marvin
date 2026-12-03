@@ -134,7 +134,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 visible: !!page.snapshot.pending_url
                 Txt {
-                    text: "Подтвердите адрес для исходящего HTTPS"
+                    text: Categories.approvalText(page.snapshot)
                     strong: true
                     color: Theme.amber
                     Layout.fillWidth: true
@@ -148,6 +148,11 @@ ColumnLayout {
                     glyph: "shield-check"
                     onClicked: panel.dotAction("approve_callback", page.snapshot.pending_url, {})
                 }
+            }
+            MarvinButton {
+                visible: !!page.snapshot.approved || !!page.snapshot.pending_url
+                text: "Отозвать согласие для запросов"
+                onClicked: panel.dotAction("forget_callback", "", {})
             }
             Rectangle {
                 Layout.fillWidth: true

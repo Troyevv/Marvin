@@ -2,6 +2,8 @@
 
 import base64
 import json
+import math
+import re
 import os
 import time
 
@@ -22,6 +24,7 @@ class SubscriptionFile:
             "id": sub.id,
             "url": sub.url,
             "expires": sub.expires,
+            "grant_id": sub.grant_id,
             "key": base64.b64encode(sub.key).decode(),
         }
         if sub.correlation_key is not None:
@@ -50,10 +53,19 @@ class SubscriptionFile:
             except pywintypes.error as exc:
                 raise ValueError("unreadable_subscription") from exc
         document = json.loads(raw)
+        if not isinstance(document, dict) or set(document) - {"id", "url", "expires", "grant_id", "key", "correlation_key"}:
+            raise ValueError("unreadable_subscription")
+        if not (isinstance(document["id"], str) and re.fullmatch(r"sub_[0-9a-f]{32}", document["id"])
+                and isinstance(document["url"], str) and 0 < len(document["url"]) <= 2048
+                and type(document["expires"]) in (int, float) and math.isfinite(document["expires"])
+                and isinstance(document.get("grant_id", ""), str)):
+            raise ValueError("unreadable_subscription")
         if not keep_expired and document["expires"] <= time.time():
             self.clear()
             return None
         document["key"] = base64.b64decode(document["key"], validate=True)
+        if not 24 <= len(document["key"]) <= 64:
+            raise ValueError("unreadable_subscription")
         if "correlation_key" in document:
             document["correlation_key"] = base64.b64decode(
                 document["correlation_key"], validate=True

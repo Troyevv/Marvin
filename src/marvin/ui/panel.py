@@ -105,6 +105,7 @@ class RuntimePanel(QObject):
         self.pending = {}
         self.completed.connect(self.finish, Qt.ConnectionType.QueuedConnection)
         self.dot_data = {}
+        self.dot_proposals = {}
         self.dot_read_failed = False
         self.dot_saving = False
         self.dot_sending = False
@@ -198,6 +199,7 @@ class RuntimePanel(QObject):
             self.menu.addAction("Завершить приложение", self.quitRuntime)
             self.tray.setContextMenu(self.menu)
             self.tray.activated.connect(self.tray_activated)
+            self.tray.messageClicked.connect(self.reveal)
         self.apply_identity()
         if self.tray:
             self.tray.show()
@@ -410,8 +412,13 @@ class RuntimePanel(QObject):
                 self.opened.set()
             self.window.firstOpen()
         t = time.monotonic()
-        if self.capture_request and t >= self.capture_request.deadline:
-            self.resolveCapture(False)
+        if self.capture_request:
+            try:
+                self.access.require(self.capture_request.grant, self.capture_request.epoch)
+                if t >= self.capture_request.deadline:
+                    self.resolveCapture(False)
+            except ValueError:
+                self.resolveCapture(False)
         self.dispatch_capture()
         if (
             self.current_plan
@@ -748,6 +755,12 @@ class RuntimePanel(QObject):
             )
 
     def events(self, data):
+        proposals = data.get("dot_proposals", {})
+        if proposals != self.dot_proposals:
+            self.dot_proposals = proposals
+            self.dotAction("read", self.window.property("selectedBriefing") or "", {})
+            if proposals and self.tray and not self.prefs.dnd and not self.window.isActive():
+                self.tray.showMessage("Marvin · Dot", "Требуется подтверждение адреса получателя в панели Marvin.")
         if "desktop" in data and self.desktop_info != data["desktop"]:
             self.desktop_info = data["desktop"]
             self.desktopChanged.emit()
