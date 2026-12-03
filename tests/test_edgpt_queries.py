@@ -104,6 +104,236 @@ class PublicQueries(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(job["result"], {"report_id": data["task_id"]})
         return data["task_id"]
 
+    def append_events(self, events, start):
+        path = self.module.source.parent / "Journal.test.log"
+        with path.open("a", encoding="utf-8") as out:
+            out.write(journal(events, start))
+        collector = Collector(self.module.store, path.parent)
+        while collector.tick(0):
+            pass
+        while self.module.store.run(advance):
+            pass
+
+    async def test_legacy_location_follows_journal_order_across_types(self):
+        for kind, name in [
+            ("FSDJump", "A"),
+            ("CarrierJump", "B"),
+            ("Location", "C"),
+            ("FSDJump", "D"),
+        ]:
+            # Same timestamp; journal position is the tie breaker.
+            self.append_events([(kind, {"StarSystem": name, "Docked": True})], 20)
+            reply = await self.gateway.call_tool("get_elite_state", {})
+            location = json.loads(reply[0].text)["location_event"]
+            self.assertEqual((location["event"], location["StarSystem"]), (kind, name))
+
+    async def test_pagination_completes_during_continuous_import(self):
+        self.module.state = "running"
+        self.module.game_running = True
+        self.module.available = True
+        cases = [
+            ("edgpt_get_history", {"scope": self.scope}),
+            ("edgpt_get_ledger", {"scope": self.scope}),
+            ("edgpt_get_observations", {"generation": 1}),
+            ("edgpt_get_state", {}),
+            ("edgpt_get_combat", {"view": "activity"}),
+            ("edgpt_get_inventory", {}),
+            ("edgpt_get_coverage", {}),
+            ("edgpt_list_sessions", {}),
+        ]
+        self.append_events(
+            [
+                (
+                    "MaterialCollected",
+                    {"Category": "Raw", "Name": "tungsten", "Count": 1},
+                ),
+                ("Bounty", {"TotalReward": 50}),
+                (
+                    "LoadGame",
+                    {
+                        "FID": "F-TEST",
+                        "Commander": "Pilot",
+                        "Credits": 10700,
+                        "Ship": "python",
+                        "ShipID": 42,
+                    },
+                ),
+            ],
+            25,
+        )
+        active = []
+        for name, options in cases:
+            full = await self.call(name, **options, limit=50)
+            self.assertGreaterEqual(len(full["rows"]), 1, name)
+            self.assertIsNone(full["next_cursor"], name)
+            first = await self.call(name, **options, limit=1)
+            active.append(
+                (name, options, full, first["rows"].copy(), first["next_cursor"])
+            )
+        self.assertTrue(
+            all(x[-1] for x in active),
+            [name for name, _, _, _, cursor in active if not cursor],
+        )
+        for step in range(50):
+            if not any(x[-1] for x in active):
+                break
+            self.append_events(
+                [
+                    ("RepairAll", {"Cost": 1}),
+                    (
+                        "MaterialCollected",
+                        {"Category": "Raw", "Name": "iron", "Count": 1},
+                    ),
+                ],
+                100 + step * 2,
+            )
+            self.module.game_running = False
+            for i, (name, options, full, seen, cursor) in enumerate(active):
+                if cursor:
+                    page = await self.call(name, **options, cursor=cursor, limit=1)
+                    self.assertEqual(page["revision"], full["revision"], name)
+                    self.assertEqual(page["collector"], full["collector"], name)
+                    seen.extend(page["rows"])
+                    active[i] = (name, options, full, seen, page["next_cursor"])
+        for name, _, full, seen, cursor in active:
+            self.assertIsNone(cursor, name)
+            self.assertEqual(seen, full["rows"], name)
+        self.assertGreater(
+            (await self.call("edgpt_get_state"))["revision"], active[0][2]["revision"]
+        )
+
+    async def test_compare_evidence_without_value_change(self):
+        self.module.state = "running"
+        self.module.available = self.module.game_running = True
+        before = await self.prepare("snapshot", "observed")
+        self.module.game_running = False
+        after = await self.prepare("snapshot", "offline")
+        changes = await self.call(
+            "edgpt_compare_states",
+            scope=self.scope,
+            before=before,
+            after=after,
+            limit=50,
+        )
+        balance = next(r for r in changes["rows"] if r["kind"] == "balance")
+        self.assertEqual(balance["value"]["before"], balance["value"]["after"])
+        self.assertEqual(
+            (balance["quality"], balance["freshness"]), ("last_known", "last_known")
+        )
+        self.assertIn("last_known", changes["limitations"])
+        # ModuleBuy sees the item and slot, Loadout confirms the same configuration.
+        self.module.game_running = True
+        slot, item = "PowerPlant", "int_powerplant_size2_class1"
+        self.append_events(
+            [
+                (
+                    "ModuleBuy",
+                    {"ShipID": 42, "Slot": slot, "BuyItem": item, "BuyPrice": 0},
+                )
+            ],
+            30,
+        )
+        partial = await self.prepare("snapshot", "partial-module")
+        self.append_events(
+            [
+                (
+                    "Loadout",
+                    {
+                        "Ship": "python",
+                        "ShipID": 42,
+                        "Modules": [{"Slot": slot, "Item": item}],
+                    },
+                )
+            ],
+            31,
+        )
+        complete = await self.prepare("snapshot", "confirmed-module")
+
+        async def delta(old, new):
+            return await self.call(
+                "edgpt_compare_states",
+                scope=self.scope,
+                before=old,
+                after=new,
+                limit=50,
+            )
+
+        def module_change(diff):
+            return next(
+                r for r in diff["rows"] if r["kind"] == "modules" and r["key"] == slot
+            )
+
+        added = module_change(await delta(before, partial))
+        self.assertEqual(
+            (added["quality"], added["value"]["change"]), ("partial", "added")
+        )
+        removed = module_change(await delta(partial, before))
+        self.assertEqual(
+            (removed["quality"], removed["value"]["change"]), ("partial", "removed")
+        )
+        changes = await delta(partial, complete)
+        module = module_change(changes)
+        self.assertEqual(module["value"]["before"], module["value"]["after"])
+        self.assertEqual(
+            (module["quality"], module["freshness"]), ("partial", "observed")
+        )
+        self.assertIn("partial_observations", changes["limitations"])
+        self.assertEqual(
+            module_change(await delta(complete, partial))["quality"], "partial"
+        )
+        self.assertEqual((await delta(complete, complete))["rows"], [])
+        self.append_events(
+            [
+                (
+                    "Loadout",
+                    {
+                        "Ship": "python",
+                        "ShipID": 42,
+                        "Modules": [{"Slot": slot, "Item": item}],
+                    },
+                )
+            ],
+            32,
+        )
+        repeated = await self.prepare("snapshot", "reobserved")
+        self.assertFalse(
+            any(
+                r["kind"] == "modules"
+                for r in (await delta(complete, repeated))["rows"]
+            )
+        )
+
+    async def test_replay_and_grant_boundaries_between_pages(self):
+        scope = self.scope
+        initial = await self.call("edgpt_get_state", limit=50)
+        state = await self.call("edgpt_get_state", limit=1)
+        history = await self.call("edgpt_get_history", scope=scope, limit=1)
+        raw = await self.call("edgpt_get_observations", generation=1, limit=1)
+        rebuild(self.module.store)
+        continued = await self.call(
+            "edgpt_get_state", cursor=state["next_cursor"], limit=50
+        )
+        self.assertEqual(state["rows"] + continued["rows"], initial["rows"])
+        await self.error(
+            "stale_cursor",
+            "edgpt_get_history",
+            scope=scope,
+            cursor=history["next_cursor"],
+        )
+        self.assertTrue(
+            (
+                await self.call(
+                    "edgpt_get_observations", generation=1, cursor=raw["next_cursor"]
+                )
+            )["rows"]
+        )
+        self.access.configure({"edgpt_read"})
+        await self.error(
+            "permission_denied", "edgpt_get_state", cursor=state["next_cursor"]
+        )
+        self.access.configure({"edgpt_game"})
+        await self.error("stale_cursor", "edgpt_get_state", cursor=state["next_cursor"])
+
     async def test_domains_catalog_history_and_limits(self):
         self.module.game_running = False
         for name in SECTION_TOOLS.values():
@@ -411,3 +641,37 @@ class QueryWire(WireHarness):
                 (await session.call_tool("get_status", {})).content[0].text
             )
             self.assertEqual(status["Flags"], 4)
+
+    async def test_history_continuation_over_streamable_http(self):
+        module = self.registry.modules["edgpt"]
+        folder = self.profile / "game"
+        scope = load(module, folder)["scope"]
+        self.access.module("edgpt", True)
+        self.access.configure({"edgpt_game"})
+        collector = Collector(module.store, folder)
+        async with self.connect() as session:
+
+            async def history(**args):
+                response = await session.call_tool(
+                    "edgpt_get_history", {"scope": scope, **args}
+                )
+                self.assertFalse(response.isError, response.content)
+                return response.structuredContent["data"]
+
+            initial = await history(limit=50)
+            page = await history(limit=2)
+            observed = page["rows"].copy()
+            for step in range(len(initial["rows"])):
+                if not page["next_cursor"]:
+                    break
+                with (folder / "Journal.test.log").open("a", encoding="utf-8") as out:
+                    out.write(journal([("RepairAll", {"Cost": 1})], 100 + step))
+                while collector.tick(0):
+                    pass
+                while module.store.run(advance):
+                    pass
+                page = await history(limit=2, cursor=page["next_cursor"])
+                observed.extend(page["rows"])
+            self.assertIsNone(page["next_cursor"])
+            self.assertEqual(observed, initial["rows"])
+            self.assertGreater((await history(limit=1))["revision"], page["revision"])

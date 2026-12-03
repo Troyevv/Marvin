@@ -23,7 +23,7 @@ from .contracts import (
 )
 from .knowledge import Notebook
 from .legacy import Legacy
-from .queries import SECTION_TOOLS, Queries
+from .queries import SECTION_TOOLS
 
 DefaultScope = Annotated[
     str,
@@ -56,7 +56,7 @@ PAGE_HELP = (
     " Requires local edgpt_game. Read only. Omit scope for the latest observed commander/save, or obtain it "
     "from edgpt_list_sessions. Rows identify kind/key/owner, quality, source time and original observation. "
     "A path denotes a JSON Pointer fragment; text_offset counts characters. Follow next_cursor with identical "
-    "filters. Restart on stale_cursor; not_found means unknown scope or ID. Null means unobserved."
+    "filters. Live appends preserve the first page's view. Restart on stale_cursor; not_found means unknown scope or ID. Null means unobserved."
 )
 
 
@@ -75,10 +75,18 @@ def register(gateway, module):
         not_found="Запись или игровая сессия не найдена.",
         stale_cursor="Данные или условия запроса изменились. Начните чтение с первой страницы.",
     )
-    service, book, legacy = Queries(module.game), Notebook(module.store), Legacy(module)
+    service, book, legacy = module.queries, Notebook(module.store), Legacy(module)
 
     async def page(mode, scope, cursor, limit, **opts):
-        data = await asyncio.to_thread(service.page, mode, scope, cursor, limit, **opts)
+        data = await asyncio.to_thread(
+            service.page,
+            mode,
+            scope,
+            cursor,
+            limit,
+            grant_epoch=gateway.probe.check(GAME),
+            **opts,
+        )
         response = result(
             GamePage(**data), "edgpt.sqlite", data["observed_at"], str(data["revision"])
         )
@@ -215,7 +223,7 @@ def register(gateway, module):
         cursor: Cursor | None = None,
         limit: Limit = 20,
     ) -> Result[GamePage]:
-        """Compare two saved snapshots in the same scope. Pass report IDs from completed snapshot tasks. Returns added/removed/changed values and evidence on both sides. Page with next_cursor. Requires edgpt_game."""
+        """Compare two saved snapshots in the same scope. Pass report IDs from completed snapshot tasks. Reports differences in value, quality or freshness, with evidence on both sides. Row quality is conservative across the observed sides, and either stale observation makes freshness last_known. Page with next_cursor. Requires edgpt_game."""
         return await page("compare", scope, cursor, limit, before=before, after=after)
 
     @gateway.guarded(

@@ -153,12 +153,14 @@ class GameData:
         with self.read() as (db, c):
             return self.read_state(db, c, scope, section)
 
-    def read_state(self, db, c, scope, section, *, recent=True, limit=-1, offset=0):
+    def read_state(
+        self, db, c, scope, section, *, recent=True, limit=-1, offset=0, envelope=None
+    ):
         ctx = self.scope_context(db, c, scope)
         args = c["active"], scope
         groups = SECTIONS[section]
         items = []
-        envelope = self.envelope(db, c)
+        envelope = envelope or self.envelope(db, c)
         collector = envelope["collector"]
         old = (
             ctx["session_status"] != "open_observed"
@@ -322,8 +324,8 @@ class GameData:
     ):
         if type(offset) is not int or offset < 0:
             raise ValueError("negative offset")
-        query = self.change_select() + " WHERE h.edition=? AND h.scope=?"
-        args = [c["active"], scope]
+        query = self.change_select() + " WHERE h.edition=? AND h.scope=? AND h.seq<=?"
+        args = [c["active"], scope, c["revision"]]
         if sections:
             query += " AND h.section IN (" + ",".join("?" for _ in sections) + ")"
             args.extend(sections)

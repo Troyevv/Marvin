@@ -5,6 +5,7 @@ from itertools import islice
 
 from .coverage import registry
 from .game import HISTORY, SECTIONS, wire
+from .page_views import FrozenRows, PageView, PageViews
 from .paging import continuation, position, signature
 from .values import dump
 
@@ -107,8 +108,32 @@ def latest_scope(db, c):
 class Queries:
     def __init__(self, game):
         self.game = game
+        self.views = PageViews()
 
-    def page(self, mode, scope, cursor, limit, **opts):
+    def page(self, mode, scope, cursor, limit, *, grant_epoch=None, **opts):
+        binding = signature([mode, scope, opts, grant_epoch])
+        immutable_report = mode in {"report", "compare"}
+        if cursor and not immutable_report:
+            view, offset, part = self.views.resume(cursor, binding)
+            if view.rows is not None:
+                rows, following = bounded(
+                    view.rows.read(offset, limit + 1), view.key, offset, part, limit
+                )
+                return self.response(mode, view, rows, following)
+            # Append-only rows can be paged directly with a fixed upper sequence.
+            # A rebuilt edition can reattribute history or change its links to sidecars.
+            with self.game.read() as (db, current):
+                if (mode != "observations" or view.scope) and any(
+                    current[key] != view.control[key]
+                    for key in ("active", "version", "replay_revision")
+                ):
+                    raise ValueError("stale_cursor")
+                records = self.records(
+                    db, view.control, mode, view.scope, offset, limit + 1, opts
+                )
+                rows, following = bounded(records, view.key, offset, part, limit)
+                return self.response(mode, view, rows, following)
+
         with self.game.read() as (db, c):
             env = self.game.envelope(db, c)
             scope = scope or (
@@ -118,26 +143,16 @@ class Queries:
             )
             ctx = (
                 self.game.scope_context(db, c, scope, opts.get("session"))
-                if scope and mode not in {"report", "compare"}
+                if scope and not immutable_report
                 else {}
             )
-            key = signature(
-                [
-                    mode,
-                    scope,
-                    opts,
-                    c["active"],
-                    c["version"],
-                    c["revision"],
-                    c["replay_revision"],
-                ]
-            )
-            if mode in {"report", "compare"}:
+            view = PageView(binding, scope, dict(c), env, ctx)
+            if immutable_report:
                 from .reports import get_report
 
                 report = get_report(db, scope, opts.get("report_id") or opts["after"])
                 frozen = json.loads(report["metadata"])
-                env.update(
+                view.envelope.update(
                     {
                         k: frozen[k]
                         for k in (
@@ -148,42 +163,72 @@ class Queries:
                         )
                     }
                 )
-                ctx = dict(frozen["last"], session_status=frozen["session_status"])
-                key = signature([mode, scope, opts])
-            offset, part = position(cursor, key)
-            records = self.records(db, c, mode, scope, offset, limit + 1, opts)
-            rows, following = bounded(records, key, offset, part, limit)
-            limitations = []
-            if not rows:
-                limitations.append("no_matching_observations")
-            if not env["up_to_date"]:
-                limitations.append("projection_pending")
-            if any(r["quality"] == "partial" for r in rows):
-                limitations.append("partial_observations")
-            if mode in {"session_summary", "ledger"}:
-                limitations.append("observed_operations_only")
-            if any(r["freshness"] == "last_known" for r in rows):
-                limitations.append("last_known")
-            anchor = next((r["provenance"] for r in rows if r["provenance"]), {}) or {}
-            return {
-                "scope": scope,
-                "revision": env["revision"],
-                "archive_revision": env["archive_revision"],
-                "up_to_date": env["up_to_date"],
-                "collector": {
-                    k: v
-                    for k, v in env["collector"].items()
-                    if k in {"state", "game_running", "source_available"}
-                },
-                "session_status": ctx.get("session_status"),
-                "source_time": anchor.get("source_time", ctx.get("source_time")),
-                "observed_at": anchor.get("observed_at", ctx.get("observed_at")),
-                "limitations": limitations,
-                "rows": rows,
-                "next_cursor": following,
-            }
+                view.context = dict(
+                    frozen["last"], session_status=frozen["session_status"]
+                )
+                view.key = binding
+            offset, part = position(cursor, view.key)
+            records = self.records(db, c, mode, scope, offset, limit + 1, opts, env)
+            rows, following = bounded(records, view.key, offset, part, limit)
+            if following and not immutable_report:
+                if (
+                    mode not in {"history", "ledger", "observations"}
+                    and opts.get("view") != "activity"
+                ):
 
-    def records(self, db, c, mode, scope, offset, limit, opts):
+                    def frozen_rows():
+                        start = 0
+                        while True:
+                            batch = list(
+                                self.records(db, c, mode, scope, start, 250, opts, env)
+                            )
+                            yield from batch
+                            if len(batch) < 250:
+                                break
+                            start += len(batch)
+
+                    view.rows = FrozenRows(frozen_rows())
+                self.views.remember(view)
+            return self.response(mode, view, rows, following)
+
+    @staticmethod
+    def response(mode, view, rows, following):
+        env, ctx, scope = view.envelope, view.context, view.scope
+        limitations = []
+        if not rows:
+            limitations.append("no_matching_observations")
+        if not env["up_to_date"]:
+            limitations.append("projection_pending")
+        if any(r["quality"] == "partial" for r in rows):
+            limitations.append("partial_observations")
+        if any(r["quality"] == "unknown" for r in rows):
+            limitations.append("unknown_quality")
+        if mode in {"session_summary", "ledger"}:
+            limitations.append("observed_operations_only")
+        if any(
+            r["freshness"] == "last_known" or r["quality"] == "last_known" for r in rows
+        ):
+            limitations.append("last_known")
+        anchor = next((r["provenance"] for r in rows if r["provenance"]), {}) or {}
+        return {
+            "scope": scope,
+            "revision": env["revision"],
+            "archive_revision": env["archive_revision"],
+            "up_to_date": env["up_to_date"],
+            "collector": {
+                k: v
+                for k, v in env["collector"].items()
+                if k in {"state", "game_running", "source_available"}
+            },
+            "session_status": ctx.get("session_status"),
+            "source_time": anchor.get("source_time", ctx.get("source_time")),
+            "observed_at": anchor.get("observed_at", ctx.get("observed_at")),
+            "limitations": limitations,
+            "rows": rows,
+            "next_cursor": following,
+        }
+
+    def records(self, db, c, mode, scope, offset, limit, opts, envelope=None):
         if mode == "sessions":
             for s in db.execute(
                 """SELECT s.* FROM sessions s JOIN journal_order j ON j.seq=s.last_seq
@@ -268,7 +313,7 @@ class Queries:
                     AND f.source=o.source AND f.session=o.session AND f.commander=o.commander
                     AND f.environment=o.environment AND j.ordering BETWEEN first.ordering AND last.ordering)
                     OR EXISTS (SELECT 1 FROM snapshot_links l WHERE l.edition=? AND l.scope=?
-                    AND (? IS NULL OR l.session=?) AND l.snapshot=o.seq))""")
+                    AND (? IS NULL OR l.session=?) AND l.marker<=? AND l.snapshot=o.seq))""")
                 args.extend(
                     (
                         c["active"],
@@ -279,6 +324,7 @@ class Queries:
                         scope,
                         session,
                         session,
+                        c["revision"],
                     )
                 )
             for r in db.execute(
@@ -322,7 +368,14 @@ class Queries:
                 )
         elif mode in SECTIONS:
             page = self.game.read_state(
-                db, c, scope, mode, recent=False, limit=limit, offset=offset
+                db,
+                c,
+                scope,
+                mode,
+                recent=False,
+                limit=limit,
+                offset=offset,
+                envelope=envelope,
             )
             yield from (item_row(i) for i in page["items"])
         elif mode == "history":
@@ -353,10 +406,10 @@ class Queries:
             where, args = self.interval(opts)
             for r in db.execute(
                 """SELECT h.* FROM ledger h JOIN observations o ON o.seq=h.seq
-                WHERE h.edition=? AND h.scope=?"""
+                WHERE h.edition=? AND h.scope=? AND h.seq<=?"""
                 + where
                 + " ORDER BY h.seq LIMIT ? OFFSET ?",
-                (c["active"], scope, *args, limit, offset),
+                (c["active"], scope, c["revision"], *args, limit, offset),
             ):
                 yield row(
                     "ledger",

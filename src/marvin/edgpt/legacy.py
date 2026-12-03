@@ -12,7 +12,7 @@ EVENTS = """ FROM raw_events o JOIN journal_order j ON j.seq=o.seq
     WHERE EXISTS (SELECT 1 FROM sessions s JOIN observations f ON f.seq=s.first_seq
       JOIN journal_order first ON first.seq=s.first_seq JOIN journal_order last ON last.seq=s.last_seq
       WHERE s.edition=? AND s.scope=? AND f.source=o.source AND f.session=o.session
-      AND f.commander=o.commander AND f.environment=o.environment AND j.ordering BETWEEN first.ordering AND last.ordering)"""
+      AND f.commander=o.commander AND f.environment=o.environment AND j.ordering BETWEEN first.ordering AND last.ordering) AND o.seq<=?"""
 
 
 class Legacy:
@@ -22,7 +22,7 @@ class Legacy:
     def read(self, mode, count=250):
         with self.module.game.read() as (db, c):
             scope = latest_scope(db, c)
-            args = (c["active"], scope)
+            args = (c["active"], scope, c["revision"])
 
             def check_size(size):
                 if size and size > 512 * 1024:
@@ -43,12 +43,13 @@ class Legacy:
                 ).fetchall()
                 return [wire(json.loads(r[0])) for r in reversed(rows)]
 
-            def latest(name):
+            def latest(*names):
+                placeholders = ",".join("?" for _ in names)
                 r = db.execute(
                     "SELECT o.raw"
                     + EVENTS
-                    + " AND o.event=? ORDER BY j.ordering DESC LIMIT 1",
-                    (*args, name),
+                    + f" AND o.event IN ({placeholders}) ORDER BY j.ordering DESC LIMIT 1",
+                    (*args, *names),
                 ).fetchone()
                 if r:
                     check_size(len(r[0]))
@@ -103,7 +104,7 @@ class Legacy:
                 r = db.execute(
                     """SELECT o.raw FROM snapshot_links l JOIN sidecars s ON s.latest=l.snapshot
                      JOIN observations o ON o.seq=l.snapshot JOIN journal_sources j ON j.id=s.source
-                     WHERE l.edition=? AND l.scope=? AND s.status='ok' AND s.name=? AND j.directory=?""",
+                     WHERE l.edition=? AND l.scope=? AND l.marker<=? AND s.status='ok' AND s.name=? AND j.directory=?""",
                     (
                         *args,
                         name,
@@ -115,9 +116,7 @@ class Legacy:
                     return wire(json.loads(r[0]))
 
             return {
-                "location_event": latest("Location")
-                or latest("FSDJump")
-                or latest("CarrierJump"),
+                "location_event": latest("Location", "FSDJump", "CarrierJump"),
                 "loadout": latest("Loadout"),
                 "status": linked("Status.json"),
                 "navroute": linked("NavRoute.json"),

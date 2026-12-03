@@ -14,6 +14,7 @@ from .descriptor import DESCRIPTOR
 from .source import journal_directory
 from .game import GameData
 from .projections import advance
+from .queries import Queries
 
 class EDGPT(Module):
     def register_tools(self, gateway):
@@ -29,6 +30,7 @@ class EDGPT(Module):
         self.store, self.bus, self.source = store, bus, Path(source) / "Status.json"
         self.game = GameData(store, lambda: {"state": self.state, "game_running": self.game_running,
                                            "source_available": self.available, "error": self.error})
+        self.queries = Queries(self.game)
         self.jobs = jobs
         self.reports = None
         self.task = self.collector = None
@@ -140,6 +142,7 @@ class EDGPT(Module):
             self.task = asyncio.create_task(self.collect())
 
     async def stop(self):
+        self.queries.views.clear()
         if self.reports:
             from .reports import KIND
             await asyncio.to_thread(self.jobs.cancel_provider, KIND)

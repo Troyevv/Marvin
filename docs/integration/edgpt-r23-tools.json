@@ -2,7 +2,7 @@
   "tools": {
     "edgpt_get_state": {
       "name": "edgpt_get_state",
-      "description": "Read commander, ranks, statistics, credit balance (CR) and current location. Use view=current for projected records or activity for event history. Requires local edgpt_game. Read only. Omit scope for the latest observed commander/save, or obtain it from edgpt_list_sessions. Rows identify kind/key/owner, quality, source time and original observation. A path denotes a JSON Pointer fragment; text_offset counts characters. Follow next_cursor with identical filters. Restart on stale_cursor; not_found means unknown scope or ID. Null means unobserved.",
+      "description": "Read commander, ranks, statistics, credit balance (CR) and current location. Use view=current for projected records or activity for event history. Requires local edgpt_game. Read only. Omit scope for the latest observed commander/save, or obtain it from edgpt_list_sessions. Rows identify kind/key/owner, quality, source time and original observation. A path denotes a JSON Pointer fragment; text_offset counts characters. Follow next_cursor with identical filters. Live appends preserve the first page's view. Restart on stale_cursor; not_found means unknown scope or ID. Null means unobserved.",
       "inputSchema": {
         "properties": {
           "scope": {
@@ -56,7 +56,7 @@
     },
     "edgpt_get_ship": {
       "name": "edgpt_get_ship",
-      "description": "Read active ship, loadout slots, engineering, damage and power. Use view=current for projected records or activity for event history. Requires local edgpt_game. Read only. Omit scope for the latest observed commander/save, or obtain it from edgpt_list_sessions. Rows identify kind/key/owner, quality, source time and original observation. A path denotes a JSON Pointer fragment; text_offset counts characters. Follow next_cursor with identical filters. Restart on stale_cursor; not_found means unknown scope or ID. Null means unobserved.",
+      "description": "Read active ship, loadout slots, engineering, damage and power. Use view=current for projected records or activity for event history. Requires local edgpt_game. Read only. Omit scope for the latest observed commander/save, or obtain it from edgpt_list_sessions. Rows identify kind/key/owner, quality, source time and original observation. A path denotes a JSON Pointer fragment; text_offset counts characters. Follow next_cursor with identical filters. Live appends preserve the first page's view. Restart on stale_cursor; not_found means unknown scope or ID. Null means unobserved.",
       "inputSchema": {
         "properties": {
           "scope": {
@@ -110,7 +110,7 @@
     },
     "edgpt_get_fleet": {
       "name": "edgpt_get_fleet",
-      "description": "Read stored ships, modules and their last known locations. Use view=current for projected records or activity for event history. Requires local edgpt_game. Read only. Omit scope for the latest observed commander/save, or obtain it from edgpt_list_sessions. Rows identify kind/key/owner, quality, source time and original observation. A path denotes a JSON Pointer fragment; text_offset counts characters. Follow next_cursor with identical filters. Restart on stale_cursor; not_found means unknown scope or ID. Null means unobserved.",
+      "description": "Read stored ships, modules and their last known locations. Use view=current for projected records or activity for event history. Requires local edgpt_game. Read only. Omit scope for the latest observed commander/save, or obtain it from edgpt_list_sessions. Rows identify kind/key/owner, quality, source time and original observation. A path denotes a JSON Pointer fragment; text_offset counts characters. Follow next_cursor with identical filters. Live appends preserve the first page's view. Restart on stale_cursor; not_found means unknown scope or ID. Null means unobserved.",
       "inputSchema": {
         "properties": {
           "scope": {
@@ -164,7 +164,7 @@
     },
     "edgpt_get_inventory": {
       "name": "edgpt_get_inventory",
-      "description": "Read materials, vessel cargo (tonnes), Odyssey locker, backpack, suits and weapons. Use view=current for projected records or activity for event history. Requires local edgpt_game. Read only. Omit scope for the latest observed commander/save, or obtain it from edgpt_list_sessions. Rows identify kind/key/owner, quality, source time and original observation. A path denotes a JSON Pointer fragment; text_offset counts characters. Follow next_cursor with identical filters. Restart on stale_cursor; not_found means unknown scope or ID. Null means unobserved.",
+      "description": "Read materials, vessel cargo (tonnes), Odyssey locker, backpack, suits and weapons. Use view=current for projected records or activity for event history. Requires local edgpt_game. Read only. Omit scope for the latest observed commander/save, or obtain it from edgpt_list_sessions. Rows identify kind/key/owner, quality, source time and original observation. A path denotes a JSON Pointer fragment; text_offset counts characters. Follow next_cursor with identical filters. Live appends preserve the first page's view. Restart on stale_cursor; not_found means unknown scope or ID. Null means unobserved.",
       "inputSchema": {
         "properties": {
           "scope": {
@@ -218,7 +218,7 @@
     },
     "edgpt_get_engineers": {
       "name": "edgpt_get_engineers",
-      "description": "Read engineer access, rank, progress and known engineering activity. Use view=current for projected records or activity for event history. Requires local edgpt_game. Read only. Omit scope for the latest observed commander/save, or obtain it from edgpt_list_sessions. Rows identify kind/key/owner, quality, source time and original observation. A path denotes a JSON Pointer fragment; text_offset counts characters. Follow next_cursor with identical filters. Restart on stale_cursor; not_found means unknown scope or ID. Null means unobserved.",
+      "description": "Read engineer access, rank, progress and known engineering activity. Use view=current for projected records or activity for event history. Requires local edgpt_game. Read only. Omit scope for the latest observed commander/save, or obtain it from edgpt_list_sessions. Rows identify kind/key/owner, quality, source time and original observation. A path denotes a JSON Pointer fragment; text_offset counts characters. Follow next_cursor with identical filters. Live appends preserve the first page's view. Restart on stale_cursor; not_found means unknown scope or ID. Null means unobserved.",
       "inputSchema": {
         "properties": {
           "scope": {
@@ -272,7 +272,7 @@
     },
     "edgpt_get_missions": {
       "name": "edgpt_get_missions",
-      "description": "Read mission IDs, objectives, confirmed progress, rewards, status and passengers. Use view=current for projected records or activity for event history. Requires local edgpt_game. Read only. Omit scope for the latest observed commander/save, or obtain it from edgpt_list_sessions. Rows identify kind/key/owner, quality, source time and original observation. A path denotes a JSON Pointer fragment; text_offset counts characters. Follow next_cursor with identical filters. Restart on stale_cursor; not_found means unknown scope or ID. Null means unobserved.",
+      "description": "Read mission IDs, objectives, confirmed progress, rewards, status and passengers. Use view=current for projected records or activity for event history. Requires local edgpt_game. Read only. Omit scope for the latest observed commander/save, or obtain it from edgpt_list_sessions. Rows identify kind/key/owner, quality, source time and original observation. A path denotes a JSON Pointer fragment; text_offset counts characters. Follow next_cursor with identical filters. Live appends preserve the first page's view. Restart on stale_cursor; not_found means unknown scope or ID. Null means unobserved.",
       "inputSchema": {
         "properties": {
           "scope": {
@@ -326,7 +326,7 @@
     },
     "edgpt_get_navigation": {
       "name": "edgpt_get_navigation",
-      "description": "Read current system, telemetry, route revisions, legs, actual jumps and distances in ly. Use view=current for projected records or activity for event history. Requires local edgpt_game. Read only. Omit scope for the latest observed commander/save, or obtain it from edgpt_list_sessions. Rows identify kind/key/owner, quality, source time and original observation. A path denotes a JSON Pointer fragment; text_offset counts characters. Follow next_cursor with identical filters. Restart on stale_cursor; not_found means unknown scope or ID. Null means unobserved.",
+      "description": "Read current system, telemetry, route revisions, legs, actual jumps and distances in ly. Use view=current for projected records or activity for event history. Requires local edgpt_game. Read only. Omit scope for the latest observed commander/save, or obtain it from edgpt_list_sessions. Rows identify kind/key/owner, quality, source time and original observation. A path denotes a JSON Pointer fragment; text_offset counts characters. Follow next_cursor with identical filters. Live appends preserve the first page's view. Restart on stale_cursor; not_found means unknown scope or ID. Null means unobserved.",
       "inputSchema": {
         "properties": {
           "scope": {
@@ -380,7 +380,7 @@
     },
     "edgpt_get_economy": {
       "name": "edgpt_get_economy",
-      "description": "Read stations, market and service snapshots, trade and finance activity in CR. Use view=current for projected records or activity for event history. Requires local edgpt_game. Read only. Omit scope for the latest observed commander/save, or obtain it from edgpt_list_sessions. Rows identify kind/key/owner, quality, source time and original observation. A path denotes a JSON Pointer fragment; text_offset counts characters. Follow next_cursor with identical filters. Restart on stale_cursor; not_found means unknown scope or ID. Null means unobserved.",
+      "description": "Read stations, market and service snapshots, trade and finance activity in CR. Use view=current for projected records or activity for event history. Requires local edgpt_game. Read only. Omit scope for the latest observed commander/save, or obtain it from edgpt_list_sessions. Rows identify kind/key/owner, quality, source time and original observation. A path denotes a JSON Pointer fragment; text_offset counts characters. Follow next_cursor with identical filters. Live appends preserve the first page's view. Restart on stale_cursor; not_found means unknown scope or ID. Null means unobserved.",
       "inputSchema": {
         "properties": {
           "scope": {
@@ -434,7 +434,7 @@
     },
     "edgpt_get_combat": {
       "name": "edgpt_get_combat",
-      "description": "Read observed combat damage, bounties and possible mission links; use activity for kills. Use view=current for projected records or activity for event history. Requires local edgpt_game. Read only. Omit scope for the latest observed commander/save, or obtain it from edgpt_list_sessions. Rows identify kind/key/owner, quality, source time and original observation. A path denotes a JSON Pointer fragment; text_offset counts characters. Follow next_cursor with identical filters. Restart on stale_cursor; not_found means unknown scope or ID. Null means unobserved.",
+      "description": "Read observed combat damage, bounties and possible mission links; use activity for kills. Use view=current for projected records or activity for event history. Requires local edgpt_game. Read only. Omit scope for the latest observed commander/save, or obtain it from edgpt_list_sessions. Rows identify kind/key/owner, quality, source time and original observation. A path denotes a JSON Pointer fragment; text_offset counts characters. Follow next_cursor with identical filters. Live appends preserve the first page's view. Restart on stale_cursor; not_found means unknown scope or ID. Null means unobserved.",
       "inputSchema": {
         "properties": {
           "scope": {
@@ -488,7 +488,7 @@
     },
     "edgpt_get_exploration": {
       "name": "edgpt_get_exploration",
-      "description": "Read surveys, exploration, Codex discoveries and exobiology. Use view=current for projected records or activity for event history. Requires local edgpt_game. Read only. Omit scope for the latest observed commander/save, or obtain it from edgpt_list_sessions. Rows identify kind/key/owner, quality, source time and original observation. A path denotes a JSON Pointer fragment; text_offset counts characters. Follow next_cursor with identical filters. Restart on stale_cursor; not_found means unknown scope or ID. Null means unobserved.",
+      "description": "Read surveys, exploration, Codex discoveries and exobiology. Use view=current for projected records or activity for event history. Requires local edgpt_game. Read only. Omit scope for the latest observed commander/save, or obtain it from edgpt_list_sessions. Rows identify kind/key/owner, quality, source time and original observation. A path denotes a JSON Pointer fragment; text_offset counts characters. Follow next_cursor with identical filters. Live appends preserve the first page's view. Restart on stale_cursor; not_found means unknown scope or ID. Null means unobserved.",
       "inputSchema": {
         "properties": {
           "scope": {
@@ -542,7 +542,7 @@
     },
     "edgpt_get_carrier": {
       "name": "edgpt_get_carrier",
-      "description": "Read fleet carrier identity, location, finance and services. Use view=current for projected records or activity for event history. Requires local edgpt_game. Read only. Omit scope for the latest observed commander/save, or obtain it from edgpt_list_sessions. Rows identify kind/key/owner, quality, source time and original observation. A path denotes a JSON Pointer fragment; text_offset counts characters. Follow next_cursor with identical filters. Restart on stale_cursor; not_found means unknown scope or ID. Null means unobserved.",
+      "description": "Read fleet carrier identity, location, finance and services. Use view=current for projected records or activity for event history. Requires local edgpt_game. Read only. Omit scope for the latest observed commander/save, or obtain it from edgpt_list_sessions. Rows identify kind/key/owner, quality, source time and original observation. A path denotes a JSON Pointer fragment; text_offset counts characters. Follow next_cursor with identical filters. Live appends preserve the first page's view. Restart on stale_cursor; not_found means unknown scope or ID. Null means unobserved.",
       "inputSchema": {
         "properties": {
           "scope": {
@@ -596,7 +596,7 @@
     },
     "edgpt_get_powerplay": {
       "name": "edgpt_get_powerplay",
-      "description": "Read Powerplay rank, merits and activity. Use view=current for projected records or activity for event history. Requires local edgpt_game. Read only. Omit scope for the latest observed commander/save, or obtain it from edgpt_list_sessions. Rows identify kind/key/owner, quality, source time and original observation. A path denotes a JSON Pointer fragment; text_offset counts characters. Follow next_cursor with identical filters. Restart on stale_cursor; not_found means unknown scope or ID. Null means unobserved.",
+      "description": "Read Powerplay rank, merits and activity. Use view=current for projected records or activity for event history. Requires local edgpt_game. Read only. Omit scope for the latest observed commander/save, or obtain it from edgpt_list_sessions. Rows identify kind/key/owner, quality, source time and original observation. A path denotes a JSON Pointer fragment; text_offset counts characters. Follow next_cursor with identical filters. Live appends preserve the first page's view. Restart on stale_cursor; not_found means unknown scope or ID. Null means unobserved.",
       "inputSchema": {
         "properties": {
           "scope": {
@@ -650,7 +650,7 @@
     },
     "edgpt_get_colonisation": {
       "name": "edgpt_get_colonisation",
-      "description": "Read colony claims, construction and deliveries. Use view=current for projected records or activity for event history. Requires local edgpt_game. Read only. Omit scope for the latest observed commander/save, or obtain it from edgpt_list_sessions. Rows identify kind/key/owner, quality, source time and original observation. A path denotes a JSON Pointer fragment; text_offset counts characters. Follow next_cursor with identical filters. Restart on stale_cursor; not_found means unknown scope or ID. Null means unobserved.",
+      "description": "Read colony claims, construction and deliveries. Use view=current for projected records or activity for event history. Requires local edgpt_game. Read only. Omit scope for the latest observed commander/save, or obtain it from edgpt_list_sessions. Rows identify kind/key/owner, quality, source time and original observation. A path denotes a JSON Pointer fragment; text_offset counts characters. Follow next_cursor with identical filters. Live appends preserve the first page's view. Restart on stale_cursor; not_found means unknown scope or ID. Null means unobserved.",
       "inputSchema": {
         "properties": {
           "scope": {
@@ -1164,7 +1164,7 @@
     },
     "edgpt_compare_states": {
       "name": "edgpt_compare_states",
-      "description": "Compare two saved snapshots in the same scope. Pass report IDs from completed snapshot tasks. Returns added/removed/changed values and evidence on both sides. Page with next_cursor. Requires edgpt_game.",
+      "description": "Compare two saved snapshots in the same scope. Pass report IDs from completed snapshot tasks. Reports differences in value, quality or freshness, with evidence on both sides. Row quality is conservative across the observed sides, and either stale observation makes freshness last_known. Page with next_cursor. Requires edgpt_game.",
       "inputSchema": {
         "properties": {
           "scope": {

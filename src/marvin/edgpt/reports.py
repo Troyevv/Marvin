@@ -62,11 +62,32 @@ def compare_rows(db, scope, before, after, offset, limit):
        b AS (SELECT * FROM game_report_items WHERE report=?)
        SELECT section,kind,owner,object,a.value,b.value,a.evidence,b.evidence
        FROM a FULL OUTER JOIN b USING(section,kind,owner,object)
-       WHERE a.value IS NOT b.value ORDER BY section,kind,owner,object LIMIT ? OFFSET ?""",
+       WHERE a.value IS NOT b.value
+          OR json_extract(a.evidence,'$.quality') IS NOT json_extract(b.evidence,'$.quality')
+          OR json_extract(a.evidence,'$.freshness') IS NOT json_extract(b.evidence,'$.freshness')
+       ORDER BY section,kind,owner,object LIMIT ? OFFSET ?""",
         (before, after, limit, offset),
     )
     for section, kind, owner, obj, old, new, old_src, new_src in changes:
         evidence = [json.loads(v) if v else None for v in (old_src, new_src)]
+        present = [side for side in evidence if side is not None]
+        qualities = {side.get("quality") for side in present}
+        times = {side.get("freshness") for side in present}
+        freshness = (
+            "last_known"
+            if "last_known" in times
+            else "observed"
+            if times == {"observed"}
+            else None
+        )
+        if not qualities <= {"known", "partial", "last_known"}:
+            quality = "unknown"
+        elif "partial" in qualities:
+            quality = "partial"
+        elif "last_known" in qualities or freshness == "last_known":
+            quality = "last_known"
+        else:
+            quality = "known"
         yield row(
             kind,
             obj,
@@ -84,6 +105,8 @@ def compare_rows(db, scope, before, after, offset, limit):
             },
             (evidence[1] or evidence[0])["provenance"],
             owner=owner,
+            quality=quality,
+            freshness=freshness,
         )
 
 
