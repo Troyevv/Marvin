@@ -172,7 +172,7 @@ def register(gateway, files):
         scan_id: Identifier | None = None,
     ) -> Result[Operation]:
         """Prepare permanent removal of named temporary candidates from the referenced scan. For empty_recycle
-        omit scan_id and list original relative names, or supply paths=[] for all eligible files (max 32) originally inside the local selection.
+        omit scan_id and list original relative names, or supply paths=[] for all eligible files originally inside the local selection. More than 32 recycle entries use one paged manifest.
         For all_scan_candidates pass paths=[] and a completed scan_id. One approval binds the entire exact candidate manifest; page it with system_get_cleanup_targets. A later bin entry is outside that plan. No general undo. Poll operations_get and system_get_file_report."""
         if mode == "all_scan_candidates":
             if paths or not scan_id:
@@ -227,7 +227,7 @@ def register(gateway, files):
         offset: Annotated[int, Field(ge=0, le=2**63 - 1)] = 0,
         limit: Annotated[int, Field(ge=1, le=100)] = 25,
     ) -> Result[CleanupPage]:
-        """Page the fixed targets and per-file outcomes of an all_scan_candidates plan. Reuse next_offset.
+        """Page the fixed targets and per-file outcomes of a batch cleanup plan. Reuse next_offset.
         Requires the current local folder selection and operations grant. Later scan results never add targets."""
         epoch = files.check("system_file_changes")
         files.check("operations", epoch)

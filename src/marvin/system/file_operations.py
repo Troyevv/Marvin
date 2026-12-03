@@ -1,6 +1,7 @@
 """Plan and execute explicit per-file changes under a locally selected root."""
 
 from contextlib import ExitStack
+from itertools import chain, islice
 from hashlib import sha256
 import os
 from pathlib import Path
@@ -139,7 +140,7 @@ class FileOperations:
 
     def inspect(self, plan):
         self.check("system_file_changes")
-        if plan.steps[0].method == "cleanup_batch":
+        if plan.steps[0].cleanup_source == "scan":
             self.check("system_file_metadata")
         root, token = self.scope.current()
         if token != plan.selection or str(root) != plan.scope:
@@ -149,7 +150,7 @@ class FileOperations:
 
     def authorize(self, plan, epoch):
         self.check("system_file_changes", epoch)
-        if plan.steps[0].method == "cleanup_batch":
+        if plan.steps[0].cleanup_source == "scan":
             self.check("system_file_metadata", epoch)
         if self.scope.selection != plan.selection or str(self.scope.root) != plan.scope:
             raise ValueError("stale_target")
@@ -198,32 +199,55 @@ class FileOperations:
             items = []
             if empty:
                 requested = {self.scope.path(name, token) for name in bin_paths}
-                found = set()
-                with recycling.apartment():
+
+                def selected():
+                    found = set()
                     for original, binpath, _ in recycling.contents(root):
-                        rel = str(original.relative_to(root))
                         if (
                             requested and original not in requested
                         ) or self.scope.blocked(original):
                             continue
+                        rel = str(original.relative_to(root))
+                        with self.scope.pinned(rel, token):
+                            before = file_info(binpath)
                         found.add(original)
-                        before = file_info(binpath)
-                        items.append(
-                            (
-                                FileStep(
-                                    method="empty_recycle",
-                                    path=rel,
-                                    before=before,
-                                    recycle_item=str(binpath),
-                                    bytes=before.size,
-                                ),
-                                None,
-                            )
+                        yield FileStep(
+                            method="empty_recycle",
+                            path=rel,
+                            before=before,
+                            recycle_item=str(binpath),
+                            bytes=before.size,
                         )
-                        if len(items) > 32:
-                            raise ValueError("queue_full")
-                if requested - found:
-                    raise ValueError("stale_target")
+                    if requested - found:
+                        raise ValueError("stale_target")
+
+                with recycling.apartment():
+                    entries = selected()
+                    first = list(islice(entries, 33))
+                    if len(first) > 32:
+                        rows = (
+                            (
+                                s.path,
+                                s.bytes,
+                                "recycle_bin",
+                                s.before.model_dump_json(),
+                                s.recycle_item,
+                            )
+                            for s in chain(first, entries)
+                        )
+                        return self.store.run(
+                            cleanup_batch.manifest,
+                            self,
+                            oid,
+                            profile,
+                            root,
+                            token,
+                            expires,
+                            key,
+                            "recycle_bin",
+                            rows,
+                        )
+                    items = [(s, None) for s in first]
             else:
                 for change in changes:
                     if not scan and change.method in (
@@ -619,8 +643,11 @@ class FileOperations:
         # sends contents to MCP, or repeats an interrupted external effect.
         from .file_scope import FileScope
 
-        scope = FileScope(self.store.path.parent)
         step = plan.steps[index]
+        if step.method == "cleanup_batch":
+            cleanup_batch.interrupted(self.store, plan.operation_id)
+            return "unknown"
+        scope = FileScope(self.store.path.parent)
         try:
             scope.select(plan.scope)
             root, token = scope.current()

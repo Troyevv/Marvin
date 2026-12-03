@@ -161,6 +161,53 @@ class FileTests(unittest.IsolatedAsyncioTestCase):
             self.ops.execute(done.task_id)
             self.assertEqual((self.root / "128.tmp").read_bytes(), b"modified")
 
+    async def test_batch_crash_keeps_receipts_and_never_resumes_deletion(self):
+        from marvin.system import cleanup_batch
+
+        with patch(
+            "marvin.system.file_scope.tempfile.gettempdir", return_value=str(self.root)
+        ):
+            for name in ("a.tmp", "b.tmp", "c.tmp"):
+                path = self.root / name
+                path.write_bytes(b"temp")
+                os.utime(path, (time.time() - 9 * 86400,) * 2)
+            scan = await self.completed_scan()
+            op = cleanup_batch.prepare(
+                self.files,
+                self.ops,
+                "crash-batch",
+                scan,
+                self.access.require("operations"),
+            )
+            self.ops.decide(op.plan.operation_id, op.digest, True)
+            task = self.ops.get(op.plan.operation_id).task_id
+            remove = cleanup_batch.remove_or_move
+
+            def stop_after_second(stream, path, destination):
+                remove(stream, path, destination)
+                if path.name == "b.tmp":
+                    raise SystemExit(90)
+
+            with (
+                patch.object(
+                    cleanup_batch, "remove_or_move", side_effect=stop_after_second
+                ),
+                self.assertRaises(SystemExit),
+            ):
+                self.ops.execute(task)
+            self.ops.recover()
+            done = self.ops.get(op.plan.operation_id)
+            self.assertEqual(done.state, "needs_review")
+            self.assertEqual(
+                self.files.operations.targets(done.plan)["counts"],
+                {"applied": 1, "unknown": 1, "not_started": 1},
+            )
+            self.assertEqual(
+                self.files.operations.report(done)[0]["estimated_removed_bytes"], 4
+            )
+            self.ops.execute(task)
+            self.assertEqual((self.root / "c.tmp").read_bytes(), b"temp")
+
     async def test_batch_tamper_and_expired_queue_have_no_effect(self):
         from marvin.system import cleanup_batch
 
@@ -323,10 +370,11 @@ class FileTests(unittest.IsolatedAsyncioTestCase):
 
         def verify_isolation(*args):
             # An independent reader sees all old bytes up to the commit boundary.
-            with win32file.CreateFile(
-                str(path), 0x80000000, 7, None, 3, 0, None
-            ) as reader:
+            reader = win32file.CreateFile(str(path), 0x80000000, 7, None, 3, 0, None)
+            try:
                 self.assertEqual(win32file.ReadFile(reader, 100)[1], b"before")
+            finally:
+                reader.Close()
             with self.assertRaises(OSError):
                 path.rename(self.root / "other.txt")
             commit(*args)
@@ -343,14 +391,19 @@ class FileTests(unittest.IsolatedAsyncioTestCase):
     def test_native_short_name_boundary(self):
         import win32api
 
+        from win32com.shell import shell, shellcon
+
         roots = [self.root]
-        local = os.environ.get("LOCALAPPDATA")
-        if local and Path(local).drive != self.root.drive:
-            roots.append(
-                Path(
-                    self.enterContext(tempfile.TemporaryDirectory(dir=local))
-                ).resolve()
-            )
+        local = Path(shell.SHGetFolderPath(0, shellcon.CSIDL_LOCAL_APPDATA, 0, 0))
+        if local.is_dir() and local.drive != self.root.drive:
+            try:
+                roots.append(
+                    Path(
+                        self.enterContext(tempfile.TemporaryDirectory(dir=local))
+                    ).resolve()
+                )
+            except PermissionError:
+                pass
         for root in roots:
             protected = root / "Protected fixture directory"
             protected.mkdir()
@@ -367,7 +420,15 @@ class FileTests(unittest.IsolatedAsyncioTestCase):
                 self.files.scope.select(str(root / alias))
             self.assertEqual(target.read_bytes(), b"fixture")
             return
-        self.skipTest("tested volumes did not allocate an 8.3 alias")
+        # A newly formatted test drive can disable alias allocation while the OS
+        # volume still exposes an existing protected folder through a short name.
+        system_folder = Path(os.environ["ProgramFiles"])
+        short = Path(win32api.GetShortPathName(str(system_folder)))
+        if short != system_folder:
+            with self.assertRaises(ValueError):
+                self.files.scope.select(str(short))
+            return
+        self.skipTest("tested volumes did not expose an 8.3 alias")
 
     @unittest.skipIf(
         os.name == "nt", "physical high-entry-count regression runs in Linux CI"
@@ -729,6 +790,53 @@ class FileTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(entries)
         self.assertEqual(summary["skipped"]["link_or_volume"], 2)
         self.assertTrue((outside / "keep.txt").exists())
+
+    @unittest.skipUnless(os.name == "nt", "requires the Windows Shell Recycle Bin")
+    def test_native_large_bin_manifest_preserves_later_entry(self):
+        from win32com.shell import shell, shellcon
+        from marvin.system import recycling
+
+        def recycle_fixture(names):
+            paths = [self.root / name for name in names]
+            for p in paths:
+                p.write_bytes(b"temp")
+            flags = (
+                shellcon.FOF_ALLOWUNDO
+                | shellcon.FOF_NOCONFIRMATION
+                | shellcon.FOF_NOERRORUI
+                | shellcon.FOF_SILENT
+            )
+            result, aborted = shell.SHFileOperation(
+                (
+                    0,
+                    shellcon.FO_DELETE,
+                    "\0".join(str(p) for p in paths),
+                    None,
+                    flags,
+                    None,
+                    None,
+                )
+            )
+            self.assertEqual((result, aborted), (0, False))
+
+        names = [f"bin-{i:02}.tmp" for i in range(35)]
+        recycle_fixture(names)
+        op = self.plan(key="bin-batch", empty=True)
+        self.assertEqual(op.plan.steps[0].target_count, 35)
+        self.assertEqual(self.files.operations.targets(op.plan, 33, 5)["total"], 35)
+        recycle_fixture(["later.tmp"])
+        done = self.run_plan(op)
+        self.assertEqual(done.state, "succeeded")
+        self.assertEqual(
+            self.files.operations.targets(op.plan)["counts"], {"applied": 35}
+        )
+        with recycling.apartment():
+            self.assertEqual(
+                [original.name for original, _, _ in recycling.contents(self.root)],
+                ["later.tmp"],
+            )
+        final = self.plan(key="dispose-fixture", empty=True, bin_paths=["later.tmp"])
+        self.assertEqual(self.run_plan(final).state, "succeeded")
 
     @unittest.skipUnless(
         os.name == "nt", "requires Windows shell and sharing semantics"

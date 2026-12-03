@@ -1036,6 +1036,22 @@
                 "default": null,
                 "title": "Recycle Item"
               },
+              "cleanup_source": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "scan",
+                      "recycle_bin"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Cleanup Source"
+              },
               "manifest_hash": {
                 "anyOf": [
                   {
@@ -1395,7 +1411,7 @@
     },
     "system_prepare_cleanup": {
       "name": "system_prepare_cleanup",
-      "description": "Prepare permanent removal of named temporary candidates from the referenced scan. For empty_recycle\n        omit scan_id and list original relative names, or supply paths=[] for all eligible files (max 32) originally inside the local selection.\n        For all_scan_candidates pass paths=[] and a completed scan_id. One approval binds the entire exact candidate manifest; page it with system_get_cleanup_targets. A later bin entry is outside that plan. No general undo. Poll operations_get and system_get_file_report.",
+      "description": "Prepare permanent removal of named temporary candidates from the referenced scan. For empty_recycle\n        omit scan_id and list original relative names, or supply paths=[] for all eligible files originally inside the local selection. More than 32 recycle entries use one paged manifest.\n        For all_scan_candidates pass paths=[] and a completed scan_id. One approval binds the entire exact candidate manifest; page it with system_get_cleanup_targets. A later bin entry is outside that plan. No general undo. Poll operations_get and system_get_file_report.",
       "inputSchema": {
         "properties": {
           "idempotency_key": {
@@ -1692,6 +1708,22 @@
                 ],
                 "default": null,
                 "title": "Recycle Item"
+              },
+              "cleanup_source": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "scan",
+                      "recycle_bin"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Cleanup Source"
               },
               "manifest_hash": {
                 "anyOf": [
@@ -2271,7 +2303,7 @@
     },
     "system_get_cleanup_targets": {
       "name": "system_get_cleanup_targets",
-      "description": "Page the fixed targets and per-file outcomes of an all_scan_candidates plan. Reuse next_offset.\n        Requires the current local folder selection and operations grant. Later scan results never add targets.",
+      "description": "Page the fixed targets and per-file outcomes of a batch cleanup plan. Reuse next_offset.\n        Requires the current local folder selection and operations grant. Later scan results never add targets.",
       "inputSchema": {
         "properties": {
           "operation_id": {
@@ -2781,6 +2813,22 @@
                 ],
                 "default": null,
                 "title": "Recycle Item"
+              },
+              "cleanup_source": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "scan",
+                      "recycle_bin"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Cleanup Source"
               },
               "manifest_hash": {
                 "anyOf": [
@@ -3408,6 +3456,22 @@
                 ],
                 "default": null,
                 "title": "Recycle Item"
+              },
+              "cleanup_source": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "scan",
+                      "recycle_bin"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Cleanup Source"
               },
               "manifest_hash": {
                 "anyOf": [
@@ -4065,6 +4129,22 @@
                 "default": null,
                 "title": "Recycle Item"
               },
+              "cleanup_source": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "scan",
+                      "recycle_bin"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Cleanup Source"
+              },
               "manifest_hash": {
                 "anyOf": [
                   {
@@ -4687,6 +4767,22 @@
                 ],
                 "default": null,
                 "title": "Recycle Item"
+              },
+              "cleanup_source": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "scan",
+                      "recycle_bin"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Cleanup Source"
               },
               "manifest_hash": {
                 "anyOf": [
@@ -5340,6 +5436,22 @@
                 ],
                 "default": null,
                 "title": "Recycle Item"
+              },
+              "cleanup_source": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "scan",
+                      "recycle_bin"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Cleanup Source"
               },
               "manifest_hash": {
                 "anyOf": [

@@ -44,6 +44,7 @@ class FileStep(Model, frozen=True):
     content_hash: Hash | None = None
     bytes: int = Field(ge=0)
     recycle_item: str | None = None
+    cleanup_source: Literal["scan", "recycle_bin"] | None = None
     manifest_hash: Hash | None = None
     target_count: int | None = Field(default=None, ge=1)
 

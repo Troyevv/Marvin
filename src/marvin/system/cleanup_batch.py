@@ -1,5 +1,7 @@
 """One approval covers one digest of exact measured targets; execution never rescans for targets."""
 
+from contextlib import ExitStack
+from functools import lru_cache
 from hashlib import sha256
 import json
 import os
@@ -9,9 +11,16 @@ import time
 
 from marvin.core.file_plan import DirectoryIdentity, FileIdentity, FilePlan, FileStep
 from marvin.core.storage import audit
-from .file_scope import open_file, remove_or_move, stream_identity, temp_provider
+from . import recycling
+from .file_scope import (
+    file_info,
+    open_file,
+    remove_or_move,
+    stream_identity,
+    temp_provider,
+)
 
-COLUMNS = "ordinal,path,bytes,provider,identity,parent"
+COLUMNS = "ordinal,path,bytes,provider,identity,parent,physical"
 
 
 def encoded(values):
@@ -32,76 +41,78 @@ def prepare(files, ops, key, scan, epoch):
                 "SELECT 1 FROM file_scans WHERE id=? AND selection=?", (scan, selection)
             ).fetchone():
                 raise ValueError("source_unavailable")
-            stamped = {}
             rows = db.execute(
-                "SELECT path,bytes,provider,identity FROM file_entries WHERE scan=? AND provider IS NOT NULL ORDER BY path",
+                "SELECT path,bytes,provider,identity,NULL FROM file_entries WHERE scan=? AND provider IS NOT NULL ORDER BY path",
                 (scan,),
             )
-            hasher = sha256()
-            count = total = 0
-
-            def values():
-                nonlocal count, total
-                for path, size, provider, identity in rows:
-                    parent = str(Path(path).parent)
-                    if parent not in stamped:
-                        with files.scope.pinned(
-                            parent, selection, directory=True
-                        ) as directory:
-                            st = directory.stat()
-                            stamped[parent] = DirectoryIdentity(
-                                path=parent, device=st.st_dev, inode=st.st_ino
-                            )
-                    row = (
-                        count,
-                        path,
-                        size,
-                        provider,
-                        identity,
-                        stamped[parent].model_dump_json(),
-                    )
-                    hasher.update(encoded(row))
-                    count += 1
-                    total += size
-                    yield (oid, *row)
-
-            db.executemany(
-                "INSERT INTO cleanup_targets(operation_id,"
-                + COLUMNS
-                + ") VALUES(?,?,?,?,?,?,?)",
-                values(),
-            )
-            if not count:
-                raise ValueError("source_unavailable")
-            db.execute(
-                "INSERT INTO file_material(operation_id,ordinal) VALUES(?,0)", (oid,)
-            )
-            return FilePlan(
-                operation_id=oid,
-                profile=profile,
-                selection=selection,
-                scope=str(root),
-                directories=tuple(stamped.values()),
-                steps=(
-                    FileStep(
-                        method="cleanup_batch",
-                        path=".",
-                        before=None,
-                        bytes=total,
-                        manifest_hash=hasher.hexdigest(),
-                        target_count=count,
-                    ),
-                ),
-                expires=expires,
-                idempotency_key=key,
-                risk="irreversible_files",
-                reversible=False,
+            return manifest(
+                db, files, oid, profile, root, selection, expires, key, "scan", rows
             )
 
         return files.store.run(snapshot)
 
     return ops.prepare_provider(
         "file_changes", key, ["cleanup_batch", scan, selection], build, epoch
+    )
+
+
+def manifest(db, files, oid, profile, root, selection, expires, key, source, rows):
+    @lru_cache(maxsize=256)
+    def anchor(parent):
+        with files.scope.pinned(parent, selection, directory=True) as directory:
+            st = directory.stat()
+            return DirectoryIdentity(path=parent, device=st.st_dev, inode=st.st_ino)
+
+    hasher = sha256()
+    count = total = 0
+
+    def values():
+        nonlocal count, total
+        for path, size, provider, identity, physical in rows:
+            parent = anchor(str(Path(path).parent))
+            row = (
+                count,
+                path,
+                size,
+                provider,
+                identity,
+                parent.model_dump_json(),
+                physical,
+            )
+            hasher.update(encoded(row))
+            count += 1
+            total += size
+            yield (oid, *row)
+
+    db.executemany(
+        "INSERT INTO cleanup_targets(operation_id,"
+        + COLUMNS
+        + ") VALUES(?,?,?,?,?,?,?,?)",
+        values(),
+    )
+    if not count:
+        raise ValueError("source_unavailable")
+    db.execute("INSERT INTO file_material(operation_id,ordinal) VALUES(?,0)", (oid,))
+    step = FileStep(
+        method="cleanup_batch",
+        path=".",
+        before=None,
+        bytes=total,
+        cleanup_source=source,
+        manifest_hash=hasher.hexdigest(),
+        target_count=count,
+    )
+    return FilePlan(
+        operation_id=oid,
+        profile=profile,
+        selection=selection,
+        scope=str(root),
+        directories=(anchor("."),),
+        steps=(step,),
+        expires=expires,
+        idempotency_key=key,
+        risk="irreversible_files",
+        reversible=False,
     )
 
 
@@ -131,6 +142,21 @@ def page(store, plan, offset, limit):
     return store.run(fetch)
 
 
+def interrupted(store, operation_id):
+    # A missing receipt is ambiguous. Never retry a destructive target on restart.
+    def record(db):
+        db.execute(
+            "UPDATE cleanup_targets SET outcome='unknown',reason='interrupted' WHERE operation_id=? AND outcome='intent'",
+            (operation_id,),
+        )
+        db.execute(
+            "UPDATE cleanup_targets SET outcome='not_started',reason='interrupted' WHERE operation_id=? AND outcome IS NULL",
+            (operation_id,),
+        )
+
+    store.run(record)
+
+
 def execute(files, plan, authorize):
     step = plan.steps[0]
     oid = plan.operation_id
@@ -145,7 +171,10 @@ def execute(files, plan, authorize):
             )
         )
 
-    with tempfile.TemporaryFile(dir=files.store.path.parent) as verified:
+    with ExitStack() as stack:
+        verified = stack.enter_context(
+            tempfile.TemporaryFile(dir=files.store.path.parent)
+        )
         hasher = sha256()
         count = 0
         with files.store.reader() as db:
@@ -165,9 +194,15 @@ def execute(files, plan, authorize):
                 count += 1
         if count != step.target_count or hasher.hexdigest() != step.manifest_hash:
             raise ValueError("conflict")
+        bin_items = {}
+        if step.cleanup_source == "recycle_bin":
+            stack.enter_context(recycling.apartment())
+            for original, physical, item in recycling.contents(Path(plan.scope)):
+                authorize()
+                bin_items[(original, physical)] = item
         verified.seek(0)
         for line in verified:
-            i, rel, size, provider, identity, parent = json.loads(line)
+            i, rel, size, provider, identity, parent, physical = json.loads(line)
             intended = False
             try:
                 authorize()
@@ -178,19 +213,42 @@ def execute(files, plan, authorize):
                     if (st.st_dev, st.st_ino) != (
                         anchor.device,
                         anchor.inode,
-                    ) or temp_provider(
-                        path, expected.modified_ns / 1e9, time.time()
-                    ) != provider:
+                    ):
                         raise ValueError("stale_target")
-                    with open_file(path, delete_access=True) as source:
-                        if stream_identity(source) != expected:
+                    if physical:
+                        entry = bin_items.get((path, Path(physical)))
+                        if not entry or step.cleanup_source != "recycle_bin":
+                            raise ValueError("stale_target")
+                        target = Path(physical)
+                    else:
+                        if (
+                            temp_provider(path, expected.modified_ns / 1e9, time.time())
+                            != provider
+                        ):
+                            raise ValueError("stale_target")
+                        target = path
+                    with open_file(
+                        target, delete_access=not physical, shell=bool(physical)
+                    ) as handle:
+                        if stream_identity(handle) != expected:
                             raise ValueError("stale_target")
                         mark(i, "intent")
                         files.core.run(audit, f"cleanup.{i}.intent", oid)
-                        authorize()
-                        intended = True
-                        remove_or_move(source, path, None)
-                    if os.path.lexists(path):
+
+                        def effect():
+                            nonlocal intended
+                            authorize()
+                            if file_info(target) != expected:
+                                raise ValueError("stale_target")
+                            intended = True
+
+                        if physical:
+                            recycling.delete_shell(target, False, effect, None, entry)
+                        else:
+                            authorize()
+                            intended = True
+                            remove_or_move(handle, target, None)
+                    if os.path.lexists(target):
                         raise ValueError("needs_review")
                     applied += 1
                     estimated += size
@@ -205,7 +263,14 @@ def execute(files, plan, authorize):
                     "cancelled",
                     "expired_plan",
                 ):
-                    mark(i, "skipped", str(exc))
+                    reason = str(exc)
+                    mark(i, "skipped", reason)
+                    files.store.run(
+                        lambda db: db.execute(
+                            "UPDATE cleanup_targets SET outcome='not_started',reason=? WHERE operation_id=? AND outcome IS NULL",
+                            (reason, oid),
+                        )
+                    )
                     if not applied:
                         raise
                     break
