@@ -1,0 +1,1112 @@
+{
+  "desktop_list_displays": {
+    "name": "desktop_list_displays",
+    "description": "List physical display bounds, effective DPI and topology revision. No pixels.",
+    "inputSchema": {
+      "properties": {},
+      "title": "desktop_list_displaysArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$defs": {
+        "Display": {
+          "additionalProperties": false,
+          "properties": {
+            "display_id": {
+              "pattern": "^[a-f0-9]{32}$",
+              "title": "Display Id",
+              "type": "string"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "primary": {
+              "title": "Primary",
+              "type": "boolean"
+            },
+            "bounds": {
+              "$ref": "#/$defs/Rect"
+            },
+            "work_area": {
+              "$ref": "#/$defs/Rect"
+            },
+            "dpi": {
+              "title": "Dpi",
+              "type": "integer"
+            },
+            "orientation_degrees": {
+              "enum": [
+                0,
+                90,
+                180,
+                270
+              ],
+              "title": "Orientation Degrees",
+              "type": "integer"
+            },
+            "active_window_display": {
+              "title": "Active Window Display",
+              "type": "boolean"
+            },
+            "revision": {
+              "pattern": "^[a-f0-9]{32}$",
+              "title": "Revision",
+              "type": "string"
+            }
+          },
+          "required": [
+            "display_id",
+            "name",
+            "primary",
+            "bounds",
+            "work_area",
+            "dpi",
+            "orientation_degrees",
+            "active_window_display",
+            "revision"
+          ],
+          "title": "Display",
+          "type": "object"
+        },
+        "Metadata": {
+          "properties": {
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "source_time": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Time"
+            },
+            "observed_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed At"
+            },
+            "generated_at": {
+              "title": "Generated At",
+              "type": "string"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            },
+            "completeness": {
+              "const": "complete",
+              "title": "Completeness",
+              "type": "string"
+            },
+            "limitations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Limitations",
+              "type": "array"
+            }
+          },
+          "required": [
+            "source",
+            "source_time",
+            "observed_at",
+            "generated_at",
+            "revision",
+            "completeness",
+            "limitations"
+          ],
+          "title": "Metadata",
+          "type": "object"
+        },
+        "Rect": {
+          "additionalProperties": false,
+          "properties": {
+            "x": {
+              "exclusiveMaximum": 2147483648,
+              "minimum": -2147483648,
+              "title": "X",
+              "type": "integer"
+            },
+            "y": {
+              "exclusiveMaximum": 2147483648,
+              "minimum": -2147483648,
+              "title": "Y",
+              "type": "integer"
+            },
+            "width": {
+              "exclusiveMinimum": 0,
+              "maximum": 16384,
+              "title": "Width",
+              "type": "integer"
+            },
+            "height": {
+              "exclusiveMinimum": 0,
+              "maximum": 16384,
+              "title": "Height",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "x",
+            "y",
+            "width",
+            "height"
+          ],
+          "title": "Rect",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "schema_version": {
+          "const": "1",
+          "default": "1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "status": {
+          "const": "ok",
+          "default": "ok",
+          "title": "Status",
+          "type": "string"
+        },
+        "data": {
+          "items": {
+            "$ref": "#/$defs/Display"
+          },
+          "title": "Data",
+          "type": "array"
+        },
+        "meta": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "error": {
+          "default": null,
+          "title": "Error",
+          "type": "null"
+        }
+      },
+      "required": [
+        "data",
+        "meta"
+      ],
+      "title": "Result[list[Display]]",
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": false
+    }
+  },
+  "desktop_list_windows": {
+    "name": "desktop_list_windows",
+    "description": "List visible top-level windows with process, geometry and lifetime IDs. Titles are private.",
+    "inputSchema": {
+      "properties": {},
+      "title": "desktop_list_windowsArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$defs": {
+        "Metadata": {
+          "properties": {
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "source_time": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Time"
+            },
+            "observed_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed At"
+            },
+            "generated_at": {
+              "title": "Generated At",
+              "type": "string"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            },
+            "completeness": {
+              "const": "complete",
+              "title": "Completeness",
+              "type": "string"
+            },
+            "limitations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Limitations",
+              "type": "array"
+            }
+          },
+          "required": [
+            "source",
+            "source_time",
+            "observed_at",
+            "generated_at",
+            "revision",
+            "completeness",
+            "limitations"
+          ],
+          "title": "Metadata",
+          "type": "object"
+        },
+        "Rect": {
+          "additionalProperties": false,
+          "properties": {
+            "x": {
+              "exclusiveMaximum": 2147483648,
+              "minimum": -2147483648,
+              "title": "X",
+              "type": "integer"
+            },
+            "y": {
+              "exclusiveMaximum": 2147483648,
+              "minimum": -2147483648,
+              "title": "Y",
+              "type": "integer"
+            },
+            "width": {
+              "exclusiveMinimum": 0,
+              "maximum": 16384,
+              "title": "Width",
+              "type": "integer"
+            },
+            "height": {
+              "exclusiveMinimum": 0,
+              "maximum": 16384,
+              "title": "Height",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "x",
+            "y",
+            "width",
+            "height"
+          ],
+          "title": "Rect",
+          "type": "object"
+        },
+        "Window": {
+          "additionalProperties": false,
+          "properties": {
+            "window_id": {
+              "pattern": "^[a-f0-9]{32}$",
+              "title": "Window Id",
+              "type": "string"
+            },
+            "pid": {
+              "title": "Pid",
+              "type": "integer"
+            },
+            "process": {
+              "title": "Process",
+              "type": "string"
+            },
+            "title": {
+              "default": null,
+              "title": "Title",
+              "type": "null"
+            },
+            "display_id": {
+              "pattern": "^[a-f0-9]{32}$",
+              "title": "Display Id",
+              "type": "string"
+            },
+            "bounds": {
+              "$ref": "#/$defs/Rect"
+            },
+            "dpi": {
+              "title": "Dpi",
+              "type": "integer"
+            },
+            "visible": {
+              "title": "Visible",
+              "type": "boolean"
+            },
+            "minimized": {
+              "title": "Minimized",
+              "type": "boolean"
+            },
+            "foreground": {
+              "title": "Foreground",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "window_id",
+            "pid",
+            "process",
+            "display_id",
+            "bounds",
+            "dpi",
+            "visible",
+            "minimized",
+            "foreground"
+          ],
+          "title": "Window",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "schema_version": {
+          "const": "1",
+          "default": "1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "status": {
+          "const": "ok",
+          "default": "ok",
+          "title": "Status",
+          "type": "string"
+        },
+        "data": {
+          "items": {
+            "$ref": "#/$defs/Window"
+          },
+          "title": "Data",
+          "type": "array"
+        },
+        "meta": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "error": {
+          "default": null,
+          "title": "Error",
+          "type": "null"
+        }
+      },
+      "required": [
+        "data",
+        "meta"
+      ],
+      "title": "Result[list[Window]]",
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": false
+    }
+  },
+  "desktop_get_active_window": {
+    "name": "desktop_get_active_window",
+    "description": "Get the permitted Windows foreground window, or source_unavailable.",
+    "inputSchema": {
+      "properties": {},
+      "title": "desktop_get_active_windowArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$defs": {
+        "Metadata": {
+          "properties": {
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "source_time": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Time"
+            },
+            "observed_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed At"
+            },
+            "generated_at": {
+              "title": "Generated At",
+              "type": "string"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            },
+            "completeness": {
+              "const": "complete",
+              "title": "Completeness",
+              "type": "string"
+            },
+            "limitations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Limitations",
+              "type": "array"
+            }
+          },
+          "required": [
+            "source",
+            "source_time",
+            "observed_at",
+            "generated_at",
+            "revision",
+            "completeness",
+            "limitations"
+          ],
+          "title": "Metadata",
+          "type": "object"
+        },
+        "Rect": {
+          "additionalProperties": false,
+          "properties": {
+            "x": {
+              "exclusiveMaximum": 2147483648,
+              "minimum": -2147483648,
+              "title": "X",
+              "type": "integer"
+            },
+            "y": {
+              "exclusiveMaximum": 2147483648,
+              "minimum": -2147483648,
+              "title": "Y",
+              "type": "integer"
+            },
+            "width": {
+              "exclusiveMinimum": 0,
+              "maximum": 16384,
+              "title": "Width",
+              "type": "integer"
+            },
+            "height": {
+              "exclusiveMinimum": 0,
+              "maximum": 16384,
+              "title": "Height",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "x",
+            "y",
+            "width",
+            "height"
+          ],
+          "title": "Rect",
+          "type": "object"
+        },
+        "Window": {
+          "additionalProperties": false,
+          "properties": {
+            "window_id": {
+              "pattern": "^[a-f0-9]{32}$",
+              "title": "Window Id",
+              "type": "string"
+            },
+            "pid": {
+              "title": "Pid",
+              "type": "integer"
+            },
+            "process": {
+              "title": "Process",
+              "type": "string"
+            },
+            "title": {
+              "default": null,
+              "title": "Title",
+              "type": "null"
+            },
+            "display_id": {
+              "pattern": "^[a-f0-9]{32}$",
+              "title": "Display Id",
+              "type": "string"
+            },
+            "bounds": {
+              "$ref": "#/$defs/Rect"
+            },
+            "dpi": {
+              "title": "Dpi",
+              "type": "integer"
+            },
+            "visible": {
+              "title": "Visible",
+              "type": "boolean"
+            },
+            "minimized": {
+              "title": "Minimized",
+              "type": "boolean"
+            },
+            "foreground": {
+              "title": "Foreground",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "window_id",
+            "pid",
+            "process",
+            "display_id",
+            "bounds",
+            "dpi",
+            "visible",
+            "minimized",
+            "foreground"
+          ],
+          "title": "Window",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "schema_version": {
+          "const": "1",
+          "default": "1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "status": {
+          "const": "ok",
+          "default": "ok",
+          "title": "Status",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/Window"
+        },
+        "meta": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "error": {
+          "default": null,
+          "title": "Error",
+          "type": "null"
+        }
+      },
+      "required": [
+        "data",
+        "meta"
+      ],
+      "title": "Result[Window]",
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": false
+    }
+  },
+  "desktop_get_screenshot": {
+    "name": "desktop_get_screenshot",
+    "description": "Capture one approved Windows target in physical pixels. Use a listed ID or selector.\n        Render the image block to inspect it. If pixels are unavailable, report that limitation.\n        ",
+    "inputSchema": {
+      "$defs": {
+        "ByDisplay": {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "display",
+              "title": "Kind",
+              "type": "string"
+            },
+            "display_id": {
+              "pattern": "^[a-f0-9]{32}$",
+              "title": "Display Id",
+              "type": "string"
+            },
+            "revision": {
+              "pattern": "^[a-f0-9]{32}$",
+              "title": "Revision",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "display_id",
+            "revision"
+          ],
+          "title": "ByDisplay",
+          "type": "object"
+        },
+        "ByWindow": {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "window",
+              "title": "Kind",
+              "type": "string"
+            },
+            "window_id": {
+              "pattern": "^[a-f0-9]{32}$",
+              "title": "Window Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "window_id"
+          ],
+          "title": "ByWindow",
+          "type": "object"
+        },
+        "Rect": {
+          "additionalProperties": false,
+          "properties": {
+            "x": {
+              "exclusiveMaximum": 2147483648,
+              "minimum": -2147483648,
+              "title": "X",
+              "type": "integer"
+            },
+            "y": {
+              "exclusiveMaximum": 2147483648,
+              "minimum": -2147483648,
+              "title": "Y",
+              "type": "integer"
+            },
+            "width": {
+              "exclusiveMinimum": 0,
+              "maximum": 16384,
+              "title": "Width",
+              "type": "integer"
+            },
+            "height": {
+              "exclusiveMinimum": 0,
+              "maximum": 16384,
+              "title": "Height",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "x",
+            "y",
+            "width",
+            "height"
+          ],
+          "title": "Rect",
+          "type": "object"
+        },
+        "Region": {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "region",
+              "title": "Kind",
+              "type": "string"
+            },
+            "bounds": {
+              "$ref": "#/$defs/Rect"
+            },
+            "revision": {
+              "pattern": "^[a-f0-9]{32}$",
+              "title": "Revision",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "bounds",
+            "revision"
+          ],
+          "title": "Region",
+          "type": "object"
+        },
+        "Selector": {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "primary",
+                "active_window_display",
+                "foreground_window"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "title": "Selector",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "target": {
+          "discriminator": {
+            "mapping": {
+              "active_window_display": "#/$defs/Selector",
+              "display": "#/$defs/ByDisplay",
+              "foreground_window": "#/$defs/Selector",
+              "primary": "#/$defs/Selector",
+              "region": "#/$defs/Region",
+              "window": "#/$defs/ByWindow"
+            },
+            "propertyName": "kind"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/ByDisplay"
+            },
+            {
+              "$ref": "#/$defs/ByWindow"
+            },
+            {
+              "$ref": "#/$defs/Selector"
+            },
+            {
+              "$ref": "#/$defs/Region"
+            }
+          ],
+          "title": "Target"
+        },
+        "response_format": {
+          "default": "image",
+          "enum": [
+            "image",
+            "with_metadata"
+          ],
+          "title": "Response Format",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target"
+      ],
+      "title": "desktop_get_screenshotArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": false
+    }
+  },
+  "desktop_get_snapshot_metadata": {
+    "name": "desktop_get_snapshot_metadata",
+    "description": "Read metadata for a recent MCP snapshot by its receipt ID. Contains no image data.",
+    "inputSchema": {
+      "properties": {
+        "snapshot_id": {
+          "pattern": "^[a-f0-9]{32}$",
+          "title": "Snapshot Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "snapshot_id"
+      ],
+      "title": "desktop_get_snapshot_metadataArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$defs": {
+        "Metadata": {
+          "properties": {
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "source_time": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Time"
+            },
+            "observed_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed At"
+            },
+            "generated_at": {
+              "title": "Generated At",
+              "type": "string"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            },
+            "completeness": {
+              "const": "complete",
+              "title": "Completeness",
+              "type": "string"
+            },
+            "limitations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Limitations",
+              "type": "array"
+            }
+          },
+          "required": [
+            "source",
+            "source_time",
+            "observed_at",
+            "generated_at",
+            "revision",
+            "completeness",
+            "limitations"
+          ],
+          "title": "Metadata",
+          "type": "object"
+        },
+        "Rect": {
+          "additionalProperties": false,
+          "properties": {
+            "x": {
+              "exclusiveMaximum": 2147483648,
+              "minimum": -2147483648,
+              "title": "X",
+              "type": "integer"
+            },
+            "y": {
+              "exclusiveMaximum": 2147483648,
+              "minimum": -2147483648,
+              "title": "Y",
+              "type": "integer"
+            },
+            "width": {
+              "exclusiveMinimum": 0,
+              "maximum": 16384,
+              "title": "Width",
+              "type": "integer"
+            },
+            "height": {
+              "exclusiveMinimum": 0,
+              "maximum": 16384,
+              "title": "Height",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "x",
+            "y",
+            "width",
+            "height"
+          ],
+          "title": "Rect",
+          "type": "object"
+        },
+        "Snapshot": {
+          "additionalProperties": false,
+          "properties": {
+            "schema_version": {
+              "const": "1",
+              "default": "1",
+              "title": "Schema Version",
+              "type": "string"
+            },
+            "snapshot_id": {
+              "pattern": "^[a-f0-9]{32}$",
+              "title": "Snapshot Id",
+              "type": "string"
+            },
+            "source_id": {
+              "pattern": "^[a-f0-9]{32}$",
+              "title": "Source Id",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "window",
+                "display",
+                "region"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "bounds": {
+              "$ref": "#/$defs/Rect"
+            },
+            "captured_at": {
+              "format": "date-time",
+              "title": "Captured At",
+              "type": "string"
+            },
+            "frame_times": {
+              "items": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "title": "Frame Times",
+              "type": "array"
+            },
+            "display_dpi": {
+              "additionalProperties": {
+                "type": "integer"
+              },
+              "title": "Display Dpi",
+              "type": "object"
+            },
+            "window_dpi": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Window Dpi"
+            },
+            "revision": {
+              "pattern": "^[a-f0-9]{32}$",
+              "title": "Revision",
+              "type": "string"
+            },
+            "png_bytes": {
+              "title": "Png Bytes",
+              "type": "integer"
+            },
+            "limitations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Limitations",
+              "type": "array"
+            }
+          },
+          "required": [
+            "snapshot_id",
+            "source_id",
+            "kind",
+            "bounds",
+            "captured_at",
+            "frame_times",
+            "display_dpi",
+            "window_dpi",
+            "revision",
+            "png_bytes",
+            "limitations"
+          ],
+          "title": "Snapshot",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "schema_version": {
+          "const": "1",
+          "default": "1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "status": {
+          "const": "ok",
+          "default": "ok",
+          "title": "Status",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/Snapshot"
+        },
+        "meta": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "error": {
+          "default": null,
+          "title": "Error",
+          "type": "null"
+        }
+      },
+      "required": [
+        "data",
+        "meta"
+      ],
+      "title": "Result[Snapshot]",
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": false
+    }
+  }
+}
