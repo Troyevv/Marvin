@@ -141,7 +141,7 @@ class PersistentAccessTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             access = LocalAccess(Path(directory))
             with (
-                patch("marvin.mcp.access.atomic_write", side_effect=OSError("full")),
+                patch("marvin.mcp.policy.atomic_write", side_effect=OSError("full")),
                 self.assertRaises(OSError),
             ):
                 access.set_policy("read", "always")
@@ -149,7 +149,7 @@ class PersistentAccessTest(unittest.TestCase):
                 access.require("read")
             access.set_policy("read", "always")
             with (
-                patch("marvin.mcp.access.atomic_write", side_effect=OSError("full")),
+                patch("marvin.mcp.policy.atomic_write", side_effect=OSError("full")),
                 self.assertRaises(OSError),
             ):
                 access.set_policy("read", "denied")
