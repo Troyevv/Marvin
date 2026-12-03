@@ -12,10 +12,14 @@ ColumnLayout {
     readonly property bool compact: width < 900
     RowLayout {
         Layout.fillWidth: true
+        Layout.minimumWidth: 0
         ColumnLayout {
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
             spacing: 5
             Txt {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 text: "Обзор системы"
                 size: 30
                 strong: true

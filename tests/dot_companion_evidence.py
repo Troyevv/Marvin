@@ -429,6 +429,11 @@ def exercise(profile, directory, recording, benchmark):
                 json.dumps(markers, indent=2) + "\n"
             )
         else:
+            window.resize(470, 650)
+            panel.preference("scale", 150)
+            wait(160)
+            bounds = rect(avatar)
+            assert 0 <= bounds.left() < bounds.right() <= window.width(), bounds
             window.openBriefing()
             until(lambda: passage.property("progress") > 0.6)
             window.closeBriefing()
