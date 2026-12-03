@@ -344,23 +344,44 @@ class FileTests(unittest.IsolatedAsyncioTestCase):
             ),
         )
 
-    @unittest.skipUnless(os.name == "nt", "requires Windows share modes")
-    async def test_native_scan_keeps_accessible_sibling_of_locked_directory(self):
-        import win32file
+    @unittest.skipUnless(os.name == "nt", "requires Windows DACLs")
+    async def test_native_scan_keeps_accessible_sibling_of_denied_directory(self):
+        import win32security as security
 
-        locked = self.root / "unavailable"
-        locked.mkdir()
-        (locked / "private.txt").write_bytes(b"fixture")
+        denied = self.root / "unavailable"
+        denied.mkdir()
+        (denied / "private.txt").write_bytes(b"fixture")
         (self.root / "visible.txt").write_bytes(b"ok")
-        handle = win32file.CreateFile(str(locked), 0x80, 0, None, 3, 0x02000000, None)
+        flags = security.DACL_SECURITY_INFORMATION
+        original = security.GetFileSecurity(str(denied), flags)
         try:
+            security.SetNamedSecurityInfo(
+                str(denied),
+                security.SE_FILE_OBJECT,
+                flags | security.PROTECTED_DACL_SECURITY_INFORMATION,
+                None,
+                None,
+                security.ACL(),
+                None,
+            )
+            with self.assertRaises(PermissionError):
+                list(denied.iterdir())
             identifier = await self.completed_scan()
         finally:
-            handle.Close()
+            security.SetNamedSecurityInfo(
+                str(denied),
+                security.SE_FILE_OBJECT,
+                flags,
+                None,
+                None,
+                original.GetSecurityDescriptorDacl(),
+                None,
+            )
         page = self.files.find(identifier, "", 0, False, 0, 20)
         self.assertTrue(page["summary"]["partial"])
+        skips = page["summary"]["skipped"]
         self.assertGreaterEqual(
-            page["summary"]["skipped"].get("directory_unavailable", 0), 1
+            skips.get("directory_unavailable", 0) + skips.get("entry_unavailable", 0), 1
         )
         self.assertEqual([x["path"] for x in page["items"]], ["visible.txt"])
 

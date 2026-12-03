@@ -29,6 +29,7 @@ jobs:
           ./packaging/windows-acceptance.ps1
           Move-Item "$env:RUNNER_TEMP/Marvin-R1.8-Windows-x64.zip" "$env:RUNNER_TEMP/Marvin-R3.1-Windows-x64.zip"
       - name: Test the packaged providers with a standard Windows token
+        if: ${{ !inputs.scan_system_volume }}
         shell: pwsh
         run: ./tests/system_standard_windows.ps1 -Python "$env:RUNNER_TEMP/Приёмка Marvin x64/python/python.exe"
       - name: Measure a full read-only Windows system volume scan
