@@ -175,6 +175,11 @@ def exercise(profile, directory):
                 wait(650)
                 story = visual_item(window, "story-" + category)
                 viewport = rect(visual_item(window, "pageScroll"))
+                assert abs(rect(story).top() - viewport.top() - 18) < 3, (
+                    category,
+                    rect(story),
+                    viewport,
+                )
                 assert viewport.intersects(rect(story)), (
                     category,
                     viewport,

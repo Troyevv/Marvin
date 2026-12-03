@@ -29,7 +29,7 @@ ColumnLayout {
         const index = cards.findIndex(c => c.category === category);
         Qt.callLater(() => {
             const item = index < 0 ? missing : stories.itemAt(index);
-            if (item) { item.forceActiveFocus(Qt.OtherFocusReason); shell.scrollBriefingTo(item); }
+            if (item) { item.forceActiveFocus(Qt.OtherFocusReason); shell.scrollBriefingTo(item, true); }
         });
     }
     property bool allHistory: false
@@ -459,7 +459,7 @@ ColumnLayout {
                         return 0;
                     const offset = shell.briefingScroll.contentY;
                     const top = categoryGrid.parent.mapToItem(shell.briefingScroll.contentItem, 0, categoryGrid.y).y;
-                    return Math.max(0, Math.min(articles.height - categoryGrid.height, offset - top + 18));
+                    return Math.max(0, Math.min(articles.height + shell.briefingTail - categoryGrid.height, offset - top + 18));
                 }
             }
             Layout.row: 0

@@ -91,20 +91,30 @@ ApplicationWindow {
     }
     readonly property alias briefingScroll: scroller
     property int dotTab: 0
-    function scrollBriefingTo(item) {
+    property real briefingTail: 0
+    function scrollBriefingTo(item, section) {
         if (!item || passage.moving) return;
         categoryScroll.stop();
         scroller.cancelFlick();
         const y = item.mapToItem(scroller.contentItem, 0, 0).y - 18;
-        const dest = Math.max(0, Math.min(scroller.contentHeight - scroller.height, y));
+        // Leave just enough reading room for even the last short story to reach its anchor.
+        const naturalEnd = content.implicitHeight + 2 * content.y - scroller.height;
+        const dest = Math.max(0, section ? y : Math.min(naturalEnd, y));
+        categoryScroll.finalTail = section ? Math.max(0, dest - naturalEnd) : 0;
+        briefingTail = Math.max(briefingTail, categoryScroll.finalTail);
         if (Theme.motion(item, true) && Math.abs(scroller.contentY - dest) > 2) {
             categoryScroll.from = scroller.contentY;
             categoryScroll.to = dest;
             categoryScroll.start();
-        } else scroller.contentY = dest;
+        } else {
+            scroller.contentY = dest;
+            briefingTail = categoryScroll.finalTail;
+        }
     }
     NumberAnimation {
         id: categoryScroll
+        property real finalTail: 0
+        onFinished: shell.briefingTail = finalTail
         target: scroller; property: "contentY"; duration: 370; easing.type: Easing.InOutCubic
     }
     readonly property real pageViewportWidth: Math.max(0, Math.min(scroller.width, width / zoom) - 2 * content.x)
@@ -241,6 +251,7 @@ ApplicationWindow {
             settingsTab = tab || 0;
         page = dest;
         categoryScroll.stop();
+        briefingTail = 0;
         scroller.contentY = 0;
         updateMonitor();
     }
@@ -403,7 +414,7 @@ ApplicationWindow {
                 height: workspace.height-y
                 clip: true
                 contentWidth: width
-                contentHeight: content.implicitHeight + 2 * content.y
+                contentHeight: content.implicitHeight + 2 * content.y + (shell.page === "briefing" ? Math.min(height, shell.briefingTail) : 0)
                 interactive: !passage.moving
                 boundsBehavior: Flickable.StopAtBounds
                 ScrollBar.vertical: MarvinScrollBar {}
