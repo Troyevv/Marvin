@@ -371,11 +371,26 @@ def capture_panel(channel, access, profile, focus, shutdown, token, opened=None)
             assert moved[0] > initial[0] and moved[1] > initial[1], (moved, initial)
             assert moved[2] - moved[0] > initial[2] - initial[0]
             sizes = {}
+            card = next(
+                item
+                for item in panel.overlay.contentItem().childItems()
+                if item.property("realOverlay")
+            )
+            wait(lambda: not card.property("revealing"))
+            dpi = panel.overlay.devicePixelRatio()
+
+            def at_target_height():
+                target = max(
+                    card.property("controlMinimum"),
+                    min(panel.placement["maxHeight"], card.property("naturalHeight")),
+                )
+                _, top, _, bottom = win32gui.GetWindowRect(hwnd)
+                return abs(bottom - top - round(target * dpi)) <= 1
+
             for percent in (20, 90):
                 panel.setNumber("maxHeightPercent", percent)
-                spin()
+                wait(at_target_height)
                 rect = win32gui.GetWindowRect(hwnd)
-                dpi = panel.overlay.devicePixelRatio()
                 physical = rect[3] - rect[1]
                 assert abs(physical - round(panel.overlay.height() * dpi)) <= 1, (
                     physical,
