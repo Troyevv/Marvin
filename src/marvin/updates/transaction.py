@@ -19,8 +19,8 @@ import pysqlite3 as sql
 from PySide6.QtCore import QLockFile
 
 from marvin.core.config import prepare_profile
-from marvin.core.storage import SCHEMAS, Store, snapshot
-from .feed import MANIFEST, check_space, digest, signed_release
+from marvin.core.storage import SCHEMAS, Store, invalidate_restored_jobs, snapshot
+from .feed import MANIFEST, UpdateError, check_space, digest, signed_release
 
 LOCAL = Path(os.environ.get("LOCALAPPDATA", Path.home()))
 ROOT = LOCAL / "MarvinApp"
@@ -78,7 +78,7 @@ def exclusive(path, timeout=0):
     lock = QLockFile(str(path))
     lock.setStaleLockTime(0)
     if not lock.tryLock(timeout):
-        raise ValueError("Профиль или обновление заняты")
+        raise UpdateError("Профиль или обновление заняты")
     try:
         yield
     finally:
@@ -88,7 +88,7 @@ def exclusive(path, timeout=0):
 def ordinary(path):
     info = path.lstat()
     if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
-        raise ValueError(f"Ссылка в каталоге обновления: {path.name}")
+        raise UpdateError(f"Ссылка в каталоге обновления: {path.name}")
     return info
 
 
@@ -134,7 +134,7 @@ def duplicate_profile(source, target):
             continue
         if path.suffix == ".sqlite":
             if path.parent == source and path.stem not in SCHEMAS:
-                raise ValueError(f"Неизвестная база {path.name}")
+                raise UpdateError(f"Неизвестная база {path.name}")
             with closing(sql.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
                 snapshot(db, dest)
         elif path == source / "access-policy.json":
@@ -146,6 +146,15 @@ def duplicate_profile(source, target):
             with dest.open("rb+") as stream:
                 os.fsync(stream.fileno())
             shutil.copystat(path, dest)
+
+
+def verify_stage(stage, original):
+    for relative, checksum in original.items():
+        if relative.endswith((".sqlite-wal", ".sqlite-journal")):
+            continue  # committed WAL pages were folded into the standalone SQLite copy
+        file = stage / relative
+        if not file.is_file() or (file.suffix != ".sqlite" and digest(file) != checksum):
+            raise UpdateError(f"Неполная рабочая копия профиля: {relative}")
 
 
 def first_profile(legacy):
@@ -164,7 +173,10 @@ def first_profile(legacy):
                 with exclusive(legacy / "runtime.lock"):
                     check_space(PROFILE.parent, size(legacy, profile=True) * 2)
                     duplicate_profile(legacy, temporary)
+                    verify_stage(temporary, inventory(legacy))
                     migrate(temporary)
+                    with closing(Store(temporary, "core")) as core:
+                        core.run(invalidate_restored_jobs)
                     move(temporary, PROFILE)
             else:
                 prepare_profile(PROFILE)
@@ -187,12 +199,12 @@ def migrate(profile):
     PolicyFiles(profile / "access-policy.json", CATALOG.bindings)
     for path in profile.glob("*.sqlite"):
         if path.stem not in SCHEMAS:
-            raise ValueError(f"У сборки отсутствует владелец {path.name}")
+            raise UpdateError(f"У сборки отсутствует владелец {path.name}")
     for name in SCHEMAS:
         with closing(Store(profile, name, migration_backup=False)) as store:
             store.verify()
             if store.db.execute("PRAGMA foreign_key_check").fetchone():
-                raise ValueError(f"Нарушена связь данных {name}")
+                raise UpdateError(f"Нарушена связь данных {name}")
 
 
 @contextmanager
@@ -211,16 +223,22 @@ def locked_package(path):
 def validate_package(package, release):
     with ZipFile(package) as archive:
         if sum(item.file_size for item in archive.infolist()) != release.unpacked:
-            raise ValueError("Размер распакованной сборки не совпадает")
+            raise UpdateError("Размер распакованной сборки не совпадает")
         spec, = [name for name in archive.namelist() if "/" not in name and name.endswith(".nuspec")]
         root = ElementTree.fromstring(archive.read(spec))
         meta = root.find("{*}metadata")
         if (meta.findtext("{*}id"), meta.findtext("{*}version")) != ("MarvinApp", release.version[1:]):
-            raise ValueError("Манифест Velopack относится к другой сборке")
+            raise UpdateError("Манифест Velopack относится к другой сборке")
+        from marvin.core.component import MSI_SHA256
+        helper, = [n for n in archive.namelist() if n.endswith("/marvin/components/MarvinMarkerHelper.msi")]
+        with archive.open(helper) as stream:
+            import hashlib
+            if hashlib.file_digest(stream, "sha256").hexdigest() != MSI_SHA256:
+                raise UpdateError("Изменён машинный исполнитель. Требуется совместимый переход.")
         marker, = [n for n in archive.namelist() if n.startswith("lib/") and n.count("/") == 2 and n.endswith("/VERSION.txt")]
         if (archive.read(marker).decode().strip() != release.version or
                 archive.read(marker.removesuffix("VERSION.txt") + "REVISION.txt").decode().strip() != release.revision):
-            raise ValueError("Ревизия пакета не совпадает с подписью")
+            raise UpdateError("Ревизия пакета не совпадает с подписью")
 
 
 def archive_updater(package, path):
@@ -236,10 +254,10 @@ def previous_package():
     if pinned.exists():
         info = read(pinned)
         if info["version"] != version:
-            raise ValueError("Версия установки расходится с подтверждённой")
+            raise UpdateError("Версия установки расходится с подтверждённой")
         path = ROOT / "packages" / info["filename"]
         if digest(path) != info["sha256"]:
-            raise ValueError("Повреждён локальный пакет восстановления")
+            raise UpdateError("Повреждён локальный пакет восстановления")
         return path, info
     # First install: the package here was written by the trusted initial Setup.
     matches = []
@@ -262,7 +280,7 @@ def prepare(release, port):
     prepare_profile(WORK)
     with exclusive(WORK / "install.lock"):
         if JOURNAL.exists():
-            raise ValueError("Сначала завершите восстановление")
+            raise UpdateError("Сначала завершите восстановление")
         for other in WORK.iterdir():
             if (other.is_dir() and len(other.name) == 32 and not (other / "profile").exists()
                     and ((other / "preparing").exists() or (other / "rolled-back").exists())):
@@ -290,7 +308,7 @@ def prepare(release, port):
 def begin(txn, state):
     with exclusive(WORK / "install.lock"):
         if JOURNAL.exists():
-            raise ValueError("Обновление уже выполняется")
+            raise UpdateError("Обновление уже выполняется")
         write(JOURNAL, state)
         try:
             spawn_worker(txn)
@@ -327,7 +345,7 @@ def spawn_worker(txn):
 def restart_pending():
     state = read(JOURNAL)
     if len(state["id"]) != 32 or uuid.UUID(hex=state["id"]).hex != state["id"]:
-        raise ValueError("Повреждён журнал обновления")
+        raise UpdateError("Повреждён журнал обновления")
     txn = WORK / state["id"]
     spawn_worker(txn)
 
@@ -352,14 +370,14 @@ def current_version():
 def rollback(txn, state):
     # Re-entry from any pre-commit phase converges on the original directories.
     if read(JOURNAL)["phase"] == "commit":
-        raise ValueError("Новая версия уже принимает данные, автоматический откат запрещён")
+        raise UpdateError("Новая версия уже принимает данные, автоматический откат запрещён")
     old = state["old"]
     if digest(txn / "previous.nupkg") != old["sha256"]:
-        raise ValueError("Повреждён пакет возврата")
+        raise UpdateError("Повреждён пакет возврата")
     original = txn / "profile" if (txn / "profile").is_dir() else PROFILE
     manifest = txn / "profile-inventory.json"
     if manifest.exists() and inventory(original) != read(manifest):
-        raise ValueError("Нарушена целостность предыдущего профиля. Оригиналы сохранены.")
+        raise UpdateError("Нарушена целостность предыдущего профиля. Оригиналы сохранены.")
     if (txn / "profile").is_dir():
         if PROFILE.exists():
             if (PROFILE / "backups").exists() and not (txn / "profile/backups").exists():
@@ -368,7 +386,7 @@ def rollback(txn, state):
         move(txn / "profile", PROFILE)
     with locked_package(txn / "previous.nupkg"):
         if digest(txn / "previous.nupkg") != old["sha256"]:
-            raise ValueError("Пакет возврата изменился")
+            raise UpdateError("Пакет возврата изменился")
         if not (CURRENT / "sq.version").is_file() or not (CURRENT / "VERSION.txt").is_file():
             if CURRENT.exists():
                 CURRENT.rename(txn / "damaged-bundle")
@@ -399,7 +417,7 @@ def replace_engine(source):
     tmp = ROOT / "Update.next"
     shutil.copyfile(source, tmp)
     if digest(tmp) != digest(source):
-        raise ValueError("Повреждена копия updater")
+        raise UpdateError("Повреждена копия updater")
     move(tmp, dest, replace=True)
 
 
@@ -412,10 +430,10 @@ def execute(txn, state):
     release = signed_release((CACHE / MANIFEST).read_bytes(), (CACHE / (MANIFEST + ".sig")).read_bytes(),
                              (root / "update-key.txt").read_bytes())
     if release.model_dump() != state["new"]:
-        raise ValueError("Согласованный пакет изменился")
+        raise UpdateError("Согласованный пакет изменился")
     package = CACHE / release.filename
     if package.stat().st_size != release.size or digest(package) != release.sha256:
-        raise ValueError("Повреждён пакет перед установкой")
+        raise UpdateError("Повреждён пакет перед установкой")
     try:
         owner = psutil.Process(state["owner"])
         if owner.create_time() == state["started"]:
@@ -423,32 +441,35 @@ def execute(txn, state):
     except psutil.NoSuchProcess:
         pass
     if not (txn / "stopped").is_file() or read(txn / "stopped").get("nonce") != state["nonce"]:
-        raise ValueError("Старая версия не подтвердила завершение задач. Пакет не применён.")
+        raise UpdateError("Старая версия не подтвердила завершение задач. Пакет не применён.")
     with lock_profile():
         check_space(WORK, size(PROFILE, profile=True) * 2 + release.unpacked)
         record("copy")
         duplicate_profile(PROFILE, txn / "stage")
-        write(txn / "profile-inventory.json", inventory(PROFILE))
+        original = inventory(PROFILE)
+        verify_stage(txn / "stage", original)
+        write(txn / "profile-inventory.json", original)
     # All packaged entry points consult the journal before acquiring runtime.lock.
     # A legacy ZIP can still take the old lock. Verify ownership again before swap.
     deadline = time.monotonic() + 45
     while any(p.info["exe"] and Path(p.info["exe"]).is_relative_to(CURRENT)
               for p in psutil.process_iter(["exe"], ad_value=None)):
         if time.monotonic() > deadline:
-            raise ValueError("Старая версия ещё выполняет задачу")
+            raise UpdateError("Старая версия ещё выполняет задачу")
         time.sleep(.15)
     record("apply")
     with locked_package(package):
         if digest(package) != release.sha256:
-            raise ValueError("Пакет изменён перед применением")
+            raise UpdateError("Пакет изменён перед применением")
         validate_package(package, release)
         archive_updater(package, txn / "new-update.exe")
         apply(txn / "new-update.exe", package)
     replace_engine(txn / "new-update.exe")
     if current_version() != release.version:
-        raise ValueError("Установлена неожиданная версия")
+        raise UpdateError("Установлена неожиданная версия")
     subprocess.run([str(CURRENT / "python/python.exe"), "-I", "-m", "marvin.updates.transaction", "migrate", str(txn / "stage")],
                    check=True, creationflags=CREATE_FLAGS)
+    verify_stage(txn / "stage", read(txn / "profile-inventory.json"))
     record("switch")
     # Do not rename a directory containing an open Windows QLockFile. The
     # maintenance guard used by every new launch spans both directory renames.
@@ -470,16 +491,16 @@ def execute(txn, state):
             if (txn / "ready").is_file():
                 ready = read(txn / "ready")
                 if (ready["nonce"], ready["version"], ready["revision"]) != (state["nonce"], release.version, release.revision):
-                    raise ValueError("Ответ новой версии не совпадает с параметрами транзакции")
+                    raise UpdateError("Ответ новой версии не совпадает с параметрами транзакции")
                 if not set(SCHEMAS).issubset(ready["schemas"]):
-                    raise ValueError("Новая версия не подтвердила схемы хранилищ")
+                    raise UpdateError("Новая версия не подтвердила схемы хранилищ")
                 break
             time.sleep(0.15)
         else:
             raise TimeoutError("Истекло время проверки новой версии")
         dest = ROOT / "packages" / release.filename
         if dest.exists() and digest(dest) != release.sha256:
-            raise ValueError("Конфликт кешированных пакетов")
+            raise UpdateError("Конфликт кешированных пакетов")
         if not dest.exists():
             os.link(package, dest)
         record("commit")
@@ -517,7 +538,7 @@ def worker():
         state = read(JOURNAL)
         txn = WORK / state["id"]
         if txn.resolve() != Path(sys.executable).resolve().parents[2]:
-            raise ValueError("Несовместимый координатор восстановления")
+            raise UpdateError("Несовместимый координатор восстановления")
         try:
             if state["phase"] == "waiting":
                 execute(txn, state)
@@ -541,7 +562,13 @@ def worker():
 
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "migrate":
-        migrate(Path(sys.argv[2]))
+        if not installed() or not JOURNAL.is_file():
+            raise UpdateError("Миграция доступна только для текущего обновления установленной копии")
+        state = read(JOURNAL)
+        stage = WORK / uuid.UUID(hex=state["id"]).hex / "stage"
+        if state["phase"] != "apply" or Path(sys.argv[2]).resolve() != stage:
+            raise UpdateError("Неверный каталог пробной миграции")
+        migrate(stage)
     elif len(sys.argv) == 1:
         try:
             worker()

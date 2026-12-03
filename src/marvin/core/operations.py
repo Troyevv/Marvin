@@ -63,20 +63,22 @@ def sha(value):
 
 
 class Operations:
-    def __init__(self, core, system, check, backend=None):
+    def __init__(self, core, system, check, backend=None, *, imported_from=None):
         self.system = system
         self.core, self.check = core, check
         self.backend = backend or MarkerRegistry()
         self.profile = sha(str(core.path.parent.resolve()))
+        self.history_profile = sha(str(imported_from.resolve())) if imported_from else self.profile
 
-    def _view(self, db, oid):
+    def _view(self, db, oid, *, history=False):
         row = db.execute("SELECT * FROM operations WHERE id=?", (oid,)).fetchone()
         if row is None:
             raise ValueError("source_unavailable")
         if sha(row["manifest"]) != row["digest"]:
             raise ValueError("conflict")
         plan = Plan.model_validate_json(row["manifest"])
-        if plan.operation_id != oid or plan.profile != self.profile:
+        allowed = (self.profile, self.history_profile) if history else (self.profile,)
+        if plan.operation_id != oid or plan.profile not in allowed:
             raise ValueError("permission_denied")
         steps = [
             r[0]
@@ -116,16 +118,16 @@ class Operations:
 
     def get(self, oid):
         self.core.run(self.expire_waiting)
-        return self.core.run(self._view, oid)
+        return self.core.run(lambda db: self._view(db, oid, history=True))
 
     def page(self, cursor, limit):
         def fetch(db):
             self.expire_waiting(db)
             rows = db.execute(
-                "SELECT rowid,id FROM operations WHERE rowid>? AND json_extract(manifest,'$.profile')=? ORDER BY rowid LIMIT ?",
-                (cursor, self.profile, limit + 1),
+                "SELECT rowid,id FROM operations WHERE rowid>? AND json_extract(manifest,'$.profile') IN (?,?) ORDER BY rowid LIMIT ?",
+                (cursor, self.profile, self.history_profile, limit + 1),
             ).fetchall()
-            items = [self._view(db, r["id"]) for r in rows[:limit]]
+            items = [self._view(db, r["id"], history=True) for r in rows[:limit]]
             return {
                 "items": items,
                 "next_cursor": rows[limit - 1][0] if len(rows) > limit else None,

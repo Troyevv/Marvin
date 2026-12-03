@@ -538,6 +538,7 @@ async def run(profile, headless, port):
             stores["core"],
             stores.get("system"),
             lambda epoch: probe.check("operations", epoch),
+            imported_from=default_profile(False) if profile == update_tx.PROFILE else None,
         )
         jobs.operations = operations
         dot_module = registry.modules.get("dot")

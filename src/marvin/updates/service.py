@@ -6,6 +6,9 @@ import shutil
 import threading
 import time
 from datetime import datetime
+from json import JSONDecodeError
+from binascii import Error as EncodingError
+from pydantic import ValidationError
 
 import httpx
 from cryptography.exceptions import InvalidSignature
@@ -13,7 +16,7 @@ from cryptography.exceptions import InvalidSignature
 from marvin.core.config import atomic_write, prepare_profile
 from marvin.version import application_version
 from . import transaction as tx
-from .feed import MANIFEST, client, discover, download
+from .feed import MANIFEST, UpdateError, client, discover, download
 
 
 class Updates:
@@ -36,7 +39,7 @@ class Updates:
                 if self.path.exists():
                     saved = tx.read(self.path)
                     if saved.get("channel", "Stable") not in {"Stable", "Preview"} or not isinstance(saved.get("offers", {}), dict):
-                        raise ValueError("Неподдерживаемые настройки")
+                        raise UpdateError("Неподдерживаемые настройки")
                     self.preferences = saved
             except (ValueError, AttributeError):
                 self.path.replace(self.path.with_suffix(".previous"))
@@ -67,9 +70,11 @@ class Updates:
         try:
             await operation
         except Exception as exc:
-            logging.getLogger(__name__).warning("Update failed: %s", type(exc).__name__)
+            logging.getLogger(__name__).warning("Update failed (%s): %s", type(exc).__name__, exc)
             if isinstance(exc, InvalidSignature):
                 message = "Подпись обновления не прошла проверку."
+            elif isinstance(exc, (ValidationError, JSONDecodeError, EncodingError)):
+                message = "Не удалось прочитать метаданные подписанного выпуска."
             elif isinstance(exc, httpx.HTTPStatusError):
                 message = f"GitHub вернул HTTP {exc.response.status_code}."
                 delay = exc.response.headers.get("Retry-After", "")
@@ -77,8 +82,10 @@ class Updates:
             elif isinstance(exc, httpx.HTTPError):
                 message = "Не удалось связаться с GitHub. Проверьте соединение."
                 self.retry = 1800
+            elif isinstance(exc, (UpdateError, InterruptedError)):
+                message = str(exc)[:300]
             else:
-                message = str(exc) or "Не удалось проверить выпуск."
+                message = "Не удалось подготовить обновление. Подробности в локальном журнале Marvin."
             self.view.update(phase="error", message=message)
 
     async def check(self):
@@ -97,7 +104,7 @@ class Updates:
         seen = self.preferences.setdefault("offers", {})
         if release.version in seen and seen[release.version] != release.sha256:
             self.offer = None
-            raise ValueError("Опубликован другой пакет с тем же номером версии")
+            raise UpdateError("Опубликован другой пакет с тем же номером версии")
         if release.version not in seen:
             if len(seen) >= 20:
                 del seen[next(iter(seen))]
@@ -112,7 +119,7 @@ class Updates:
 
     def action(self, operation, value):
         if not self.enabled:
-            raise ValueError("Обновление доступно в установленном Marvin")
+            raise UpdateError("Обновление доступно в установленном Marvin")
         if operation == "cancel":
             self.cancel.set()
             return
@@ -127,14 +134,14 @@ class Updates:
             return
         if operation == "channel":
             if value not in {"Stable", "Preview"}:
-                raise ValueError("Неизвестный канал")
+                raise UpdateError("Неизвестный канал")
             self.view["channel"] = self.preferences["channel"] = value
             tx.write(self.path, self.preferences)
         if operation in {"check", "channel"}:
             self.launch(self.check())
         elif operation == "install":
             if not self.offer or not self.view["consent"] or value != self.view["consent"]:
-                raise ValueError("Предложение изменилось, проверьте обновления снова")
+                raise UpdateError("Предложение изменилось, проверьте обновления снова")
             self.cancel.clear()
             self.launch(self.install())
 

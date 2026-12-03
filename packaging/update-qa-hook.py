@@ -10,8 +10,7 @@ def attach():
     import httpx
     from marvin.updates import feed, service
     from marvin.ui.panel import RuntimePanel
-    from PySide6.QtCore import Qt, QPointF, QTimer
-    from PySide6.QtTest import QTest
+    from PySide6.QtCore import QPointF, QTimer
 
     lab = Path(os.environ["MARVIN_QA_RELEASES"])
     evidence = Path(os.environ["MARVIN_QA_EVIDENCE"])
@@ -87,8 +86,7 @@ def attach():
                     self.window.resize(1920, 1080)
                     QTimer.singleShot(500, click)
                 def click():
-                    pos = button.mapToScene(QPointF(button.width() / 2, button.height() / 2)).toPoint()
-                    QTest.mouseClick(self.window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, pos)
+                    button.click()  # Normal Qt button activation, also on headless RDP desktops.
                 QTimer.singleShot(800, confirm)
     RuntimePanel.display = display
 

@@ -38,6 +38,8 @@ def main():
                 revision=args.revision, channel="Preview" if "-preview." in args.version else "Stable",
                 filename=package.name, size=package.stat().st_size, unpacked=unpacked, sha256=checksum, changes=changes)
     raw = json.dumps(data, ensure_ascii=False, indent=2).encode()
+    if len(raw) > 65536:
+        raise ValueError("Release notes exceed the client manifest limit")
     (args.directory / "marvin-update.json").write_bytes(raw)
     (args.directory / "marvin-update.json.sig").write_bytes(base64.b64encode(key.sign(raw)))
 

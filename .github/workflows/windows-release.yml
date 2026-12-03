@@ -101,7 +101,7 @@ jobs:
           name: ${{ needs.build.outputs.artifact }}
           path: release
       - name: Sign update manifest for the trusted build
-        if: vars.MARVIN_UPDATE_PUBLIC_KEY != ''
+        if: vars.MARVIN_UPDATE_PUBLIC_KEY != '' && hashFiles('release/*-full.nupkg') != ''
         env:
           MARVIN_SIGNING_KEY: ${{ secrets.MARVIN_UPDATE_SIGNING_KEY }}
           VERSION: ${{ needs.prepare.outputs.version }}

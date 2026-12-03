@@ -104,8 +104,18 @@ def main():
     dev_pid = wait("independent dev runtime", lambda: ipc.request(dev, "status")["pid"])
     assert (tx.CURRENT / "velopack_libc.dll").is_file()
     initial = subprocess.Popen([str(tx.CURRENT / "Marvin.exe"), "--port", str(port)])
+    last_state = None
     def status():
-        return ipc.request(tx.PROFILE, "status")
+        nonlocal last_state
+        data = ipc.request(tx.PROFILE, "status")
+        view = data["updates"]
+        detail = (view["phase"], view["message"], view["received"] // (32 * 1024**2))
+        if detail != last_state:
+            print("Panel:", *detail, flush=True)
+            last_state = detail
+        if view["phase"] == "error":
+            raise AssertionError(view["message"])
+        return data
     try:
         def started():
             if initial.poll() is not None:
@@ -163,6 +173,7 @@ def main():
         for p in (tx.WORK / "error.json", tx.JOURNAL, tx.WORK / "result.json", tx.PROFILE / "runtime.log", tx.DATA / "launcher.log"):
             if p.exists():
                 shutil.copy(p, evidence)
+                print(p.name, p.read_text(encoding="utf-8", errors="replace")[-3500:], flush=True)
         for path in tx.WORK.glob("*/worker.log"):
             shutil.copy(path, evidence / (path.parent.name + ".log"))
         try:

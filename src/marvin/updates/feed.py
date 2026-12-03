@@ -17,16 +17,20 @@ MANIFEST = "marvin-update.json"
 MARGIN = 256 * 1024**2
 
 
+class UpdateError(ValueError):
+    """Short diagnostic for the local update panel."""
+
+
 def version_key(version):
     match = VERSION.fullmatch(version)
     if not match:
-        raise ValueError("Некорректная версия выпуска")
+        raise UpdateError("Некорректная версия выпуска")
     major, minor, patch, preview = match.groups()
     return int(major), int(minor), int(patch), preview is None, int(preview or 0)
 
 
 class Release(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+    model_config = ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True)
     protocol: Literal[1]
     product: Literal["MarvinApp"]
     platform: Literal["windows-x64"]
@@ -42,7 +46,7 @@ class Release(BaseModel):
     @model_validator(mode="after")
     def identity(self):
         if version_key(self.version)[3] != (self.channel == "Stable"):
-            raise ValueError("Канал и версия расходятся")
+            raise UpdateError("Канал и версия расходятся")
         return self
 
 
@@ -61,13 +65,13 @@ def signed_release(raw, signature, key):
 def check_space(directory, required):
     free = shutil.disk_usage(directory).free
     if free < required + MARGIN:
-        raise ValueError(f"Недостаточно места. Требуется {(required + MARGIN) // 1048576} МиБ, доступно {free // 1048576} МиБ.")
+        raise UpdateError(f"Недостаточно места. Требуется {(required + MARGIN) // 1048576} МиБ, доступно {free // 1048576} МиБ.")
 
 
 def github_url(request):
     host = request.url.host or ""
     if request.url.scheme != "https" or not (host in {"api.github.com", "github.com"} or host.endswith(".githubusercontent.com")):
-        raise ValueError("Недопустимый адрес файла выпуска")
+        raise UpdateError("Недопустимый адрес файла выпуска")
 
 
 def client():
@@ -90,7 +94,7 @@ def small(http, url, limit, cache=None):
         for block in response.iter_bytes(32768):
             data.extend(block)
             if len(data) > limit:
-                raise ValueError("Превышен размер метаданных релиза")
+                raise UpdateError("Превышен размер метаданных релиза")
         etag = response.headers.get("etag")
         if cache is not None and etag and (url in cache or len(cache) < 5):
             cache[url] = etag, bytes(data)
@@ -114,7 +118,7 @@ def discover(http, current, channel, key, cache=None):
         if len(rows) < 100:
             break
     else:
-        raise ValueError("Список выпусков не поместился в лимит проверки")
+        raise UpdateError("Список выпусков не поместился в лимит проверки")
     if not candidates:
         return None
     _, tag, names = max(candidates, key=lambda item: item[0])
@@ -122,7 +126,7 @@ def discover(http, current, channel, key, cache=None):
     sig = small(http, asset_url(tag, MANIFEST + ".sig"), 128)
     release = signed_release(raw, sig, key)
     if release.version != tag or release.filename not in names:
-        raise ValueError("Состав выпуска не совпадает с манифестом")
+        raise UpdateError("Состав выпуска не совпадает с манифестом")
     return release, raw, sig
 
 
@@ -139,11 +143,11 @@ def download(http, release, directory, progress, cancelled):
                     raise InterruptedError("Загрузка отменена")
                 received += len(chunk)
                 if received > release.size:
-                    raise ValueError("Размер пакета отличается от подписанного")
+                    raise UpdateError("Размер пакета отличается от подписанного")
                 stream.write(chunk)
                 progress(received)
         if received != release.size or digest(partial) != release.sha256:
-            raise ValueError("SHA-256 или размер пакета не совпадает")
+            raise UpdateError("SHA-256 или размер пакета не совпадает")
         partial.replace(target)
     finally:
         partial.unlink(missing_ok=True)
