@@ -9,6 +9,7 @@ Item {
     // recorded by the device. It never indicates remote model execution.
     readonly property bool active: ["reading", "waiting", "pending", "sent"].includes(phase)
     readonly property bool animate: active && Theme.motion(sync, true) > 0
+    property bool showMark: true
     property bool compact: false
     implicitWidth: compact ? 48 : 158
     implicitHeight: compact ? 38 : 82
@@ -83,6 +84,7 @@ Item {
             }
         }
         DotMark {
+            visible: sync.showMark
             anchors.centerIn: parent
             width: sync.compact ? 30 : 55
             height: width

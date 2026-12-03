@@ -176,6 +176,14 @@ jobs:
       - run: uv sync --locked --python 3.12
       - name: Record first opening from the Windows notification area
         run: uv run --no-sync --with pillow --with pywinauto --with imageio-ffmpeg python tests/first_open_windows.py "$env:RUNNER_TEMP/desktop/first-open"
+      - name: Measure the shared Dot on the native Windows scene graph
+        env:
+          QT_SCALE_FACTOR: '1'
+        run: |
+          foreach ($profileName in @("marvin","covas")) {
+            uv run --no-sync python tests/dot_companion_evidence.py $profileName --benchmark --out "$env:RUNNER_TEMP/desktop/dot-performance"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
       - name: Measure the shared wave on the native Windows scene graph
         if: success() || failure()
         run: |

@@ -5,6 +5,9 @@ import "."
 ColumnLayout {
     id: overview
     spacing: 20
+    property alias dotBerth: companionSlot
+    readonly property bool latePublication: !!shell.lateAfter && shell.unreadBriefing &&
+        Date.parse(panel.dot.history[0].received) > Date.parse(shell.lateAfter)
     property int metric: 0
     readonly property bool compact: width < 900
     RowLayout {
@@ -39,6 +42,7 @@ ColumnLayout {
             }
         }
         MarvinButton {
+            visible: overview.width >= 660
             objectName: "overviewPrimary"
             readonly property bool needsConnection: !panel.state.settings?.tunnel_id
             text: needsConnection ? "Подключить ChatGPT" : "Окно ответов"
@@ -46,12 +50,35 @@ ColumnLayout {
             variant: needsConnection ? "primary" : "normal"
             onClicked: shell.go("settings","",needsConnection ? 0 : 2)
         }
+        ColumnLayout {
+            spacing: 0
+            Layout.preferredWidth: overview.width >= 660 ? 120 : 106
+            Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
+            Item {
+                id: companionSlot
+                objectName: "overviewDotBerth"
+                Layout.alignment: Qt.AlignHCenter
+                Layout.preferredWidth: overview.width >= 660 ? 100 : 76
+                Layout.preferredHeight: Layout.preferredWidth
+            }
+            Txt {
+                Layout.alignment: Qt.AlignHCenter
+                text: overview.latePublication ? "Поздний брифинг" : ({
+                    unread: "Новый брифинг", disabled: "Dot выключен", error: "Недоступно",
+                    pending: "Отправка", sent: "Ожидаем ответ", answered: "Ответ получен"
+                })[shell.dotActivity] || (shell.dotPassage.attentive ? "Открыть брифинг" : "Dot")
+                color: shell.dotActivity === "unread" ? "#f3ce9d" : Theme.muted
+                size: 13
+                strong: shell.dotActivity === "unread"
+            }
+        }
     }
-    SettingRow {
-        Layout.fillWidth: true
-        title: shell.lateAfter && panel.dot.history?.length && Date.parse(panel.dot.history[0].received) > Date.parse(shell.lateAfter)
-               ? "Поступил брифинг после ожидания" : "Ежедневный брифинг"
-        MarvinButton { text: "Открыть сводку"; glyph: "clock"; onClicked: shell.openBriefing() }
+    MarvinButton {
+        visible: overview.width < 660
+        objectName: "overviewPrimary"
+        text: !panel.state.settings?.tunnel_id ? "Подключить ChatGPT" : "Окно ответов"
+        glyph: !panel.state.settings?.tunnel_id ? "plug" : "monitor"
+        onClicked: shell.go("settings", "", panel.state.settings?.tunnel_id ? 2 : 0)
     }
     AssistantSurface { Layout.fillWidth: true }
     GridLayout {

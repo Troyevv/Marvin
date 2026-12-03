@@ -12,9 +12,10 @@ Card {
     pad: 18
     RowLayout {
         Layout.fillWidth: true
-        DotMark {
-            Layout.preferredWidth: 36
-            Layout.preferredHeight: 36
+        DotCompanion {
+            activity: shell.dotActivity
+            Layout.preferredWidth: 48
+            Layout.preferredHeight: 48
         }
         Txt {
             text: "Фоновая активность"

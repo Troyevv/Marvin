@@ -7,6 +7,10 @@ ColumnLayout {
     id: daily
     objectName: "dailyBriefing"
     spacing: 18
+    property alias dotBerth: companionSlot
+    function revealAt(start, end) {
+        return shell.dotPassage.moving ? shell.dotPassage.stage(start,end) : 1;
+    }
     property date clock: new Date()
     readonly property var snapshot: panel.dot
     readonly property var report: snapshot.report || ({})
@@ -17,14 +21,15 @@ ColumnLayout {
     readonly property var received: history.find(r => r.id === report.briefing_id)?.received
     readonly property bool wide: width >= 820
     readonly property string status: panel.dotReadFailed ? (report.briefing_id ? "Последняя сохранённая сводка" : "Сводка недоступна") : shell.waitingBriefing ? "Ожидаем публикацию" : !report.briefing_id ? "Публикаций пока нет" : stale ? "Сводка устарела" : shell.selectedBriefing ? "Сводка из истории" : "Свежая сводка"
+    property real editionOpacity: 1
     property bool allHistory: false
     readonly property string edition: report.briefing_id || ""
-    onEditionChanged: if (edition && Theme.motion(daily, true) > 0)
+    onEditionChanged: if (edition && !shell.dotPassage.moving && Theme.motion(daily, true) > 0)
         reveal.restart()
     NumberAnimation {
         id: reveal
-        target: articles
-        property: "opacity"
+        target: daily
+        property: "editionOpacity"
         from: .25
         to: 1
         duration: Theme.motion(daily, true)
@@ -36,18 +41,11 @@ ColumnLayout {
         repeat: true
         onTriggered: daily.clock = new Date()
     }
-    function leaveBriefing() {
-        if (shell.waitingBriefing) {
-            shell.lateAfter = new Date().toISOString();
-            panel.dotAction("seen", daily.report.briefing_id || "", {});
-        }
-        shell.go("overview");
-    }
     Shortcut {
         sequence: "Escape"
         context: Qt.WindowShortcut
         enabled: daily.visible && shell.active && !shell.booting
-        onActivated: daily.leaveBriefing()
+        onActivated: shell.closeBriefing()
     }
     Heading {
         Layout.fillWidth: true
@@ -56,7 +54,7 @@ ColumnLayout {
             text: shell.waitingBriefing ? "Пропустить" : "К обзору"
             glyph: "caret-right"
             hint: "Esc"
-            onClicked: daily.leaveBriefing()
+            onClicked: shell.closeBriefing()
         }
     }
     Notice {
@@ -111,9 +109,11 @@ ColumnLayout {
                 Layout.preferredWidth: daily.wide ? 320 : 160
                 spacing: 3
                 RowLayout {
-                    DotMark {
-                        Layout.preferredWidth: 32
-                        Layout.preferredHeight: 32
+                    Item {
+                        id: companionSlot
+                        objectName: "dailyDotBerth"
+                        Layout.preferredWidth: 68
+                        Layout.preferredHeight: 68
                     }
                     Txt {
                         text: "Dot"
@@ -122,12 +122,14 @@ ColumnLayout {
                     }
                 }
                 Txt {
+                    opacity: daily.revealAt(.62,.80)
                     text: daily.clock.toLocaleDateString(Qt.locale("ru_RU"), "dddd, d MMMM yyyy")
                     size: 16
                     color: Theme.blue
                     font.capitalization: Font.Capitalize
                 }
                 Txt {
+                    opacity: daily.revealAt(.60,.78)
                     text: Qt.formatTime(daily.clock, "HH:mm:ss")
                     size: daily.wide ? 76 : 48
                     font.letterSpacing: -1.6
@@ -137,6 +139,7 @@ ColumnLayout {
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 8
+                opacity: daily.revealAt(.66,.84)
                 RowLayout {
                     Glyph {
                         symbol: shell.waitingBriefing ? "timer" : daily.stale ? "clock-counter-clockwise" : daily.report.briefing_id ? "check-circle" : "archive"
@@ -189,6 +192,7 @@ ColumnLayout {
             }
             DotSync {
                 visible: daily.wide && shell.waitingBriefing
+                showMark: false
                 phase: "waiting"
                 Layout.preferredWidth: 164
                 Layout.preferredHeight: 108
@@ -216,6 +220,8 @@ ColumnLayout {
         rowSpacing: 16
         ColumnLayout {
             id: articles
+            opacity: daily.editionOpacity * daily.revealAt(.68,.89)
+            transform: Translate { y: 18 * (1 - daily.revealAt(.68,.89)) }
             Layout.fillWidth: true
             Layout.preferredWidth: 780
             Layout.alignment: Qt.AlignTop
@@ -323,6 +329,7 @@ ColumnLayout {
                 }
                 DotSync {
                     visible: shell.waitingBriefing && !daily.wide
+                    showMark: false
                     phase: "waiting"
                     compact: true
                     Layout.preferredWidth: 80
@@ -390,9 +397,13 @@ ColumnLayout {
                 Repeater {
                     model: daily.shown
                     DotSourceTile {
+                        id: sourceTile
                         required property string modelData
                         Layout.fillWidth: true
 
+                        required property int index
+                        opacity: daily.revealAt(.71 + Math.min(index,6) * .022,.85 + Math.min(index,6) * .022)
+                        transform: Translate { y: 16 * (1 - sourceTile.opacity) }
                         category: modelData
                         entry: daily.cards.find(c => c.category === modelData) || null
                         stale: daily.stale
