@@ -94,7 +94,8 @@ ColumnLayout {
         Choice {
             objectName: "historyModuleFilter"
             Accessible.name: "Фильтр по модулю"
-            Layout.preferredWidth: journal.slim ? 129 : 190
+            Layout.minimumWidth: journal.slim ? 152 : 190
+            Layout.preferredWidth: Layout.minimumWidth
             model: journal.modules.map(m => m ? journal.selection.modules[m] : "Все модули")
             currentIndex: Math.max(0, journal.modules.indexOf(journal.selection.module || ""))
             onActivated: index => { journal.folded = ""; journal.request(journal.selection.version || "", journal.modules[index], 0, 0) }

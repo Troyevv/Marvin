@@ -110,14 +110,19 @@ class Updates:
         current = self.view["current"]
         history = History(tx.WORK / "history", (tx.CURRENT / "update-key.txt").read_bytes())
         revision = (tx.CURRENT / "REVISION.txt").read_text(encoding="ascii").strip() if scope == "installed" else None
-        doc = history.read(version, http, manifest=manifest, revision=revision)
+        try:
+            doc = history.read(version, http, manifest=manifest, revision=revision)
+        except (FileNotFoundError, httpx.HTTPStatusError) as error:
+            if manifest or isinstance(error, httpx.HTTPStatusError) and error.response.status_code != 404:
+                raise
+            return history.legacy(version, revision, http)
         channel = self.view["channel"] if scope == "offer" else ("Preview" if "-preview." in version else "Stable")
         groups = history.interval(doc, current if scope == "offer" else None, channel, http)
         return page_rows(groups, doc.get("dates"))
 
     async def restore_history(self):
         for scope, version in (("installed", self.view["current"]), ("offer", self.preferences.get("historyTarget"))):
-            if not version or scope == "offer" and (version == self.view["current"] or
+            if not isinstance(version, str) or not notes.VER.fullmatch(version) or scope == "offer" and (version == self.view["current"] or
                     "-preview." in version and self.view["channel"] == "Stable"):
                 continue
             try:
@@ -178,7 +183,11 @@ class Updates:
         if notes.LEGACY_HINT in release.changes:
             await self.read_story("offer", release.version, notes.checksum(self.offer[1]))
         else:
-            self.set_story("offer", [dict(version=release.version, message=line) for line in release.changes])
+            store = History(tx.WORK / "history", (tx.CURRENT / "update-key.txt").read_bytes())
+            rows = await asyncio.to_thread(store.legacy, release.version, supplied=self.offer[1:])
+            self.set_story("offer", rows)
+            self.preferences["historyTarget"] = self.view["historyTarget"] = release.version
+            tx.write(self.path, self.preferences)
             self.view["offerNotice"] = "Описание прежнего формата."
         self.view.update(phase="available", message="Доступно обновление", target=release.version,
                          consent=release.sha256, changes=[], total=release.size, received=0)

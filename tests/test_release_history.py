@@ -77,6 +77,19 @@ class HistoryTests(unittest.TestCase):
         with self.assertRaises(InvalidSignature):
             self.store.read(version, self.http)
 
+    def test_legacy_signed_summary_offline_and_no_downgrade(self):
+        version = VERSIONS[1]
+        release = dict(protocol=1, product="MarvinApp", platform="windows-x64", version=version,
+                       revision="a"*40, channel="Stable", filename="MarvinApp-0.1.0-full.nupkg",
+                       size=3, unpacked=4, sha256="d"*64, changes=["Сохранены настройки."])
+        raw = notes.encode(release)
+        rows = self.store.legacy(version, supplied=(raw, base64.b64encode(self.key.sign(raw))))
+        self.assertEqual(self.store.legacy(version, revision="a"*40), rows)
+        release["changes"] = [notes.LEGACY_HINT]
+        raw = notes.encode(release)
+        with self.assertRaises(ValueError):
+            self.store.legacy(version, supplied=(raw, base64.b64encode(self.key.sign(raw))))
+
     def test_isolated_packages_immutable_ids_and_safe_text(self):
         ver = "v1.0.0"
         first = notes.assemble("edgpt", ver, "a"*40, ITEMS[:1], {})

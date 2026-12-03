@@ -1,18 +1,21 @@
 """Read release history by package. Only authenticated bytes reach the panel."""
 import base64
+import json
+
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from marvin import release_notes as notes
 from marvin.core.config import atomic_write
-from .feed import asset_url, small, UpdateError
+from .feed import MANIFEST, asset_url, signed_release, small, UpdateError
 
 
 class History:
     def __init__(self, directory, key, package="marvin", locate=asset_url):
         notes.require(notes.NAME.fullmatch(package))
         self.directory = directory / package
+        self.public_key = key
         self.key = Ed25519PublicKey.from_public_bytes(base64.b64decode(key.strip(), validate=True))
         self.package = package
         self.locate = locate
@@ -49,6 +52,34 @@ class History:
             atomic_write(signature, sig)
         return doc
 
+    def legacy(self, version, revision=None, http=None, supplied=None):
+        """Cache an old signed v1 summary only if its manifest predates structured notes."""
+        notes.version_key(version)
+        path = self.directory / (version + ".legacy")
+        def verify(raw, sig):
+            release = signed_release(raw, sig, self.public_key)
+            notes.require(release.version == version and (revision is None or revision == release.revision)
+                          and notes.LEGACY_HINT not in release.changes)
+            return [dict(version=version, message=text) for text in release.changes if notes.prose(text, 1000)]
+        if supplied is None:
+            try:
+                notes.require(path.stat().st_size <= 100000)
+                pair = json.loads(path.read_bytes())
+                notes.require(isinstance(pair, list) and len(pair) == 2 and all(isinstance(v, str) for v in pair))
+                raw, sig = (base64.b64decode(value, validate=True) for value in pair)
+                return verify(raw, sig)
+            except (FileNotFoundError, ValueError, InvalidSignature):
+                if http is None:
+                    raise
+            raw = small(http, self.locate(version, MANIFEST), 65536)
+            sig = small(http, self.locate(version, MANIFEST + ".sig"), 128)
+        else:
+            raw, sig = supplied
+        rows = verify(raw, sig)
+        self.directory.mkdir(parents=True, exist_ok=True)
+        atomic_write(path, notes.encode([base64.b64encode(value).decode() for value in (raw, sig)]))
+        return rows
+
     def interval(self, target, installed=None, channel="Stable", http=None):
         """Attribute a change to the first eligible delivery after the installed snapshot."""
         version = target["version"]
@@ -66,7 +97,6 @@ class History:
         installed_doc = get(installed) if installed in target["history"] else None
         seen = set(installed_doc["active"]) if installed_doc else set()
         tags = sorted([*target["history"], version], key=notes.version_key)
-        active = set(target["active"])
         groups = []
         for tag in tags:
             key = notes.version_key(tag)
@@ -80,7 +110,7 @@ class History:
             if doc is None:
                 message = "Для этой версии нет подробного описания."
             else:
-                wanted = (set(doc["active"]) & active) - seen
+                wanted = set(doc["active"]) - seen
                 for origin in sorted({doc["owners"][i][0] for i in wanted}, key=notes.version_key):
                     entries.extend(e for e in get(origin)["entries"] if e["id"] in wanted)
                 notes.require({e["id"] for e in entries} == wanted)
