@@ -1,6 +1,7 @@
 """Windows-only probe for embedding a trusted module's native Qt surface in a Core window."""
 import ctypes
 import json
+import os
 import subprocess
 import sys
 import time
@@ -23,6 +24,10 @@ def native():
     user.GetParent.restype = wintypes.HWND
     user.GetClientRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
     user.GetClientRect.restype = wintypes.BOOL
+    user.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    user.GetWindowThreadProcessId.restype = wintypes.DWORD
+    user.IsWindow.argtypes = [wintypes.HWND]
+    user.IsWindow.restype = wintypes.BOOL
     return user
 
 
@@ -40,7 +45,7 @@ def child(root):
     view.show()
     QTest.qWaitForWindowExposed(view, 5000)
     assert not view.grabWindow().isNull()
-    print(json.dumps({"hwnd": int(view.winId())}), flush=True)
+    print(json.dumps({"hwnd": int(view.winId()), "pid": os.getpid()}), flush=True)
     app.exec()
 
 
@@ -67,7 +72,14 @@ def measure(root):
         before = time.perf_counter()
         proc = subprocess.Popen([sys.executable, "-IB", __file__, "child", str(root)], stdout=subprocess.PIPE)
         try:
-            hwnd = json.loads(proc.stdout.readline())["hwnd"]
+            identity = json.loads(proc.stdout.readline())
+            hwnd = identity["hwnd"]
+            owner = wintypes.DWORD()
+            assert user.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+            assert owner.value == identity["pid"]
+            tree = psutil.Process(proc.pid)
+            assert owner.value in {tree.pid, *(p.pid for p in tree.children(recursive=True))}
+            process = psutil.Process(owner.value)
             foreign = QWindow.fromWinId(hwnd)
             assert foreign is not None
             foreign.setParent(shell)
@@ -83,14 +95,14 @@ def measure(root):
                 sizes.append(actual)
                 if len(sizes) == 1:
                     attach_ms = (time.perf_counter() - before) * 1000
-            process = psutil.Process(proc.pid)
             memory = process.memory_full_info()
             result["sessions"].append({"attach_ms_including_120ms_settle": attach_ms,
                 "client_sizes_px": sizes, "rss_bytes": memory.rss, "uss_bytes": memory.uss})
             # Simulate the death of a presentation process while its surface is attached.
-            proc.kill()
+            process.kill()
             proc.wait(timeout=10)
             QTest.qWait(120)
+            assert not user.IsWindow(hwnd)
             assert shell.isExposed() and int(shell.winId()) == shell_id
             revision = shell.rootObject().property("revision")
             assert shell.rootObject().setProperty("revision", revision + 1)

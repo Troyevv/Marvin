@@ -38,13 +38,14 @@ def actor(root, mode):
     profile = root / mode
     profile.mkdir(exist_ok=True)
     start = time.perf_counter_ns()
-    proc = subprocess.Popen([sys.executable, "-IB", str(root / "installed/actor.py"),
+    # Windows venv python.exe can be a redirector with a different PID.
+    proc = subprocess.Popen([sys._base_executable, "-IB", str(root / "installed/actor.py"),
                              mode, str(profile), str(root / "source")],
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE)
     try:
         ready = read(proc)
         ready["process_to_ready_ms"] = (time.perf_counter_ns() - start) / 1e6
-        assert ready["records"] == 32
+        assert ready["records"] == 32 and ready["host_pid"] == proc.pid
         yield proc, ready
         assert request(proc, "stop") == {"stopped": True}
         assert proc.wait(timeout=15) == 0

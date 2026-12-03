@@ -86,6 +86,7 @@ async def run(mode, profile, source):
     service = Remote() if mode == "split" else Local()
     start = time.perf_counter_ns()
     result = await service.open(profile, source)
+    result["host_pid"] = os.getpid()
     result["enable_ms"] = (time.perf_counter_ns() - start) / 1e6
     send(result)
     try:
