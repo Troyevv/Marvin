@@ -95,6 +95,10 @@ Runtime, UI и рабочие процессы имеют явный handshake �
 | `tests/` | unit, integration, fixtures, Windows checks |
 | `packaging/`, `docs/` | поставка и документация |
 
+Состояние после R1.8 зафиксировано в [протоколе](integration/R1.8.md). Общий Gateway при пяти работающих подсистемах публикует 41 инструмент. Выпускная сборка Marvin.exe остаётся объёмом #15. Для разработки применяются Python 3.12 x64, PySide6 Essentials 6.11.3 и MCP 1.30.0 по lock-файлу. Codex использует официальный App Server 0.173.0. Поддержка MCP Events проверялась с tunnel-client 0.0.13, 0.0.21 и 0.0.22.
+
+QA-02 [#53](https://github.com/Troyevv/Marvin/issues/53) проверяет прямое чтение PNG обычным ChatGPT, QA-03 [#54](https://github.com/Troyevv/Marvin/issues/54) — автоматическое обновление клиентского каталога, QA-14 [#55](https://github.com/Troyevv/Marvin/issues/55) — доставку обоих событий Dot после полной перезагрузки Windows. Опциональные этапы #49–52 описаны в [дорожной карте](../ROADMAP.md#опциональные-расширения). Согласованный обязательный объём v1 сохраняется.
+
 ## 4. MCP и контракт результатов
 
 ### 4.1. Первая сквозная проверка
