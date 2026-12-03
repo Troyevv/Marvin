@@ -8,6 +8,7 @@ from typing import Literal
 from mcp.types import CallToolResult, ImageContent, TextContent
 
 from marvin.desktop.contracts import Display, Id, Snapshot, Target, Window
+
 from .probe import READ, Result, result
 
 

@@ -2,11 +2,11 @@
 
 import asyncio
 import ctypes
+import logging
+import time
+import traceback
 from contextlib import ExitStack
 from datetime import UTC, datetime
-import time
-import logging
-import traceback
 
 from .contracts import MAX_BYTES
 from .targets import verify
@@ -66,7 +66,7 @@ async def read_item(device, item, bounds, check):
 
 
 async def one_frame(bound, access, epoch, deadline):
-    from PySide6.QtCore import QByteArray, QBuffer, QIODevice
+    from PySide6.QtCore import QBuffer, QByteArray, QIODevice
     from PySide6.QtGui import QImage, QPainter
     from winrt.windows.graphics.capture import GraphicsCaptureSession
     from winrt.windows.graphics.capture.interop import (
@@ -159,11 +159,11 @@ def run(channel, bound, access, epoch, deadline):
                 None,
                 png,
                 stamps,
-                dict(
-                    worker_ms=round((time.monotonic() - start) * 1000),
-                    cpu_ms=round((cpu.user + cpu.system) * 1000),
-                    peak_rss_bytes=proc.memory_info().peak_wset,
-                ),
+                {
+                    "worker_ms": round((time.monotonic() - start) * 1000),
+                    "cpu_ms": round((cpu.user + cpu.system) * 1000),
+                    "peak_rss_bytes": proc.memory_info().peak_wset,
+                },
             )
         )
     except Exception as exc:

@@ -104,10 +104,10 @@ class Binding(TestCase):
 
     def test_rejects_spoofed_and_overbroad_selectors(self):
         for fields in [
-            dict(kind="primary", source="Dot"),
-            dict(kind="window", pid=9),
-            dict(kind="display", display_id=A),
-            dict(kind="all"),
+            {"kind": "primary", "source": "Dot"},
+            {"kind": "window", "pid": 9},
+            {"kind": "display", "display_id": A},
+            {"kind": "all"},
         ]:
             with self.assertRaises(ValidationError):
                 TypeAdapter(Target).validate_python(fields)

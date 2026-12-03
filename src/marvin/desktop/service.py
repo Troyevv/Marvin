@@ -1,7 +1,7 @@
 import asyncio
-from collections import deque
 import multiprocessing
 import time
+from collections import deque
 from uuid import uuid4
 
 from marvin.core.models import now
@@ -63,9 +63,11 @@ class DesktopCapture:
             epoch = self.check("desktop_capture")
             start = time.monotonic()
             deadline = start + 38
-            entry = dict(
-                requested_at=now(), snapshot_id=uuid4().hex, recipient=recipient.label
-            )
+            entry = {
+                "requested_at": now(),
+                "snapshot_id": uuid4().hex,
+                "recipient": recipient.label,
+            }
 
             def recheck():
                 self.check("desktop_capture", epoch)
@@ -88,12 +90,12 @@ class DesktopCapture:
                     self.panel.call,
                     "desktop_capture",
                     epoch,
-                    dict(
-                        target=bound.label,
-                        geometry=geometry,
-                        recipient=recipient.label,
-                        source_id=bound.source_id,
-                    ),
+                    {
+                        "target": bound.label,
+                        "geometry": geometry,
+                        "recipient": recipient.label,
+                        "source_id": bound.source_id,
+                    },
                 )
                 approved_at = time.monotonic()
                 if allowed is not True:

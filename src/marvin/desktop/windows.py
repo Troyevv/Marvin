@@ -1,11 +1,11 @@
 """Native target inventory in the interactive Windows session. No pixel reads."""
 
 import ctypes as C
-from ctypes import wintypes as W
-from contextlib import contextmanager
 import json
 import secrets
 import sys
+from contextlib import contextmanager
+from ctypes import wintypes as W
 
 import psutil
 
@@ -121,15 +121,15 @@ def monitors(active):
             raise ValueError("source_unavailable")
         mode = win32api.EnumDisplaySettings(device, -1)
         rows.append(
-            dict(
-                display_id=key,
-                name="Монитор " + device.split("DISPLAY")[-1],
-                primary=bool(info["Flags"] & 1),
-                bounds=rectangle(info["Monitor"]),
-                work_area=rectangle(info["Work"]),
-                dpi=x.value,
-                orientation_degrees=90 * mode.DisplayOrientation,
-            )
+            {
+                "display_id": key,
+                "name": "Монитор " + device.split("DISPLAY")[-1],
+                "primary": bool(info["Flags"] & 1),
+                "bounds": rectangle(info["Monitor"]),
+                "work_area": rectangle(info["Work"]),
+                "dpi": x.value,
+                "orientation_degrees": 90 * mode.DisplayOrientation,
+            }
         )
     rows.sort(key=lambda d: d["display_id"])
     revision = identifier(

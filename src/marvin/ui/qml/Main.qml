@@ -462,6 +462,8 @@ ApplicationWindow {
     Window {
         id: fixtureWindow
         objectName: "probeFixture"
+        transientParent: null
+        flags: Qt.Window | Qt.WindowTitleHint | Qt.WindowCloseButtonHint
         property string code: ""
         title: "Marvin R1.1 · Тестовое окно"
         width: 480

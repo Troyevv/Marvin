@@ -1,9 +1,9 @@
 """Interactive Windows CI on a disposable desktop. Only timing/size leave memory."""
 
 import base64
-from io import BytesIO
 import json
 import time
+from io import BytesIO
 
 from PIL import Image
 from PySide6.QtCore import Qt
@@ -39,7 +39,7 @@ def run(panel, out, spin, wait, call, remote, click):
     panel.showCaptureFixture()
     panel.fixture.requestActivate()
     spin(0.5)
-    state, _, handles = inventory()
+    _state, _, handles = inventory()
     hwnd = int(panel.fixture.winId())
     wid = next(k for k, v in handles.items() if v == hwnd)
     window = next(w for w in call("desktop_list_windows", {}) if w["window_id"] == wid)
@@ -142,18 +142,38 @@ def run(panel, out, spin, wait, call, remote, click):
             )
         )
 
-    screenshot({"kind": "foreground_window"})
-    screenshot(target, "with_metadata")
-    screenshot(
-        {
-            "kind": "display",
-            "display_id": display["display_id"],
-            "revision": display["revision"],
-        }
-    )
-    screenshot(
-        {"kind": "region", "bounds": window["bounds"], "revision": display["revision"]}
-    )
+    # Run each target independently; a missing capability must not hide a
+    # working target or prevent the failure-path checks on this runner.
+    failures = []
+    for selector, fmt in (
+        ({"kind": "foreground_window"}, "image"),
+        (target, "with_metadata"),
+        ({"kind": "active_window_display"}, "image"),
+        ({"kind": "primary"}, "image"),
+        (
+            {
+                "kind": "display",
+                "display_id": display["display_id"],
+                "revision": display["revision"],
+            },
+            "image",
+        ),
+        (
+            {
+                "kind": "region",
+                "bounds": window["bounds"],
+                "revision": display["revision"],
+            },
+            "image",
+        ),
+    ):
+        if selector["kind"] in ("foreground_window", "active_window_display"):
+            panel.fixture.requestActivate()
+            spin(0.2)
+        try:
+            screenshot(selector, fmt)
+        except AssertionError as error:
+            failures.append((selector["kind"], str(error)))
     screenshot(target, action="deny")
     screenshot(target, action="timeout")
     screenshot(target, action="revoke")
@@ -162,3 +182,4 @@ def run(panel, out, spin, wait, call, remote, click):
     (out / "metrics.json").write_text(
         json.dumps(measurements, indent=2), encoding="utf8"
     )
+    assert not failures, failures

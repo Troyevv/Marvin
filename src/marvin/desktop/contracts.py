@@ -1,8 +1,9 @@
 """Single-frame Desktop contracts. Geometry is always in physical desktop pixels."""
 
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Annotated, Literal, Protocol, Callable, Awaitable
 from datetime import datetime
+from typing import Annotated, Literal, Protocol
 
 from pydantic import ConfigDict, Field
 
