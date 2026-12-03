@@ -815,10 +815,10 @@ class RuntimePanel(QObject):
             return
         try:
             self.access.require(req.grant, req.epoch)
-            if not allow or self.presented != req.id:
-                raise ValueError("permission_denied")
             if time.monotonic() >= req.deadline:
                 raise ValueError("timeout")
+            if not allow or self.presented != req.id:
+                raise ValueError("permission_denied")
             if req.grant == "desktop_capture":
                 if self.desktop_filter and self.desktop_filter != req.payload["source_id"]:
                     raise ValueError("permission_denied")
@@ -1120,11 +1120,15 @@ class RuntimePanel(QObject):
     def screen_changed(self, *_):
         if self.closed:
             return
+        self.access.invalidate_capture()
         self.display_keys = display_keys(self.app)
         self.screens_connected.intersection_update(self.app.screens())
         for screen in self.app.screens():
             if screen not in self.screens_connected:
                 self.screens_connected.add(screen)
+                screen.availableGeometryChanged.connect(self.invalidateDesktopGeometry)
+                screen.geometryChanged.connect(self.invalidateDesktopGeometry)
+                screen.logicalDotsPerInchChanged.connect(self.invalidateDesktopGeometry)
                 screen.availableGeometryChanged.connect(self.place_overlay)
                 screen.availableGeometryChanged.connect(self.request_dialog_fit)
                 screen.logicalDotsPerInchChanged.connect(self.place_overlay)
@@ -1132,6 +1136,9 @@ class RuntimePanel(QObject):
         self.place_overlay()
         # Some platforms migrate native windows after emitting screenRemoved.
         QTimer.singleShot(0, self, self.place_overlay)
+
+    def invalidateDesktopGeometry(self, *_):
+        self.access.invalidate_capture()
 
     def request_dialog_fit(self, *_):
         if self.consent.isVisible():
@@ -1310,8 +1317,7 @@ class RuntimePanel(QObject):
             return
         self.desktop_filter = source_id
         # Invalidates requests approved under the previous local restriction.
-        self.access.set_grant("desktop_capture", any(
-            g["name"] == "desktop_capture" and g["enabled"] for g in self.flags))
+        self.access.invalidate_capture()
         self.desktopChanged.emit()
 
     @Slot()
@@ -1420,6 +1426,7 @@ class RuntimePanel(QObject):
 
     @Slot()
     def hideCenter(self):
+        self.access.invalidate_capture()
         if self.capture_request:
             self.resolveCapture(False)
         if self.tray:

@@ -33,6 +33,7 @@ class LocalAccess:
     def __init__(self, profile: Path | None = None):
         self.policy_file = profile / "access-policy.json" if profile else None
         self.permanent = mp.get_context("spawn").Array("b", len(GRANTS), lock=False)
+        self.capture_generation = mp.get_context("spawn").RawValue("Q", 0)
         self.state = mp.get_context("spawn").Array(
             "q", [0] * (1 + len(GRANTS)) + [1] * len(MODULES)
         )
@@ -112,9 +113,16 @@ class LocalAccess:
             for i, g in enumerate(GRANTS, 1):
                 self.state[i] = int(g in grants and self.enabled(OWNERS[g]))
 
+    def invalidate_capture(self):
+        # Close an in-flight transfer without changing any local grant or System ticket.
+        with self.state.get_lock():
+            self.capture_generation.value += 1
+
     def require(self, grant: Grant, epoch: int | None = None) -> int:
         with self.state.get_lock():
             current = self.state[0]
+            if grant == "desktop_capture":
+                current = (current << 64) | self.capture_generation.value
             if (
                 not self.enabled(OWNERS[grant])
                 or not self.state[1 + GRANTS.index(grant)]

@@ -37,7 +37,26 @@ def run(panel, out, spin, wait, call, remote, click):
     panel.fixture.requestActivate()
     spin(.5)
     state, _, handles = inventory()
-    wid = next(k for k,v in handles.items() if v == int(panel.fixture.winId()))
+    hwnd = int(panel.fixture.winId())
+    if hwnd not in handles.values():
+        import ctypes as c
+        from ctypes import wintypes as wt
+        import win32gui
+        from marvin.desktop.windows import physical_pixels, window_row
+        with physical_pixels():
+            _, monitors_by_id, _ = inventory(False)
+            direct = window_row(hwnd, win32gui.GetForegroundWindow(), {v:k for k,v in monitors_by_id.items()})
+            cloak, rect, affinity = wt.DWORD(), wt.RECT(), wt.DWORD()
+            attr = c.windll.dwmapi.DwmGetWindowAttribute
+            cloak_hr = attr(hwnd, 14, c.byref(cloak), c.sizeof(cloak))
+            rect_hr = attr(hwnd, 9, c.byref(rect), c.sizeof(rect))
+            affinity_ok = c.windll.user32.GetWindowDisplayAffinity(hwnd, c.byref(affinity))
+            raise AssertionError(dict(listed=len(handles), direct=bool(direct),
+                                      fixture_visible=win32gui.IsWindowVisible(hwnd),
+                                      cloak_hr=cloak_hr, cloak=cloak.value, rect_hr=rect_hr,
+                                      affinity_ok=affinity_ok, affinity=affinity.value,
+                                      dimensions=(rect.right-rect.left, rect.bottom-rect.top)))
+    wid = next(k for k,v in handles.items() if v == hwnd)
     window = next(w for w in call("desktop_list_windows", {}) if w["window_id"] == wid)
     assert call("desktop_get_active_window", {})["window_id"] == wid
     displays = call("desktop_list_displays", {})
