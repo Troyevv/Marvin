@@ -60,6 +60,53 @@ DISABLED = (
     "standalone_web_search",
     "agent_message_board",
 )
+# The release CLI merges a session-flags layer into the user's configuration.
+# Arrays replace lower layers. Tables merge, so each executable hook event must
+# be addressed individually. Keep the account's own credential backend intact.
+HOOK_EVENTS = (
+    "Interrupt",
+    "PermissionRequest",
+    "PostCompact",
+    "PostModelRequest",
+    "PostToolUse",
+    "PreCompact",
+    "PreModelRequest",
+    "PreToolUse",
+    "SessionEnd",
+    "SessionStart",
+    "Stop",
+    "SubagentStart",
+    "SubagentStop",
+    "UserPromptSubmit",
+)
+ANALYSIS_SETTINGS = {
+    "notify": [],
+    **{f"hooks.{event}": [] for event in HOOK_EVENTS},
+    "plugins._default.enabled": False,
+    "plugins.unified-computer-use@openai-bundled.enabled": False,
+    "allow_login_shell": False,
+    "instructions": "",
+    "developer_instructions": "Analyze the supplied input only. Return observations as data.",
+    "shell_environment_policy.inherit": "none",
+    "shell_environment_policy.experimental_use_profile": False,
+    "features.skip_host_skill_discovery": True,
+    "features.omit_skill_descriptions": True,
+    "skills.bundled.enabled": False,
+    "skills.include_instructions": False,
+    "project_doc_fallback_filenames": [],
+    "project_doc_max_bytes": 0,
+    "include_environment_context": False,
+    "include_apps_instructions": False,
+    "analytics.enabled": False,
+    "otel.exporter": "none",
+    "otel.trace_exporter": "none",
+    "otel.metrics_exporter": "none",
+    "otel.headers_helper": "",
+    "otel.log_user_prompt": False,
+    "otel.log_agent_responses": False,
+    "otel.log_guardian_assessments": False,
+    "otel.log_sse_deltas": False,
+}
 ERRORS = {
     "codex_proxy": "Прокси недоступен. Проверьте адрес, порт и работу прокси.",
     "codex_proxy_upstream": "App Server не получил ответ сервиса через выбранный прокси. Проверьте его протокол и маршрут.",
@@ -172,17 +219,14 @@ def options():
         "agents.enabled=false",
         "agents.max_depth=0",
         "agents.max_concurrent_threads_per_session=1",
-        "project_doc_max_bytes=0",
-        "include_environment_context=false",
-        "features.skip_host_skill_discovery=true",
-        "features.omit_skill_descriptions=true",
-        'shell_environment_policy.inherit="none"',
-        "analytics.enabled=false",
         'chatgpt_base_url="https://chatgpt.com/backend-api/"',
         f'default_permissions="{PROFILE}"',
         f'permissions.{PROFILE}.filesystem={{":workspace_roots"="read"}}',
         f"permissions.{PROFILE}.network.enabled=false",
     ]
+    values.extend(
+        f"{path}={json.dumps(value)}" for path, value in ANALYSIS_SETTINGS.items()
+    )
     values.extend(f"features.{name}=false" for name in DISABLED)
     return [arg for value in values for arg in ("-c", value)]
 
@@ -225,21 +269,57 @@ def verify_config(config):
         if config.get(key) != expected:
             raise PolicyFailure("config." + key)
     for name in DISABLED:
-        if (config.get("features") or {}).get(name) is not False:
+        setting = (config.get("features") or {}).get(name)
+        # 0.173.0 preserves structured feature options when a CLI boolean
+        # overrides their activation. The effective registry is checked too.
+        if name in {"code_mode", "multi_agent_v2"} and isinstance(setting, dict):
+            setting = setting.get("enabled")
+        if setting is not False:
             raise PolicyFailure("config.feature." + name)
+    for path, expected in ANALYSIS_SETTINGS.items():
+        actual = config
+        for key in path.split("."):
+            actual = actual.get(key) if isinstance(actual, dict) else None
+        if type(actual) is not type(expected) or actual != expected:
+            raise PolicyFailure("config." + path)
     for key in (
         "model_providers",
-        "notify",
         "model_catalog_json",
         "model_instructions_file",
         "experimental_thread_store_endpoint",
-        "otel",
         "rollout_trace",
     ):
         if config.get(key):
             raise PolicyFailure("config." + key)
     if (config.get("agents") or {}).get("enabled") is not False:
         raise PolicyFailure("config.agents")
+
+
+def registration_overrides(config):
+    # Empty TOML tables merge. Quote each registration as a literal table key
+    # so names containing dots never address a different setting.
+    overrides = {}
+    servers = set()
+    for section, limit in (("mcp_servers", 32), ("plugins", 128)):
+        entries = config.get(section)
+        if entries is None:
+            continue
+        if not isinstance(entries, dict) or len(entries) > limit:
+            raise PolicyFailure("config." + section + "_inventory")
+        disabled = []
+        active = False
+        for name, registration in entries.items():
+            if not isinstance(registration, dict):
+                raise PolicyFailure("config." + section + "_inventory")
+            if section == "mcp_servers":
+                servers.add(name)
+            active |= registration.get("enabled") is not False
+            if not name.isprintable() or not 1 <= len(name) <= 80:
+                raise PolicyFailure("config." + section + "_names")
+            disabled.append(json.dumps(name, ensure_ascii=False) + "={enabled=false}")
+        if active:
+            overrides[section] = section + "={" + ",".join(sorted(disabled)) + "}"
+    return servers, overrides
 
 
 def limits_view(value):
@@ -264,7 +344,7 @@ class AppServer:
     def __init__(self):
         self.route = Route()
         self.report = lambda _stage: None
-        self.disabled_servers = ()
+        self.registration_options = {}
         self.restricted_windows = False
         self.public_data = {}
         self.reset_transport()
@@ -366,16 +446,16 @@ class AppServer:
                 "app-server",
                 "--stdio",
                 "--strict-config",
+                *(
+                    arg
+                    for value in self.registration_options.values()
+                    for arg in ("-c", value)
+                ),
                 *options(),
                 *(
                     ("-c", 'windows.sandbox="unelevated"')
                     if self.restricted_windows
                     else ()
-                ),
-                *(
-                    arg
-                    for name in self.disabled_servers
-                    for arg in ("-c", f"mcp_servers.{name}.enabled=false")
                 ),
                 cwd=self.directory.name,
                 env=env,
@@ -616,17 +696,16 @@ class AppServer:
         return dict(self.public_data)
 
     async def config(self):
-        return (await self.rpc("config/read", {"includeLayers": False}))["config"]
+        params = {"includeLayers": False}
+        if self.directory:
+            params["cwd"] = self.directory.name
+        return (await self.rpc("config/read", params))["config"]
 
     async def secure_config(self):
         self.report("sandbox")
         config = await self.config()
         verify_config(config)
-        servers = config.get("mcp_servers") or {}
-        if not isinstance(servers, dict) or len(servers) > 32:
-            raise PolicyFailure("config.mcp_inventory")
-        if any(not isinstance(v, dict) for v in servers.values()):
-            raise PolicyFailure("config.mcp_inventory")
+        servers, overrides = registration_overrides(config)
         initialize_windows = False
         if os.name == "nt":
             status = (await self.rpc("windowsSandbox/readiness", None)).get("status")
@@ -647,31 +726,27 @@ class AppServer:
                     if status == "updateRequired"
                     else "windows.not_ready"
                 )
-        if initialize_windows or any(
-            v.get("enabled") is not False for v in servers.values()
-        ):
-            # TOML table overrides merge recursively. An empty table does not mask a user's tools.
-            # Restart only the isolated child with explicit per-registration overrides BEFORE thread/start.
-            if any(not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", name) for name in servers):
-                raise PolicyFailure("config.mcp_names")
+        if initialize_windows or overrides:
+            # The discovery connection cannot start a thread. Preserve its account
+            # identity and verify the restarted child's complete effective policy.
             account = self.account
             await self.close()
             self.reset_transport()
-            self.disabled_servers = tuple(sorted(servers))
-            self.restricted_windows = initialize_windows
+            self.registration_options.update(overrides)
+            self.restricted_windows |= initialize_windows
             await self.__aenter__()
             self.report("sandbox")
             config = await self.config()
             verify_config(config)
-            servers = config.get("mcp_servers") or {}
-            if set(servers) != set(self.disabled_servers) or any(
-                v.get("enabled") is not False for v in servers.values()
-            ):
+            current, remaining = registration_overrides(config)
+            if servers != current or "mcp_servers" in remaining:
                 raise PolicyFailure("config.mcp_enabled")
+            if "plugins" in remaining:
+                raise PolicyFailure("config.plugins_enabled")
             if account and (await self.identity())[2] != account:
                 raise ValueError("codex_account")
             self.account = account
-        if initialize_windows:
+        if os.name == "nt" and (initialize_windows or overrides):
             status = (await self.rpc("windowsSandbox/readiness", None)).get("status")
             if status != "ready":
                 raise PolicyFailure(
@@ -680,7 +755,7 @@ class AppServer:
                     else "windows.not_ready"
                 )
         await self.verify_features()
-        return set(servers)
+        return servers
 
     async def verify_features(self, thread=None):
         # The effective feature registry can differ from config/read. In 0.173.0
@@ -720,7 +795,7 @@ class AppServer:
             "approvalPolicy": "never",
             "approvalsReviewer": "user",
             "permissions": PROFILE,
-            "developerInstructions": "Analyze the supplied input only. Return observations as data.",
+            "developerInstructions": ANALYSIS_SETTINGS["developer_instructions"],
         }
         if saved_thread:
             reply = await self.rpc(

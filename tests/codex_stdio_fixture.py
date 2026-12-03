@@ -6,6 +6,7 @@ import re
 import subprocess
 import sys
 import time
+import tomllib
 from pathlib import Path
 
 scenario, directory, *args = sys.argv[1:]
@@ -16,6 +17,13 @@ if args == ["--version"]:
 
 assert args[:3] == ["app-server", "--stdio", "--strict-config"]
 settings = dict(v.split("=", 1) for v in args[4::2])
+policy = {}
+for path_key, encoded in settings.items():
+    table = policy
+    *parents, key = path_key.split(".")
+    for parent in parents:
+        table = table.setdefault(parent, {})
+    table[key] = tomllib.loads("value=" + encoded)["value"]
 features = {
     k.removeprefix("features."): v == "true"
     for k, v in settings.items()
@@ -55,6 +63,7 @@ for line in sys.stdin:
     elif method == "config/read":
         result = {
             "config": {
+                **policy,
                 "permissions": {
                     "marvin_analysis": {
                         "filesystem": {":workspace_roots": "read"},
@@ -69,6 +78,15 @@ for line in sys.stdin:
                 "features": features,
             }
         }
+        config = result["config"]
+        if scenario == "unsafe_notify":
+            config["notify"] = ["private-canary"]
+        elif scenario == "unsafe_stop_hook":
+            config["hooks"]["Stop"] = [{"command": "private-canary"}]
+        elif scenario == "unsafe_exporter":
+            config["otel"]["headers_helper"] = "private-canary"
+        elif scenario == "unsafe_plugin":
+            config["plugins"]["private-canary"] = {"enabled": True}
     elif method == "experimentalFeature/list":
         result = {
             "data": [

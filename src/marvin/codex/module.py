@@ -53,6 +53,8 @@ CHECK_HELP = {
     "startup.access": "App Server сообщил об отказе в доступе при запуске. Проверьте права текущего пользователя.",
     "process.elevated": "Запустите Marvin из обычной пользовательской сессии Windows.",
     "account.route": "Конфигурация меняет маршрут учётной записи. Требуется штатный провайдер OpenAI.",
+    "config.notify": "App Server сохранил команду уведомления после отключения уведомлений для процесса Marvin.",
+    "config.plugins_enabled": "App Server сохранил активный плагин после отключения плагинов для процесса Marvin.",
     "config.mcp_enabled": "App Server не подтвердил отключение пользовательских инструментов в дочернем процессе.",
     "config.mcp_names": "Регистрацию MCP невозможно безопасно отключить для этого процесса.",
     "thread.mcp_inventory": "Поток сообщил о доступном или неподтверждённом инструменте MCP.",
@@ -328,7 +330,11 @@ class Codex(Module):
                     + "."
                 )
             elif not detail and self.detail_code.startswith("config."):
-                detail = "Проверьте параметр конфигурации " + self.detail_code[7:] + "."
+                detail = (
+                    "App Server не подтвердил значение "
+                    + self.detail_code[7:]
+                    + " для процесса Marvin."
+                )
             return " ".join(
                 part for part in (base, detail, f"[{self.detail_code}]") if part
             )

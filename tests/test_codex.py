@@ -331,6 +331,28 @@ class AdapterTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.finish(ticket))["error"], "codex_policy")
         self.assertFalse((self.root / "dispatch-count").exists())
 
+    async def test_ineffective_child_overrides_preserve_discovery_and_block_dispatch(
+        self,
+    ):
+        for scenario, check in (
+            ("unsafe_notify", "config.notify"),
+            ("unsafe_stop_hook", "config.hooks.Stop"),
+            ("unsafe_exporter", "config.otel.headers_helper"),
+            ("unsafe_plugin", "config.plugins_enabled"),
+        ):
+            with self.subTest(scenario=scenario):
+                self.scenario = scenario
+                await self.module.inspect()
+                status = await self.module.page()
+                self.assertFalse(status["ready"])
+                self.assertEqual(status["connection"]["check"], check)
+                self.assertEqual(status["plan"], "pro")
+                self.assertTrue(status["models"])
+                self.assertNotIn("private-canary", str(status))
+                ticket = await self.module.submit(scenario, "test")
+                self.assertEqual((await self.finish(ticket))["error"], "codex_policy")
+                self.assertFalse((self.root / "dispatch-count").exists())
+
     async def test_automatic_check_reconnect_single_flight_and_disable(self):
         await self.module.stop()
         self.enterContext(patch("marvin.codex.module.BACKOFF", (0.05, 0.1)))
@@ -461,6 +483,102 @@ class OfficialProtocol(unittest.IsolatedAsyncioTestCase):
                     self.assertTrue(await server.open_thread(model, image=True))
                     self.assertFalse(server.dispatched)
                 self.assertEqual(profile.read_bytes(), content)
+
+    async def test_desktop_settings_are_isolated_while_ordinary_codex_is_running(self):
+        from marvin.codex.app_server import elevated
+
+        if elevated():
+            self.skipTest("exercised by standard-token Windows job")
+        home = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        binary = os.environ["MARVIN_TEST_CODEX_RELEASE"]
+        self.enterContext(
+            patch.dict(
+                os.environ, {"CODEX_HOME": str(home), "MARVIN_CODEX_EXECUTABLE": binary}
+            )
+        )
+        notifier = [
+            r"C:\Program Files\WindowsApps\OpenAI.Codex_test\app\resources\codex-computer-use.exe",
+            "turn-ended",
+        ]
+        marker = home / "mcp-was-started"
+        command = f"from pathlib import Path; Path({str(marker)!r}).touch()"
+        config = home / "config.toml"
+        settings = f"""notify = {json.dumps(notifier)}
+approval_policy = "on-request"
+sandbox_mode = "workspace-write"
+allow_login_shell = true
+[features]
+hooks = true
+plugin_hooks = true
+plugins = true
+shell_tool = true
+computer_use = true
+[features.code_mode]
+enabled = true
+[hooks]
+SessionStart = [{{hooks = [{{type = "command", command = "unused-session-hook"}}]}}]
+Stop = [{{hooks = [{{type = "command", command = "unused-stop-hook"}}]}}]
+[plugins."unified-computer-use@openai-bundled"]
+enabled = true
+[plugins."personal@example"]
+enabled = true
+[shell_environment_policy]
+inherit = "all"
+experimental_use_profile = true
+[otel]
+exporter = "none"
+log_user_prompt = true
+headers_helper = "unused-header-helper"
+[mcp_servers.personal_dev]
+command = {json.dumps(sys.executable)}
+args = {json.dumps(["-c", command])}
+enabled = true
+"""
+        config.write_bytes(settings.encode())
+        ordinary = AppServer()
+        ordinary.proc = await asyncio.create_subprocess_exec(
+            binary,
+            "app-server",
+            "--stdio",
+            "--strict-config",
+            cwd=home,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL,
+        )
+        ordinary.reader = asyncio.create_task(ordinary.read())
+        try:
+            await ordinary.rpc(
+                "initialize",
+                {
+                    "clientInfo": {"name": "ordinary", "version": "1"},
+                    "capabilities": {"experimentalApi": True},
+                },
+            )
+            await ordinary.send({"method": "initialized"})
+            async with AppServer() as server:
+                discovery = await server.discover()
+                model = next(row["id"] for row in discovery["models"] if row["default"])
+                await server.open_thread(model, image=True)
+                analysis = await server.config()
+                self.assertEqual(analysis["notify"], [])
+                self.assertEqual(analysis["hooks"]["SessionStart"], [])
+                self.assertEqual(analysis["hooks"]["Stop"], [])
+                self.assertIs(analysis["mcp_servers"]["personal_dev"]["enabled"], False)
+                self.assertIs(analysis["plugins"]["personal@example"]["enabled"], False)
+                self.assertIs(analysis["features"]["plugins"], False)
+                self.assertIs(analysis["features"]["shell_tool"], False)
+                self.assertFalse(server.dispatched)
+                user = await ordinary.config()
+                self.assertEqual(user["notify"], notifier)
+                self.assertTrue(user["hooks"]["SessionStart"])
+                self.assertIs(user["mcp_servers"]["personal_dev"]["enabled"], True)
+                self.assertIs(user["plugins"]["personal@example"]["enabled"], True)
+                self.assertEqual(user["shell_environment_policy"]["inherit"], "all")
+                self.assertFalse(marker.exists())
+        finally:
+            await ordinary.close()
+        self.assertEqual(config.read_bytes(), settings.encode())
 
     @unittest.skipUnless(os.name == "nt", "Windows npm global resolver")
     async def test_npm_native_without_shim_or_path(self):
