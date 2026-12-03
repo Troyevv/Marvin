@@ -6,6 +6,7 @@ from typing import Annotated, Literal
 from mcp.types import CallToolResult
 from pydantic import Field
 
+from marvin.core.rich_response import RichResponse
 from marvin.dot.contracts import (
     BriefingStatus,
     Category,
@@ -81,11 +82,12 @@ def register(mcp, service, requests, probe):
         request_id: Key,
         device_id: Key,
         reply_token: Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{43}$")],
-        answer: Annotated[str, Field(min_length=1, max_length=500)],
+        answer: Annotated[str, Field(min_length=1, max_length=4096)] | None = None,
+        rich_response: RichResponse | None = None,
     ) -> Response:
-        """Return a plain text answer to the originating device before the local request expires."""
+        """Return text, a version 1 rich response, or both for a pending local request."""
         return await asyncio.to_thread(
-            requests.complete, request_id, device_id, reply_token, answer
+            requests.complete, request_id, device_id, reply_token, answer, rich_response
         )
 
     @mcp.guarded("dot_read", annotations=READ)

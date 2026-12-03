@@ -47,6 +47,7 @@ class Rule(Contract):
 
 
 class Preferences(Contract):
+    auto_show_answers: bool = True
     monitoring: bool = True
     allowed: list[Category] = Field(default_factory=list, max_length=7)
     categories: list[Category] = Field(

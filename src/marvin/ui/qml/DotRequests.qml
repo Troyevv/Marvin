@@ -7,7 +7,21 @@ ColumnLayout {
     required property var controller
     readonly property var snapshot: controller.snapshot
     readonly property var requests: snapshot.requests || []
+    property var cursors: []
+    property var olderPage: null
     readonly property var last: requests[0] || ({})
+    readonly property string nextCursor: olderPage ? olderPage.next : snapshot.requests_next || ""
+    Connections {
+        target: panel
+        function onDotHistoryLoaded(before, data) {
+            if (before === page.cursors[page.cursors.length-1]) page.olderPage = data;
+        }
+    }
+    function previousPage() {
+        cursors = cursors.slice(0, -1);
+        if (cursors.length) panel.dotHistory(cursors[cursors.length-1]);
+        else olderPage = null;
+    }
     readonly property var names: ({
             pending: "Отправка",
             sent: "Ожидаем ответ",
@@ -156,11 +170,22 @@ ColumnLayout {
                 placeholderText: "Что передать получателю?"
             }
             MarvinButton {
-                text: "Отправить запрос"
+                text: panel.dotSending ? "Передаём запрос…" : "Отправить запрос"
                 glyph: "caret-right"
                 variant: "primary"
-                enabled: !!page.snapshot.subscribed && !!question.text.trim()
+                enabled: !!page.snapshot.subscribed && !!question.text.trim() && !panel.dotSending
                 onClicked: panel.dotAction("request", question.text, {})
+            }
+            SettingRow {
+                Layout.fillWidth: true
+                title: "Показывать ответы поверх окон"
+                description: "Ответы также сохраняются в истории. Можно перейти в другое приложение."
+                Switcher {
+                    objectName: "dotAutoShowAnswers"
+                    label: "Автоматически показывать ответы Dot"
+                    checked: page.snapshot.preferences?.auto_show_answers ?? true
+                    onClicked: page.controller.save("auto_show_answers", !(page.snapshot.preferences?.auto_show_answers ?? true))
+                }
             }
         }
         Card {
@@ -186,7 +211,7 @@ ColumnLayout {
                 Layout.fillWidth: true
             }
             Repeater {
-                model: page.requests
+                model: page.olderPage?.items || page.requests
                 ColumnLayout {
                     id: thread
                     required property var modelData
@@ -219,8 +244,30 @@ ColumnLayout {
                     }
                     Txt {
                         visible: !!text
-                        text: modelData.answer || ""
+                        text: modelData.answer || (modelData.has_rich ? "Структурированный ответ" : "")
                         Layout.fillWidth: true
+                    }
+                    Repeater {
+                        model: [["Отправлен", "created"], ["Доставка подтверждена", "delivered_at"],
+                                ["Начало подтверждено", "started_at"], ["Ответ получен", "answered_at"]]
+                        Txt {
+                            required property var modelData
+                            Layout.fillWidth: true
+                            readonly property var stamp: thread.modelData[modelData[1]]
+                            size: 14; color: Theme.muted
+                            text: modelData[0] + " · " + (stamp != null ? Categories.stamp(stamp * 1000) : "Нет отметки")
+                        }
+                    }
+                    Txt {
+                        visible: thread.modelData.elapsed_seconds != null || thread.modelData.processing_seconds != null
+                        Layout.fillWidth: true; color: thread.ink
+                        text: [[thread.modelData.processing_seconds,"Обработка"], [thread.modelData.elapsed_seconds,"От отправки до ответа"]]
+                            .filter(v => v[0] != null).map(v => v[1] + " " + panel.formatNumber(Math.round(v[0] * 10) / 10, 8) + " с").join("  ·  ")
+                    }
+                    MarvinButton {
+                        visible: ["answered","failed","interrupted","expired"].includes(thread.modelData.state) && !!thread.modelData.in_history
+                        text: "Открыть в истории ответов"; variant: "link"; glyph: "book-open"
+                        onClicked: panel.messageDetails("dot:" + thread.modelData.id)
                     }
                     Txt {
                         text: "ID · " + modelData.id
@@ -232,6 +279,18 @@ ColumnLayout {
                         visible: ["pending", "sent", "running"].includes(modelData.state)
                         text: "Отменить"
                         onClicked: panel.dotAction("cancel", modelData.id, {})
+                    }
+                }
+            }
+            RowLayout {
+                visible: !!page.nextCursor || !!page.cursors.length
+                MarvinButton { text: "Новее"; enabled: !!page.cursors.length; onClicked: page.previousPage() }
+                MarvinButton {
+                    text: "Ранее"; enabled: !!page.nextCursor
+                    onClicked: {
+                        if (page.cursors[page.cursors.length-1] !== page.nextCursor)
+                            page.cursors = page.cursors.concat([page.nextCursor]);
+                        panel.dotHistory(page.nextCursor);
                     }
                 }
             }

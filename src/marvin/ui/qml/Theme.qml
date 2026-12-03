@@ -83,6 +83,7 @@ QtObject {
                     interrupted: "Прервано",
                     displayed: "Показано",
                     dismissed: "Закрыто",
+                    stored: "Сохранено в истории",
                     applied: "Проверено",
                     pending: "Ожидает",
                     not_applied: "Не изменено",

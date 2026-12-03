@@ -20,7 +20,8 @@ class History:
                        CASE WHEN a.event='message.accept' THEN 'message'
                             WHEN a.event LIKE 'operation.%' OR a.event LIKE 'job.%' THEN 'action'
                             ELSE 'audit' END AS kind,
-                       CASE WHEN a.event LIKE 'operation.%' THEN 'system'
+                       CASE WHEN json_extract(m.payload,'$.origin')='dot_reply' THEN 'dot'
+                            WHEN a.event LIKE 'operation.%' THEN 'system'
                             WHEN a.event LIKE 'module.%' THEN a.object_id
                             WHEN a.object_id='image' THEN 'desktop'
                             WHEN a.object_id='edgpt_read' THEN 'edgpt'

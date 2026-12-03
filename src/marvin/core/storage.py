@@ -234,7 +234,7 @@ class Outbox:
     def __init__(self, core):
         self.core = core
 
-    def accept(self, message_id, payload, authorize, before_insert=None):
+    def accept(self, message_id, payload, authorize, before_insert=None, *, history_only=False):
         def apply(db):
             authorize()
             old = db.execute(
@@ -255,8 +255,8 @@ class Outbox:
             ):
                 before_insert(db)
             added = db.execute(
-                "INSERT OR IGNORE INTO messages VALUES (?,?,'queued')",
-                (message_id, payload),
+                "INSERT OR IGNORE INTO messages VALUES (?,?,?)",
+                (message_id, payload, "stored" if history_only else "queued"),
             ).rowcount
             stored, delivery = db.execute(
                 "SELECT payload,delivery FROM messages WHERE id=?", (message_id,)

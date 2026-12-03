@@ -145,10 +145,13 @@ def prune(db):
         (time.time() - RETENTION,),
     )
     db.execute(
-        "UPDATE requests SET state='expired' WHERE state IN ('pending','sent','running') AND expires<=?",
+        "UPDATE requests SET state='expired',notice='popup' WHERE state IN ('pending','sent','running') AND expires<=?",
         (time.time(),),
     )
-    db.execute("DELETE FROM requests WHERE created<?", (time.time() - 86400,))
+    db.execute(
+        "DELETE FROM requests WHERE notice IS NULL AND created<?",
+        (time.time() - 86400,),
+    )
     db.execute("DELETE FROM alerts WHERE expires<=?", (time.time(),))
 
 
@@ -415,28 +418,111 @@ class Service:
                 self.event(r).model_dump(mode="json")
                 for r in db.execute("SELECT * FROM events ORDER BY seq DESC LIMIT 8")
             ]
-            requests = [
-                dict(r)
-                for r in db.execute(
-                    "SELECT id,state,question,answer,expires FROM requests ORDER BY created DESC LIMIT 3"
-                )
-            ]
             return {
                 "preferences": settings.model_dump(),
                 "history": history,
                 "report": report,
                 "events": events,
                 "shown": get(db, "shown", {}),
-                "requests": requests,
             }
 
         result = self.store.run(read)
+        page = self.request_history()
+        result.update(requests=page["items"], requests_next=page["next"])
         result["last_displayed"] = self.core.run(
             lambda db: db.execute(
                 "SELECT max(at) FROM audit WHERE event='dot.displayed' AND object_id LIKE 'notify:%'"
             ).fetchone()[0]
         )
         return result
+
+    def request_history(self, before=""):
+        rows = self.store.run(
+            lambda db: [
+                dict(r)
+                for r in db.execute(
+                    """SELECT id,state,question,substr(answer,1,200) AS answer,expires,created,
+                          delivered_at,started_at,answered_at,rich IS NOT NULL AS has_rich,
+                          CASE WHEN answered_at>=started_at THEN answered_at-started_at END AS processing_seconds,
+                          CASE WHEN answered_at>=created THEN answered_at-created END AS elapsed_seconds
+                   FROM requests WHERE ?='' OR (created,id)<(SELECT created,id FROM requests WHERE id=?)
+                   ORDER BY created DESC,id DESC LIMIT 9""",
+                    (before, before),
+                )
+            ]
+        )
+        items = rows[:8]
+        if items:
+            ids = json.dumps(["dot:" + row["id"] for row in items])
+            saved = self.core.run(
+                lambda db: {
+                    r[0]
+                    for r in db.execute(
+                        "SELECT id FROM messages WHERE id IN (SELECT value FROM json_each(?))",
+                        (ids,),
+                    )
+                }
+            )
+            for row in items:
+                row["in_history"] = "dot:" + row["id"] in saved
+        return {"items": items, "next": items[-1]["id"] if len(rows) > 8 else ""}
+
+    def flush_request_results(self):
+        """Bridge two committed stores. The reserved message ID survives a crash or retry."""
+
+        def read(db):
+            db.execute(
+                """UPDATE requests SET state='expired', notice='popup'
+                   WHERE state IN ('pending','sent','running') AND expires<=?""",
+                (time.time(),),
+            )
+            return db.execute(
+                """SELECT id,question,answer,rich,state,created,started_at,answered_at,notice
+                   FROM requests WHERE notice IS NOT NULL ORDER BY created LIMIT 16"""
+            ).fetchall()
+
+        titles = {
+            "answered": "Ответ Dot",
+            "expired": "Dot · время ожидания истекло",
+            "failed": "Dot · ошибка доставки",
+            "interrupted": "Dot · запрос прерван",
+        }
+        details = {
+            "expired": "Ответ не поступил до окончания срока ожидания.",
+            "failed": "Получатель не подтвердил доставку запроса.",
+            "interrupted": "Сеанс Marvin завершился до получения ответа.",
+        }
+        for row in self.store.run(read):
+            state = row["state"]
+            payload = {
+                "origin": "dot_reply",
+                "source": "Dot",
+                "title": titles[state],
+                "content_markdown": row["answer"] or details.get(state, ""),
+                "priority": "info" if state == "answered" else "warning",
+                "dot_request": {
+                    "id": row["id"],
+                    "question": row["question"],
+                    "state": state,
+                    "created": row["created"],
+                    "started_at": row["started_at"],
+                    "answered_at": row["answered_at"],
+                },
+            }
+            if row["rich"]:
+                payload["rich_response"] = json.loads(row["rich"])
+            Outbox(self.core).accept(
+                "dot:" + row["id"],
+                json.dumps(payload, sort_keys=True),
+                lambda: None,
+                history_only=row["notice"] == "history",
+            )
+            self.store.run(
+                lambda db, key: db.execute(
+                    "UPDATE requests SET notice=NULL WHERE id=?", (key,)
+                ),
+                row["id"],
+            )
 
     def notification_categories(self):
         policy = self.store.run(prefs)

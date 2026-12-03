@@ -45,7 +45,7 @@ from marvin.core import ipc
 from marvin.core.models import now
 from marvin.mcp.access import GRANTS, OWNERS
 from marvin.mcp.window import PanelRequest, PanelReply, MAX_PNG
-from .formatting import display_number, response_blocks, response_text, GRANT_LABELS, markdown_blocks, history_rows, module_rows
+from .formatting import display_number, dot_response_blocks, response_blocks, response_text, GRANT_LABELS, markdown_blocks, history_rows, module_rows
 from .identity import ASSETS, contours
 from .hotkey import EmergencyKey
 from .placement import anchor_point, display_keys, foreground_screen, notification_point
@@ -58,6 +58,7 @@ QML = Path(__file__).with_name("qml")
 
 class RuntimePanel(QObject):
     dotChanged = Signal()
+    dotHistoryLoaded = Signal(str, "QVariantMap")
     dotLoaded = Signal(str)
     changed = Signal()
     metricsChanged = Signal()
@@ -101,6 +102,7 @@ class RuntimePanel(QObject):
         self.dot_data = {}
         self.dot_read_failed = False
         self.dot_saving = False
+        self.dot_sending = False
         self.snapshot, self.metrics, self.recent = {}, {}, []
         self.dialog, self.message, self.capture_request = {}, {}, None
         self.resume_stream = True
@@ -210,8 +212,25 @@ class RuntimePanel(QObject):
 
     dotSaving = Property(bool, lambda self: self.dot_saving, notify=dotChanged)
 
+    dotSending = Property(bool, lambda self: self.dot_sending, notify=dotChanged)
+
+    @Slot(str)
+    def dotHistory(self, before):
+        self.request(
+            "dot_panel",
+            {"action": "request_history", "key": before},
+            lambda data: self.dotHistoryLoaded.emit(before, data),
+            key="dot-history-" + before,
+            trusted=True,
+        )
+
     @Slot(str, str, "QVariantMap")
     def dotAction(self, action, key, changes):
+        if action == "request":
+            if self.dot_sending:
+                return
+            self.dot_sending = True
+            self.dotChanged.emit()
         if action == "settings":
             self.dot_saving = True
             self.dotChanged.emit()
@@ -304,6 +323,9 @@ class RuntimePanel(QObject):
     @Slot(str, object, object)
     def finish(self, key, future, unused):
         callback = self.pending.pop(key, None)
+        if key == "dot-request":
+            self.dot_sending = False
+            self.dotChanged.emit()
         if key == "dot-settings":
             self.dot_saving = False
             self.dotChanged.emit()
@@ -1162,6 +1184,10 @@ class RuntimePanel(QObject):
     @Slot("QVariantMap", str, result="QVariantList")
     def responseBlocks(self, rich, fallback):
         return response_blocks(rich, fallback)
+
+    @Slot("QVariantMap", str, "QVariantMap", result="QVariantList")
+    def dotResponseBlocks(self, rich, answer, request):
+        return dot_response_blocks(rich, answer, request)
 
     @Slot(str, result="QVariantMap")
     def typingText(self, html):

@@ -266,6 +266,7 @@ Window {
                         Layout.fillWidth: true
                         Layout.preferredHeight: Math.min(350, Math.max(60, naturalHeight + 6))
                         rich: dialog.d.rich_response || ({})
+                        dotRequest: dialog.d.origin === "dot_reply" ? dialog.d.dot_request : null
                         streamDetail: dialog.d.stream?.detail || ""
                         markdown: dialog.d.content_markdown || ""
                     }

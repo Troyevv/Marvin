@@ -145,6 +145,8 @@ class Management:
         self.connect()
 
     async def dot_panel(self, cmd):
+        if cmd.action == "request_history":
+            return await asyncio.to_thread(self.dot.request_history, cmd.key)
         if cmd.action == "settings":
             if await asyncio.to_thread(self.dot.configure, cmd.changes):
                 self.windows.access.invalidate_tickets()

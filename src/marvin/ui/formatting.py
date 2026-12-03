@@ -261,8 +261,57 @@ def highlight_code(text):
     return '<pre style="margin:0">' + "".join(parts) + "</pre>"
 
 
+def dot_response_blocks(rich, answer, request):
+    """Reuse the RichBody blocks for local request context and the validated answer."""
+    from html import escape
+
+    def plain(text):
+        return escape(text).replace("\n", "<br>")
+
+    blocks = [
+        {"type": "heading", "level": 3, "html": "Ваш вопрос"},
+        {"type": "quote", "html": plain(request["question"])},
+    ]
+    completed = request.get("answered_at")
+    if completed is not None:
+        started = request.get("started_at")
+        sent = request.get("created")
+
+        def duration(seconds):
+            return display_number(round(seconds, 1)) + " с"
+
+        times = []
+        if started is not None and completed >= started:
+            times.append("Обработка " + duration(completed - started))
+        if sent is not None and completed >= sent:
+            times.append("От отправки до ответа " + duration(completed - sent))
+        if times:
+            blocks.append({"type": "text", "html": plain(" · ".join(times))})
+    blocks.append(
+        {
+            "type": "heading",
+            "level": 3,
+            "html": "Ответ" if request["state"] == "answered" else "Статус запроса",
+        }
+    )
+    if answer:
+        blocks.extend(markdown_blocks(answer))
+    if rich:
+        blocks.extend(response_blocks(rich, ""))
+    return blocks
+
+
 def response_text(message):
     rich = message.get("rich_response")
+    if message.get("origin") == "dot_reply":
+        parts = [
+            "Ваш вопрос",
+            message["dot_request"]["question"],
+            message.get("content_markdown", ""),
+        ]
+        if rich:
+            parts.append(response_text({"rich_response": rich}))
+        return "\n".join(filter(None, parts))
     if not rich:
         return message.get("content_markdown", "")
     parts = []

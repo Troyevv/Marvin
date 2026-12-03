@@ -16,7 +16,7 @@ ColumnLayout {
         panel.history({
                           before: before,
                           kind: ["", "message", "action", "audit"][category],
-                          module: ["", "system", "edgpt", "desktop", "core"][group],
+                          module: ["", "system", "edgpt", "desktop", "core", "dot"][group],
                           query: search.text
                       });
     }
@@ -85,7 +85,7 @@ ColumnLayout {
                     onTextEdited: debounce.restart()
                 }
                 Choice {
-                    model: ["Все модули", "Система", "EDGPT", "Desktop", "Marvin"]
+                    model: ["Все модули", "Система", "EDGPT", "Desktop", "Marvin", "Dot"]
                     currentIndex: history.group
                     onActivated: index => {
                         history.group = index;

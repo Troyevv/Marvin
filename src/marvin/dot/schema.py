@@ -15,5 +15,13 @@ SCHEMA = (
             "CREATE TABLE requests (id TEXT PRIMARY KEY, device TEXT NOT NULL, created REAL NOT NULL, expires REAL NOT NULL, state TEXT NOT NULL, question TEXT NOT NULL, answer TEXT)",
         ),
         ("ALTER TABLE briefings ADD COLUMN observation_limits TEXT",),
+        (
+            "ALTER TABLE requests ADD COLUMN delivered_at REAL",
+            "ALTER TABLE requests ADD COLUMN started_at REAL",
+            "ALTER TABLE requests ADD COLUMN answered_at REAL",
+            "ALTER TABLE requests ADD COLUMN rich TEXT",
+            "ALTER TABLE requests ADD COLUMN notice TEXT",
+            "UPDATE requests SET notice='history' WHERE state='answered'",
+        ),
     ),
 )

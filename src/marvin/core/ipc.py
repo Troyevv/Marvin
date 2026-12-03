@@ -16,7 +16,7 @@ from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from .config import Model, Settings, atomic_write
 
 LIMIT = 32768
-REPLY_LIMIT = 65536  # Bounded local briefing plus its history and source metadata.
+REPLY_LIMIT = 131072  # Bounded local briefing plus its history and source metadata.
 Id = Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
 
 
@@ -79,7 +79,7 @@ class PanelRead(RetryComponent):
 class DotCommand(RetryComponent):
     op: Literal["dot_panel"]
     action: Literal[
-        "read", "settings", "test", "seen", "request", "cancel", "approve_callback"
+        "read", "settings", "test", "seen", "request", "cancel", "approve_callback", "request_history"
     ]
     key: str = Field("", max_length=2048)
     changes: dict = Field(default_factory=dict)
@@ -101,7 +101,7 @@ class HistoryPage(RetryComponent):
 
 class MessageRequest(RetryComponent):
     op: Literal["message_get", "message_state"]
-    id: Annotated[str, Field(max_length=80,pattern=r"^(?:[a-zA-Z0-9_-]{1,80}|notify:[a-f0-9]{64}|local:alert-[a-f0-9]{32})$")]
+    id: Annotated[str, Field(max_length=80,pattern=r"^(?:[a-zA-Z0-9_-]{1,80}|notify:[a-f0-9]{64}|dot:[a-f0-9]{32}|local:alert-[a-f0-9]{32})$")]
     state: Literal["displayed", "dismissed", "expired"] = "displayed"
 
 

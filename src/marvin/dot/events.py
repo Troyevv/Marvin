@@ -22,7 +22,7 @@ from marvin.core.config import Route
 
 from .callback_route import connection
 from .contracts import Contract, Key
-from .service import get, put
+from .service import get, prefs, put
 from .subscription import SubscriptionFile
 
 NAME = "marvin.request.created"
@@ -156,7 +156,7 @@ class Requests:
         # In-flight questions are never resent on a new runtime session.
         def startup(db):
             db.execute(
-                """UPDATE requests SET state=CASE WHEN expires<=? THEN 'expired' ELSE 'interrupted' END
+                """UPDATE requests SET notice='popup',state=CASE WHEN expires<=? THEN 'expired' ELSE 'interrupted' END
                        WHERE state IN ('pending','sent','running')""",
                 (time.time(),),
             )
@@ -381,7 +381,10 @@ class Requests:
         created = time.time()
 
         def insert(db):
-            db.execute("DELETE FROM requests WHERE created<?", (created - 86400,))
+            db.execute(
+                "DELETE FROM requests WHERE notice IS NULL AND created<?",
+                (created - 86400,),
+            )
             if (
                 db.execute(
                     "SELECT count(*) FROM requests WHERE created>?", (created - 60,)
@@ -390,7 +393,7 @@ class Requests:
             ):
                 raise ValueError("busy")
             db.execute(
-                "INSERT INTO requests VALUES (?,?,?,?,?,?,NULL)",
+                "INSERT INTO requests (id,device,created,expires,state,question) VALUES (?,?,?,?,?,?)",
                 (key, self.device, created, created + 120, "pending", question),
             )
 
@@ -404,13 +407,24 @@ class Requests:
         return key
 
     def state(self, key, value):
-        self.service.store.run(
-            lambda db: db.execute(
-                """UPDATE requests SET state=? WHERE id=? AND
-                   (state='pending' OR (?='cancelled' AND state IN ('sent','running')))""",
-                (value, key, value),
-            )
-        )
+        def update(db):
+            if value == "sent":
+                db.execute(
+                    """UPDATE requests SET delivered_at=COALESCE(delivered_at,?),
+                       state=CASE WHEN state='pending' THEN 'sent' ELSE state END
+                       WHERE id=? AND state IN ('pending','sent','running','answered')""",
+                    (time.time(), key),
+                )
+            else:
+                db.execute(
+                    """UPDATE requests SET state=?, notice=CASE WHEN ?='failed' THEN 'popup' END
+                       WHERE id=? AND (state='pending' OR (?='cancelled' AND state IN ('sent','running')))""",
+                    (value, value, key, value),
+                )
+
+        self.service.store.run(update)
+        if value == "failed":
+            self.service.flush_request_results()
 
     async def deliver(self, sub, key, question, token, created):
         def check():
@@ -455,12 +469,16 @@ class Requests:
         self.service.record("request.cancel", key)
 
     def started(self, key, device, token):
-        return self._receipt(key, device, token, None)
+        return self._receipt(key, device, token, None, None, starting=True)
 
-    def complete(self, key, device, token, answer):
-        return self._receipt(key, device, token, answer)
+    def complete(self, key, device, token, answer=None, rich=None):
+        if not answer and not (rich and rich.blocks):
+            raise ValueError("invalid_argument")
+        return self._receipt(
+            key, device, token, answer, rich.model_dump_json() if rich else None
+        )
 
-    def _receipt(self, key, device, token, answer):
+    def _receipt(self, key, device, token, answer, rich, *, starting=False):
         sub = self.sub
         self.authorize(sub)
         credential = self.tokens.get(key)
@@ -478,7 +496,7 @@ class Requests:
             if self.tokens.get(key) != credential:
                 raise ValueError("cancelled")
             row = db.execute(
-                "SELECT state,expires,answer FROM requests WHERE id=? AND device=?",
+                "SELECT state,expires,answer,rich FROM requests WHERE id=? AND device=?",
                 (key, device),
             ).fetchone()
             if (
@@ -488,18 +506,28 @@ class Requests:
             ):
                 raise ValueError("cancelled")
             if row["state"] == "answered":
-                if answer is not None and row["answer"] != answer:
+                if not starting and (row["answer"] != answer or row["rich"] != rich):
                     raise ValueError("conflict")
                 return "answered", False
-            state = "answered" if answer is not None else "running"
+            state = "running" if starting else "answered"
             if row["state"] == state:
                 return state, False
-            db.execute(
-                "UPDATE requests SET state=?,answer=? WHERE id=?", (state, answer, key)
-            )
+            if starting:
+                db.execute(
+                    "UPDATE requests SET state=?,started_at=? WHERE id=?",
+                    (state, time.time(), key),
+                )
+            else:
+                notice = "popup" if prefs(db).auto_show_answers else "history"
+                db.execute(
+                    """UPDATE requests SET state=?,answer=?,rich=?,answered_at=?,notice=? WHERE id=?""",
+                    (state, answer, rich, time.time(), notice, key),
+                )
             return state, True
 
         state, changed = self.service.store.run(save)
+        if state == "answered":
+            self.service.flush_request_results()
         if changed:
             self.service.record("request." + state, key)
         return Response(request_id=key, state=state)

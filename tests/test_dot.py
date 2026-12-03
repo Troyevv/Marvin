@@ -6,7 +6,7 @@ import socket
 import tempfile
 import time
 import unittest
-from contextlib import ExitStack
+from contextlib import ExitStack, closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -344,6 +344,132 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
         ):
             self.assertNotIn(private, audit)
 
+    async def test_async_answer_history_timing_and_durable_delivery(self):
+        from marvin.dot.events import Subscription
+        from marvin.ui.formatting import dot_response_blocks
+
+        self.authorize()
+        sub = Subscription(
+            "sub",
+            "https://example.org/callback",
+            bytes(32),
+            self.probe.check("dot_events"),
+            time.time() + 300,
+        )
+        self.requests.sub = sub
+        sent = []
+        self.requests.sender = lambda _sub, body, _key, check: (
+            check(),
+            sent.append(body),
+            (202, b""),
+        )[-1]
+
+        async def submit(question):
+            rid = await self.requests.submit(question)
+            await asyncio.gather(*self.requests.jobs)
+            data = sent[-1]["data"].copy()
+            data.pop("text")
+            return rid, data
+
+        key, auth = await submit("Исходный вопрос <local>")
+        await self.call("dot_acknowledge_request", **auth)
+        rich = {
+            "version": 1,
+            "blocks": [{"type": "progress", "label": "Измерение", "value": 35}],
+        }
+        first = await self.call(
+            "dot_answer_request", **auth, answer="Ответ", rich_response=rich
+        )
+        self.assertEqual(first["state"], "answered")
+        self.assertEqual(
+            await self.call(
+                "dot_answer_request", **auth, answer="Ответ", rich_response=rich
+            ),
+            first,
+        )
+        self.assertEqual(
+            (await self.call("dot_answer_request", **auth, answer="Ответ"))["code"],
+            "conflict",
+        )
+        item = self.dot.request_history()["items"][0]
+        self.assertTrue(item["in_history"])
+        self.assertLessEqual(item["created"], item["delivered_at"])
+        self.assertLessEqual(item["delivered_at"], item["started_at"])
+        self.assertEqual(
+            item["processing_seconds"], item["answered_at"] - item["started_at"]
+        )
+        history = History(self.core)
+        message = history.message("dot:" + key)
+        self.assertEqual(
+            (message["source"], message["delivery"], message["rich_response"]),
+            ("Dot", "queued", rich),
+        )
+        blocks = dot_response_blocks(
+            rich, message["content_markdown"], message["dot_request"]
+        )
+        self.assertIn("&lt;local&gt;", blocks[1]["html"])
+        self.assertEqual(blocks[-1]["type"], "progress")
+        history.delivery("dot:" + key, "displayed")
+        # Simulate the crash window after the core commit and before the Dot dequeue.
+        self.store.run(
+            lambda db: db.execute(
+                "UPDATE requests SET notice='popup' WHERE id=?", (key,)
+            )
+        )
+        self.dot.flush_request_results()
+        self.assertEqual(history.message("dot:" + key)["delivery"], "displayed")
+        self.assertEqual(history.page(kind="message")["counts"]["message"], 1)
+        self.dot.configure({"auto_show_answers": False, "monitoring": False})
+        silent, auth = await submit("Без окна")
+        await self.call("dot_answer_request", **auth, rich_response=rich)
+        self.assertEqual(history.message("dot:" + silent)["delivery"], "stored")
+        self.assertIsNone(self.dot.request_history()["items"][0]["processing_seconds"])
+        self.assertIsNone(self.dot.request_history()["items"][0]["started_at"])
+        timeout, _ = await submit("Истекает")
+        self.store.run(
+            lambda db: db.execute(
+                "UPDATE requests SET expires=0 WHERE id=?", (timeout,)
+            )
+        )
+        self.dot.flush_request_results()
+        self.dot.flush_request_results()
+        self.assertEqual(
+            history.message("dot:" + timeout)["dot_request"]["state"], "expired"
+        )
+        self.assertIsNone(
+            history.message("dot:" + timeout)["dot_request"]["answered_at"]
+        )
+        self.assertEqual(history.page(kind="message")["counts"]["message"], 3)
+
+    async def test_failed_delivery_has_one_local_notice_without_false_receipts(self):
+        from marvin.dot.events import Subscription
+
+        self.authorize()
+        self.requests.sub = Subscription(
+            "sub",
+            "https://example.org",
+            bytes(32),
+            self.probe.check("dot_events"),
+            time.time() + 120,
+        )
+        self.requests.sender = lambda *args: (403, b"")
+        key = await self.requests.submit("Вопрос")
+        await asyncio.gather(*self.requests.jobs)
+        self.dot.flush_request_results()
+        entry = self.dot.request_history()["items"][0]
+        self.assertEqual(entry["state"], "failed")
+        for field in (
+            "delivered_at",
+            "started_at",
+            "answered_at",
+            "elapsed_seconds",
+            "processing_seconds",
+        ):
+            self.assertIsNone(entry[field])
+        history = History(self.core)
+        self.assertEqual(history.message()["id"], "dot:" + key)
+        self.assertEqual(history.page(kind="message")["counts"]["message"], 1)
+
     async def test_protocol_to_local_answer_cancel_and_revocation(self):
         self.authorize()
         received = []
@@ -593,6 +719,58 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
             finally:
                 server.should_exit = True
                 await task
+
+    def test_v3_answers_migrate_to_history_without_invented_times_or_popups(self):
+        import pysqlite3
+
+        from marvin.dot.schema import SCHEMA
+
+        with tempfile.TemporaryDirectory() as temp:
+            profile = Path(temp)
+            key = "a" * 32
+            created = time.time() - 150
+            with closing(pysqlite3.connect(str(profile / "dot.sqlite"))) as db, db:
+                for migration in SCHEMA[1][:3]:
+                    for statement in migration:
+                        db.execute(statement)
+                db.execute(f"PRAGMA application_id={SCHEMA[0]}")
+                db.execute("PRAGMA user_version=3")
+                db.execute(
+                    "INSERT INTO requests VALUES (?,?,?,?,?,?,?)",
+                    (
+                        key,
+                        "device",
+                        created,
+                        created + 120,
+                        "answered",
+                        "Старый вопрос",
+                        "Старый ответ",
+                    ),
+                )
+            for _ in range(2):
+                with closing(Store(profile, "dot")) as store:
+                    service = Service(store, self.core)
+                    service.flush_request_results()
+                    (item,) = service.request_history()["items"]
+                    self.assertTrue(item["in_history"])
+                    self.assertEqual(item["created"], created)
+                    for field in (
+                        "delivered_at",
+                        "started_at",
+                        "answered_at",
+                        "elapsed_seconds",
+                        "processing_seconds",
+                    ):
+                        self.assertIsNone(item[field])
+                    record = History(self.core).message("dot:" + key)
+                    self.assertEqual(
+                        (record["delivery"], record["content_markdown"]),
+                        ("stored", "Старый ответ"),
+                    )
+            self.assertTrue((profile / "backups/before-v3/dot.sqlite").is_file())
+            self.assertEqual(
+                History(self.core).page(kind="message")["counts"]["message"], 1
+            )
 
     def test_migration_backup_restore_revokes_categories(self):
         import pysqlite3
