@@ -381,7 +381,9 @@ class FileTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(page["summary"]["partial"])
         skips = page["summary"]["skipped"]
         self.assertGreaterEqual(
-            skips.get("directory_unavailable", 0) + skips.get("entry_unavailable", 0), 1
+            skips.get("directory_unavailable", 0) + skips.get("entry_unavailable", 0),
+            1,
+            page["summary"],
         )
         self.assertEqual([x["path"] for x in page["items"]], ["visible.txt"])
 

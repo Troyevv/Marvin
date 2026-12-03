@@ -65,7 +65,20 @@ def scan(scope, selection, start, authorize, progress, *, flush=None):
                                     skip("protected", name.split(os.sep)[0])
                                     continue
                                 info = item.lstat()
-                                if is_link(info) or info.st_dev != scope.identity[0]:
+                                if (
+                                    os.name == "nt"
+                                    and info.st_dev == 0
+                                    and scope.identity[0] != 0
+                                ):
+                                    # Windows can fall back to FindFirstFile metadata on access denial.
+                                    # Its missing volume serial does not identify a different volume.
+                                    skip(
+                                        "entry_unavailable",
+                                        name
+                                        if not protected
+                                        else name.split(os.sep)[0],
+                                    )
+                                elif is_link(info) or info.st_dev != scope.identity[0]:
                                     skip(
                                         "link_or_volume",
                                         name if not protected else rel.split(os.sep)[0],
