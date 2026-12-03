@@ -112,6 +112,7 @@ ERRORS = {
     "codex_proxy": "Прокси недоступен. Проверьте адрес, порт и работу прокси.",
     "codex_proxy_upstream": "App Server не получил ответ сервиса через выбранный прокси. Проверьте его протокол и маршрут.",
     "codex_missing": "Установите официальный Codex CLI.",
+    "codex_installation": "Файлы Codex не прошли проверку. Установите проверенный комплект для Marvin.",
     "codex_version": f"Для проверенного протокола требуется Codex CLI {VERSION}.",
     "codex_login": "Войдите в Codex CLI через ChatGPT. Marvin автоматически проверит вход.",
     "codex_limits": "Доступная квота Codex исчерпана.",

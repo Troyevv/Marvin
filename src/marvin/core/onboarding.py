@@ -33,7 +33,9 @@ class Onboarding:
     def __init__(self, profile: Path, *, first_open=False):
         self.path = profile / "onboarding.json"
         self.problem = ""
+        self.revision = 0
         self.local_ready = False
+        self.auto_open = not bool(os.environ.get("MARVIN_UPDATE_PROBE"))
         self.progress = Progress()
         try:
             self.progress = Progress.model_validate_json(self.path.read_bytes())
@@ -53,6 +55,7 @@ class Onboarding:
             proposed.last_chat_check = now()
         atomic_write(self.path, proposed.model_dump_json().encode())
         self.progress = proposed
+        self.revision += 1
 
     def restart(self):
         if self.problem:
@@ -61,7 +64,7 @@ class Onboarding:
         self.save("welcome", "active")
 
     def view(self):
-        return {"step": self.progress.step, "mode": self.progress.mode, "problem": self.problem,
+        return {"revision": self.revision, "auto_open": self.auto_open, "step": self.progress.step, "mode": self.progress.mode, "problem": self.problem,
                 "last_chat_check": self.progress.last_chat_check, "local_ready": self.local_ready, "system": f"{platform.system()} {platform.release()} · {platform.machine()}"}
 
     async def probe(self, port):

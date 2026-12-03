@@ -160,6 +160,8 @@ def drive_panel(channel, access, profile, focus, shutdown, token, opened=None):
             )
         )
         assert p.snapshot["tunnel"]["last_remote_request"] is None
+        p.setupStep("test", "visit")
+        wait(lambda: p.snapshot.get("tunnel", {}).get("setup_armed"))
         (root / ("ready-" + stage)).write_text(
             json.dumps(
                 {
@@ -185,6 +187,7 @@ def drive_panel(channel, access, profile, focus, shutdown, token, opened=None):
             p.snapshot["tunnel"]["last_remote_request"]
             and not p.snapshot["tunnel"]["last_remote_call"]
         )
+        assert p.snapshot["tunnel"]["setup_check"] == "permission_denied"
         status_id = p.snapshot["tunnel"]["last_remote_request_id"]
         assert visual_item(w, "lastRemoteRequest").property("text") != "—"
         capture("permission-denied")
@@ -207,6 +210,12 @@ def drive_panel(channel, access, profile, focus, shutdown, token, opened=None):
             p.snapshot["tunnel"]["proxy"] == "reachable"
             and p.snapshot["mcp"] == "listening"
         )
+        assert p.snapshot["tunnel"]["setup_check"] == "permission_denied"
+        (root / ("unrelated-" + stage)).touch()
+        wait(lambda: p.snapshot.get("tunnel", {}).get("setup_check") == "succeeded")
+        # End the simulated panel flow explicitly. Human chat confirmation is a separate acceptance case.
+        p.setupStep("ready", "confirm")
+        wait(lambda: p.snapshot.get("onboarding", {}).get("mode") == "connected")
         if stage == "write":
             journal = root / "journals"
             journal.mkdir()

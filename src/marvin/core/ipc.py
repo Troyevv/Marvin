@@ -59,6 +59,12 @@ class RetryComponent(Model):
     panel_token: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
 
 
+class CodexPage(RetryComponent):
+    op: Literal["codex_page", "codex_refresh"]
+    before: Annotated[int, Field(ge=0, le=2**63-1)] = 0
+    model_offset: Annotated[int, Field(ge=0, le=256)] = 0
+
+
 class CheckConnection(RetryComponent):
     op: Literal["check_connection"]
     settings: Settings
@@ -72,15 +78,9 @@ class SetupStep(RetryComponent):
     action: Literal["visit", "pause", "local", "confirm", "probe", "restart"]
 
 
-class CodexPage(RetryComponent):
-    op: Literal["codex_page", "codex_refresh"]
-    before: Annotated[int, Field(ge=0, le=2**63-1)] = 0
-    model_offset: Annotated[int, Field(ge=0, le=256)] = 0
-
-
 class CodexSetup(RetryComponent):
     op: Literal["codex_setup"]
-    action: Literal["install", "login", "open_login", "cancel", "select", "remove", "test", "preview", "send", "discard"]
+    action: Literal["install", "login", "open_login", "cancel", "select", "remove", "test", "repeat_test", "preview", "send", "discard"]
     path: str = Field("", max_length=2048)
     key: Id
 

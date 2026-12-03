@@ -403,43 +403,6 @@ class Management:
             if not hasattr(codex, "connection_view"):
                 raise ValueError("source_unavailable")
         match cmd.op:
-            case "check_connection":
-                if (self.profile / "connection-commit.json").exists():
-                    raise ValueError("Перезапустите Marvin для завершения сохранения подключения.")
-                if self.trial and not self.trial.done():
-                    raise ValueError("Проверка уже выполняется.")
-                if cmd.previous_id != self.settings.tunnel_id or not cmd.settings.tunnel_id or not cmd.settings.connect_at_start:
-                    raise ValueError("Параметры подключения изменились. Откройте настройку ещё раз.")
-                self.trial_status = {"state": "checking"}
-                self.trial_cancel.clear()
-                self.trial = asyncio.create_task(self.check_connection(cmd))
-                return {"state": "checking"}
-            case "onboarding":
-                if cmd.action == "restart":
-                    await asyncio.to_thread(self.setup.restart)
-                if cmd.action in {"probe", "local"}:
-                    self.setup.local_ready = False
-                    try:
-                        async with asyncio.timeout(5):
-                            self.setup.local_ready = await self.setup.probe(self.tunnel.port)
-                    except Exception:
-                        pass
-                    if not self.setup.local_ready:
-                        raise ValueError("Сервер Marvin не ответил. Повторите проверку.")
-                if cmd.action == "confirm":
-                    if self.tunnel.check_result != "succeeded":
-                        raise ValueError("Сначала получите ответ Marvin в чате.")
-                    await asyncio.to_thread(self.setup.save, "ready", "connected")
-                elif cmd.action == "local":
-                    self.trial_cancel.set()
-                    await asyncio.to_thread(self.setup.save, "ready", "local")
-                elif cmd.action in {"visit", "pause"}:
-                    await asyncio.to_thread(self.setup.save, cmd.step, "paused" if cmd.action == "pause" else "active")
-                    if cmd.action == "pause":
-                        self.trial_cancel.set()
-                    if cmd.action == "visit" and cmd.step == "test":
-                        self.tunnel.begin_check()
-                return self.setup.view()
             case "dot_panel":
                 if not self.dot:
                     raise ValueError("source_unavailable")
@@ -628,6 +591,44 @@ class Management:
                 id_ = await asyncio.to_thread(self.jobs.submit, cmd.kind, cmd.key)
                 self.jobs.wake.set()
                 return {"task_id": id_}
+            case "check_connection":
+                if (self.profile / "connection-commit.json").exists():
+                    raise ValueError("Перезапустите Marvin для завершения сохранения подключения.")
+                if self.trial and not self.trial.done():
+                    raise ValueError("Проверка уже выполняется.")
+                if cmd.previous_id != self.settings.tunnel_id or not cmd.settings.tunnel_id or not cmd.settings.connect_at_start:
+                    raise ValueError("Параметры подключения изменились. Откройте настройку ещё раз.")
+                self.trial_status = {"state": "checking"}
+                self.trial_cancel.clear()
+                self.trial = asyncio.create_task(self.check_connection(cmd))
+                return {"state": "checking"}
+            case "onboarding":
+                if cmd.action == "restart":
+                    await asyncio.to_thread(self.setup.restart)
+                if cmd.action in {"probe", "local"}:
+                    self.setup.local_ready = False
+                    try:
+                        async with asyncio.timeout(5):
+                            self.setup.local_ready = await self.setup.probe(self.tunnel.port)
+                    except Exception:
+                        pass
+                    if not self.setup.local_ready:
+                        raise ValueError("Сервер Marvin не ответил. Повторите проверку.")
+                if cmd.action == "confirm":
+                    if self.tunnel.check_result != "succeeded":
+                        raise ValueError("Сначала получите ответ Marvin в чате.")
+                    self.setup.local_ready = True
+                    await asyncio.to_thread(self.setup.save, "ready", "connected")
+                elif cmd.action == "local":
+                    self.trial_cancel.set()
+                    await asyncio.to_thread(self.setup.save, "ready", "local")
+                elif cmd.action in {"visit", "pause"}:
+                    await asyncio.to_thread(self.setup.save, cmd.step, "paused" if cmd.action == "pause" else "active")
+                    if cmd.action == "pause":
+                        self.trial_cancel.set()
+                    if cmd.action == "visit" and cmd.step == "test":
+                        self.tunnel.begin_check()
+                return self.setup.view()
             case "job_get":
                 return await asyncio.to_thread(self.jobs.get, cmd.id)
             case "codex_setup":
@@ -642,6 +643,8 @@ class Management:
                     await setup.stop()
                 elif cmd.action in {"select", "remove"}:
                     await setup.select(cmd.path, cmd.action == "remove")
+                elif cmd.action == "repeat_test":
+                    return await setup.submit(cmd.key, retry_of=cmd.key)
                 elif cmd.action in {"test", "send"}:
                     return await setup.submit(cmd.key, cmd.key if cmd.action == "send" else "")
                 elif cmd.action == "discard":
@@ -680,7 +683,10 @@ async def run(profile, headless, port):
         listener.listen()
         if not os.environ.get("MARVIN_UPDATE_PROBE"):
             await asyncio.to_thread(recover_connection, profile)
-        setup = Onboarding(profile, first_open=user_profile(profile) and not os.environ.get("MARVIN_UPDATE_PROBE"))
+        installed = user_profile(profile)
+        if installed:
+            os.environ.pop("CONTROL_PLANE_API_KEY", None)
+        setup = Onboarding(profile, first_open=installed and not os.environ.get("MARVIN_UPDATE_PROBE"))
         stores = {}
         for name in SCHEMAS:
             try:
@@ -745,11 +751,9 @@ async def run(profile, headless, port):
         for name in registry.modules:
             await registry.change(name, saved.get(name, access.catalog.modules[name].default_enabled))
             stack.push_async_callback(registry.change, name, False)
-        fallback_key = os.environ.pop("CONTROL_PLANE_API_KEY", "")
-        tunnel = Tunnel(profile, port, "" if user_profile(profile) else fallback_key)
+        tunnel = Tunnel(profile, port, os.environ.pop("CONTROL_PLANE_API_KEY", ""))
         windows.tunnel = tunnel
         management = Management(profile, server, windows, tunnel, registry, jobs)
-        management.setup = setup
         management.dot, management.requests = dot, requests
         if requests:
             requests.proactive.operations = jobs.operations
@@ -757,6 +761,7 @@ async def run(profile, headless, port):
             requests.proactive.codex = registry.modules.get("codex")
             requests.route = requests.briefings.route = requests.proactive.route = lambda: management.settings.route
         stack.push_async_callback(management.disconnect)
+        management.setup = setup
         stack.push_async_callback(management.cancel_trial)
         ipc_server = ipc.Server(profile, management.handle)
         serving = asyncio.create_task(server.serve(sockets=[listener]))
@@ -913,7 +918,7 @@ def main():
                     # MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2
                     return ctypes.windll.user32.MessageBoxW(None, message, "Marvin", 0x134) == 6
 
-                repair_settings(profile, confirm_restore)
+                repair_settings(profile, confirm_restore, lambda: LocalAccess(profile).revoke_policy())
             asyncio.run(run(profile, args.headless, args.port))
     finally:
         lock.unlock()

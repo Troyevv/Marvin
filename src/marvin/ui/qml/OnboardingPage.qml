@@ -59,12 +59,18 @@ ColumnLayout {
         }
         function onConnectionSaved() {
             key.clear();
-            wizard.visit("connecting");
+            if (shell.visible) wizard.visit("connecting");
+            else panel.setupStep("key", "pause");
         }
     }
     Connections {
         target: shell
-        function onVisibleChanged() { if (!shell.visible) key.clear() }
+        function onVisibleChanged() {
+            if (!shell.visible) {
+                key.clear();
+                if (wizard.step === "connecting") panel.setupStep("key", "pause");
+            }
+        }
     }
     Flow {
         Layout.fillWidth: true; spacing: 8
@@ -108,8 +114,8 @@ ColumnLayout {
         Txt { Layout.fillWidth: true; text: "Откройте плагины в нужном пространстве. В меню «+» найдите Add custom MCP server. Если пункта нет, проверьте аккаунт и разрешения пространства." }
         MarvinButton { text: "Открыть плагины"; glyph: "arrow-square-out"; onClicked: wizard.openSite("https://chatgpt.com/plugins") }
         Txt { Layout.fillWidth: true; strong: true; text: "2. Создайте туннель в OpenAI Platform" }
-        SetupGuide { Layout.fillWidth: true; site: "platform.openai.com"; location: "Настройки организации"; controls: ["Tunnels", "Marvin", "Ваше пространство"] }
-        Txt { Layout.fillWidth: true; text: "Нажмите Create tunnel, укажите имя Marvin. В настройках доступа подключите то пространство ChatGPT, в котором будете создавать плагин. Если уже есть туннель для этого ПК, откройте его. Скопируйте номер, начинающийся с tunnel_." }
+        SetupGuide { Layout.fillWidth: true; site: "platform.openai.com"; location: "Tunnels · Create tunnel"; rows: [["Name", "Marvin"], ["Workspace", "Ваше пространство ChatGPT"]]; controls: ["Create tunnel"] }
+        Txt { Layout.fillWidth: true; text: "Нажмите Create tunnel, укажите имя Marvin. В настройках доступа подключите то пространство ChatGPT, в котором будете создавать плагин. Если уже есть туннель для этого ПК, откройте его. Скопируйте его номер, начинающийся с tunnel_. После создания активация может занять около 30 секунд." }
         Flow {
             Layout.fillWidth: true; spacing: 10
             MarvinButton { text: "Открыть туннели"; glyph: "arrow-square-out"; onClicked: wizard.openSite("https://platform.openai.com/settings/organization/tunnels") }
@@ -119,14 +125,15 @@ ColumnLayout {
             Layout.fillWidth: true; title: "Нет нужного пункта"
             Txt { Layout.fillWidth: true; text: "Для создания туннеля нужны права Read и Manage в организации OpenAI. Для использования — Read и Use. В Business плагины создают администраторы и владельцы. В Enterprise и Edu это право также может выдать администратор." }
             Txt { Layout.fillWidth: true; text: "В Pro доступно чтение. Для Free, Go и Plus проверьте наличие команды в веб-версии. Если создание недоступно, вернитесь на первый экран и выберите работу на этом ПК." }
+            MarvinButton { text: "Показать форму OpenAI с пояснениями"; onClicked: wizard.openSite("https://github.com/openai/tunnel-client/blob/master/docs/permissions.md#creating-a-tunnel") }
             MarvinButton { text: "Условия для моего аккаунта"; onClicked: wizard.openSite("https://help.openai.com/en/articles/12584461") }
         }
     }
     Card {
         Layout.maximumWidth: 960; Layout.fillWidth: true; visible: wizard.step === "key"
         Entry { id: number; objectName: "setupTunnelNumber"; Layout.fillWidth: true; placeholderText: "Номер подключения · tunnel_…"; Accessible.name: "Номер подключения"; onTextEdited: wizard.replacing = false }
-        SetupGuide { Layout.fillWidth: true; site: "platform.openai.com"; location: "Ключи вашей организации"; controls: ["API keys", "Create new secret key", "Restricted"] }
-        Txt { Layout.fillWidth: true; text: "Выберите нужную организацию и проект. Нажмите Create new secret key, укажите имя Marvin и выберите Restricted. Для работы ключа нужны разрешения Tunnels Read и Use. Скопируйте показанный ключ сюда. Его не нужно отправлять в чат." }
+        SetupGuide { Layout.fillWidth: true; site: "platform.openai.com"; location: "API keys · Create new secret key"; rows: [["Permissions", "Restricted"], ["Tunnels", "☑ Read     ☑ Use"]]; controls: ["Create secret key"] }
+        Txt { Layout.fillWidth: true; text: "Выберите нужную организацию и проект. Нажмите Create new secret key, укажите имя Marvin и выберите Restricted. В строке Tunnels отметьте Read и Use. Нажмите Create secret key. Скопируйте показанный ключ сюда. Его не нужно отправлять в чат." }
         MarvinButton { text: "Открыть страницу ключей"; onClicked: wizard.openSite("https://platform.openai.com/settings/organization/api-keys") }
         Entry { id: key; objectName: "setupRuntimeKey"; Layout.fillWidth: true; echoMode: TextInput.Password; placeholderText: wizard.saved.tunnel_id && !wizard.changing ? "Оставьте пустым для сохранённого ключа" : "Ключ подключения"; Accessible.name: "Ключ подключения"; maximumLength: 4096 }
         Disclosure {
@@ -153,8 +160,8 @@ ColumnLayout {
     }
     Card {
         Layout.maximumWidth: 960; Layout.fillWidth: true; visible: wizard.step === "plugin"
-        SetupGuide { Layout.fillWidth: true; site: "chatgpt.com/plugins"; location: "Plugins  →  +"; controls: ["Add custom MCP server", "Connection: Tunnel", "No authentication"] }
-        Txt { Layout.fillWidth: true; text: "Введите имя Marvin, выберите Tunnel и свой номер. В поле авторизации выберите No authentication. Прочитайте предупреждение, подтвердите и нажмите Create as a plugin." }
+        SetupGuide { Layout.fillWidth: true; site: "chatgpt.com/plugins"; location: "Plugins  →  +  →  Add custom MCP server"; rows: [["Name", "Marvin"], ["Connection", "Tunnel  ·  ваш туннель"], ["Authentication", "No authentication"]]; controls: ["Create as a plugin"] }
+        Txt { Layout.fillWidth: true; text: "Введите имя Marvin, выберите Tunnel и свой номер. В поле авторизации выберите No authentication. Прочитайте предупреждение, выберите I understand and want to continue и нажмите Create as a plugin." }
         Flow {
             Layout.fillWidth: true; spacing: 10
             MarvinButton { text: "Открыть плагины"; variant: "primary"; onClicked: wizard.openSite("https://chatgpt.com/plugins") }
@@ -206,7 +213,7 @@ ColumnLayout {
     }
     Flow {
         Layout.fillWidth: true; spacing: 10; visible: wizard.step !== "ready"; enabled: !panel.action
-        MarvinButton { visible: wizard.step !== "welcome" && wizard.check.state !== "checking"; text: "Назад"; onClicked: wizard.visit(wizard.steps[wizard.steps.indexOf(wizard.step)-1]) }
+        MarvinButton { objectName: "setupBack"; visible: wizard.step !== "welcome" && wizard.check.state !== "checking"; text: "Назад"; onClicked: wizard.visit(wizard.steps[wizard.steps.indexOf(wizard.step)-1]) }
         MarvinButton { objectName: "pauseSetup"; text: "Продолжить позже"; variant: "link"; onClicked: { key.clear(); wizard.leaving = true; panel.setupStep(wizard.step, "pause") } }
     }
 }

@@ -10,6 +10,8 @@ Card {
     readonly property bool maySend: panel.grants.some(g => g.name === "codex" && g.enabled)
     readonly property bool fileAccess: panel.grants.some(g => g.name === "system_file_read" && g.enabled)
     readonly property bool hasDotRules: panel.grants.some(g => g.name === "dot_delegate")
+    readonly property bool repeatable: !!setup.test_task && controller.focusId === setup.test_task &&
+        ["failed", "succeeded", "interrupted", "expired", "cancelled", "needs_review"].includes(controller.resultState)
     readonly property bool needsInstall: ["codex_missing", "codex_version", "codex_installation"].includes(snapshot.reason)
     readonly property string progressLabel: {
         if (setup.state === "downloading") return "Загрузка Codex" + (setup.total ? " · " + Math.floor(100 * setup.bytes / setup.total) + "%" : "…");
@@ -50,7 +52,8 @@ Card {
         Layout.fillWidth: true; visible: controller.enabledModule; title: "Проверочная задача"
         Txt { Layout.fillWidth: true; text: "Codex получит только вопрос «Сколько букв в слове Марвин?». Отправка расходует лимит аккаунта." }
         MarvinButton { visible: !box.maySend; text: "Разрешить задачи на сеанс"; onClicked: panel.grantPolicy("codex", "session") }
-        MarvinButton { text: box.setup.test_sent ? "Показать проверочную задачу" : "Отправить тест"; enabled: box.maySend && !!box.snapshot.ready && !panel.action && !box.active; onClicked: box.act("test") }
+        MarvinButton { text: box.setup.test_sent ? "Показать проверочную задачу" : "Отправить тест"; enabled: !panel.action && (!!box.setup.test_task || (box.maySend && !!box.snapshot.ready && !box.active)); onClicked: box.setup.test_task ? box.controller.openTask(box.setup.test_task) : box.act("test") }
+        MarvinButton { visible: box.repeatable; text: "Отправить новый тест"; enabled: box.maySend && !!box.snapshot.ready && !panel.action && !box.active; onClicked: box.act("repeat_test", box.setup.test_task) }
     }
     Disclosure {
         Layout.fillWidth: true; visible: controller.enabledModule; title: "Проекты и рабочие папки"

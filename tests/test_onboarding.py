@@ -28,6 +28,8 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(Onboarding(self.root).progress.mode, "existing")
         wizard = Onboarding(self.root, first_open=True)
         self.assertEqual(wizard.progress.mode, "new")
+        with patch.dict("os.environ", {"MARVIN_UPDATE_PROBE": "update-fixture"}):
+            self.assertFalse(Onboarding(self.root, first_open=True).view()["auto_open"])
         for step, mode in [("key", "paused"), ("ready", "local"), ("ready", "connected")]:
             wizard.save(step, mode)
             self.assertEqual(Onboarding(self.root, first_open=True).progress, wizard.progress)
@@ -80,10 +82,13 @@ class ProfileTests(unittest.TestCase):
         save(self.root, Settings())
         file = self.root / "settings.json"
         file.write_text("damaged")
+        revoke = Mock()
         with self.assertRaises(ValueError):
-            repair_settings(self.root, lambda _message: False)
+            repair_settings(self.root, lambda _message: False, revoke)
+        revoke.assert_not_called()
         self.assertEqual(file.read_text(), "damaged")
-        repair_settings(self.root, lambda _message: True)
+        repair_settings(self.root, lambda _message: True, revoke)
+        revoke.assert_called_once()
         self.assertEqual(load(self.root), old)
         self.assertEqual(next(self.root.glob("settings.damaged-*.json")).read_text(), "damaged")
 
@@ -201,6 +206,7 @@ class CodexSetupTests(unittest.IsolatedAsyncioTestCase):
         module.submit.assert_not_called()
         await setup.select(str(project), remove=True)
         self.assertEqual(setup.project, "")
+        module.submit.return_value = {"task_id": "test-task"}
         await setup.submit("first")
         await setup.submit("retry")
         self.assertEqual([c.args for c in module.submit.await_args_list], [("first", TEST_PROMPT)] * 2)

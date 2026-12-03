@@ -19,7 +19,7 @@ GridLayout {
         host.text = s.route.host;
         port.text = String(s.route.port);
         tunnelId.text = s.tunnel_id;
-        client.text = s.client_path === "tunnel-client" ? "" : s.client_path;
+        client.text = ["tunnel-client", "@marvin"].includes(s.client_path) ? "" : s.client_path;
         savedSignature = JSON.stringify(s);
         loaded = true;
     }
@@ -178,7 +178,7 @@ GridLayout {
                 onClicked: {
                     panel.connectTunnel({
                         tunnel_id: tunnelId.text.trim(),
-                        client_path: client.text.trim() || "tunnel-client",
+                        client_path: client.text.trim() || (panel.state.settings?.client_path === "@marvin" ? "@marvin" : "tunnel-client"),
                         route: {
                             mode: connection.mode,
                             host: host.text.trim(),

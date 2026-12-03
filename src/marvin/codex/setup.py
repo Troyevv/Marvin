@@ -8,6 +8,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import uuid4
 
+from .app_server import ERRORS
 from .installation import install
 
 from marvin.core.onboarding import project_preview
@@ -26,11 +27,13 @@ class Setup:
         self.login_url = None
         self.preview = None
         self.test_key = ""
+        self.test_task = ""
 
     def load(self, preferences):
         self.projects = json.loads(preferences.get("setup.projects", "[]"))
         self.project = preferences.get("setup.project", "")
         self.test_key = preferences.get("setup.test", "")
+        self.test_task = preferences.get("setup.task", "")
 
     async def store(self, **values):
         await asyncio.to_thread(self.module.store.run, lambda db: db.executemany(
@@ -92,9 +95,15 @@ class Setup:
         except asyncio.CancelledError:
             self.status = {"state": "idle"}
             raise
+        except TimeoutError:
+            self.status = {"state": "error", "message": "Время ожидания истекло. Повторите операцию."}
         except Exception as exc:
-            self.status = {"state": "error", "message": str(exc) if isinstance(exc, ValueError)
-                           else "Операция не завершена. Проверьте соединение и повторите."}
+            reason = str(exc) if isinstance(exc, ValueError) else ""
+            message = ERRORS.get(reason) or {
+                "permission_denied": "Разрешение отозвано. Проверьте область и выберите файл снова.",
+                "stale_target": "Файл изменился. Выберите его ещё раз.",
+            }.get(reason) or reason or "Операция не завершена. Проверьте соединение и повторите."
+            self.status = {"state": "error", "message": message}
         finally:
             self.login_url = None
 
@@ -134,7 +143,7 @@ class Setup:
             except ValueError:
                 self.preview = None
         return {**self.status, "projects": self.projects, "project": self.project,
-                "login_pending": bool(self.login_url), "test_sent": bool(self.test_key),
+                "login_pending": bool(self.login_url), "test_sent": bool(self.test_task), "test_task": self.test_task,
                 "preview": self.preview["text"] if self.preview else "",
                 "preview_id": self.preview["id"] if self.preview else ""}
 
@@ -181,7 +190,16 @@ class Setup:
             raise ValueError("Выберите непустой текстовый файл.")
         self.preview = {"id": uuid4().hex, "text": fragment, "authorize": authorize}
 
-    async def submit(self, key, preview_id=""):
+    async def submit(self, key, preview_id="", retry_of=""):
+        if retry_of and self.test_task == retry_of:
+            job = await asyncio.to_thread(self.module.jobs.get, retry_of)
+            if job["state"] not in {"failed", "succeeded", "interrupted", "expired", "cancelled", "needs_review"}:
+                raise ValueError("Дождитесь завершения текущей проверки.")
+            # Publish the new dispatch key before submission. A replay keeps this key.
+            key = uuid4().hex
+            await self.store(test=key, task="")
+            self.test_key, self.test_task = key, ""
+
         prompt, authorize = TEST_PROMPT, None
         if preview_id:
             if not self.preview or self.preview["id"] != preview_id:
@@ -195,5 +213,8 @@ class Setup:
             await self.store(test=key)
             self.test_key = key
         result = await self.module.submit(key, prompt, authorize=authorize)
+        if not preview_id and result["task_id"] != self.test_task:
+            await self.store(task=result["task_id"])
+            self.test_task = result["task_id"]
         self.preview = None
         return result

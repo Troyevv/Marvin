@@ -9,7 +9,8 @@ import traceback
 from pathlib import Path
 from unittest.mock import patch
 
-from PySide6.QtCore import QCoreApplication
+from PySide6.QtCore import QCoreApplication, Qt
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from control_center_capture import click, visual_item
@@ -61,8 +62,22 @@ def capture(*args):
         wait(lambda: page().property("step") == "key")
         win.resize(470, 350)
         shot("minimum-key")
+        click(win, "setupRuntimeKey")
+        QTest.keyClick(win, Qt.Key.Key_A)
+        secret = visual_item(win, "setupRuntimeKey")
+        assert secret.property("text") == "a"
+        QTest.keyClick(win, Qt.Key.Key_Backspace)
+        assert visual_item(win, "pageScroll").property("contentY") > 0
+        shot("minimum-key-field")
         win.resize(1920, 1080)
         shot("marvin-key")
+        secret = visual_item(win, "setupRuntimeKey")
+        secret.setProperty("text", "synthetic-test-field")
+        click(win, "setupBack")
+        wait(lambda: page().property("step") == "account")
+        assert secret.property("text") == ""
+        click(win, "setupHasNumber")
+        wait(lambda: page().property("step") == "key")
         click(win, "pauseSetup")
         wait(lambda: win.property("page") == "overview")
         win.go("settings", "", 0)

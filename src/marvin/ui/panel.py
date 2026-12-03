@@ -495,6 +495,9 @@ class RuntimePanel(QObject):
 
     def display(self, data):
         data["modules"] = module_rows(data["modules"])
+        recent_progress = self.snapshot.get("onboarding", {})
+        if data.get("onboarding", {}).get("revision", 0) < recent_progress.get("revision", 0):
+            data["onboarding"] = recent_progress
         if data != self.snapshot:
             self.snapshot = data
             self.changed.emit()
@@ -675,6 +678,8 @@ class RuntimePanel(QObject):
         if self.start_action("onboarding"):
             def received(value):
                 self.last_status = 0
+                self.snapshot = {**self.snapshot, "onboarding": value}
+                self.changed.emit()
                 self.setupMoved.emit(value)
             self.request("onboarding", dict(step=step, action=action), received, trusted=True)
 
@@ -752,7 +757,7 @@ class RuntimePanel(QObject):
             if data.get("task_id"):
                 self.codexSetupTask.emit(data["task_id"])
         self.request("codex_setup", dict(action=action, path=value if action in {"select", "remove", "preview"} else "",
-                                        key=value if action == "send" else uuid4().hex), received, trusted=True)
+                                        key=value if action in {"send", "repeat_test"} else uuid4().hex), received, trusted=True)
 
     codexSetupTask = Signal(str)
 

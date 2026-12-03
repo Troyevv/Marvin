@@ -233,7 +233,7 @@ ApplicationWindow {
     function firstSetup() {
         if (setupChecked || !visible || !panel.state.onboarding) return;
         setupChecked = true;
-        if (["new", "active"].includes(panel.state.onboarding.mode)) go("onboarding");
+        if (panel.state.onboarding.auto_open && ["new", "active"].includes(panel.state.onboarding.mode)) go("onboarding");
     }
     onVisibleChanged: firstSetup()
     Connections { target: panel; function onChanged() { shell.firstSetup() } }
