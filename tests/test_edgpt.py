@@ -488,7 +488,10 @@ list(ingest_file(s,1,Path(sys.argv[2])))
 
             await registry.change("edgpt", True)
             await wait_count(1)
-            task = jobs.get(module.metrics["import_id"])
+            # Raw records are committed before directory reconciliation finishes.
+            async with asyncio.timeout(5):
+                while (task := jobs.get(module.metrics["import_id"]))["state"] == "running":
+                    await asyncio.sleep(0.01)
             self.assertEqual(
                 (task["kind"], task["checkpoint"], task["total"], task["state"]),
                 ("edgpt_import", 1, 1, "succeeded"),

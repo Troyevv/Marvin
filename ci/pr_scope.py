@@ -33,7 +33,8 @@ def document(path):
 def plan(paths):
     full = not paths
     domains = set()
-    ui = cockpit = False
+    visuals = set()
+    shared_ui = cockpit = wire = False
     for name in paths:
         path = PurePosixPath(name)
         if document(name):
@@ -42,6 +43,7 @@ def plan(paths):
             domain = path.parts[2]
             if domain in DOMAINS:
                 domains.add(domain)
+                wire |= path.stem in {"tools", "events", "subscriptions", "transport"}
                 cockpit |= domain == "edgpt" and (
                     path.stem in {"live", "live_cards", "tracking", "player_labels", "page_views"}
                     or "locales" in path.parts
@@ -50,14 +52,23 @@ def plan(paths):
                     full = True
                 continue
             if domain == "ui":
-                ui = True
-                domains.update(DOMAINS)
+                pages = {"GameplayPage.qml": "edgpt", "EdSources.qml": "edgpt",
+                         "DesktopPage.qml": "desktop", "CodexPage.qml": "codex",
+                         "DotDiscoveries.qml": "dot", "DotRequests.qml": "dot"}
+                if path.parent == PurePosixPath("src/marvin/ui/qml") and path.name in pages:
+                    surface = pages[path.name]
+                    domains.add(surface)
+                    visuals.add(surface)
+                else:
+                    shared_ui = True
+                    domains.update(DOMAINS)
                 continue
         if path.parent == PurePosixPath("tests") and path.suffix == ".py":
             owners = {d for d, files in DOMAIN_TESTS.items() if path.stem in files}
             if owners:
                 domains.update(owners)
-                ui |= path.stem in UI_TESTS
+                if path.stem in UI_TESTS:
+                    visuals.update(owners)
                 cockpit |= path.stem == "test_edgpt_cockpit"
                 continue
         full = True
@@ -69,8 +80,12 @@ def plan(paths):
         if selected == consumers:
             break
         selected = consumers
+    if shared_ui or full:
+        visuals.update(DOMAINS)
+        visuals.add("shared")
     code = bool(domains) or full
-    return dict(code=code, full=full, ui=ui or full, cockpit=cockpit or ui or full,
+    return dict(code=code, full=full, ui=bool(visuals), visuals=sorted(visuals),
+                wire=wire or full, cockpit=cockpit or "edgpt" in visuals,
                 system="system" in domains, package=full, domains=sorted(selected))
 
 def changed(base, head):
@@ -109,12 +124,12 @@ def check_documents(paths):
 
 if __name__ == "__main__":
     base = os.environ.get("BASE_SHA")
-    paths = changed(base, "HEAD") if base else []
+    paths = changed(base, os.environ.get("DIFF_HEAD") or "HEAD") if base else []
     result = plan(paths)
     if not result["code"]:
         check_documents(paths)
     print(json.dumps(result))
     with open(os.environ["GITHUB_OUTPUT"], "a") as out:
         print("plan=" + json.dumps(result, separators=(",", ":")), file=out)
-        clients = ["0.0.13", "0.0.21"] if result["full"] or result["ui"] else ["0.0.21"]
+        clients = ["0.0.13", "0.0.21"] if result["wire"] or result["ui"] else ["0.0.21"]
         print("clients=" + json.dumps(clients), file=out)

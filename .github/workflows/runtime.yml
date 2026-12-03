@@ -7,6 +7,13 @@ on:
       comparison_base:
         description: Optional base SHA for a scope timing experiment (empty runs full acceptance)
         type: string
+      comparison_head:
+        description: Optional historical head SHA for a timing experiment against comparison_base
+        type: string
+      cold_uv:
+        description: Disable setup-uv dependency cache restores for this experiment
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       revision:
@@ -35,12 +42,15 @@ jobs:
           persist-credentials: false
       - id: plan
         env:
+          DIFF_HEAD: ${{ inputs.comparison_head }}
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || inputs.comparison_base }}
         run: |
-          if [[ -n "$BASE_SHA" ]]; then
-            [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]
-            if ! git cat-file -e "$BASE_SHA^{commit}"; then git fetch --no-tags --depth=1 origin "$BASE_SHA"; fi
-          fi
+          if [[ -n "$DIFF_HEAD" && -z "$BASE_SHA" ]]; then exit 1; fi
+          for commit in "$BASE_SHA" "$DIFF_HEAD"; do
+            if [[ -z "$commit" ]]; then continue; fi
+            [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
+            if ! git cat-file -e "$commit^{commit}"; then git fetch --no-tags --depth=1 origin "$commit"; fi
+          done
           python -m unittest discover -s ci -v
           python ci/pr_scope.py
 
@@ -57,6 +67,8 @@ jobs:
         with:
           ref: ${{ inputs.revision || github.sha }}
       - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: ${{ !inputs.cold_uv }}
       - run: uv sync --locked --python 3.12
       - name: Start legacy runtimes and R1.6 on the same disposable Windows profile
         shell: pwsh
@@ -88,6 +100,8 @@ jobs:
           ref: ${{ inputs.revision || github.sha }}
           path: 'Marvin исходники'
       - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: ${{ !inputs.cold_uv }}
       - name: Install locked environment
         working-directory: 'Marvin исходники'
         run: uv sync --locked --python 3.12
@@ -157,7 +171,7 @@ jobs:
           MARVIN_TEST_CAPTURE_CONNECTION: ${{ runner.temp }}/transport
         run: uv run --no-sync python ci/suite.py runtime
       - name: Verify native window and MCP delivery receipt
-        if: runner.os == 'Windows' && matrix.client == '0.0.21' && !fromJSON(needs.scope.outputs.plan).ui
+        if: runner.os == 'Windows' && matrix.client == '0.0.21' && !contains(fromJSON(needs.scope.outputs.plan).visuals, 'dot')
         working-directory: 'Marvin исходники'
         env:
           QT_QPA_PLATFORM: windows
@@ -192,21 +206,21 @@ jobs:
           path: ${{ runner.temp }}/transport
           if-no-files-found: warn
       - name: Render EDGPT telemetry in both profiles on Windows
-        if: fromJSON(needs.scope.outputs.plan).ui && runner.os == 'Windows' && matrix.client == '0.0.13'
+        if: contains(fromJSON(needs.scope.outputs.plan).visuals, 'edgpt') && runner.os == 'Windows' && matrix.client == '0.0.13'
         working-directory: 'Marvin исходники'
         env:
           QT_QPA_PLATFORM: windows
           QT_QUICK_BACKEND: software
         run: uv run --no-sync python tests/edgpt_sources_capture.py "${{ runner.temp }}/edgpt-sources"
       - name: Publish EDGPT telemetry screenshots
-        if: fromJSON(needs.scope.outputs.plan).ui && runner.os == 'Windows' && matrix.client == '0.0.13'
+        if: contains(fromJSON(needs.scope.outputs.plan).visuals, 'edgpt') && runner.os == 'Windows' && matrix.client == '0.0.13'
         uses: actions/upload-artifact@v4
         with:
           name: EDGPT-Windows-1920x1080
           path: ${{ runner.temp }}/edgpt-sources/*.png
           if-no-files-found: error
       - name: Capture full-size Dot pages in both native profiles
-        if: fromJSON(needs.scope.outputs.plan).ui && runner.os == 'Windows' && matrix.client == '0.0.13'
+        if: contains(fromJSON(needs.scope.outputs.plan).visuals, 'dot') && runner.os == 'Windows' && matrix.client == '0.0.13'
         working-directory: 'Marvin исходники'
         env:
           QT_QPA_PLATFORM: windows
@@ -214,27 +228,27 @@ jobs:
           QT_SCALE_FACTOR: '1'
         run: uv run --no-sync python tests/dot_visual_capture.py "${{ runner.temp }}/dot-pages"
       - name: Publish full-size Dot screenshots
-        if: fromJSON(needs.scope.outputs.plan).ui && runner.os == 'Windows' && matrix.client == '0.0.13'
+        if: contains(fromJSON(needs.scope.outputs.plan).visuals, 'dot') && runner.os == 'Windows' && matrix.client == '0.0.13'
         uses: actions/upload-artifact@v4
         with:
           name: R1.6-Dot-1920x1080
           path: ${{ runner.temp }}/dot-pages
           if-no-files-found: error
       - name: Record both native Daily Briefing profiles
-        if: ${{ !cancelled() && fromJSON(needs.scope.outputs.plan).ui && runner.os == 'Windows' && matrix.client == '0.0.13' }}
+        if: ${{ !cancelled() && contains(fromJSON(needs.scope.outputs.plan).visuals, 'dot') && runner.os == 'Windows' && matrix.client == '0.0.13' }}
         working-directory: 'Marvin исходники'
         env:
           QT_QPA_PLATFORM: windows
         run: uv run --no-sync --with pillow --with pywinauto --with imageio-ffmpeg python tests/briefing_windows.py "${{ runner.temp }}/briefings"
       - name: Publish Daily Briefing videos
-        if: always() && fromJSON(needs.scope.outputs.plan).ui && runner.os == 'Windows' && matrix.client == '0.0.13'
+        if: always() && contains(fromJSON(needs.scope.outputs.plan).visuals, 'dot') && runner.os == 'Windows' && matrix.client == '0.0.13'
         uses: actions/upload-artifact@v4
         with:
           name: R1.6-Windows-Briefings
           path: ${{ runner.temp }}/briefings
           if-no-files-found: warn
       - name: Capture Codex states and diagnostics in both native Windows profiles
-        if: fromJSON(needs.scope.outputs.plan).ui && runner.os == 'Windows' && matrix.client == '0.0.13'
+        if: contains(fromJSON(needs.scope.outputs.plan).visuals, 'codex') && runner.os == 'Windows' && matrix.client == '0.0.13'
         working-directory: 'Marvin исходники'
         env:
           QT_QPA_PLATFORM: windows
@@ -242,28 +256,28 @@ jobs:
           MARVIN_CODEX_CAPTURES: ${{ runner.temp }}/codex-captures
         run: uv run --no-sync python tests/visual/codex.py
       - name: Record automatic and manual checks in both Windows profiles
-        if: fromJSON(needs.scope.outputs.plan).ui && runner.os == 'Windows' && matrix.client == '0.0.13'
+        if: contains(fromJSON(needs.scope.outputs.plan).visuals, 'codex') && runner.os == 'Windows' && matrix.client == '0.0.13'
         working-directory: 'Marvin исходники'
         env:
           QT_QPA_PLATFORM: windows
           QT_QUICK_BACKEND: software
         run: uv run --no-sync --with imageio-ffmpeg python tests/visual/codex_connection.py "${{ runner.temp }}/codex-connection"
       - name: Publish Codex connection recordings and observed stages
-        if: fromJSON(needs.scope.outputs.plan).ui && runner.os == 'Windows' && matrix.client == '0.0.13'
+        if: contains(fromJSON(needs.scope.outputs.plan).visuals, 'codex') && runner.os == 'Windows' && matrix.client == '0.0.13'
         uses: actions/upload-artifact@v4
         with:
           name: R1.5-Windows-Codex-connection
           path: ${{ runner.temp }}/codex-connection
           if-no-files-found: error
       - name: Publish full-resolution Codex screenshots
-        if: fromJSON(needs.scope.outputs.plan).ui && runner.os == 'Windows' && matrix.client == '0.0.13'
+        if: contains(fromJSON(needs.scope.outputs.plan).visuals, 'codex') && runner.os == 'Windows' && matrix.client == '0.0.13'
         uses: actions/upload-artifact@v4
         with:
           name: R1.5-Windows-Codex-1920x1080
           path: ${{ runner.temp }}/codex-captures/*.png
           if-no-files-found: error
       - name: Capture native Windows control center and verify MCP delivery
-        if: fromJSON(needs.scope.outputs.plan).ui && runner.os == 'Windows' && matrix.client == '0.0.13'
+        if: contains(fromJSON(needs.scope.outputs.plan).visuals, 'shared') && runner.os == 'Windows' && matrix.client == '0.0.13'
         working-directory: 'Marvin исходники'
         timeout-minutes: 17
         shell: pwsh
@@ -280,7 +294,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Copy-Item "$env:RUNNER_TEMP/display.json" "$env:RUNNER_TEMP/control-center/identity/display.json"
       - name: Measure pre-iteration baseline on the same Windows desktop
-        if: fromJSON(needs.scope.outputs.plan).ui && runner.os == 'Windows' && matrix.client == '0.0.13' && github.event.pull_request.number == 27
+        if: contains(fromJSON(needs.scope.outputs.plan).visuals, 'shared') && runner.os == 'Windows' && matrix.client == '0.0.13' && github.event.pull_request.number == 27
         working-directory: 'Marvin исходники'
         shell: pwsh
         env:
@@ -297,7 +311,7 @@ jobs:
           uv run --no-sync --with pillow python "$baseline/tests/control_center_capture.py" --measure-only "$env:RUNNER_TEMP/control-center/baseline"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Publish Windows visual evidence
-        if: always() && fromJSON(needs.scope.outputs.plan).ui && runner.os == 'Windows' && matrix.client == '0.0.13'
+        if: always() && contains(fromJSON(needs.scope.outputs.plan).visuals, 'shared') && runner.os == 'Windows' && matrix.client == '0.0.13'
         uses: actions/upload-artifact@v4
         with:
           name: R1.4-Windows-QML
@@ -319,7 +333,7 @@ jobs:
 
   first-opening:
     needs: scope
-    if: fromJSON(needs.scope.outputs.plan).ui
+    if: contains(fromJSON(needs.scope.outputs.plan).visuals, 'shared')
     runs-on: windows-latest
     timeout-minutes: 12
     env:
@@ -336,6 +350,8 @@ jobs:
           ref: ${{ inputs.revision || github.sha }}
           path: 'Marvin исходники'
       - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: ${{ !inputs.cold_uv }}
       - run: uv sync --locked --python 3.12
       - name: Record first opening from the Windows notification area
         run: uv run --no-sync --with pillow --with pywinauto --with imageio-ffmpeg python tests/first_open_windows.py "$env:RUNNER_TEMP/desktop/first-open"
@@ -384,7 +400,7 @@ jobs:
 
   response-windows:
     needs: scope
-    if: fromJSON(needs.scope.outputs.plan).ui
+    if: contains(fromJSON(needs.scope.outputs.plan).visuals, 'dot')
     runs-on: windows-latest
     timeout-minutes: 10
     env:
@@ -396,6 +412,8 @@ jobs:
         with:
           ref: ${{ inputs.revision || github.sha }}
       - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: ${{ !inputs.cold_uv }}
       - run: uv sync --locked --python 3.12
       - name: Record both native profiles and exercise progressive MCP delivery
         run: uv run --no-sync --with pillow --with imageio-ffmpeg python tests/control_center_capture.py "${{ runner.temp }}/response"
@@ -420,7 +438,7 @@ jobs:
 
   external-overlay:
     needs: scope
-    if: fromJSON(needs.scope.outputs.plan).ui
+    if: contains(fromJSON(needs.scope.outputs.plan).visuals, 'dot')
     runs-on: windows-latest
     timeout-minutes: 10
     env:
@@ -431,6 +449,8 @@ jobs:
         with:
           ref: ${{ inputs.revision || github.sha }}
       - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: ${{ !inputs.cold_uv }}
       - run: uv sync --locked --python 3.12
       - name: Verify Dot replies above a separate focused application
         run: uv run --no-sync --with pillow python tests/dot_reply_desktop.py "${{ runner.temp }}/public-overlay"
@@ -444,9 +464,10 @@ jobs:
 
   desktop:
     needs: scope
-    if: fromJSON(needs.scope.outputs.plan).ui
+    if: contains(fromJSON(needs.scope.outputs.plan).visuals, 'desktop')
     uses: ./.github/workflows/desktop-capture.yml
     with:
+      cold_uv: ${{ inputs.cold_uv || false }}
       revision: ${{ inputs.revision || github.sha }}
 
   cockpit:
@@ -454,15 +475,17 @@ jobs:
     if: fromJSON(needs.scope.outputs.plan).cockpit
     uses: ./.github/workflows/edgpt-cockpit.yml
     with:
+      cold_uv: ${{ inputs.cold_uv || false }}
       revision: ${{ inputs.revision || github.sha }}
 
   portable:
     needs: scope
-    if: fromJSON(needs.scope.outputs.plan).system || fromJSON(needs.scope.outputs.plan).ui
+    if: fromJSON(needs.scope.outputs.plan).system || contains(fromJSON(needs.scope.outputs.plan).visuals, 'shared')
     uses: ./.github/workflows/r18-acceptance.yml
     with:
+      cold_uv: ${{ inputs.cold_uv || false }}
       revision: ${{ inputs.revision || github.sha }}
-      frame: ${{ fromJSON(needs.scope.outputs.plan).ui }}
+      frame: ${{ contains(fromJSON(needs.scope.outputs.plan).visuals, 'shared') }}
       system: ${{ fromJSON(needs.scope.outputs.plan).system }}
 
   package:
@@ -470,6 +493,7 @@ jobs:
     if: fromJSON(needs.scope.outputs.plan).package && !inputs.revision
     uses: ./.github/workflows/windows-package.yml
     with:
+      cold_uv: ${{ inputs.cold_uv || false }}
       revision: ${{ inputs.revision || github.sha }}
 
   gate:

@@ -153,6 +153,7 @@ def record(profile, output, assistant, peer_hwnd):
     with socket.socket() as port_probe:
         port_probe.bind(("127.0.0.1", 0))
         port = port_probe.getsockname()[1]
+    started = time.monotonic()
     process = subprocess.Popen([sys.executable, "-I", "-m", "marvin", "--profile", str(profile), "--port", str(port)],
                                creationflags=subprocess.CREATE_NO_WINDOW)
     stop, ready = threading.Event(), threading.Event()
@@ -168,7 +169,18 @@ def record(profile, output, assistant, peer_hwnd):
         def main_window():
             return next((h for h in visible_windows()
                          if win32process.GetWindowThreadProcessId(h)[1] == pid and win32gui.GetWindowText(h) == assistant.upper() + " · Центр управления"), None)
-        hwnd = until(main_window, 45)
+        try:
+            hwnd = until(main_window, 45)
+        except TimeoutError:
+            info["expected_ui_pid"] = pid
+            info["runtime_exit_code"] = process.poll()
+            info["ui_pid_at_timeout"] = panel_pid()
+            info["elapsed_since_launch_s"] = round(time.monotonic() - started, 2)
+            info["visible_ui_windows"] = [
+                {"class": win32gui.GetClassName(h), "title": win32gui.GetWindowText(h)}
+                for h in visible_windows() if win32process.GetWindowThreadProcessId(h)[1] == pid
+            ]
+            raise
         time.sleep(8)
         style = win32gui.GetWindowLong(hwnd, wc.GWL_STYLE)
         info["style"] = hex(style & 0xffffffff)

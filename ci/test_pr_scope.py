@@ -21,6 +21,9 @@ class RoutingTests(unittest.TestCase):
         self.assertFalse(route["ui"])
         self.assertTrue(plan(["src/marvin/edgpt/live.py"])["cockpit"])
         self.assertTrue(plan(["src/marvin/ui/qml/ConnectionPage.qml"])["ui"])
+        page = plan(["src/marvin/ui/qml/CodexPage.qml"])
+        self.assertEqual(page["visuals"], ["codex"])
+        self.assertFalse(page["cockpit"])
         for path in ("src/marvin/edgpt/schema.py", "src/marvin/core/jobs.py",
                      "src/marvin/mcp/gateway.py", "ci/suite.py", "uv.lock", "packaging/windows-package.ps1"):
             self.assertTrue(plan([path])["full"])

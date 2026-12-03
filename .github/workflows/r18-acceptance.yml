@@ -3,6 +3,9 @@ on:
   workflow_dispatch:
   workflow_call:
     inputs:
+      cold_uv:
+        type: boolean
+        default: false
       revision:
         type: string
         required: true
@@ -28,6 +31,8 @@ jobs:
         with:
           ref: ${{ inputs.revision || github.sha }}
       - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: ${{ !inputs.cold_uv }}
       - name: Build and start the portable Windows distribution
         shell: pwsh
         run: ./packaging/windows-acceptance.ps1

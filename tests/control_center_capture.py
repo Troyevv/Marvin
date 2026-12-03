@@ -284,7 +284,7 @@ def capture_panel(channel, access, profile, focus, shutdown, token, opened=None)
         wait(
             lambda: any(
                 m["name"] == "edgpt" and m["state"] == "stopped"
-                for m in panel.snapshot["modules"]
+                for m in panel.snapshot.get("modules", ())
             )
         )
         assert not panel.access.enabled("edgpt")

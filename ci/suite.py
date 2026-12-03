@@ -31,7 +31,7 @@ if __name__ == "__main__":
         suite = loader.loadTestsFromName(WIRE[5])
     elif mode == "runtime":
         plan = json.loads(os.environ["PR_PLAN"])
-        if plan["full"] or plan["ui"]:
+        if plan["full"] or "shared" in plan["visuals"]:
             suite = loader.discover(str(TESTS))
         else:
             files = COMMON.union(*(DOMAIN_TESTS[d] for d in plan["domains"]))
@@ -39,6 +39,12 @@ if __name__ == "__main__":
     else:
         raise ValueError(mode)
     result = unittest.TextTestRunner(verbosity=2, durations=10).run(suite)
-    if mode != "runtime" and result.skipped:
-        raise SystemExit(f"Mandatory client scenarios skipped: {result.skipped}")
+    unavailable = {"requires official tunnel-client", "official Codex and OpenSSL",
+                   "official Codex CLI 0.173.0", "online official release download"}
+    if os.name == "nt":
+        unavailable.add("disposable Windows runner")
+    missed = [(case.id(), reason) for case, reason in result.skipped
+              if mode != "runtime" or reason in unavailable]
+    if missed:
+        raise SystemExit(f"Mandatory scenarios skipped: {missed}")
     sys.exit(not result.wasSuccessful() or result.testsRun == 0)

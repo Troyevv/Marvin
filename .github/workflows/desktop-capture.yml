@@ -3,6 +3,9 @@ on:
   workflow_dispatch:
   workflow_call:
     inputs:
+      cold_uv:
+        type: boolean
+        default: false
       revision:
         type: string
         required: true
@@ -22,6 +25,8 @@ jobs:
         with:
           ref: ${{ inputs.revision || github.sha }}
       - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: ${{ !inputs.cold_uv }}
       - run: uv sync --locked --python 3.12
       - name: Capture physical pixels through the Gateway and native consent window
         shell: pwsh
@@ -73,6 +78,8 @@ jobs:
         with:
           ref: ${{ inputs.revision || github.sha }}
       - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: ${{ !inputs.cold_uv }}
       - run: uv sync --locked --python 3.12
       - name: Review full-size Desktop surfaces with a real Gateway request
         run: uv run --locked --with pillow python tests/control_center_capture.py "${{ runner.temp }}/visual"

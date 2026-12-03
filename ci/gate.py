@@ -6,11 +6,12 @@ def verify(needs, release_build=False):
     if needs["scope"]["result"] != "success":
         raise ValueError("Scope calculation did not succeed")
     plan = json.loads(needs["scope"]["outputs"]["plan"])
+    visuals = set(plan["visuals"])
     expected = {
         "scope": True, "runtime": plan["code"], "policy-compatibility": plan["full"],
-        "first-opening": plan["ui"], "response-windows": plan["ui"],
-        "external-overlay": plan["ui"], "desktop": plan["ui"], "cockpit": plan["cockpit"],
-        "portable": plan["system"] or plan["ui"], "package": plan["package"] and not release_build,
+        "first-opening": "shared" in visuals, "response-windows": "dot" in visuals,
+        "external-overlay": "dot" in visuals, "desktop": "desktop" in visuals, "cockpit": plan["cockpit"],
+        "portable": plan["system"] or "shared" in visuals, "package": plan["package"] and not release_build,
     }
     if expected.keys() != needs.keys():
         raise ValueError(f"Unexpected job set: {expected.keys() ^ needs.keys()}")

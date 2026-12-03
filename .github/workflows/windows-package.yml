@@ -14,6 +14,9 @@ on:
         type: string
   workflow_call:
     inputs:
+      cold_uv:
+        type: boolean
+        default: false
       revision:
         required: true
         type: string
@@ -46,6 +49,8 @@ jobs:
           python-version: '3.12'
           architecture: x64
       - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: ${{ !inputs.cold_uv }}
       - name: Install the locked test environment
         run: uv sync --locked --python 3.12
       - name: Verify Windows Server 2022 packaging and native compatibility

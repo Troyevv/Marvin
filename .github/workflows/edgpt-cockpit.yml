@@ -3,6 +3,9 @@ on:
   workflow_dispatch:
   workflow_call:
     inputs:
+      cold_uv:
+        type: boolean
+        default: false
       revision:
         type: string
         required: true
@@ -21,6 +24,8 @@ jobs:
         with:
           ref: ${{ inputs.revision || github.sha }}
       - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: ${{ !inputs.cold_uv }}
       - run: uv sync --locked --python 3.12
       - name: Record windowed and borderless background delivery with Dot and Codex disabled
         run: uv run --no-sync --with pillow python tests/cockpit_windows.py "$env:RUNNER_TEMP/cockpit"

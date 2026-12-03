@@ -63,12 +63,13 @@ def sidecar(db, source, path):
         info = path.stat()
         stamp = signature(info)
         # Equal size and timestamps do not imply equal bytes on Windows.
+        if info.st_size > MAX_RECORD:
+            raise InputError("Превышен предел размера снимка")
         with path.open("rb") as stream:
-            raw = stream.read(MAX_RECORD + 1)
-            if len(raw) > MAX_RECORD:
-                raise InputError("Превышен предел размера снимка")
+            raw = stream.read(info.st_size + 1)
             if (
-                signature(os.fstat(stream.fileno())) != stamp
+                len(raw) != info.st_size
+                or signature(os.fstat(stream.fileno())) != stamp
                 or signature(path.stat()) != stamp
             ):
                 raise InputError("Идёт перезапись")
