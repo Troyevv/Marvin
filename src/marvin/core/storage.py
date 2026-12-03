@@ -46,8 +46,15 @@ def snapshot(db, path):
         Path(name).unlink(missing_ok=True)
 
 
+def invalidate_restored_jobs(db):
+    """Keep the audit trail, but do not resume another session's authority."""
+    db.execute("UPDATE operations SET state='needs_review', decision_hash=NULL,error='restored_needs_review' "
+               "WHERE state IN ('awaiting_approval','approved','running')")
+    db.execute("UPDATE jobs SET state='interrupted',error='restored_needs_review' WHERE state IN ('queued','running')")
+
+
 class Store:
-    def __init__(self, profile: Path, name: str):
+    def __init__(self, profile: Path, name: str, *, migration_backup=True):
         if sql.sqlite_version_info < (3, 51, 3):
             raise RuntimeError(
                 f"Требуется SQLite 3.51.3+; обнаружена {sql.sqlite_version}"
@@ -73,7 +80,7 @@ class Store:
             self.db.execute("pragma synchronous=FULL")
             if name == "edgpt":
                 self.db.execute("pragma foreign_keys=ON")
-            if migrate_id or (version and version < len(migrations)):
+            if migration_backup and (migrate_id or (version and version < len(migrations))):
                 snapshot(
                     self.db,
                     profile
@@ -130,12 +137,7 @@ class Store:
                 stage = staged.db
                 if self.name == "core":
                     with stage:
-                        stage.execute(
-                            "UPDATE operations SET state='needs_review', decision_hash=NULL,error='restored_needs_review' WHERE state IN ('awaiting_approval','approved','running')"
-                        )
-                        stage.execute(
-                            "UPDATE jobs SET state='interrupted',error='restored_needs_review' WHERE state IN ('queued','running')"
-                        )
+                        invalidate_restored_jobs(stage)
                 if self.name == "dot":
                     from marvin.dot.service import prefs, put
 

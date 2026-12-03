@@ -12,7 +12,7 @@ ColumnLayout {
     readonly property bool desktop: shell.moduleId === "desktop"
     readonly property var tabs: system ? ["Оборудование", "Диски", "Процессы", "Автозагрузка", "Службы", "Приложения", "Сеть",
                                           "События"] : ed ? ["Сводка", "Корабль", "Материалы", "Миссии", "Сессии",
-                                                             "Источники", "Справочник"] : []
+                                                             "Источники", "Справочник", "Полёт"] : []
     Connections {
         target: shell
         function onModuleIdChanged() {
@@ -122,6 +122,12 @@ ColumnLayout {
         visible: active
         Layout.fillWidth: true
         sourceComponent: EdSources { module: detail.m }
+    }
+    Loader {
+        active: detail.ed && detail.tab === 7
+        visible: active
+        Layout.fillWidth: true
+        source: active ? "GameplayPage.qml" : ""
     }
     Notebook {
         visible: detail.ed && detail.tab === 6

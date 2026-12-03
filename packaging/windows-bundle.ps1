@@ -1,7 +1,8 @@
 param(
     [Parameter(Mandatory)][string]$Destination,
     [Parameter(Mandatory)][string]$Version,
-    [Parameter(Mandatory)][string]$Revision
+    [Parameter(Mandatory)][string]$Revision,
+    [ValidateSet("1.2.158", "1.2.161")][string]$VelopackVersion = "1.2.161"
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -37,7 +38,18 @@ try {
     $site = & $python -I -c "import sysconfig; print(sysconfig.get_path('purelib'))"
     $Version | Set-Content -LiteralPath "$site/marvin/VERSION.txt" -Encoding ascii
 
-    cmake -S packaging/launcher -B "$build/launcher" -A x64 "-DMARVIN_VERSION=$Version"
+    $sdk = Join-Path $build 'velopack'
+    $sdkArchive = "$sdk.zip"
+    $sdkHashes = @{
+        '1.2.161' = '31de8f2cf05a47bd5328a9f98b0c41aec1582156f6075f1058b26941f7f17c20'
+        '1.2.158' = '63438c5d87b01d93853d0259a0d86eefccea8347914bd84fb58edbb5a71e05da'
+    }
+    Invoke-WebRequest "https://github.com/velopack/velopack/releases/download/$VelopackVersion/velopack_libc_$VelopackVersion.zip" -OutFile $sdkArchive
+    if ((Get-FileHash $sdkArchive -Algorithm SHA256).Hash -ine $sdkHashes[$VelopackVersion]) {
+        throw 'Unexpected Velopack SDK digest'
+    }
+    Expand-Archive -LiteralPath $sdkArchive -DestinationPath $sdk
+    cmake -S packaging/launcher -B "$build/launcher" -A x64 "-DMARVIN_VERSION=$Version" "-DVELOPACK_SDK=$sdk"
     cmake --build "$build/launcher" --config Release
     cmake --install "$build/launcher" --config Release --prefix $Destination
     if (!(Test-Path "$runtime/msvcp140.dll")) { throw 'MSVC redistributable runtime is missing' }

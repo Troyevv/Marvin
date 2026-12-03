@@ -1,0 +1,185 @@
+"""Loaded only by the disposable packages built by windows-update-test.ps1."""
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+
+def attach():
+    import httpx
+    from marvin.updates import feed, service
+    from marvin.ui.panel import RuntimePanel
+    from PySide6.QtCore import QPointF, QTimer
+
+    lab = Path(os.environ["MARVIN_QA_RELEASES"])
+    evidence = Path(os.environ["MARVIN_QA_EVIDENCE"])
+    class Body(httpx.SyncByteStream):
+        def __init__(self, path):
+            self.path = path
+        def __iter__(self):
+            with self.path.open("rb") as stream:
+                while chunk := stream.read(262144):
+                    if stream.tell() % (4 * 1024**2) == 0:
+                        time.sleep(.08)
+                    yield chunk
+    def fixture(request):
+        if (lab / "offline").exists():
+            raise httpx.ConnectError("offline recovery test", request=request)
+        if request.url.host == "api.github.com":
+            version = (lab / "offer").read_text()
+            files = (lab / version).iterdir()
+            return httpx.Response(200, json=[dict(draft=False, prerelease="-preview." in version, tag_name=version,
+                                                   assets=[dict(name=p.name) for p in files])])
+        tag, name = request.url.path.split("/")[-2:]
+        return httpx.Response(200, stream=Body(lab / tag / name))
+    service.client = lambda: httpx.Client(transport=httpx.MockTransport(fixture))
+    def visible(item, name):
+        if item.objectName() == name and item.isVisible():
+            return item
+        for child in item.childItems():
+            found = visible(child, name)
+            if found is not None:
+                return found
+
+    original = RuntimePanel.display
+    def display(self, data):
+        original(self, data)
+        update = data.get("updates", {})
+        phase = update.get("phase")
+        if phase in {"download", "waiting", "error"} and self.window.property("page") == "settings":
+            path = evidence / (self.prefs.assistant + "-" + phase + ".png")
+            if not path.exists() and (phase != "download" or update.get("received")):
+                self.window.grabWindow().save(str(path))
+        command = lab / "panel-action"
+        if not command.exists():
+            return
+        action = command.read_text()
+        if action == "finish-local":
+            button = visible(self.window.contentItem(), "finishSetupLocal")
+            if self.window.property("page") == "onboarding" and button is not None and button.isEnabled():
+                command.unlink()
+                button.click()
+            return
+        if action == "pause-imported":
+            if not self.action:
+                self.window.go("onboarding", "", 0)
+                command.unlink()
+                self.setupStep("account", "pause")
+            return
+        if action.startswith("history-"):
+            _, scope, theme = action.split("-")
+            if getattr(self, "_qa_history_action", "") != action:
+                self._qa_history_action = action
+                self.preference("assistant", theme)
+                self.window.resize(1920, 1080)
+                self.updateAction("history", scope + "|||0|0")
+                self.window.go("releaseHistory", scope, 0)
+                return
+            page = update.get("historyPage") or {}
+            expected = update.get("target") if scope == "offer" else update.get("current")
+            if page.get("scope") != scope or page.get("version") != expected or not page.get("rows"):
+                return
+            if (evidence / (action + ".json")).exists():
+                return
+            (evidence / (action + ".json")).write_text(json.dumps(page, ensure_ascii=False), encoding="utf-8")
+            def capture_history():
+                assert self.window.grabWindow().save(str(evidence / (action + ".png")))
+                command.unlink()
+            QTimer.singleShot(500, capture_history)
+            return
+        self.window.go("settings", "", 4)
+        if action == "autostart":
+            command.unlink()
+            self.updateAction("autostart", "on")
+        elif action in {"preview", "stable"}:
+            command.unlink()
+            self.updateAction("channel", action.title())
+        elif action == "check":
+            command.unlink()
+            self.updateAction("check", "")
+        elif action == "confirm" and update.get("phase") == "available":
+            button = visible(self.window.contentItem(), "confirmMarvinUpdate")
+            if button is not None and button.property("visible"):
+                command.unlink()
+                (evidence / "offer.json").write_text(json.dumps(update, ensure_ascii=False), encoding="utf-8")
+                self.window.setMaximumWidth(8192)
+                self.window.setMaximumHeight(8192)
+                self.window.resize(1920, 1080)
+                theme = "marvin" if update["target"] == "v0.1.0" else "covas"
+                self.preference("assistant", theme)
+                def confirm():
+                    self.window.grabWindow().save(str(evidence / (theme + "-offer.png")))
+                    self.window.resize(470, 350)
+                    def compact():
+                        parent = button.parentItem()
+                        while parent is not None:
+                            if parent.property("contentHeight") is not None and parent.property("contentY") is not None:
+                                center = button.mapToItem(parent, QPointF(0, button.height()/2))
+                                parent.setProperty("contentY", min(max(0, parent.property("contentHeight") - parent.height()),
+                                                                   max(0, parent.property("contentY") + center.y() - parent.height()/2)))
+                            parent = parent.parentItem()
+                        QTimer.singleShot(200, finish)
+                    QTimer.singleShot(250, compact)
+                def finish():
+                    self.window.grabWindow().save(str(evidence / (theme + "-compact.png")))
+                    self.window.resize(1920, 1080)
+                    QTimer.singleShot(500, click)
+                def click():
+                    button.click()  # Normal Qt button activation, also on headless RDP desktops.
+                QTimer.singleShot(800, confirm)
+    RuntimePanel.display = display
+
+
+# A Start Menu recovery launch can receive Explorer's environment. Keep the
+# fixture paths inside the disposable QA package across that independent launch.
+config = Path(__file__).with_name("marvin-qa-paths.json")
+if __name__ != "__main__" and config.is_file():
+    paths = json.loads(config.read_bytes())
+    os.environ["MARVIN_QA_RELEASES"] = paths["release"]
+    os.environ["MARVIN_QA_EVIDENCE"] = paths["evidence"]
+
+# CPython processes site .pth before setting the arguments to -m. Arm only
+# when the packaged interpreter is inside a disposable QA installation.
+if os.environ.get("MARVIN_QA_RELEASES") and "marvinapp" in str(sys.executable).lower():
+    attach()
+
+
+def instrument_worker(namespace):
+    """Test-only synchronization at the real NTFS rename and rollback boundaries."""
+    lab = Path(os.environ["MARVIN_QA_RELEASES"])
+    original_move = namespace["move"]
+    original_rollback = namespace["rollback"]
+
+    def barrier(name):
+        (lab / name).touch()
+        for _ in range(1800):
+            if (lab / (name + "-continue")).exists():
+                return
+            time.sleep(.1)
+        raise TimeoutError(name)
+
+    def move(source, destination, **options):
+        original_move(source, destination, **options)
+        if source == namespace["PROFILE"] and destination.name == "profile" and not (lab / "profile-gap-continue").exists():
+            barrier("profile-gap")
+
+    def rollback(txn, state):
+        if state["new"]["version"] == "v0.1.1-preview.1" and not (lab / "automatic-rollback-continue").exists():
+            barrier("automatic-rollback")
+        if state["new"]["version"] == "v0.1.1-preview.2" and not (lab / "partial-install-continue").exists():
+            barrier("partial-install")
+        return original_rollback(txn, state)
+
+    namespace.update(move=move, rollback=rollback)
+
+
+if __name__ == "__main__":
+    # Only the lab packages receive instrumentation. The ordinary release never
+    # imports the fixture or accepts a barrier controlled by an environment flag.
+    path = Path(sys.argv[1])
+    source = path.read_text(encoding="utf-8")
+    entry = 'if __name__ == "__main__":'
+    assert source.count(entry) == 1
+    path.write_text(source.replace(entry, entry + "\n    from marvin_update_qa import instrument_worker\n    instrument_worker(globals())"),
+                    encoding="utf-8")

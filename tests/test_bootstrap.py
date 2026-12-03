@@ -181,10 +181,15 @@ class BootstrapTest(unittest.TestCase):
             next(m["state"] for m in state["modules"] if m["name"] == "system"),
             "stopped",
         )
-        history = ipc.request(self.profile, "audit", cursor=0)
-        self.assertTrue(
-            any(item["event"] == "module.disabled" for item in history["items"])
-        )
+        cursor = 0
+        while True:
+            history = ipc.request(self.profile, "audit", cursor=cursor)
+            if any(item["event"] == "module.disabled" and item["object_id"] == "system"
+                   for item in history["items"]):
+                break
+            self.assertIsNotNone(history["next_cursor"], "Missing persisted System disable event")
+            self.assertGreater(history["next_cursor"], cursor)
+            cursor = history["next_cursor"]
 
     def test_ui_restart_replays_only_accepted_messages(self):
         from marvin.core.storage import Outbox, Store

@@ -50,6 +50,7 @@ jobs:
         id: package
         shell: pwsh
         env:
+          MARVIN_UPDATE_PUBLIC_KEY: ${{ vars.MARVIN_UPDATE_PUBLIC_KEY }}
           VERSION: ${{ inputs.version }}
           REVISION: ${{ inputs.revision }}
         run: |

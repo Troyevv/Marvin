@@ -77,6 +77,27 @@ class ProfileTests(unittest.TestCase):
         recover_connection(self.root)
         self.assertEqual(json.loads((self.root / "settings.previous.json").read_bytes())["tunnel_id"], old.tunnel_id)
 
+    def test_update_waits_for_onboarding_writes(self):
+        host = SimpleNamespace(
+            profile=self.root, active=asyncio.Lock(), transitions={}, active_requests=0,
+            trial=Mock(), components=SimpleNamespace(worker=None), requests=None,
+            registry=SimpleNamespace(modules={"codex": SimpleNamespace(setup=SimpleNamespace(job=Mock()))}),
+            windows=SimpleNamespace(current=None), jobs=Mock(),
+        )
+        host.jobs.core.run.return_value = ""
+        host.trial.done.return_value = False
+        self.assertIn("подключения", Management.update_blocker(host))
+        host.trial.done.return_value = True
+        journal = self.root / "connection-commit.json"
+        journal.touch()
+        self.assertIn("перезапуск", Management.update_blocker(host))
+        journal.unlink()
+        job = host.registry.modules["codex"].setup.job
+        job.done.return_value = False
+        self.assertIn("Codex", Management.update_blocker(host))
+        job.done.return_value = True
+        self.assertEqual(Management.update_blocker(host), "")
+
     def test_optional_machine_component_waits_for_explicit_install(self):
         manager = Components(self.root)
         manager.explicit_install = True

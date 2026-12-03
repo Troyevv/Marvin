@@ -1,0 +1,462 @@
+"""Local cockpit presentation contract. Inputs are committed R2.2 projection facts."""
+
+from dataclasses import asdict, dataclass, field
+from typing import Literal
+
+from .player_labels import material, mission_goal, mission_name, utc_time
+from .player_labels import name as display_name
+
+Category = Literal[
+    "missions",
+    "navigation",
+    "warnings",
+    "combat",
+    "inventory",
+    "exploration",
+    "station",
+    "commander",
+]
+CATEGORIES = (
+    "missions",
+    "navigation",
+    "warnings",
+    "combat",
+    "inventory",
+    "exploration",
+    "station",
+    "commander",
+)
+LABELS = dict(
+    zip(
+        CATEGORIES,
+        (
+            "Миссии",
+            "Навигация",
+            "Предупреждения",
+            "Бой",
+            "Материалы",
+            "Исследования",
+            "Станции",
+            "Командир",
+        ),
+        strict=True,
+    )
+)
+
+
+def label(value, limit=96):
+    return " ".join(str(value).split())[:limit] if value is not None else ""
+
+
+def number(value, suffix=""):
+    if type(value) not in (int, float):
+        return "—"
+    return f"{value:,.2f}".rstrip("0").rstrip(".").replace(",", " ") + suffix
+
+
+def fact(name, value):
+    return {"label": name, "value": label(value)}
+
+
+@dataclass
+class Instrument:
+    kind: str
+    glyph: str
+    caption: str = ""
+    value: str = ""
+    unit: str = ""
+    state: str = ""
+    tone: str = "normal"
+    readings: list = field(default_factory=list)
+    nodes: list = field(default_factory=list)
+    ratio: float | None = None
+    threshold: float | None = None
+    destination: str = ""
+    quantity: int | float | None = None
+
+
+@dataclass
+class Card:
+    category: Category
+    title: str
+    detail: str = ""
+    facts: list = field(default_factory=list)
+    current: int | None = None
+    total: int | None = None
+    priority: int = 1
+
+    instrument: Instrument | None = None
+
+    def view(self):
+        return {**asdict(self), "category_name": LABELS[self.category]}
+
+    def wire(self, change):
+        return {
+            **self.view(),
+            "version": 1,
+            "id": change["id"] + "/" + self.category,
+            "scope": change["scope"],
+            "session": change["session"],
+            "revision": change["revision"],
+            "source": change["provenance"],
+            "journal": change["journal"],
+            "observed_at": change["provenance"]["observed_at"],
+            "category_name": LABELS[self.category],
+            "live": change["live_eligible"],
+        }
+
+
+STATUS = {
+    "active": "В работе",
+    "complete": "Готова к сдаче",
+    "completed": "Миссия сдана",
+    "failed": "Миссия провалена",
+    "abandoned": "Отказ от миссии",
+    "no_longer_active": "Вне списка активных",
+}
+ROUTE = {
+    "plotted": "Маршрут проложен",
+    "unverified_origin": "Начало маршрута не подтверждено",
+    "cleared": "Маршрут отменён",
+    "arrived": "Прибытие",
+    "en_route": "На маршруте",
+    "off_route": "Отклонение от маршрута",
+    "relocated": "Маршрут прерван перемещением",
+    "stale_plan": "План маршрута устарел",
+    "ship_changed": "Маршрут прерван сменой корабля",
+}
+
+
+def mission_card(data, action="", previous=None):
+    progress = data.get("objective_progress") or {}
+    title = mission_name(data) or (
+        "Боевое задание" if data.get("KillCount") is not None else "Задание командира"
+    )
+    current, total = progress.get("confirmed"), progress.get("required")
+    status = STATUS.get(data.get("status"), "Обновление миссии")
+    if action == "MissionAccepted":
+        status = "Миссия принята"
+    elif action == "MissionRedirected":
+        status = "Новое назначение"
+    elif action == "CargoDepot" and current is not None:
+        status = "Цель поставки выполнена" if current == total else "Поставка"
+    goal = mission_goal(data)
+    facts = [fact("Цель", goal)] if goal else []
+    if total is not None:
+        confirmed = number(current)
+        if previous is not None and previous.get("confirmed") is not None:
+            confirmed = number(previous["confirmed"]) + " → " + confirmed
+        facts += [
+            fact("Зачтено / цель", confirmed + " / " + number(total)),
+            fact("Осталось", number(progress.get("remaining"))),
+        ]
+    if progress.get("reason") == "journal_has_no_per_kill_mission_credit":
+        status += " · Journal не сообщает зачёт убийств"
+    for name, value in (
+        (
+            "Назначение",
+            data.get("NewDestinationSystem") or data.get("DestinationSystem"),
+        ),
+        (
+            "Станция назначения",
+            data.get("NewDestinationStation")
+            or data.get("DestinationStation")
+            or data.get("DestinationSettlement"),
+        ),
+        (
+            "Награда",
+            number(data["Reward"], " CR") if data.get("Reward") is not None else None,
+        ),
+        ("Сдача", data.get("observed_handover")),
+        ("Срок", utc_time(data.get("Expiry")) or None),
+    ):
+        if name in {"Назначение", "Станция назначения", "Сдача"}:
+            value = display_name(value)
+        if value:
+            facts.append(fact(name, value))
+    readings = []
+    if current is not None and previous and previous.get("confirmed") is not None:
+        readings.append(fact("Было", number(previous["confirmed"])))
+    if progress.get("remaining") is not None:
+        readings.append(fact("Осталось", number(progress["remaining"])))
+    for f in facts:
+        if f["label"] in ("Награда", "Сдача", "Станция назначения", "Цель"):
+            readings.append(f)
+    unknown = progress.get("reason") == "journal_has_no_per_kill_mission_credit"
+    state = (status.split(" · ")[0] + " · зачёт неизвестен") if unknown else status
+    mode = data.get("status")
+    tone = (
+        "caution"
+        if unknown
+        else "success"
+        if mode in {"complete", "completed"}
+        or (current is not None and current == total)
+        else "danger"
+        if mode in {"failed", "abandoned"}
+        else "normal"
+    )
+    hud = Instrument(
+        "objective",
+        "crosshair" if progress.get("unit") == "kills" else "flag",
+        "ЗАЧТЕНО" if total is not None else "",
+        ("?" if unknown else number(current)) if total is not None else "",
+        "/ " + number(total) if total is not None else "",
+        state,
+        tone,
+        readings[:4],
+    )
+    return Card("missions", title, status, facts, current, total, 2, hud)
+
+
+def route_nodes(stops, current):
+    # Project actual nearby stops onto the two axes with the largest coordinate span.
+    if not isinstance(stops, list) or not stops:
+        return []
+    start = max(0, min((current or 0) - 1, len(stops) - 5))
+    sample = stops[start : start + 5]
+    from .tracking import coordinate
+
+    points = [coordinate(stop) for stop in sample]
+    axes = []
+    if all(p is not None for p in points):
+        spans = [
+            max(p[i] for p in points) - min(p[i] for p in points) for i in range(3)
+        ]
+        axes = sorted(range(3), key=lambda i: -spans[i])[:2]
+    nodes = []
+    for i, stop in enumerate(sample):
+        x, y = (i / max(1, len(sample) - 1), 0.5)
+        if axes:
+            a, b = axes
+            x = (
+                (points[i][a] - min(p[a] for p in points)) / spans[a]
+                if spans[a]
+                else 0.5
+            )
+            y = (
+                (points[i][b] - min(p[b] for p in points)) / spans[b]
+                if spans[b]
+                else 0.5
+            )
+        nodes.append(
+            {
+                "x": x,
+                "y": y,
+                "index": start + i,
+                "final": start + i == len(stops) - 1,
+                "name": label(stop.get("StarSystem"), 40),
+            }
+        )
+    return nodes
+
+
+def route_card(data, jump=False):
+    status = data.get("status")
+    system = display_name(data.get("StarSystem"))
+    dest = display_name((data.get("destination") or {}).get("StarSystem"))
+    title = (
+        system
+        if jump and system
+        else ROUTE.get(status, "Гиперпрыжок" if jump else "Маршрут")
+    )
+    detail = ROUTE.get(status, "Гиперпрыжок") if jump else dest
+    facts = []
+    if jump:
+        facts.append(fact("Прыжок", number(data.get("JumpDist"), " св. л.")))
+    current, total = data.get("jump_index"), data.get("total_jumps")
+    if jump or total is not None:
+        facts.extend(
+            [
+                fact("Прыжок / всего", number(current) + " / " + number(total)),
+                fact("Осталось прыжков", number(data.get("remaining_jumps"))),
+            ]
+        )
+    if jump or data.get("destination"):
+        facts.extend(
+            [
+                fact("Пройдено", number(data.get("flown_ly"), " св. л.")),
+                fact(
+                    "По маршруту осталось",
+                    number(data.get("remaining_route_ly"), " св. л."),
+                ),
+                fact(
+                    "Напрямую до цели",
+                    number(data.get("direct_to_destination_ly"), " св. л."),
+                ),
+            ]
+        )
+    if dest and jump:
+        detail += " · " + dest
+    if data.get("route_length_ly") is not None:
+        facts.append(fact("Длина плана", number(data["route_length_ly"], " св. л.")))
+    if data.get("FuelLevel") is not None:
+        facts.append(fact("Топливо", number(data["FuelLevel"], " т")))
+    metric = (
+        number(current)
+        if total is not None
+        else number(data.get("JumpDist"))
+        if jump
+        else ""
+    )
+    unit = "/ " + number(total) if total is not None else "св. л." if jump else ""
+    tone = (
+        "success"
+        if status == "arrived"
+        else "caution"
+        if status
+        in {
+            "off_route",
+            "unverified_origin",
+            "stale_plan",
+            "cleared",
+            "relocated",
+            "ship_changed",
+        }
+        else "normal"
+    )
+    telemetry = []
+    for key, name, suffix in (
+        ("remaining_route_ly", "Осталось", " св. л."),
+        ("flown_ly", "Пройдено", " св. л."),
+        ("FuelLevel", "Топливо", " т"),
+        ("direct_to_destination_ly", "Напрямую", " св. л."),
+        ("route_length_ly", "Длина плана", " св. л."),
+        ("JumpDist", "Прыжок", " св. л."),
+    ):
+        if data.get(key) is not None:
+            telemetry.append(fact(name, number(data[key], suffix)))
+    hud = Instrument(
+        "route",
+        "rocket-launch",
+        "ПРЫЖОК" if total is not None else "ДАЛЬНОСТЬ" if jump else "",
+        metric,
+        unit,
+        ROUTE.get(status, "Гиперпрыжок"),
+        tone,
+        telemetry,
+        route_nodes(data.get("stops"), current),
+    )
+    if data.get("remaining_jumps") is not None:
+        hud.state += " · осталось " + number(data["remaining_jumps"])
+    hud.destination = dest
+    return Card("navigation", title, detail, facts, current, total, 2, hud)
+
+
+def activity_card(change):
+    d, a, section = change["details"], change["action"], change["section"]
+    if section == "combat" and a in {"Bounty", "FactionKillBond", "CapShipBond"}:
+        amount = d.get("TotalReward", d.get("Reward"))
+        candidates = d.get("candidate_missions", [])
+        facts = [fact("Награда", number(amount, " CR"))]
+        if display_name(d.get("VictimFaction")):
+            facts.append(fact("Фракция цели", display_name(d["VictimFaction"])))
+        links = [fact(title, goal) for title, goal in d.get("named_candidates", ())]
+        facts.extend(links)
+        status = (
+            "Зачёт в миссию не подтверждён"
+            if candidates
+            else "Награда зарегистрирована"
+        )
+        hud = Instrument(
+            "bounty",
+            "crosshair",
+            "НАГРАДА",
+            number(amount),
+            "CR",
+            status,
+            "caution" if candidates else "normal",
+            links[:2] or facts[1:],
+        )
+        if len(links) > 2:
+            hud.state += f" · ещё в хронологии: {len(links) - 2}"
+        hud.quantity = amount if type(amount) in (float, int) else None
+        return Card("combat", "Боевая награда", status, facts, instrument=hud)
+    if (
+        section == "inventory"
+        and d.get("container", "").startswith("materials")
+        and "delta" in d
+    ):
+        delta = d["delta"]
+        stock = fact("В запасе", number(d.get("count")))
+        hud = Instrument(
+            "stock",
+            "cube",
+            "ИЗМЕНЕНИЕ",
+            ("+" if delta > 0 else "") + number(delta),
+            "ед.",
+            "Получено" if delta > 0 else "Израсходовано",
+            "success" if delta > 0 else "normal",
+            [stock],
+        )
+        hud.quantity = delta
+        return Card(
+            "inventory",
+            material(d.get("item")) or "Материал",
+            "Материалы",
+            [fact("Изменение", number(delta)), stock],
+            instrument=hud,
+        )
+    if section == "exploration" and a in {
+        "ScanOrganic",
+        "SellOrganicData",
+        "CodexEntry",
+    }:
+        if a == "ScanOrganic":
+            state = {
+                "Log": "Первый образец",
+                "Sample": "Образец взят",
+                "Analyse": "Анализ завершён",
+            }.get(d.get("ScanType"), "Органическое сканирование")
+            hud = Instrument(
+                "scan",
+                "pulse",
+                state=state,
+                tone="success" if d.get("ScanType") == "Analyse" else "normal",
+            )
+            return Card(
+                "exploration",
+                display_name(d.get("Species_Localised")) or "Органический образец",
+                state,
+                instrument=hud,
+            )
+        return Card(
+            "exploration",
+            "Проданы биоданные" if a == "SellOrganicData" else "Запись Кодекса",
+            display_name(d.get("Name_Localised")),
+            instrument=Instrument(
+                "discovery",
+                "planet",
+                state=display_name(d.get("Name_Localised")) or "Наблюдение записано",
+                tone="success",
+            ),
+        )
+    if section == "visits" and a in {"Docked", "Undocked", "CarrierJump"}:
+        state = {
+            "Docked": "Стыковка завершена",
+            "Undocked": "Выход со станции",
+            "CarrierJump": "Перемещение авианосцем",
+        }[a]
+        title = (
+            display_name(d.get("StationName"))
+            or display_name(d.get("StarSystem"))
+            or state
+        )
+        return Card(
+            "station" if a != "CarrierJump" else "navigation",
+            title,
+            state,
+            instrument=Instrument(
+                "dock",
+                "rocket" if a == "CarrierJump" else "crosshair",
+                state=state,
+                tone="success" if a == "Docked" else "normal",
+                destination=label(d.get("StarSystem")) if d.get("StationName") else "",
+            ),
+        )
+    if a == "Promotion" and section == "state":
+        return Card(
+            "commander",
+            "Повышение ранга",
+            instrument=Instrument("rank", "flag", state="Новый ранг", tone="success"),
+        )
+    return None

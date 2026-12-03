@@ -33,7 +33,15 @@ class SystemDiagnostics(System):
         self.changed = asyncio.Event()
         self.jobs, self.bus, self.probe = context.jobs, context.bus, context.probe
         if self.jobs and self.probe:
+            from .file_service import Files
+            self.files = Files(self)
             self.jobs.register_handler(KIND, self.execute)
+
+    def health(self):
+        status = super().health()
+        if hasattr(self, "files"):
+            status["file_folder"] = str(self.files.scope.root or "")
+        return status
 
     async def start(self):
         await super().start()
@@ -49,6 +57,8 @@ class SystemDiagnostics(System):
             self.delivery = None
         if self.jobs and self.probe:
             await asyncio.to_thread(self.jobs.cancel_provider, KIND)
+            await asyncio.to_thread(self.jobs.cancel_provider, "system_disk_scan")
+            self.files.scope.select(None)
 
     async def deliver_observations(self):
         def publish(item):
@@ -88,7 +98,12 @@ class SystemDiagnostics(System):
         if self.probe and self.jobs:
             from .tools import register
 
+            from .file_tools import register as register_files
             register(gateway, self)
+            register_files(gateway, self.files)
+
+    def bind_operations(self, ops):
+        ops.register_provider("file_changes", self.files.operations)
 
     def check(self, category, epoch=None):
         if self.state != "running" or self.store is None:

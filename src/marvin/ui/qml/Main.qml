@@ -385,7 +385,7 @@ ApplicationWindow {
                                 height:43
                                 text: frame.width<585 ? "" : modelData[1]
                                 glyph: modelData[2]; hint:modelData[1]
-                                selected:shell.page===modelData[0]; variant:"ghost"
+                                selected:(shell.page === "releaseHistory" ? "settings" : shell.page) === modelData[0]; variant:"ghost"
                                 ink:selected ? Theme.blue : Theme.muted
                                 onClicked:shell.go(modelData[0])
                                 contentItem: RowLayout {
@@ -526,6 +526,7 @@ ApplicationWindow {
                                         tasks: "Tasks.qml",
                                         history: "History.qml",
                                         onboarding: "OnboardingPage.qml",
+                                        releaseHistory: "ReleaseHistory.qml",
                                         settings: "SettingsPage.qml"
                                     })[shell.page]
                                 }

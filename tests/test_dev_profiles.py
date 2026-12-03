@@ -59,7 +59,8 @@ class DevProfiles(unittest.TestCase):
         self.git("switch", "--detach", "HEAD")
         self.assertNotIn(profiles.branch_profile(self.checkout), (a, b))
         installed = profiles.profile_home() / "user"
-        for path in (installed, installed / "test", installed.parent):
+        for path in (installed, installed / "test", installed.parent, installed.parent / "installed" / "user",
+                     installed.parent / "updates" / "stage"):
             with self.assertRaises(ValueError):
                 profiles.dev_destination(path)
         env = dict(os.environ, MARVIN_DEV_CHECKOUT=str(self.checkout))

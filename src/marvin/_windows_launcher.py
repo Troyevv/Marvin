@@ -29,7 +29,8 @@ def launch():
             return 68
         except Exception:
             traceback.print_exc(file=log)
-            show_error(f"Не удалось запустить Marvin.\n\n{log_path}")
+            if not os.environ.get("MARVIN_UPDATE_PROBE"):
+                show_error(f"Не удалось запустить Marvin.\n\n{log_path}")
             return 67
     return 0
 

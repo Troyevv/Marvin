@@ -35,8 +35,12 @@ from marvin.dot.proactive import Correlation as EventCorrelation, Effort, Catego
 from marvin.dot.delegation import Task as DelegatedTask, Reason
 from marvin.dot.contracts import Contract
 from marvin.core.markers import Scope, Slot, Value
-from marvin.core.operations import Operation
+from marvin.core.operations import Operation, Plan
 from datetime import datetime
+
+class ProbeOperation(Operation, title="Operation"):
+    plan: Plan
+
 
 class Fact(Contract):
     name: str
@@ -97,9 +101,10 @@ def register(mcp, service, requests, probe):
     @mcp.guarded("dot_proactive", annotations=WRITE, conditions=(("prepare plan","operations","additional"),))
     async def dot_propose_probe_operation(correlation: EventCorrelation, reason: Annotated[str,Field(min_length=1,max_length=240)],
                                          scope: Scope, slots: Annotated[list[Slot],Field(min_length=1,max_length=2)],
-                                         value: Value) -> Operation:
+                                         value: Value) -> ProbeOperation:
         """Prepare one reversible Windows acceptance marker plan for this event. Only A/B in the fixed test registry locations. Machine scope allows one slot. No execution. One event binds one immutable plan and digest. Local approval required."""
-        return await asyncio.to_thread(engine.propose_probe,correlation,reason,scope,slots,value)
+        op = await asyncio.to_thread(engine.propose_probe,correlation,reason,scope,slots,value)
+        return ProbeOperation.model_validate(op, from_attributes=True)
 
     @mcp.guarded("dot_delegate", annotations=READ)
     async def dot_get_delegation_availability(correlation: EventCorrelation) -> DelegationAvailability:

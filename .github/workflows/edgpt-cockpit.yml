@@ -1,0 +1,39 @@
+name: EDGPT cockpit
+on:
+  pull_request:
+    paths:
+      - 'src/marvin/edgpt/**'
+      - 'src/marvin/ui/**'
+      - 'src/marvin/core/ipc.py'
+      - 'src/marvin/runtime.py'
+      - 'tests/cockpit_*.py'
+      - '.github/workflows/edgpt-cockpit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  flight:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    env:
+      PYTHONUTF8: '1'
+      QT_QPA_PLATFORM: windows
+      MARVIN_NO_PAUSE: '1'
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync --locked --python 3.12
+      - name: Record windowed and borderless background delivery with Dot and Codex disabled
+        run: uv run --no-sync --with pillow python tests/cockpit_windows.py "$env:RUNNER_TEMP/cockpit"
+      - name: Capture route instruments and EDGPT tracker in both profiles
+        run: |
+          foreach ($name in @("marvin","covas")) {
+            uv run --no-sync --with pillow python tests/cockpit_visual.py $name "$env:RUNNER_TEMP/cockpit"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: EDGPT-cockpit-Windows
+          path: ${{ runner.temp }}/cockpit/*.png
+          if-no-files-found: warn
