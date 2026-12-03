@@ -33,7 +33,7 @@ concurrency:
 
 jobs:
   scope:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 3
     outputs:
       plan: ${{ steps.plan.outputs.plan }}
@@ -56,7 +56,7 @@ jobs:
         if: ${{ !inputs.revision }}
         env:
           TESTED_MERGE: ${{ github.sha }}
-        run: python packaging/check-release-notes.py
+        run: python3 packaging/check-release-notes.py
       - id: plan
         env:
           LEGACY_REVISION: ${{ inputs.legacy_revision || false }}
@@ -69,8 +69,8 @@ jobs:
             [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
             if ! git cat-file -e "$commit^{commit}"; then git fetch --no-tags --depth=1 origin "$commit"; fi
           done
-          python -m unittest discover -s "${{ inputs.revision && inputs.revision != github.sha && '.ci-harness/ci' || 'ci' }}" -v
-          python "${{ inputs.revision && inputs.revision != github.sha && '.ci-harness/ci/pr_scope.py' || 'ci/pr_scope.py' }}"
+          python3 -m unittest discover -s "${{ inputs.revision && inputs.revision != github.sha && '.ci-harness/ci' || 'ci' }}" -v
+          python3 "${{ inputs.revision && inputs.revision != github.sha && '.ci-harness/ci/pr_scope.py' || 'ci/pr_scope.py' }}"
 
   policy-compatibility:
     needs: scope
@@ -549,18 +549,20 @@ jobs:
       cold_uv: ${{ inputs.cold_uv || false }}
 
   gate:
-    name: PR gate
+    # A manual diff replay on a PR head must never supply the required check.
+    name: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'PR gate' || 'Acceptance gate' }}
     if: always()
     needs: [scope, runtime, policy-compatibility, first-opening, response-windows, external-overlay, desktop, cockpit, portable, package, updater]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 2
     steps:
       - uses: actions/checkout@v6
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+          sparse-checkout: ci
       - name: Verify the selected checks on this revision
         env:
           NEEDS: ${{ toJSON(needs) }}
           RELEASE_BUILD: ${{ inputs.revision != '' }}
-        run: python ci/gate.py
+        run: python3 ci/gate.py

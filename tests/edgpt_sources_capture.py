@@ -86,6 +86,7 @@ def states(root):
         stdout=subprocess.DEVNULL,
     )
     captured = {}
+    progress = {}
     appended = None
     live_events = (
         "StartJump",
@@ -105,6 +106,7 @@ def states(root):
                 time.sleep(0.05)
                 continue
             c = next(m["collector"] for m in data["modules"] if m["name"] == "edgpt")
+            progress = {key: c.get(key) for key in ("total", "done", "complete", "records", "damaged")}
             if c.get("total") == 48 and 22 <= c["done"] < 45 and not c["complete"]:
                 captured.setdefault("import", data)
             if c.get("complete") and c["records"] == 48 * 601 and appended is None:
@@ -130,9 +132,12 @@ def states(root):
                 )
                 captured["live"] = data
                 break
-            time.sleep(0.07)
+            # The live events are appended by this driver. Once the intermediate
+            # frame is captured, polling the entire runtime 14 times/s competes
+            # with SQLite ingestion without yielding any additional evidence.
+            time.sleep(.5 if "import" in captured else .07)
         if set(captured) != {"import", "live"}:
-            raise RuntimeError(str(captured.keys()))
+            raise RuntimeError(f"Missing EDGPT phases: captured={list(captured)}, last={progress}, appended={appended is not None}")
         uri = (profile / "edgpt.sqlite").as_uri() + "?mode=ro"
         with closing(sqlite3.connect(uri, uri=True)) as db:
             for data in captured.values():

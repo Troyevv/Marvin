@@ -38,6 +38,9 @@ def measure(repo, run_id, push=None):
                 raise ValueError(f"{j['name']} is still {j['status']}")
             finished[j["name"]] = j["completed_at"]
             rows.append((attempt, j))
+    # Older timing replays used the same name as PRs. New replays publish a
+    # distinct context so they cannot authorize merging a matching PR head.
+    gate_name = "Acceptance gate" if "Acceptance gate" in finished else "PR gate"
     result = []
     for attempt, j in rows:
         # Dependencies for the PR CI DAG. The shared portable build precedes ARM.
@@ -48,14 +51,14 @@ def measure(repo, run_id, push=None):
             ready = max(ready, earlier["scope"])
         if j["name"] == "portable / windows11" and "portable / package" in earlier:
             ready = max(ready, earlier["portable / package"])
-        if j["name"] == "PR gate" and earlier:
+        if j["name"] == gate_name and earlier:
             ready = max(ready, max(earlier.values()))
         result.append(dict(job=j["name"], attempt=attempt, result=j["conclusion"],
                            wait_s=max(0, seconds(ready, j["started_at"])),
                            exec_s=max(0, seconds(j["started_at"], j["completed_at"]))))
-    if "PR gate" not in finished:
-        raise ValueError("No completed PR gate")
-    end = finished["PR gate"]
+    if gate_name not in finished:
+        raise ValueError("No completed gate")
+    end = finished[gate_name]
     return dict(run=run_id, sha=run["head_sha"], event=run["event"], result=run["conclusion"],
                 created=run["created_at"], gate=end,
                 event_to_gate_s=seconds(run["created_at"], end),

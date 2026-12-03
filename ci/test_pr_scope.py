@@ -49,6 +49,9 @@ class RoutingTests(unittest.TestCase):
                             ("runtime", "skipped"), ("package", "success")):
             with self.subTest(job=job, result=result), self.assertRaises(ValueError):
                 verify(needs | {job: {"result": result}})
+        with self.assertRaisesRegex(ValueError, "updater"):
+            update_route = route | {"updater": True}
+            verify(needs | {"scope": {"result": "success", "outputs": {"plan": json.dumps(update_route)}}})
         del needs["portable"]
         with self.assertRaises(ValueError):
             verify(needs)
