@@ -119,14 +119,15 @@ ColumnLayout {
                 Layout.fillWidth: true
                 grantName: "edgpt_read"
             }
-            SettingRow {
+            GrantRow {
                 Layout.fillWidth: true
-                title: "Вести личный справочник"
-                description: "Запись заметок · R2"
-                Switcher {
-                    enabled: false
-                    label: "Вести справочник"
-                }
+                grantName: "edgpt_game"
+                description: "Игровые проекции, история, отчёты и совместимые запросы."
+            }
+            GrantRow {
+                Layout.fillWidth: true
+                grantName: "edgpt_knowledge"
+                description: "Чтение и ведение заметок. Архивирование подтверждается отдельно."
             }
         }
     }

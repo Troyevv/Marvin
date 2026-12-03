@@ -11,7 +11,7 @@ from .projections import VERSION
 from .tracking import observation_id
 
 SECTIONS = {
-    "commander": ("commander", "statistics"),
+    "commander": ("commander", "statistics", "navigation"),
     "ships": ("ships", "modules", "damage_observations", "power_panel"),
     "fleet": ("fleet", "stored_modules", "fleet_snapshot", "storage_snapshot"),
     "inventory": (
@@ -114,7 +114,7 @@ class GameData:
             (*args, session) if session is not None else args,
         ).fetchone()
         if not row:
-            raise ValueError("unknown scope or session")
+            raise ValueError("not_found")
         pilot = db.execute(
             """SELECT p.* FROM pilots p JOIN journal_order j ON j.seq=p.seq
             JOIN observations o ON o.seq=p.seq WHERE p.edition=? AND o.source=? ORDER BY j.ordering DESC LIMIT 1""",
@@ -151,175 +151,161 @@ class GameData:
         if section not in SECTIONS:
             raise ValueError("unknown game section")
         with self.read() as (db, c):
-            ctx = self.scope_context(db, c, scope)
-            args = c["active"], scope
-            groups = SECTIONS[section]
-            items = []
-            envelope = self.envelope(db, c)
-            collector = envelope["collector"]
-            old = (
-                ctx["session_status"] != "open_observed"
-                or collector.get("game_running") is False
-                or collector["state"] in ("stopped", "degraded")
-            )
-            for r in db.execute(
-                "SELECT * FROM entities WHERE edition=? AND scope=? AND section IN ("
-                + ",".join("?" for _ in groups)
-                + ") ORDER BY section,owner,object",
-                (*args, *groups),
-            ):
-                kind, owner = r["section"], r["owner"]
-                if kind in {"navigation", "telemetry"} and owner != ctx["id"]:
-                    continue
-                if (
-                    kind
-                    in {"modules", "damage_observations", "power_panel", "passengers"}
-                    and owner != ctx["ship"]
-                ):
-                    continue
-                if kind == "ships" and r["object"] != ctx["ship"]:
-                    continue
-                quality = r["quality"]
-                if kind == "services" and (
-                    ctx["market"] != owner
-                    or not db.execute(
-                        """SELECT 1 FROM entities WHERE edition=? AND scope=? AND section='open_service'
-                       AND owner=? AND object=?""",
-                        (*args, ctx["id"], r["object"]),
-                    ).fetchone()
-                ):
-                    quality = "last_known"
-                p = self.provenance(db, r["seq"])
-                availability = None
-                if p["kind"] == "snapshot":
-                    s = db.execute(
-                        "SELECT status,latest FROM sidecars WHERE source=? AND name=?",
-                        (p["source"], p["filename"]),
-                    ).fetchone()
-                    availability = s["status"] if s else "unknown"
-                    if not s or s["status"] != "ok" or s["latest"] != p["seq"]:
-                        quality = "last_known"
-                items.append(
-                    {
-                        "kind": kind,
-                        "owner": owner,
-                        "key": r["object"],
-                        "value": wire(json.loads(r["data"])),
-                        "quality": quality,
-                        "freshness": "last_known"
-                        if old or quality == "last_known"
-                        else "observed",
-                        "source_status": availability,
-                        "field_observations": json.loads(r["field_sources"]),
-                        "provenance": p,
-                    }
-                )
-            if section in {"commander", "economy"}:
-                balance = db.execute(
-                    "SELECT * FROM balances WHERE edition=? AND scope=?", args
+            return self.read_state(db, c, scope, section)
+
+    def read_state(
+        self, db, c, scope, section, *, recent=True, limit=-1, offset=0, envelope=None
+    ):
+        ctx = self.scope_context(db, c, scope)
+        args = c["active"], scope
+        groups = SECTIONS[section]
+        items = []
+        envelope = envelope or self.envelope(db, c)
+        collector = envelope["collector"]
+        old = (
+            ctx["session_status"] != "open_observed"
+            or collector.get("game_running") is False
+            or collector.get("source_available") is False
+            or collector["state"] in ("stopped", "degraded")
+        )
+        cargo = "cargo/" + str(ctx["ship"]) + "/" + str(ctx["vehicle"])
+        # Page visible entities, the credit balance and container quantities together.
+        sql = (
+            """SELECT section,owner,object,data,seq,quality,field_sources,NULL AS delta
+                 FROM entities WHERE edition=? AND scope=? AND section IN ("""
+            + ",".join("?" for _ in groups)
+            + """)
+                 AND (section NOT IN ('navigation','telemetry') OR owner=?)
+                 AND (section NOT IN ('modules','damage_observations','power_panel','passengers') OR owner=?)
+                 AND (section!='ships' OR object=?)
+                 AND (section!='stock_snapshot' OR object NOT LIKE 'cargo/%' OR object=?)"""
+        )
+        if section == "commander":
+            sql += " AND (section != 'navigation' OR object='location')"
+        params = [*args, *groups, ctx["id"], ctx["ship"], ctx["ship"], cargo]
+        if section in {"commander", "economy"}:
+            sql += " UNION ALL SELECT 'balance','','',credits,seq,NULL,NULL,NULL FROM balances WHERE edition=? AND scope=?"
+            params.extend(args)
+        if section == "inventory":
+            sql += """ UNION ALL SELECT 'stock',container,item,count,seq,NULL,NULL,delta FROM stock
+                       WHERE edition=? AND scope=? AND (container NOT LIKE 'cargo/%' OR container=?)"""
+            params.extend((*args, cargo))
+        for r in db.execute(
+            sql + " ORDER BY section,owner,object LIMIT ? OFFSET ?",
+            (*params, limit, offset),
+        ):
+            kind, owner = r["section"], r["owner"]
+            if kind in {"balance", "stock"}:
+                balance = kind == "balance"
+                item = {
+                    "kind": kind,
+                    "value": r["data"],
+                    "quality": "partial" if r["data"] is None else "known",
+                    "unit": "CR"
+                    if balance
+                    else "t"
+                    if owner.startswith("cargo/")
+                    else "count",
+                    "provenance": self.provenance(db, r["seq"]),
+                    "reason": None,
+                }
+                if r["data"] is None:
+                    item["reason"] = (
+                        "missing_balance_or_transaction_amount"
+                        if balance
+                        else "unknown_baseline"
+                    )
+                if not balance:
+                    item.update(
+                        container=owner, item=r["object"], observed_delta=r["delta"]
+                    )
+                items.append(item)
+                continue
+            quality = r["quality"]
+            if kind == "services" and (
+                ctx["market"] != owner
+                or not db.execute(
+                    """SELECT 1 FROM entities WHERE edition=? AND scope=? AND section='open_service'
+                   AND owner=? AND object=?""",
+                    (*args, ctx["id"], r["object"]),
                 ).fetchone()
-                if balance:
-                    value = balance["credits"]
-                    items.append(
-                        {
-                            "kind": "balance",
-                            "value": value,
-                            "unit": "CR",
-                            "quality": "known" if value is not None else "partial",
-                            "reason": None
-                            if value is not None
-                            else "missing_balance_or_transaction_amount",
-                            "provenance": self.provenance(db, balance["seq"]),
-                        }
-                    )
-            if section == "inventory":
-                cargo = "cargo/" + str(ctx["ship"]) + "/" + str(ctx["vehicle"])
-                items = [
-                    i
-                    for i in items
-                    if not (
-                        i["kind"] == "stock_snapshot"
-                        and i["key"].startswith("cargo/")
-                        and i["key"] != cargo
-                    )
-                ]
-                for r in db.execute(
-                    """SELECT * FROM stock WHERE edition=? AND scope=? AND
-                       (container NOT LIKE 'cargo/%' OR container=?) ORDER BY container,item""",
-                    (*args, cargo),
-                ):
-                    items.append(
-                        {
-                            "kind": "stock",
-                            "container": r["container"],
-                            "item": r["item"],
-                            "value": r["count"],
-                            "observed_delta": r["delta"],
-                            "unit": "t"
-                            if r["container"].startswith("cargo/")
-                            else "count",
-                            "quality": "partial" if r["count"] is None else "known",
-                            "reason": "unknown_baseline"
-                            if r["count"] is None
-                            else None,
-                            "provenance": self.provenance(db, r["seq"]),
-                        }
-                    )
-            for item in items:
-                source = item["provenance"]
-                if "source_status" not in item and source["kind"] == "snapshot":
-                    sidecar = db.execute(
-                        "SELECT status,latest FROM sidecars WHERE source=? AND name=?",
-                        (source["source"], source["filename"]),
-                    ).fetchone()
-                    item["source_status"] = sidecar["status"] if sidecar else "unknown"
-                    if (
-                        not sidecar
-                        or sidecar["status"] != "ok"
-                        or sidecar["latest"] != source["seq"]
-                    ):
-                        item["quality"] = (
-                            "last_known"
-                            if item["quality"] == "known"
-                            else item["quality"]
-                        )
-                item.setdefault(
-                    "freshness",
-                    "last_known"
-                    if old or item["quality"] == "last_known"
+            ):
+                quality = "last_known"
+            p = self.provenance(db, r["seq"])
+            availability = None
+            if p["kind"] == "snapshot":
+                s = db.execute(
+                    "SELECT status,latest FROM sidecars WHERE source=? AND name=?",
+                    (p["source"], p["filename"]),
+                ).fetchone()
+                availability = s["status"] if s else "unknown"
+                if not s or s["status"] != "ok" or s["latest"] != p["seq"]:
+                    quality = "last_known"
+            items.append(
+                {
+                    "kind": kind,
+                    "owner": owner,
+                    "key": r["object"],
+                    "value": wire(json.loads(r["data"])),
+                    "quality": quality,
+                    "freshness": "last_known"
+                    if old or quality == "last_known"
                     else "observed",
-                )
-            recent = (
-                self._history(db, c, scope, HISTORY.get(section, ()), limit=20)
-                if section in HISTORY
-                else []
+                    "source_status": availability,
+                    "field_observations": json.loads(r["field_sources"]),
+                    "provenance": p,
+                }
             )
-            quality = (
-                "unknown"
-                if not items and not recent
-                else (
-                    "partial"
-                    if any(i["quality"] == "partial" for i in items)
-                    else "last_known"
-                    if old
-                    or (items and all(i["quality"] == "last_known" for i in items))
-                    else "known"
-                )
+        for item in items:
+            source = item["provenance"]
+            if "source_status" not in item and source["kind"] == "snapshot":
+                sidecar = db.execute(
+                    "SELECT status,latest FROM sidecars WHERE source=? AND name=?",
+                    (source["source"], source["filename"]),
+                ).fetchone()
+                item["source_status"] = sidecar["status"] if sidecar else "unknown"
+                if (
+                    not sidecar
+                    or sidecar["status"] != "ok"
+                    or sidecar["latest"] != source["seq"]
+                ):
+                    item["quality"] = (
+                        "last_known" if item["quality"] == "known" else item["quality"]
+                    )
+            item.setdefault(
+                "freshness",
+                "last_known" if old or item["quality"] == "last_known" else "observed",
             )
-            return {
-                **envelope,
-                "scope": scope,
-                "section": section,
-                "session": ctx["id"],
-                "session_status": ctx["session_status"],
-                "epoch_confirmed": ctx["epoch_confirmed"],
-                "ship_id": ctx["ship"],
-                "vehicle": ctx["vehicle"],
-                "quality": quality,
-                "reason": "no_observations" if quality == "unknown" else None,
-                "items": items,
-                "recent_history": recent,
-            }
+        recent = (
+            self._history(db, c, scope, HISTORY.get(section, ()), limit=20)
+            if recent and section in HISTORY
+            else []
+        )
+        quality = (
+            "unknown"
+            if not items and not recent
+            else (
+                "partial"
+                if any(i["quality"] == "partial" for i in items)
+                else "last_known"
+                if old or (items and all(i["quality"] == "last_known" for i in items))
+                else "known"
+            )
+        )
+        return {
+            **envelope,
+            "scope": scope,
+            "section": section,
+            "session": ctx["id"],
+            "session_status": ctx["session_status"],
+            "epoch_confirmed": ctx["epoch_confirmed"],
+            "ship_id": ctx["ship"],
+            "vehicle": ctx["vehicle"],
+            "quality": quality,
+            "reason": "no_observations" if quality == "unknown" else None,
+            "items": items,
+            "recent_history": recent,
+        }
 
     def _history(
         self,
@@ -329,6 +315,8 @@ class GameData:
         sections=(),
         *,
         session=None,
+        action=None,
+        object_id=None,
         start=None,
         end=None,
         limit=100,
@@ -336,13 +324,15 @@ class GameData:
     ):
         if type(offset) is not int or offset < 0:
             raise ValueError("negative offset")
-        query = self.change_select() + " WHERE h.edition=? AND h.scope=?"
-        args = [c["active"], scope]
+        query = self.change_select() + " WHERE h.edition=? AND h.scope=? AND h.seq<=?"
+        args = [c["active"], scope, c["revision"]]
         if sections:
             query += " AND h.section IN (" + ",".join("?" for _ in sections) + ")"
             args.extend(sections)
         for condition, value in (
             ("h.session=?", session),
+            ("h.action=?", action),
+            ("h.object=?", object_id),
             ("julianday(o.source_time)>=julianday(?)", start),
             ("julianday(o.source_time)<julianday(?)", end),
         ):
@@ -413,107 +403,113 @@ class GameData:
 
     def session_summary(self, scope, session):
         with self.read() as (db, c):
-            ctx = self.scope_context(db, c, scope, session)
-            args = (c["active"], scope, session)
-            sums = db.execute(
-                """SELECT sum(amount),count(amount) FROM ledger
-                               WHERE edition=? AND scope=? AND session=?""",
-                args,
-            ).fetchone()
-            counts = db.execute(
-                """SELECT section,count(*) FROM game_history WHERE edition=? AND scope=?
-                                 AND session=? GROUP BY section ORDER BY section""",
-                args,
+            return self.read_session_summary(db, c, scope, session)
+
+    def read_session_summary(self, db, c, scope, session):
+        ctx = self.scope_context(db, c, scope, session)
+        args = (c["active"], scope, session)
+        sums = db.execute(
+            """SELECT sum(amount),count(amount) FROM ledger
+                           WHERE edition=? AND scope=? AND session=?""",
+            args,
+        ).fetchone()
+        counts = db.execute(
+            """SELECT section,count(*) FROM game_history WHERE edition=? AND scope=?
+                             AND session=? GROUP BY section ORDER BY section""",
+            args,
+        )
+        first = self.provenance(db, ctx["first_seq"])
+        last = self.provenance(db, ctx["last_seq"])
+        duration = None
+        if ctx["closed"] == 1 and first["event"] in {
+            "NewCommander",
+            "LoadGame",
+            "Commander",
+        }:
+            try:
+                seconds = (
+                    datetime.fromisoformat(last["source_time"])
+                    - datetime.fromisoformat(first["source_time"])
+                ).total_seconds()
+                duration = seconds if seconds >= 0 else None
+            except (ValueError, TypeError, OverflowError):
+                pass
+        gaps = [
+            dict(r)
+            for r in db.execute(
+                """SELECT last_poll,resumed FROM observation_gaps
+            WHERE source=? AND julianday(last_poll)<=julianday(?) AND julianday(resumed)>=julianday(?)""",
+                (ctx["source"], last["source_time"], first["source_time"]),
             )
-            first = self.provenance(db, ctx["first_seq"])
-            last = self.provenance(db, ctx["last_seq"])
-            duration = None
-            if ctx["closed"] == 1 and first["event"] in {
-                "NewCommander",
-                "LoadGame",
-                "Commander",
-            }:
-                try:
-                    seconds = (
-                        datetime.fromisoformat(last["source_time"])
-                        - datetime.fromisoformat(first["source_time"])
-                    ).total_seconds()
-                    duration = seconds if seconds >= 0 else None
-                except (ValueError, TypeError, OverflowError):
-                    pass
-            gaps = [
-                dict(r)
-                for r in db.execute(
-                    """SELECT last_poll,resumed FROM observation_gaps
-                WHERE source=? AND julianday(last_poll)<=julianday(?) AND julianday(resumed)>=julianday(?)""",
-                    (ctx["source"], last["source_time"], first["source_time"]),
-                )
-            ]
-            return {
-                **self.envelope(db, c),
-                "scope": scope,
-                "session": session,
-                "session_status": ctx["session_status"],
-                "first": first,
-                "last": last,
-                "observed_events": ctx["event_count"],
-                "changes": dict(counts.fetchall()),
-                "duration_seconds": duration,
-                "duration_reason": "missing_or_inconsistent_boundary"
-                if duration is None
-                else None,
-                "known_net_credits": sums[0],
-                "known_transactions": sums[1],
-                "source_gaps": gaps,
-                "quality": "partial",
-                "reason": "observed_operations_only",
-            }
+        ]
+        return {
+            **self.envelope(db, c),
+            "scope": scope,
+            "session": session,
+            "session_status": ctx["session_status"],
+            "first": first,
+            "last": last,
+            "observed_events": ctx["event_count"],
+            "changes": dict(counts.fetchall()),
+            "duration_seconds": duration,
+            "duration_reason": "missing_or_inconsistent_boundary"
+            if duration is None
+            else None,
+            "known_net_credits": sums[0],
+            "known_transactions": sums[1],
+            "source_gaps": gaps,
+            "quality": "partial",
+            "reason": "observed_operations_only",
+        }
 
     def period_summary(self, scope, start, end):
         first, last = datetime.fromisoformat(start), datetime.fromisoformat(end)
         if not first.tzinfo or not last.tzinfo or first >= last:
             raise ValueError("expected a non-empty timezone-aware interval")
         with self.read() as (db, c):
-            self.scope_context(db, c, scope)
-            args = (c["active"], scope, start, end)
-            within = """ WHERE h.edition=? AND h.scope=? AND julianday(o.source_time)>=julianday(?)
-                       AND julianday(o.source_time)<julianday(?)"""
-            records = db.execute(
-                "SELECT h.section,count(*) FROM game_history h JOIN observations o ON o.seq=h.seq"
+            return self.read_period_summary(db, c, scope, start, end)
+
+    def read_period_summary(self, db, c, scope, start, end):
+        self.scope_context(db, c, scope)
+        args = (c["active"], scope, start, end)
+        within = """ WHERE h.edition=? AND h.scope=? AND julianday(o.source_time)>=julianday(?)
+                   AND julianday(o.source_time)<julianday(?)"""
+        records = db.execute(
+            "SELECT h.section,count(*) FROM game_history h JOIN observations o ON o.seq=h.seq"
+            + within
+            + " GROUP BY h.section",
+            args,
+        )
+        changes = dict(records.fetchall())
+        amounts = [
+            r[0]
+            for r in db.execute(
+                "SELECT h.amount FROM ledger h JOIN observations o ON o.seq=h.seq"
                 + within
-                + " GROUP BY h.section",
+                + " AND h.amount IS NOT NULL",
                 args,
             )
-            changes = dict(records.fetchall())
-            amounts = [
-                r[0]
-                for r in db.execute(
-                    "SELECT h.amount FROM ledger h JOIN observations o ON o.seq=h.seq"
-                    + within
-                    + " AND h.amount IS NOT NULL",
-                    args,
-                )
-            ]
-            sessions = [
-                r[0]
-                for r in db.execute(
-                    "SELECT DISTINCT h.session FROM game_history h JOIN observations o "
-                    "ON o.seq=h.seq" + within + " ORDER BY h.session",
-                    args,
-                )
-            ]
-            return {
-                **self.envelope(db, c),
-                "scope": scope,
-                "start": start,
-                "end": end,
-                "sessions_with_changes": sessions,
-                "changes": changes,
-                "known_net_credits": sum(amounts) if amounts else None,
-                "known_transactions": len(amounts),
-                "quality": "partial",
-                "reason": "observed_operations_only",
-            }
+        ]
+        sessions = [
+            r[0]
+            for r in db.execute(
+                "SELECT DISTINCT h.session FROM game_history h JOIN observations o "
+                "ON o.seq=h.seq" + within + " ORDER BY h.session",
+                args,
+            )
+        ]
+        return {
+            **self.envelope(db, c),
+            "scope": scope,
+            "start": start,
+            "end": end,
+            "sessions_with_changes": sessions,
+            "changes": changes,
+            "known_net_credits": sum(amounts) if amounts else None,
+            "known_transactions": len(amounts),
+            "quality": "partial",
+            "reason": "observed_operations_only",
+        }
 
     def coverage(self):
         from .coverage import registry

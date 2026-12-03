@@ -23,6 +23,52 @@ from marvin.core.markers import MarkerRegistry
 from marvin.ui.panel import RuntimePanel, file_decision_view
 
 
+class LocalConsentRoutingTest(unittest.TestCase):
+    def test_file_read_and_knowledge_archive_have_independent_local_decisions(self):
+        from marvin.mcp.access import LocalAccess
+        from marvin.mcp.window import PanelRequest
+
+        access = LocalAccess()
+        grants = {"edgpt_knowledge", "system_file_read"}
+        access.module("desktop", False)
+        access.configure(grants)
+        panel = Mock(access=access, capture_request=None, dialog={}, presented="")
+        panel.consent_id.side_effect = lambda: RuntimePanel.consent_id(panel)
+        panel.set_dialog.side_effect = lambda data: setattr(panel, "dialog", data)
+        def request(grant, identifier, payload):
+            return PanelRequest(version=1, id=identifier, grant=grant, epoch=access.require(grant),
+                                deadline=time.monotonic() + 60, payload=payload)
+
+        archive = request("edgpt_knowledge", "a" * 32, {"title": "Station", "revision": "2", "entry_id": "id"})
+        read = request("system_file_read", "b" * 32, {"file": "note.txt", "byte_range": "0 + 1"})
+        def dispatch(req):
+            panel.channel.recv_bytes.return_value = req.model_dump_json().encode()
+            RuntimePanel.dispatch_capture(panel)
+
+        dispatch(archive)
+        self.assertEqual(panel.dialog["archive"], archive.payload)
+        dispatch(read)
+        panel.reply_capture.assert_called_once_with(read, error="busy")
+        self.assertEqual(panel.capture_request, archive)
+        panel.presented = read.id
+        RuntimePanel.resolveCapture(panel, True)
+        panel.reply_capture.assert_called_with(archive, error="permission_denied")
+
+        dispatch(read)
+        self.assertEqual(panel.dialog["file"], read.payload["file"])
+        self.assertNotIn("archive", panel.dialog)
+        panel.presented = read.id
+        RuntimePanel.resolveCapture(panel, True)
+        panel.reply_capture.assert_called_with(read)
+
+        dispatch(archive)
+        panel.presented = archive.id
+        access.configure({"system_file_read"})
+        RuntimePanel.resolveCapture(panel, True)
+        panel.reply_capture.assert_called_with(archive, error="permission_denied")
+        self.assertFalse(panel.fixture.method_calls)
+
+
 class FileDecisionViewTest(unittest.TestCase):
     def test_native_identifiers_keep_all_digits_in_the_qml_view(self):
         plan = {

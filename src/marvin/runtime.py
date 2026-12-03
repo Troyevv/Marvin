@@ -454,6 +454,11 @@ class Management:
                     "briefing_ready": await asyncio.to_thread(self.requests.briefings.notice)
                         if getattr(self, "requests", None) and self.registry.modules["dot"].state == "running" else {},
                 }
+            case "edgpt_notebook":
+                module = self.registry.modules.get("edgpt")
+                if not hasattr(module, "read_notebook"):
+                    raise ValueError("source_unavailable")
+                return await asyncio.to_thread(module.read_notebook, cmd.text, cmd.archived, cmd.cursor)
             case "task_list":
                 return await asyncio.to_thread(
                     self.jobs.local_page, cmd.before, cmd.category

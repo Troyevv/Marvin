@@ -84,6 +84,7 @@ class RuntimePanel(QObject):
     dialogChanged = Signal()
     consentPainted = Signal()
     messageChanged = Signal()
+    notebookPage = Signal(str, "QVariantMap")
     taskPage = Signal("QVariantMap")
     historyReady = Signal("QVariantMap")
     answerWillUpdate = Signal(str)
@@ -1034,19 +1035,18 @@ class RuntimePanel(QObject):
             req = PanelRequest.model_validate_json(self.channel.recv_bytes(16384))
             try:
                 self.access.require(req.grant, req.epoch)
-                if (
-                    req.grant not in {"dot_image", "image", "desktop_capture", "system_file_read"}
-                    or (req.grant != "system_file_read" and not self.access.enabled("desktop"))
-                    or req.deadline <= time.monotonic()
-                ):
+                if req.deadline <= time.monotonic():
                     raise ValueError("timeout")
-                if self.dialog.get("kind") in {"plan", "capture"}:
+                if self.consent_id() or self.capture_request:
                     raise ValueError("busy")
-                details = {}
-                if req.grant == "system_file_read":
+                if req.grant == "edgpt_knowledge":
+                    details = dict(archive=req.payload)
+                elif req.grant == "system_file_read":
                     details = req.payload or {}
                     if not details.get("file") or not details.get("byte_range"):
                         raise ValueError("invalid_argument")
+                elif req.grant not in {"dot_image", "image", "desktop_capture"} or not self.access.enabled("desktop"):
+                    raise ValueError("timeout")
                 elif req.grant == "desktop_capture":
                     from marvin.desktop.windows import protect_consent
 
@@ -1089,7 +1089,7 @@ class RuntimePanel(QObject):
                 raise ValueError("timeout")
             if not allow or self.presented != req.id:
                 raise ValueError("permission_denied")
-            if req.grant == "system_file_read":
+            if req.grant in {"edgpt_knowledge", "system_file_read"}:
                 self.reply_capture(req)
                 return
             if req.grant == "desktop_capture":
@@ -1156,11 +1156,17 @@ class RuntimePanel(QObject):
         except ValueError as exc:
             self.reply_capture(req, error=str(exc))
         finally:
-            if req.grant != "desktop_capture":
+            if req.grant in {"image", "dot_image"}:
                 self.fixture.hide()
                 self.fixture.setProperty("challengeImage", "")
                 self.challenge = None
             self.set_dialog({})
+
+    @Slot(str, bool, str, str)
+    def readNotebook(self, request_id, archived, text, cursor):
+        self.request("edgpt_notebook", dict(archived=archived, text=text[:256], cursor=cursor or None),
+                     lambda page: self.notebookPage.emit(request_id,page),
+                     key="notebook-"+request_id,trusted=True)
 
     @Slot(int, str)
     def tasks(self, before, category):

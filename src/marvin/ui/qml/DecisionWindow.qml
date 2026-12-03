@@ -17,7 +17,7 @@ Window {
     readonly property string hive: plan.elevation ? "HKLM" : "HKCU"
     readonly property string heading: ({
                                            plan: "Подтверждение операции",
-                                           capture: "Разрешить передачу данных?",
+                                           capture: d.archive ? "Архивировать запись справочника?" : "Разрешить передачу данных?",
                                            result: ["approved", "running"].includes(d.state) ? "Выполнение операции" :
                                                                                                "Результат операции",
                                            message: "Ответ ChatGPT",
@@ -102,7 +102,7 @@ Window {
                 }
                 Txt {
                     text: dialog.operation ? "Система · локальное решение" : dialog.kind === "capture"
-                                             ? "Однократный запрос · Desktop" : "Локальная история"
+                                             ? (dialog.d.archive ? "EDGPT · личный справочник" : dialog.d.file ? "Однократный запрос · System" : "Однократный запрос · Desktop") : "Локальная история"
                     color: Theme.muted
                 }
             }
@@ -132,6 +132,13 @@ Window {
                 id: contents
                 width: scroll.width - 8
                 spacing: 14
+                Fact {
+                    visible: !!dialog.d.archive
+                    Layout.fillWidth: true
+                    label: "Запись · " + (dialog.d.archive?.entry_id || "") + " · ревизия " + (dialog.d.archive?.revision || "")
+                    value: dialog.d.archive?.title || ""
+                    glyph: "archive"
+                }
                 OperationView {
                     visible: dialog.operation && dialog.plan.action !== "file_changes"
                     operation: visible ? dialog.d : ({})
@@ -217,7 +224,7 @@ Window {
                     }
                 }
                 ColumnLayout {
-                    visible: dialog.kind === "capture" && !dialog.d.target && !dialog.d.file
+                    visible: dialog.kind === "capture" && !dialog.d.target && !dialog.d.file && !dialog.d.archive
                     Layout.fillWidth: true
                     spacing: 13
                     Notice {
