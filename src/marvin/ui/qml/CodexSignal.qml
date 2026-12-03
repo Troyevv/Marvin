@@ -1,6 +1,6 @@
 import QtQuick
 
-// The Local folio is the module mark. The surrounding rails show the channel.
+// The rails show execution activity around the module mark.
 Item {
     id: signal
     property color ink: Theme.warm ? Theme.blue : Theme.moduleStyle("codex").ink
@@ -46,7 +46,7 @@ Item {
     Glyph {
         anchors.centerIn: parent
         width: 45 * signal.unit; height: width
-        symbol: "codex-folio"; color: signal.phase === "off" ? Theme.muted : signal.ink
+        symbol: "codex-branch"; opacity: signal.phase === "off" ? .55 : 1
     }
     Rectangle {
         visible: signal.phase === "active"

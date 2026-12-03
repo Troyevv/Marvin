@@ -10,7 +10,7 @@ MARKDOWN.renderer.rules["table_open"] = lambda *args: (
 MARKDOWN.renderer.rules["th_open"] = lambda *args: '<th bgcolor="#303746">'
 
 MODULES = {
-    "codex": ("Codex", "Codex", "Делегирование задач и анализ изображений", "OPENAI", "codex-folio"),
+    "codex": ("Codex", "Codex", "Делегирование задач и анализ изображений", "OPENAI", "codex-branch"),
     "system": (
         "Система",
         "Диагностика Windows",

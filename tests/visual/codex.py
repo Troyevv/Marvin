@@ -17,6 +17,7 @@ from test_codex import AdapterTests
 
 from marvin.codex.module import Codex
 from marvin.core.jobs import Jobs
+from marvin.core.modules import EventBus, Registry
 from marvin.core.storage import Store
 from marvin.ui.panel import RuntimePanel
 
@@ -26,6 +27,7 @@ class Capture(AdapterTests):
         module = self.module
         destination = Path(os.environ["MARVIN_CODEX_CAPTURES"])
         destination.mkdir(parents=True, exist_ok=True)
+        other_modules = [m.health() for m in Registry(self.jobs.stores, EventBus()).modules.values()]
         snapshots = []
         (self.root / "visual-quota").touch()
 
@@ -108,7 +110,7 @@ class Capture(AdapterTests):
                     self.access.configure({"codex", "image"})
                 p = RuntimePanel(Mock(), self.access, self.root, Mock(), Mock(), "")
                 try:
-                    p.display({"modules": [health], "pid": os.getpid()})
+                    p.display({"modules": [health, *other_modules], "pid": os.getpid()})
                     win = p.window
                     for profile in ("marvin", "covas"):
                         p.preference("assistant", profile)
@@ -129,6 +131,9 @@ class Capture(AdapterTests):
                             QTest.qWait(240)
                             save(win, profile, "09-route")
                             route.setProperty("expanded", False)
+                            win.go("modules", "", 0)
+                            QTest.qWait(260)
+                            save(win, profile, "10-catalog")
                         if label == "07-error":
                             diagnostic = visual_item(win, "codexTaskDetails")
                             diagnostic.setProperty("expanded", True)

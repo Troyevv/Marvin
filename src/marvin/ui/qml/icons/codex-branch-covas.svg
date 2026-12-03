@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="156 138 512 512">
+  <title>Codex · Ветвление</title>
+  <defs>
+    <linearGradient id="top" x1="0" y1="1" x2="1" y2="0" gradientUnits="objectBoundingBox">
+      <stop stop-color="#fff0bc"/><stop offset=".48" stop-color="#ffd174"/><stop offset="1" stop-color="#d99a43"/>
+    </linearGradient>
+    <linearGradient id="front" x2=".95" y2="1">
+      <stop stop-color="#d99a43"/><stop offset="1" stop-color="#78491f"/>
+    </linearGradient>
+    <linearGradient id="side" x2="1" y2="1">
+      <stop stop-color="#94602b"/><stop offset="1" stop-color="#563319"/>
+    </linearGradient>
+    <linearGradient id="ribbon" gradientUnits="userSpaceOnUse" x1="277" y1="369" x2="444" y2="493">
+      <stop stop-color="#78491f"/><stop offset=".45" stop-color="#d99a43"/><stop offset=".75" stop-color="#ffd174"/><stop offset="1" stop-color="#fff0bc"/>
+    </linearGradient>
+  </defs>
+  <!-- Short branch, behind the rising spine. -->
+  <path fill="url(#front)" d="M336 491 Q388 411 539 408 L557 428 551 458 Q425 458 346 508Z"/>
+  <path fill="url(#side)" d="M345 514 Q426 450 551 440 L551 459 Q427 464 345 514Z"/>
+  <!-- Top socket. Its left face meets the end of the spine. -->
+  <path fill="url(#front)" d="M455 204 538 214 540 298 455 283Z"/>
+  <path fill="url(#side)" d="M538 214 586 168 586 257 540 300Z"/>
+  <path fill="url(#top)" d="m455 205 47-44 84 7-47 49Z"/>
+  <!-- Spine sidewall and the curved upper face of the rising branch. -->
+  <path fill="url(#side)" d="M267 542 Q309 510 324 476 L355 395 Q361 378 379 360 L498 245 501 287 391 403 Q376 420 366 448 L345 510 Q340 527 326 543 L268 619 250 593Z"/>
+  <path fill="url(#ribbon)" d="m176 532 45-45 38 6 24-24 Q294 456 301 438 L328 374 Q334 360 349 345 L450 245 Q455 240 455 229 L455 206 501 212 501 250 Q501 263 492 273 L374 389 Q365 400 359 416 L337 475 Q329 498 312 514 L269 551Z"/>
+  <path d="M181 531 268 548 311 511 Q326 496 335 473 L357 413 Q362 398 373 386 L491 270 Q499 262 499 250 L499 216" fill="none" stroke="#fff4c9" stroke-width="5" stroke-linejoin="round"/>
+  <!-- Lower input and right output sockets. -->
+  <path fill="url(#front)" d="m175 533 94 17-1 75-93-21Z"/>
+  <path fill="url(#side)" d="m269 550 56-46 5 31-62 90Z"/>
+  <path fill="url(#top)" d="m175 532 46-45 43 7c-8 12-6 28 5 53l-1 4Z"/>
+  <path fill="url(#front)" d="m536 392 70 12v79l-70-11Z"/>
+  <path fill="url(#side)" d="m606 404 38-36v76l-38 39Z"/>
+  <path fill="url(#top)" d="m536 393 37-36 71 10-38 39Z"/>
+  <path d="m177 532 91 17m188-343 83 11 44-46m-46 223 69 11 35-35" fill="none" stroke="#fff4c9" stroke-opacity=".92" stroke-width="3.2" stroke-linejoin="round"/>
+</svg>

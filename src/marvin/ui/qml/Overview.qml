@@ -232,7 +232,7 @@ ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 10
                     Tile {
-                        glyph: modelData.module === "codex" ? "codex-folio" : modelData.kind === "message" ? "chat-text" : "shield-check"
+                        glyph: modelData.module === "codex" ? "codex-branch" : modelData.kind === "message" ? "chat-text" : "shield-check"
                         implicitWidth: 33
                         implicitHeight: 33
                     }

@@ -119,7 +119,7 @@ ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 12
                     Tile {
-                        glyph: modelData.module === "codex" ? "codex-folio" : modelData.kind === "message" ? "chat-text" : modelData.kind === "action"
+                        glyph: modelData.module === "codex" ? "codex-branch" : modelData.kind === "message" ? "chat-text" : modelData.kind === "action"
                                                               ? "check-circle" : "shield-check"
                         ink: modelData.kind === "action" ? Theme.green : Theme.blue
                     }

@@ -120,7 +120,7 @@ ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 12
                     Tile {
-                        glyph: modelData.kind === "codex" ? "codex-folio" : modelData.kind === "operation" ? "shield-check" : "hard-drives"
+                        glyph: modelData.kind === "codex" ? "codex-branch" : modelData.kind === "operation" ? "shield-check" : "hard-drives"
                     }
                     ColumnLayout {
                         Layout.fillWidth: true

@@ -67,7 +67,7 @@ Rectangle {
             uniformCellWidths: true; columnSpacing: 10; rowSpacing: 8
             Repeater {
                 model: [
-                    {label:"App Server", value:hero.snapshot.version ? hero.snapshot.version + (hero.available ? " · готов" : " · обнаружен") : hero.moduleOn ? "Нет сведений" : "Выключен", glyph:"codex-folio"},
+                    {label:"App Server", value:hero.snapshot.version ? hero.snapshot.version + (hero.available ? " · готов" : " · обнаружен") : hero.moduleOn ? "Нет сведений" : "Выключен", glyph:"codex-branch"},
                     {label:"Авторизация", value:hero.hasLogin ? "ChatGPT" + (hero.snapshot.plan ? " · " + hero.snapshot.plan : "") : hero.snapshot.auth === "signed_out" ? "Требуется вход" : "Нет сведений", glyph:"key"},
                     {label:"Канал ответа", value:hero.active ? (hero.snapshot.partial ? "Идёт передача" : "Ожидание") : "Нет передачи", glyph:"pulse"}
                 ]

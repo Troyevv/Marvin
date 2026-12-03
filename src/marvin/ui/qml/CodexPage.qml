@@ -98,7 +98,7 @@ GridLayout {
             Layout.fillWidth: true; spacing: 12
             RowLayout {
                 Layout.fillWidth: true; spacing: 10
-                Glyph { symbol: page.focusId ? page.icon(page.resultState) : "codex-folio"; color: page.focusId ? page.tone(page.resultState) : page.ink; Layout.preferredWidth: 22; Layout.preferredHeight: 22 }
+                Glyph { symbol: "codex-branch"; Layout.preferredWidth: 22; Layout.preferredHeight: 22 }
                 Txt {
                     Layout.fillWidth: true; strong: true; size: 20
                     text: !page.focusId ? "Ответ Codex" : page.streaming ? "Прямой ответ" : page.problem ? "Диагностика задачи" : "Ответ задачи"
@@ -179,7 +179,7 @@ GridLayout {
                     Layout.fillWidth: true; spacing: 5
                     RowLayout {
                         Layout.fillWidth: true; Layout.topMargin: 5; spacing: 7
-                        Glyph { symbol: "codex-folio"; color: page.ink; Layout.preferredWidth: 15; Layout.preferredHeight: 15 }
+                        Glyph { symbol: "codex-branch"; color: page.ink; Layout.preferredWidth: 15; Layout.preferredHeight: 15 }
                         Txt { text: "Сессия " + modelData.session.slice(0, 8); size: 13; color: Theme.muted }
                         Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.border }
                     }

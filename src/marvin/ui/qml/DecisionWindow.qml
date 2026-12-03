@@ -89,7 +89,7 @@ Window {
             Layout.fillWidth: true
             Glyph {
                 visible: dialog.d.recipient === "codex" || dialog.d.jobKind === "codex" || dialog.d.module === "codex"
-                symbol: "codex-folio"; color: Theme.moduleStyle("codex").ink
+                symbol: "codex-branch"; color: Theme.moduleStyle("codex").ink
                 Layout.preferredWidth: 32; Layout.preferredHeight: 32
             }
             ColumnLayout {
@@ -201,7 +201,7 @@ Window {
                     SectionTitle {
                         Layout.fillWidth: true
                         title: Theme.job(dialog.d.jobKind || "")
-                        glyph: dialog.d.jobKind === "codex" ? "codex-folio" : dialog.d.jobKind === "backup" ? "database" : "hard-drives"
+                        glyph: dialog.d.jobKind === "codex" ? "codex-branch" : dialog.d.jobKind === "backup" ? "database" : "hard-drives"
                     }
                     GridLayout {
                         Layout.fillWidth: true
