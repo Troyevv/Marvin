@@ -64,6 +64,7 @@ async def exercise(profile, name, out):
     with closing(Store(profile, "core")) as core:
         core.run(lambda db: db.execute("INSERT INTO module_policy VALUES ('dot',1)"))
     access = LocalAccess(profile)
+    access.module("dot", True)
     for scope in ("dot_events", "dot_publish"):
         access.set_policy(scope, "always")
     (profile / "appearance.json").write_text(
