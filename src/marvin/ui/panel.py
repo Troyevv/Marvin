@@ -44,6 +44,8 @@ from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QSystemTrayIcon
 from marvin.core import ipc
 from marvin.core.models import now
 from marvin.mcp.window import PanelRequest, PanelReply, MAX_PNG
+from marvin.version import application_version
+
 from .formatting import display_number, dot_response_blocks, response_blocks, response_text, GRANT_LABELS, markdown_blocks, history_rows, module_rows
 from .identity import ASSETS, contours
 from .hotkey import EmergencyKey
@@ -146,6 +148,7 @@ class RuntimePanel(QObject):
         self.display_keys = {}
         self.engine = QQmlApplicationEngine()
         self.engine.rootContext().setContextProperty("panel", self)
+        self.engine.rootContext().setContextProperty("marvinVersion", application_version())
         self.engine.load(QUrl.fromLocalFile(str(QML / "Main.qml")))
         if not self.engine.rootObjects():
             raise RuntimeError("Не удалось загрузить центр управления QML")
@@ -1703,6 +1706,7 @@ def run_panel(channel, access, profile, focus, shutdown, panel_token, opened=Non
         )
     app = QApplication([])
     app.setApplicationName("Marvin")
+    app.setApplicationVersion(application_version())
     panel = RuntimePanel(channel, access, profile, focus, shutdown, panel_token, opened)
     try:
         app.exec()

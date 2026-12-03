@@ -1,0 +1,66 @@
+name: Windows x64 package
+
+on:
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      revision:
+        required: true
+        type: string
+      version:
+        required: true
+        type: string
+    outputs:
+      artifact:
+        value: ${{ jobs.package.outputs.artifact }}
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    outputs:
+      artifact: ${{ steps.package.outputs.artifact }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.revision || github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - uses: astral-sh/setup-uv@v7
+      - name: Install the locked test environment
+        run: uv sync --locked --python 3.12
+      - name: Test the selected revision on Windows
+        env:
+          QT_QPA_PLATFORM: offscreen
+          MARVIN_NO_PAUSE: '1'
+          PYTHONUTF8: '1'
+        run: uv run --no-sync python -m unittest discover -s tests -v
+      - name: Build and start the extracted Marvin.exe
+        id: package
+        shell: pwsh
+        env:
+          VERSION: ${{ inputs.version }}
+          REVISION: ${{ inputs.revision }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if (!$env:VERSION) {
+              $base = python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])"
+              $env:VERSION = "v$base-acceptance.$env:GITHUB_RUN_NUMBER"
+          }
+          if (!$env:REVISION) { $env:REVISION = git rev-parse HEAD }
+          & ./packaging/windows-package.ps1 -Version $env:VERSION -Revision $env:REVISION -OutputDirectory "$env:RUNNER_TEMP/dist"
+          "artifact=Marvin-$env:VERSION-Windows-x64-attempt-$env:GITHUB_RUN_ATTEMPT" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.artifact }}
+          path: ${{ runner.temp }}/dist/
+          if-no-files-found: error
+          compression-level: 0

@@ -494,6 +494,11 @@ ColumnLayout {
                         strong: true
                         size: 17
                     }
+                    Txt {
+                        text: "Версия " + marvinVersion
+                        color: Theme.muted
+                        Layout.fillWidth: true
+                    }
                     MarvinButton {
                         text: "Репозиторий проекта"
                         variant: "link"
