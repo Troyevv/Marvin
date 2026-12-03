@@ -19,3 +19,31 @@ jobs:
           name: Marvin-R1.8-Windows-x64
           path: ${{ runner.temp }}/Marvin-R1.8-Windows-x64.zip
           compression-level: 0
+  windows11:
+    needs: package
+    runs-on: windows-11-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: Marvin-R1.8-Windows-x64
+      - uses: astral-sh/setup-uv@v7
+      - name: Record the x64 app on the Windows 11 Explorer desktop
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          $app = Join-Path $env:RUNNER_TEMP 'acceptance-x64'
+          New-Item -ItemType Directory -Path $app
+          tar.exe -xf Marvin-R1.8-Windows-x64.zip -C $app
+          $python = Join-Path $app 'python/python.exe'
+          uv pip install --python $python --break-system-packages pillow imageio-ffmpeg
+          & $python -I tests/windows_frame_evidence.py "$env:RUNNER_TEMP/window-evidence"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Windows-11-window-behaviour
+          path: ${{ runner.temp }}/window-evidence

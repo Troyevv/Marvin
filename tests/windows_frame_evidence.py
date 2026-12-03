@@ -1,0 +1,177 @@
+"""Record Explorer and the packaged control centre in a disposable Windows 11 session."""
+
+import ctypes
+from ctypes import wintypes
+import json
+import os
+from pathlib import Path
+import platform
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+import imageio_ffmpeg
+from PIL import ImageGrab
+import win32api
+import win32con as wc
+import win32gui
+import win32process
+
+from PySide6.QtCore import QCoreApplication
+from marvin.core import ipc
+
+
+def until(predicate, seconds=10):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        result = predicate()
+        if result:
+            return result
+        time.sleep(.05)
+    raise TimeoutError(predicate.__name__)
+
+
+def click(point):
+    win32api.SetCursorPos(point)
+    win32api.mouse_event(wc.MOUSEEVENTF_LEFTDOWN, 0, 0)
+    win32api.mouse_event(wc.MOUSEEVENTF_LEFTUP, 0, 0)
+
+
+def chord(first, second):
+    for key in (first, second):
+        win32api.keybd_event(key, 0, 0, 0)
+    for key in (second, first):
+        win32api.keybd_event(key, 0, wc.KEYEVENTF_KEYUP, 0)
+
+
+def visible_windows():
+    rows = []
+    def add(hwnd, _):
+        if win32gui.IsWindowVisible(hwnd):
+            rows.append(hwnd)
+        return True
+    win32gui.EnumWindows(add, None)
+    return rows
+
+
+def film(path, stop, ready):
+    image = ImageGrab.grab().convert("RGB")
+    size = tuple(value // 2 * 2 for value in image.size)
+    writer = imageio_ffmpeg.write_frames(str(path), size, fps=24, codec="libx264",
+                                         quality=8, macro_block_size=1, ffmpeg_log_level="error")
+    writer.send(None)
+    try:
+        started = time.monotonic()
+        written = 0
+        while not stop.is_set():
+            image = ImageGrab.grab().convert("RGB").crop((0, 0, *size))
+            pixels = image.tobytes()
+            target = max(written + 1, round((time.monotonic() - started) * 24))
+            while written < target:
+                writer.send(pixels)
+                written += 1
+            ready.set()
+            stop.wait(max(0, started + written / 24 - time.monotonic()))
+    finally:
+        writer.close()
+
+
+def record(profile, output, assistant):
+    (profile / "appearance.json").write_text(json.dumps({"assistant": assistant}))
+    process = subprocess.Popen([sys.executable, "-I", "-m", "marvin", "--profile", str(profile)],
+                               creationflags=subprocess.CREATE_NO_WINDOW)
+    stop, ready = threading.Event(), threading.Event()
+    camera = threading.Thread(target=film, args=(output / f"{assistant}.mp4", stop, ready))
+    info = {"os": platform.platform(), "monitors": [r[2] for r in win32api.EnumDisplayMonitors()]}
+    try:
+        def main_window():
+            return next((h for h in visible_windows()
+                         if win32gui.GetWindowText(h) == assistant.upper() + " · Центр управления"), None)
+        hwnd = until(main_window, 45)
+        time.sleep(8)
+        style = win32gui.GetWindowLong(hwnd, wc.GWL_STYLE)
+        info["style"] = hex(style & 0xffffffff)
+        assert style & wc.WS_OVERLAPPEDWINDOW == wc.WS_OVERLAPPEDWINDOW
+        assert not win32gui.GetWindowLong(hwnd, wc.GWL_EXSTYLE) & wc.WS_EX_TOOLWINDOW
+        animation = (wintypes.UINT * 2)(8, 0)
+        ctypes.windll.user32.SystemParametersInfoW(0x0048, 8, animation, 0)
+        info["system_minimize_animation"] = bool(animation[1])
+        info["dpi"] = ctypes.windll.user32.GetDpiForWindow(wintypes.HWND(hwnd))
+        work = win32api.GetMonitorInfo(win32api.MonitorFromWindow(hwnd, 2))["Work"]
+        left, top, right, bottom = work
+        win32gui.SetWindowPos(hwnd, wc.HWND_TOP, left + 50, top + 50,
+                              min(960, right-left-120), min(660, bottom-top-90), wc.SWP_SHOWWINDOW)
+        original = win32gui.GetWindowRect(hwnd)
+        scale = info["dpi"] / 96
+        def button(slot):
+            l, t, r, b = win32gui.GetWindowRect(hwnd)
+            return (r - round((slot + .5) * 45 * scale), t + round(23 * scale))
+        def hit(point):
+            return win32gui.SendMessage(hwnd, wc.WM_NCHITTEST, 0, win32api.MAKELONG(*point))
+        maximize, minimize = button(1), button(2)
+        assert hit(maximize) == wc.HTMAXBUTTON and hit(minimize) == wc.HTMINBUTTON
+        camera.start()
+        assert ready.wait(12)
+        time.sleep(.7)
+        click(minimize)
+        until(lambda: win32gui.IsIconic(hwnd))
+        assert win32gui.IsWindowVisible(hwnd)
+        time.sleep(.9)
+        win32gui.PostMessage(hwnd, wc.WM_SYSCOMMAND, wc.SC_RESTORE, 0)
+        until(lambda: not win32gui.IsIconic(hwnd))
+        time.sleep(.9)
+        click(maximize)
+        until(lambda: win32gui.GetWindowPlacement(hwnd)[1] == wc.SW_SHOWMAXIMIZED)
+        time.sleep(.9)
+        click(button(1))
+        until(lambda: win32gui.GetWindowRect(hwnd) == original)
+        win32api.SetCursorPos((original[0] + 20, original[1] + 100))
+        time.sleep(.8)
+        before = set(visible_windows())
+        win32api.SetCursorPos(maximize)
+        time.sleep(2)
+        def overlays():
+            nearby = []
+            for h in set(visible_windows()) - before:
+                l, t, r, b = win32gui.GetWindowRect(h)
+                if r-l > 80 and b-t > 35 and l < maximize[0]+80 and r > maximize[0]-200 and abs(t-maximize[1]) < 160:
+                    nearby.append((win32gui.GetClassName(h), win32gui.GetWindowText(h), (l,t,r,b)))
+            return nearby
+        info["hover_windows"] = overlays()
+        chord(wc.VK_LWIN, ord('Z'))
+        time.sleep(1.4)
+        info["win_z_windows"] = overlays()
+        win32api.keybd_event(wc.VK_ESCAPE, 0, 0, 0)
+        win32api.keybd_event(wc.VK_ESCAPE, 0, wc.KEYEVENTF_KEYUP, 0)
+        time.sleep(.5)
+        chord(wc.VK_LWIN, wc.VK_LEFT)
+        until(lambda: win32gui.GetWindowRect(hwnd) != original)
+        time.sleep(1.2)
+        info["snapped_rect"] = win32gui.GetWindowRect(hwnd)
+        info["shell_layout_observed"] = bool(info["hover_windows"] or info["win_z_windows"])
+        assert info["shell_layout_observed"], "Snap flyout was not detected on this desktop"
+    finally:
+        stop.set()
+        if camera.ident:
+            camera.join(15)
+        (output / f"{assistant}.json").write_text(json.dumps(info, indent=2))
+        try:
+            ipc.request(profile, "shutdown")
+            process.wait(20)
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait()
+
+
+if __name__ == "__main__":
+    ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+    app = QCoreApplication([])
+    assert sys.getwindowsversion().product_type == 1 and sys.getwindowsversion().build >= 22000
+    output = Path(sys.argv[1])
+    output.mkdir(exist_ok=True, parents=True)
+    for assistant in ("marvin", "covas"):
+        with tempfile.TemporaryDirectory() as tmp:
+            record(Path(tmp), output, assistant)
