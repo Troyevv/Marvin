@@ -19,6 +19,7 @@ from marvin.core.config import Settings, key_path, load, repair_settings, save
 from marvin.core.onboarding import ConnectionCommit, Onboarding, recover_connection
 from marvin.core.tunnel import Tunnel
 from marvin.runtime import Management
+from marvin.ui.panel import RuntimePanel
 
 
 class ProfileTests(unittest.TestCase):
@@ -76,6 +77,13 @@ class ProfileTests(unittest.TestCase):
         journal.write_text(entry.model_dump_json())
         recover_connection(self.root)
         self.assertEqual(json.loads((self.root / "settings.previous.json").read_bytes())["tunnel_id"], old.tunnel_id)
+
+    def test_probe_handshake_leaves_panel_snapshot_alone(self):
+        panel = Mock(snapshot={"onboarding": {"mode": "paused", "revision": 1}})
+        before = panel.snapshot
+        RuntimePanel.display(panel, {"nonce": "pending-native-commit"})
+        self.assertIs(panel.snapshot, before)
+        panel.changed.emit.assert_not_called()
 
     def test_update_waits_for_onboarding_writes(self):
         host = SimpleNamespace(

@@ -523,6 +523,10 @@ class RuntimePanel(QObject):
         )
 
     def display(self, data):
+        # Until the candidate runtime completes startup, IPC status is only the
+        # coordinator's nonce. Keep the panel waiting for a full snapshot.
+        if "nonce" in data and "modules" not in data:
+            return
         update = data.get("updates", {})
         if (self.tray and not self.prefs.dnd and update.get("phase") == "available" and update.get("target")
                 and update["target"] not in {update.get("notified"), getattr(self, "notified_version", "")}):
@@ -535,7 +539,7 @@ class RuntimePanel(QObject):
                 data[field] = file_decision_view(data[field])
         data["modules"] = module_rows(data["modules"])
         recent_progress = self.snapshot.get("onboarding", {})
-        if data.get("onboarding", {}).get("revision", 0) < recent_progress.get("revision", 0):
+        if "onboarding" in data and data["onboarding"].get("revision", 0) < recent_progress.get("revision", 0):
             data["onboarding"] = recent_progress
         if data != self.snapshot:
             self.snapshot = data
