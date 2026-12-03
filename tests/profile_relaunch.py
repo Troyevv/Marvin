@@ -193,9 +193,11 @@ def drive_panel(channel, access, profile, focus, shutdown, token, opened=None):
         click(w, "grant-read-option-1")
         wait(lambda: any(row["name"] == "read" and row["enabled"] for row in p.grants))
         atomic_write(root / ("granted-" + stage), status_id.encode())
+        # A failed status poll temporarily clears the panel snapshot. Keep the
+        # panel open until it observes the authenticated call, or the real deadline.
         wait(
             lambda: (
-                p.snapshot["tunnel"].get("last_remote_call")
+                p.snapshot.get("tunnel", {}).get("last_remote_call")
                 and w.property("channel") in ("connected", "recent_activity")
             )
         )

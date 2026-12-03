@@ -1,0 +1,48 @@
+{
+  "renderer": "Direct3D11",
+  "dpr": 1.0,
+  "resolution": [
+    1920,
+    1080
+  ],
+  "disabled_baseline": {
+    "seconds": 3.5,
+    "frames": 166,
+    "fps": 47.1,
+    "p50_ms": 16.0,
+    "p95_ms": 32.0,
+    "process_cpu_cores": 0.839
+  },
+  "idle": {
+    "seconds": 3.55,
+    "frames": 171,
+    "fps": 48.6,
+    "p50_ms": 16.0,
+    "p95_ms": 32.0,
+    "process_cpu_cores": 0.766
+  },
+  "opening": {
+    "seconds": 1.56,
+    "frames": 58,
+    "fps": 36.9,
+    "p50_ms": 31.0,
+    "p95_ms": 47.0,
+    "process_cpu_cores": 1.39
+  },
+  "return": {
+    "seconds": 1.17,
+    "frames": 49,
+    "fps": 41.5,
+    "p50_ms": 16.0,
+    "p95_ms": 47.0,
+    "process_cpu_cores": 1.04
+  },
+  "hidden": {
+    "seconds": 1.0,
+    "frames": 0,
+    "fps": null,
+    "p50_ms": null,
+    "p95_ms": null,
+    "process_cpu_cores": 0.0
+  }
+}

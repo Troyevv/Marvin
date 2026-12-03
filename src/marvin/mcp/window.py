@@ -35,7 +35,7 @@ class PanelRequest(Model):
     version: Literal[1]
     id: str = Field(pattern=r"^[0-9a-f]{32}$")
     deadline: float
-    grant: Literal["image", "message"]
+    grant: Literal["image", "message", "dot_image"]
     epoch: int
     payload: dict[str, str | bool | None] | None
 
@@ -85,7 +85,7 @@ class LocalPanel(QWidget):
         self.fixture.setWindowTitle("Marvin R1.1 · Тестовое окно")
         self.fixture.setFixedSize(480, 260)
         layout = QVBoxLayout(self.fixture)
-        badge = QLabel(f"Marvin R1.1  ·  {secrets.token_hex(3).upper()}")
+        self.badge = badge = QLabel("Marvin R1.1")
         badge.setStyleSheet("font-size: 24px; font-weight: bold")
         layout.addWidget(badge)
         self.title = QLabel("Проверка доставки")
@@ -187,6 +187,7 @@ class LocalPanel(QWidget):
         QApplication.alert(dialog)
 
     def ask_capture(self, request_id, epoch, deadline):
+        self.badge.setText("Marvin R1.1  ·  " + secrets.token_hex(6).upper())
         dialog, allow = self.consent_dialog(
             "Marvin · Разрешение на один снимок",
             f"Передать вызывающему клиенту снимок окна «Marvin R1.1 · Тестовое окно» "
@@ -276,7 +277,7 @@ class ProbeWindow:
             raise ValueError("busy")
         try:
             request_id = uuid4().hex
-            deadline = time.monotonic() + (CONSENT_SECONDS if grant == "image" else 3)
+            deadline = time.monotonic() + (CONSENT_SECONDS if grant in {"image","dot_image"} else 3)
             self.channel.send_bytes(
                 PanelRequest(
                     version=1,

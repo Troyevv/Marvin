@@ -2,6 +2,8 @@
 
 import asyncio
 import inspect
+import time
+from collections import deque
 from uuid import uuid4
 
 from mcp.server.fastmcp import FastMCP
@@ -30,6 +32,7 @@ ERRORS = {
     "source_unavailable": "Проверьте состояние источника в Marvin.",
     "needs_review": "Сверьте фактическое состояние перед новым запросом.",
     "timeout": "Истёк срок запроса. Проверьте состояние в Marvin.",
+    "quiet_hours": "Действуют тихие часы.",
     "busy": "Дождитесь ответа на предыдущий запрос.",
     "queue_full": "Завершите ожидающие операции.",
     "cancelled": "Операция остановлена.",
@@ -42,7 +45,17 @@ class Gateway(FastMCP):
         self.probe = probe
         self.grants = {}
         self.parameters = {}
+        self.dot_calls = deque()
         super().__init__(*args, **kwargs)
+
+    def admit_dot_call(self):
+        # Shared endpoint; account/client names do not partition the budget.
+        moment = time.monotonic()
+        while self.dot_calls and self.dot_calls[0] <= moment - 60:
+            self.dot_calls.popleft()
+        if len(self.dot_calls) >= 120:
+            raise ValueError("busy")
+        self.dot_calls.append(moment)
 
     def guarded(self, grant, **kwargs):
         def register(fn):
@@ -80,6 +93,21 @@ class Gateway(FastMCP):
                 tunnel.request_received(tag, request_id)
         try:
             grant = self.grants.get(name)
+            if (
+                name == "marvin_show_message"
+                and arguments
+                and arguments.get("notification") is not None
+            ):
+                grant = "dot_notify"
+            if (
+                name == "marvin_get_message_status"
+                and arguments
+                and isinstance(arguments.get("message_id"), str)
+                and arguments["message_id"].startswith("notify:")
+            ):
+                grant = "dot_notify"
+            if grant and grant.startswith("dot_"):
+                self.admit_dot_call()
             if grant is None:
                 raise ValueError("unsupported")
             journal = getattr(self.probe.window, "journal", None)
@@ -92,6 +120,11 @@ class Gateway(FastMCP):
                 reply = await super().call_tool(name, arguments)
             self.probe.check(grant, epoch)
             success = not getattr(reply, "isError", False)
+            if getattr(self, "dot", None) and grant.startswith("dot_"):
+                await asyncio.to_thread(
+                    self.dot.record, "tool.ok" if success else "tool.failed", name
+                )
+                self.probe.check(grant, epoch)
             if success:
                 self.probe.window.last_call = now()
             if tunnel is not None:
@@ -115,6 +148,13 @@ class Gateway(FastMCP):
                 cause = cause.__cause__
             if tunnel is not None:
                 tunnel.request_finished(tag, request_id, code)
+            if (
+                getattr(self, "dot", None)
+                and grant
+                and grant.startswith("dot_")
+                and code != "busy"
+            ):
+                await asyncio.to_thread(self.dot.record, "tool." + code, name)
             error = Failure(request_id=request_id, code=code, message=ERRORS[code])
             return CallToolResult(
                 isError=True,

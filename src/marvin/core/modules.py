@@ -6,6 +6,7 @@ import time
 import psutil
 import stat as statmod
 from .catalog import CATALOG, Manifest
+from datetime import datetime
 from pathlib import Path
 
 from .models import now
@@ -140,6 +141,19 @@ class EDGPT(Module):
             self.task = None
         await super().stop()
 
+    def source_observation(self):
+        """Last observed availability change, without path or game payload."""
+        if self.state != "running" or not self.store:
+            return None
+        row = self.store.run(
+            lambda db: db.execute(
+                "SELECT revision,available,observed FROM source_health WHERE source='Status.json'"
+            ).fetchone()
+        )
+        if row:
+            return row[0], bool(row[1]), datetime.fromisoformat(row[2]).timestamp()
+        return None
+
     def health(self):
         return {
             **super().health(),
@@ -170,6 +184,19 @@ class System(Module):
             await super().start()
 
 
+class DotModule(Module):
+    def __init__(self, store):
+        super().__init__(
+            Manifest("dot", 1, ("events", "briefings", "vision_probe")), {}
+        )
+        self.store = store
+
+    async def start(self):
+        if self.store is None:
+            raise ValueError("storage_unavailable")
+        await super().start()
+
+
 class Registry:
     def __init__(self, stores, bus, access=None):
         self.core = stores.get("core")
@@ -181,6 +208,7 @@ class Registry:
         modules = [
             EDGPT(stores.get("edgpt"), bus, source),
             System(stores.get("system")),
+            DotModule(stores.get("dot")),
             Module(CATALOG.modules["desktop"], {}),
         ]
         self.modules = {}

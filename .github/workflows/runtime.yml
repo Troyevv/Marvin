@@ -3,6 +3,23 @@ on: [pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
+  policy-compatibility:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    env:
+      PYTHONUTF8: '1'
+      MARVIN_NO_PAUSE: '1'
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync --locked --python 3.12
+      - name: Start legacy runtimes and R1.6 on the same disposable Windows profile
+        shell: pwsh
+        run: |
+          git fetch --no-tags --depth=1 origin 86702849e2fa6cf6606990ac0b7c522c2a7f66bb 67b3060d829f8c75b313ef47152591fdf4ab33dc 1aa887e33deaa2fd4543412ed98a2a2f8b369886 697bbaeba01d3e416023440d0fca3353195b7061
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          uv run --no-sync python tests/policy_branch_switch.py
+
   runtime:
     strategy:
       fail-fast: false
@@ -68,12 +85,56 @@ jobs:
         env:
           MARVIN_TEST_CAPTURE_CONNECTION: ${{ runner.temp }}/transport
         run: uv run --no-sync python -m unittest discover -s tests -v
+      - name: Verify MCP Events using the official 0.0.22 client
+        if: matrix.client == '0.0.21'
+        working-directory: 'Marvin исходники'
+        shell: pwsh
+        run: |
+          $platform = if ($IsWindows) { 'windows' } else { 'linux' }
+          $digest = if ($IsWindows) { '20dc25781971fdb99e6fe60fcdd154f1f1b49f4159438f5f63bb0e5e685727b1' } else { '6705617905a007c3985e97833d809d451777ad6288d64d5fcbc08295db644f60' }
+          $archive = Join-Path $env:RUNNER_TEMP 'client22.zip'
+          Invoke-WebRequest "https://github.com/openai/tunnel-client/releases/download/v0.0.22/tunnel-client-v0.0.22-$platform-amd64.zip" -OutFile $archive
+          if ((Get-FileHash $archive).Hash -ne $digest) { throw 'tunnel-client checksum mismatch' }
+          $dest = Join-Path $env:RUNNER_TEMP 'client22'
+          Expand-Archive $archive $dest
+          $env:MARVIN_TEST_TUNNEL_CLIENT = Join-Path $dest $(if ($IsWindows) { 'tunnel-client.exe' } else { 'tunnel-client' })
+          if (!$IsWindows) { chmod +x $env:MARVIN_TEST_TUNNEL_CLIENT }
+          $env:PYTHONPATH = 'tests'
+          uv run --no-sync python -m unittest -v test_dot.DotTests.test_official_client_forwards_catalog_and_subscription
       - name: Publish pre-request transport evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: transport-${{ runner.os }}-${{ matrix.client }}
           path: ${{ runner.temp }}/transport
+          if-no-files-found: warn
+      - name: Capture full-size Dot pages in both native profiles
+        if: runner.os == 'Windows' && matrix.client == '0.0.21'
+        working-directory: 'Marvin исходники'
+        env:
+          QT_QPA_PLATFORM: windows
+          QT_QUICK_BACKEND: software
+          QT_SCALE_FACTOR: '1'
+        run: uv run --no-sync python tests/dot_visual_capture.py "${{ runner.temp }}/dot-pages"
+      - name: Publish full-size Dot screenshots
+        if: runner.os == 'Windows' && matrix.client == '0.0.21'
+        uses: actions/upload-artifact@v4
+        with:
+          name: R1.6-Dot-1920x1080
+          path: ${{ runner.temp }}/dot-pages
+          if-no-files-found: error
+      - name: Record both native Daily Briefing profiles
+        if: ${{ !cancelled() && runner.os == 'Windows' && matrix.client == '0.0.21' }}
+        working-directory: 'Marvin исходники'
+        env:
+          QT_QPA_PLATFORM: windows
+        run: uv run --no-sync --with pillow --with pywinauto --with imageio-ffmpeg python tests/briefing_windows.py "${{ runner.temp }}/briefings"
+      - name: Publish Daily Briefing videos
+        if: always() && runner.os == 'Windows' && matrix.client == '0.0.21'
+        uses: actions/upload-artifact@v4
+        with:
+          name: R1.6-Windows-Briefings
+          path: ${{ runner.temp }}/briefings
           if-no-files-found: warn
       - name: Capture native Windows control center and verify MCP delivery
         if: runner.os == 'Windows' && matrix.client == '0.0.21'
@@ -148,6 +209,14 @@ jobs:
       - run: uv sync --locked --python 3.12
       - name: Record first opening from the Windows notification area
         run: uv run --no-sync --with pillow --with pywinauto --with imageio-ffmpeg python tests/first_open_windows.py "$env:RUNNER_TEMP/desktop/first-open"
+      - name: Measure the shared Dot on the native Windows scene graph
+        env:
+          QT_SCALE_FACTOR: '1'
+        run: |
+          foreach ($profileName in @("marvin","covas")) {
+            uv run --no-sync python tests/dot_companion_evidence.py $profileName --benchmark --out "$env:RUNNER_TEMP/desktop/dot-performance"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
       - name: Measure the shared wave on the native Windows scene graph
         if: success() || failure()
         run: |

@@ -21,6 +21,9 @@ Flickable {
         blocks: view.blocks; presented: view.presented; effect: view.animateDelivery
         speed: panel.preferences.typingSpeed; resumed: view.resumed
     }
+    function colorLinks(html) {
+        return html && html.includes("<a ") ? '<style>a { color: ' + Theme.blue + '; }</style>' + html : html;
+    }
     readonly property var blocks: panel.responseBlocks(rich, markdown)
     property var readingAnchor: null
     property bool followEnd: false
@@ -74,7 +77,7 @@ Flickable {
     boundsBehavior: Flickable.StopAtBounds
     clip: true
     // Isolate vector render nodes inside the viewport during flicks and window resizes.
-    layer.enabled: !!rich.blocks?.some(b => b.type === "chart")
+    layer.enabled: interactive && !!rich.blocks?.some(b => b.type === "chart")
     layer.smooth: true
     onMarkdownChanged: if (!messageKey) contentY = 0
     WheelHandler {
@@ -157,6 +160,11 @@ Flickable {
                 Component {
                     id: chartBlock
                     ResponseChart {
+                        objectName: "richChart-" + block.index
+                        // Inline documents scroll in the outer page. Isolate this plot's
+                        // vector nodes without allocating a texture for the entire article.
+                        layer.enabled: !view.interactive
+                        layer.smooth: true
                         dataBlock: block.modelData; textSize: view.textSize
                         paintPlot: view.visible && !!view.Window.window?.visible
                                    && block.y < view.contentY + view.height + 160
@@ -192,7 +200,7 @@ Flickable {
                     id: textBlock
                     TypedText {
                         cursor: block.cut; fraction: block.part
-                        text: block.modelData.html || ""
+                        text: view.colorLinks(block.modelData.html || "")
                         font.pixelSize: block.modelData.type === "heading" ? view.textSize + Math.max(2, 12 - block.modelData.level * 3) : view.textSize
                         font.weight: block.modelData.type === "heading" ? Font.DemiBold : Font.Normal
                     }
@@ -225,7 +233,7 @@ Flickable {
                             y: 10
                             width: parent.width - 26
                             color: Theme.text
-                            text: block.modelData.html
+                            text: view.colorLinks(block.modelData.html)
                         }
                     }
                 }
@@ -343,7 +351,7 @@ Flickable {
                                                 font.weight: tr.index === 0 ? Font.DemiBold : Font.Normal
                                                 font.pixelSize: tr.index === 0 ? Math.max(14, view.textSize - 1) : view.textSize
                                                 horizontalAlignment: table.numericColumns[parent.index] ? TextEdit.AlignRight : TextEdit.AlignLeft
-                                                text: parent.modelData
+                                                text: view.colorLinks(parent.modelData)
                                             }
                                         }
                                     }

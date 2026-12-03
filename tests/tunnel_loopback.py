@@ -134,8 +134,10 @@ def endpoint(proxy):
 
 
 @contextmanager
-def forward(profile, port, method, params, *, proxy=False, on_client=None):
+def forward(profile, port, method, params, *, proxy=False, on_client=None, on_queue=None):
     with endpoint(proxy) as (url, port_proxy, requests, replies):
+        if on_queue is not None:
+            on_queue(requests)
         requests.put(command_for(method, params))
         client = tunnel.Tunnel(profile, port, "local-test-only")
         name = "tunnel-client.exe" if os.name == "nt" else "tunnel-client"

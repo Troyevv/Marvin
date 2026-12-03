@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160" preserveAspectRatio="none">
+  <defs><radialGradient id="iris">
+    <stop offset=".50" stop-color="#0c121a" stop-opacity="0"/>
+    <stop offset=".76" stop-color="#0c121a" stop-opacity=".14"/>
+    <stop offset=".94" stop-color="#0c121a" stop-opacity=".85"/>
+    <stop offset="1" stop-color="#0c121a"/>
+  </radialGradient></defs>
+  <rect width="160" height="160" fill="url(#iris)"/>
+</svg>

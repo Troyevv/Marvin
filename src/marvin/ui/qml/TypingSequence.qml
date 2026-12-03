@@ -18,6 +18,7 @@ QtObject {
     property double lastTime: 0
 
     function schedule() {
+        if (!messageKey && !currentKey) return;
         scheduled = true;
         Qt.callLater(reconcile);
     }

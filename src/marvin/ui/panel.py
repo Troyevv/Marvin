@@ -9,7 +9,7 @@ import secrets
 import socket
 import sys
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from uuid import uuid4
 
@@ -33,6 +33,7 @@ from PySide6.QtCore import (
     QByteArray,
     QIODevice,
     QTextBoundaryFinder,
+    QThreadPool,
 )
 from PySide6.QtGui import QDesktopServices, QIcon, QTextDocument
 from shiboken6 import delete
@@ -49,11 +50,14 @@ from .hotkey import EmergencyKey
 from .placement import anchor_point, display_keys, foreground_screen, notification_point
 from .preferences import Preferences
 from .telemetry import Telemetry
+from .vision_probe import render_challenge
 
 QML = Path(__file__).with_name("qml")
 
 
 class RuntimePanel(QObject):
+    dotChanged = Signal()
+    dotLoaded = Signal(str)
     changed = Signal()
     metricsChanged = Signal()
     preferencesChanged = Signal()
@@ -80,9 +84,10 @@ class RuntimePanel(QObject):
         self.focus_event, self.shutdown_event, self.token = focus, shutdown, panel_token
         self.app = QApplication.instance()
         self.app.setQuitOnLastWindowClosed(False)
-        self.executor = ThreadPoolExecutor(
-            max_workers=1, thread_name_prefix="panel-ipc"
-        )
+        # QLocalSocket needs a Qt-owned worker thread, including on UI relaunch.
+        self.ipc_pool = QThreadPool(self)
+        self.ipc_pool.setMaxThreadCount(1)
+        self.ipc_pool.setExpiryTimeout(-1)
         self.sensor_worker = ThreadPoolExecutor(
             max_workers=1, thread_name_prefix="panel-counters"
         )
@@ -92,13 +97,16 @@ class RuntimePanel(QObject):
         self.sensors = Telemetry()
         self.pending = {}
         self.completed.connect(self.finish, Qt.ConnectionType.QueuedConnection)
+        self.dot_data = {}
+        self.dot_read_failed = False
+        self.dot_saving = False
         self.snapshot, self.metrics, self.recent = {}, {}, []
         self.dialog, self.message, self.capture_request = {}, {}, None
         self.resume_stream = True
         self.current_plan, self.submitted, self.follow_id = None, None, None
         self.paint_candidate = self.presented = ""
         self.module_transition = {}
-        self.busy, self.problem, self.history_filter = "", "", {}
+        self.busy, self.problem, self.history_filter = "", access.policy_problem, {}
         self.period, self.monitoring, self.closed = 60, True, False
         self.last_status = self.last_events = self.last_metrics = self.last_recent = 0
         self.prefs_path = profile / "appearance.json"
@@ -145,6 +153,7 @@ class RuntimePanel(QObject):
         )
         self.fixture.setProperty("code", secrets.token_hex(3).upper())
         self.fixture_id = uuid4().hex
+        self.challenge = None
         self.overlay.frameSwapped.connect(
             self.painted, Qt.ConnectionType.QueuedConnection
         )
@@ -181,6 +190,8 @@ class RuntimePanel(QObject):
             self.tray.show()
         if not (self.tray and self.prefs.startHidden):
             self.window.show()
+            if opened is not None and opened.is_set():
+                QTimer.singleShot(0,self.window.afterStartup)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.tick)
         self.timer.start(140)
@@ -191,6 +202,32 @@ class RuntimePanel(QObject):
     @Slot(str, result=str)
     def identityPaths(self, profile):
         return contours(profile)
+
+    dot = Property("QVariantMap", lambda self: self.dot_data, notify=dotChanged)
+
+    dotReadFailed = Property(bool, lambda self: self.dot_read_failed, notify=dotChanged)
+
+    dotSaving = Property(bool, lambda self: self.dot_saving, notify=dotChanged)
+
+    @Slot(str, str, "QVariantMap")
+    def dotAction(self, action, key, changes):
+        if action == "settings":
+            self.dot_saving = True
+            self.dotChanged.emit()
+
+        def display(data):
+            self.dot_read_failed = False
+            self.dot_data = data
+            self.dotChanged.emit()
+            self.dotLoaded.emit(action)
+
+        self.request(
+            "dot_panel",
+            {"action": action, "key": key, "changes": changes},
+            display,
+            key="dot-" + action,
+            trusted=True,
+        )
 
     def apply_identity(self):
         name = self.prefs.assistant
@@ -239,12 +276,21 @@ class RuntimePanel(QObject):
     def schedule(self, key, fn, callback=None, sensor=False):
         if key in self.pending or self.closed:
             return
-        worker = self.sensor_worker if sensor else self.executor
-        if key == "export":
-            worker = self.export_worker
         self.pending[key] = callback
+        if not sensor and key != "export":
+            self.ipc_pool.start(lambda: self.run_ipc(key, fn))
+            return
+        worker = self.sensor_worker if sensor else self.export_worker
         job = worker.submit(fn)
         job.add_done_callback(lambda done: self.completed.emit(key, done, None))
+
+    def run_ipc(self, key, fn):
+        result = Future()
+        try:
+            result.set_result(fn())
+        except Exception as exc:
+            result.set_exception(exc)
+        self.completed.emit(key, result, None)
 
     def request(self, op, fields=None, callback=None, key=None, trusted=False):
         args = dict(fields or {})
@@ -257,6 +303,9 @@ class RuntimePanel(QObject):
     @Slot(str, object, object)
     def finish(self, key, future, unused):
         callback = self.pending.pop(key, None)
+        if key == "dot-settings":
+            self.dot_saving = False
+            self.dotChanged.emit()
         if self.closed:
             return
         if key == "module":
@@ -276,6 +325,9 @@ class RuntimePanel(QObject):
                 if self.dialog.get("kind") == "plan":
                     self.set_dialog({})
                 self.error("Нет связи с локальным runtime · " + str(exc))
+            elif key == "dot-read":
+                self.dot_read_failed = True
+                self.dotChanged.emit()
             elif key == "appearance":
                 self.error("Не удалось сохранить appearance.json в профиле Marvin.")
             elif not key.startswith("paint-"):
@@ -458,7 +510,7 @@ class RuntimePanel(QObject):
     def stopAccess(self):
         try:
             self.access.revoke_policy()
-        except OSError:
+        except (OSError, ValueError):
             self.error(
                 "Доступ остановлен в этом сеансе. Не удалось записать отзыв в профиль."
             )
@@ -673,9 +725,15 @@ class RuntimePanel(QObject):
             return
         if (
             msg
-            and (msg["delivery"] == "queued" or resumed and msg.get("stream") and msg["delivery"] == "displayed")
+            and (
+                msg["delivery"] == "queued"
+                or resumed
+                and msg.get("stream")
+                and msg["delivery"] == "displayed"
+            )
             and not self.message
-            and not self.prefs.dnd
+            and (not msg.get("expires_at") or msg["expires_at"] > time.time())
+            and (not self.prefs.dnd or msg.get("origin") == "local_rule")
             and "paint-" + msg["id"] not in self.pending
         ):
             self.show_message(msg)
@@ -774,14 +832,28 @@ class RuntimePanel(QObject):
                 return
             req = PanelRequest.model_validate_json(self.channel.recv_bytes(16384))
             try:
-                self.access.require("image", req.epoch)
-                if req.grant != "image" or req.deadline <= time.monotonic():
+                self.access.require(req.grant, req.epoch)
+                if (
+                    req.grant not in {"dot_image", "image"}
+                    or not self.access.enabled("desktop")
+                    or req.deadline <= time.monotonic()
+                ):
                     raise ValueError("timeout")
                 if self.dialog.get("kind") in {"plan", "capture"}:
                     raise ValueError("busy")
+                code = secrets.token_hex(6).upper()
+                self.fixture.setProperty("code", code)
+                if req.grant == "dot_image":
+                    pixels = render_challenge(code, self.prefs.assistant)
+                    self.challenge = (req.id, now(), pixels)
+                    self.fixture.setProperty(
+                        "challengeImage", "data:image/png;base64," + pixels
+                    )
                 self.capture_request = req
                 self.fixture.show()
-                self.set_dialog(dict(kind="capture", requestId=req.id))
+                self.set_dialog(
+                    dict(kind="capture", requestId=req.id, dot=req.grant == "dot_image")
+                )
             except ValueError as exc:
                 self.reply_capture(req, error=str(exc))
         except (OSError, ValueError, EOFError):
@@ -793,37 +865,68 @@ class RuntimePanel(QObject):
         if not req:
             return
         try:
-            self.access.require("image", req.epoch)
+            self.access.require(req.grant, req.epoch)
+            if time.monotonic() >= req.deadline:
+                raise ValueError("timeout")
             if not allow:
                 raise ValueError("permission_denied")
-            if time.monotonic() >= req.deadline or not self.fixture.isExposed():
+            if not self.fixture.isExposed():
                 raise ValueError("source_unavailable")
-            bitmap = self.fixture.grabWindow().scaledToWidth(
-                480, Qt.TransformationMode.SmoothTransformation
-            )
-            raw = QByteArray()
-            buf = QBuffer(raw)
-            buf.open(QIODevice.OpenModeFlag.WriteOnly)
-            if bitmap.isNull() or not bitmap.save(buf, "PNG") or raw.size() > MAX_PNG:
-                raise ValueError("source_unavailable")
-            self.access.require("image", req.epoch)
+            if req.grant == "dot_image":
+                if (
+                    not self.challenge
+                    or self.challenge[0] != req.id
+                    or not self.fixture.property("challengeReady")
+                ):
+                    raise ValueError("source_unavailable")
+                _, captured, pixels = self.challenge
+                width, height, ratio, source = (
+                    480,
+                    260,
+                    1.0,
+                    "marvin_dot_synthetic_probe",
+                )
+            else:
+                bitmap = self.fixture.grabWindow().scaledToWidth(
+                    480, Qt.TransformationMode.SmoothTransformation
+                )
+                raw = QByteArray()
+                buf = QBuffer(raw)
+                buf.open(QIODevice.OpenModeFlag.WriteOnly)
+                if (
+                    bitmap.isNull()
+                    or not bitmap.save(buf, "PNG")
+                    or raw.size() > MAX_PNG
+                ):
+                    raise ValueError("source_unavailable")
+                pixels = base64.b64encode(bytes(raw)).decode()
+                width, height, ratio, source = (
+                    bitmap.width(),
+                    bitmap.height(),
+                    self.fixture.devicePixelRatio(),
+                    "marvin_probe_window",
+                )
+                captured = now()
+            self.access.require(req.grant, req.epoch)
             self.reply_capture(
                 req,
-                png=base64.b64encode(bytes(raw)).decode(),
+                png=pixels,
                 metadata=dict(
                     window_id=self.fixture_id,
                     snapshot_id=req.id,
-                    captured_at=now(),
-                    width=bitmap.width(),
-                    height=bitmap.height(),
-                    device_pixel_ratio=self.fixture.devicePixelRatio(),
-                    source="marvin_probe_window",
+                    captured_at=captured,
+                    width=width,
+                    height=height,
+                    device_pixel_ratio=ratio,
+                    source=source,
                 ),
             )
         except ValueError as exc:
             self.reply_capture(req, error=str(exc))
         finally:
             self.fixture.hide()
+            self.fixture.setProperty("challengeImage", "")
+            self.challenge = None
             self.set_dialog({})
 
     @Slot(int, str)
@@ -1077,7 +1180,7 @@ class RuntimePanel(QObject):
     @Slot(str)
     def link(self, href):
         url = QUrl(href)
-        if url.scheme().lower() in {"http", "https"} and url.host():
+        if url.isValid() and url.scheme().lower() in {"http", "https"} and url.host() and not url.userInfo():
             QDesktopServices.openUrl(url)
 
     @Slot(str)
@@ -1330,12 +1433,15 @@ class RuntimePanel(QObject):
 
     @Slot()
     def reveal(self):
+        reopening = not self.window.isVisible() or self.window.visibility() == QQuickWindow.Visibility.Minimized
         if self.window.visibility() == QQuickWindow.Visibility.Minimized:
             self.window.showNormal()
         else:
             self.window.show()
         self.window.raise_()
         self.window.requestActivate()
+        if reopening and not self.window.property("firstExposure"):
+            self.window.afterStartup()
 
     def tray_activated(self, reason):
         if reason == QSystemTrayIcon.ActivationReason.DoubleClick:
@@ -1366,7 +1472,7 @@ class RuntimePanel(QObject):
         self.sensor_worker.submit(self.sensors.close)
         self.sensor_worker.shutdown(wait=True)
         self.export_worker.shutdown(wait=True)
-        self.executor.shutdown(wait=True)
+        self.ipc_pool.waitForDone()
         self.channel.close()
         delete(self.engine)
 

@@ -274,6 +274,44 @@
         "title": "Metrics",
         "type": "object"
       },
+      "Notification": {
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "enum": [
+              "calendar",
+              "system",
+              "projects",
+              "edgpt",
+              "news",
+              "tasks",
+              "recommendations"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "priority": {
+            "default": "info",
+            "enum": [
+              "info",
+              "warning"
+            ],
+            "title": "Priority",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "category",
+          "expires_at"
+        ],
+        "title": "Notification",
+        "type": "object"
+      },
       "Progress": {
         "additionalProperties": false,
         "properties": {
@@ -618,6 +656,17 @@
           }
         ],
         "default": null
+      },
+      "notification": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/Notification"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
       }
     },
     "required": [
@@ -632,7 +681,7 @@
   "marvin_get_message_status": {
     "properties": {
       "message_id": {
-        "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+        "pattern": "^(?:[a-zA-Z0-9_-]{1,80}|notify:[a-f0-9]{64})$",
         "title": "Message Id",
         "type": "string"
       }

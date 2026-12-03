@@ -1,0 +1,513 @@
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Layouts
+import "DotCategories.js" as Categories
+
+ColumnLayout {
+    id: daily
+    objectName: "dailyBriefing"
+    spacing: 18
+    property alias dotBerth: companionSlot
+    function revealAt(start, end) {
+        return shell.dotPassage.moving ? shell.dotPassage.stage(start,end) : 1;
+    }
+    property date clock: new Date()
+    readonly property var snapshot: panel.dot
+    readonly property var report: snapshot.report || ({})
+    readonly property string serializedCards: JSON.stringify(report.cards || [])
+    readonly property var cards: JSON.parse(serializedCards)
+    readonly property var shown: snapshot.preferences?.categories || Object.keys(Categories.labels)
+    readonly property bool stale: !!report.valid_until && Date.parse(report.valid_until) <= clock.getTime()
+    readonly property var history: snapshot.history || []
+    readonly property var received: history.find(r => r.id === report.briefing_id)?.received
+    readonly property bool wide: width >= 820
+    readonly property string status: panel.dotReadFailed ? (report.briefing_id ? "Последняя сохранённая сводка" : "Сводка недоступна") : shell.waitingBriefing ? "Ожидаем публикацию" : !report.briefing_id ? "Публикаций пока нет" : stale ? "Сводка устарела" : shell.selectedBriefing ? "Сводка из истории" : "Свежая сводка"
+    property real editionOpacity: 1
+    property string selectedCategory: ""
+    function selectCategory(category) {
+        selectedCategory = category;
+        const index = cards.findIndex(c => c.category === category);
+        Qt.callLater(() => {
+            const item = index < 0 ? missing : stories.itemAt(index);
+            if (item) { item.forceActiveFocus(Qt.OtherFocusReason); shell.scrollBriefingTo(item, true); }
+        });
+    }
+    property bool allHistory: false
+    readonly property string edition: report.briefing_id || ""
+    onEditionChanged: if (edition && !shell.dotPassage.moving && Theme.motion(daily, true) > 0)
+        reveal.restart()
+    NumberAnimation {
+        id: reveal
+        target: daily
+        property: "editionOpacity"
+        from: .25
+        to: 1
+        duration: Theme.motion(daily, true)
+        easing.type: Theme.easing
+    }
+    Timer {
+        running: daily.visible
+        interval: 1000
+        repeat: true
+        onTriggered: daily.clock = new Date()
+    }
+    Shortcut {
+        sequence: "Escape"
+        context: Qt.WindowShortcut
+        enabled: daily.visible && shell.active && !shell.booting
+        onActivated: shell.closeBriefing()
+    }
+    Heading {
+        Layout.fillWidth: true
+        title: "Ежедневный брифинг"
+        MarvinButton {
+            text: shell.waitingBriefing ? "Пропустить" : "К обзору"
+            glyph: "caret-right"
+            hint: "Esc"
+            onClicked: shell.closeBriefing()
+        }
+    }
+    Notice {
+        Layout.fillWidth: true
+        visible: panel.dotReadFailed
+        warning: true
+        message: "Не удалось обновить сведения с устройства."
+        MarvinButton {
+            text: "Повторить"
+            glyph: "arrows-clockwise"
+            onClicked: panel.dotAction("read", shell.selectedBriefing, {})
+        }
+    }
+    Rectangle {
+        Layout.fillWidth: true
+        implicitHeight: hero.implicitHeight + 48
+        radius: 12
+        border.color: Theme.border
+        gradient: Gradient {
+            orientation: Gradient.Horizontal
+            GradientStop {
+                position: 0
+                color: Theme.selected
+            }
+            GradientStop {
+                position: .72
+                color: Theme.surface
+            }
+        }
+        DotField {
+            anchors {
+                right: parent.right
+                top: parent.top
+                bottom: parent.bottom
+                margins: 1
+            }
+            width: Math.min(parent.width * .50, 550)
+            visible: daily.wide
+        }
+        GridLayout {
+            id: hero
+            anchors {
+                verticalCenter: parent.verticalCenter
+                left: parent.left
+                right: parent.right
+                margins: 24
+            }
+            columns: daily.wide ? 3 : 1
+            columnSpacing: 30
+            rowSpacing: 14
+            ColumnLayout {
+                Layout.preferredWidth: daily.wide ? 320 : 160
+                spacing: 3
+                RowLayout {
+                    Item {
+                        id: companionSlot
+                        objectName: "dailyDotBerth"
+                        Layout.preferredWidth: 68
+                        Layout.preferredHeight: 68
+                    }
+                    Txt {
+                        text: "Dot"
+                        size: 18
+                        strong: true
+                    }
+                }
+                Txt {
+                    opacity: daily.revealAt(.62,.80)
+                    text: daily.clock.toLocaleDateString(Qt.locale("ru_RU"), "dddd, d MMMM yyyy")
+                    size: 16
+                    color: Theme.blue
+                    font.capitalization: Font.Capitalize
+                }
+                Txt {
+                    opacity: daily.revealAt(.60,.78)
+                    text: Qt.formatTime(daily.clock, "HH:mm:ss")
+                    size: daily.wide ? 76 : 48
+                    font.letterSpacing: -1.6
+                    strong: true
+                }
+            }
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                opacity: daily.revealAt(.66,.84)
+                RowLayout {
+                    Glyph {
+                        symbol: shell.waitingBriefing ? "timer" : daily.stale ? "clock-counter-clockwise" : daily.report.briefing_id ? "check-circle" : "archive"
+                        color: daily.stale ? Theme.amber : Theme.blue
+                    }
+                    Txt {
+                        text: daily.status
+                        size: daily.wide ? 24 : 21
+                        strong: true
+                        Layout.fillWidth: true
+                    }
+                }
+                Txt {
+                    Layout.fillWidth: true
+                    color: Theme.muted
+                    text: daily.report.generated_at ? "Сформирована " + Categories.stamp(daily.report.generated_at) + " по времени устройства · Часовой пояс выпуска " + daily.report.timezone : panel.dotReadFailed ? "Связь с хранилищем брифингов прервана." : !daily.snapshot.enabled ? "Dot выключен. Сохранённых брифингов на устройстве нет." : "Сводка появится, когда получатель опубликует её через Gateway."
+                }
+                Rectangle {
+                    visible: !!daily.report.valid_until && !!daily.report.generated_at
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: 420
+                    implicitHeight: 4
+                    radius: 2
+                    color: Theme.border
+                    readonly property real fraction: {
+                        const from = Date.parse(daily.report.generated_at), to = Date.parse(daily.report.valid_until);
+                        return to > from ? Math.max(0, Math.min(1, (daily.clock.getTime() - from) / (to - from))) : 0;
+                    }
+                    Rectangle {
+                        width: parent.width * parent.fraction
+                        height: parent.height
+                        radius: 2
+                        color: daily.stale ? Theme.amber : Theme.blue
+                    }
+                }
+                Txt {
+                    visible: !!daily.report.valid_until
+                    text: "Сводка актуальна до " + Categories.stamp(daily.report.valid_until)
+                    size: 14
+                    color: daily.stale ? Theme.amber : Theme.muted
+                    Layout.fillWidth: true
+                }
+                Txt {
+                    visible: !!daily.received
+                    text: "Получена на устройстве " + Categories.stamp(daily.received)
+                    size: 14
+                    color: Theme.muted
+                    Layout.fillWidth: true
+                }
+            }
+            DotSync {
+                visible: daily.wide && shell.waitingBriefing
+                showMark: false
+                phase: "waiting"
+                Layout.preferredWidth: 164
+                Layout.preferredHeight: 108
+            }
+            DotSignal {
+                visible: daily.wide && !shell.waitingBriefing
+                Layout.preferredWidth: 164
+                Layout.preferredHeight: 126
+                count: daily.cards.length
+                total: daily.shown.length
+                caption: "в сводке"
+                waiting: shell.waitingBriefing
+            }
+        }
+    }
+    MarvinButton {
+        visible: !!shell.selectedBriefing && !!daily.history.length && daily.history[0].id !== shell.selectedBriefing
+        text: "Открыть последнюю публикацию"
+        onClicked: shell.openBriefing()
+    }
+    GridLayout {
+        Layout.fillWidth: true
+        columns: daily.wide ? 2 : 1
+        columnSpacing: 18
+        rowSpacing: 16
+        ColumnLayout {
+            id: articles
+            Layout.row: daily.wide ? 0 : 1
+            Layout.column: 0
+            opacity: daily.editionOpacity * daily.revealAt(.68,.89)
+            transform: Translate { y: 18 * (1 - daily.revealAt(.68,.89)) }
+            Layout.fillWidth: true
+            Layout.preferredWidth: 780
+            Layout.alignment: Qt.AlignTop
+            spacing: 12
+            Txt {
+                text: "Главное в сводке"
+                strong: true
+                size: 22
+            }
+            Repeater {
+                id: stories
+                model: daily.cards
+                Rectangle {
+                    id: story
+                    required property var modelData
+                    required property int index
+                    readonly property var entry: modelData
+                    readonly property color ink: Categories.colors[entry.category] || Theme.blue
+                    objectName: "story-" + entry.category
+                    readonly property string observation: Categories.observation(entry, daily.clock.getTime())
+                    readonly property real until: Categories.deadline(entry)
+                    Layout.fillWidth: true
+                    implicitHeight: copy.implicitHeight + 36
+                    color: Qt.tint(Theme.surface, Qt.rgba(ink.r, ink.g, ink.b, .055))
+                    border.color: daily.selectedCategory === entry.category ? ink : Qt.tint(Theme.border, Qt.rgba(ink.r, ink.g, ink.b, .18))
+                    radius: 10
+                    Rectangle {
+                        x: 0
+                        y: 19
+                        width: 3
+                        height: Math.min(46, parent.height - 38)
+                        color: story.ink
+                        radius: 1
+                    }
+                    ColumnLayout {
+                        id: copy
+                        anchors {
+                            left: parent.left
+                            right: parent.right
+                            verticalCenter: parent.verticalCenter
+                            margins: 20
+                        }
+                        spacing: 8
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Glyph {
+                                symbol: Categories.icons[story.entry.category]
+                                color: story.ink
+                            }
+                            Txt {
+                                text: Categories.labels[story.entry.category]
+                                color: story.ink
+                                strong: true
+                                Layout.fillWidth: true
+                            }
+                            Badge {
+                                visible: story.entry.severity !== "info"
+                                text: Categories.levels[story.entry.severity] || ""
+                                ink: story.entry.severity === "critical" ? Theme.danger : Theme.amber
+                            }
+                        }
+                        Txt {
+                            text: story.entry.title
+                            strong: true
+                            size: story.index === 0 ? 27 : 21
+                            Layout.fillWidth: true
+                        }
+                        Txt {
+                            Layout.fillWidth: true
+                            size: 18
+                            text: story.entry.text
+                        }
+                        Loader {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: item ? item.naturalHeight : 0
+                            active: !!story.entry.rich_response?.blocks?.length
+                            visible: active
+                            sourceComponent: RichBody {
+                                rich: story.entry.rich_response || ({})
+                                textSize: 18
+                                interactive: false
+                            }
+                        }
+                        Txt {
+                            text: Categories.observations[story.observation] + (Number.isFinite(story.until) ?
+                                  "  ·  Срок до " + Categories.stamp(story.until) : "")
+                            color: story.observation === "fresh" ? Theme.muted : Theme.amber
+                            size: 15
+                            Layout.fillWidth: true
+                        }
+                        Txt {
+                            text: "Источник · " + story.entry.provenance + "   ·   " + (story.entry.observations?.length ? "Время по данным автора " : "Наблюдение ") + Categories.stamp(story.entry.observed_at)
+                            color: Theme.muted
+                            size: 15
+                            Layout.fillWidth: true
+                        }
+                        Repeater {
+                            model: story.entry.observations || []
+                            Txt {
+                                required property var modelData
+                                Layout.fillWidth: true
+                                size: 15
+                                readonly property bool expired: modelData.expires !== null && daily.clock.getTime() >= modelData.expires * 1000
+                                color: expired ? Theme.amber : Theme.muted
+                                text: modelData.summary + " · " + (modelData.observed === null ? "Время измерения неизвестно" :
+                                    Categories.stamp(modelData.observed * 1000) + " · " + (expired ? "Устарело" : "Актуально") +
+                                    " (до " + Categories.stamp(modelData.expires * 1000) + ")")
+                            }
+                        }
+                        Repeater {
+                            model: story.entry.links || []
+                            AbstractButton {
+                                id: source
+                                required property var modelData
+                                required property int index
+                                objectName: "storyLink-" + story.entry.category + "-" + index
+                                Layout.fillWidth: true
+                                implicitHeight: Math.max(28, contentItem.implicitHeight)
+                                Accessible.name: modelData.label
+                                hoverEnabled: true
+                                contentItem: RowLayout {
+                                    spacing: 8
+                                    Glyph { symbol: "link"; color: Theme.blue; Layout.preferredWidth: 17; Layout.preferredHeight: 17 }
+                                    Txt {
+                                        Layout.fillWidth: true; text: source.modelData.label; color: Theme.blue
+                                        font.underline: source.hovered || source.visualFocus
+                                    }
+                                }
+                                onClicked: panel.link(modelData.url)
+                            }
+                        }
+                        MarvinButton {
+                            objectName: "backToCategories-" + story.entry.category
+                            variant: "link"; glyph: "list-checks"; text: "К категориям"
+                            onClicked: { categoryGrid.forceActiveFocus(); shell.scrollBriefingTo(daily.wide ? articles : categoryGrid); }
+                        }
+                    }
+                }
+            }
+            Card {
+                id: missing
+                visible: daily.selectedCategory !== "" && !daily.cards.some(c => c.category === daily.selectedCategory)
+                Layout.fillWidth: true
+                Txt { strong: true; size: 22; text: Categories.labels[daily.selectedCategory] || "" }
+                Txt { Layout.fillWidth: true; text: "В этой публикации нет наблюдений из выбранной категории." }
+                MarvinButton { text: "К категориям"; variant: "link"; onClicked: shell.scrollBriefingTo(daily.wide ? articles : categoryGrid) }
+            }
+            Card {
+                visible: !daily.cards.length
+                Layout.fillWidth: true
+                Glyph {
+                    symbol: shell.waitingBriefing ? "timer" : "book-open"
+                    color: Theme.blue
+                    implicitWidth: 30
+                    implicitHeight: 30
+                }
+                Txt {
+                    text: panel.dotReadFailed ? "Сведения не получены" : shell.waitingBriefing ? "Ожидание свежих сведений" : "Пока нечего показать"
+                    strong: true
+                    size: 22
+                    Layout.fillWidth: true
+                }
+                Txt {
+                    text: shell.waitingBriefing ? "Можно перейти к обзору. Поздняя публикация будет доступна из центра управления." : !daily.shown.length ? "В настройках брифинга выключены все категории." : "Когда в выбранных категориях появятся сведения, здесь будут заголовки и время наблюдения."
+                    color: Theme.muted
+                    Layout.fillWidth: true
+                }
+                DotSync {
+                    visible: shell.waitingBriefing && !daily.wide
+                    showMark: false
+                    phase: "waiting"
+                    compact: true
+                    Layout.preferredWidth: 80
+                    Layout.preferredHeight: 40
+                }
+            }
+            Card {
+                visible: !!daily.history.length
+                Layout.fillWidth: true
+                RowLayout {
+                    Glyph {
+                        symbol: "clock-counter-clockwise"
+                        color: Theme.blue
+                    }
+                    Txt {
+                        text: "История брифингов"
+                        size: 19
+                        strong: true
+                        Layout.fillWidth: true
+                    }
+                }
+                Repeater {
+                    model: daily.allHistory ? daily.history : daily.history.slice(0, 3)
+                    SettingRow {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        title: Categories.stamp(modelData.received)
+                        description: daily.report.briefing_id === modelData.id ? "Открытая публикация" : ""
+                        MarvinButton {
+                            text: "Открыть"
+                            glyph: "caret-right"
+                            enabled: daily.report.briefing_id !== modelData.id
+                            onClicked: {
+                                shell.selectedBriefing = modelData.id;
+                                panel.dotAction("read", modelData.id, {});
+                            }
+                        }
+                    }
+                }
+                MarvinButton {
+                    visible: daily.history.length > 3
+                    text: daily.allHistory ? "Свернуть историю" : "Все публикации (" + daily.history.length + ")"
+                    onClicked: daily.allHistory = !daily.allHistory
+                }
+            }
+        }
+        ColumnLayout {
+            Layout.fillWidth: true
+            id: categoryGrid
+            transform: Translate {
+                y: {
+                    if (!daily.wide || shell.dotPassage.moving || categoryGrid.height + 36 >= shell.briefingScroll.height)
+                        return 0;
+                    const offset = shell.briefingScroll.contentY;
+                    const top = categoryGrid.parent.mapToItem(shell.briefingScroll.contentItem, 0, categoryGrid.y).y;
+                    return Math.max(0, Math.min(articles.height + shell.briefingTail - categoryGrid.height, offset - top + 18));
+                }
+            }
+            Layout.row: 0
+            Layout.column: daily.wide ? 1 : 0
+            Layout.preferredWidth: 545
+            Layout.alignment: Qt.AlignTop
+            Layout.maximumHeight: implicitHeight
+            spacing: 12
+            Txt {
+                text: "Категории"
+                size: 22
+                strong: true
+            }
+            GridLayout {
+                Layout.fillWidth: true
+                columns: width >= 345 ? 2 : 1
+                columnSpacing: 10
+                rowSpacing: 10
+                uniformCellWidths: true
+                Layout.maximumHeight: implicitHeight
+                Repeater {
+                    model: daily.shown
+                    DotSourceTile {
+                        id: sourceTile
+                        required property string modelData
+                        Layout.fillWidth: true
+
+                        required property int index
+                        opacity: daily.revealAt(.71 + Math.min(index,6) * .022,.85 + Math.min(index,6) * .022)
+                        transform: Translate { y: 16 * (1 - sourceTile.opacity) }
+                        category: modelData
+                        entry: daily.cards.find(c => c.category === modelData) || null
+                        selected: daily.selectedCategory === category
+                        onActivated: daily.selectCategory(modelData)
+                        clock: daily.clock
+                    }
+                }
+            }
+            Txt {
+                visible: !daily.shown.length
+                text: "Категории не выбраны"
+                color: Theme.muted
+            }
+            MarvinButton {
+                text: "Мониторинг"
+                glyph: "pulse"
+                onClicked: shell.go("modules", "dot")
+            }
+        }
+    }
+}

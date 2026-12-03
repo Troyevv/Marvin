@@ -11,7 +11,10 @@ import pysqlite3 as sql
 
 from .models import Receipt, now
 
+from marvin.dot.schema import SCHEMA as DOT_SCHEMA
+
 SCHEMAS = {
+    "dot": DOT_SCHEMA,
     "core": (
         0x4D5601,
         (
@@ -166,6 +169,15 @@ class Store:
                         stage.execute(
                             "UPDATE jobs SET state='interrupted',error='restored_needs_review' WHERE state IN ('queued','running')"
                         )
+                if self.name == "dot":
+                    from marvin.dot.service import prefs, put
+
+                    with stage:
+                        settings = prefs(stage).model_dump()
+                        settings["allowed"] = []
+                        put(stage, "preferences", settings)
+                        stage.execute("DELETE FROM alerts")
+                        stage.execute("UPDATE requests SET state='interrupted' WHERE state IN ('pending','sent')")
                 snapshot(
                     self.db,
                     self.path.parent / "backups" / "before-restore" / self.path.name,
@@ -220,7 +232,7 @@ class Outbox:
     def __init__(self, core):
         self.core = core
 
-    def accept(self, message_id, payload, authorize):
+    def accept(self, message_id, payload, authorize, before_insert=None):
         def apply(db):
             authorize()
             old = db.execute(
@@ -233,6 +245,13 @@ class Outbox:
                 return Receipt(
                     message_id=message_id, status="accepted", delivery=old["delivery"]
                 )
+            if (
+                before_insert
+                and not db.execute(
+                    "SELECT 1 FROM messages WHERE id=?", (message_id,)
+                ).fetchone()
+            ):
+                before_insert(db)
             added = db.execute(
                 "INSERT OR IGNORE INTO messages VALUES (?,?,'queued')",
                 (message_id, payload),

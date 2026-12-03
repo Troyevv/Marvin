@@ -39,7 +39,7 @@
 
 | Инструмент | Аргументы и назначение |
 | --- | --- |
-| `marvin_show_message` | `message_id`, `title`, `source` и хотя бы одно из `content_markdown` или `rich_response`. Необязательны `persistent` и `related_task_id`. Доставляет готовый ответ одним вызовом |
+| `marvin_show_message` | `message_id`, `title`, `source` и хотя бы одно из `content_markdown` или `rich_response`. Необязательны `persistent` и `related_task_id`. Для фоновой доставки R1.6 передайте `notification` и сохраните выданный ID квитанции. Доставляет готовый ответ одним вызовом |
 | `marvin_get_message_status` | `message_id`. Возвращает квитанцию доставки готового сообщения |
 | `marvin_update_message` | `message_id`, `revision` (1–256), `update`. Открывает, изменяет или закрывает один ответ |
 | `marvin_get_stream_status` | `message_id`. Возвращает `revision`, `stream_state` и `delivery` |
