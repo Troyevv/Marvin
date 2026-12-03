@@ -19,6 +19,14 @@ Card {
         if (setup.state === "error") return setup.message || "Не удалось завершить настройку.";
         return "";
     }
+    property bool openRequested: false
+    onSetupChanged: {
+        if (openRequested && setup.login_pending && !panel.action) {
+            openRequested = false;
+            act("open_login");
+        }
+    }
+    Component.onDestruction: if (setup.state === "signing_in") panel.setupCodex("cancel", "")
     function act(action, value) { panel.setupCodex(action, value || "") }
     Connections {
         target: panel
@@ -33,7 +41,7 @@ Card {
         Layout.fillWidth: true; spacing: 8; enabled: !panel.action
         MarvinButton { text: "Включить Codex"; visible: !controller.enabledModule; onClicked: panel.module("codex", true) }
         MarvinButton { text: "Установить для Marvin"; visible: controller.enabledModule && box.needsInstall && !box.active; onClicked: box.act("install") }
-        MarvinButton { text: "Войти через ChatGPT"; visible: controller.enabledModule && box.snapshot.reason === "codex_login" && !box.active; onClicked: box.act("login") }
+        MarvinButton { text: "Войти через ChatGPT"; visible: controller.enabledModule && box.snapshot.reason === "codex_login" && !box.active; onClicked: { box.openRequested = true; box.act("login") } }
         MarvinButton { text: "Открыть страницу входа"; visible: !!box.setup.login_pending; onClicked: box.act("open_login") }
         MarvinButton { text: "Отменить"; visible: box.active; onClicked: box.act("cancel") }
     }
@@ -70,6 +78,6 @@ Card {
     Disclosure {
         Layout.fillWidth: true; title: "Задачи из Dot"
         Txt { Layout.fillWidth: true; text: box.hasDotRules ? "Разрешённые события, получателя и лимиты можно выбрать в настройках Dot." : "Событийное делегирование недоступно в этой версии." }
-        MarvinButton { visible: box.hasDotRules; text: "Открыть правила Dot"; onClicked: { shell.dotTab = 4; shell.go("modules", "dot"); } }
+        MarvinButton { visible: box.hasDotRules; text: "Открыть правила Dot"; onClicked: { shell.dotTab = 4; shell.initiativeSection = 2; shell.go("modules", "dot"); } }
     }
 }

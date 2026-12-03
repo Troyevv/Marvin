@@ -107,19 +107,21 @@ class Setup:
             identifier = data.get("loginId")
             if not identifier or url.scheme != "https" or url.username or url.password or url.port not in {443, None} or url.hostname not in {"auth.openai.com", "chatgpt.com", "auth0.openai.com"}:
                 raise ValueError("Codex не вернул штатную страницу входа.")
+            completed = False
             self.login_url = url.geturl()
             try:
                 async with asyncio.timeout(300):
                     while msg := await client.events.get():
                         params = msg.get("params", {})
                         if msg.get("method") == "account/login/completed" and params.get("loginId") == identifier:
+                            completed = True
                             if params.get("success") and (await client.identity())[0] == "chatgpt":
                                 return
                             break
                 raise ValueError("Вход не подтверждён. Откройте вход ещё раз.")
             finally:
                 self.login_url = None
-                if not client.failure:
+                if not completed and not client.failure:
                     try:
                         await client.rpc("account/login/cancel", {"loginId": identifier}, timeout=2)
                     except (ValueError, TimeoutError, OSError):
@@ -144,7 +146,10 @@ class Setup:
         source = Path(filename)
         if not source.is_absolute() or source.suffix.lower() not in TEXT_TYPES:
             raise ValueError("Выберите текстовый файл проекта.")
-        source = await asyncio.to_thread(source.resolve, strict=True)
+        resolved = await asyncio.to_thread(source.resolve, strict=True)
+        if resolved != source or ".." in source.parts:
+            raise ValueError("Выберите исходный файл без ссылок и перенаправлений.")
+        source = resolved
         try:
             source.relative_to(selected)
             relative = source.relative_to(root)

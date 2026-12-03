@@ -197,7 +197,7 @@ def download(url, route, path, cancel, *, limit=LIMIT, timeout=120, report=None)
             else type(exc).__name__
         )
         raise ValueError(
-            f"GitHub Releases недоступен через маршрут {route.mode} ({code}). Проверьте сеть или выберите файл EDGPT."
+            f"GitHub Releases недоступен через маршрут {route.mode} ({code}). Проверьте доступ к GitHub, VPN и выбранный прокси."
         ) from exc
 
 

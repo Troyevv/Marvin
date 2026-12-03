@@ -7,6 +7,7 @@ import re
 import tempfile
 from pathlib import Path
 from typing import Literal
+from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -97,6 +98,28 @@ def save(profile: Path, settings: Settings):
         data["route"] = (stored.route.model_extra or {}) | data["route"]
         atomic_write(profile / "settings.previous.json", previous)
     atomic_write(path, json.dumps(data, ensure_ascii=False, indent=2).encode())
+
+
+def repair_settings(profile, confirm):
+    """An interactive owner can recover configuration independently of profile data."""
+    path = profile / "settings.json"
+    try:
+        load(profile)
+        return
+    except ValueError:
+        damaged = path.read_bytes()
+    try:
+        backup = (profile / "settings.previous.json").read_bytes()
+        StoredSettings.model_validate_json(backup)
+    except (FileNotFoundError, ValueError):
+        backup = None
+    action = ("Восстановить предыдущие параметры подключения?" if backup is not None
+              else "Запустить Marvin в локальном режиме и настроить подключение заново?")
+    if not confirm("Не удалось прочитать настройки подключения. " + action +
+                   " Повреждённый файл будет сохранён. История и настройки модулей доступны в профиле."):
+        raise ValueError("Восстановление подключения отложено.")
+    atomic_write(profile / f"settings.damaged-{uuid4().hex}.json", damaged)
+    atomic_write(path, backup if backup is not None else Settings().model_dump_json().encode())
 
 
 def prepare_profile(profile: Path):

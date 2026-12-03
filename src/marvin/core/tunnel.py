@@ -467,10 +467,14 @@ class Tunnel:
                 result["error"] = (
                     f"Прокси {route.host}:{route.port} недоступен. Запустите прокси и проверьте порт в настройках."
                 )
-            elif result["control_http_status"] in (401, 403):
-                result["error"] = (
-                    f"OpenAI отклонил подключение (HTTP {result['control_http_status']}). Проверьте ключ и доступ к указанному Tunnel ID."
-                )
+            elif result["control_http_status"] == 401:
+                result["error"] = "OpenAI отклонил ключ (HTTP 401). Создайте новый ключ для туннеля и замените его в Marvin."
+            elif result["control_http_status"] == 403:
+                result["error"] = "Доступ запрещён (HTTP 403). Проверьте организацию, номер туннеля и права Read и Use."
+            elif result["control_http_status"] == 429:
+                result["error"] = "OpenAI ограничил частоту запросов (HTTP 429). Подождите и повторите проверку."
+            elif (result["control_http_status"] or 0) >= 500:
+                result["error"] = "Сервис OpenAI временно недоступен. Повторите проверку позднее."
             elif result["control_plane"].startswith(("degraded/", "error/")):
                 result["error"] = (
                     "Диагностика control-plane сообщает об ошибке. Проверьте маршрут и параметры туннеля."

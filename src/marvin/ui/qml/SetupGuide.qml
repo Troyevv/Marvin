@@ -5,7 +5,7 @@ Card {
     id: guide
     property string site
     property string location
-    property var items: []
+    property var controls: []
     pad: 16
     spacing: 10
     color: Theme.bg
@@ -20,7 +20,7 @@ Card {
         Layout.fillWidth: true
         spacing: 8
         Repeater {
-            model: guide.items
+            model: guide.controls
             Rectangle {
                 required property string modelData
                 implicitHeight: 31

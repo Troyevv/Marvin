@@ -654,8 +654,9 @@ class RuntimePanel(QObject):
             )
             return
         if self.start_action("connect"):
-            self.access.configure(set())
-            self.sync_grants()
+            if previous_id is None:
+                self.access.configure(set())
+                self.sync_grants()
 
             def connect():
                 if previous_id is not None:

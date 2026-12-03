@@ -1,6 +1,8 @@
 """Profile-owned first-run progress. Secrets and access decisions have their own owners."""
 import base64
 import os
+import platform
+from uuid import uuid4
 from contextvars import ContextVar
 from pathlib import Path
 from typing import Literal
@@ -10,6 +12,7 @@ from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from pydantic import BaseModel, ConfigDict, Field
 
+from .models import now
 from .config import Settings, atomic_write, key_path, load, save
 
 project_preview = ContextVar("project_preview", default=False)
@@ -23,6 +26,7 @@ class Progress(BaseModel):
     version: Literal[1] = 1
     step: Step = "welcome"
     mode: Mode = "existing"
+    last_chat_check: str = ""
 
 
 class Onboarding:
@@ -45,12 +49,20 @@ class Onboarding:
         if self.problem:
             raise ValueError(self.problem)
         proposed = self.progress.model_copy(update={"step": step, "mode": mode})
+        if mode == "connected":
+            proposed.last_chat_check = now()
         atomic_write(self.path, proposed.model_dump_json().encode())
         self.progress = proposed
 
+    def restart(self):
+        if self.problem:
+            atomic_write(self.path.with_name(f"onboarding.previous-{uuid4().hex}.json"), self.path.read_bytes())
+            self.problem = ""
+        self.save("welcome", "active")
+
     def view(self):
         return {"step": self.progress.step, "mode": self.progress.mode, "problem": self.problem,
-                "local_ready": self.local_ready}
+                "last_chat_check": self.progress.last_chat_check, "local_ready": self.local_ready, "system": f"{platform.system()} {platform.release()} · {platform.machine()}"}
 
     async def probe(self, port):
         async with httpx.AsyncClient(trust_env=False, timeout=4) as http:

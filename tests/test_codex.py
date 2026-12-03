@@ -56,7 +56,7 @@ class AdapterTests(unittest.IsolatedAsyncioTestCase):
             )
 
         self.enterContext(
-            patch("marvin.codex.app_server.executable", return_value=sys.executable)
+            patch("marvin.codex.app_server.AppServer.locate", return_value=sys.executable)
         )
         self.enterContext(patch("marvin.codex.app_server.elevated", return_value=False))
         self.enterContext(patch("asyncio.create_subprocess_exec", fixture))

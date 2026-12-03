@@ -69,7 +69,7 @@ class CheckConnection(RetryComponent):
 class SetupStep(RetryComponent):
     op: Literal["onboarding"]
     step: Literal["welcome", "account", "key", "connecting", "plugin", "test", "ready"]
-    action: Literal["visit", "pause", "local", "confirm", "probe"]
+    action: Literal["visit", "pause", "local", "confirm", "probe", "restart"]
 
 
 class CodexPage(RetryComponent):

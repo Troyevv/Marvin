@@ -97,6 +97,9 @@ def check_startup(root):
                 time.sleep(0.25)
             else:
                 raise RuntimeError("No native Marvin window after launching the EXE")
+            assert status["onboarding"]["mode"] == "new"
+            assert not status["settings"]["tunnel_id"] and not status["settings"]["connect_at_start"]
+            assert not list(profile.glob("*.dpapi"))
             assert status["mcp"] == "listening"
             assert status["sqlite"] == pysqlite3.sqlite_version
             assert (profile / "core.sqlite").is_file()

@@ -24,7 +24,7 @@ from PySide6.QtCore import QCoreApplication, QLockFile
 from .core import ipc
 from .core.onboarding import ConnectionCommit, Onboarding, project_preview, recover_connection, user_profile
 from .core.component import Components
-from .core.config import atomic_write, load, prepare_profile, save
+from .core.config import atomic_write, load, prepare_profile, repair_settings, save
 from .core.discoveries import ProjectQuery, ProjectSelection, catalog_revision, project_page
 from .core.history import History
 from .core.jobs import Jobs
@@ -153,7 +153,6 @@ class Management:
     async def check_connection(self, cmd):
         # The active configuration and DPAPI blob are untouched until a successful poll.
         self.tunnel.testing = True
-        self.windows.access.configure(set())
         committed = False
         try:
             await self.disconnect()
@@ -201,8 +200,6 @@ class Management:
             self.observed = None
             self.tunnel.testing = False
             if not committed or self.trial_status["state"] == "succeeded":
-                if self.settings.connect_at_start:
-                    self.windows.access.restore_policy()
                 self.connect()
 
     async def configure(self, settings):
@@ -407,6 +404,8 @@ class Management:
                 raise ValueError("source_unavailable")
         match cmd.op:
             case "check_connection":
+                if (self.profile / "connection-commit.json").exists():
+                    raise ValueError("Перезапустите Marvin для завершения сохранения подключения.")
                 if self.trial and not self.trial.done():
                     raise ValueError("Проверка уже выполняется.")
                 if cmd.previous_id != self.settings.tunnel_id or not cmd.settings.tunnel_id or not cmd.settings.connect_at_start:
@@ -416,7 +415,9 @@ class Management:
                 self.trial = asyncio.create_task(self.check_connection(cmd))
                 return {"state": "checking"}
             case "onboarding":
-                if cmd.action == "probe":
+                if cmd.action == "restart":
+                    await asyncio.to_thread(self.setup.restart)
+                if cmd.action in {"probe", "local"}:
                     self.setup.local_ready = False
                     try:
                         async with asyncio.timeout(5):
@@ -425,13 +426,14 @@ class Management:
                         pass
                     if not self.setup.local_ready:
                         raise ValueError("Сервер Marvin не ответил. Повторите проверку.")
-                elif cmd.action == "confirm":
+                if cmd.action == "confirm":
                     if self.tunnel.check_result != "succeeded":
                         raise ValueError("Сначала получите ответ Marvin в чате.")
                     await asyncio.to_thread(self.setup.save, "ready", "connected")
                 elif cmd.action == "local":
+                    self.trial_cancel.set()
                     await asyncio.to_thread(self.setup.save, "ready", "local")
-                else:
+                elif cmd.action in {"visit", "pause"}:
                     await asyncio.to_thread(self.setup.save, cmd.step, "paused" if cmd.action == "pause" else "active")
                     if cmd.action == "pause":
                         self.trial_cancel.set()
@@ -635,8 +637,7 @@ class Management:
                 if cmd.action in {"install", "login", "preview"}:
                     setup.start(cmd.action, getattr(self.registry.modules.get("system"), "files", None), cmd.path)
                 elif cmd.action == "open_login":
-                    url, setup.login_url = setup.login_url, None
-                    return {"url": url or ""}
+                    return {"url": setup.login_url or ""}
                 elif cmd.action == "cancel":
                     await setup.stop()
                 elif cmd.action in {"select", "remove"}:
@@ -677,7 +678,8 @@ async def run(profile, headless, port):
             listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         listener.bind(("127.0.0.1", port))
         listener.listen()
-        await asyncio.to_thread(recover_connection, profile)
+        if not os.environ.get("MARVIN_UPDATE_PROBE"):
+            await asyncio.to_thread(recover_connection, profile)
         setup = Onboarding(profile, first_open=user_profile(profile) and not os.environ.get("MARVIN_UPDATE_PROBE"))
         stores = {}
         for name in SCHEMAS:
@@ -904,6 +906,14 @@ def main():
                 store.restore(profile / "backups" / backup / store.path.name)
             logger.info("Restored %s", name)
         else:
+            if os.name == "nt" and not args.headless and not os.environ.get("MARVIN_UPDATE_PROBE"):
+                import ctypes
+
+                def confirm_restore(message):
+                    # MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2
+                    return ctypes.windll.user32.MessageBoxW(None, message, "Marvin", 0x134) == 6
+
+                repair_settings(profile, confirm_restore)
             asyncio.run(run(profile, args.headless, args.port))
     finally:
         lock.unlock()
