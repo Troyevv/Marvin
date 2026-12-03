@@ -384,9 +384,7 @@ class Management:
                     History(self.jobs.core).delivery, cmd.id, cmd.state
                 )
             case "operation_get":
-                return (
-                    await asyncio.to_thread(self.jobs.operations.get, cmd.id)
-                ).model_dump(mode="json")
+                return await asyncio.to_thread(self.jobs.operations.local_details, cmd.id)
             case "operation_rollback":
                 epoch = self.windows.access.require("operations")
                 result = await asyncio.to_thread(

@@ -103,6 +103,12 @@ class FileScope:
             for part in path.parts
         )
 
+    def profile_directory(self, directory):
+        return (directory / "core.sqlite").is_file() and any(
+            (directory / name).is_file()
+            for name in ("system.sqlite", "instance.json", "settings.json")
+        )
+
     def select(self, path):
         with self.lock:
             if not path:
@@ -161,7 +167,11 @@ class FileScope:
                     st = p.stat(follow_symlinks=False)
                     if is_link(st) or not stat.S_ISDIR(st.st_mode):
                         raise ValueError("permission_denied")
-                    if p.is_relative_to(root) and self.blocked(p.resolve(strict=True)):
+                    if (
+                        self.profile_directory(p)
+                        or p.is_relative_to(root)
+                        and self.blocked(p.resolve(strict=True))
+                    ):
                         raise ValueError("permission_denied")
                     if p == root and (st.st_dev, st.st_ino) != self.identity:
                         raise ValueError("stale_target")
@@ -301,9 +311,14 @@ def remove_or_move(stream, path, destination):
             os.link(path, destination)
             path.unlink()
         return
+    import msvcrt
+
+    update_name(msvcrt.get_osfhandle(stream.fileno()), destination)
+
+
+def update_name(handle, destination):
     import ctypes as c
     from ctypes import wintypes as w
-    import msvcrt
 
     if destination is None:
         value = c.c_ubyte(1)
@@ -324,9 +339,42 @@ def remove_or_move(stream, path, destination):
         mode = 3  # FileRenameInfo with ReplaceIfExists=False
     fn = c.WinDLL("kernel32", use_last_error=True).SetFileInformationByHandle
     if not fn(
-        w.HANDLE(msvcrt.get_osfhandle(stream.fileno())),
+        w.HANDLE(int(handle)),
         mode,
         c.byref(value),
         c.sizeof(value),
     ):
         raise c.WinError(c.get_last_error())
+
+
+def remove_empty_directory(path, expected, authorize):
+    if os.name == "nt":
+        import win32file
+
+        handle = win32file.CreateFile(str(path), 0x10080, 3, None, 3, 0x02200000, None)
+        try:
+            attrs = win32file.GetFileInformationByHandle(handle)[0]
+            current = path.lstat()
+            if (
+                attrs & 0x400
+                or not attrs & 0x10
+                or (current.st_dev, current.st_ino) != (expected.device, expected.inode)
+            ):
+                raise ValueError("stale_target")
+            if next(path.iterdir(), None) is not None:
+                raise ValueError("stale_target")
+            authorize()
+            update_name(handle, None)
+        finally:
+            handle.Close()
+    else:
+        current = path.lstat()
+        if (current.st_dev, current.st_ino) != (
+            expected.device,
+            expected.inode,
+        ) or not stat.S_ISDIR(current.st_mode):
+            raise ValueError("stale_target")
+        if next(path.iterdir(), None) is not None:
+            raise ValueError("stale_target")
+        authorize()
+        path.rmdir()

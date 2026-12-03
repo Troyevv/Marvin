@@ -300,6 +300,38 @@ class FileTests(unittest.IsolatedAsyncioTestCase):
             self.ops.decide(op.plan.operation_id, op.digest, True)
         self.assertTrue((self.root / "a.txt").exists())
 
+    async def test_expired_reply_and_protected_profile(self):
+        (self.root / "test.txt").write_text("private")
+        clock = SimpleNamespace(value=10.0)
+
+        def late(*args):
+            clock.value += 31
+            return True
+
+        self.window.call = late
+        with patch(
+            "marvin.system.file_service.time",
+            SimpleNamespace(monotonic=lambda: clock.value),
+        ):
+            with self.assertRaisesRegex(ValueError, "permission_denied"):
+                await self.files.read("test.txt", 0, 2)
+        other = self.root / "other"
+        other.mkdir()
+        (other / "core.sqlite").touch()
+        (other / "system.sqlite").touch()
+        with self.assertRaisesRegex(ValueError, "permission_denied"):
+            self.plan(Change(method="delete", path="other/system.sqlite"))
+        self.files.scope.select(str(self.stores["core"].path.parent.parent))
+        with self.assertRaisesRegex(ValueError, "permission_denied"):
+            self.plan(
+                Change(
+                    method="delete",
+                    path=str(
+                        self.stores["core"].path.relative_to(self.files.scope.root)
+                    ),
+                )
+            )
+
     def test_replaced_parent_after_approval(self):
         parent = self.root / "folder"
         parent.mkdir()

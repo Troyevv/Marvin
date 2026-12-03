@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field
 from marvin.core.config import Model
-from marvin.core.file_plan import Identifier, ShortPath
+from marvin.core.file_plan import FileAction, Identifier, ShortPath
 from marvin.core.operations import Operation
 from marvin.mcp.probe import Key, READ, WRITE, Result, TaskId, result
 from .file_operations import Change
@@ -54,6 +54,8 @@ class FileBytes(Model):
 
 
 class StepResult(Model):
+    method: FileAction
+    destination: str | None
     ordinal: int
     path: str
     outcome: str
@@ -115,7 +117,7 @@ def register(gateway, files):
             FileBytes(**await files.read(path, offset, length)), "system_files"
         )
 
-    async def prepare(key, changes, scan=None, empty=False):
+    async def prepare(key, changes, scan=None, empty=False, bin_paths=()):
         epoch = files.check("system_file_changes")
         files.check("operations", epoch)
         return result(
@@ -127,6 +129,7 @@ def register(gateway, files):
                 epoch,
                 scan=scan,
                 empty=empty,
+                bin_paths=bin_paths,
             ),
             "operations",
         )
@@ -151,12 +154,12 @@ def register(gateway, files):
         scan_id: Identifier | None = None,
     ) -> Result[Operation]:
         """Prepare permanent removal of named temporary candidates from the referenced scan. For empty_recycle
-        supply paths=[] and omit scan_id: preview up to 32 individual recycled files originally inside the local selection.
+        omit scan_id and list original relative names, or supply paths=[] for all eligible files (max 32) originally inside the local selection.
         A later bin entry is outside that plan. No general undo. Poll operations_get and system_get_file_report."""
         if mode == "empty_recycle":
-            if paths or scan_id:
+            if scan_id:
                 raise ValueError("invalid_argument")
-            return await prepare(idempotency_key, [], empty=True)
+            return await prepare(idempotency_key, [], empty=True, bin_paths=paths)
         if not paths or not scan_id:
             raise ValueError("invalid_argument")
         files.check("system_file_metadata")
@@ -175,23 +178,9 @@ def register(gateway, files):
         op = await asyncio.to_thread(files.jobs.operations.get, operation_id)
         if op.plan.action != "file_changes":
             raise ValueError("invalid_argument")
-        rows = await asyncio.to_thread(
-            files.store.run,
-            lambda db: db.execute(
-                "SELECT * FROM file_material WHERE operation_id=? ORDER BY ordinal",
-                (operation_id,),
-            ).fetchall(),
-        )
         items = [
-            StepResult(
-                ordinal=i,
-                path=step.path,
-                outcome=rows[i]["outcome"] or op.steps[i],
-                reason=rows[i]["reason"],
-                estimated_removed_bytes=rows[i]["estimated"] or 0,
-                measured_free_delta=rows[i]["free_delta"],
-            )
-            for i, step in enumerate(op.plan.steps)
+            StepResult(**row)
+            for row in await asyncio.to_thread(files.operations.report, op)
         ]
         files.check("system_file_changes", epoch)
         return result(items, "system_files")

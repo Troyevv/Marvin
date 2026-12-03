@@ -26,6 +26,7 @@ from .file_scope import (
     stream_identity,
     open_file,
     remove_or_move,
+    remove_empty_directory,
     stamp,
     temp_provider,
 )
@@ -95,6 +96,29 @@ class FileOperations:
             preview.append(data.decode("utf8") if data is not None else None)
         return preview
 
+    def report(self, op):
+        rows = self.store.run(
+            lambda db: db.execute(
+                "SELECT * FROM file_material WHERE operation_id=? ORDER BY ordinal",
+                (op.plan.operation_id,),
+            ).fetchall()
+        )
+        if len(rows) != len(op.plan.steps):
+            raise ValueError("needs_review")
+        return [
+            dict(
+                ordinal=i,
+                method=step.method,
+                path=step.path,
+                destination=step.destination,
+                outcome=row["outcome"] or op.steps[i],
+                reason=row["reason"],
+                estimated_removed_bytes=row["estimated"] or 0,
+                measured_free_delta=row["free_delta"],
+            )
+            for i, (step, row) in enumerate(zip(op.plan.steps, rows, strict=True))
+        ]
+
     def inspect(self):
         self.check("system_file_changes")
 
@@ -135,7 +159,9 @@ class FileOperations:
                 bytes=len(data) if writes else before.size,
             ), data
 
-    def prepare(self, ops, key, changes, epoch, *, scan=None, empty=False):
+    def prepare(
+        self, ops, key, changes, epoch, *, scan=None, empty=False, bin_paths=()
+    ):
         root, token = self.scope.current()
         if not changes and not empty:
             raise ValueError("invalid_argument")
@@ -144,11 +170,16 @@ class FileOperations:
             self.check("system_file_changes", epoch)
             items = []
             if empty:
+                requested = {self.scope.path(name, token) for name in bin_paths}
+                found = set()
                 with recycling.apartment():
                     for original, binpath, _ in recycling.contents(root):
                         rel = str(original.relative_to(root))
-                        if self.scope.blocked(original):
+                        if (
+                            requested and original not in requested
+                        ) or self.scope.blocked(original):
                             continue
+                        found.add(original)
                         before = file_info(binpath)
                         items.append(
                             (
@@ -164,6 +195,8 @@ class FileOperations:
                         )
                         if len(items) > 32:
                             raise ValueError("queue_full")
+                if requested - found:
+                    raise ValueError("stale_target")
             else:
                 for change in changes:
                     if not scan and change.method in (
@@ -207,6 +240,7 @@ class FileOperations:
             token,
             scan,
             empty,
+            sorted(bin_paths),
             [digest(c.model_dump_json().encode()) for c in changes],
         ]
         return ops.prepare_provider("file_changes", key, fingerprint, build, epoch)
@@ -296,16 +330,7 @@ class FileOperations:
             effect()
             path.mkdir()
             return stamp(path.stat())
-        st = path.lstat()
-        if (st.st_dev, st.st_ino) != (
-            step.before.device,
-            step.before.inode,
-        ) or not stat.S_ISDIR(st.st_mode):
-            raise ValueError("stale_target")
-        if next(path.iterdir(), None) is not None:
-            raise ValueError("stale_target")
-        effect()
-        path.rmdir()  # Windows refuses removal if any new entry appeared.
+        remove_empty_directory(path, step.before, effect)
         return None
 
     def apply(self, plan, index, authorize):
@@ -494,7 +519,7 @@ class FileOperations:
             numeric = getattr(exc, "hresult", None) or (
                 code if isinstance(code, int) else None
             )
-            if code in (32, 33):
+            if code in (32, 33) and not started:
                 outcome, detail = "skipped", "locked"
             elif (
                 not started

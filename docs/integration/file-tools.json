@@ -1368,7 +1368,7 @@
     },
     "system_prepare_cleanup": {
       "name": "system_prepare_cleanup",
-      "description": "Prepare permanent removal of named temporary candidates from the referenced scan. For empty_recycle\n        supply paths=[] and omit scan_id: preview up to 32 individual recycled files originally inside the local selection.\n        A later bin entry is outside that plan. No general undo. Poll operations_get and system_get_file_report.",
+      "description": "Prepare permanent removal of named temporary candidates from the referenced scan. For empty_recycle\n        omit scan_id and list original relative names, or supply paths=[] for all eligible files (max 32) originally inside the local selection.\n        A later bin entry is outside that plan. No general undo. Poll operations_get and system_get_file_report.",
       "inputSchema": {
         "properties": {
           "idempotency_key": {
@@ -2089,6 +2089,32 @@
           "StepResult": {
             "additionalProperties": false,
             "properties": {
+              "method": {
+                "enum": [
+                  "create_text",
+                  "replace_text",
+                  "copy",
+                  "move",
+                  "recycle",
+                  "delete",
+                  "empty_recycle",
+                  "create_directory",
+                  "remove_empty_directory"
+                ],
+                "title": "Method",
+                "type": "string"
+              },
+              "destination": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Destination"
+              },
               "ordinal": {
                 "title": "Ordinal",
                 "type": "integer"
@@ -2129,6 +2155,8 @@
               }
             },
             "required": [
+              "method",
+              "destination",
               "ordinal",
               "path",
               "outcome",

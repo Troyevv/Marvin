@@ -134,7 +134,7 @@ Window {
                 spacing: 14
                 OperationView {
                     visible: dialog.operation && dialog.plan.action !== "file_changes"
-                    operation: dialog.d
+                    operation: visible ? dialog.d : ({})
                     Layout.fillWidth: true
                 }
                 ColumnLayout {
@@ -157,7 +157,16 @@ Window {
                                 Txt { Layout.fillWidth:true; text:(dialog.d.file_preview || [])[index] || "" }
                             }
                             Txt { Layout.fillWidth:true;visible:!!modelData.content_hash;text:"SHA-256: " + (modelData.content_hash || "") }
-                            Txt { Layout.fillWidth:true;visible:dialog.kind === "result"; text:(dialog.d.steps || [])[index] || "" }
+                            readonly property var receipt: (dialog.d.file_results || [])[index] || ({})
+                            Txt {
+                                Layout.fillWidth:true; visible:dialog.kind === "result"
+                                text: ({"applied":"Выполнено", "pending":"В ожидании", "intent":"Требуется сверка", "error":"Ошибка", "skipped":"Пропущено"})[receipt.outcome] || receipt.outcome || ""
+                            }
+                            Txt { Layout.fillWidth:true;visible:!!receipt.reason;text:receipt.reason || "" }
+                            Txt {
+                                Layout.fillWidth:true;visible:receipt.measured_free_delta != null
+                                text:"Оценка удалённых данных: " + receipt.estimated_removed_bytes + " Б · изменение свободного места: " + receipt.measured_free_delta + " Б"
+                            }
                         }
                     }
                     Txt { Layout.fillWidth:true;text:dialog.plan.reversible ? "Восстановление потребует нового решения и проверки файлов." : "Общий откат плана недоступен." }

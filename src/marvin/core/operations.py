@@ -146,6 +146,14 @@ class Operations:
             raise ValueError("permission_denied")
         return op
 
+    def local_details(self, oid):
+        op = self.get(oid)
+        data = op.model_dump(mode="json")
+        provider = self.providers.get(op.plan.action)
+        if provider:
+            data["file_results"] = provider.report(op)
+        return data
+
     def page(self, cursor, limit, remote=False):
         def fetch(db):
             self.expire_waiting(db)

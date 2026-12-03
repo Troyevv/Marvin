@@ -37,7 +37,7 @@ def contents(root):
 def delete_shell(path, recycle, precondition, matches, bin_item=None):
     import pythoncom
     from win32com.server.exception import COMException
-    from win32com.server.util import wrap
+    from win32com.server.policy import DesignatedWrapPolicy
     from win32com.shell import shell, shellcon
 
     class Deletion:
@@ -87,7 +87,14 @@ def delete_shell(path, recycle, precondition, matches, bin_item=None):
             shell.SHGetIDListFromObject(bin_item._oleobj_)
         )
     sink = Deletion()
-    operation.DeleteItem(item, wrap(sink, shell.IID_IFileOperationProgressSink))
+    # pywin32 provides a server gateway for the sink, but no client wrapper for
+    # that interface. Pass the gateway as IUnknown; DeleteItem queries its IID.
+    gateway = pythoncom.WrapObject(
+        DesignatedWrapPolicy(sink),
+        shell.IID_IFileOperationProgressSink,
+        pythoncom.IID_IUnknown,
+    )
+    operation.DeleteItem(item, gateway)
     try:
         operation.PerformOperations()
     finally:
@@ -95,7 +102,7 @@ def delete_shell(path, recycle, precondition, matches, bin_item=None):
             raise ValueError(sink.veto)
     if sink.status is not None and sink.status < 0:
         raise OSError(None, "shell_delete", str(path), sink.status & 0xFFFF)
-    if operation.GetAnyOperationsAborted() or path.exists():
+    if operation.GetAnyOperationsAborted() or sink.status is None:
         raise ValueError("shell_unverified")
     if recycle and not sink.new_item:
         # Some shell providers omit psiNewlyCreated. Confirm the recycled object by its
