@@ -18,6 +18,8 @@ concurrency:
 jobs:
   installed:
     if: github.event_name != 'pull_request' || github.head_ref != 'feat/windows-app-updates' || github.event.pull_request.head.repo.full_name != github.repository
+    env:
+      PYTHONUTF8: "1"
     runs-on: windows-2022
     timeout-minutes: 60
     steps:
