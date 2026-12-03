@@ -1,6 +1,7 @@
 name: PR CI
 on:
   pull_request:
+    types: [opened, reopened, synchronize, edited, ready_for_review]
   merge_group:
   workflow_dispatch:
     inputs:
@@ -51,6 +52,11 @@ jobs:
           path: .ci-harness
           sparse-checkout: ci
           persist-credentials: false
+      - name: Validate release notes on the tested tree
+        if: ${{ !inputs.revision }}
+        env:
+          TESTED_MERGE: ${{ github.sha }}
+        run: python packaging/check-release-notes.py
       - id: plan
         env:
           LEGACY_REVISION: ${{ inputs.legacy_revision || false }}
@@ -534,10 +540,18 @@ jobs:
       cold_uv: ${{ inputs.cold_uv || false }}
       revision: ${{ inputs.revision || github.sha }}
 
+  updater:
+    needs: scope
+    if: fromJSON(needs.scope.outputs.plan).updater
+    uses: ./.github/workflows/windows-updates.yml
+    with:
+      revision: ${{ inputs.revision || github.sha }}
+      cold_uv: ${{ inputs.cold_uv || false }}
+
   gate:
     name: PR gate
     if: always()
-    needs: [scope, runtime, policy-compatibility, first-opening, response-windows, external-overlay, desktop, cockpit, portable, package]
+    needs: [scope, runtime, policy-compatibility, first-opening, response-windows, external-overlay, desktop, cockpit, portable, package, updater]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

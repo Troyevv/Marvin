@@ -4,6 +4,7 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import subprocess
+import tomllib
 from urllib.parse import unquote, urlsplit
 
 DOMAINS = {"edgpt", "system", "desktop", "dot", "codex"}
@@ -23,23 +24,40 @@ DOMAIN_TESTS = {
     "codex": {"test_codex", "test_codex_route_wire"},
 }
 
-def document(path):
-    p = PurePosixPath(path)
-    return path in {"README.md", "ROADMAP.md", "AGENTS.md", "design-qa.md"} or (
-        p.parts[:1] == ("docs",) and p.suffix.lower() == ".md"
-        and p.parts[:2] != ("docs", "design")
-    )
+# Reviewed documentation inputs used outside the documentation tree.
+# Wheel force-includes are added from both Git trees in changed().
+RUNTIME_DOCS = {"docs/design/r1.4/identity/approved", "docs/design/r1.4/Marvin_Control_Center.html"}
+DOCUMENT_MEDIA = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg", ".pdf", ".mp4", ".webm"}
+UPDATE_UI = {"Main.qml", "SettingsPage.qml", "UpdateCard.qml", "ReleaseHistory.qml"}
 
-def plan(paths):
+def document(name, protected=()):
+    p = PurePosixPath(name)
+    if any(name == entry or name.startswith(entry + "/") for entry in (*RUNTIME_DOCS, *protected)):
+        return False
+    if name in {"README.md", "ROADMAP.md", "AGENTS.md", "design-qa.md"}:
+        return True
+    if p.parts[:1] != ("docs",):
+        return False
+    return (p.suffix.lower() in DOCUMENT_MEDIA | {".md"}
+            or (p.parts[:2] == ("docs", "design") and p.suffix.lower() == ".zip"))
+
+def plan(paths, protected=()):
     full = not paths
     packaging = False
+    updater = False
     domains = set()
     visuals = set()
     shared_ui = cockpit = wire = False
     for name in paths:
         path = PurePosixPath(name)
-        if document(name):
+        if document(name, protected):
             continue
+        # Author-owned fragments are validated on Linux for every PR.
+        if path.parts[:1] == ("changes",) and len(path.parts) == 3 and path.suffix == ".json":
+            continue
+        if (name == "src/marvin/ui/panel.py" or path.name in UPDATE_UI
+                or path.parts[:3] == ("src", "marvin", "updates")):
+            updater = True
         if name in {"packaging/windows-release.py", "packaging/windows-bundle.ps1",
                     "packaging/windows-package.ps1", "packaging/windows-acceptance.ps1",
                     "packaging/windows-smoke.py", "tests/test_windows_release.py"}:
@@ -93,7 +111,7 @@ def plan(paths):
         visuals.update(DOMAINS)
         visuals.add("shared")
     code = bool(domains) or full
-    return dict(code=code, full=full or packaging, ui=bool(visuals), visuals=sorted(visuals),
+    return dict(code=code, updater=updater or full or packaging, full=full or packaging, ui=bool(visuals), visuals=sorted(visuals),
                 frame=packaging or "shared" in visuals,
                 wire=wire or full or packaging, cockpit=cockpit or "edgpt" in visuals,
                 system="system" in domains, package=full or packaging, domains=sorted(selected))
@@ -101,13 +119,30 @@ def plan(paths):
 def changed(base, head):
     # Comparing base tree to the tested merge tree excludes base-only changes.
     # No rename detection: moving a file includes both the old and new names.
-    data = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z", base, head, "--"])
-    return [os.fsdecode(p) for p in data.split(b"\0") if p]
+    raw = subprocess.check_output(["git", "diff", "--raw", "--no-renames", "-z", base, head, "--"])
+    fields = raw.split(b"\0")[:-1]
+    paths, protected = [], set()
+    for entry, filename in zip(fields[::2], fields[1::2], strict=True):
+        name = os.fsdecode(filename)
+        paths.append(name)
+        old_mode, new_mode = entry.lstrip(b":").split()[:2]
+        if {old_mode, new_mode} - {b"000000", b"100644"}:
+            protected.add(name)
+    for revision in (base, head):
+        project = tomllib.loads(subprocess.check_output(
+            ["git", "show", f"{revision}:pyproject.toml"], text=True, encoding="utf-8"))
+        targets = project.get("tool", {}).get("hatch", {}).get("build", {}).get("targets", {})
+        protected.update(targets.get("wheel", {}).get("force-include", {}))
+    return paths, protected
 
 def check_documents(paths):
     for name in paths:
         path = Path(name)
         if not document(name) or not path.is_file():
+            continue
+        if path.suffix.lower() != ".md":
+            if not path.stat().st_size:
+                raise ValueError(f"{name}: empty documentation asset")
             continue
         content = path.read_text(encoding="utf-8-sig")
         if not content.strip():
@@ -134,9 +169,10 @@ def check_documents(paths):
 
 if __name__ == "__main__":
     base = os.environ.get("BASE_SHA")
-    paths = changed(base, os.environ.get("DIFF_HEAD") or "HEAD") if base else []
-    result = plan(paths)
+    paths, protected = changed(base, os.environ.get("DIFF_HEAD") or "HEAD") if base else ([], set())
+    result = plan(paths, protected)
     if os.getenv("LEGACY_REVISION", "").lower() == "true":
+        result["updater"] = Path("packaging/windows-update-test.ps1").is_file()
         # Features introduced after this released revision cannot be exercised on it.
         for key, workflow in (("cockpit", "edgpt-cockpit"), ("system", "system-diagnostics")):
             result[key] = Path(f".github/workflows/{workflow}.yml").is_file()

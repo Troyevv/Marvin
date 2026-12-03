@@ -7,11 +7,18 @@ from pr_scope import plan
 
 class RoutingTests(unittest.TestCase):
     def test_only_text_can_skip_windows(self):
-        for files in (["ROADMAP.md", "docs/integration/Onboarding.md"], ["AGENTS.md"]):
+        for files in (["ROADMAP.md", "docs/integration/Onboarding.md"], ["AGENTS.md"],
+                      ["docs/design/r4.3.3/catalog.png", "docs/design/r4.3.3/edgpt-pilot/measurements.zip"],
+                      ["docs/design/r1.4/README.md", "docs/design/sample.svg"]):
             self.assertFalse(plan(files)["code"])
-        for path in ("docs/design/icon.svg", "docs/integration/system-tools.json",
-                     "docs/design/r1.4/README.md", "docs/check.py", "future-module/file"):
+        for path in ("docs/design/r1.4/identity/approved/marvin-icon.svg", "docs/integration/system-tools.json",
+                     "docs/design/r1.4/Marvin_Control_Center.html", "docs/check.py", "future-module/file"):
             self.assertTrue(plan(["README.md", path])["full"])
+        self.assertTrue(plan(["docs/example.png"], {"docs/example.png"})["full"])
+        self.assertTrue(plan(["docs/img/a.svg"], {"docs/img"})["full"])
+        self.assertTrue(plan(["docs/example.png", "src/marvin/runtime.py"])["updater"])
+        self.assertTrue(plan(["src/marvin/ui/qml/UpdateCard.qml"])["updater"])
+        self.assertFalse(plan(["src/marvin/ui/qml/DotRequests.qml"])["updater"])
         self.assertTrue(plan([])["full"])
         self.assertTrue(plan(["src/marvin/system/files.py", "docs/moved.md"])["system"])
 
@@ -34,7 +41,7 @@ class RoutingTests(unittest.TestCase):
     def test_missing_failed_cancelled_or_unexpected_results_block(self):
         route = plan(["src/marvin/system/files.py"])
         needs = {j: {"result": "skipped"} for j in ("policy-compatibility", "first-opening",
-                 "response-windows", "external-overlay", "desktop", "cockpit", "package")}
+                 "response-windows", "external-overlay", "desktop", "cockpit", "package", "updater")}
         needs.update(runtime={"result": "success"}, portable={"result": "success"},
                      scope={"result": "success", "outputs": {"plan": json.dumps(route)}})
         verify(needs)
