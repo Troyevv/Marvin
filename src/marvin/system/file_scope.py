@@ -170,7 +170,7 @@ class FileScope:
             yield path
 
 
-def native_stamp(handle, fallback):
+def native_stamp(handle):
     import ctypes as c
     from ctypes import wintypes as w
 
@@ -191,7 +191,20 @@ def native_stamp(handle, fallback):
         raise c.WinError(c.get_last_error())
     # Python 3.12 st_ctime on Windows is creation time. NT change time also detects
     # a write whose size and last-write timestamp were restored after planning.
-    return stamp(fallback).model_copy(update={"changed_ns": info.changed * 100})
+    import win32file
+
+    attrs, _, _, _, volume, size_hi, size_lo, links, index_hi, index_lo = (
+        win32file.GetFileInformationByHandle(handle)
+    )
+    if links != 1 or attrs & (0x10 | 0x400):
+        raise ValueError("permission_denied")
+    return FileIdentity(
+        device=volume & 0xFFFFFFFF,
+        inode=(index_hi & 0xFFFFFFFF) << 32 | (index_lo & 0xFFFFFFFF),
+        size=(size_hi & 0xFFFFFFFF) << 32 | (size_lo & 0xFFFFFFFF),
+        modified_ns=(info.written - 116444736000000000) * 100,
+        changed_ns=info.changed * 100,
+    )
 
 
 def stream_identity(stream):
@@ -199,7 +212,7 @@ def stream_identity(stream):
     if os.name == "nt":
         import msvcrt
 
-        return native_stamp(msvcrt.get_osfhandle(stream.fileno()), st)
+        return native_stamp(msvcrt.get_osfhandle(stream.fileno()))
     return stamp(st)
 
 
@@ -214,7 +227,7 @@ def file_info(path):
         try:
             if win32file.GetFileInformationByHandle(handle)[0] & (0x10 | 0x400):
                 raise ValueError("permission_denied")
-            return native_stamp(handle, st)
+            return native_stamp(handle)
         finally:
             handle.Close()
     return stamp(st)

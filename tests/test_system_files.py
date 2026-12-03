@@ -66,7 +66,26 @@ class FileTests(unittest.IsolatedAsyncioTestCase):
         self.ops.decide(op.plan.operation_id, op.digest, True)
         op = self.ops.get(op.plan.operation_id)
         self.ops.execute(op.task_id)
-        return self.ops.get(op.plan.operation_id)
+        done = self.ops.get(op.plan.operation_id)
+        if done.state != "succeeded":
+            reports = self.stores["system"].run(
+                lambda db: [
+                    tuple(r)
+                    for r in db.execute(
+                        "SELECT ordinal,outcome,reason FROM file_material WHERE operation_id=? ORDER BY ordinal",
+                        (op.plan.operation_id,),
+                    )
+                ]
+            )
+            print(
+                "Fixture operation",
+                [s.method for s in op.plan.steps],
+                done.state,
+                done.error,
+                reports,
+                flush=True,
+            )
+        return done
 
     def test_create_copy_move_restore_and_retry(self):
         created = self.plan(Change(method="create_text", path="a.txt", text="данные"))

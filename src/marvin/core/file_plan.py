@@ -29,6 +29,12 @@ class FileIdentity(Model, frozen=True):
     changed_ns: int
 
 
+class DirectoryIdentity(Model, frozen=True):
+    path: ShortPath
+    device: int
+    inode: int
+
+
 class FileStep(Model, frozen=True):
     method: FileAction
     path: ShortPath
@@ -46,6 +52,7 @@ class FilePlan(Model, frozen=True):
     action: Literal["file_changes"] = "file_changes"
     scope: ShortPath
     selection: Identifier
+    directories: tuple[DirectoryIdentity, ...]
     steps: Annotated[tuple[FileStep, ...], Field(min_length=1, max_length=32)]
     expires: int
     rollback_of: Identifier | None = None

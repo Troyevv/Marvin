@@ -31,10 +31,10 @@ def contents(root):
             continue
         path = Path(origin) / name
         if path.is_relative_to(root):
-            yield path, Path(item.Path)
+            yield path, Path(item.Path), item
 
 
-def delete_shell(path, recycle, precondition):
+def delete_shell(path, recycle, precondition, matches, bin_item=None):
     import pythoncom
     from win32com.server.exception import COMException
     from win32com.server.util import wrap
@@ -43,21 +43,30 @@ def delete_shell(path, recycle, precondition):
     class Deletion:
         _com_interfaces_ = [shell.IID_IFileOperationProgressSink]
         _public_methods_ = ["PreDeleteItem", "PostDeleteItem"]
-        verified = False
+        status = None
+        new_item = False
+        veto = None
 
         def PreDeleteItem(self, flags, item):
             try:
                 if recycle and not flags & shellcon.TSF_DELETE_RECYCLE_IF_POSSIBLE:
                     raise ValueError("unsupported")
-                if Path(item.GetDisplayName(0x80058000 - 2**32)) != path:
+                if (
+                    recycle
+                    and Path(item.GetDisplayName(shellcon.SIGDN_FILESYSPATH)) != path
+                ):
                     raise ValueError("stale_target")
                 precondition()
-            except Exception:
+            except Exception as exc:
+                self.veto = (
+                    str(exc) if isinstance(exc, ValueError) else type(exc).__name__
+                )
                 # A failing HRESULT vetoes the shell operation before it touches the item.
                 raise COMException(scode=-2147467260) from None  # E_ABORT
 
         def PostDeleteItem(self, flags, item, hr, created):
-            self.verified = hr >= 0 and (not recycle or created is not None)
+            self.status = hr
+            self.new_item = created is not None
 
     operation = pythoncom.CoCreateInstance(
         shell.CLSID_FileOperation, None, pythoncom.CLSCTX_ALL, shell.IID_IFileOperation
@@ -71,9 +80,28 @@ def delete_shell(path, recycle, precondition):
     if recycle:
         flags |= 0x00080000 | 0x20000000  # FOFX_RECYCLEONDELETE | FOFX_ADDUNDORECORD
     operation.SetOperationFlags(flags)
-    item = shell.SHCreateItemFromParsingName(str(path), None, shell.IID_IShellItem)
+    if bin_item is None:
+        item = shell.SHCreateItemFromParsingName(str(path), None, shell.IID_IShellItem)
+    else:
+        item = shell.SHCreateItemFromIDList(
+            shell.SHGetIDListFromObject(bin_item._oleobj_)
+        )
     sink = Deletion()
     operation.DeleteItem(item, wrap(sink, shell.IID_IFileOperationProgressSink))
-    operation.PerformOperations()
-    if operation.GetAnyOperationsAborted() or not sink.verified or path.exists():
-        raise ValueError("needs_review")
+    try:
+        operation.PerformOperations()
+    finally:
+        if sink.veto:
+            raise ValueError(sink.veto)
+    if sink.status is not None and sink.status < 0:
+        raise OSError(None, "shell_delete", str(path), sink.status & 0xFFFF)
+    if operation.GetAnyOperationsAborted() or path.exists():
+        raise ValueError("shell_unverified")
+    if recycle and not sink.new_item:
+        # Some shell providers omit psiNewlyCreated. Confirm the recycled object by its
+        # original name and the very same held file identity before reporting success.
+        if not any(
+            original == path and matches(physical)
+            for original, physical, _ in contents(path.parent)
+        ):
+            raise ValueError("recycle_unverified")

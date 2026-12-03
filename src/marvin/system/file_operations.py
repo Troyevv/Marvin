@@ -12,7 +12,13 @@ from typing import Annotated, Literal
 from pydantic import Field
 
 from marvin.core.config import Model
-from marvin.core.file_plan import FileIdentity, FilePlan, FileStep, ShortPath
+from marvin.core.file_plan import (
+    DirectoryIdentity,
+    FileIdentity,
+    FilePlan,
+    FileStep,
+    ShortPath,
+)
 from . import recycling
 from .file_tree import tree_plan
 from .file_scope import (
@@ -139,7 +145,7 @@ class FileOperations:
             items = []
             if empty:
                 with recycling.apartment():
-                    for original, binpath in recycling.contents(root):
+                    for original, binpath, _ in recycling.contents(root):
                         rel = str(original.relative_to(root))
                         if self.scope.blocked(original):
                             continue
@@ -222,10 +228,27 @@ class FileOperations:
             all(step.method in REVERSIBLE for step, _ in items) and parent is None
         )
         permanent = any(step.method in ("empty_recycle", "delete") for step, _ in items)
+        anchors = {}
+        for step, _ in items:
+            for relative in (step.path, step.destination):
+                if not relative:
+                    continue
+                parent_dir = self.scope.path(relative, token).parent
+                while not parent_dir.exists():
+                    parent_dir = parent_dir.parent
+                rel = str(parent_dir.relative_to(root))
+                if rel in anchors:
+                    continue
+                with self.scope.pinned(rel, token, directory=True):
+                    st = parent_dir.stat()
+                    anchors[rel] = DirectoryIdentity(
+                        path=rel, device=st.st_dev, inode=st.st_ino
+                    )
         plan = FilePlan(
             operation_id=oid,
             profile=profile,
             selection=token,
+            directories=tuple(anchors.values()),
             scope=str(root),
             steps=tuple(s for s, _ in items),
             expires=expires,
@@ -243,6 +266,12 @@ class FileOperations:
         return plan
 
     def planned_parents(self, plan, index, path):
+        for anchor in plan.directories:
+            parent = Path(plan.scope) / anchor.path
+            if path.is_relative_to(parent):
+                current = parent.lstat()
+                if (current.st_dev, current.st_ino) != (anchor.device, anchor.inode):
+                    raise ValueError("stale_target")
         for i, step in enumerate(plan.steps[:index]):
             if step.method != "create_directory" or not path.is_relative_to(
                 Path(plan.scope) / step.path
@@ -293,19 +322,21 @@ class FileOperations:
         baseline = free(plan.scope)
         try:
             with ExitStack() as stack:
+                bin_item = None
                 if step.method == "empty_recycle":
                     stack.enter_context(recycling.apartment())
-                    path = next(
+                    found = next(
                         (
-                            p
-                            for orig, p in recycling.contents(Path(plan.scope))
+                            (p, item)
+                            for orig, p, item in recycling.contents(Path(plan.scope))
                             if str(p) == step.recycle_item
                             and orig == Path(plan.scope) / step.path
                         ),
                         None,
                     )
-                    if not path:
+                    if not found:
                         raise ValueError("stale_target")
+                    path, bin_item = found
                 else:
                     path = stack.enter_context(
                         self.scope.pinned(step.path, plan.selection)
@@ -317,7 +348,9 @@ class FileOperations:
                     if step.destination
                     else None
                 )
-                self.planned_parents(plan, index, dest or path)
+                self.planned_parents(plan, index, path)
+                if dest:
+                    self.planned_parents(plan, index, dest)
                 directory_step = step.method in (
                     "create_directory",
                     "remove_empty_directory",
@@ -397,8 +430,19 @@ class FileOperations:
                                 raise ValueError("stale_target")
                             effect()
 
+                        def matches(physical):
+                            actual = file_info(physical)
+                            return (actual.device, actual.inode) == (
+                                step.before.device,
+                                step.before.inode,
+                            )
+
                         recycling.delete_shell(
-                            path, step.method == "recycle", shell_precondition
+                            path,
+                            step.method == "recycle",
+                            shell_precondition,
+                            matches,
+                            bin_item,
                         )
                     else:
                         effect()
@@ -424,6 +468,9 @@ class FileOperations:
             estimated = step.bytes if step.method in ("delete", "empty_recycle") else 0
         except Exception as exc:
             code = getattr(exc, "winerror", None) or (exc.args[0] if exc.args else None)
+            numeric = getattr(exc, "hresult", None) or (
+                code if isinstance(code, int) else None
+            )
             if code in (32, 33):
                 outcome, detail = "skipped", "locked"
             elif (
@@ -444,7 +491,20 @@ class FileOperations:
                     reason if reason in ("stale_target", "conflict") else "unavailable",
                 )
             else:
-                outcome, detail = "error", "needs_review"
+                outcome = "error"
+                detail = (
+                    str(exc)
+                    if isinstance(exc, ValueError)
+                    and str(exc)
+                    in {
+                        "shell_unverified",
+                        "recycle_unverified",
+                        "needs_review",
+                        "stale_target",
+                    }
+                    else type(exc).__name__
+                    + (f":{numeric}" if numeric is not None else "")
+                )
         end = free(plan.scope)
         self.store.run(
             lambda db: db.execute(
@@ -463,7 +523,7 @@ class FileOperations:
                 ),
             )
         )
-        if detail == "needs_review":
+        if outcome == "error":
             raise ValueError("needs_review")
         return outcome
 

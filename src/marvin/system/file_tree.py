@@ -37,6 +37,8 @@ def tree_plan(scope, change, token):
         steps.append((step, None))
 
     def visit(folder):
+        if len(folder.relative_to(src).parts) >= 32:
+            raise ValueError("queue_full")
         rel = str(folder.relative_to(root))
         with scope.pinned(rel, token, directory=True):
             original = stamp(folder.stat())

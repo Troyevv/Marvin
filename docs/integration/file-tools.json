@@ -790,6 +790,32 @@
       },
       "outputSchema": {
         "$defs": {
+          "DirectoryIdentity": {
+            "additionalProperties": false,
+            "properties": {
+              "path": {
+                "maxLength": 2048,
+                "minLength": 1,
+                "title": "Path",
+                "type": "string"
+              },
+              "device": {
+                "title": "Device",
+                "type": "integer"
+              },
+              "inode": {
+                "title": "Inode",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "path",
+              "device",
+              "inode"
+            ],
+            "title": "DirectoryIdentity",
+            "type": "object"
+          },
           "FileIdentity": {
             "additionalProperties": false,
             "properties": {
@@ -860,6 +886,13 @@
                 "title": "Selection",
                 "type": "string"
               },
+              "directories": {
+                "items": {
+                  "$ref": "#/$defs/DirectoryIdentity"
+                },
+                "title": "Directories",
+                "type": "array"
+              },
               "steps": {
                 "items": {
                   "$ref": "#/$defs/FileStep"
@@ -914,6 +947,7 @@
               "profile",
               "scope",
               "selection",
+              "directories",
               "steps",
               "expires",
               "idempotency_key",
@@ -1385,6 +1419,32 @@
       },
       "outputSchema": {
         "$defs": {
+          "DirectoryIdentity": {
+            "additionalProperties": false,
+            "properties": {
+              "path": {
+                "maxLength": 2048,
+                "minLength": 1,
+                "title": "Path",
+                "type": "string"
+              },
+              "device": {
+                "title": "Device",
+                "type": "integer"
+              },
+              "inode": {
+                "title": "Inode",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "path",
+              "device",
+              "inode"
+            ],
+            "title": "DirectoryIdentity",
+            "type": "object"
+          },
           "FileIdentity": {
             "additionalProperties": false,
             "properties": {
@@ -1455,6 +1515,13 @@
                 "title": "Selection",
                 "type": "string"
               },
+              "directories": {
+                "items": {
+                  "$ref": "#/$defs/DirectoryIdentity"
+                },
+                "title": "Directories",
+                "type": "array"
+              },
               "steps": {
                 "items": {
                   "$ref": "#/$defs/FileStep"
@@ -1509,6 +1576,7 @@
               "profile",
               "scope",
               "selection",
+              "directories",
               "steps",
               "expires",
               "idempotency_key",
@@ -2137,6 +2205,32 @@
       },
       "outputSchema": {
         "$defs": {
+          "DirectoryIdentity": {
+            "additionalProperties": false,
+            "properties": {
+              "path": {
+                "maxLength": 2048,
+                "minLength": 1,
+                "title": "Path",
+                "type": "string"
+              },
+              "device": {
+                "title": "Device",
+                "type": "integer"
+              },
+              "inode": {
+                "title": "Inode",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "path",
+              "device",
+              "inode"
+            ],
+            "title": "DirectoryIdentity",
+            "type": "object"
+          },
           "FileIdentity": {
             "additionalProperties": false,
             "properties": {
@@ -2207,6 +2301,13 @@
                 "title": "Selection",
                 "type": "string"
               },
+              "directories": {
+                "items": {
+                  "$ref": "#/$defs/DirectoryIdentity"
+                },
+                "title": "Directories",
+                "type": "array"
+              },
               "steps": {
                 "items": {
                   "$ref": "#/$defs/FileStep"
@@ -2261,6 +2362,7 @@
               "profile",
               "scope",
               "selection",
+              "directories",
               "steps",
               "expires",
               "idempotency_key",
@@ -2703,6 +2805,32 @@
       },
       "outputSchema": {
         "$defs": {
+          "DirectoryIdentity": {
+            "additionalProperties": false,
+            "properties": {
+              "path": {
+                "maxLength": 2048,
+                "minLength": 1,
+                "title": "Path",
+                "type": "string"
+              },
+              "device": {
+                "title": "Device",
+                "type": "integer"
+              },
+              "inode": {
+                "title": "Inode",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "path",
+              "device",
+              "inode"
+            ],
+            "title": "DirectoryIdentity",
+            "type": "object"
+          },
           "FileIdentity": {
             "additionalProperties": false,
             "properties": {
@@ -2773,6 +2901,13 @@
                 "title": "Selection",
                 "type": "string"
               },
+              "directories": {
+                "items": {
+                  "$ref": "#/$defs/DirectoryIdentity"
+                },
+                "title": "Directories",
+                "type": "array"
+              },
               "steps": {
                 "items": {
                   "$ref": "#/$defs/FileStep"
@@ -2827,6 +2962,7 @@
               "profile",
               "scope",
               "selection",
+              "directories",
               "steps",
               "expires",
               "idempotency_key",
@@ -3298,6 +3434,32 @@
       },
       "outputSchema": {
         "$defs": {
+          "DirectoryIdentity": {
+            "additionalProperties": false,
+            "properties": {
+              "path": {
+                "maxLength": 2048,
+                "minLength": 1,
+                "title": "Path",
+                "type": "string"
+              },
+              "device": {
+                "title": "Device",
+                "type": "integer"
+              },
+              "inode": {
+                "title": "Inode",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "path",
+              "device",
+              "inode"
+            ],
+            "title": "DirectoryIdentity",
+            "type": "object"
+          },
           "FileIdentity": {
             "additionalProperties": false,
             "properties": {
@@ -3368,6 +3530,13 @@
                 "title": "Selection",
                 "type": "string"
               },
+              "directories": {
+                "items": {
+                  "$ref": "#/$defs/DirectoryIdentity"
+                },
+                "title": "Directories",
+                "type": "array"
+              },
               "steps": {
                 "items": {
                   "$ref": "#/$defs/FileStep"
@@ -3422,6 +3591,7 @@
               "profile",
               "scope",
               "selection",
+              "directories",
               "steps",
               "expires",
               "idempotency_key",
@@ -3860,6 +4030,32 @@
       },
       "outputSchema": {
         "$defs": {
+          "DirectoryIdentity": {
+            "additionalProperties": false,
+            "properties": {
+              "path": {
+                "maxLength": 2048,
+                "minLength": 1,
+                "title": "Path",
+                "type": "string"
+              },
+              "device": {
+                "title": "Device",
+                "type": "integer"
+              },
+              "inode": {
+                "title": "Inode",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "path",
+              "device",
+              "inode"
+            ],
+            "title": "DirectoryIdentity",
+            "type": "object"
+          },
           "FileIdentity": {
             "additionalProperties": false,
             "properties": {
@@ -3930,6 +4126,13 @@
                 "title": "Selection",
                 "type": "string"
               },
+              "directories": {
+                "items": {
+                  "$ref": "#/$defs/DirectoryIdentity"
+                },
+                "title": "Directories",
+                "type": "array"
+              },
               "steps": {
                 "items": {
                   "$ref": "#/$defs/FileStep"
@@ -3984,6 +4187,7 @@
               "profile",
               "scope",
               "selection",
+              "directories",
               "steps",
               "expires",
               "idempotency_key",
@@ -4452,6 +4656,32 @@
       },
       "outputSchema": {
         "$defs": {
+          "DirectoryIdentity": {
+            "additionalProperties": false,
+            "properties": {
+              "path": {
+                "maxLength": 2048,
+                "minLength": 1,
+                "title": "Path",
+                "type": "string"
+              },
+              "device": {
+                "title": "Device",
+                "type": "integer"
+              },
+              "inode": {
+                "title": "Inode",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "path",
+              "device",
+              "inode"
+            ],
+            "title": "DirectoryIdentity",
+            "type": "object"
+          },
           "FileIdentity": {
             "additionalProperties": false,
             "properties": {
@@ -4522,6 +4752,13 @@
                 "title": "Selection",
                 "type": "string"
               },
+              "directories": {
+                "items": {
+                  "$ref": "#/$defs/DirectoryIdentity"
+                },
+                "title": "Directories",
+                "type": "array"
+              },
               "steps": {
                 "items": {
                   "$ref": "#/$defs/FileStep"
@@ -4576,6 +4813,7 @@
               "profile",
               "scope",
               "selection",
+              "directories",
               "steps",
               "expires",
               "idempotency_key",
