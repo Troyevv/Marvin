@@ -433,7 +433,10 @@ def exercise(profile, directory, recording, benchmark):
             panel.preference("scale", 150)
             wait(160)
             bounds = rect(avatar)
-            assert 0 <= bounds.left() < bounds.right() <= window.width(), bounds
+            assert 0 <= bounds.left() < bounds.right() <= window.width(), (
+                bounds, window.width(), window.property("pageViewportWidth"), rect(avatar.parentItem()),
+                rect(visual_item(window, "pageScroll")), window.property("zoom")
+            )
             window.openBriefing()
             until(lambda: passage.property("progress") > 0.6)
             window.closeBriefing()

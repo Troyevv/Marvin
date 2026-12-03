@@ -10,54 +10,66 @@ ColumnLayout {
         Date.parse(panel.dot.history[0].received) > Date.parse(shell.lateAfter)
     property int metric: 0
     readonly property bool compact: width < 900
-    RowLayout {
+    Item {
+        id: titleBand
         Layout.fillWidth: true
         Layout.minimumWidth: 0
-        ColumnLayout {
-            Layout.fillWidth: true
-            Layout.minimumWidth: 0
-            spacing: 5
-            Txt {
+        Layout.maximumWidth: Math.min(overview.width, shell.pageViewportWidth)
+        implicitHeight: Math.max(titleTools.implicitHeight, companionDock.implicitHeight)
+        RowLayout {
+            id: titleTools
+            anchors.left: parent.left
+            anchors.right: companionDock.left
+            anchors.rightMargin: 5
+            anchors.verticalCenter: parent.verticalCenter
+            ColumnLayout {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
-                text: "Обзор системы"
-                size: 30
-                strong: true
-                font.letterSpacing: -.7
-            }
-            Flow {
-                Layout.fillWidth: true
-                Layout.preferredHeight: childrenRect.height
-                spacing: 8
-                Repeater {
-                    model: [["Активные модули  " + shell.activeModules + "/" + shell.modules.length, "modules"],
-                        ["Задачи в работе  " + shell.working, "tasks"], ["Ожидают подтверждения  " + (panel.state.counts
-                                                                                                      ?.pending || 0),
-                                                                         "tasks"]]
-                    MarvinButton {
-                        required property var modelData
-                        text: modelData[0]
-                        typeSize: 13
-                        ink: Theme.muted
-                        variant: "link"
-                        onClicked: shell.go(modelData[1])
+                spacing: 5
+                Txt {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    text: "Обзор системы"
+                    size: 30
+                    strong: true
+                    font.letterSpacing: -.7
+                }
+                Flow {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: childrenRect.height
+                    spacing: 8
+                    Repeater {
+                        model: [["Активные модули  " + shell.activeModules + "/" + shell.modules.length, "modules"],
+                            ["Задачи в работе  " + shell.working, "tasks"], ["Ожидают подтверждения  " + (panel.state.counts
+                                                                                                          ?.pending || 0),
+                                                                             "tasks"]]
+                        MarvinButton {
+                            required property var modelData
+                            text: modelData[0]
+                            typeSize: 13
+                            ink: Theme.muted
+                            variant: "link"
+                            onClicked: shell.go(modelData[1])
+                        }
                     }
                 }
             }
-        }
-        MarvinButton {
-            visible: overview.width >= 660
-            objectName: "overviewPrimary"
-            readonly property bool needsConnection: !panel.state.settings?.tunnel_id
-            text: needsConnection ? "Подключить ChatGPT" : "Окно ответов"
-            glyph: needsConnection ? "plug" : "monitor"
-            variant: needsConnection ? "primary" : "normal"
-            onClicked: shell.go("settings","",needsConnection ? 0 : 2)
+            MarvinButton {
+                visible: overview.width >= 660
+                objectName: "overviewPrimary"
+                readonly property bool needsConnection: !panel.state.settings?.tunnel_id
+                text: needsConnection ? "Подключить ChatGPT" : "Окно ответов"
+                glyph: needsConnection ? "plug" : "monitor"
+                variant: needsConnection ? "primary" : "normal"
+                onClicked: shell.go("settings","",needsConnection ? 0 : 2)
+            }
         }
         ColumnLayout {
+            id: companionDock
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
             spacing: 0
-            Layout.preferredWidth: overview.width >= 660 ? 120 : 106
-            Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
+            width: titleBand.width >= 660 ? 120 : 106
             Item {
                 id: companionSlot
                 objectName: "overviewDotBerth"

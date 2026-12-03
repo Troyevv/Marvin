@@ -89,6 +89,7 @@ ApplicationWindow {
         if (["failed", "expired", "interrupted"].includes(state)) return "error";
         return ["pending", "sent", "running", "answered"].includes(state) ? state : "idle";
     }
+    readonly property real pageViewportWidth: Math.max(0, Math.min(scroller.width, width / zoom) - 2 * content.x)
     readonly property alias dotPassage: passage
     function readLatestBriefing() {
         selectedBriefing = "";
@@ -411,6 +412,8 @@ ApplicationWindow {
                     Item {
                         id: pageArea
                         Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        Layout.maximumWidth: shell.pageViewportWidth
                         Layout.preferredHeight: pageView.currentItem?.implicitHeight || 0
                         Item {
                             id: aperture
