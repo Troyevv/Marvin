@@ -226,10 +226,14 @@ GridLayout {
         Layout.alignment: Qt.AlignTop; spacing: 16
         Card {
             Layout.fillWidth: true
-            RowLayout {
+            GridLayout {
                 Layout.fillWidth: true
-                Txt { Layout.fillWidth: true; text: "Лимиты подписки"; strong: true; size: 19 }
+                columns: width >= quotaTitle.implicitWidth + refreshButton.implicitWidth + 12 ? 2 : 1
+                columnSpacing: 12; rowSpacing: 5
+                Txt { id: quotaTitle; Layout.fillWidth: true; text: "Лимиты подписки"; strong: true; size: 19 }
                 MarvinButton {
+                    id: refreshButton
+                    Layout.alignment: Qt.AlignLeft
                     objectName: "codexRefresh"; text: page.requesting || page.connection.checking ? "Проверка…" : "Проверить"
                     glyph: "arrows-clockwise"; spinning: !!page.connection.checking
                     enabled: page.enabledModule && !page.snapshot.active && !page.requesting && !page.connection.checking
@@ -245,6 +249,36 @@ GridLayout {
                 Layout.fillWidth: true; size: 14; color: page.ink
                 text: (page.snapshot.route?.mode === "inherit" ? "Маршрут Marvin · " : "Маршрут Codex · ") + page.routeLabel(page.snapshot.effective_route)
                 visible: !!page.snapshot.effective_route
+            }
+            Repeater {
+                model: Object.entries(page.snapshot.limits || {})
+                CodexQuota {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    label: modelData[0] === "primary" ? "Основное окно" : "Дополнительное окно"
+                    window: modelData[1]
+                }
+            }
+            Txt { Layout.fillWidth: true; visible: !Object.keys(page.snapshot.limits || {}).length && !page.limitGroups.length; text: "Данных о лимитах нет"; color: Theme.muted; size: 14 }
+            Disclosure {
+                Layout.fillWidth: true; title: "Лимиты по категориям"; visible: page.limitGroups.length > 0
+                Repeater {
+                    model: page.limitGroups
+                    ColumnLayout {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        Txt { Layout.fillWidth: true; text: modelData[0]; strong: true }
+                        Repeater {
+                            model: Object.entries(modelData[1])
+                            CodexQuota {
+                                required property var modelData
+                                Layout.fillWidth: true
+                                label: modelData[0] === "primary" ? "Основное окно" : "Дополнительное окно"
+                                window: modelData[1]
+                            }
+                        }
+                    }
+                }
             }
             Disclosure {
                 id: routing; objectName: "codexRouteDetails"
@@ -286,36 +320,6 @@ GridLayout {
                 Repeater {
                     model: page.connection.trace || []
                     Pair { required property var modelData; Layout.fillWidth: true; label: modelData.label; value: Theme.observationTime(modelData.at) }
-                }
-            }
-            Repeater {
-                model: Object.entries(page.snapshot.limits || {})
-                CodexQuota {
-                    required property var modelData
-                    Layout.fillWidth: true
-                    label: modelData[0] === "primary" ? "Основное окно" : "Дополнительное окно"
-                    window: modelData[1]
-                }
-            }
-            Txt { Layout.fillWidth: true; visible: !Object.keys(page.snapshot.limits || {}).length && !page.limitGroups.length; text: "Данных о лимитах нет"; color: Theme.muted; size: 14 }
-            Disclosure {
-                Layout.fillWidth: true; title: "Лимиты по категориям"; visible: page.limitGroups.length > 0
-                Repeater {
-                    model: page.limitGroups
-                    ColumnLayout {
-                        required property var modelData
-                        Layout.fillWidth: true
-                        Txt { Layout.fillWidth: true; text: modelData[0]; strong: true }
-                        Repeater {
-                            model: Object.entries(modelData[1])
-                            CodexQuota {
-                                required property var modelData
-                                Layout.fillWidth: true
-                                label: modelData[0] === "primary" ? "Основное окно" : "Дополнительное окно"
-                                window: modelData[1]
-                            }
-                        }
-                    }
                 }
             }
         }
