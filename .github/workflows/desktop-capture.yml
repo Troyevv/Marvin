@@ -1,5 +1,11 @@
 name: Desktop Capture
-on: [pull_request, workflow_dispatch]
+on:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      revision:
+        type: string
+        required: true
 permissions:
   contents: read
 jobs:
@@ -13,6 +19,8 @@ jobs:
       PYTHONUTF8: '1'
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.revision || github.sha }}
       - uses: astral-sh/setup-uv@v7
       - run: uv sync --locked --python 3.12
       - name: Capture physical pixels through the Gateway and native consent window
@@ -62,6 +70,8 @@ jobs:
       PYTHONUTF8: '1'
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.revision || github.sha }}
       - uses: astral-sh/setup-uv@v7
       - run: uv sync --locked --python 3.12
       - name: Review full-size Desktop surfaces with a real Gateway request

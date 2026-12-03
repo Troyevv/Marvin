@@ -64,8 +64,17 @@ jobs:
       revision: ${{ needs.prepare.outputs.revision }}
       version: ${{ needs.prepare.outputs.version }}
 
+  regression:
+    needs: prepare
+    if: needs.prepare.outputs.eligible == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/runtime.yml
+    with:
+      revision: ${{ needs.prepare.outputs.revision }}
+
   publish:
-    needs: [prepare, build]
+    needs: [prepare, build, regression]
     if: >-
       success() &&
       (github.event_name == 'push' || inputs.publish)

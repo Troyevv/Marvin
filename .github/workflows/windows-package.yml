@@ -1,7 +1,6 @@
 name: Windows x64 package
 
 on:
-  pull_request:
   workflow_dispatch:
     inputs:
       revision:
@@ -19,7 +18,7 @@ on:
         required: true
         type: string
       version:
-        required: true
+        required: false
         type: string
     outputs:
       artifact:
@@ -40,7 +39,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ inputs.revision || github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ inputs.revision || github.sha }}
           persist-credentials: false
       - uses: actions/setup-python@v6
         with:
@@ -49,16 +48,13 @@ jobs:
       - uses: astral-sh/setup-uv@v7
       - name: Install the locked test environment
         run: uv sync --locked --python 3.12
-      - name: Test the selected revision on Windows
+      - name: Verify Windows Server 2022 packaging and native compatibility
         env:
           QT_QPA_PLATFORM: offscreen
           MARVIN_NO_PAUSE: '1'
           PYTHONUTF8: '1'
-        run: uv run --no-sync python -m unittest discover -s tests -v
-      - name: Seed an untracked build-account canary
-        if: github.event_name == 'pull_request'
-        shell: pwsh
-        run: Set-Content -LiteralPath src/marvin/build-profile-canary.dpapi -Value 'public test fixture'
+        run: uv run --no-sync python -m unittest -v test_windows_release test_components test_system_diagnostics test_native_approval.LocalConsentRoutingTest
+        working-directory: tests
       - name: Build and start the extracted Marvin.exe
         id: package
         shell: pwsh

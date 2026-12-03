@@ -1,0 +1,44 @@
+"""Run full discovery, the impacted modules, or only version-dependent wire contracts."""
+import json
+import os
+from pathlib import Path
+import sys
+import unittest
+
+from pr_scope import DOMAIN_TESTS
+
+TESTS = Path(__file__).resolve().parents[1] / "tests"
+sys.path.insert(0, str(TESTS))
+WIRE = [
+    "test_bootstrap.BootstrapTest.test_forward_tools_list",
+    "test_bootstrap.BootstrapTest.test_saved_proxy_used_by_launcher",
+    "test_bootstrap.BootstrapTest.test_wire_routes",
+    "test_probe.WireTest.test_successful_forwarded_call_has_distinct_evidence",
+    "test_probe.WireTest.test_tunnel_forwards_approved_png_in_both_formats",
+    "test_dot.DotTests.test_official_client_forwards_catalog_and_subscription",
+    "test_profile_relaunch.ProfileRelaunchTests",
+]
+COMMON = {"test_modular_core", "test_policy_versions", "test_operations", "test_rich_response",
+          "test_native_approval", "test_r18_integration", "test_probe", "test_control_center",
+          "test_observations", "test_policy_crash", "test_runtime"}
+
+if __name__ == "__main__":
+    mode = sys.argv[1]
+    loader = unittest.defaultTestLoader
+    if mode == "legacy-wire":
+        suite = loader.loadTestsFromNames(WIRE)
+    elif mode == "events":
+        suite = loader.loadTestsFromName(WIRE[5])
+    elif mode == "runtime":
+        plan = json.loads(os.environ["PR_PLAN"])
+        if plan["full"] or plan["ui"]:
+            suite = loader.discover(str(TESTS))
+        else:
+            files = COMMON.union(*(DOMAIN_TESTS[d] for d in plan["domains"]))
+            suite = loader.loadTestsFromNames(sorted(files))
+    else:
+        raise ValueError(mode)
+    result = unittest.TextTestRunner(verbosity=2, durations=10).run(suite)
+    if mode != "runtime" and result.skipped:
+        raise SystemExit(f"Mandatory client scenarios skipped: {result.skipped}")
+    sys.exit(not result.wasSuccessful() or result.testsRun == 0)

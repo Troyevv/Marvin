@@ -1,0 +1,24 @@
+"""Verify every expected job is present, including intentionally skipped profiles."""
+import json
+import os
+
+def verify(needs, release_build=False):
+    if needs["scope"]["result"] != "success":
+        raise ValueError("Scope calculation did not succeed")
+    plan = json.loads(needs["scope"]["outputs"]["plan"])
+    expected = {
+        "scope": True, "runtime": plan["code"], "policy-compatibility": plan["full"],
+        "first-opening": plan["ui"], "response-windows": plan["ui"],
+        "external-overlay": plan["ui"], "desktop": plan["ui"], "cockpit": plan["cockpit"],
+        "portable": plan["system"] or plan["ui"], "package": plan["package"] and not release_build,
+    }
+    if expected.keys() != needs.keys():
+        raise ValueError(f"Unexpected job set: {expected.keys() ^ needs.keys()}")
+    for job, selected in expected.items():
+        required = "success" if selected else "skipped"
+        actual = needs[job]["result"]
+        if actual != required:
+            raise ValueError(f"{job}: expected {required}, got {actual}")
+
+if __name__ == "__main__":
+    verify(json.loads(os.environ["NEEDS"]), os.environ["RELEASE_BUILD"].lower() == "true")

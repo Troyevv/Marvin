@@ -1,0 +1,120 @@
+"""Plan required jobs from the complete Git diff. Unknown inputs get full acceptance."""
+import json
+import os
+from pathlib import Path, PurePosixPath
+import re
+import subprocess
+from urllib.parse import unquote, urlsplit
+
+DOMAINS = {"edgpt", "system", "desktop", "dot", "codex"}
+# Consumers of data, events and provider contracts in the current monolith.
+CONSUMERS = {
+    "edgpt": {"dot"}, "system": {"dot"}, "desktop": {"codex", "dot"},
+    "codex": {"dot", "desktop"}, "dot": {"codex"},
+}
+UI_TESTS = {"test_dot_ui", "test_dot_companion", "test_overlay_geometry",
+            "test_desktop_visual_geometry", "test_control_center", "test_startup_landing"}
+DOMAIN_TESTS = {
+    "edgpt": {"test_edgpt", "test_edgpt_queries", "test_game_projections", "test_edgpt_cockpit"},
+    "system": {"test_system_diagnostics", "test_system_files"},
+    "desktop": {"test_desktop_capture", "test_desktop_visual_geometry"},
+    "dot": {"test_dot", "test_dot_runtime", "test_dot_ui", "test_dot_companion",
+            "test_dot_dev_profiles", "test_discoveries", "test_proactive"},
+    "codex": {"test_codex", "test_codex_route_wire"},
+}
+
+def document(path):
+    p = PurePosixPath(path)
+    return path in {"README.md", "ROADMAP.md", "AGENTS.md", "design-qa.md"} or (
+        p.parts[:1] == ("docs",) and p.suffix.lower() == ".md"
+        and p.parts[:2] != ("docs", "design")
+    )
+
+def plan(paths):
+    full = not paths
+    domains = set()
+    ui = cockpit = False
+    for name in paths:
+        path = PurePosixPath(name)
+        if document(name):
+            continue
+        if path.parts[:2] == ("src", "marvin") and len(path.parts) >= 4:
+            domain = path.parts[2]
+            if domain in DOMAINS:
+                domains.add(domain)
+                cockpit |= domain == "edgpt" and (
+                    path.stem in {"live", "live_cards", "tracking", "player_labels", "page_views"}
+                    or "locales" in path.parts
+                )
+                if path.stem in {"schema", "contracts", "descriptor"} or "schema" in path.stem:
+                    full = True
+                continue
+            if domain == "ui":
+                ui = True
+                domains.update(DOMAINS)
+                continue
+        if path.parent == PurePosixPath("tests") and path.suffix == ".py":
+            owners = {d for d, files in DOMAIN_TESTS.items() if path.stem in files}
+            if owners:
+                domains.update(owners)
+                ui |= path.stem in UI_TESTS
+                cockpit |= path.stem == "test_edgpt_cockpit"
+                continue
+        full = True
+    if full:
+        domains.update(DOMAINS)
+    selected = domains.copy()
+    while True:
+        consumers = selected.union(*(CONSUMERS[d] for d in selected))
+        if selected == consumers:
+            break
+        selected = consumers
+    code = bool(domains) or full
+    return dict(code=code, full=full, ui=ui or full, cockpit=cockpit or ui or full,
+                system="system" in domains, package=full, domains=sorted(selected))
+
+def changed(base, head):
+    # Comparing base tree to the tested merge tree excludes base-only changes.
+    # No rename detection: moving a file includes both the old and new names.
+    data = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z", base, head, "--"])
+    return [os.fsdecode(p) for p in data.split(b"\0") if p]
+
+def check_documents(paths):
+    for name in paths:
+        path = Path(name)
+        if not document(name) or not path.is_file():
+            continue
+        content = path.read_text(encoding="utf-8-sig")
+        if not content.strip():
+            raise ValueError(f"{name}: empty document")
+        # Markdown destinations outside code fences, including relative source links.
+        in_fence = None
+        for line in content.splitlines():
+            match = re.match(r"^\s*(`{3,}|~{3,})", line)
+            if match:
+                marker = match[1]
+                if in_fence is None:
+                    in_fence = marker
+                elif marker.startswith(in_fence):
+                    in_fence = None
+                continue
+            if in_fence:
+                continue
+            for target in re.findall(r"\]\((<[^>]+>|[^()\s]+)\)", line):
+                url = urlsplit(target.strip("<>"))
+                if url.scheme or url.netloc or not url.path or url.path.startswith("/"):
+                    continue
+                if not (path.parent / unquote(url.path)).exists():
+                    raise ValueError(f"{name}: missing local link {target}")
+
+if __name__ == "__main__":
+    base = os.environ.get("BASE_SHA")
+    paths = changed(base, "HEAD") if base else []
+    result = plan(paths)
+    if not result["code"]:
+        check_documents(paths)
+    print(json.dumps(result))
+    with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+        print("plan=" + json.dumps(result, separators=(",", ":")), file=out)
+        clients = ["0.0.13", "0.0.21"] if result["full"] or result["ui"] else ["0.0.21"]
+        print("clients=" + json.dumps(clients), file=out)

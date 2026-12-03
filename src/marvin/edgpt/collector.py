@@ -51,7 +51,7 @@ def diagnostic(db, source, name, message):
         )
 
 
-def sidecar(db, source, path, verify=False):
+def sidecar(db, source, path):
     old = db.execute(
         "SELECT * FROM sidecars WHERE source=? AND name=?", (source, path.name)
     ).fetchone()
@@ -62,34 +62,34 @@ def sidecar(db, source, path, verify=False):
     try:
         info = path.stat()
         stamp = signature(info)
-        if verify or not old or stamp != old["signature"] or old["status"] != "ok":
-            with path.open("rb") as stream:
-                raw = stream.read(MAX_RECORD + 1)
-                if len(raw) > MAX_RECORD:
-                    raise InputError("Превышен предел размера снимка")
-                if (
-                    signature(os.fstat(stream.fileno())) != stamp
-                    or signature(path.stat()) != stamp
-                ):
-                    raise InputError("Идёт перезапись")
+        # Equal size and timestamps do not imply equal bytes on Windows.
+        with path.open("rb") as stream:
+            raw = stream.read(MAX_RECORD + 1)
+            if len(raw) > MAX_RECORD:
+                raise InputError("Превышен предел размера снимка")
+            if (
+                signature(os.fstat(stream.fileno())) != stamp
+                or signature(path.stat()) != stamp
+            ):
+                raise InputError("Идёт перезапись")
+        current = hashlib.sha256(raw).digest()
+        if current != digest:
             data = parse(raw)
             if not data:
                 raise InputError("Пустой снимок")
-            current = hashlib.sha256(raw).digest()
-            if current != digest:
-                latest = db.execute(
-                    """INSERT INTO observations(kind,source,filename,event,source_time,observed_at,raw)
-                       VALUES('snapshot',?,?,?,?,?,?)""",
-                    (
-                        source,
-                        path.name,
-                        field(data, "event"),
-                        field(data, "timestamp"),
-                        now(),
-                        raw,
-                    ),
-                ).lastrowid
-                digest = current
+            latest = db.execute(
+                """INSERT INTO observations(kind,source,filename,event,source_time,observed_at,raw)
+                   VALUES('snapshot',?,?,?,?,?,?)""",
+                (
+                    source,
+                    path.name,
+                    field(data, "event"),
+                    field(data, "timestamp"),
+                    now(),
+                    raw,
+                ),
+            ).lastrowid
+            digest = current
     except FileNotFoundError:
         status = "missing"
     except (ValueError, OSError, RecursionError) as exc:
@@ -129,7 +129,7 @@ def sidecar(db, source, path, verify=False):
         old_health = db.execute(
             "SELECT available,modified_ns,size,revision,observed FROM source_health WHERE source='Status.json'"
         ).fetchone()
-        if old_health and tuple(old_health)[:3] == values:
+        if old_health and tuple(old_health)[:3] == values and old and old["latest"] == latest:
             return available, old_health[3], now()
         revision = old_health[3] + 1 if old_health else 1
         observed = now()
@@ -321,7 +321,6 @@ class Collector:
                     sidecar,
                     self.source,
                     self.directory / name,
-                    self.last_sidecars == float("-inf"),
                 )
                 if result:
                     self.status_health = result
