@@ -30,9 +30,13 @@ jobs:
           uv run --no-sync python experiments/edgpt/render.py "$env:RUNNER_TEMP/edgpt-lab"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           uv run --no-sync python experiments/edgpt-surface/native_surface.py measure "$env:RUNNER_TEMP/edgpt-lab"
+      - name: Compare module HUD states with the accepted EDGPT instrument
+        run: uv run --no-sync python experiments/edgpt-surface/hud_states.py "$env:RUNNER_TEMP/edgpt-lab"
       - uses: actions/upload-artifact@v4
         with:
           name: edgpt-native-surface
-          path: ${{ runner.temp }}/edgpt-lab/native-surface.json
+          path: |
+            ${{ runner.temp }}/edgpt-lab/native-surface.json
+            ${{ runner.temp }}/edgpt-lab/hud-states
           retention-days: 14
           if-no-files-found: error
