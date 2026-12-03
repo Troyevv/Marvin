@@ -1,6 +1,7 @@
 """Versioned profile settings. Only the runtime replaces settings.json."""
 
 import ipaddress
+import json
 import os
 import re
 import tempfile
@@ -57,18 +58,37 @@ def atomic_write(path: Path, data: bytes):
         Path(name).unlink(missing_ok=True)
 
 
+class StoredRoute(Route):
+    model_config = ConfigDict(extra="allow")
+
+
+class StoredSettings(Settings):
+    model_config = ConfigDict(extra="allow")
+    route: StoredRoute = Field(default_factory=StoredRoute)
+
+
 def load(profile: Path):
     try:
-        settings = Settings.model_validate_json((profile / "settings.json").read_bytes())
-        if settings.tunnel_id and "connect_at_start" not in settings.model_fields_set:
-            return settings.model_copy(update={"connect_at_start": True})
-        return settings
+        stored = StoredSettings.model_validate_json((profile / "settings.json").read_bytes())
     except FileNotFoundError:
         return Settings()
+    data = stored.model_dump(include=set(Settings.model_fields))
+    data["route"] = stored.route.model_dump(include=set(Route.model_fields))
+    if stored.tunnel_id and "connect_at_start" not in stored.model_fields_set:
+        data["connect_at_start"] = True
+    return Settings.model_validate(data)
 
 
 def save(profile: Path, settings: Settings):
-    atomic_write(profile / "settings.json", settings.model_dump_json(indent=2).encode())
+    path = profile / "settings.json"
+    data = settings.model_dump()
+    if path.exists():
+        previous = path.read_bytes()
+        stored = StoredSettings.model_validate_json(previous)
+        data = (stored.model_extra or {}) | data
+        data["route"] = (stored.route.model_extra or {}) | data["route"]
+        atomic_write(profile / "settings.previous.json", previous)
+    atomic_write(path, json.dumps(data, ensure_ascii=False, indent=2).encode())
 
 
 def prepare_profile(profile: Path):

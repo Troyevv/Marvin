@@ -5,10 +5,9 @@ import os
 import time
 import psutil
 import stat as statmod
-from dataclasses import dataclass
+from .catalog import CATALOG, Manifest
 from pathlib import Path
 
-from marvin.mcp.access import MODULES
 from .models import now
 from .storage import audit
 
@@ -32,16 +31,6 @@ class EventBus:
             queue.put_nowait((module, revision))
 
 
-@dataclass(frozen=True)
-class Manifest:
-    name: str
-    version: int
-    capabilities: tuple[str, ...]
-    api_version: int = 1
-    dependencies: tuple[str, ...] = ()
-    tools: tuple[str, ...] = ()
-
-
 class Module:
     def __init__(self, manifest, settings):
         self.manifest = manifest
@@ -63,6 +52,8 @@ class Module:
             "api_version": self.manifest.api_version,
             "dependencies": self.manifest.dependencies,
             "tools": self.manifest.tools,
+            "builtin": self.manifest.builtin,
+            "ui": self.manifest.ui,
             "capabilities": self.manifest.capabilities,
             "settings": self.settings,
             "state": self.state,
@@ -73,7 +64,7 @@ class Module:
 class EDGPT(Module):
     def __init__(self, store, bus, source, interval=5):
         super().__init__(
-            Manifest("edgpt", 1, ("journal_source_health",)), {"interval": interval}
+            CATALOG.modules["edgpt"], {"interval": interval}
         )
         self.store, self.bus, self.source = store, bus, Path(source) / "Status.json"
         self.task = None
@@ -163,7 +154,7 @@ class EDGPT(Module):
 
 class System(Module):
     def __init__(self, store):
-        super().__init__(Manifest("system", 1, ("module_health",)), {})
+        super().__init__(CATALOG.modules["system"], {})
         self.store = store
 
     async def start(self):
@@ -190,9 +181,18 @@ class Registry:
         modules = [
             EDGPT(stores.get("edgpt"), bus, source),
             System(stores.get("system")),
-            Module(Manifest("desktop", 1, ()), {}),
+            Module(CATALOG.modules["desktop"], {}),
         ]
-        self.modules = {m.manifest.name: m for m in modules}
+        self.modules = {}
+        for module in modules:
+            self.register(module)
+
+    def register(self, module):
+        name = module.manifest.name
+        catalog = self.access.catalog if self.access else CATALOG
+        if name in self.modules or catalog.modules.get(name) != module.manifest:
+            raise ValueError(f"invalid_provider: {name}")
+        self.modules[name] = module
 
     def load_source(self):
         row = self.core.run(
@@ -241,7 +241,7 @@ class Registry:
     async def configure(self, name, running):
         if name not in self.modules:
             raise ValueError("unsupported")
-        if self.access and name in MODULES and not running:
+        if self.access and name in self.access.modules and not running:
             await asyncio.to_thread(self.access.revoke_policy, name)
             self.access.module(name, False)
 
@@ -257,12 +257,12 @@ class Registry:
 
     async def change(self, name, running):
         module = self.modules[name]
-        if self.access and name in MODULES and not running:
+        if self.access and name in self.access.modules and not running:
             self.access.module(name, False)
         try:
             await (module.start() if running else module.stop())
         except Exception as exc:  # noqa: BLE001 - isolate built-in module failures
             module.state, module.error = "degraded", type(exc).__name__
-        if self.access and name in MODULES and running:
+        if self.access and name in self.access.modules and running:
             self.access.module(name, module.state == "running")
         return module.health()

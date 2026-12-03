@@ -193,18 +193,16 @@ class PermissionJournal:
         self.epoch = None
 
     def record(self):
-        from marvin.mcp.access import GRANTS
-
         with self.lock:
-            with self.access.state.get_lock():
-                epoch = self.access.state[0]
+            with self.access.lock:
+                epoch = self.access.epoch.value
                 if epoch == self.epoch:
                     return
-                flags = tuple(self.access.state[1 : 1 + len(GRANTS)])
+                flags = {g: flag.value for g, flag in self.access.live.items()}
 
             def write(db):
                 old = dict(db.execute("SELECT grant_name,enabled FROM observed_grants"))
-                for grant, enabled in zip(GRANTS, flags, strict=True):
+                for grant, enabled in flags.items():
                     if old.get(grant) != enabled:
                         db.execute(
                             "INSERT OR REPLACE INTO observed_grants VALUES (?,?)",

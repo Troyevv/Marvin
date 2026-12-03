@@ -8,7 +8,6 @@ from mcp.server.fastmcp import FastMCP
 from mcp.types import CallToolResult, TextContent
 from pydantic import BaseModel, ValidationError
 
-from .access import OWNERS
 from marvin.core.models import now
 
 
@@ -47,6 +46,8 @@ class Gateway(FastMCP):
 
     def guarded(self, grant, **kwargs):
         def register(fn):
+            if grant not in self.probe.access.catalog.owners or fn.__name__ in self.grants:
+                raise ValueError(f"invalid_tool_registration: {fn.__name__}")
             self.parameters[fn.__name__] = frozenset(inspect.signature(fn).parameters)
             self.grants[fn.__name__] = grant
             return self.tool(**kwargs)(fn)
@@ -62,7 +63,7 @@ class Gateway(FastMCP):
             )
             for tool in await super().list_tools()
             if tool.name in self.grants
-            and self.probe.access.enabled(OWNERS[self.grants[tool.name]])
+            and self.probe.access.enabled(self.probe.access.catalog.owners[self.grants[tool.name]])
         ]
 
     async def call_tool(self, name, arguments):

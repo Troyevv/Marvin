@@ -1,3 +1,4 @@
+from marvin.core.catalog import CATALOG
 from markdown_it import MarkdownIt
 
 MARKDOWN = MarkdownIt("commonmark", {"html": False, "maxNesting": 20}).enable("table")
@@ -9,38 +10,8 @@ MARKDOWN.renderer.rules["table_open"] = lambda *args: (
 )
 MARKDOWN.renderer.rules["th_open"] = lambda *args: '<th bgcolor="#303746">'
 
-MODULES = {
-    "system": (
-        "Система",
-        "Диагностика Windows",
-        "Оборудование, ресурсы и состояние Windows",
-        "WINDOWS",
-        "cpu",
-    ),
-    "edgpt": (
-        "EDGPT",
-        "Elite Dangerous",
-        "Корабль, сессии и игровые данные Elite Dangerous",
-        "ELITE DANGEROUS",
-        "planet",
-    ),
-    "desktop": (
-        "Desktop",
-        "Рабочий стол",
-        "Наблюдение и управление рабочим столом",
-        "РАБОЧИЙ СТОЛ",
-        "cursor",
-    ),
-}
-GRANT_LABELS = {
-    "read": "Чтение тестового маркера и состояния ядра",
-    "message": "Ответы ChatGPT и квитанции доставки",
-    "jobs": "Проверка хранилищ и чтение результата",
-    "edgpt_read": "Чтение состояния источника EDGPT",
-    "operations": "Планы системных операций",
-    "image": "Запрос одного снимка тестового окна",
-    "write": "Изменение тестового маркера",
-}
+MODULES = {k: m.ui for k, m in CATALOG.modules.items() if m.ui}
+GRANT_LABELS = {k: p.title for k, p in CATALOG.permissions.items()}
 EVENTS = {
     "module.enabled": "Модуль включён",
     "module.disabled": "Модуль выключен",
@@ -70,7 +41,7 @@ def module_rows(modules):
     rows = []
     for m in modules:
         name = m["name"]
-        title, short, description, category, icon = MODULES.get(
+        title, short, description, category, icon = m.get("ui") or MODULES.get(
             name, (name, name, name, "МОДУЛЬ", "cube")
         )
         rows.append(

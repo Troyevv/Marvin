@@ -333,7 +333,7 @@ def create_server(
         from .operation_tools import register
 
         register(mcp, operations, registry, probe, jobs)
-        registry.bind_tools(mcp.grants, OWNERS)
+        registry.bind_tools(mcp.grants, probe.access.catalog.owners)
     return mcp
 
 

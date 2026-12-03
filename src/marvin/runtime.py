@@ -214,6 +214,7 @@ class Management:
                     ),
                     "jobs": await asyncio.to_thread(self.jobs.recent),
                     "helper": self.components.status(),
+                    "policy_problem": self.windows.access.policy_problem,
                     "operation_activity": await asyncio.to_thread(
                         self.jobs.operations.activity
                     ),
@@ -383,10 +384,13 @@ async def run(profile, headless, port):
 
 
 def default_profile(dev):
+    from hashlib import sha256
+
+    checkout = os.path.normcase(str(Path(__file__).resolve().parent))
     return (
         Path(os.environ.get("LOCALAPPDATA", Path.home() / ".local" / "share"))
         / "Marvin"
-        / ("dev" if dev else "user")
+        / ("dev-" + sha256(os.fsencode(checkout)).hexdigest()[:12] if dev else "user")
     )
 
 
@@ -414,8 +418,8 @@ def main():
         return
     if args.module:
         name, mode = args.module
-        if name not in {"edgpt", "system", "desktop"} or mode not in {"on", "off"}:
-            parser.error("--module edgpt|system|desktop on|off")
+        if mode not in {"on", "off"}:
+            parser.error("--module NAME on|off")
         print(
             json.dumps(ipc.request(profile, "module", name=name, running=mode == "on"))
         )
