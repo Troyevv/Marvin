@@ -45,6 +45,8 @@ def check_bundle(root, version, revision):
     plugins = Path(QLibraryInfo.path(QLibraryInfo.LibraryPath.PluginsPath))
     assert plugins.is_relative_to(root / "python")
     assert (plugins / "platforms/qwindows.dll").is_file()
+    assert (root / "python/msvcp140.dll").is_file()
+    assert (root / "python/vcruntime140.dll").is_file()
 
     pe = (root / "Marvin.exe").read_bytes()
     assert pe[:2] == b"MZ"

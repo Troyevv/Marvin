@@ -24,3 +24,9 @@ add_executable(Marvin WIN32 Marvin.cpp "${CMAKE_CURRENT_BINARY_DIR}/Marvin.rc")
 target_compile_features(Marvin PRIVATE cxx_std_17)
 target_compile_definitions(Marvin PRIVATE UNICODE _UNICODE)
 set_property(TARGET Marvin PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded")
+
+# Qt and native Python wheels use the dynamic MSVC runtime. Keep the
+# redistributable DLLs next to the bundled interpreters for app-local loading.
+set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION "python")
+include(InstallRequiredSystemLibraries)
+install(TARGETS Marvin RUNTIME DESTINATION ".")

@@ -33,7 +33,8 @@ try {
 
     cmake -S packaging/launcher -B "$build/launcher" -A x64 "-DMARVIN_VERSION=$Version"
     cmake --build "$build/launcher" --config Release
-    Copy-Item "$build/launcher/Release/Marvin.exe" $Destination
+    cmake --install "$build/launcher" --config Release --prefix $Destination
+    if (!(Test-Path "$runtime/msvcp140.dll")) { throw 'MSVC redistributable runtime is missing' }
     Copy-Item LICENSE $Destination
     $Revision | Set-Content -LiteralPath "$Destination/REVISION.txt" -Encoding ascii
     $Version | Set-Content -LiteralPath "$Destination/VERSION.txt" -Encoding ascii
