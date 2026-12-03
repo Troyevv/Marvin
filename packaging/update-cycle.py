@@ -13,6 +13,7 @@ import psutil
 
 from PySide6.QtCore import QCoreApplication
 from marvin.core import ipc
+from marvin.core.config import read_key, remember_key
 from marvin.core.storage import Store
 from marvin.core.component import MSI_SHA256
 from marvin.core.catalog import CATALOG
@@ -63,7 +64,8 @@ def seed(legacy):
     (legacy / "access-policy.json").write_text('{"version":1,"allowed":["read"]}')
     policy = legacy / "access-policy.json"
     PolicyFiles(policy, CATALOG.bindings).save({"read", "dot_read"}, reviewed="dot_read")
-    (legacy / "settings.json").write_text('{"version":1,"connect_at_start":false,"qa_preserve":true}')
+    (legacy / "settings.json").write_text('{"version":1,"tunnel_id":"tunnel_qa","connect_at_start":false,"qa_preserve":true}')
+    remember_key(legacy, "tunnel_qa", os.urandom(24).hex())
 
 
 def values(root):
@@ -160,7 +162,7 @@ def main():
 
     # Set aside only this disposable run's data. The same Setup-delivered EXE
     # now performs first launch on an account containing a historical ZIP profile.
-    tx.DATA.rename(lab / "completed-clean-install")
+    tx.DATA.rename(tx.DATA.with_name("Marvin-first-run-QA"))
     # Historical ZIP profile, existing backups, and unrelated dev data.
     legacy = tx.DATA / "user"
     legacy.mkdir(parents=True)
@@ -175,6 +177,7 @@ def main():
     (dev / "keep").write_text("dev")
     seed(legacy)
     before = values(legacy)
+    expected_key = read_key(legacy, "tunnel_qa", "")
     (lab / "offer").write_text(stable)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -211,6 +214,7 @@ def main():
             return status()["updates"]["current"] == initial_version
         wait("installed runtime", started)
         assert status()["onboarding"]["mode"] == "existing"
+        assert read_key(tx.PROFILE, "tunnel_qa", "") == expected_key
         assert not (tx.PROFILE / "onboarding.json").exists()
         (lab / "panel-action").write_text("pause-imported")
         wait("paused setup in imported profile", lambda: status()["onboarding"]["mode"] == "paused", 90)
@@ -302,6 +306,7 @@ def main():
                 cached = capture_history("installed", "marvin")
                 assert cached["version"] == stable and cached["date"]
             assert (legacy / "backups/manual/keep").read_text() == "manual"
+            assert read_key(tx.PROFILE, "tunnel_qa", "") == expected_key
             assert (tx.PROFILE / "onboarding.json").read_bytes() == wizard
             assert status(allow_error=should_fail)["onboarding"]["step"] == "account"
             assert not (legacy / "onboarding.json").exists()
