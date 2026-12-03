@@ -60,7 +60,7 @@ class ProfileRelaunchTests(unittest.TestCase):
                                 .with_name("profile_relaunch.py")
                                 .resolve()
                             ),
-                            "--dev",
+                            "--dev", "--profile", str(profile),
                             "--port",
                             str(port),
                         ],
@@ -187,7 +187,7 @@ class ShutdownTests(unittest.TestCase):
                 [
                     sys.executable,
                     str(Path(__file__).with_name("profile_relaunch.py").resolve()),
-                    "--dev",
+                    "--dev", "--profile", str(profile),
                     "--port",
                     str(port),
                 ],

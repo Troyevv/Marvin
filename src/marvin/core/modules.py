@@ -5,10 +5,9 @@ import os
 import time
 import psutil
 import stat as statmod
-from dataclasses import dataclass
+from .catalog import CATALOG, Manifest
 from pathlib import Path
 
-from marvin.mcp.access import MODULES
 from .models import now
 from .storage import audit
 
@@ -32,22 +31,15 @@ class EventBus:
             queue.put_nowait((module, revision))
 
 
-@dataclass(frozen=True)
-class Manifest:
-    name: str
-    version: int
-    capabilities: tuple[str, ...]
-    api_version: int = 1
-    dependencies: tuple[str, ...] = ()
-    tools: tuple[str, ...] = ()
-
-
 class Module:
     def __init__(self, manifest, settings):
         self.manifest = manifest
         self.settings = settings
         self.state = "stopped"
         self.error = None
+
+    def register_tools(self, gateway):
+        """Install this instance's trusted handlers at composition time."""
 
     async def start(self):
         self.state = "running"
@@ -63,6 +55,8 @@ class Module:
             "api_version": self.manifest.api_version,
             "dependencies": self.manifest.dependencies,
             "tools": self.manifest.tools,
+            "builtin": self.manifest.builtin,
+            "ui": self.manifest.ui,
             "capabilities": self.manifest.capabilities,
             "settings": self.settings,
             "state": self.state,
@@ -73,7 +67,7 @@ class Module:
 class EDGPT(Module):
     def __init__(self, store, bus, source, interval=5):
         super().__init__(
-            Manifest("edgpt", 1, ("journal_source_health",)), {"interval": interval}
+            CATALOG.modules["edgpt"], {"interval": interval}
         )
         self.store, self.bus, self.source = store, bus, Path(source) / "Status.json"
         self.task = None
@@ -163,7 +157,7 @@ class EDGPT(Module):
 
 class System(Module):
     def __init__(self, store):
-        super().__init__(Manifest("system", 1, ("module_health",)), {})
+        super().__init__(CATALOG.modules["system"], {})
         self.store = store
 
     async def start(self):
@@ -183,6 +177,7 @@ class Registry:
     def __init__(self, stores, bus, access=None):
         self.core = stores.get("core")
         self.access = access
+        self.lifecycle = asyncio.Lock()
         source = os.environ.get(
             "ELITE_JOURNAL_DIR",
             Path.home() / "Saved Games" / "Frontier Developments" / "Elite Dangerous",
@@ -190,9 +185,18 @@ class Registry:
         modules = [
             EDGPT(stores.get("edgpt"), bus, source),
             System(stores.get("system")),
-            Module(Manifest("desktop", 1, ()), {}),
+            Module(CATALOG.modules["desktop"], {}),
         ]
-        self.modules = {m.manifest.name: m for m in modules}
+        self.modules = {}
+        for module in modules:
+            self.register(module)
+
+    def register(self, module):
+        name = module.manifest.name
+        catalog = self.access.catalog if self.access else CATALOG
+        if name in self.modules or catalog.modules.get(name) != module.manifest:
+            raise ValueError(f"invalid_provider: {name}")
+        self.modules[name] = module
 
     def load_source(self):
         row = self.core.run(
@@ -222,6 +226,27 @@ class Registry:
         if running:
             await module.start()
 
+    def register_tools(self, gateway):
+        for module in self.modules.values():
+            try:
+                with gateway.provider(module.manifest.name):
+                    module.register_tools(gateway)
+            except Exception as exc:
+                module.registration_error = type(exc).__name__
+                module.state, module.error = "degraded", module.registration_error
+                if self.access:
+                    self.access.module(module.manifest.name, False)
+        self.bind_tools(gateway.grants, gateway.probe.access.catalog.owners)
+
+    def health(self, module):
+        try:
+            return module.health()
+        except Exception as exc:
+            if self.access:
+                self.access.module(module.manifest.name, False)
+            module.state, module.error = "degraded", type(exc).__name__
+            return Module.health(module)
+
     def bind_tools(self, grants, owners):
         from dataclasses import replace
 
@@ -239,11 +264,12 @@ class Registry:
         )
 
     async def configure(self, name, running):
+        async with self.lifecycle:
+            return await self._configure(name, running)
+
+    async def _configure(self, name, running):
         if name not in self.modules:
             raise ValueError("unsupported")
-        if self.access and name in MODULES and not running:
-            await asyncio.to_thread(self.access.revoke_policy, name)
-            self.access.module(name, False)
 
         def save(db):
             db.execute(
@@ -252,17 +278,39 @@ class Registry:
             )
             audit(db, "module.enabled" if running else "module.disabled", name)
 
+        if not running:
+            result = await self.change(name, False)
+            try:
+                if self.access:
+                    await asyncio.to_thread(self.access.revoke_policy, name)
+            finally:
+                await asyncio.to_thread(self.core.run, save)
+            return result
+        if self.access and (await asyncio.to_thread(self.settings)).get(name) == 0:
+            # A previous stop may have persisted the disabled state while the
+            # separate grant file was read-only. Clear it before reactivation.
+            await asyncio.to_thread(self.access.revoke_policy, name)
         await asyncio.to_thread(self.core.run, save)
-        return await self.change(name, running)
+        return await self.change(name, True)
 
     async def change(self, name, running):
         module = self.modules[name]
-        if self.access and name in MODULES and not running:
+        if self.access and name in self.access.modules and not running:
             self.access.module(name, False)
         try:
+            if running and getattr(module, "registration_error", None):
+                raise ValueError("tool_registration_failed")
+            if running and any(dep != "core" and (dep not in self.modules or self.modules[dep].state != "running")
+                               for dep in module.manifest.dependencies):
+                raise ValueError("dependency_unavailable")
             await (module.start() if running else module.stop())
         except Exception as exc:  # noqa: BLE001 - isolate built-in module failures
+            if running:
+                try:
+                    await module.stop()
+                except Exception:
+                    pass  # Keep the original failure and deny access.
             module.state, module.error = "degraded", type(exc).__name__
-        if self.access and name in MODULES and running:
+        if self.access and name in self.access.modules and running:
             self.access.module(name, module.state == "running")
-        return module.health()
+        return self.health(module)

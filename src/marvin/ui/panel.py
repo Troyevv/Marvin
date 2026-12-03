@@ -42,7 +42,6 @@ from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QSystemTrayIcon
 
 from marvin.core import ipc
 from marvin.core.models import now
-from marvin.mcp.access import GRANTS, OWNERS
 from marvin.mcp.window import PanelRequest, PanelReply, MAX_PNG
 from .formatting import display_number, response_blocks, response_text, GRANT_LABELS, markdown_blocks, history_rows, module_rows
 from .identity import ASSETS, contours
@@ -363,7 +362,7 @@ class RuntimePanel(QObject):
             )
         # A concurrent policy change can hold this shared lock during durable I/O.
         # Keep security checks authoritative at the Gateway and never wait to paint a frame.
-        lock = self.access.state.get_lock()
+        lock = self.access.lock
         if lock.acquire(False):
             try:
                 self.sync_grants()
@@ -411,21 +410,21 @@ class RuntimePanel(QObject):
             self.recentChanged.emit()
 
     def read_grants(self):
-        with self.access.state.get_lock():
+        with self.access.lock:
             return [
                 dict(
                     name=g,
-                    title=GRANT_LABELS[g],
-                    enabled=bool(self.access.state[i]),
-                    available=self.access.enabled(OWNERS[g]),
-                    owner=OWNERS[g],
+                    title=self.access.catalog.permissions[g].title,
+                    enabled=bool(self.access.live[g].value),
+                    available=self.access.enabled(self.access.catalog.owners[g]),
+                    owner=self.access.catalog.owners[g],
                     scope="always"
-                    if self.access.permanent[i - 1]
+                    if self.access.permanent[g].value
                     else "session"
-                    if self.access.state[i]
+                    if self.access.live[g].value
                     else "denied",
                 )
-                for i, g in enumerate(GRANTS, 1)
+                for g in self.access.live
             ]
 
     def sync_grants(self):
@@ -438,7 +437,7 @@ class RuntimePanel(QObject):
 
     @Slot(str, bool)
     def grant(self, name, value):
-        if name in GRANTS:
+        if name in self.access.live:
             self.access.set_grant(name, value)
             self.sync_grants()
             self.last_events = self.last_recent = 0

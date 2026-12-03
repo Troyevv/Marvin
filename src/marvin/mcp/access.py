@@ -1,122 +1,136 @@
-"""Local grant policy and session rights. A transition invalidates old tickets."""
+"""Named session rights shared with the spawned panel under one epoch and lock."""
 
+import logging
+from uuid import uuid4
 import multiprocessing as mp
 from pathlib import Path
-from typing import Literal
 
-from pydantic import Field
+from pydantic import ValidationError
 
-from marvin.core.config import Model, atomic_write
+from marvin.core.catalog import CATALOG
+from .policy import GrantPolicy as GrantPolicy, PolicyFiles
 
-Grant = Literal["read", "image", "write", "message", "jobs", "operations", "edgpt_read"]
-OWNERS = {
-    "read": "core",
-    "image": "desktop",
-    "write": "core",
-    "message": "core",
-    "jobs": "core",
-    "operations": "system",
-    "edgpt_read": "edgpt",
-}
+Grant = str
+OWNERS = CATALOG.owners
 GRANTS = tuple(OWNERS)
-MODULES = ("desktop", "system", "edgpt")
-
-
-class GrantPolicy(Model):
-    version: Literal[1] = 1
-    allowed: list[Grant] = Field(default_factory=list)
+MODULES = tuple(name for name in CATALOG.modules if name != "core")
 
 
 class LocalAccess:
-    def __init__(self, profile: Path | None = None):
+    def __init__(self, profile: Path | None = None, catalog=CATALOG):
+        self.session_id = uuid4().hex
+        self.catalog = catalog
         self.policy_file = profile / "access-policy.json" if profile else None
-        self.permanent = mp.get_context("spawn").Array("b", len(GRANTS), lock=False)
-        self.state = mp.get_context("spawn").Array(
-            "q", [0] * (1 + len(GRANTS)) + [1] * len(MODULES)
-        )
-
+        ctx = mp.get_context("spawn")
+        self.lock = ctx.RLock()
+        self.epoch = ctx.RawValue("q", 0)
+        self.live = {key: ctx.RawValue("b", False) for key in catalog.owners}
+        self.permanent = {key: ctx.RawValue("b", False) for key in catalog.owners}
+        self.modules = {key: ctx.RawValue("b", module.default_enabled)
+                        for key, module in catalog.modules.items()}
+        self.policy_problem = ""
         if self.policy_file:
             try:
-                policy = GrantPolicy.model_validate_json(self.policy_file.read_bytes())
-            except FileNotFoundError:
-                policy = GrantPolicy()
-            for index, grant in enumerate(GRANTS):
-                self.permanent[index] = grant in policy.allowed
+                disk = PolicyFiles(self.policy_file, catalog.bindings)
+                if disk.needs_migration:
+                    disk.save(disk.allowed)
+                for key in disk.allowed:
+                    self.permanent[key].value = True
+            except (OSError, ValidationError) as exc:
+                self.policy_problem = "Политика доступа недоступна. Проверьте файлы политики в профиле."
+                logging.getLogger(__name__).warning("%s (%s)", self.policy_problem, type(exc).__name__)
 
-    def write_policy(self, allowed):
+    def grant_identity(self, grant):
+        """Bind a receiver lease to a live grant. A new grant cannot inherit a revoked lease."""
+        with self.lock:
+            epoch = self.require(grant)
+            if self.policy_file and self.permanent[grant].value:
+                policy = PolicyFiles(self.policy_file, self.catalog.bindings)
+                if grant not in policy.allowed:
+                    raise ValueError("permission_denied")
+                if not policy.saved or grant not in policy.saved.grant_ids:
+                    # Pre-identity extension policy. Materialize only existing approvals.
+                    policy.save(policy.allowed)
+                    policy = PolicyFiles(self.policy_file, self.catalog.bindings)
+                if policy.saved and grant in policy.saved.grant_ids:
+                    return policy.saved.grant_ids[grant]
+            return f"{self.session_id}:{epoch}"
+
+    def write_policy(self, allowed, reviewed=None):
+        if self.policy_problem:
+            raise ValueError("policy_unavailable")
         if self.policy_file:
-            document = GrantPolicy(allowed=[g for g in GRANTS if g in allowed])
-            atomic_write(self.policy_file, document.model_dump_json(indent=2).encode())
-        for index, grant in enumerate(GRANTS):
-            self.permanent[index] = grant in allowed
+            disk = PolicyFiles(self.policy_file, self.catalog.bindings)
+            allowed = disk.save(allowed & (disk.allowed | {reviewed}), reviewed)
+        for key, flag in self.permanent.items():
+            flag.value = key in allowed
 
     def set_policy(self, grant, scope):
-        if grant not in GRANTS or scope not in {"denied", "session", "always"}:
+        if grant not in self.live or scope not in {"denied", "session", "always"}:
             raise ValueError("invalid_policy")
-        with self.state.get_lock():
-            if scope != "denied" and not self.enabled(OWNERS[grant]):
+        with self.lock:
+            if scope != "denied" and not self.enabled(self.catalog.owners[grant]):
                 raise ValueError("module_disabled")
-            allowed = {g for i, g in enumerate(GRANTS) if self.permanent[i]}
+            allowed = {g for g, flag in self.permanent.items() if flag.value}
             if scope == "always":
                 allowed.add(grant)
             else:
-                # Revoke the live right even if persistence subsequently fails.
                 self.set_grant(grant, False)
                 allowed.discard(grant)
-                self.permanent[GRANTS.index(grant)] = False
-            self.write_policy(allowed)
+                self.permanent[grant].value = False
+            self.write_policy(allowed, grant if scope == "always" else None)
             self.set_grant(grant, scope != "denied")
 
     def revoke_policy(self, module=None):
-        with self.state.get_lock():
+        with self.lock:
             keep = set()
-            for index, grant in enumerate(GRANTS):
-                if module is None or module == OWNERS[grant]:
+            for grant, owner in self.catalog.owners.items():
+                if module is None or module == owner:
                     self.set_grant(grant, False)
-                    self.permanent[index] = False
-                elif self.permanent[index]:
+                    self.permanent[grant].value = False
+                elif self.permanent[grant].value:
                     keep.add(grant)
             self.write_policy(keep)
 
     def restore_policy(self):
-        with self.state.get_lock():
-            self.configure({g for i, g in enumerate(GRANTS) if self.permanent[i]})
+        with self.lock:
+            self.configure({g for g, flag in self.permanent.items() if flag.value})
 
     def enabled(self, module):
-        return module == "core" or bool(
-            self.state[1 + len(GRANTS) + MODULES.index(module)]
-        )
+        return module in self.modules and bool(self.modules[module].value)
 
     def module(self, module, enabled):
-        with self.state.get_lock():
+        with self.lock:
             if self.enabled(module) == enabled:
                 return
-            self.state[1 + len(GRANTS) + MODULES.index(module)] = int(enabled)
-            self.state[0] += 1
-            for i, grant in enumerate(GRANTS, 1):
-                if OWNERS[grant] == module:
-                    self.state[i] = 0
+            self.modules[module].value = enabled
+            self.epoch.value += 1
+            for grant, owner in self.catalog.owners.items():
+                if owner == module:
+                    self.live[grant].value = False
 
     def set_grant(self, grant: Grant, enabled: bool):
-        with self.state.get_lock():
-            self.state[0] += 1
-            self.state[1 + GRANTS.index(grant)] = int(
-                enabled and self.enabled(OWNERS[grant])
-            )
+        if grant not in self.live or (enabled and self.policy_problem):
+            raise ValueError("permission_denied")
+        with self.lock:
+            self.epoch.value += 1
+            self.live[grant].value = enabled and self.enabled(self.catalog.owners[grant])
 
     def configure(self, grants: set[Grant]):
-        with self.state.get_lock():
-            self.state[0] += 1
-            for i, g in enumerate(GRANTS, 1):
-                self.state[i] = int(g in grants and self.enabled(OWNERS[g]))
+        with self.lock:
+            self.epoch.value += 1
+            for key, flag in self.live.items():
+                flag.value = not self.policy_problem and key in grants and self.enabled(self.catalog.owners[key])
+
+    def invalidate_tickets(self):
+        with self.lock:
+            self.epoch.value += 1
 
     def require(self, grant: Grant, epoch: int | None = None) -> int:
-        with self.state.get_lock():
-            current = self.state[0]
-            if (
-                not self.enabled(OWNERS[grant])
-                or not self.state[1 + GRANTS.index(grant)]
-                or (epoch is not None and current != epoch)
-            ):
+        with self.lock:
+            current = self.epoch.value
+            if (grant not in self.live or not self.live[grant].value
+                    or not self.enabled(self.catalog.owners[grant])
+                    or (epoch is not None and current != epoch)):
                 raise ValueError("permission_denied")
             return current

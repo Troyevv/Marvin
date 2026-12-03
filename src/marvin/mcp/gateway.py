@@ -2,13 +2,16 @@
 
 import asyncio
 import inspect
+from contextlib import contextmanager
 from uuid import uuid4
+from contextvars import ContextVar
+
+call_id = ContextVar("marvin_call_id", default=None)
 
 from mcp.server.fastmcp import FastMCP
 from mcp.types import CallToolResult, TextContent
 from pydantic import BaseModel, ValidationError
 
-from .access import OWNERS
 from marvin.core.models import now
 
 
@@ -41,15 +44,35 @@ ERRORS = {
 class Gateway(FastMCP):
     def __init__(self, *args, probe, **kwargs):
         self.probe = probe
+        self.registering = None
         self.grants = {}
         self.parameters = {}
         super().__init__(*args, **kwargs)
 
+    @contextmanager
+    def provider(self, owner):
+        existing = set(self.grants)
+        self.registering = owner
+        try:
+            yield
+        except Exception:
+            for name in set(self.grants) - existing:
+                self.remove_tool(name)
+                del self.grants[name], self.parameters[name]
+            raise
+        finally:
+            self.registering = None
+
     def guarded(self, grant, **kwargs):
         def register(fn):
-            self.parameters[fn.__name__] = frozenset(inspect.signature(fn).parameters)
-            self.grants[fn.__name__] = grant
-            return self.tool(**kwargs)(fn)
+            owner = self.probe.access.catalog.owners.get(grant)
+            name = kwargs.get("name") or fn.__name__
+            if owner is None or name in self.grants or (self.registering and owner != self.registering):
+                raise ValueError(f"invalid_tool_registration: {name}")
+            registered = self.tool(**kwargs)(fn)
+            self.parameters[name] = frozenset(inspect.signature(fn).parameters)
+            self.grants[name] = grant
+            return registered
 
         return register
 
@@ -62,7 +85,7 @@ class Gateway(FastMCP):
             )
             for tool in await super().list_tools()
             if tool.name in self.grants
-            and self.probe.access.enabled(OWNERS[self.grants[tool.name]])
+            and self.probe.access.enabled(self.probe.access.catalog.owners[self.grants[tool.name]])
         ]
 
     async def call_tool(self, name, arguments):
@@ -87,8 +110,12 @@ class Gateway(FastMCP):
             epoch = self.probe.check(grant)
             if arguments and arguments.keys() - self.parameters[name]:
                 raise ValueError("invalid_argument")
-            async with asyncio.timeout(40):
-                reply = await super().call_tool(name, arguments)
+            token = call_id.set(request_id)
+            try:
+                async with asyncio.timeout(40):
+                    reply = await super().call_tool(name, arguments)
+            finally:
+                call_id.reset(token)
             self.probe.check(grant, epoch)
             success = not getattr(reply, "isError", False)
             if success:
