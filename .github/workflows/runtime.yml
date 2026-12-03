@@ -83,7 +83,7 @@ jobs:
         if: runner.os == 'Windows' && matrix.client == '0.0.21'
         working-directory: 'Marvin исходники'
         shell: pwsh
-        run: uv run --no-sync python tests/codex_standard_windows.py
+        run: ./tests/codex_standard_windows.ps1
       - name: Integration tests
         working-directory: 'Marvin исходники'
         env:
