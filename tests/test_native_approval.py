@@ -37,9 +37,20 @@ def operate_panel(channel, access, profile, focus, shutdown, token, opened=None)
         return result
 
     grant_stage = "navigate"
+    last_file_state = None
+
+    def shows_path(labels, expected):
+        for label in labels:
+            candidate = Path(label)
+            try:
+                if candidate.is_absolute() and candidate.samefile(expected):
+                    return True
+            except (OSError, ValueError):
+                continue
+        return False
 
     def tick():
-        nonlocal grant_stage
+        nonlocal grant_stage, last_file_state
         if not panel.snapshot or panel.busy:
             return
         if not any(g["name"] == "operations" and g["enabled"] for g in panel.flags):
@@ -75,13 +86,33 @@ def operate_panel(channel, access, profile, focus, shutdown, token, opened=None)
                     trusted=True,
                 )
                 return
+            labels = (
+                text_tree(panel.consent.contentItem())
+                if panel.consent.isVisible()
+                else []
+            )
+            text = "\n".join(labels)
+            state = (
+                panel.dialog.get("kind"),
+                panel.consent.isVisible(),
+                panel.presented == panel.consent_id(),
+                "Создать текст" in labels,
+                shows_path(labels, folder),
+                "approved.txt" in text,
+            )
+            if state != last_file_state:
+                print(
+                    "Fixture decision (kind,visible,painted,create,folder,file):",
+                    state,
+                    flush=True,
+                )
+                last_file_state = state
             if (
                 panel.dialog.get("kind") == "capture"
                 and panel.presented == panel.dialog["requestId"]
             ):
-                text = "\n".join(text_tree(panel.consent.contentItem()))
                 if (
-                    str(Path(folder) / "approved.txt") in text
+                    shows_path(labels, Path(folder) / "approved.txt")
                     and "Ответ на текущий запрос MCP" in text
                 ):
                     if "2 + 3" in text:
@@ -93,12 +124,7 @@ def operate_panel(channel, access, profile, focus, shutdown, token, opened=None)
                 panel.dialog.get("kind") == "plan"
                 and panel.presented == panel.dialog["digest"]
             ):
-                text = "\n".join(text_tree(panel.consent.contentItem()))
-                if (
-                    "Создать текст" in text
-                    and "approved.txt" in text
-                    and folder in text
-                ):
+                if state[3:] == (True, True, True):
                     click(panel.consent, "approveDecision")
                 return
         if (
@@ -128,6 +154,11 @@ def operate_panel(channel, access, profile, focus, shutdown, token, opened=None)
 
 
 def run_test_runtime(profile, port):
+    if os.name == "nt":
+        # The suite uses offscreen for headless tests. This scenario drives real
+        # Windows consent windows and requires a presentable Qt Windows surface.
+        os.environ["QT_QPA_PLATFORM"] = "windows"
+        os.environ["QT_QUICK_BACKEND"] = "software"
     with (
         patch.object(runtime, "run_panel", operate_panel),
         patch.object(
@@ -203,10 +234,16 @@ class NativeApprovalTest(unittest.TestCase):
             self.assertFalse(reply["isError"], reply)
             oid = reply["structuredContent"]["data"]["plan"]["operation_id"]
 
+            previous = None
+
             def done():
+                nonlocal previous
                 op = call("operations_get", {"operation_id": oid})["structuredContent"][
                     "data"
                 ]
+                if op["state"] != previous:
+                    print("Fixture operation", name, op["state"], flush=True)
+                    previous = op["state"]
                 self.assertIn(
                     op["state"],
                     ("awaiting_approval", "approved", "running", expected),

@@ -32,6 +32,13 @@ jobs:
         if: ${{ !inputs.scan_system_volume }}
         shell: pwsh
         run: ./tests/system_standard_windows.ps1 -Python "$env:RUNNER_TEMP/Приёмка Marvin x64/python/python.exe"
+      - name: Exercise local file approval through the packaged Windows UI
+        if: ${{ !inputs.scan_system_volume }}
+        shell: pwsh
+        env:
+          MARVIN_TEST_MACHINE_MARKER: '1'
+          PYTHONUTF8: '1'
+        run: '& "$env:RUNNER_TEMP/Приёмка Marvin x64/python/python.exe" -I -m unittest discover -s tests -p test_native_approval.py -v'
       - name: Measure a full read-only Windows system volume scan
         if: inputs.scan_system_volume
         shell: pwsh
