@@ -1,0 +1,5209 @@
+{
+  "probe_get_state": {
+    "name": "probe_get_state",
+    "description": "Read the marker and revision of the isolated R1.1 fixture.",
+    "inputSchema": {
+      "properties": {},
+      "title": "probe_get_stateArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$defs": {
+        "FixtureState": {
+          "properties": {
+            "fixture_id": {
+              "title": "Fixture Id",
+              "type": "string"
+            },
+            "marker": {
+              "enum": [
+                "amber",
+                "blue"
+              ],
+              "title": "Marker",
+              "type": "string"
+            },
+            "revision": {
+              "title": "Revision",
+              "type": "integer"
+            },
+            "changed_at": {
+              "title": "Changed At",
+              "type": "string"
+            }
+          },
+          "required": [
+            "fixture_id",
+            "marker",
+            "revision",
+            "changed_at"
+          ],
+          "title": "FixtureState",
+          "type": "object"
+        },
+        "Metadata": {
+          "properties": {
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "source_time": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Time"
+            },
+            "observed_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed At"
+            },
+            "generated_at": {
+              "title": "Generated At",
+              "type": "string"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            },
+            "completeness": {
+              "const": "complete",
+              "title": "Completeness",
+              "type": "string"
+            },
+            "limitations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Limitations",
+              "type": "array"
+            }
+          },
+          "required": [
+            "source",
+            "source_time",
+            "observed_at",
+            "generated_at",
+            "revision",
+            "completeness",
+            "limitations"
+          ],
+          "title": "Metadata",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "schema_version": {
+          "const": "1",
+          "default": "1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "status": {
+          "const": "ok",
+          "default": "ok",
+          "title": "Status",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/FixtureState"
+        },
+        "meta": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "error": {
+          "default": null,
+          "title": "Error",
+          "type": "null"
+        }
+      },
+      "required": [
+        "data",
+        "meta"
+      ],
+      "title": "Result[FixtureState]",
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": false
+    }
+  },
+  "probe_set_marker": {
+    "name": "probe_set_marker",
+    "description": "Set the marker in the probe fixture. Reuse the same key only for identical retries.",
+    "inputSchema": {
+      "properties": {
+        "idempotency_key": {
+          "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+          "title": "Idempotency Key",
+          "type": "string"
+        },
+        "marker": {
+          "enum": [
+            "amber",
+            "blue"
+          ],
+          "title": "Marker",
+          "type": "string"
+        }
+      },
+      "required": [
+        "idempotency_key",
+        "marker"
+      ],
+      "title": "probe_set_markerArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$defs": {
+        "FixtureState": {
+          "properties": {
+            "fixture_id": {
+              "title": "Fixture Id",
+              "type": "string"
+            },
+            "marker": {
+              "enum": [
+                "amber",
+                "blue"
+              ],
+              "title": "Marker",
+              "type": "string"
+            },
+            "revision": {
+              "title": "Revision",
+              "type": "integer"
+            },
+            "changed_at": {
+              "title": "Changed At",
+              "type": "string"
+            }
+          },
+          "required": [
+            "fixture_id",
+            "marker",
+            "revision",
+            "changed_at"
+          ],
+          "title": "FixtureState",
+          "type": "object"
+        },
+        "Metadata": {
+          "properties": {
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "source_time": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Time"
+            },
+            "observed_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed At"
+            },
+            "generated_at": {
+              "title": "Generated At",
+              "type": "string"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            },
+            "completeness": {
+              "const": "complete",
+              "title": "Completeness",
+              "type": "string"
+            },
+            "limitations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Limitations",
+              "type": "array"
+            }
+          },
+          "required": [
+            "source",
+            "source_time",
+            "observed_at",
+            "generated_at",
+            "revision",
+            "completeness",
+            "limitations"
+          ],
+          "title": "Metadata",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "schema_version": {
+          "const": "1",
+          "default": "1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "status": {
+          "const": "ok",
+          "default": "ok",
+          "title": "Status",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/FixtureState"
+        },
+        "meta": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "error": {
+          "default": null,
+          "title": "Error",
+          "type": "null"
+        }
+      },
+      "required": [
+        "data",
+        "meta"
+      ],
+      "title": "Result[FixtureState]",
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  "probe_get_image": {
+    "name": "probe_get_image",
+    "description": "Capture the probe window after local consent. Read the code only from pixels.\n\n        Find the image block in result.content and pass that block to the host's\n        image viewer (in Code Mode: image(block)). structuredContent contains\n        capture metadata only. Set response_format=\"image\" for a PNG-only result.\n        If pixels are unavailable, say so without guessing the code.\n        ",
+    "inputSchema": {
+      "properties": {
+        "response_format": {
+          "default": "with_metadata",
+          "enum": [
+            "with_metadata",
+            "image"
+          ],
+          "title": "Response Format",
+          "type": "string"
+        }
+      },
+      "title": "probe_get_imageArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": false
+    }
+  },
+  "marvin_show_message": {
+    "name": "marvin_show_message",
+    "description": "Queue Markdown or a version 1 rich response. Optional Markdown accompanies rich content as a fallback. Retry identical messages with the same ID.",
+    "inputSchema": {
+      "$defs": {
+        "Chart": {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "chart",
+              "title": "Type",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "line",
+                "bar",
+                "horizontal",
+                "donut"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "title": {
+              "maxLength": 120,
+              "minLength": 1,
+              "title": "Title",
+              "type": "string"
+            },
+            "unit": {
+              "default": "",
+              "maxLength": 24,
+              "title": "Unit",
+              "type": "string"
+            },
+            "labels": {
+              "items": {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 160,
+              "minItems": 1,
+              "title": "Labels",
+              "type": "array"
+            },
+            "series": {
+              "items": {
+                "$ref": "#/$defs/Series"
+              },
+              "maxItems": 6,
+              "minItems": 1,
+              "title": "Series",
+              "type": "array"
+            }
+          },
+          "required": [
+            "type",
+            "kind",
+            "title",
+            "labels",
+            "series"
+          ],
+          "title": "Chart",
+          "type": "object"
+        },
+        "Code": {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "code",
+              "title": "Type",
+              "type": "string"
+            },
+            "language": {
+              "default": "",
+              "maxLength": 32,
+              "title": "Language",
+              "type": "string"
+            },
+            "text": {
+              "maxLength": 4096,
+              "title": "Text",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "text"
+          ],
+          "title": "Code",
+          "type": "object"
+        },
+        "Comparison": {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "comparison",
+              "title": "Type",
+              "type": "string"
+            },
+            "label": {
+              "maxLength": 120,
+              "minLength": 1,
+              "title": "Label",
+              "type": "string"
+            },
+            "before": {
+              "anyOf": [
+                {
+                  "maxLength": 512,
+                  "type": "string"
+                },
+                {
+                  "maximum": 1000000000000000.0,
+                  "minimum": -1000000000000000.0,
+                  "type": "number"
+                }
+              ],
+              "title": "Before"
+            },
+            "after": {
+              "anyOf": [
+                {
+                  "maxLength": 512,
+                  "type": "string"
+                },
+                {
+                  "maximum": 1000000000000000.0,
+                  "minimum": -1000000000000000.0,
+                  "type": "number"
+                }
+              ],
+              "title": "After"
+            },
+            "unit": {
+              "default": "",
+              "maxLength": 24,
+              "title": "Unit",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "label",
+            "before",
+            "after"
+          ],
+          "title": "Comparison",
+          "type": "object"
+        },
+        "Divider": {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "divider",
+              "title": "Type",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "title": "Divider",
+          "type": "object"
+        },
+        "Heading": {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "heading",
+              "title": "Type",
+              "type": "string"
+            },
+            "text": {
+              "maxLength": 120,
+              "minLength": 1,
+              "title": "Text",
+              "type": "string"
+            },
+            "level": {
+              "default": 2,
+              "maximum": 3,
+              "minimum": 1,
+              "title": "Level",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "type",
+            "text"
+          ],
+          "title": "Heading",
+          "type": "object"
+        },
+        "Markdown": {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "markdown",
+              "title": "Type",
+              "type": "string"
+            },
+            "text": {
+              "maxLength": 4096,
+              "title": "Text",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "text"
+          ],
+          "title": "Markdown",
+          "type": "object"
+        },
+        "Metric": {
+          "additionalProperties": false,
+          "properties": {
+            "label": {
+              "maxLength": 120,
+              "minLength": 1,
+              "title": "Label",
+              "type": "string"
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "maxLength": 512,
+                  "type": "string"
+                },
+                {
+                  "maximum": 1000000000000000.0,
+                  "minimum": -1000000000000000.0,
+                  "type": "number"
+                }
+              ],
+              "title": "Value"
+            },
+            "unit": {
+              "default": "",
+              "maxLength": 24,
+              "title": "Unit",
+              "type": "string"
+            }
+          },
+          "required": [
+            "label",
+            "value"
+          ],
+          "title": "Metric",
+          "type": "object"
+        },
+        "Metrics": {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "metrics",
+              "title": "Type",
+              "type": "string"
+            },
+            "items": {
+              "items": {
+                "$ref": "#/$defs/Metric"
+              },
+              "maxItems": 8,
+              "minItems": 1,
+              "title": "Items",
+              "type": "array"
+            }
+          },
+          "required": [
+            "type",
+            "items"
+          ],
+          "title": "Metrics",
+          "type": "object"
+        },
+        "Progress": {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "progress",
+              "title": "Type",
+              "type": "string"
+            },
+            "label": {
+              "maxLength": 120,
+              "minLength": 1,
+              "title": "Label",
+              "type": "string"
+            },
+            "value": {
+              "maximum": 100,
+              "minimum": 0,
+              "title": "Value",
+              "type": "number"
+            }
+          },
+          "required": [
+            "type",
+            "label",
+            "value"
+          ],
+          "title": "Progress",
+          "type": "object"
+        },
+        "RichResponse": {
+          "additionalProperties": false,
+          "properties": {
+            "version": {
+              "const": 1,
+              "title": "Version",
+              "type": "integer"
+            },
+            "blocks": {
+              "items": {
+                "discriminator": {
+                  "mapping": {
+                    "chart": "#/$defs/Chart",
+                    "code": "#/$defs/Code",
+                    "comparison": "#/$defs/Comparison",
+                    "divider": "#/$defs/Divider",
+                    "heading": "#/$defs/Heading",
+                    "markdown": "#/$defs/Markdown",
+                    "metrics": "#/$defs/Metrics",
+                    "progress": "#/$defs/Progress",
+                    "status": "#/$defs/Status",
+                    "steps": "#/$defs/Steps",
+                    "table": "#/$defs/Table"
+                  },
+                  "propertyName": "type"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Markdown"
+                  },
+                  {
+                    "$ref": "#/$defs/Heading"
+                  },
+                  {
+                    "$ref": "#/$defs/Metrics"
+                  },
+                  {
+                    "$ref": "#/$defs/Table"
+                  },
+                  {
+                    "$ref": "#/$defs/Chart"
+                  },
+                  {
+                    "$ref": "#/$defs/Progress"
+                  },
+                  {
+                    "$ref": "#/$defs/Status"
+                  },
+                  {
+                    "$ref": "#/$defs/Steps"
+                  },
+                  {
+                    "$ref": "#/$defs/Comparison"
+                  },
+                  {
+                    "$ref": "#/$defs/Code"
+                  },
+                  {
+                    "$ref": "#/$defs/Divider"
+                  }
+                ]
+              },
+              "maxItems": 32,
+              "title": "Blocks",
+              "type": "array"
+            }
+          },
+          "required": [
+            "version",
+            "blocks"
+          ],
+          "title": "RichResponse",
+          "type": "object"
+        },
+        "Series": {
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "maxLength": 120,
+              "minLength": 1,
+              "title": "Name",
+              "type": "string"
+            },
+            "values": {
+              "items": {
+                "anyOf": [
+                  {
+                    "maximum": 1000000000000000.0,
+                    "minimum": -1000000000000000.0,
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "maxItems": 160,
+              "minItems": 1,
+              "title": "Values",
+              "type": "array"
+            }
+          },
+          "required": [
+            "name",
+            "values"
+          ],
+          "title": "Series",
+          "type": "object"
+        },
+        "Status": {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "status",
+              "title": "Type",
+              "type": "string"
+            },
+            "tone": {
+              "enum": [
+                "info",
+                "success",
+                "warning",
+                "error"
+              ],
+              "title": "Tone",
+              "type": "string"
+            },
+            "text": {
+              "maxLength": 120,
+              "minLength": 1,
+              "title": "Text",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "tone",
+            "text"
+          ],
+          "title": "Status",
+          "type": "object"
+        },
+        "Step": {
+          "additionalProperties": false,
+          "properties": {
+            "label": {
+              "maxLength": 120,
+              "minLength": 1,
+              "title": "Label",
+              "type": "string"
+            },
+            "state": {
+              "enum": [
+                "pending",
+                "running",
+                "success",
+                "error",
+                "skipped"
+              ],
+              "title": "State",
+              "type": "string"
+            },
+            "detail": {
+              "default": "",
+              "maxLength": 320,
+              "title": "Detail",
+              "type": "string"
+            }
+          },
+          "required": [
+            "label",
+            "state"
+          ],
+          "title": "Step",
+          "type": "object"
+        },
+        "Steps": {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "steps",
+              "title": "Type",
+              "type": "string"
+            },
+            "items": {
+              "items": {
+                "$ref": "#/$defs/Step"
+              },
+              "maxItems": 16,
+              "minItems": 1,
+              "title": "Items",
+              "type": "array"
+            }
+          },
+          "required": [
+            "type",
+            "items"
+          ],
+          "title": "Steps",
+          "type": "object"
+        },
+        "Table": {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "table",
+              "title": "Type",
+              "type": "string"
+            },
+            "columns": {
+              "items": {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 12,
+              "minItems": 1,
+              "title": "Columns",
+              "type": "array"
+            },
+            "rows": {
+              "items": {
+                "items": {
+                  "anyOf": [
+                    {
+                      "maxLength": 512,
+                      "type": "string"
+                    },
+                    {
+                      "maximum": 1000000000000000.0,
+                      "minimum": -1000000000000000.0,
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "maxItems": 12,
+                "type": "array"
+              },
+              "maxItems": 64,
+              "title": "Rows",
+              "type": "array"
+            }
+          },
+          "required": [
+            "type",
+            "columns",
+            "rows"
+          ],
+          "title": "Table",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "message_id": {
+          "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+          "title": "Message Id",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 80,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "source": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Source",
+          "type": "string"
+        },
+        "content_markdown": {
+          "anyOf": [
+            {
+              "maxLength": 2048,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Content Markdown"
+        },
+        "related_task_id": {
+          "anyOf": [
+            {
+              "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Related Task Id"
+        },
+        "persistent": {
+          "default": false,
+          "title": "Persistent",
+          "type": "boolean"
+        },
+        "rich_response": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RichResponse"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "message_id",
+        "title",
+        "source"
+      ],
+      "title": "marvin_show_messageArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$defs": {
+        "Metadata": {
+          "properties": {
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "source_time": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Time"
+            },
+            "observed_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed At"
+            },
+            "generated_at": {
+              "title": "Generated At",
+              "type": "string"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            },
+            "completeness": {
+              "const": "complete",
+              "title": "Completeness",
+              "type": "string"
+            },
+            "limitations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Limitations",
+              "type": "array"
+            }
+          },
+          "required": [
+            "source",
+            "source_time",
+            "observed_at",
+            "generated_at",
+            "revision",
+            "completeness",
+            "limitations"
+          ],
+          "title": "Metadata",
+          "type": "object"
+        },
+        "Receipt": {
+          "properties": {
+            "message_id": {
+              "title": "Message Id",
+              "type": "string"
+            },
+            "status": {
+              "const": "accepted",
+              "title": "Status",
+              "type": "string"
+            },
+            "delivery": {
+              "enum": [
+                "queued",
+                "displayed",
+                "dismissed",
+                "expired"
+              ],
+              "title": "Delivery",
+              "type": "string"
+            }
+          },
+          "required": [
+            "message_id",
+            "status",
+            "delivery"
+          ],
+          "title": "Receipt",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "schema_version": {
+          "const": "1",
+          "default": "1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "status": {
+          "const": "ok",
+          "default": "ok",
+          "title": "Status",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/Receipt"
+        },
+        "meta": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "error": {
+          "default": null,
+          "title": "Error",
+          "type": "null"
+        }
+      },
+      "required": [
+        "data",
+        "meta"
+      ],
+      "title": "Result[Receipt]",
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  "marvin_get_message_status": {
+    "name": "marvin_get_message_status",
+    "description": "Read the local paint acknowledgement for a previously accepted message.",
+    "inputSchema": {
+      "properties": {
+        "message_id": {
+          "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+          "title": "Message Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "message_id"
+      ],
+      "title": "marvin_get_message_statusArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$defs": {
+        "Metadata": {
+          "properties": {
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "source_time": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Time"
+            },
+            "observed_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed At"
+            },
+            "generated_at": {
+              "title": "Generated At",
+              "type": "string"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            },
+            "completeness": {
+              "const": "complete",
+              "title": "Completeness",
+              "type": "string"
+            },
+            "limitations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Limitations",
+              "type": "array"
+            }
+          },
+          "required": [
+            "source",
+            "source_time",
+            "observed_at",
+            "generated_at",
+            "revision",
+            "completeness",
+            "limitations"
+          ],
+          "title": "Metadata",
+          "type": "object"
+        },
+        "Receipt": {
+          "properties": {
+            "message_id": {
+              "title": "Message Id",
+              "type": "string"
+            },
+            "status": {
+              "const": "accepted",
+              "title": "Status",
+              "type": "string"
+            },
+            "delivery": {
+              "enum": [
+                "queued",
+                "displayed",
+                "dismissed",
+                "expired"
+              ],
+              "title": "Delivery",
+              "type": "string"
+            }
+          },
+          "required": [
+            "message_id",
+            "status",
+            "delivery"
+          ],
+          "title": "Receipt",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "schema_version": {
+          "const": "1",
+          "default": "1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "status": {
+          "const": "ok",
+          "default": "ok",
+          "title": "Status",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/Receipt"
+        },
+        "meta": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "error": {
+          "default": null,
+          "title": "Error",
+          "type": "null"
+        }
+      },
+      "required": [
+        "data",
+        "meta"
+      ],
+      "title": "Result[Receipt]",
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": false
+    }
+  },
+  "marvin_update_message": {
+    "name": "marvin_update_message",
+    "description": "Deliver a revision to the same native response window. Start at revision 1 with create and response.version=1.\n            Append markdown or typed blocks, replace by zero-based index, then finish, error or cancel.\n            Reuse a revision only for an identical retry. This tool receives explicit blocks from its caller.\n            ",
+    "inputSchema": {
+      "$defs": {
+        "Append": {
+          "additionalProperties": false,
+          "properties": {
+            "op": {
+              "const": "append",
+              "title": "Op",
+              "type": "string"
+            },
+            "blocks": {
+              "items": {
+                "discriminator": {
+                  "mapping": {
+                    "chart": "#/$defs/Chart",
+                    "code": "#/$defs/Code",
+                    "comparison": "#/$defs/Comparison",
+                    "divider": "#/$defs/Divider",
+                    "heading": "#/$defs/Heading",
+                    "markdown": "#/$defs/Markdown",
+                    "metrics": "#/$defs/Metrics",
+                    "progress": "#/$defs/Progress",
+                    "status": "#/$defs/Status",
+                    "steps": "#/$defs/Steps",
+                    "table": "#/$defs/Table"
+                  },
+                  "propertyName": "type"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Markdown"
+                  },
+                  {
+                    "$ref": "#/$defs/Heading"
+                  },
+                  {
+                    "$ref": "#/$defs/Metrics"
+                  },
+                  {
+                    "$ref": "#/$defs/Table"
+                  },
+                  {
+                    "$ref": "#/$defs/Chart"
+                  },
+                  {
+                    "$ref": "#/$defs/Progress"
+                  },
+                  {
+                    "$ref": "#/$defs/Status"
+                  },
+                  {
+                    "$ref": "#/$defs/Steps"
+                  },
+                  {
+                    "$ref": "#/$defs/Comparison"
+                  },
+                  {
+                    "$ref": "#/$defs/Code"
+                  },
+                  {
+                    "$ref": "#/$defs/Divider"
+                  }
+                ]
+              },
+              "maxItems": 32,
+              "minItems": 1,
+              "title": "Blocks",
+              "type": "array"
+            }
+          },
+          "required": [
+            "op",
+            "blocks"
+          ],
+          "title": "Append",
+          "type": "object"
+        },
+        "Chart": {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "chart",
+              "title": "Type",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "line",
+                "bar",
+                "horizontal",
+                "donut"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "title": {
+              "maxLength": 120,
+              "minLength": 1,
+              "title": "Title",
+              "type": "string"
+            },
+            "unit": {
+              "default": "",
+              "maxLength": 24,
+              "title": "Unit",
+              "type": "string"
+            },
+            "labels": {
+              "items": {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 160,
+              "minItems": 1,
+              "title": "Labels",
+              "type": "array"
+            },
+            "series": {
+              "items": {
+                "$ref": "#/$defs/Series"
+              },
+              "maxItems": 6,
+              "minItems": 1,
+              "title": "Series",
+              "type": "array"
+            }
+          },
+          "required": [
+            "type",
+            "kind",
+            "title",
+            "labels",
+            "series"
+          ],
+          "title": "Chart",
+          "type": "object"
+        },
+        "Code": {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "code",
+              "title": "Type",
+              "type": "string"
+            },
+            "language": {
+              "default": "",
+              "maxLength": 32,
+              "title": "Language",
+              "type": "string"
+            },
+            "text": {
+              "maxLength": 4096,
+              "title": "Text",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "text"
+          ],
+          "title": "Code",
+          "type": "object"
+        },
+        "Comparison": {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "comparison",
+              "title": "Type",
+              "type": "string"
+            },
+            "label": {
+              "maxLength": 120,
+              "minLength": 1,
+              "title": "Label",
+              "type": "string"
+            },
+            "before": {
+              "anyOf": [
+                {
+                  "maxLength": 512,
+                  "type": "string"
+                },
+                {
+                  "maximum": 1000000000000000.0,
+                  "minimum": -1000000000000000.0,
+                  "type": "number"
+                }
+              ],
+              "title": "Before"
+            },
+            "after": {
+              "anyOf": [
+                {
+                  "maxLength": 512,
+                  "type": "string"
+                },
+                {
+                  "maximum": 1000000000000000.0,
+                  "minimum": -1000000000000000.0,
+                  "type": "number"
+                }
+              ],
+              "title": "After"
+            },
+            "unit": {
+              "default": "",
+              "maxLength": 24,
+              "title": "Unit",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "label",
+            "before",
+            "after"
+          ],
+          "title": "Comparison",
+          "type": "object"
+        },
+        "Create": {
+          "additionalProperties": false,
+          "properties": {
+            "op": {
+              "const": "create",
+              "title": "Op",
+              "type": "string"
+            },
+            "title": {
+              "maxLength": 80,
+              "minLength": 1,
+              "title": "Title",
+              "type": "string"
+            },
+            "source": {
+              "maxLength": 64,
+              "minLength": 1,
+              "title": "Source",
+              "type": "string"
+            },
+            "persistent": {
+              "default": false,
+              "title": "Persistent",
+              "type": "boolean"
+            },
+            "related_task_id": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Related Task Id"
+            },
+            "response": {
+              "$ref": "#/$defs/RichResponse"
+            }
+          },
+          "required": [
+            "op",
+            "title",
+            "source",
+            "response"
+          ],
+          "title": "Create",
+          "type": "object"
+        },
+        "Divider": {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "divider",
+              "title": "Type",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "title": "Divider",
+          "type": "object"
+        },
+        "End": {
+          "additionalProperties": false,
+          "properties": {
+            "op": {
+              "enum": [
+                "finish",
+                "error",
+                "cancel"
+              ],
+              "title": "Op",
+              "type": "string"
+            },
+            "detail": {
+              "default": "",
+              "maxLength": 320,
+              "title": "Detail",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op"
+          ],
+          "title": "End",
+          "type": "object"
+        },
+        "Heading": {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "heading",
+              "title": "Type",
+              "type": "string"
+            },
+            "text": {
+              "maxLength": 120,
+              "minLength": 1,
+              "title": "Text",
+              "type": "string"
+            },
+            "level": {
+              "default": 2,
+              "maximum": 3,
+              "minimum": 1,
+              "title": "Level",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "type",
+            "text"
+          ],
+          "title": "Heading",
+          "type": "object"
+        },
+        "Markdown": {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "markdown",
+              "title": "Type",
+              "type": "string"
+            },
+            "text": {
+              "maxLength": 4096,
+              "title": "Text",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "text"
+          ],
+          "title": "Markdown",
+          "type": "object"
+        },
+        "Metric": {
+          "additionalProperties": false,
+          "properties": {
+            "label": {
+              "maxLength": 120,
+              "minLength": 1,
+              "title": "Label",
+              "type": "string"
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "maxLength": 512,
+                  "type": "string"
+                },
+                {
+                  "maximum": 1000000000000000.0,
+                  "minimum": -1000000000000000.0,
+                  "type": "number"
+                }
+              ],
+              "title": "Value"
+            },
+            "unit": {
+              "default": "",
+              "maxLength": 24,
+              "title": "Unit",
+              "type": "string"
+            }
+          },
+          "required": [
+            "label",
+            "value"
+          ],
+          "title": "Metric",
+          "type": "object"
+        },
+        "Metrics": {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "metrics",
+              "title": "Type",
+              "type": "string"
+            },
+            "items": {
+              "items": {
+                "$ref": "#/$defs/Metric"
+              },
+              "maxItems": 8,
+              "minItems": 1,
+              "title": "Items",
+              "type": "array"
+            }
+          },
+          "required": [
+            "type",
+            "items"
+          ],
+          "title": "Metrics",
+          "type": "object"
+        },
+        "Progress": {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "progress",
+              "title": "Type",
+              "type": "string"
+            },
+            "label": {
+              "maxLength": 120,
+              "minLength": 1,
+              "title": "Label",
+              "type": "string"
+            },
+            "value": {
+              "maximum": 100,
+              "minimum": 0,
+              "title": "Value",
+              "type": "number"
+            }
+          },
+          "required": [
+            "type",
+            "label",
+            "value"
+          ],
+          "title": "Progress",
+          "type": "object"
+        },
+        "Replace": {
+          "additionalProperties": false,
+          "properties": {
+            "op": {
+              "const": "replace",
+              "title": "Op",
+              "type": "string"
+            },
+            "index": {
+              "exclusiveMaximum": 32,
+              "minimum": 0,
+              "title": "Index",
+              "type": "integer"
+            },
+            "block": {
+              "discriminator": {
+                "mapping": {
+                  "chart": "#/$defs/Chart",
+                  "code": "#/$defs/Code",
+                  "comparison": "#/$defs/Comparison",
+                  "divider": "#/$defs/Divider",
+                  "heading": "#/$defs/Heading",
+                  "markdown": "#/$defs/Markdown",
+                  "metrics": "#/$defs/Metrics",
+                  "progress": "#/$defs/Progress",
+                  "status": "#/$defs/Status",
+                  "steps": "#/$defs/Steps",
+                  "table": "#/$defs/Table"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/Markdown"
+                },
+                {
+                  "$ref": "#/$defs/Heading"
+                },
+                {
+                  "$ref": "#/$defs/Metrics"
+                },
+                {
+                  "$ref": "#/$defs/Table"
+                },
+                {
+                  "$ref": "#/$defs/Chart"
+                },
+                {
+                  "$ref": "#/$defs/Progress"
+                },
+                {
+                  "$ref": "#/$defs/Status"
+                },
+                {
+                  "$ref": "#/$defs/Steps"
+                },
+                {
+                  "$ref": "#/$defs/Comparison"
+                },
+                {
+                  "$ref": "#/$defs/Code"
+                },
+                {
+                  "$ref": "#/$defs/Divider"
+                }
+              ],
+              "title": "Block"
+            }
+          },
+          "required": [
+            "op",
+            "index",
+            "block"
+          ],
+          "title": "Replace",
+          "type": "object"
+        },
+        "RichResponse": {
+          "additionalProperties": false,
+          "properties": {
+            "version": {
+              "const": 1,
+              "title": "Version",
+              "type": "integer"
+            },
+            "blocks": {
+              "items": {
+                "discriminator": {
+                  "mapping": {
+                    "chart": "#/$defs/Chart",
+                    "code": "#/$defs/Code",
+                    "comparison": "#/$defs/Comparison",
+                    "divider": "#/$defs/Divider",
+                    "heading": "#/$defs/Heading",
+                    "markdown": "#/$defs/Markdown",
+                    "metrics": "#/$defs/Metrics",
+                    "progress": "#/$defs/Progress",
+                    "status": "#/$defs/Status",
+                    "steps": "#/$defs/Steps",
+                    "table": "#/$defs/Table"
+                  },
+                  "propertyName": "type"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Markdown"
+                  },
+                  {
+                    "$ref": "#/$defs/Heading"
+                  },
+                  {
+                    "$ref": "#/$defs/Metrics"
+                  },
+                  {
+                    "$ref": "#/$defs/Table"
+                  },
+                  {
+                    "$ref": "#/$defs/Chart"
+                  },
+                  {
+                    "$ref": "#/$defs/Progress"
+                  },
+                  {
+                    "$ref": "#/$defs/Status"
+                  },
+                  {
+                    "$ref": "#/$defs/Steps"
+                  },
+                  {
+                    "$ref": "#/$defs/Comparison"
+                  },
+                  {
+                    "$ref": "#/$defs/Code"
+                  },
+                  {
+                    "$ref": "#/$defs/Divider"
+                  }
+                ]
+              },
+              "maxItems": 32,
+              "title": "Blocks",
+              "type": "array"
+            }
+          },
+          "required": [
+            "version",
+            "blocks"
+          ],
+          "title": "RichResponse",
+          "type": "object"
+        },
+        "Series": {
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "maxLength": 120,
+              "minLength": 1,
+              "title": "Name",
+              "type": "string"
+            },
+            "values": {
+              "items": {
+                "anyOf": [
+                  {
+                    "maximum": 1000000000000000.0,
+                    "minimum": -1000000000000000.0,
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "maxItems": 160,
+              "minItems": 1,
+              "title": "Values",
+              "type": "array"
+            }
+          },
+          "required": [
+            "name",
+            "values"
+          ],
+          "title": "Series",
+          "type": "object"
+        },
+        "Status": {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "status",
+              "title": "Type",
+              "type": "string"
+            },
+            "tone": {
+              "enum": [
+                "info",
+                "success",
+                "warning",
+                "error"
+              ],
+              "title": "Tone",
+              "type": "string"
+            },
+            "text": {
+              "maxLength": 120,
+              "minLength": 1,
+              "title": "Text",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "tone",
+            "text"
+          ],
+          "title": "Status",
+          "type": "object"
+        },
+        "Step": {
+          "additionalProperties": false,
+          "properties": {
+            "label": {
+              "maxLength": 120,
+              "minLength": 1,
+              "title": "Label",
+              "type": "string"
+            },
+            "state": {
+              "enum": [
+                "pending",
+                "running",
+                "success",
+                "error",
+                "skipped"
+              ],
+              "title": "State",
+              "type": "string"
+            },
+            "detail": {
+              "default": "",
+              "maxLength": 320,
+              "title": "Detail",
+              "type": "string"
+            }
+          },
+          "required": [
+            "label",
+            "state"
+          ],
+          "title": "Step",
+          "type": "object"
+        },
+        "Steps": {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "steps",
+              "title": "Type",
+              "type": "string"
+            },
+            "items": {
+              "items": {
+                "$ref": "#/$defs/Step"
+              },
+              "maxItems": 16,
+              "minItems": 1,
+              "title": "Items",
+              "type": "array"
+            }
+          },
+          "required": [
+            "type",
+            "items"
+          ],
+          "title": "Steps",
+          "type": "object"
+        },
+        "Table": {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "table",
+              "title": "Type",
+              "type": "string"
+            },
+            "columns": {
+              "items": {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 12,
+              "minItems": 1,
+              "title": "Columns",
+              "type": "array"
+            },
+            "rows": {
+              "items": {
+                "items": {
+                  "anyOf": [
+                    {
+                      "maxLength": 512,
+                      "type": "string"
+                    },
+                    {
+                      "maximum": 1000000000000000.0,
+                      "minimum": -1000000000000000.0,
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "maxItems": 12,
+                "type": "array"
+              },
+              "maxItems": 64,
+              "title": "Rows",
+              "type": "array"
+            }
+          },
+          "required": [
+            "type",
+            "columns",
+            "rows"
+          ],
+          "title": "Table",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "message_id": {
+          "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+          "title": "Message Id",
+          "type": "string"
+        },
+        "revision": {
+          "maximum": 256,
+          "minimum": 1,
+          "title": "Revision",
+          "type": "integer"
+        },
+        "update": {
+          "discriminator": {
+            "mapping": {
+              "append": "#/$defs/Append",
+              "cancel": "#/$defs/End",
+              "create": "#/$defs/Create",
+              "error": "#/$defs/End",
+              "finish": "#/$defs/End",
+              "replace": "#/$defs/Replace"
+            },
+            "propertyName": "op"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Create"
+            },
+            {
+              "$ref": "#/$defs/Append"
+            },
+            {
+              "$ref": "#/$defs/Replace"
+            },
+            {
+              "$ref": "#/$defs/End"
+            }
+          ],
+          "title": "Update"
+        }
+      },
+      "required": [
+        "message_id",
+        "revision",
+        "update"
+      ],
+      "title": "marvin_update_messageArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$defs": {
+        "Metadata": {
+          "properties": {
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "source_time": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Time"
+            },
+            "observed_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed At"
+            },
+            "generated_at": {
+              "title": "Generated At",
+              "type": "string"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            },
+            "completeness": {
+              "const": "complete",
+              "title": "Completeness",
+              "type": "string"
+            },
+            "limitations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Limitations",
+              "type": "array"
+            }
+          },
+          "required": [
+            "source",
+            "source_time",
+            "observed_at",
+            "generated_at",
+            "revision",
+            "completeness",
+            "limitations"
+          ],
+          "title": "Metadata",
+          "type": "object"
+        },
+        "StreamReceipt": {
+          "properties": {
+            "message_id": {
+              "title": "Message Id",
+              "type": "string"
+            },
+            "status": {
+              "const": "accepted",
+              "title": "Status",
+              "type": "string"
+            },
+            "delivery": {
+              "enum": [
+                "queued",
+                "displayed",
+                "dismissed",
+                "expired"
+              ],
+              "title": "Delivery",
+              "type": "string"
+            },
+            "revision": {
+              "title": "Revision",
+              "type": "integer"
+            },
+            "stream_state": {
+              "enum": [
+                "open",
+                "complete",
+                "error",
+                "cancelled",
+                "timeout"
+              ],
+              "title": "Stream State",
+              "type": "string"
+            }
+          },
+          "required": [
+            "message_id",
+            "status",
+            "delivery",
+            "revision",
+            "stream_state"
+          ],
+          "title": "StreamReceipt",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "schema_version": {
+          "const": "1",
+          "default": "1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "status": {
+          "const": "ok",
+          "default": "ok",
+          "title": "Status",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/StreamReceipt"
+        },
+        "meta": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "error": {
+          "default": null,
+          "title": "Error",
+          "type": "null"
+        }
+      },
+      "required": [
+        "data",
+        "meta"
+      ],
+      "title": "Result[StreamReceipt]",
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  "marvin_get_stream_status": {
+    "name": "marvin_get_stream_status",
+    "description": "Read the committed revision, delivery and lifecycle to resume an interrupted producer.",
+    "inputSchema": {
+      "properties": {
+        "message_id": {
+          "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+          "title": "Message Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "message_id"
+      ],
+      "title": "marvin_get_stream_statusArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$defs": {
+        "Metadata": {
+          "properties": {
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "source_time": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Time"
+            },
+            "observed_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed At"
+            },
+            "generated_at": {
+              "title": "Generated At",
+              "type": "string"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            },
+            "completeness": {
+              "const": "complete",
+              "title": "Completeness",
+              "type": "string"
+            },
+            "limitations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Limitations",
+              "type": "array"
+            }
+          },
+          "required": [
+            "source",
+            "source_time",
+            "observed_at",
+            "generated_at",
+            "revision",
+            "completeness",
+            "limitations"
+          ],
+          "title": "Metadata",
+          "type": "object"
+        },
+        "StreamReceipt": {
+          "properties": {
+            "message_id": {
+              "title": "Message Id",
+              "type": "string"
+            },
+            "status": {
+              "const": "accepted",
+              "title": "Status",
+              "type": "string"
+            },
+            "delivery": {
+              "enum": [
+                "queued",
+                "displayed",
+                "dismissed",
+                "expired"
+              ],
+              "title": "Delivery",
+              "type": "string"
+            },
+            "revision": {
+              "title": "Revision",
+              "type": "integer"
+            },
+            "stream_state": {
+              "enum": [
+                "open",
+                "complete",
+                "error",
+                "cancelled",
+                "timeout"
+              ],
+              "title": "Stream State",
+              "type": "string"
+            }
+          },
+          "required": [
+            "message_id",
+            "status",
+            "delivery",
+            "revision",
+            "stream_state"
+          ],
+          "title": "StreamReceipt",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "schema_version": {
+          "const": "1",
+          "default": "1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "status": {
+          "const": "ok",
+          "default": "ok",
+          "title": "Status",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/StreamReceipt"
+        },
+        "meta": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "error": {
+          "default": null,
+          "title": "Error",
+          "type": "null"
+        }
+      },
+      "required": [
+        "data",
+        "meta"
+      ],
+      "title": "Result[StreamReceipt]",
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": false
+    }
+  },
+  "marvin_verify_storage": {
+    "name": "marvin_verify_storage",
+    "description": "Queue a local integrity check; poll its task ID after reconnecting.",
+    "inputSchema": {
+      "properties": {
+        "idempotency_key": {
+          "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+          "title": "Idempotency Key",
+          "type": "string"
+        }
+      },
+      "required": [
+        "idempotency_key"
+      ],
+      "title": "marvin_verify_storageArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$defs": {
+        "Metadata": {
+          "properties": {
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "source_time": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Time"
+            },
+            "observed_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed At"
+            },
+            "generated_at": {
+              "title": "Generated At",
+              "type": "string"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            },
+            "completeness": {
+              "const": "complete",
+              "title": "Completeness",
+              "type": "string"
+            },
+            "limitations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Limitations",
+              "type": "array"
+            }
+          },
+          "required": [
+            "source",
+            "source_time",
+            "observed_at",
+            "generated_at",
+            "revision",
+            "completeness",
+            "limitations"
+          ],
+          "title": "Metadata",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "schema_version": {
+          "const": "1",
+          "default": "1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "status": {
+          "const": "ok",
+          "default": "ok",
+          "title": "Status",
+          "type": "string"
+        },
+        "data": {
+          "additionalProperties": true,
+          "title": "Data",
+          "type": "object"
+        },
+        "meta": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "error": {
+          "default": null,
+          "title": "Error",
+          "type": "null"
+        }
+      },
+      "required": [
+        "data",
+        "meta"
+      ],
+      "title": "Result[dict]",
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  "marvin_get_task": {
+    "name": "marvin_get_task",
+    "description": "Read progress and result of a storage check submitted through MCP.",
+    "inputSchema": {
+      "properties": {
+        "task_id": {
+          "pattern": "^[a-f0-9]{32}$",
+          "title": "Task Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "task_id"
+      ],
+      "title": "marvin_get_taskArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$defs": {
+        "Metadata": {
+          "properties": {
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "source_time": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Time"
+            },
+            "observed_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed At"
+            },
+            "generated_at": {
+              "title": "Generated At",
+              "type": "string"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            },
+            "completeness": {
+              "const": "complete",
+              "title": "Completeness",
+              "type": "string"
+            },
+            "limitations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Limitations",
+              "type": "array"
+            }
+          },
+          "required": [
+            "source",
+            "source_time",
+            "observed_at",
+            "generated_at",
+            "revision",
+            "completeness",
+            "limitations"
+          ],
+          "title": "Metadata",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "schema_version": {
+          "const": "1",
+          "default": "1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "status": {
+          "const": "ok",
+          "default": "ok",
+          "title": "Status",
+          "type": "string"
+        },
+        "data": {
+          "additionalProperties": true,
+          "title": "Data",
+          "type": "object"
+        },
+        "meta": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "error": {
+          "default": null,
+          "title": "Error",
+          "type": "null"
+        }
+      },
+      "required": [
+        "data",
+        "meta"
+      ],
+      "title": "Result[dict]",
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": false
+    }
+  },
+  "marvin_cancel_task": {
+    "name": "marvin_cancel_task",
+    "description": "Request cancellation of a storage check submitted through MCP.",
+    "inputSchema": {
+      "properties": {
+        "task_id": {
+          "pattern": "^[a-f0-9]{32}$",
+          "title": "Task Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "task_id"
+      ],
+      "title": "marvin_cancel_taskArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$defs": {
+        "Metadata": {
+          "properties": {
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "source_time": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Time"
+            },
+            "observed_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed At"
+            },
+            "generated_at": {
+              "title": "Generated At",
+              "type": "string"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            },
+            "completeness": {
+              "const": "complete",
+              "title": "Completeness",
+              "type": "string"
+            },
+            "limitations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Limitations",
+              "type": "array"
+            }
+          },
+          "required": [
+            "source",
+            "source_time",
+            "observed_at",
+            "generated_at",
+            "revision",
+            "completeness",
+            "limitations"
+          ],
+          "title": "Metadata",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "schema_version": {
+          "const": "1",
+          "default": "1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "status": {
+          "const": "ok",
+          "default": "ok",
+          "title": "Status",
+          "type": "string"
+        },
+        "data": {
+          "additionalProperties": true,
+          "title": "Data",
+          "type": "object"
+        },
+        "meta": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "error": {
+          "default": null,
+          "title": "Error",
+          "type": "null"
+        }
+      },
+      "required": [
+        "data",
+        "meta"
+      ],
+      "title": "Result[dict]",
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  "marvin_list_tasks": {
+    "name": "marvin_list_tasks",
+    "description": "List remote jobs and accessible operation tasks within this local profile.",
+    "inputSchema": {
+      "properties": {
+        "cursor": {
+          "default": 0,
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Cursor",
+          "type": "integer"
+        },
+        "limit": {
+          "default": 10,
+          "maximum": 25,
+          "minimum": 1,
+          "title": "Limit",
+          "type": "integer"
+        }
+      },
+      "title": "marvin_list_tasksArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$defs": {
+        "Metadata": {
+          "properties": {
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "source_time": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Time"
+            },
+            "observed_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed At"
+            },
+            "generated_at": {
+              "title": "Generated At",
+              "type": "string"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            },
+            "completeness": {
+              "const": "complete",
+              "title": "Completeness",
+              "type": "string"
+            },
+            "limitations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Limitations",
+              "type": "array"
+            }
+          },
+          "required": [
+            "source",
+            "source_time",
+            "observed_at",
+            "generated_at",
+            "revision",
+            "completeness",
+            "limitations"
+          ],
+          "title": "Metadata",
+          "type": "object"
+        },
+        "TaskPage": {
+          "additionalProperties": false,
+          "properties": {
+            "items": {
+              "items": {
+                "$ref": "#/$defs/TaskSummary"
+              },
+              "title": "Items",
+              "type": "array"
+            },
+            "next_cursor": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Next Cursor"
+            }
+          },
+          "required": [
+            "items",
+            "next_cursor"
+          ],
+          "title": "TaskPage",
+          "type": "object"
+        },
+        "TaskSummary": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Id",
+              "type": "string"
+            },
+            "kind": {
+              "title": "Kind",
+              "type": "string"
+            },
+            "state": {
+              "title": "State",
+              "type": "string"
+            },
+            "checkpoint": {
+              "title": "Checkpoint",
+              "type": "integer"
+            },
+            "updated": {
+              "title": "Updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "state",
+            "checkpoint",
+            "updated"
+          ],
+          "title": "TaskSummary",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "schema_version": {
+          "const": "1",
+          "default": "1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "status": {
+          "const": "ok",
+          "default": "ok",
+          "title": "Status",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/TaskPage"
+        },
+        "meta": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "error": {
+          "default": null,
+          "title": "Error",
+          "type": "null"
+        }
+      },
+      "required": [
+        "data",
+        "meta"
+      ],
+      "title": "Result[TaskPage]",
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": false
+    }
+  },
+  "marvin_get_status": {
+    "name": "marvin_get_status",
+    "description": "Read the runtime module lifecycle states.",
+    "inputSchema": {
+      "properties": {},
+      "title": "marvin_get_statusArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$defs": {
+        "Metadata": {
+          "properties": {
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "source_time": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Time"
+            },
+            "observed_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed At"
+            },
+            "generated_at": {
+              "title": "Generated At",
+              "type": "string"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            },
+            "completeness": {
+              "const": "complete",
+              "title": "Completeness",
+              "type": "string"
+            },
+            "limitations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Limitations",
+              "type": "array"
+            }
+          },
+          "required": [
+            "source",
+            "source_time",
+            "observed_at",
+            "generated_at",
+            "revision",
+            "completeness",
+            "limitations"
+          ],
+          "title": "Metadata",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "schema_version": {
+          "const": "1",
+          "default": "1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "status": {
+          "const": "ok",
+          "default": "ok",
+          "title": "Status",
+          "type": "string"
+        },
+        "data": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Data",
+          "type": "object"
+        },
+        "meta": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "error": {
+          "default": null,
+          "title": "Error",
+          "type": "null"
+        }
+      },
+      "required": [
+        "data",
+        "meta"
+      ],
+      "title": "Result[dict[str, str]]",
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": false
+    }
+  },
+  "marvin_get_capabilities": {
+    "name": "marvin_get_capabilities",
+    "description": "List module states and available tools with their required local grants.",
+    "inputSchema": {
+      "properties": {},
+      "title": "marvin_get_capabilitiesArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$defs": {
+        "Capabilities": {
+          "additionalProperties": false,
+          "properties": {
+            "modules": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "title": "Modules",
+              "type": "object"
+            },
+            "tools": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "title": "Tools",
+              "type": "object"
+            }
+          },
+          "required": [
+            "modules",
+            "tools"
+          ],
+          "title": "Capabilities",
+          "type": "object"
+        },
+        "Metadata": {
+          "properties": {
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "source_time": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Time"
+            },
+            "observed_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed At"
+            },
+            "generated_at": {
+              "title": "Generated At",
+              "type": "string"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            },
+            "completeness": {
+              "const": "complete",
+              "title": "Completeness",
+              "type": "string"
+            },
+            "limitations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Limitations",
+              "type": "array"
+            }
+          },
+          "required": [
+            "source",
+            "source_time",
+            "observed_at",
+            "generated_at",
+            "revision",
+            "completeness",
+            "limitations"
+          ],
+          "title": "Metadata",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "schema_version": {
+          "const": "1",
+          "default": "1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "status": {
+          "const": "ok",
+          "default": "ok",
+          "title": "Status",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/Capabilities"
+        },
+        "meta": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "error": {
+          "default": null,
+          "title": "Error",
+          "type": "null"
+        }
+      },
+      "required": [
+        "data",
+        "meta"
+      ],
+      "title": "Result[Capabilities]",
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": false
+    }
+  },
+  "edgpt_get_source_health": {
+    "name": "edgpt_get_source_health",
+    "description": "Read the collector's last observation of the Status.json source.",
+    "inputSchema": {
+      "properties": {},
+      "title": "edgpt_get_source_healthArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$defs": {
+        "Metadata": {
+          "properties": {
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "source_time": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Time"
+            },
+            "observed_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed At"
+            },
+            "generated_at": {
+              "title": "Generated At",
+              "type": "string"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            },
+            "completeness": {
+              "const": "complete",
+              "title": "Completeness",
+              "type": "string"
+            },
+            "limitations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Limitations",
+              "type": "array"
+            }
+          },
+          "required": [
+            "source",
+            "source_time",
+            "observed_at",
+            "generated_at",
+            "revision",
+            "completeness",
+            "limitations"
+          ],
+          "title": "Metadata",
+          "type": "object"
+        },
+        "SourceHealth": {
+          "additionalProperties": false,
+          "properties": {
+            "source_available": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Available"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            }
+          },
+          "required": [
+            "source_available",
+            "revision"
+          ],
+          "title": "SourceHealth",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "schema_version": {
+          "const": "1",
+          "default": "1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "status": {
+          "const": "ok",
+          "default": "ok",
+          "title": "Status",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/SourceHealth"
+        },
+        "meta": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "error": {
+          "default": null,
+          "title": "Error",
+          "type": "null"
+        }
+      },
+      "required": [
+        "data",
+        "meta"
+      ],
+      "title": "Result[SourceHealth]",
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": false
+    }
+  },
+  "system_prepare_probe_markers": {
+    "name": "system_prepare_probe_markers",
+    "description": "Plan a reversible change to fixed Windows acceptance DWORDs A/B. Machine scope accepts one slot.",
+    "inputSchema": {
+      "properties": {
+        "idempotency_key": {
+          "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+          "title": "Idempotency Key",
+          "type": "string"
+        },
+        "scope": {
+          "enum": [
+            "user",
+            "machine"
+          ],
+          "title": "Scope",
+          "type": "string"
+        },
+        "slots": {
+          "items": {
+            "enum": [
+              "A",
+              "B"
+            ],
+            "type": "string"
+          },
+          "maxItems": 2,
+          "minItems": 1,
+          "title": "Slots",
+          "type": "array"
+        },
+        "value": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Value",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "idempotency_key",
+        "scope",
+        "slots",
+        "value"
+      ],
+      "title": "system_prepare_probe_markersArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$defs": {
+        "Metadata": {
+          "properties": {
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "source_time": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Time"
+            },
+            "observed_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed At"
+            },
+            "generated_at": {
+              "title": "Generated At",
+              "type": "string"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            },
+            "completeness": {
+              "const": "complete",
+              "title": "Completeness",
+              "type": "string"
+            },
+            "limitations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Limitations",
+              "type": "array"
+            }
+          },
+          "required": [
+            "source",
+            "source_time",
+            "observed_at",
+            "generated_at",
+            "revision",
+            "completeness",
+            "limitations"
+          ],
+          "title": "Metadata",
+          "type": "object"
+        },
+        "Operation": {
+          "additionalProperties": false,
+          "properties": {
+            "plan": {
+              "$ref": "#/$defs/Plan"
+            },
+            "digest": {
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Digest",
+              "type": "string"
+            },
+            "state": {
+              "title": "State",
+              "type": "string"
+            },
+            "error": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Error"
+            },
+            "task_id": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9a-f]{32}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Task Id"
+            },
+            "steps": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Steps",
+              "type": "array"
+            }
+          },
+          "required": [
+            "plan",
+            "digest",
+            "state",
+            "error",
+            "task_id",
+            "steps"
+          ],
+          "title": "Operation",
+          "type": "object"
+        },
+        "Plan": {
+          "additionalProperties": false,
+          "properties": {
+            "version": {
+              "const": 1,
+              "default": 1,
+              "title": "Version",
+              "type": "integer"
+            },
+            "operation_id": {
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Operation Id",
+              "type": "string"
+            },
+            "profile": {
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Profile",
+              "type": "string"
+            },
+            "action": {
+              "const": "set_probe_dword",
+              "default": "set_probe_dword",
+              "title": "Action",
+              "type": "string"
+            },
+            "scope": {
+              "enum": [
+                "user",
+                "machine"
+              ],
+              "title": "Scope",
+              "type": "string"
+            },
+            "steps": {
+              "items": {
+                "$ref": "#/$defs/Step"
+              },
+              "maxItems": 2,
+              "minItems": 1,
+              "title": "Steps",
+              "type": "array"
+            },
+            "expires": {
+              "title": "Expires",
+              "type": "integer"
+            },
+            "rollback_of": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9a-f]{32}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Rollback Of"
+            },
+            "idempotency_key": {
+              "title": "Idempotency Key",
+              "type": "string"
+            },
+            "risk": {
+              "enum": [
+                "user_registry",
+                "machine_registry"
+              ],
+              "title": "Risk",
+              "type": "string"
+            },
+            "elevation": {
+              "title": "Elevation",
+              "type": "boolean"
+            },
+            "reversible": {
+              "const": true,
+              "default": true,
+              "title": "Reversible",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "operation_id",
+            "profile",
+            "scope",
+            "steps",
+            "expires",
+            "idempotency_key",
+            "risk",
+            "elevation"
+          ],
+          "title": "Plan",
+          "type": "object"
+        },
+        "Step": {
+          "additionalProperties": false,
+          "properties": {
+            "slot": {
+              "enum": [
+                "A",
+                "B"
+              ],
+              "title": "Slot",
+              "type": "string"
+            },
+            "before": {
+              "anyOf": [
+                {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            },
+            "after": {
+              "anyOf": [
+                {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "After"
+            }
+          },
+          "required": [
+            "slot",
+            "before",
+            "after"
+          ],
+          "title": "Step",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "schema_version": {
+          "const": "1",
+          "default": "1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "status": {
+          "const": "ok",
+          "default": "ok",
+          "title": "Status",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/Operation"
+        },
+        "meta": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "error": {
+          "default": null,
+          "title": "Error",
+          "type": "null"
+        }
+      },
+      "required": [
+        "data",
+        "meta"
+      ],
+      "title": "Result[Operation]",
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  "operations_get": {
+    "name": "operations_get",
+    "description": "Read the plan, step outcomes and linked task within this profile.",
+    "inputSchema": {
+      "properties": {
+        "operation_id": {
+          "pattern": "^[0-9a-f]{32}$",
+          "title": "Operation Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "operation_id"
+      ],
+      "title": "operations_getArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$defs": {
+        "Metadata": {
+          "properties": {
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "source_time": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Time"
+            },
+            "observed_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed At"
+            },
+            "generated_at": {
+              "title": "Generated At",
+              "type": "string"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            },
+            "completeness": {
+              "const": "complete",
+              "title": "Completeness",
+              "type": "string"
+            },
+            "limitations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Limitations",
+              "type": "array"
+            }
+          },
+          "required": [
+            "source",
+            "source_time",
+            "observed_at",
+            "generated_at",
+            "revision",
+            "completeness",
+            "limitations"
+          ],
+          "title": "Metadata",
+          "type": "object"
+        },
+        "Operation": {
+          "additionalProperties": false,
+          "properties": {
+            "plan": {
+              "$ref": "#/$defs/Plan"
+            },
+            "digest": {
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Digest",
+              "type": "string"
+            },
+            "state": {
+              "title": "State",
+              "type": "string"
+            },
+            "error": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Error"
+            },
+            "task_id": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9a-f]{32}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Task Id"
+            },
+            "steps": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Steps",
+              "type": "array"
+            }
+          },
+          "required": [
+            "plan",
+            "digest",
+            "state",
+            "error",
+            "task_id",
+            "steps"
+          ],
+          "title": "Operation",
+          "type": "object"
+        },
+        "Plan": {
+          "additionalProperties": false,
+          "properties": {
+            "version": {
+              "const": 1,
+              "default": 1,
+              "title": "Version",
+              "type": "integer"
+            },
+            "operation_id": {
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Operation Id",
+              "type": "string"
+            },
+            "profile": {
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Profile",
+              "type": "string"
+            },
+            "action": {
+              "const": "set_probe_dword",
+              "default": "set_probe_dword",
+              "title": "Action",
+              "type": "string"
+            },
+            "scope": {
+              "enum": [
+                "user",
+                "machine"
+              ],
+              "title": "Scope",
+              "type": "string"
+            },
+            "steps": {
+              "items": {
+                "$ref": "#/$defs/Step"
+              },
+              "maxItems": 2,
+              "minItems": 1,
+              "title": "Steps",
+              "type": "array"
+            },
+            "expires": {
+              "title": "Expires",
+              "type": "integer"
+            },
+            "rollback_of": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9a-f]{32}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Rollback Of"
+            },
+            "idempotency_key": {
+              "title": "Idempotency Key",
+              "type": "string"
+            },
+            "risk": {
+              "enum": [
+                "user_registry",
+                "machine_registry"
+              ],
+              "title": "Risk",
+              "type": "string"
+            },
+            "elevation": {
+              "title": "Elevation",
+              "type": "boolean"
+            },
+            "reversible": {
+              "const": true,
+              "default": true,
+              "title": "Reversible",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "operation_id",
+            "profile",
+            "scope",
+            "steps",
+            "expires",
+            "idempotency_key",
+            "risk",
+            "elevation"
+          ],
+          "title": "Plan",
+          "type": "object"
+        },
+        "Step": {
+          "additionalProperties": false,
+          "properties": {
+            "slot": {
+              "enum": [
+                "A",
+                "B"
+              ],
+              "title": "Slot",
+              "type": "string"
+            },
+            "before": {
+              "anyOf": [
+                {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            },
+            "after": {
+              "anyOf": [
+                {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "After"
+            }
+          },
+          "required": [
+            "slot",
+            "before",
+            "after"
+          ],
+          "title": "Step",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "schema_version": {
+          "const": "1",
+          "default": "1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "status": {
+          "const": "ok",
+          "default": "ok",
+          "title": "Status",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/Operation"
+        },
+        "meta": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "error": {
+          "default": null,
+          "title": "Error",
+          "type": "null"
+        }
+      },
+      "required": [
+        "data",
+        "meta"
+      ],
+      "title": "Result[Operation]",
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": false
+    }
+  },
+  "operations_list": {
+    "name": "operations_list",
+    "description": "Read a bounded page of operations. Continue using next_cursor.",
+    "inputSchema": {
+      "properties": {
+        "cursor": {
+          "default": 0,
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Cursor",
+          "type": "integer"
+        },
+        "limit": {
+          "default": 10,
+          "maximum": 25,
+          "minimum": 1,
+          "title": "Limit",
+          "type": "integer"
+        }
+      },
+      "title": "operations_listArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$defs": {
+        "Metadata": {
+          "properties": {
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "source_time": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Time"
+            },
+            "observed_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed At"
+            },
+            "generated_at": {
+              "title": "Generated At",
+              "type": "string"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            },
+            "completeness": {
+              "const": "complete",
+              "title": "Completeness",
+              "type": "string"
+            },
+            "limitations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Limitations",
+              "type": "array"
+            }
+          },
+          "required": [
+            "source",
+            "source_time",
+            "observed_at",
+            "generated_at",
+            "revision",
+            "completeness",
+            "limitations"
+          ],
+          "title": "Metadata",
+          "type": "object"
+        },
+        "Operation": {
+          "additionalProperties": false,
+          "properties": {
+            "plan": {
+              "$ref": "#/$defs/Plan"
+            },
+            "digest": {
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Digest",
+              "type": "string"
+            },
+            "state": {
+              "title": "State",
+              "type": "string"
+            },
+            "error": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Error"
+            },
+            "task_id": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9a-f]{32}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Task Id"
+            },
+            "steps": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Steps",
+              "type": "array"
+            }
+          },
+          "required": [
+            "plan",
+            "digest",
+            "state",
+            "error",
+            "task_id",
+            "steps"
+          ],
+          "title": "Operation",
+          "type": "object"
+        },
+        "Page": {
+          "additionalProperties": false,
+          "properties": {
+            "items": {
+              "items": {
+                "$ref": "#/$defs/Operation"
+              },
+              "title": "Items",
+              "type": "array"
+            },
+            "next_cursor": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Next Cursor"
+            }
+          },
+          "required": [
+            "items",
+            "next_cursor"
+          ],
+          "title": "Page",
+          "type": "object"
+        },
+        "Plan": {
+          "additionalProperties": false,
+          "properties": {
+            "version": {
+              "const": 1,
+              "default": 1,
+              "title": "Version",
+              "type": "integer"
+            },
+            "operation_id": {
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Operation Id",
+              "type": "string"
+            },
+            "profile": {
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Profile",
+              "type": "string"
+            },
+            "action": {
+              "const": "set_probe_dword",
+              "default": "set_probe_dword",
+              "title": "Action",
+              "type": "string"
+            },
+            "scope": {
+              "enum": [
+                "user",
+                "machine"
+              ],
+              "title": "Scope",
+              "type": "string"
+            },
+            "steps": {
+              "items": {
+                "$ref": "#/$defs/Step"
+              },
+              "maxItems": 2,
+              "minItems": 1,
+              "title": "Steps",
+              "type": "array"
+            },
+            "expires": {
+              "title": "Expires",
+              "type": "integer"
+            },
+            "rollback_of": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9a-f]{32}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Rollback Of"
+            },
+            "idempotency_key": {
+              "title": "Idempotency Key",
+              "type": "string"
+            },
+            "risk": {
+              "enum": [
+                "user_registry",
+                "machine_registry"
+              ],
+              "title": "Risk",
+              "type": "string"
+            },
+            "elevation": {
+              "title": "Elevation",
+              "type": "boolean"
+            },
+            "reversible": {
+              "const": true,
+              "default": true,
+              "title": "Reversible",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "operation_id",
+            "profile",
+            "scope",
+            "steps",
+            "expires",
+            "idempotency_key",
+            "risk",
+            "elevation"
+          ],
+          "title": "Plan",
+          "type": "object"
+        },
+        "Step": {
+          "additionalProperties": false,
+          "properties": {
+            "slot": {
+              "enum": [
+                "A",
+                "B"
+              ],
+              "title": "Slot",
+              "type": "string"
+            },
+            "before": {
+              "anyOf": [
+                {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            },
+            "after": {
+              "anyOf": [
+                {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "After"
+            }
+          },
+          "required": [
+            "slot",
+            "before",
+            "after"
+          ],
+          "title": "Step",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "schema_version": {
+          "const": "1",
+          "default": "1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "status": {
+          "const": "ok",
+          "default": "ok",
+          "title": "Status",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/Page"
+        },
+        "meta": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "error": {
+          "default": null,
+          "title": "Error",
+          "type": "null"
+        }
+      },
+      "required": [
+        "data",
+        "meta"
+      ],
+      "title": "Result[Page]",
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": false
+    }
+  },
+  "operations_cancel": {
+    "name": "operations_cancel",
+    "description": "Stop future steps. Already applied effects remain visible.",
+    "inputSchema": {
+      "properties": {
+        "operation_id": {
+          "pattern": "^[0-9a-f]{32}$",
+          "title": "Operation Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "operation_id"
+      ],
+      "title": "operations_cancelArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$defs": {
+        "Metadata": {
+          "properties": {
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "source_time": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Time"
+            },
+            "observed_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed At"
+            },
+            "generated_at": {
+              "title": "Generated At",
+              "type": "string"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            },
+            "completeness": {
+              "const": "complete",
+              "title": "Completeness",
+              "type": "string"
+            },
+            "limitations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Limitations",
+              "type": "array"
+            }
+          },
+          "required": [
+            "source",
+            "source_time",
+            "observed_at",
+            "generated_at",
+            "revision",
+            "completeness",
+            "limitations"
+          ],
+          "title": "Metadata",
+          "type": "object"
+        },
+        "Operation": {
+          "additionalProperties": false,
+          "properties": {
+            "plan": {
+              "$ref": "#/$defs/Plan"
+            },
+            "digest": {
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Digest",
+              "type": "string"
+            },
+            "state": {
+              "title": "State",
+              "type": "string"
+            },
+            "error": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Error"
+            },
+            "task_id": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9a-f]{32}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Task Id"
+            },
+            "steps": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Steps",
+              "type": "array"
+            }
+          },
+          "required": [
+            "plan",
+            "digest",
+            "state",
+            "error",
+            "task_id",
+            "steps"
+          ],
+          "title": "Operation",
+          "type": "object"
+        },
+        "Plan": {
+          "additionalProperties": false,
+          "properties": {
+            "version": {
+              "const": 1,
+              "default": 1,
+              "title": "Version",
+              "type": "integer"
+            },
+            "operation_id": {
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Operation Id",
+              "type": "string"
+            },
+            "profile": {
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Profile",
+              "type": "string"
+            },
+            "action": {
+              "const": "set_probe_dword",
+              "default": "set_probe_dword",
+              "title": "Action",
+              "type": "string"
+            },
+            "scope": {
+              "enum": [
+                "user",
+                "machine"
+              ],
+              "title": "Scope",
+              "type": "string"
+            },
+            "steps": {
+              "items": {
+                "$ref": "#/$defs/Step"
+              },
+              "maxItems": 2,
+              "minItems": 1,
+              "title": "Steps",
+              "type": "array"
+            },
+            "expires": {
+              "title": "Expires",
+              "type": "integer"
+            },
+            "rollback_of": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9a-f]{32}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Rollback Of"
+            },
+            "idempotency_key": {
+              "title": "Idempotency Key",
+              "type": "string"
+            },
+            "risk": {
+              "enum": [
+                "user_registry",
+                "machine_registry"
+              ],
+              "title": "Risk",
+              "type": "string"
+            },
+            "elevation": {
+              "title": "Elevation",
+              "type": "boolean"
+            },
+            "reversible": {
+              "const": true,
+              "default": true,
+              "title": "Reversible",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "operation_id",
+            "profile",
+            "scope",
+            "steps",
+            "expires",
+            "idempotency_key",
+            "risk",
+            "elevation"
+          ],
+          "title": "Plan",
+          "type": "object"
+        },
+        "Step": {
+          "additionalProperties": false,
+          "properties": {
+            "slot": {
+              "enum": [
+                "A",
+                "B"
+              ],
+              "title": "Slot",
+              "type": "string"
+            },
+            "before": {
+              "anyOf": [
+                {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            },
+            "after": {
+              "anyOf": [
+                {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "After"
+            }
+          },
+          "required": [
+            "slot",
+            "before",
+            "after"
+          ],
+          "title": "Step",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "schema_version": {
+          "const": "1",
+          "default": "1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "status": {
+          "const": "ok",
+          "default": "ok",
+          "title": "Status",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/Operation"
+        },
+        "meta": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "error": {
+          "default": null,
+          "title": "Error",
+          "type": "null"
+        }
+      },
+      "required": [
+        "data",
+        "meta"
+      ],
+      "title": "Result[Operation]",
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  "operations_prepare_rollback": {
+    "name": "operations_prepare_rollback",
+    "description": "Prepare a separate compensating plan for applied steps. Requires new local approval.",
+    "inputSchema": {
+      "properties": {
+        "operation_id": {
+          "pattern": "^[0-9a-f]{32}$",
+          "title": "Operation Id",
+          "type": "string"
+        },
+        "idempotency_key": {
+          "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+          "title": "Idempotency Key",
+          "type": "string"
+        }
+      },
+      "required": [
+        "operation_id",
+        "idempotency_key"
+      ],
+      "title": "operations_prepare_rollbackArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$defs": {
+        "Metadata": {
+          "properties": {
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "source_time": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Time"
+            },
+            "observed_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed At"
+            },
+            "generated_at": {
+              "title": "Generated At",
+              "type": "string"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            },
+            "completeness": {
+              "const": "complete",
+              "title": "Completeness",
+              "type": "string"
+            },
+            "limitations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Limitations",
+              "type": "array"
+            }
+          },
+          "required": [
+            "source",
+            "source_time",
+            "observed_at",
+            "generated_at",
+            "revision",
+            "completeness",
+            "limitations"
+          ],
+          "title": "Metadata",
+          "type": "object"
+        },
+        "Operation": {
+          "additionalProperties": false,
+          "properties": {
+            "plan": {
+              "$ref": "#/$defs/Plan"
+            },
+            "digest": {
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Digest",
+              "type": "string"
+            },
+            "state": {
+              "title": "State",
+              "type": "string"
+            },
+            "error": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Error"
+            },
+            "task_id": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9a-f]{32}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Task Id"
+            },
+            "steps": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Steps",
+              "type": "array"
+            }
+          },
+          "required": [
+            "plan",
+            "digest",
+            "state",
+            "error",
+            "task_id",
+            "steps"
+          ],
+          "title": "Operation",
+          "type": "object"
+        },
+        "Plan": {
+          "additionalProperties": false,
+          "properties": {
+            "version": {
+              "const": 1,
+              "default": 1,
+              "title": "Version",
+              "type": "integer"
+            },
+            "operation_id": {
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Operation Id",
+              "type": "string"
+            },
+            "profile": {
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Profile",
+              "type": "string"
+            },
+            "action": {
+              "const": "set_probe_dword",
+              "default": "set_probe_dword",
+              "title": "Action",
+              "type": "string"
+            },
+            "scope": {
+              "enum": [
+                "user",
+                "machine"
+              ],
+              "title": "Scope",
+              "type": "string"
+            },
+            "steps": {
+              "items": {
+                "$ref": "#/$defs/Step"
+              },
+              "maxItems": 2,
+              "minItems": 1,
+              "title": "Steps",
+              "type": "array"
+            },
+            "expires": {
+              "title": "Expires",
+              "type": "integer"
+            },
+            "rollback_of": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9a-f]{32}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Rollback Of"
+            },
+            "idempotency_key": {
+              "title": "Idempotency Key",
+              "type": "string"
+            },
+            "risk": {
+              "enum": [
+                "user_registry",
+                "machine_registry"
+              ],
+              "title": "Risk",
+              "type": "string"
+            },
+            "elevation": {
+              "title": "Elevation",
+              "type": "boolean"
+            },
+            "reversible": {
+              "const": true,
+              "default": true,
+              "title": "Reversible",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "operation_id",
+            "profile",
+            "scope",
+            "steps",
+            "expires",
+            "idempotency_key",
+            "risk",
+            "elevation"
+          ],
+          "title": "Plan",
+          "type": "object"
+        },
+        "Step": {
+          "additionalProperties": false,
+          "properties": {
+            "slot": {
+              "enum": [
+                "A",
+                "B"
+              ],
+              "title": "Slot",
+              "type": "string"
+            },
+            "before": {
+              "anyOf": [
+                {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            },
+            "after": {
+              "anyOf": [
+                {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "After"
+            }
+          },
+          "required": [
+            "slot",
+            "before",
+            "after"
+          ],
+          "title": "Step",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "schema_version": {
+          "const": "1",
+          "default": "1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "status": {
+          "const": "ok",
+          "default": "ok",
+          "title": "Status",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/Operation"
+        },
+        "meta": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "error": {
+          "default": null,
+          "title": "Error",
+          "type": "null"
+        }
+      },
+      "required": [
+        "data",
+        "meta"
+      ],
+      "title": "Result[Operation]",
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  }
+}
