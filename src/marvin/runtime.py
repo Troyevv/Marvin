@@ -247,7 +247,7 @@ class Management:
                     if self.server.started and not self.server.should_exit
                     else "starting",
                     "tunnel": tunnel,
-                    "modules": [m.health() for m in self.registry.modules.values()],
+                    "modules": [self.registry.health(m) for m in self.registry.modules.values()],
                     "counts": await asyncio.to_thread(
                         self.jobs.core.run,
                         lambda db: {

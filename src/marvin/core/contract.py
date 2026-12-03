@@ -1,7 +1,10 @@
 """Internal contracts assembled exclusively from trusted providers in this build."""
 
+import hashlib
+import json
 import re
-from dataclasses import dataclass
+from functools import cached_property
+from dataclasses import asdict, dataclass
 
 
 @dataclass(frozen=True)
@@ -72,3 +75,8 @@ class Catalog:
             visit(name, set())
 
 
+
+    @cached_property
+    def fingerprint(self):
+        contracts = [asdict(self.modules[name]) for name in sorted(self.modules)]
+        return hashlib.sha256(json.dumps(contracts, sort_keys=True).encode()).hexdigest()

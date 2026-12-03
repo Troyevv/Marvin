@@ -27,7 +27,7 @@ from marvin.core.config import Settings
 from marvin.core.tunnel import init_client_profile, launch_spec
 
 from marvin.core.notification import Notification
-from .access import OWNERS, Grant, LocalAccess
+from .access import Grant, LocalAccess
 from .fixture import Fixture, FixtureState, Marker, Receipt, now
 from .gateway import Gateway
 from .window import ProbeWindow
@@ -365,7 +365,7 @@ def create_server(
             from marvin.codex.tools import register as register_codex
             register_codex(mcp, registry.modules["codex"])
         register(mcp, operations, registry, probe, jobs)
-        registry.bind_tools(mcp.grants, probe.access.catalog.owners)
+        registry.register_tools(mcp)
     return mcp
 
 

@@ -13,6 +13,7 @@ from uuid import uuid4
 from pydantic import Field
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 
+from .catalog import CATALOG
 from .config import CodexRoute, Model, Settings, atomic_write
 
 LIMIT = 32768
@@ -166,6 +167,7 @@ Command = Annotated[
 
 
 class Endpoint(Model):
+    registry: str | None = Field(None, pattern=r"^[a-f0-9]{64}$")
     name: str = Field(pattern=r"^marvin-[a-f0-9]{32}$")
     instance: Id
 
@@ -227,6 +229,8 @@ def receive(sock, model, timeout):
 
 def request(profile: Path, op, **fields):
     endpoint = Endpoint.model_validate_json((profile / "instance.json").read_bytes())
+    if op not in {"status", "shutdown"} and endpoint.registry != CATALOG.fingerprint:
+        raise ValueError("Профиль открыт другой сборкой Marvin. Завершите её или выберите другой профиль.")
     sock = QLocalSocket()
     sock.setReadBufferSize(REPLY_LIMIT + 4)
     try:
@@ -259,7 +263,7 @@ def request(profile: Path, op, **fields):
 class Server:
     def __init__(self, profile, handler):
         self.profile, self.handler = profile, handler
-        self.endpoint = Endpoint(name="marvin-" + uuid4().hex, instance=uuid4().hex)
+        self.endpoint = Endpoint(registry=CATALOG.fingerprint, name="marvin-" + uuid4().hex, instance=uuid4().hex)
         self.loop = asyncio.get_running_loop()
         self.stop_event = threading.Event()
         self.ready = threading.Event()

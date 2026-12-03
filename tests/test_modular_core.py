@@ -80,3 +80,40 @@ class Compatibility(unittest.TestCase):
                         (replace(self.example, api_version=9),)):
             with self.assertRaises(ValueError):
                 Catalog(modules)
+
+
+class Registration(unittest.IsolatedAsyncioTestCase):
+    async def test_provider_collision_rolls_back_only_its_own_tools(self):
+        from types import SimpleNamespace
+        from marvin.core.modules import EventBus, Module, Registry
+        from marvin.mcp.gateway import Gateway
+
+        healthy = Manifest("example", 1, permissions=(Permission("example.read", "Read", "read"),))
+        broken = Manifest("broken", 1, permissions=(Permission("broken.read", "Read", "read"),))
+        access = LocalAccess(catalog=Catalog((*CATALOG.modules.values(), healthy, broken)))
+        registry = Registry({}, EventBus(), access)
+        gateway = Gateway("test", probe=SimpleNamespace(access=access))
+
+        class Provider(Module):
+            def register_tools(self, gateway):
+                @gateway.guarded(self.manifest.permissions[0].id, name=self.manifest.name + "_status")
+                def status() -> str:
+                    return self.state
+
+                if self.manifest.name == "broken":
+                    gateway.guarded("example.read", name="example_status")(status)
+
+        for descriptor in (healthy, broken):
+            registry.register(Provider(descriptor, {}))
+        registry.register_tools(gateway)
+        for name in ("example", "broken"):
+            await registry.change(name, True)
+        self.assertEqual(registry.modules["broken"].state, "degraded")
+        self.assertEqual([t.name for t in await gateway.list_tools()], ["example_status"])
+        access.set_grant("example.read", True)
+        epoch = access.require("example.read")
+        await registry.change("example", False)
+        self.assertEqual(await gateway.list_tools(), [])
+        await registry.change("example", True)
+        with self.assertRaisesRegex(ValueError, "permission_denied"):
+            access.require("example.read", epoch)

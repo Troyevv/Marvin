@@ -39,6 +39,9 @@ class Module:
         self.state = "stopped"
         self.error = None
 
+    def register_tools(self, gateway):
+        """Install this instance's trusted handlers at composition time."""
+
     async def start(self):
         self.state = "running"
         self.error = None
@@ -331,6 +334,27 @@ class Registry:
         if running:
             await module.start()
 
+    def register_tools(self, gateway):
+        for module in self.modules.values():
+            try:
+                with gateway.provider(module.manifest.name):
+                    module.register_tools(gateway)
+            except Exception as exc:
+                module.registration_error = type(exc).__name__
+                module.state, module.error = "degraded", module.registration_error
+                if self.access:
+                    self.access.module(module.manifest.name, False)
+        self.bind_tools(gateway.grants, gateway.probe.access.catalog.owners)
+
+    def health(self, module):
+        try:
+            return module.health()
+        except Exception as exc:
+            if self.access:
+                self.access.module(module.manifest.name, False)
+            module.state, module.error = "degraded", type(exc).__name__
+            return Module.health(module)
+
     def bind_tools(self, grants, owners):
         from dataclasses import replace
 
@@ -373,9 +397,19 @@ class Registry:
         if self.access and name in self.access.modules and not running:
             self.access.module(name, False)
         try:
+            if running and getattr(module, "registration_error", None):
+                raise ValueError("tool_registration_failed")
+            if running and any(dep != "core" and (dep not in self.modules or self.modules[dep].state != "running")
+                               for dep in module.manifest.dependencies):
+                raise ValueError("dependency_unavailable")
             await (module.start() if running else module.stop())
         except Exception as exc:  # noqa: BLE001 - isolate built-in module failures
+            if running:
+                try:
+                    await module.stop()
+                except Exception:
+                    pass  # Keep the original failure and deny access.
             module.state, module.error = "degraded", type(exc).__name__
         if self.access and name in self.access.modules and running:
             self.access.module(name, module.state == "running")
-        return module.health()
+        return self.health(module)
