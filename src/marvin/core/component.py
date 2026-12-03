@@ -25,6 +25,7 @@ MESSAGES = {
     "checking": "Проверяется исполнитель машинных операций.",
     "installing": "Windows устанавливает компонент. Подтвердите штатный запрос UAC.",
     "ready": "Исполнитель машинных операций готов.",
+    "optional": "Для машинных операций можно установить дополнительный компонент Windows.",
     "declined": "Установка отменена. Пользовательские операции доступны.",
     "unsafe": "Windows не подтвердила защищённость каталога или файла исполнителя.",
     "package_invalid": "Проверка целостности встроенного пакета Marvin не прошла.",
@@ -180,6 +181,7 @@ class Components:
         self.lock = threading.Lock()
         self.state = "checking" if os.name == "nt" else "unsupported"
         self.detail = ""
+        self.explicit_install = False
         self.started = False
         self.worker = None
 
@@ -222,6 +224,9 @@ class Components:
                 and self.deferred.read_bytes() == MSI_SHA256.encode()
             ):
                 self._status("declined")
+                return
+            if self.explicit_install and not retry:
+                self._status("optional")
                 return
             self._status("installing")
             install()

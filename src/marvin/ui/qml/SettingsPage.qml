@@ -537,7 +537,7 @@ ColumnLayout {
                         }
                         MarvinButton {
                             visible: panel.state.helper?.retry || false
-                            text: "Повторить подготовку"
+                            text: panel.state.helper?.state === "optional" ? "Установить компонент" : "Повторить подготовку"
                             onClicked: panel.retryHelper()
                         }
                     }

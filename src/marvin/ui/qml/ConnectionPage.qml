@@ -9,6 +9,9 @@ GridLayout {
     rowSpacing: 16
     property bool loaded: false
     property bool edited: false
+    readonly property bool installed: !!panel.state.onboarding?.installed
+    readonly property bool changingRecipient: installed && !!panel.state.settings?.tunnel_id &&
+        tunnelId.text.trim() !== panel.state.settings.tunnel_id
     property string savedSignature: ""
     property string mode: "direct"
     function fill() {
@@ -160,6 +163,17 @@ GridLayout {
                 }
             }
         }
+        Notice {
+            Layout.fillWidth: true
+            visible: connection.installed && panel.state.connection_check?.state === "error"
+            warning: true; message: panel.state.connection_check?.message || ""
+        }
+        CheckBox {
+            id: replaceRecipient
+            visible: connection.changingRecipient
+            text: "Сменить туннель и отозвать прежние права и привязки Dot"
+            onVisibleChanged: checked = false
+        }
         Flow {
             Layout.fillWidth: true
             Layout.preferredHeight: childrenRect.height
@@ -174,9 +188,9 @@ GridLayout {
                 objectName: "saveConnection"
                 text: "Сохранить и подключить"
                 variant: "primary"
-                enabled: connection.loaded && !!panel.state.settings && !panel.action
+                enabled: connection.loaded && !!panel.state.settings && !panel.action && (!connection.changingRecipient || replaceRecipient.checked) && panel.state.connection_check?.state !== "checking"
                 onClicked: {
-                    panel.connectTunnel({
+                    const fields = {
                         tunnel_id: tunnelId.text.trim(),
                         client_path: client.text.trim() || (panel.state.settings?.client_path === "@marvin" ? "@marvin" : "tunnel-client"),
                         route: {
@@ -185,7 +199,11 @@ GridLayout {
                             port: port.text.trim()
                         },
                         connect_at_start: true
-                    }, key.text);
+                    };
+                    if (connection.installed)
+                        panel.connectTunnel(fields, key.text, panel.state.settings?.tunnel_id || "");
+                    else
+                        panel.connectTunnel(fields, key.text);
                 }
             }
         }

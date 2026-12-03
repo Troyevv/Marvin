@@ -32,7 +32,7 @@ ColumnLayout {
         account: "В браузере понадобятся ваша организация OpenAI и пространство ChatGPT, где вы будете пользоваться Marvin.",
         key: "Номер определяет подключение. Ключ позволяет этому компьютеру им пользоваться.",
         connecting: "Marvin проверяет программу подключения и связь с OpenAI.",
-        plugin: "Marvin готов принимать запросы. Осталось добавить его в вашем пространстве.",
+        plugin: online ? "Marvin готов принимать запросы. Добавьте его в своём пространстве." : "Откройте своё пространство ChatGPT. Для обнаружения инструментов нужно действующее подключение.",
         test: "Убедитесь, что ответ в чате пришёл с этого компьютера.",
         ready: completion === "connected" ? "Вы получили ответ этого Marvin в ChatGPT." : "Можно пользоваться локальными функциями. Подключение доступно в настройках."
     })
@@ -94,17 +94,18 @@ ColumnLayout {
         Notice { Layout.fillWidth: true; visible: !!message; warning: true; message: panel.state.onboarding?.problem || "" }
         MarvinButton { visible: !!panel.state.onboarding?.problem; text: "Начать шаги заново"; onClicked: panel.setupStep("welcome", "restart") }
         Pair { Layout.fillWidth: true; label: "Система"; value: panel.state.onboarding?.system || "Проверяем…" }
+        Notice { Layout.fillWidth: true; visible: !!panel.state.onboarding?.unsupported_windows; warning: true; message: "Для установки компонентов подключения нужна Windows 10 или 11 x64." }
         Pair { Layout.fillWidth: true; label: "Приложение"; value: panel.state.pid ? "Запущено" : "Проверяем…" }
         Pair { Layout.fillWidth: true; label: "Хранилище"; value: panel.state.sqlite ? "Открыто" : "Проверяем…" }
         Pair { Layout.fillWidth: true; label: "Служба подключения"; value: panel.state.mcp === "listening" ? "Готова" : "Проверяем…" }
         Disclosure {
             Layout.fillWidth: true; title: "Дополнительные функции Windows"
             Txt { Layout.fillWidth: true; text: panel.state.helper?.message || "Проверяем компонент…" }
-            MarvinButton { visible: !!panel.state.helper?.retry; text: "Повторить проверку"; onClicked: panel.retryHelper() }
+            MarvinButton { visible: !!panel.state.helper?.retry; text: panel.state.helper?.state === "optional" ? "Установить компонент" : "Повторить проверку"; onClicked: panel.retryHelper() }
         }
         Flow {
             Layout.fillWidth: true; spacing: 12
-            MarvinButton { objectName: "startSetupChat"; text: "Подключить ChatGPT"; variant: "primary"; enabled: !panel.action && !!panel.state.settings; onClicked: wizard.visit(wizard.online ? "plugin" : "account") }
+            MarvinButton { objectName: "startSetupChat"; text: "Подключить ChatGPT"; variant: "primary"; enabled: !panel.action && !!panel.state.settings && !panel.state.onboarding?.unsupported_windows; onClicked: wizard.visit(wizard.online ? "plugin" : "account") }
             MarvinButton { objectName: "finishSetupLocal"; text: "Пользоваться на этом ПК"; enabled: !panel.action; onClicked: panel.setupStep("ready", "local") }
         }
     }
@@ -187,6 +188,10 @@ ColumnLayout {
             MarvinButton { text: "Открыть чат"; onClicked: wizard.openSite("https://chatgpt.com/") }
         }
         Txt { Layout.fillWidth: true; color: Theme.blue; text: shell.tunnel.setup_check === "succeeded" ? "Состояние отправлено. Сверьте ответ в чате." : shell.tunnel.setup_check === "permission_denied" ? "Запрос получен. Разрешите чтение и отправьте запрос ещё раз." : "Ожидаем запрос из вашего чата…" }
+        Txt {
+            Layout.fillWidth: true; visible: shell.tunnel.setup_check === "succeeded"
+            text: "Сейчас работают: " + shell.modules.filter(m => m.state === "running").map(m => m.title || m.name).join(", ")
+        }
         MarvinButton { visible: !shell.tunnel.setup_armed; text: "Начать проверку"; onClicked: wizard.visit("test") }
         MarvinButton { text: "Вижу ответ в чате"; variant: "primary"; enabled: shell.tunnel.setup_check === "succeeded" && !panel.action; onClicked: panel.setupStep("ready", "confirm") }
     }

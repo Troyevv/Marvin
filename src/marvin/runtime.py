@@ -762,6 +762,7 @@ async def run(profile, headless, port):
             requests.route = requests.briefings.route = requests.proactive.route = lambda: management.settings.route
         stack.push_async_callback(management.disconnect)
         management.setup = setup
+        management.components.explicit_install = installed and setup.progress.mode != "existing"
         stack.push_async_callback(management.cancel_trial)
         ipc_server = ipc.Server(profile, management.handle)
         serving = asyncio.create_task(server.serve(sockets=[listener]))

@@ -2,6 +2,7 @@
 import base64
 import os
 import platform
+import sys
 from uuid import uuid4
 from contextvars import ContextVar
 from pathlib import Path
@@ -11,6 +12,8 @@ import httpx
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from pydantic import BaseModel, ConfigDict, Field
+
+from marvin.dev_profiles import profile_home
 
 from .models import now
 from .config import Settings, atomic_write, key_path, load, save
@@ -32,6 +35,11 @@ class Progress(BaseModel):
 class Onboarding:
     def __init__(self, profile: Path, *, first_open=False):
         self.path = profile / "onboarding.json"
+        self.installed = user_profile(profile)
+        self.system = f"{platform.system()} {platform.release()} · {platform.machine()}"
+        self.unsupported_windows = os.name == "nt" and (
+            sys.getwindowsversion().major < 10 or platform.machine().lower() not in {"amd64", "x86_64"}
+        )
         self.problem = ""
         self.revision = 0
         self.local_ready = False
@@ -65,7 +73,8 @@ class Onboarding:
 
     def view(self):
         return {"revision": self.revision, "auto_open": self.auto_open, "step": self.progress.step, "mode": self.progress.mode, "problem": self.problem,
-                "last_chat_check": self.progress.last_chat_check, "local_ready": self.local_ready, "system": f"{platform.system()} {platform.release()} · {platform.machine()}"}
+                "last_chat_check": self.progress.last_chat_check, "local_ready": self.local_ready, "system": self.system,
+                "installed": self.installed, "unsupported_windows": self.unsupported_windows}
 
     async def probe(self, port):
         async with httpx.AsyncClient(trust_env=False, timeout=4) as http:
@@ -79,7 +88,7 @@ class Onboarding:
 def user_profile(profile):
     if os.name != "nt":
         return False
-    root = Path(os.environ["LOCALAPPDATA"]) / "Marvin"
+    root = profile_home()
     return profile.resolve() in {(root / "user").resolve(), (root / "installed/user").resolve()}
 
 
