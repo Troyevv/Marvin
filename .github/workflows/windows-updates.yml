@@ -34,6 +34,9 @@ jobs:
       - run: uv sync --locked --python 3.12
       - name: Verify Cyrillic Windows shell links
         run: uv run --no-sync python packaging/update-shortcuts.py
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
       - name: Install, update, fail startup and recover on Windows
         shell: pwsh
         run: ./packaging/windows-update-test.ps1
