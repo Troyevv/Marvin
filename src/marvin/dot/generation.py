@@ -33,7 +33,7 @@ BRIEFING_EVENT = {
         "additionalProperties": False,
     },
 }
-ACTIVE = "('waiting','sending','retry','delivered','running')"
+ACTIVE = ("waiting", "sending", "retry", "delivered", "running")
 
 
 class Correlation(Contract):
@@ -44,6 +44,13 @@ class Correlation(Contract):
 
 def timestamp(value):
     return datetime.fromtimestamp(value, UTC).isoformat()
+
+
+def expire_requests(db, now):
+    db.execute(
+        "UPDATE briefing_requests SET state='expired' WHERE expires<=? AND state IN (?,?,?,?,?)",
+        (now, *ACTIVE),
+    )
 
 
 class BriefingRequests(EventSubscription):
@@ -57,16 +64,13 @@ class BriefingRequests(EventSubscription):
         day = datetime.now().date().isoformat()
 
         def create(db):
-            db.execute(
-                f"UPDATE briefing_requests SET state='expired' WHERE state IN {ACTIVE} AND expires<=?",
-                (now,),
-            )
+            expire_requests(db, now)
             db.execute(
                 "DELETE FROM briefing_requests WHERE created<?",
                 (now - RETENTION,),
             )
             active = db.execute(
-                f"SELECT id FROM briefing_requests WHERE state IN {ACTIVE}"
+                "SELECT id FROM briefing_requests WHERE state IN (?,?,?,?,?)", ACTIVE
             ).fetchone()
             if active:
                 return active["id"]
@@ -133,7 +137,8 @@ class BriefingRequests(EventSubscription):
 
         def revoke(db):
             db.execute(
-                f"UPDATE briefing_requests SET state='cancelled' WHERE state IN {ACTIVE}"
+                "UPDATE briefing_requests SET state='cancelled' WHERE state IN (?,?,?,?,?)",
+                ACTIVE,
             )
             db.execute(
                 "UPDATE briefing_requests SET token_hash=NULL WHERE published_id IS NULL"
@@ -199,10 +204,7 @@ class BriefingRequests(EventSubscription):
         now = time.time()
 
         def claim(db):
-            db.execute(
-                f"UPDATE briefing_requests SET state='expired' WHERE expires<=? AND state IN {ACTIVE}",
-                (now,),
-            )
+            expire_requests(db, now)
             row = db.execute(
                 """SELECT * FROM briefing_requests WHERE state IN ('waiting','sending','retry')
                                 AND retry_at<=?""",
