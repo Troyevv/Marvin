@@ -1,0 +1,32 @@
+cmake_minimum_required(VERSION 3.20)
+project(MarvinLauncher LANGUAGES CXX RC)
+
+if(NOT MSVC OR NOT CMAKE_GENERATOR_PLATFORM STREQUAL "x64")
+    message(FATAL_ERROR "Build the Marvin launcher with MSVC for x64")
+endif()
+if(NOT MARVIN_VERSION MATCHES "^v([0-9]+)\\.([0-9]+)\\.([0-9]+)-(preview|acceptance)\\.([0-9]+)$")
+    message(FATAL_ERROR "Invalid Marvin version")
+endif()
+
+set(version_major "${CMAKE_MATCH_1}")
+set(version_minor "${CMAKE_MATCH_2}")
+set(version_patch "${CMAKE_MATCH_3}")
+set(version_build "${CMAKE_MATCH_5}")
+foreach(part version_major version_minor version_patch version_build)
+    if(${part} GREATER 65535)
+        message(FATAL_ERROR "Windows FileVersion component exceeds 65535: ${part}")
+    endif()
+endforeach()
+file(TO_NATIVE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../../src/marvin/ui/art/marvin.ico" icon_path)
+string(REPLACE "\\" "/" icon_path "${icon_path}")
+configure_file(Marvin.rc.in Marvin.rc @ONLY)
+add_executable(Marvin WIN32 Marvin.cpp "${CMAKE_CURRENT_BINARY_DIR}/Marvin.rc")
+target_compile_features(Marvin PRIVATE cxx_std_17)
+target_compile_definitions(Marvin PRIVATE UNICODE _UNICODE)
+set_property(TARGET Marvin PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded")
+
+# Qt and native Python wheels use the dynamic MSVC runtime. Keep the
+# redistributable DLLs next to the bundled interpreters for app-local loading.
+set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION "python")
+include(InstallRequiredSystemLibraries)
+install(TARGETS Marvin RUNTIME DESTINATION ".")
