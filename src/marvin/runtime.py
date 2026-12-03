@@ -156,6 +156,8 @@ class Management:
     async def dot_panel(self, cmd):
         briefings = self.requests.briefings
         engine = self.requests.proactive
+        if cmd.action in {"discovery_defer","discovery_delete","discovery_send"}:
+            await asyncio.to_thread(engine.discoveries.decide,cmd.key,cmd.action.removeprefix("discovery_"))
         if cmd.action == "initiative_settings":
             await asyncio.to_thread(engine.configure, cmd.changes)
         elif cmd.action == "approve_initiative":
@@ -222,6 +224,10 @@ class Management:
         data["enabled"] = self.registry.modules["dot"].state == "running"
         data["briefing_subscription"] = briefings.describe()
         data["initiative"] = await asyncio.to_thread(engine.snapshot)
+        data["initiative"]["discoveries"] = await asyncio.to_thread(engine.discoveries.page,
+                                                               int(cmd.key) if cmd.action=="discovery_page" else 0)
+        if cmd.action in {"discovery_details","discovery_send","discovery_defer"}:
+            data["initiative"]["selected_discovery"] = await asyncio.to_thread(engine.discoveries.details,cmd.key)
         data["initiative"]["subscription"] = engine.describe()
         before = int(cmd.key) if cmd.action == "initiative_page" else 0
         if not 0 <= before < 2**63:
@@ -359,6 +365,7 @@ class Management:
                         categories = await asyncio.to_thread(
                             self.dot.notification_categories
                         )
+                        categories.extend(await asyncio.to_thread(self.requests.proactive.discoveries.visible))
                         self.windows.access.require("dot_proactive")
                         categories.extend(await asyncio.to_thread(self.requests.proactive.visible_categories))
                     except ValueError:

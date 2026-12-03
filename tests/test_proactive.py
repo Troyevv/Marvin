@@ -3,11 +3,9 @@ import base64
 import json
 import secrets
 import tempfile
-import time
 import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import Mock
 from uuid import uuid4
 
@@ -33,6 +31,7 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
             self.access.module(module, True)
         self.grants = {
             "codex",
+            "codex_observations",
             "dot_proactive",
             "dot_events",
             "dot_notify",

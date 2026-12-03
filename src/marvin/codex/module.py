@@ -352,6 +352,12 @@ class Codex(Module):
             )
         return base
 
+    def repository_route(self):
+        # open_thread enforces an empty temporary cwd, readOnly/no network and an empty tool list.
+        from marvin.core.discoveries import RepositoryRoute
+        return RepositoryRoute(provider="codex_app_server",analysis=False,code_write=False,create_pr=False,
+                    reason="module_disabled" if self.state != "running" else "isolated_text_thread")
+
     def availability(self):
         return dict(
             self.observation,
@@ -853,13 +859,16 @@ def build(context):
         from datetime import UTC, datetime, timedelta
 
         def completed(db, identifier):
-            row = db.execute("SELECT request_key FROM jobs WHERE id=?", (identifier,)).fetchone()
-            if row and row[0].startswith("codex-dot-delegate-"):
+            if context.registry.observation_receiver is None:
+                return
+            row = db.execute("SELECT request_key,created FROM jobs WHERE id=?", (identifier,)).fetchone()
+            if not row or row["request_key"].startswith("codex-dot-delegate-"):
                 return
             observed = datetime.now(UTC)
             enqueue(db, Observation(schema_version=1,source_event_id=identifier,kind="codex.task_completed",
                 subject_id=identifier,position=1,observed_at=observed,expires_at=observed+timedelta(minutes=15),
-                transition="point",historical=False,facts={}))
+                transition="point",historical=False,
+                facts={"duration_seconds": max(0.0,(observed-datetime.fromisoformat(row["created"])).total_seconds())}))
         context.jobs.codex_completed = completed
     module.inherited_route = context.route
     module.providers = context.registry.vision_providers

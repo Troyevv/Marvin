@@ -15,7 +15,7 @@ Rectangle {
     readonly property bool compactChrome: (panel.overlayGeometry.maxHeight || 510) < 200
     readonly property int inset: compactChrome ? 6 : width >= 610 ? 25 : 17
     readonly property int gap: compactChrome ? 2 : 9
-    readonly property real chromeHeight: 2 * inset + 5 * gap + signalStrip.implicitHeight + header.implicitHeight + titleLabel.implicitHeight + divider.implicitHeight + footer.implicitHeight
+    readonly property real chromeHeight: 2 * inset + (discoveryActions.visible ? discoveryActions.implicitHeight + gap : 0) + 5 * gap + signalStrip.implicitHeight + header.implicitHeight + titleLabel.implicitHeight + divider.implicitHeight + footer.implicitHeight
     readonly property real naturalHeight: Math.ceil(chromeHeight + body.naturalHeight)
     readonly property int controlMinimum: Math.ceil(chromeHeight + panel.preferences.font * 1.45)
     function boundedHeight(limit) {
@@ -158,6 +158,16 @@ Rectangle {
             implicitHeight: 1
             color: Theme.border
         }
+        Flow {
+            id: discoveryActions
+            visible: !!card.message.discovery_id
+            Layout.fillWidth: true
+            Layout.preferredHeight: childrenRect.height
+            spacing: 5
+            MarvinButton { enabled: card.interactive; text: "Отправить Codex"; onClicked: panel.discoveryDecision("send",card.message.discovery_id) }
+            MarvinButton { enabled: card.interactive; text: "Не сейчас"; onClicked: panel.discoveryDecision("defer",card.message.discovery_id) }
+            MarvinButton { enabled: card.interactive; text: "Подробнее"; onClicked: panel.openDiscovery(card.message.discovery_id) }
+        }
         RowLayout {
             id: footer
             z: 2
@@ -165,7 +175,7 @@ Rectangle {
             Layout.fillWidth: true
             Txt {
                 text: !card.message.id ? "Предпросмотр" : card.fromDot ? "Dot" : card.message.origin === "local_rule" ? "Локальное правило Marvin" :
-                      card.message.event_id ? ("Dot · " + card.message.initiative_reason) :
+                      card.message.discovery_id ? "Dot · Находка" : card.message.event_id ? ("Dot · " + card.message.initiative_reason) :
                       card.message.origin === "remote_notification" ? "Удалённое уведомление MCP" : "MCP · " + (card.message.source || "Ответ")
                 maximumLineCount: 1; elide: Text.ElideRight
                 size: 13

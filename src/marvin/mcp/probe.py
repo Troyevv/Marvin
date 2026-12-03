@@ -280,7 +280,9 @@ def create_server(
                            initiative_reason=row["kind"],category="initiative."+row["id"],
                            priority=("info","warning","critical")[row["priority"]],expires_at=row["reply_by"],
                            operation_id=row["operation_id"], plan_digest=row["plan_digest"])
-            check = lambda db: engine.service.store.run(engine.correlated, initiative)
+            def check(db):
+                engine.service.store.run(engine.correlated, initiative)
+                engine.notification_budget(db)
         if notification is not None:
             if dot is None:
                 raise ValueError("unsupported")

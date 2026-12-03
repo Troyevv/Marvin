@@ -1077,7 +1077,7 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
                     from marvin.core.catalog import CATALOG
                     from marvin.core.observations import Observation
                     self.access.module("codex",True)
-                    self.access.configure({"dot_read","dot_notify","dot_proactive","dot_events","codex"})
+                    self.access.configure({"dot_read","dot_notify","dot_proactive","dot_events","codex_observations"})
                     engine = self.requests.proactive
                     engine.registry = CATALOG.events
                     listed = await wire("events/list",{})

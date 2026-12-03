@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from importlib import import_module
 import logging
 from .catalog import CATALOG, Manifest
+from .discoveries import DiscoveryView
 from .models import now
 from .observations import Observation, Publisher, Receipt
 from .vision import VisionProviders
@@ -112,6 +113,7 @@ class Registry:
     def __init__(self, stores, bus, access=None, jobs=None, probe=None, route=None):
         self.vision_providers = VisionProviders()
         self.observation_receiver = None
+        self.discovery_view: DiscoveryView | None = None
         self.core = stores.get("core")
         self.access = access
         self.lifecycle = asyncio.Lock()

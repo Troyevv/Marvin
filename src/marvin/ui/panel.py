@@ -746,6 +746,25 @@ class RuntimePanel(QObject):
         self.last_events = 0
 
     @Slot(str)
+    def openDiscovery(self, did):
+        self.reveal()
+        self.window.setProperty("dotTab",4)
+        self.window.go("modules","dot",0)
+        self.dotAction("discovery_details",did,{})
+
+    @Slot(str, str)
+    def discoveryDecision(self, action, did):
+        if action not in {"send","defer","delete"}:
+            return
+        if self.message.get("discovery_id") == did:
+            self.closeAnswer("dismissed")
+        if action == "send":
+            self.reveal()
+            self.window.setProperty("dotTab",4)
+            self.window.go("modules","dot",0)
+        self.dotAction("discovery_"+action,did,{})
+
+    @Slot(str)
     def operationDetails(self, oid):
         self.request("operation_get", {"id": oid}, self.show_result, trusted=True)
 

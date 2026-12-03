@@ -208,7 +208,7 @@ class Operations:
                     steps.append(Step(slot=slot, before=before, after=value))
             return scope, steps, None
 
-        return self._prepare("set", key, [scope, sorted(slots), value], build, epoch, proposal, authorize)
+        return self._prepare("initiative_set" if proposal else "set", key, [scope, sorted(slots), value], build, epoch, proposal, authorize)
 
     def rollback(self, oid, key, epoch):
         def build(db):

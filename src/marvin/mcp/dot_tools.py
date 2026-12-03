@@ -25,7 +25,9 @@ from marvin.dot.events import Response
 from marvin.dot.generation import Correlation
 from marvin.dot.vision import DotVisionProvider
 
-from marvin.dot.proactive import Correlation as EventCorrelation, Effort
+from marvin.core.observations import Id
+from marvin.dot.discoveries import DiscoveryScope, DiscoveryReceipt, ResearchLease, Repository, Finding
+from marvin.dot.proactive import Correlation as EventCorrelation, Effort, Category as InitiativeCategory
 from marvin.dot.delegation import Task as DelegatedTask, Reason
 from marvin.dot.contracts import Contract
 from marvin.core.markers import Scope, Slot, Value
@@ -62,6 +64,21 @@ def register(mcp, service, requests, probe):
         return lambda: probe.check(name, epoch)
 
     engine = requests.proactive
+
+    @mcp.guarded("dot_discovery", annotations=READ)
+    async def dot_get_discovery_scope() -> DiscoveryScope:
+        """Read only explicitly selected repositories, allowed categories and remaining research budget. In an opted-in background task, choose one useful subject yourself. No useful topic: stay silent. No repository access is granted by this call."""
+        return await asyncio.to_thread(engine.discoveries.scope)
+
+    @mcp.guarded("dot_discovery", annotations=WRITE)
+    async def dot_begin_research(idempotency_key: Key, repository: Repository, category: InitiativeCategory) -> ResearchLease:
+        """Reserve one bounded 15-minute research slot before reading a selected project using separately permitted sources. Reuse the key only for this project/category. One active slot, local daily and interval limits. Does not start Codex."""
+        return await asyncio.to_thread(engine.discoveries.begin,idempotency_key,repository,category)
+
+    @mcp.guarded("dot_discovery", annotations=WRITE)
+    async def dot_complete_research(research_id: Id, finding: Finding | None = None) -> DiscoveryReceipt:
+        """Finish a reserved research slot. Omit finding when nothing useful was found: no message. Otherwise provide pinned GitHub blob links with line ranges, evidence, confidence 0..1 and a short conversational message in the user's language. Unknown duplicates or tasks remain unknown. Identical retry returns the same receipt. Local decisions control delegation."""
+        return await asyncio.to_thread(engine.discoveries.complete,research_id,finding)
 
     @mcp.guarded("dot_proactive", annotations=READ, conditions=(("read facts","dot_read","additional"),))
     async def dot_investigate_event(correlation: EventCorrelation) -> Evidence:

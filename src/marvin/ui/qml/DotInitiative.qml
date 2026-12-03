@@ -16,6 +16,7 @@ ColumnLayout {
     function flip(key,value) {
         let old = p[key] || []; save(key,old.includes(value) ? old.filter(x => x !== value) : old.concat(value))
     }
+    DotDiscoveries { Layout.fillWidth: true; initiative: page.snapshot; visible: !!page.p.discovery || (page.snapshot.discoveries?.items || []).length > 0 }
     ActionCenter { Layout.fillWidth: true; queue: page.snapshot.operations || ({}) }
     Txt {
         Layout.fillWidth: true; color: Theme.muted
@@ -76,6 +77,7 @@ ColumnLayout {
                 model: [["interval","Интервал уведомлений, с",1,86400],["per_day","Уведомлений за 24 часа",1,100],
                         ["quiet_start","Тихие часы · начало",0,23],["quiet_end","Тихие часы · конец",0,23],
                         ["debounce","Выдержка события, с",0,300],["cooldown","Интервал повторов, с",1,86400],
+                        ["research_per_day","Исследований за 24 часа",1,24],["research_interval","Интервал исследований, с",60,86400],
                         ["tasks_per_day","Задач Codex за 24 часа",1,20],["task_interval","Интервал задач, с",1,86400],
                         ["reserve_percent","Резерв лимита, %",1,99],["task_timeout","Дедлайн задачи, с",10,900]]
                 RowLayout {
@@ -93,6 +95,15 @@ ColumnLayout {
             RowLayout {
                 Txt { text: "Разрешить делегирование в Codex"; Layout.fillWidth: true }
                 Switcher { label: "Разрешить делегирование в Codex"; checked: !!page.p.delegate; onClicked: page.save("delegate",!page.p.delegate) }
+            }
+            RowLayout {
+                Txt { text: "Самостоятельные исследования Dot"; Layout.fillWidth: true }
+                Switcher { label: "Самостоятельные исследования Dot"; checked: !!page.p.discovery; onClicked: page.save("discovery",!page.p.discovery) }
+            }
+            Entry {
+                Layout.fillWidth: true; placeholderText: "Разрешённые проекты · owner/repo через запятую"
+                text: (page.p.repositories || []).join(", ")
+                onEditingFinished: page.save("repositories",text.split(",").map(x=>x.trim()).filter(Boolean))
             }
             Txt { text: "Максимальный reasoning Codex"; strong: true }
             Flow {

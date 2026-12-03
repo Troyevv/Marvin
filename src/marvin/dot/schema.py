@@ -50,5 +50,16 @@ SCHEMA = (
                 deadline REAL NOT NULL,finished REAL,result TEXT,error TEXT)""",
             "ALTER TABLE requests ADD COLUMN parent_event_id TEXT",
         ),
+        (
+            """CREATE TABLE discovery_research(id TEXT PRIMARY KEY,request_key TEXT UNIQUE,repo TEXT NOT NULL,
+                category TEXT NOT NULL,grant_id TEXT NOT NULL,created REAL NOT NULL,expires REAL NOT NULL,
+                version INTEGER NOT NULL,state TEXT NOT NULL,digest TEXT,discovery_id TEXT)""",
+            """CREATE TABLE discovery_queue(id TEXT PRIMARY KEY,fingerprint TEXT NOT NULL UNIQUE,repo TEXT NOT NULL,
+                category TEXT NOT NULL,body TEXT NOT NULL,state TEXT NOT NULL,created REAL NOT NULL,updated REAL NOT NULL,
+                notify INTEGER NOT NULL,grant_id TEXT NOT NULL,handoff TEXT,delegation_id TEXT,task_id TEXT,pr_url TEXT)""",
+            """CREATE TABLE discovery_decisions(discovery_id TEXT NOT NULL,state TEXT NOT NULL,at REAL NOT NULL)""",
+            "CREATE INDEX discovery_states ON discovery_queue(state,created)",
+            "CREATE INDEX research_budget ON discovery_research(created)",
+        ),
     ),
 )

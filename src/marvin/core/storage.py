@@ -145,6 +145,8 @@ class Store:
                         put(stage, "preferences", settings)
                         stage.execute("DELETE FROM alerts")
                         stage.execute("DELETE FROM settings WHERE name='initiative'")
+                        stage.execute("UPDATE discovery_research SET grant_id=''")
+                        stage.execute("UPDATE discovery_queue SET notify=0,grant_id=''")
                         stage.execute("UPDATE significant_events SET state='revoked',receiver=NULL,grant_id=NULL")
                         stage.execute("UPDATE delegations SET state='interrupted',finished=unixepoch() WHERE finished IS NULL")
                         stage.execute("UPDATE requests SET state='interrupted' WHERE state IN ('pending','sent')")

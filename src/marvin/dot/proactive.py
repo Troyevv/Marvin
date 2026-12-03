@@ -13,6 +13,7 @@ from uuid import uuid4
 
 from pydantic import Field, model_validator
 
+from marvin.core.notification import InitiativeCorrelation as Correlation
 from marvin.core.observations import Observation, Receipt, advance
 from .contracts import Contract
 from .events import EventSubscription
@@ -24,9 +25,6 @@ Category = Literal[
 ]
 Effort = Literal["low", "medium", "high", "xhigh"]
 PRIORITIES = ("normal", "important", "critical")
-
-
-from marvin.core.notification import InitiativeCorrelation as Correlation
 
 
 class EnvelopeData(Correlation):
@@ -54,6 +52,14 @@ DEFINITION = {
 
 
 class Policy(Contract):
+    discovery: bool = False
+    repositories: list[
+        Annotated[
+            str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}$")
+        ]
+    ] = Field(default_factory=list, max_length=30)
+    research_per_day: int = Field(2, ge=1, le=24)
+    research_interval: int = Field(3600, ge=60, le=86400)
     level: Literal["off", "important", "active", "companion"] = "off"
     categories: list[Category] = Field(default_factory=list, max_length=7)
     priority_categories: list[Category] = Field(default_factory=list, max_length=7)
@@ -120,6 +126,9 @@ class SignificantEvents(EventSubscription):
         from .delegation import Delegations
 
         self.delegation = Delegations(self)
+        from .discoveries import Discoveries
+
+        self.discoveries = Discoveries(self)
 
     def signal(self):
         if self.loop and not self.loop.is_closed():
@@ -135,7 +144,7 @@ class SignificantEvents(EventSubscription):
         if forget:
             self.service.store.run(
                 lambda db: db.execute(
-                    "UPDATE significant_events SET state='revoked' WHERE state IN ('waiting','sending','delivered')"
+                    "UPDATE significant_events SET grant_id=NULL,state=CASE WHEN state='answered' THEN state ELSE 'revoked' END WHERE state IN ('waiting','sending','delivered','answered')"
                 )
             )
         self.signal()
@@ -151,10 +160,20 @@ class SignificantEvents(EventSubscription):
                 db.execute(
                     "UPDATE delegations SET state='revoked' WHERE finished IS NULL"
                 )
+            if previous.discovery and (
+                not updated.discovery
+                or set(previous.repositories) - set(updated.repositories)
+                or set(previous.categories) - set(updated.categories)
+                or updated.level not in {"active", "companion"}
+            ):
+                db.execute(
+                    "UPDATE discovery_research SET grant_id='' WHERE state='open'"
+                )
+                db.execute("UPDATE discovery_queue SET notify=0 WHERE notify=1")
             put(db, "initiative", updated.model_dump())
             db.execute(
-                """UPDATE significant_events SET state='revoked' WHERE
-                state IN ('waiting','sending','delivered') AND
+                """UPDATE significant_events SET grant_id=NULL,state=CASE WHEN state='answered' THEN state ELSE 'revoked' END WHERE
+                state IN ('waiting','sending','delivered','answered') AND
                 (?='off' OR category NOT IN (SELECT value FROM json_each(?)))""",
                 (updated.level, json.dumps(updated.categories)),
             )
@@ -300,7 +319,10 @@ class SignificantEvents(EventSubscription):
             raise ValueError("permission_denied")
         if not self.registry:
             raise ValueError("source_unavailable")
-        _, kind = self.registry.kinds[row["kind"]]
+        registered = self.registry.kinds.get(row["kind"])
+        if registered is None:
+            raise ValueError("source_unavailable")
+        _, kind = registered
         if self.authority(kind.read_permission) != row["source_grant"]:
             raise ValueError("permission_denied")
         if fresh and row["expires"] <= now:
@@ -345,6 +367,43 @@ class SignificantEvents(EventSubscription):
             raise ValueError("permission_denied")
         return dict(row)
 
+    def notification_budget(self, db):
+        cfg = self.service.store.run(policy)
+        count, last = (
+            db.execute("""SELECT count(*),max(at) FROM audit WHERE event='message.accept'
+            AND object_id LIKE 'notify:%' AND julianday(at)>=julianday('now','-1 day')""").fetchone()
+        )
+        if (
+            count >= cfg.per_day
+            or last
+            and datetime.fromisoformat(last).timestamp() + cfg.interval > time.time()
+        ):
+            raise ValueError("busy")
+
+    def reconcile_messages(self):
+        # The Core outbox may have committed just before a process stop.
+        rows = self.service.store.run(
+            lambda db: db.execute("""SELECT id FROM significant_events
+                       WHERE first_sent IS NOT NULL AND message_id IS NULL AND state IN ('sending','delivered')""").fetchall()
+        )
+        from marvin.core.storage import Outbox
+
+        outbox = Outbox(self.service.core)
+        for row in rows:
+            mid = (
+                "notify:" + hashlib.sha256(("event." + row["id"]).encode()).hexdigest()
+            )
+            try:
+                outbox.status(mid)
+            except ValueError:
+                continue
+            self.service.store.run(
+                lambda db: db.execute(
+                    "UPDATE significant_events SET message_id=?,state='answered' WHERE id=?",
+                    (mid, row["id"]),
+                )
+            )
+
     def visible_categories(self):
         try:
             self.authorize(self.sub)
@@ -355,7 +414,7 @@ class SignificantEvents(EventSubscription):
             cfg = policy(db)
             result = []
             for row in db.execute(
-                "SELECT * FROM significant_events WHERE state='answered' AND reply_by>?",
+                "SELECT * FROM significant_events WHERE state IN ('sending','delivered','answered') AND reply_by>?",
                 (time.time(),),
             ):
                 try:
@@ -518,12 +577,18 @@ class SignificantEvents(EventSubscription):
 
     async def run(self, stopping, drain):
         self.loop = asyncio.get_running_loop()
+        await asyncio.to_thread(self.reconcile_messages)
         while not stopping.is_set():
             self.wake.clear()
             delay = None
             try:
+                await asyncio.to_thread(self.discoveries.notify)
                 if drain:
-                    await asyncio.to_thread(drain)
+                    try:
+                        await asyncio.to_thread(drain)
+                    except ValueError as exc:
+                        if str(exc) not in {"queue_full", "unavailable"}:
+                            raise
                 self.reconcile()
                 sub = self.sub
                 self.authorize(sub)
@@ -577,7 +642,7 @@ class SignificantEvents(EventSubscription):
                     continue
                 due = self.service.store.run(
                     lambda db: db.execute(
-                        "SELECT min(min(due,deliver_by)) FROM significant_events WHERE state IN ('waiting','sending')"
+                        "SELECT min(next_at) FROM (SELECT min(due,deliver_by) AS next_at FROM significant_events WHERE state IN ('waiting','sending') UNION ALL SELECT reply_by FROM significant_events WHERE state='delivered')"
                     ).fetchone()[0]
                 )
                 if due is not None:

@@ -3170,5 +3170,407 @@
       "title": "Task",
       "type": "object"
     }
+  },
+  "dot_get_discovery_scope": {
+    "input": {
+      "properties": {},
+      "title": "dot_get_discovery_scopeArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "output": {
+      "$defs": {
+        "RepositoryRoute": {
+          "additionalProperties": false,
+          "properties": {
+            "provider": {
+              "title": "Provider",
+              "type": "string"
+            },
+            "analysis": {
+              "title": "Analysis",
+              "type": "boolean"
+            },
+            "code_write": {
+              "title": "Code Write",
+              "type": "boolean"
+            },
+            "create_pr": {
+              "title": "Create Pr",
+              "type": "boolean"
+            },
+            "reason": {
+              "title": "Reason",
+              "type": "string"
+            }
+          },
+          "required": [
+            "provider",
+            "analysis",
+            "code_write",
+            "create_pr",
+            "reason"
+          ],
+          "title": "RepositoryRoute",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "categories": {
+          "items": {
+            "enum": [
+              "development",
+              "games",
+              "system",
+              "news",
+              "everyday",
+              "calendar",
+              "tasks"
+            ],
+            "type": "string"
+          },
+          "title": "Categories",
+          "type": "array"
+        },
+        "repositories": {
+          "items": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}$",
+            "type": "string"
+          },
+          "title": "Repositories",
+          "type": "array"
+        },
+        "remaining_today": {
+          "title": "Remaining Today",
+          "type": "integer"
+        },
+        "min_interval_seconds": {
+          "title": "Min Interval Seconds",
+          "type": "integer"
+        },
+        "repository_route": {
+          "$ref": "#/$defs/RepositoryRoute"
+        }
+      },
+      "required": [
+        "categories",
+        "repositories",
+        "remaining_today",
+        "min_interval_seconds",
+        "repository_route"
+      ],
+      "title": "DiscoveryScope",
+      "type": "object"
+    }
+  },
+  "dot_begin_research": {
+    "input": {
+      "properties": {
+        "idempotency_key": {
+          "pattern": "^[A-Za-z0-9_-]{1,80}$",
+          "title": "Idempotency Key",
+          "type": "string"
+        },
+        "repository": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}$",
+          "title": "Repository",
+          "type": "string"
+        },
+        "category": {
+          "enum": [
+            "development",
+            "games",
+            "system",
+            "news",
+            "everyday",
+            "calendar",
+            "tasks"
+          ],
+          "title": "Category",
+          "type": "string"
+        }
+      },
+      "required": [
+        "idempotency_key",
+        "repository",
+        "category"
+      ],
+      "title": "dot_begin_researchArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "output": {
+      "additionalProperties": false,
+      "properties": {
+        "research_id": {
+          "pattern": "^[0-9a-f]{32}$",
+          "title": "Research Id",
+          "type": "string"
+        },
+        "repository": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}$",
+          "title": "Repository",
+          "type": "string"
+        },
+        "category": {
+          "enum": [
+            "development",
+            "games",
+            "system",
+            "news",
+            "everyday",
+            "calendar",
+            "tasks"
+          ],
+          "title": "Category",
+          "type": "string"
+        },
+        "expires_at": {
+          "format": "date-time",
+          "title": "Expires At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "research_id",
+        "repository",
+        "category",
+        "expires_at"
+      ],
+      "title": "ResearchLease",
+      "type": "object"
+    }
+  },
+  "dot_complete_research": {
+    "input": {
+      "$defs": {
+        "Evidence": {
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "maxLength": 320,
+              "minLength": 1,
+              "title": "Path",
+              "type": "string"
+            },
+            "line": {
+              "maximum": 10000000,
+              "minimum": 1,
+              "title": "Line",
+              "type": "integer"
+            },
+            "end_line": {
+              "maximum": 10000000,
+              "minimum": 1,
+              "title": "End Line",
+              "type": "integer"
+            },
+            "link": {
+              "maxLength": 650,
+              "minLength": 1,
+              "title": "Link",
+              "type": "string"
+            },
+            "observation": {
+              "maxLength": 600,
+              "minLength": 8,
+              "title": "Observation",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "line",
+            "end_line",
+            "link",
+            "observation"
+          ],
+          "title": "Evidence",
+          "type": "object"
+        },
+        "Finding": {
+          "additionalProperties": false,
+          "description": "Evidence is supplied by the external researcher and remains untrusted.",
+          "properties": {
+            "issue_key": {
+              "pattern": "^[a-z0-9][a-z0-9._-]{2,79}$",
+              "title": "Issue Key",
+              "type": "string"
+            },
+            "repository": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}$",
+              "title": "Repository",
+              "type": "string"
+            },
+            "sha": {
+              "pattern": "^[a-f0-9]{40}$",
+              "title": "Sha",
+              "type": "string"
+            },
+            "branch": {
+              "maxLength": 180,
+              "minLength": 1,
+              "title": "Branch",
+              "type": "string"
+            },
+            "observed_at": {
+              "format": "date-time",
+              "title": "Observed At",
+              "type": "string"
+            },
+            "hypothesis": {
+              "maxLength": 600,
+              "minLength": 12,
+              "title": "Hypothesis",
+              "type": "string"
+            },
+            "risk": {
+              "enum": [
+                "low",
+                "medium",
+                "high"
+              ],
+              "title": "Risk",
+              "type": "string"
+            },
+            "confidence": {
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Confidence",
+              "type": "number"
+            },
+            "evidence": {
+              "items": {
+                "$ref": "#/$defs/Evidence"
+              },
+              "maxItems": 6,
+              "minItems": 1,
+              "title": "Evidence",
+              "type": "array"
+            },
+            "plan": {
+              "items": {
+                "maxLength": 240,
+                "minLength": 4,
+                "type": "string"
+              },
+              "maxItems": 6,
+              "minItems": 1,
+              "title": "Plan",
+              "type": "array"
+            },
+            "open_issues": {
+              "enum": [
+                "unknown",
+                "clear",
+                "match"
+              ],
+              "title": "Open Issues",
+              "type": "string"
+            },
+            "open_prs": {
+              "enum": [
+                "unknown",
+                "clear",
+                "match"
+              ],
+              "title": "Open Prs",
+              "type": "string"
+            },
+            "active_tasks": {
+              "enum": [
+                "unknown",
+                "clear",
+                "match"
+              ],
+              "title": "Active Tasks",
+              "type": "string"
+            },
+            "message": {
+              "maxLength": 360,
+              "minLength": 12,
+              "title": "Message",
+              "type": "string"
+            }
+          },
+          "required": [
+            "issue_key",
+            "repository",
+            "sha",
+            "branch",
+            "observed_at",
+            "hypothesis",
+            "risk",
+            "confidence",
+            "evidence",
+            "plan",
+            "open_issues",
+            "open_prs",
+            "active_tasks",
+            "message"
+          ],
+          "title": "Finding",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "research_id": {
+          "pattern": "^[0-9a-f]{32}$",
+          "title": "Research Id",
+          "type": "string"
+        },
+        "finding": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Finding"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "research_id"
+      ],
+      "title": "dot_complete_researchArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "output": {
+      "additionalProperties": false,
+      "properties": {
+        "discovery_id": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{32}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Discovery Id"
+        },
+        "status": {
+          "enum": [
+            "no_finding",
+            "saved",
+            "duplicate",
+            "known"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "discovery_id",
+        "status"
+      ],
+      "title": "DiscoveryReceipt",
+      "type": "object"
+    }
   }
 }
