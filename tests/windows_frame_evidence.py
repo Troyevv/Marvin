@@ -198,7 +198,13 @@ def record(profile, output, assistant, peer_hwnd):
         ctypes.windll.user32.SetForegroundWindow(wintypes.HWND(hwnd))
         win32gui.SetWindowPos(hwnd, wc.HWND_TOPMOST, left + 50, top + 50,
                               min(960, right-left-120), min(660, bottom-top-90), wc.SWP_SHOWWINDOW)
-        time.sleep(.6)
+        # While the first-opening animation is visible Marvin intentionally
+        # treats the whole caption as client area. Wait for the drag region
+        # before testing the separate maximize and minimize targets.
+        def caption_interactive():
+            point = win32gui.ClientToScreen(hwnd, (50, 23))
+            return win32gui.SendMessage(hwnd, wc.WM_NCHITTEST, 0, win32api.MAKELONG(*point)) == wc.HTCAPTION
+        until(caption_interactive)
         # A real caption click gives the app foreground activation. Drop the
         # temporary test z-order before exercising the taskbar and shell.
         click((left + 100, top + 72))
@@ -213,7 +219,8 @@ def record(profile, output, assistant, peer_hwnd):
         def hit(point):
             return win32gui.SendMessage(hwnd, wc.WM_NCHITTEST, 0, win32api.MAKELONG(*point))
         maximize, minimize = button(1), button(2)
-        assert hit(maximize) == wc.HTMAXBUTTON and hit(minimize) == wc.HTCLIENT
+        info["caption_hits"] = {"maximize": hit(maximize), "minimize": hit(minimize)}
+        assert info["caption_hits"] == {"maximize": wc.HTMAXBUTTON, "minimize": wc.HTCLIENT}, info
         camera.start()
         assert ready.wait(12)
         time.sleep(.7)
