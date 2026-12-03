@@ -1,0 +1,38 @@
+name: Windows installed update and rollback
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/windows-updates.yml'
+      - 'packaging/**'
+      - 'src/marvin/updates/**'
+      - 'src/marvin/runtime.py'
+      - 'src/marvin/ui/qml/UpdateCard.qml'
+permissions:
+  contents: read
+concurrency:
+  group: windows-updates-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  installed:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync --locked --python 3.12
+      - name: Install, update, fail startup and recover on Windows
+        shell: pwsh
+        run: ./packaging/windows-update-test.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Windows-installed-update-evidence
+          path: ${{ runner.temp }}/update-evidence
+          if-no-files-found: warn

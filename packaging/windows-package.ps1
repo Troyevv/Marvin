@@ -50,3 +50,9 @@ $hashes = foreach ($file in @($zip, (Join-Path $OutputDirectory 'REVISION.txt'))
     "$hash  $([IO.Path]::GetFileName($file))"
 }
 $hashes | Set-Content -LiteralPath "$OutputDirectory/SHA256SUMS.txt" -Encoding ascii
+
+if ($env:MARVIN_UPDATE_PUBLIC_KEY -and $Version -notmatch '-acceptance\.') {
+    $installer = Join-Path $env:RUNNER_TEMP 'marvin-installer'
+    & "$PSScriptRoot/windows-installer.ps1" -Bundle $stage -Version $Version -Destination $installer -PublicKey $env:MARVIN_UPDATE_PUBLIC_KEY
+    Copy-Item "$installer/*-Setup.exe", "$installer/*-full.nupkg" $OutputDirectory
+}

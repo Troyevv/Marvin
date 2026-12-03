@@ -304,6 +304,10 @@ class RuntimePanel(QObject):
         self.problem = text
         self.errorChanged.emit()
 
+    @Slot(str, str)
+    def updateAction(self, action, value):
+        self.request("update_action", dict(action=action, value=value), trusted=True)
+
     @Slot()
     def clearError(self):
         self.error("")
@@ -477,6 +481,12 @@ class RuntimePanel(QObject):
         )
 
     def display(self, data):
+        update = data.get("updates", {})
+        if (self.tray and update.get("phase") == "available" and update.get("target")
+                and update["target"] not in {update.get("notified"), getattr(self, "notified_version", "")}):
+            self.notified_version = update["target"]
+            self.tray.showMessage("Обновление Marvin", "Версия " + update["target"] + " доступна в настройках.")
+            self.updateAction("later", "")
         data["modules"] = module_rows(data["modules"])
         if data != self.snapshot:
             self.snapshot = data
@@ -1678,6 +1688,23 @@ def run_panel(channel, access, profile, focus, shutdown, panel_token, opened=Non
     app.setApplicationName("Marvin")
     app.setApplicationVersion(application_version())
     panel = RuntimePanel(channel, access, profile, focus, shutdown, panel_token, opened)
+    if os.environ.get("MARVIN_UPDATE_PROBE"):
+        from marvin.updates import transaction as tx
+        state = tx.read(tx.JOURNAL)
+        if state["nonce"] != os.environ["MARVIN_UPDATE_PROBE"]:
+            raise ValueError("Неверный сеанс обновления")
+        panel.window.setProperty("enabled", False)
+        panel.timer.stop()
+        (tx.WORK / state["id"] / "panel-ready").touch()
+        def await_commit():
+            if not tx.JOURNAL.exists():
+                panel.window.setProperty("enabled", True)
+                panel.timer.start()
+            elif (tx.WORK / state["id"] / "abort").exists() or not multiprocessing.parent_process().is_alive():
+                app.quit()
+            else:
+                QTimer.singleShot(150, await_commit)
+        QTimer.singleShot(150, await_commit)
     try:
         app.exec()
     finally:

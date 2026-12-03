@@ -13,7 +13,7 @@ from zipfile import ZipFile
 
 SHA = re.compile(r"[0-9a-f]{40}")
 BASE_VERSION = re.compile(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}")
-RELEASE_VERSION = re.compile(r"v" + BASE_VERSION.pattern + r"-preview\.[1-9][0-9]*")
+RELEASE_VERSION = re.compile(r"v" + BASE_VERSION.pattern + r"(?:-preview\.[1-9][0-9]*)?")
 CI_PACKAGING = {
     "packaging/windows-acceptance.ps1",
     "packaging/windows-smoke.py",
@@ -186,7 +186,7 @@ def prepare(repo, number, event_sha, notes_file):
     if not BASE_VERSION.fullmatch(base):
         raise ValueError("Expected a numeric major.minor.patch in pyproject.toml")
     sequence = command("git", "rev-list", "--first-parent", "--count", revision).strip()
-    version = f"v{base}-preview.{sequence}"
+    version = f"v{base}" if os.environ.get("RELEASE_CHANNEL") == "Stable" else f"v{base}-preview.{sequence}"
     notes_file.write_text(release_notes(pr, repo, revision, changes), encoding="utf-8")
     print(f"PR #{number}: {version} at {revision}")
     return {"eligible": "true", "revision": revision, "version": version}
@@ -244,9 +244,20 @@ def publish(repo, version, revision, notes_file, directory):
     if not notes_file.read_text(encoding="utf-8").startswith(marker + "\n"):
         raise ValueError("Release notes do not match the merge SHA")
     assets = verified_assets(directory, version, revision)
+    preview = "-preview." in version
+    if (directory / "marvin-update.json").exists() or list(directory.glob("*.nupkg")):
+        manifest = directory / "marvin-update.json"
+        meta = json.loads(manifest.read_bytes())
+        pkg, = directory.glob("*-full.nupkg")
+        setup, = directory.glob("*-Setup.exe")
+        if (meta["version"], meta["revision"], meta["sha256"], meta["size"], meta["filename"]) != (
+            version, revision, digest(pkg), pkg.stat().st_size, pkg.name
+        ):
+            raise ValueError("Signed manifest does not match the release")
+        assets += [setup, pkg, manifest, directory / "marvin-update.json.sig"]
     release = find_release(repo, version)
     if release and (
-        not (release["body"] or "").startswith(marker + "\n") or not release["prerelease"]
+        not (release["body"] or "").startswith(marker + "\n") or release["prerelease"] != preview
     ):
         raise ValueError(f"Existing release {version} is not owned by this build")
     ensure_tag(repo, version, revision, may_create=not release)
@@ -257,7 +268,7 @@ def publish(repo, version, revision, notes_file, directory):
         command(
             "gh", "release", "create", version, "--repo", repo,
             "--verify-tag", "--target", revision, "--title", f"Marvin {version}",
-            "--notes-file", str(notes_file), "--draft", "--prerelease", "--latest=false",
+            "--notes-file", str(notes_file), "--draft", "--prerelease" if preview else "--prerelease=false", "--latest=false" if preview else "--latest",
         )
 
     # A failed upload leaves a draft. A retry can replace its incomplete set.
@@ -265,14 +276,14 @@ def publish(repo, version, revision, notes_file, directory):
             *(str(path) for path in assets))
     draft = find_release(repo, version)
     expected = {path.name: f"sha256:{digest(path)}" for path in assets}
-    if (not draft or not draft["draft"] or not draft["prerelease"]
+    if (not draft or not draft["draft"] or draft["prerelease"] != preview
             or not (draft["body"] or "").startswith(marker + "\n")
             or {asset["name"]: asset["digest"] for asset in draft["assets"]} != expected):
         raise ValueError("The draft does not contain the verified release assets")
     ensure_tag(repo, version, revision, may_create=False)
     command(
         "gh", "release", "edit", version, "--repo", repo,
-        "--draft=false", "--prerelease", "--latest=false",
+        "--draft=false", "--prerelease" if preview else "--prerelease=false", "--latest=false" if preview else "--latest",
     )
     print(f"Published {version} at {revision}")
 

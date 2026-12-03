@@ -484,6 +484,7 @@ ColumnLayout {
                 Layout.preferredWidth: 447
                 Layout.alignment: Qt.AlignTop
                 spacing: 18
+                UpdateCard { Layout.fillWidth: true; visible: !!panel.state.updates?.enabled }
                 Card {
                     Layout.fillWidth: true
                     Layout.preferredWidth: 447

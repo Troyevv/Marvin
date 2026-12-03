@@ -9,6 +9,11 @@ on:
         description: 'Номер PR, уже слитого в main'
         required: true
         type: string
+      channel:
+        description: Канал выпуска
+        type: choice
+        options: [Preview, Stable]
+        default: Preview
       publish:
         description: 'Опубликовать после проверки (иначе только артефакт Actions)'
         required: true
@@ -44,6 +49,7 @@ jobs:
         id: plan
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_CHANNEL: ${{ inputs.channel || 'Preview' }}
           PR_NUMBER: ${{ inputs.pr_number }}
           EVENT_MERGE_SHA: ${{ github.event_name == 'push' && github.event.after || '' }}
         run: |
@@ -94,7 +100,16 @@ jobs:
         with:
           name: ${{ needs.build.outputs.artifact }}
           path: release
-      - name: Verify assets and publish the prerelease
+      - name: Sign update manifest for the trusted build
+        if: vars.MARVIN_UPDATE_PUBLIC_KEY != ''
+        env:
+          MARVIN_SIGNING_KEY: ${{ secrets.MARVIN_UPDATE_SIGNING_KEY }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          REVISION: ${{ needs.prepare.outputs.revision }}
+        run: |
+          python -m pip install 'cryptography==51.0.0'
+          python packaging/update-manifest.py release "$VERSION" "$REVISION" release/release-notes.md
+      - name: Verify assets and publish the release
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.prepare.outputs.version }}

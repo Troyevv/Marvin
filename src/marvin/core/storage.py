@@ -47,7 +47,7 @@ def snapshot(db, path):
 
 
 class Store:
-    def __init__(self, profile: Path, name: str):
+    def __init__(self, profile: Path, name: str, *, migration_backup=True):
         if sql.sqlite_version_info < (3, 51, 3):
             raise RuntimeError(
                 f"Требуется SQLite 3.51.3+; обнаружена {sql.sqlite_version}"
@@ -73,7 +73,7 @@ class Store:
             self.db.execute("pragma synchronous=FULL")
             if name == "edgpt":
                 self.db.execute("pragma foreign_keys=ON")
-            if migrate_id or (version and version < len(migrations)):
+            if migration_backup and (migrate_id or (version and version < len(migrations))):
                 snapshot(
                     self.db,
                     profile

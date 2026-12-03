@@ -19,6 +19,8 @@ import pysqlite3
 import uvicorn
 from PySide6.QtCore import QCoreApplication, QLockFile
 
+from .updates import transaction as update_tx
+from .updates.service import Updates
 from .core import ipc
 from .core.component import Components
 from .core.config import load, prepare_profile, save
@@ -90,6 +92,8 @@ class Management:
         self.settings = load(profile)
         self.last_prune = 0
         self.closing = False
+        self.maintenance = False
+        self.active_requests = 0
         self.active = asyncio.Lock()
         self.transitions = {}
         self.connecting = None
@@ -223,12 +227,28 @@ class Management:
         return data
 
     async def handle(self, cmd):
-        if self.closing:
+        if self.closing or self.maintenance and cmd.op not in {"status", "update_action"}:
             raise ValueError("runtime_stopping")
         async with self.active:
             if self.closing:
                 raise ValueError("runtime_stopping")
             return await self.dispatch(cmd)
+
+    def update_blocker(self):
+        if self.active.locked() or self.transitions or self.active_requests:
+            return "активный запрос Marvin"
+        if self.components.worker and self.components.worker.is_alive():
+            return "установка машинного компонента"
+        if self.windows.current and self.windows.current.lock.locked():
+            return "локальное действие в панели"
+        def pending(db):
+            job = db.execute("SELECT kind FROM jobs WHERE state IN ('queued','running') LIMIT 1").fetchone()
+            if job:
+                return "задача " + job[0]
+            if db.execute("SELECT 1 FROM operations WHERE state IN ('approved','running','awaiting_approval') LIMIT 1").fetchone():
+                return "решение по системной операции"
+            return ""
+        return self.jobs.core.run(pending)
 
     async def configure_module(self, name, running):
         try:
@@ -259,6 +279,9 @@ class Management:
             if not hasattr(codex, "connection_view"):
                 raise ValueError("source_unavailable")
         match cmd.op:
+            case "update_action":
+                self.updates.action(cmd.action, cmd.value)
+                return {}
             case "dot_panel":
                 if not self.dot:
                     raise ValueError("source_unavailable")
@@ -286,6 +309,7 @@ class Management:
                     ]
                 )
                 return {
+                    "updates": self.updates.view.copy(),
                     "retention": await asyncio.to_thread(history.settings),
                     "storage": sizes,
                     "pid": os.getpid(),
@@ -525,12 +549,33 @@ async def run(profile, headless, port):
                     module.registration_error = type(exc).__name__
                     module.state, module.error = "degraded", module.registration_error
                     access.module(module.manifest.name, False)
+        module_app = app
+
+        async def protected_app(scope, receive, send):
+            if scope["type"] != "http":
+                return await module_app(scope, receive, send)
+            if management.maintenance:
+                await send({"type": "http.response.start", "status": 503, "headers": []})
+                await send({"type": "http.response.body", "body": b"Marvin is updating"})
+                return
+            management.active_requests += 1
+            try:
+                await module_app(scope, receive, send)
+            finally:
+                management.active_requests -= 1
+
         server = uvicorn.Server(
             uvicorn.Config(
-                app, log_level="warning", access_log=False, timeout_graceful_shutdown=4
+                protected_app, log_level="warning", access_log=False, timeout_graceful_shutdown=4
             )
         )
         saved = await asyncio.to_thread(registry.settings)
+        # A candidate must prove it can load every store and the actual Qt panel
+        # before collectors, network clients, workers or local approvals are enabled.
+        if os.environ.get("MARVIN_UPDATE_PROBE"):
+            if set(stores) != set(SCHEMAS):
+                raise RuntimeError("Часть баз данных недоступна")
+            await verify_update_start(profile, windows)
         await jobs.start()
         stack.push_async_callback(jobs.stop)
         for name in registry.modules:
@@ -539,6 +584,8 @@ async def run(profile, headless, port):
         tunnel = Tunnel(profile, port, os.environ.pop("CONTROL_PLANE_API_KEY", ""))
         windows.tunnel = tunnel
         management = Management(profile, server, windows, tunnel, registry, jobs)
+        management.updates = Updates(management, port)
+        stack.push_async_callback(management.updates.close)
         management.dot, management.requests = dot, requests
         if requests:
             requests.route = requests.briefings.route = lambda: management.settings.route
@@ -569,6 +616,47 @@ async def run(profile, headless, port):
                 await asyncio.gather(*(task for _, task in management.transitions.values()))
 
 
+async def verify_update_start(profile, windows):
+    state = update_tx.read(update_tx.JOURNAL)
+    nonce = os.environ["MARVIN_UPDATE_PROBE"]
+    if profile != update_tx.PROFILE or state["nonce"] != nonce or state["phase"] != "probe":
+        raise RuntimeError("Неверная транзакция проверки запуска")
+    txn = update_tx.WORK / state["id"]
+    async def probe_status(cmd):
+        if cmd.op != "status":
+            raise ValueError("runtime_busy")
+        return {"nonce": nonce}
+    probe = ipc.Server(profile, probe_status)
+    await asyncio.to_thread(probe.start)
+    try:
+        status = await asyncio.to_thread(ipc.request, profile, "status")
+        if status != {"nonce": nonce}:
+            raise RuntimeError("Ошибка проверки IPC")
+        await asyncio.to_thread(windows.open)
+        for _ in range(200):
+            if (txn / "panel-ready").is_file() and windows.is_alive():
+                break
+            if not windows.is_alive() or (txn / "abort").exists():
+                raise RuntimeError("Не запустилось окно Marvin")
+            await asyncio.sleep(.1)
+        else:
+            raise RuntimeError("Окно не подтвердило готовность")
+        (txn / "ready").write_text(nonce)
+        for _ in range(900):
+            if (txn / "abort").exists():
+                raise RuntimeError("Установка отменена")
+            if not update_tx.JOURNAL.exists():
+                if update_tx.read(update_tx.WORK / "installed.json")["sha256"] == state["new"]["sha256"]:
+                    break
+                raise RuntimeError("Обновление отозвано")
+            await asyncio.sleep(.1)
+        else:
+            raise RuntimeError("Координатор не подтвердил установку")
+    finally:
+        await asyncio.to_thread(probe.close)
+    os.environ.pop("MARVIN_UPDATE_PROBE", None)
+
+
 def default_profile(dev):
     from hashlib import sha256
 
@@ -596,7 +684,19 @@ def main():
     args = parser.parse_args()
     if not 1 <= args.port <= 65535:
         parser.error("invalid MCP port")
-    profile = (args.profile or default_profile(args.dev)).resolve()
+    managed = update_tx.installed()
+    profile = (args.profile or (update_tx.PROFILE if managed and not args.dev else default_profile(args.dev))).resolve()
+    if profile.is_relative_to(update_tx.WORK) or (
+        profile.is_relative_to(update_tx.PROFILE.parent) and (not managed or args.dev or profile != update_tx.PROFILE)
+    ) or (args.dev and profile == default_profile(False).resolve()):
+        parser.error("Установленный и dev-профили должны быть раздельными")
+    if args.dev:
+        os.environ["MARVIN_DEV_RUN"] = "1"
+    if managed and profile == update_tx.PROFILE:
+        if update_tx.JOURNAL.exists() and not os.environ.get("MARVIN_UPDATE_PROBE"):
+            update_tx.restart_pending()
+            return
+        update_tx.first_profile(default_profile(False))
     app = QCoreApplication.instance() or QCoreApplication([])
     prepare_profile(profile)
     if args.audit is not None:

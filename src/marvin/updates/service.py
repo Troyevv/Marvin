@@ -1,0 +1,150 @@
+import asyncio
+import logging
+import os
+import random
+import threading
+import time
+from datetime import datetime
+
+import httpx
+from cryptography.exceptions import InvalidSignature
+
+from marvin.core.config import atomic_write, prepare_profile
+from marvin.version import application_version
+from . import transaction as tx
+from .feed import MANIFEST, client, discover, download
+
+
+class Updates:
+    def __init__(self, management, port):
+        self.host = management
+        self.port = port
+        self.enabled = tx.installed() and management.profile == tx.PROFILE and not os.environ.get("MARVIN_DEV_RUN")
+        self.offer = None
+        self.task = None
+        self.timer = None
+        self.cancel = threading.Event()
+        self.view = dict(enabled=self.enabled, current=application_version(), phase="idle", channel="Stable",
+                         message="", received=0, total=0, changes=[], target="", consent="", checked="", notified="")
+        if self.enabled:
+            prepare_profile(tx.WORK)
+            self.path = tx.WORK / "preferences.json"
+            self.preferences = tx.read(self.path) if self.path.exists() else {}
+            self.view.update(channel=self.preferences.get("channel", "Stable"), notified=self.preferences.get("notified", ""))
+            if (tx.WORK / "result.json").exists():
+                self.view["message"] = tx.read(tx.WORK / "result.json")["message"]
+            self.timer = asyncio.create_task(self.schedule())
+
+    async def schedule(self):
+        await asyncio.sleep(random.uniform(5, 25))
+        while True:
+            if not self.task or self.task.done():
+                self.launch(self.check())
+                await self.task
+            await asyncio.sleep(getattr(self, "retry", 12 * 3600))
+
+    def launch(self, coroutine):
+        self.task = asyncio.create_task(self.guard(coroutine))
+
+    async def guard(self, operation):
+        try:
+            await operation
+        except Exception as exc:
+            logging.getLogger(__name__).warning("Update failed: %s", type(exc).__name__)
+            if isinstance(exc, InvalidSignature):
+                message = "Подпись обновления не прошла проверку."
+            elif isinstance(exc, httpx.HTTPStatusError):
+                message = f"GitHub вернул HTTP {exc.response.status_code}."
+                delay = exc.response.headers.get("Retry-After", "")
+                self.retry = max(900, min(int(delay), 86400)) if delay.isdigit() else 3600
+            elif isinstance(exc, httpx.HTTPError):
+                message = "Не удалось связаться с GitHub. Проверьте соединение."
+                self.retry = 1800
+            else:
+                message = str(exc) or "Не удалось проверить выпуск."
+            self.view.update(phase="error", message=message)
+
+    async def check(self):
+        self.view.update(phase="checking", message="Проверяем GitHub Releases", target="", consent="", changes=[])
+        self.offer = None
+        def fetch():
+            with client() as http:
+                return discover(http, self.view["current"], self.view["channel"], (tx.CURRENT / "update-key.txt").read_bytes())
+        self.offer = await asyncio.to_thread(fetch)
+        self.view["checked"] = datetime.now().astimezone().strftime("%d.%m %H:%M")
+        self.retry = 12 * 3600
+        if not self.offer:
+            self.view.update(phase="current", message="Доступных обновлений нет")
+            return
+        release = self.offer[0]
+        failed = (tx.WORK / "result.json")
+        if failed.exists() and tx.read(failed).get("failed") == release.sha256:
+            self.view.update(phase="error", message="Эта версия ранее не прошла проверку запуска")
+            return
+        self.view.update(phase="available", message="Доступно обновление", target=release.version,
+                         consent=release.sha256, changes=release.changes, total=release.size, received=0)
+
+    def action(self, operation, value):
+        if not self.enabled:
+            raise ValueError("Обновление доступно в установленном Marvin")
+        if operation == "cancel":
+            self.cancel.set()
+            return
+        if operation == "later":
+            self.preferences["notified"] = self.view["target"]
+            self.view["notified"] = self.view["target"]
+            tx.write(self.path, self.preferences)
+            return
+        if self.task and not self.task.done():
+            return
+        if operation == "channel":
+            if value not in {"Stable", "Preview"}:
+                raise ValueError("Неизвестный канал")
+            self.view["channel"] = self.preferences["channel"] = value
+            tx.write(self.path, self.preferences)
+        if operation in {"check", "channel"}:
+            self.launch(self.check())
+        elif operation == "install":
+            if not self.offer or not self.view["consent"] or value != self.view["consent"]:
+                raise ValueError("Предложение изменилось, проверьте обновления снова")
+            self.cancel.clear()
+            self.launch(self.install())
+
+    async def install(self):
+        release, raw, sig = self.offer
+        prepare_profile(tx.CACHE)
+        self.view.update(phase="download", received=0, message="Скачивание пакета")
+        def fetch():
+            with client() as http:
+                return download(http, release, tx.CACHE, lambda n: self.view.update(received=n), self.cancel)
+        await asyncio.to_thread(fetch)
+        atomic_write(tx.CACHE / MANIFEST, raw)
+        atomic_write(tx.CACHE / (MANIFEST + ".sig"), sig)
+        self.view.update(phase="waiting", message="Проверяем активные задачи")
+        deadline = time.monotonic() + 120
+        while not self.cancel.is_set():
+            # No await between closing admission and taking the queue snapshot.
+            self.host.maintenance = True
+            try:
+                busy = self.host.update_blocker()
+                if not busy:
+                    self.view.update(phase="prepare", message="Подготовка резервной копии")
+                    await asyncio.to_thread(tx.start, release, self.port)
+                    self.host.closing = True
+                    self.host.server.should_exit = True
+                    return
+            finally:
+                if not self.host.closing:
+                    self.host.maintenance = False
+            self.view["message"] = "Ожидаем: " + busy
+            if time.monotonic() >= deadline:
+                break
+            await asyncio.sleep(1)
+        self.view.update(phase="available", message="Установка отложена")
+
+    async def close(self):
+        self.cancel.set()
+        if self.timer:
+            self.timer.cancel()
+        if self.task and not self.task.done():
+            await asyncio.gather(self.task, return_exceptions=True)
