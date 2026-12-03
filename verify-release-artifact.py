@@ -2,6 +2,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -24,7 +25,7 @@ package, = directory.glob('*-full.nupkg')
 with setup.open('rb') as stream:
     assert stream.read(2) == b'MZ'
 with ZipFile(package) as bundle:
-    v, = [n for n in bundle.namelist() if n.startswith('lib/') and n.endswith('/VERSION.txt')]
+    v, = [n for n in bundle.namelist() if re.fullmatch(r'lib/[^/]+/VERSION\.txt', n)]
     prefix = v.removesuffix('VERSION.txt')
     assert bundle.read(v).decode().strip() == version
     assert bundle.read(prefix+'REVISION.txt').decode().strip() == revision
