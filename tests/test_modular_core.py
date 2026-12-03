@@ -43,6 +43,18 @@ class Compatibility(unittest.TestCase):
             self.open(self.catalog).require("example.read")
         self.assertIn('"extension":17', (self.profile / "access-policy.json").read_text())
 
+    def test_grant_identity_survives_restart_but_not_regrant(self):
+        access = self.open(self.catalog)
+        access.set_policy("example.read", "always")
+        original = access.grant_identity("example.read")
+        access = self.open(self.catalog)
+        self.assertEqual(access.grant_identity("example.read"), original)
+        access.set_policy("example.read", "denied")
+        with self.assertRaises(ValueError):
+            access.grant_identity("example.read")
+        access.set_policy("example.read", "always")
+        self.assertNotEqual(access.grant_identity("example.read"), original)
+
     def test_contract_change_denies_old_approval(self):
         for changed in (replace(self.example, name="other"), replace(self.example,
                 permissions=(replace(self.example.permissions[0], revision=2),))):

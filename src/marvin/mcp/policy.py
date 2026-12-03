@@ -2,6 +2,7 @@
 
 import hashlib
 import os
+from uuid import uuid4
 from pathlib import Path
 
 from pydantic import ConfigDict, Field
@@ -31,6 +32,7 @@ class GrantPolicy(Model):
 
 class ModulePolicy(Model):
     model_config = ConfigDict(extra="allow")
+    grant_ids: dict[str, str] = Field(default_factory=dict)
     bindings: dict[str, str] = Field(default_factory=dict)
     version: int = Field(strict=True, ge=2, le=3)
     base_revision: str | None
@@ -135,6 +137,7 @@ class PolicyFiles:
                 version=3,
                     **(self.saved.model_extra or {} if self.saved else {}),
                 base_revision=self.revision,
+                grant_ids={g: (self.saved.grant_ids.get(g) if self.saved and g in self.allowed else None) or uuid4().hex for g in extensions},
                 allowed=sorted(extensions),
                 bindings={g: self.bindings[g] for g in extensions},
                 inactive=sorted(inactive),

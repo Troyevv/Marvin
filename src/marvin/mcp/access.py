@@ -1,6 +1,7 @@
 """Named session rights shared with the spawned panel under one epoch and lock."""
 
 import logging
+from uuid import uuid4
 import multiprocessing as mp
 from pathlib import Path
 
@@ -17,6 +18,7 @@ MODULES = tuple(name for name in CATALOG.modules if name != "core")
 
 class LocalAccess:
     def __init__(self, profile: Path | None = None, catalog=CATALOG):
+        self.session_id = uuid4().hex
         self.catalog = catalog
         self.policy_file = profile / "access-policy.json" if profile else None
         ctx = mp.get_context("spawn")
@@ -37,6 +39,22 @@ class LocalAccess:
             except (OSError, ValidationError) as exc:
                 self.policy_problem = "Политика доступа недоступна. Проверьте файлы политики в профиле."
                 logging.getLogger(__name__).warning("%s (%s)", self.policy_problem, type(exc).__name__)
+
+    def grant_identity(self, grant):
+        """Bind a receiver lease to a live grant. A new grant cannot inherit a revoked lease."""
+        with self.lock:
+            epoch = self.require(grant)
+            if self.policy_file and self.permanent[grant].value:
+                policy = PolicyFiles(self.policy_file, self.catalog.bindings)
+                if grant not in policy.allowed:
+                    raise ValueError("permission_denied")
+                if not policy.saved or grant not in policy.saved.grant_ids:
+                    # Pre-identity extension policy. Materialize only existing approvals.
+                    policy.save(policy.allowed)
+                    policy = PolicyFiles(self.policy_file, self.catalog.bindings)
+                if policy.saved and grant in policy.saved.grant_ids:
+                    return policy.saved.grant_ids[grant]
+            return f"{self.session_id}:{epoch}"
 
     def write_policy(self, allowed, reviewed=None):
         if self.policy_problem:
