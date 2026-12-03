@@ -275,7 +275,7 @@ def check():
                     "active": active,
                     "partial": "Начало ответа",
                     "models": [{"id": "test-provider", "default": True, "efforts": ["high"]}],
-                    "limits": {"primary": {"usedPercent": 0, "windowDurationMins": 60}},
+                    "limits": {"primary": {"usedPercent": 9, "windowDurationMins": 60}},
                     "limit_buckets": {"other": {"secondary": {"usedPercent": 100}}},
                     "tasks": tasks,
                 }
@@ -286,7 +286,10 @@ def check():
                 QTest.qWait(70)
                 assert visible_text(page).count("Сессия " + codex_session[:8]) == 1
                 assert "Время сброса не предоставлено" in visible_text(page)
-                assert visible_text(page).count("0%") == 1
+                for profile in ("marvin", "covas"):
+                    p.preference("assistant", profile)
+                    QTest.qWait(40)
+                    assert "Доступно 91%" in visible_text(page), visible_text(page)
                 with patch.object(p, "request") as requests:
                     click(w, "codexEffort-1")
                     assert any(call.args[:2] == ("codex_selection", {"model": "", "effort": "high"})

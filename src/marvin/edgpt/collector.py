@@ -130,7 +130,7 @@ def sidecar(db, source, path, verify=False):
             "SELECT available,modified_ns,size,revision,observed FROM source_health WHERE source='Status.json'"
         ).fetchone()
         if old_health and tuple(old_health)[:3] == values:
-            return available, old_health[3], old_health[4]
+            return available, old_health[3], now()
         revision = old_health[3] + 1 if old_health else 1
         observed = now()
         db.execute(
@@ -389,7 +389,7 @@ class Collector:
         sources = [
             dict(row)
             for row in db.execute(
-                """SELECT s.name,s.observed_at,s.status,o.source_time,s.latest
+                """SELECT s.name,s.observed_at,s.status,o.source_time,o.observed_at AS processed_at,s.latest
                FROM sidecars s LEFT JOIN observations o ON o.seq=s.latest WHERE s.source=? ORDER BY s.name""",
                 (self.source,),
             )

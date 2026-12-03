@@ -154,6 +154,13 @@ ColumnLayout {
                 text: panel.dot.briefing_subscription?.pending_url || (panel.dot.briefing_subscription?.subscribed
                       ? "Получатель · " + panel.dot.briefing_subscription.receiver_host
                       : "В Dot выберите событие marvin.briefing.requested. Здесь появится адрес для подтверждения.") }
+            Txt { visible: !page.accessPage; Layout.fillWidth: true
+                text: (Categories.subscriptionStates[panel.dot.briefing_subscription?.state] || "") + (panel.dot.briefing_subscription?.missing_permission ? " · dot_events" : "") }
+            Txt { visible: !page.accessPage && !!panel.dot.generation?.state; Layout.fillWidth: true
+                text: "Последний запрос формирования · " + (panel.dot.generation?.state || "") }
+            Repeater { model: page.accessPage ? [] : (panel.dot.briefing_subscription?.registration || []).slice(0, 4)
+                Txt { required property var modelData; Layout.fillWidth: true; size: 13
+                    text: new Date(modelData.at).toLocaleTimeString() + " · " + (Categories.registration[modelData.stage] || modelData.stage) + " " + modelData.detail } }
             MarvinButton {
                 visible: !page.accessPage && !!panel.dot.briefing_subscription?.pending_url
                 text: "Разрешить получение запросов брифинга"; glyph: "shield-check"

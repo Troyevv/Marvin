@@ -52,14 +52,14 @@ ColumnLayout {
             subtitle: m.description || ""
         }
         Badge {
-            text: m.state === "degraded" ? "Ошибка" : m.state === "running" ? "● Активен" : "Отключён"
+            text: m.state === "stopping" ? "Отключается…" : m.state === "starting" ? "Включается…" : m.state === "degraded" ? "Ошибка" : m.state === "running" ? "● Активен" : "Отключён"
             ink: m.state === "running" ? Theme.green : Theme.muted
         }
         Switcher {
             objectName: "moduleDetailSwitch"
             label: m.builtin ? "Активировать подсистему" : "Включить модуль"
             checked: detail.ed ? !!m.collecting : m.state === "running"
-            enabled: !panel.action
+            enabled: !panel.action && !["starting", "stopping"].includes(m.state)
             onClicked: panel.module(shell.moduleId, detail.ed ? !m.collecting : m.state !== "running")
         }
     }

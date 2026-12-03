@@ -180,7 +180,7 @@ def display_links(card):
 
 
 def observation_limits(db, cards, *, publishing=False):
-    """Freeze the shortest cited source lifetime at publication, before journal retention."""
+    """Freeze the cited samples and their measurement series at publication, before journal retention."""
     limits = {}
     for card in cards:
         ids = card.get("event_ids", [])
@@ -189,7 +189,7 @@ def observation_limits(db, cards, *, publishing=False):
         sources = []
         for eid in ids:
             row = db.execute(
-                """SELECT observed, observed + ttl AS expires, summary FROM events WHERE category=? AND event_id=?
+                """SELECT event_id, source, kind, observed, observed + ttl AS expires, summary FROM events WHERE category=? AND event_id=?
                    ORDER BY revision DESC LIMIT 1""",
                 (card["category"], eid),
             ).fetchone()
@@ -406,7 +406,16 @@ class Service:
                         saved = limits[card["category"]]
                         if isinstance(saved, list):
                             card["observations"] = saved
-                            deadlines = [source["expires"] for source in saved]
+                            # Historical samples of one metric only bound its latest point.
+                            # Legacy rows without a series key retain individual deadlines.
+                            latest = {}
+                            for index, sample in enumerate(saved):
+                                series = (sample.get("source"), sample.get("kind"))
+                                if None in series or sample["observed"] is None:
+                                    series = index
+                                if series not in latest or sample["observed"] >= latest[series]["observed"]:
+                                    latest[series] = sample
+                            deadlines = [point["expires"] for point in latest.values()]
                             card["source_deadline"] = (
                                 None if None in deadlines else min(deadlines)
                             )

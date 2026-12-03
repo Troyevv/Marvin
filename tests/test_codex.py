@@ -207,6 +207,39 @@ class AdapterTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "permission_denied"):
             await self.module.analyze(frame, request_key="recipient", prompt="describe")
 
+    async def test_gateway_desktop_to_codex_large_frame(self):
+        from datetime import UTC, datetime
+        from unittest.mock import AsyncMock
+        from marvin.desktop.service import DesktopCapture
+        from test_desktop_capture import fixture
+
+        self.module.providers = VisionProviders()
+        self.module.providers.register(self.module)
+        self.access.configure({"desktop_capture", "codex"})
+        self.window.call.return_value = True
+        capture = self.probe.desktop = DesktopCapture(self.window, self.probe.check)
+        capture.inventory = AsyncMock(return_value=fixture())
+        bitmap = QImage(os.urandom(640 * 480 * 4), 640, 480, QImage.Format.Format_RGBA8888).copy()
+        self.assertTrue(bitmap.save(str(self.root / "expected.png"), "PNG"))
+        png = (self.root / "expected.png").read_bytes()
+        self.assertGreater(len(png), 256 * 1024)
+        capture.acquire = AsyncMock(return_value=(png, [datetime.now(UTC)], {}))
+        await self.module.inspect()
+        args = dict(idempotency_key="one-screen", prompt="Describe this screen", target={"kind": "primary"})
+        reply = await self.gateway.call_tool("codex_analyze_screenshot", args)
+        receipt = reply[1]["data"]
+        job = await self.finish(receipt)
+        self.assertEqual(job["state"], "succeeded", job)
+        self.assertEqual(job["result"]["text"], "single permitted frame")
+        self.assertEqual(job["result"]["snapshot"]["png_bytes"], len(png))
+        self.assertTrue(job["result"]["rich_response"]["blocks"])
+        self.assertIn("Codex", self.window.call.call_args.args[2]["recipient"])
+        self.assertEqual((await self.gateway.call_tool("codex_analyze_screenshot", args))[1]["data"], receipt)
+        capture.acquire.assert_awaited_once()
+        self.access.set_grant("desktop_capture", False)
+        with self.assertRaisesRegex(ValueError, "permission_denied"):
+            await self.module.status(receipt["task_id"])
+
     async def test_provider_selection_deadline_and_provenance(self):
         providers = VisionProviders()
         providers.register(self.module)

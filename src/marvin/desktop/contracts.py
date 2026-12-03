@@ -88,6 +88,7 @@ Target = Annotated[
 
 
 class Inventory(Frozen):
+    skipped_windows: int = 0
     displays: list[Display]
     windows: list[Window]
 

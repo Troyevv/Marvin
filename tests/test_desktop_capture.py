@@ -128,6 +128,12 @@ class CapturePolicy(IsolatedAsyncioTestCase):
         self.gateway = create_server(self.probe)
         self.args = {"target": {"kind": "foreground_window"}}
 
+    async def test_skipped_windows_are_partial(self):
+        self.service.inventory.return_value = fixture().model_copy(update={"skipped_windows": 2})
+        reply = await self.gateway.call_tool("desktop_list_windows", {})
+        self.assertEqual(reply[1]["meta"]["completeness"], "partial")
+        self.assertIn("windows_unavailable:2", reply[1]["meta"]["limitations"])
+
     async def test_response_modes_catalogue_and_private_history(self):
         schemas = {t.name: t for t in await self.gateway.list_tools()}
         self.assertIn("desktop_list_displays", schemas)

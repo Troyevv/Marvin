@@ -91,6 +91,7 @@ class Management:
         self.last_prune = 0
         self.closing = False
         self.active = asyncio.Lock()
+        self.transitions = {}
         self.connecting = None
         self.cancel = threading.Event()
         self.wake_monitor = asyncio.Event()
@@ -176,13 +177,20 @@ class Management:
                 raise ValueError("module_disabled")
             await asyncio.to_thread(briefings.request, True)
             briefings.wake.set()
-        elif cmd.action == "approve_briefing":
-            briefings.approve(cmd.key)
-            briefings.wake.set()
+        elif cmd.action in {"approve_briefing", "approve_callback"}:
+            if not self.windows.access.enabled("dot"):
+                raise ValueError("module_disabled")
+            try:
+                self.windows.access.require("dot_events")
+            except ValueError:
+                raise ValueError("Требуется разрешение dot_events") from None
+            if cmd.action == "approve_callback":
+                self.requests.approve(cmd.key)
+            else:
+                briefings.approve(cmd.key)
+                briefings.wake.set()
         elif cmd.action == "forget_briefing":
             briefings.reset()
-        elif cmd.action == "approve_callback":
-            self.requests.approve(cmd.key)
         data = await asyncio.to_thread(
             self.dot.local_snapshot, cmd.key if cmd.action == "read" else None
         )
@@ -204,6 +212,12 @@ class Management:
         data["tunnel_version"] = (self.observed or {}).get("client_version")
         data["callback_route"] = self.settings.route.mode
         data.update(self.requests.describe())
+        if self.windows.access.enabled("dot"):
+            try:
+                self.windows.access.require("dot_events")
+            except ValueError:
+                data["missing_permission"] = "dot_events"
+                data["briefing_subscription"]["missing_permission"] = "dot_events"
         return data
 
     async def handle(self, cmd):
@@ -213,6 +227,24 @@ class Management:
             if self.closing:
                 raise ValueError("runtime_stopping")
             return await self.dispatch(cmd)
+
+    async def configure_module(self, name, running):
+        try:
+            await self.registry.configure(name, running)
+        except Exception as exc:
+            module = self.registry.modules[name]
+            self.windows.access.module(name, False)
+            module.state, module.error = "degraded", type(exc).__name__
+            logging.getLogger(__name__).exception("Module transition failed: %s", name)
+        finally:
+            self.transitions.pop(name, None)
+
+    def module_status(self, module):
+        status = self.registry.health(module)
+        pending = self.transitions.get(module.manifest.name)
+        if pending:
+            status["state"] = "starting" if pending[0] else "stopping"
+        return status
 
     async def dispatch(self, cmd):
         if hasattr(cmd, "panel_token") and (
@@ -265,7 +297,7 @@ class Management:
                     if self.server.started and not self.server.should_exit
                     else "starting",
                     "tunnel": tunnel,
-                    "modules": [self.registry.health(m) for m in self.registry.modules.values()],
+                    "modules": [self.module_status(m) for m in self.registry.modules.values()],
                     "counts": await asyncio.to_thread(
                         self.jobs.core.run,
                         lambda db: {
@@ -371,6 +403,14 @@ class Management:
                     self.jobs.operations.history, cmd.cursor, cmd.limit
                 )
             case "module":
+                module = self.registry.modules.get(cmd.name)
+                if module is None:
+                    raise ValueError("unsupported")
+                previous = self.transitions.get(cmd.name)
+                if previous:
+                    if previous[0] == cmd.running and not cmd.wait:
+                        return self.module_status(module)
+                    await asyncio.shield(previous[1])
                 if (
                     cmd.name == "dot"
                     and not cmd.running
@@ -378,6 +418,12 @@ class Management:
                 ):
                     self.requests.reset()
                     self.requests.briefings.reset()
+                if not getattr(cmd, "wait", True):
+                    if not cmd.running:
+                        self.windows.access.module(cmd.name, False)
+                    task = asyncio.create_task(self.configure_module(cmd.name, cmd.running))
+                    self.transitions[cmd.name] = (cmd.running, task)
+                    return self.module_status(module)
                 return await self.registry.configure(cmd.name, cmd.running)
             case "operation_decide":
                 await asyncio.to_thread(
@@ -515,7 +561,7 @@ async def run(profile, headless, port):
             await serving
             # A caller timeout must not tear down storage while its native operation is in flight.
             async with management.active:
-                pass
+                await asyncio.gather(*(task for _, task in management.transitions.values()))
 
 
 def default_profile(dev):

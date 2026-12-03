@@ -49,13 +49,28 @@ class Snapshot(BaseModel):
     device_pixel_ratio: float
 
 
+class TaskId(BaseModel):
+    task_id: str
+
+
+class JobState(BaseModel):
+    id: str
+    kind: str
+    state: str
+    checkpoint: int
+    total: int
+    updated: str
+    result: dict | list | str | None
+    error: str | None
+
+
 class Metadata(BaseModel):
     source: str
     source_time: str | None
     observed_at: str | None
     generated_at: str
     revision: str | None
-    completeness: Literal["complete"]
+    completeness: Literal["complete", "partial"]
     limitations: list[str]
 
 
@@ -306,7 +321,7 @@ def create_server(
 
 
         @mcp.guarded("jobs", annotations=WRITE)
-        async def marvin_verify_storage(idempotency_key: Key) -> Result[dict]:
+        async def marvin_verify_storage(idempotency_key: Key) -> Result[TaskId]:
             """Queue a local integrity check; poll its task ID after reconnecting."""
             epoch = probe.check("jobs")
 
@@ -324,7 +339,7 @@ def create_server(
         @mcp.guarded("jobs", annotations=READ)
         async def marvin_get_task(
             task_id: Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")],
-        ) -> Result[dict]:
+        ) -> Result[JobState]:
             """Read progress and result of a storage check submitted through MCP."""
             epoch = probe.check("jobs")
             task = await anyio.to_thread.run_sync(
@@ -336,7 +351,7 @@ def create_server(
         @mcp.guarded("jobs", annotations=WRITE)
         async def marvin_cancel_task(
             task_id: Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")],
-        ) -> Result[dict]:
+        ) -> Result[JobState]:
             """Request cancellation of a storage check submitted through MCP."""
             epoch = probe.check("jobs")
             task = await anyio.to_thread.run_sync(

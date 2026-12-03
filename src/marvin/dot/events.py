@@ -136,6 +136,8 @@ class EventSubscription:
         self.sender = sender or self.send_callback
         self.diagnostics = deque(maxlen=32)
         self.approval_changed = asyncio.Event()
+        self.proposal_until = 0.0
+        self.phase = "idle"
         self.approval_seconds = 22
         self.verified_until = 0.0
         self.sub = None
@@ -154,6 +156,7 @@ class EventSubscription:
             service.record("subscription.unreadable", "local")
         if self.parked and name == NAME:
             self.pending_url = self.parked["url"]
+            self.proposal_until = time.monotonic() + max(0, self.parked["expires"] - time.time())
 
         def identity(db):
             device = get(db, "device") or uuid4().hex
@@ -186,9 +189,9 @@ class EventSubscription:
         logging.getLogger(__name__).info("Dot MCP Events %s %s %s", self.name, stage, detail)
 
     def approve(self, url):
-        if not url or url != self.pending_url:
+        if not url or url != self.pending_url or time.monotonic() >= self.proposal_until:
             raise ValueError("stale_target")
-        epoch = self.check("dot_events", self.candidate_epoch)
+        epoch = self.check("dot_events")
         if (
             self.parked
             and self.parked["url"] == url
@@ -200,6 +203,7 @@ class EventSubscription:
         self.parked = None
         self.approved_url = url
         self.pending_url = ""
+        self.phase = "approved"
         self.trace("approval.granted")
         self.approval_changed.set()
 
@@ -231,7 +235,8 @@ class EventSubscription:
         except (ValueError, TypeError):
             self.trace("invalid.callback_url")
             raise ValueError("invalid_argument") from None
-        if method == "events/unsubscribe" and self.pending_url == url:
+        if method == "events/unsubscribe" and self.pending_url == url and self.lock.locked():
+            # Cancel an in-flight challenge waiter. A timed-out proposal retains only its URL.
             self.pending_url = self.approved_url = ""
             self.approval_changed.set()
         async with self.lock:
@@ -262,8 +267,11 @@ class EventSubscription:
             if ttl is not None and (type(ttl) != int or ttl <= 0):
                 self.trace("invalid.lifetime")
                 raise ValueError("invalid_argument")
-            if self.candidate_epoch != epoch or self.approved_url != url:
+            if (self.candidate_epoch != epoch or self.approved_url != url
+                    or (not self.sub and time.monotonic() >= self.proposal_until)):
                 self.pending_url, self.candidate_epoch = url, epoch
+                self.proposal_until = time.monotonic() + 300
+                self.phase = "waiting_approval"
                 self.approved_url = ""
                 self.approval_changed.clear()
                 self.trace("approval.requested")
@@ -304,6 +312,7 @@ class EventSubscription:
                     if self.approved_url != url or time.monotonic() >= deadline:
                         raise ValueError("timeout")
 
+                self.phase = "verifying"
                 self.trace("challenge.started", self.route().mode)
                 try:
                     async with asyncio.timeout(8):
@@ -315,15 +324,19 @@ class EventSubscription:
                             verify_access,
                         )
                 except TimeoutError:
+                    self.phase = "delivery_error"
                     self.trace("challenge.timeout")
                     raise
                 except socket.gaierror:
+                    self.phase = "delivery_error"
                     self.trace("challenge.dns_error")
                     raise ValueError("challenge_failed") from None
                 except ssl.SSLError:
+                    self.phase = "delivery_error"
                     self.trace("challenge.tls_error")
                     raise ValueError("challenge_failed") from None
                 except (OSError, http.client.HTTPException):
+                    self.phase = "delivery_error"
                     self.trace("challenge.connection_error", self.route().mode)
                     raise ValueError("challenge_failed") from None
                 self.trace("challenge.http_status", str(status))
@@ -339,6 +352,7 @@ class EventSubscription:
                 except (ValueError, RecursionError):
                     valid = False
                 if not 200 <= status < 300 or not valid:
+                    self.phase = "external_error"
                     self.trace("challenge.rejected")
                     raise ValueError("challenge_failed")
                 self.trace("challenge.verified")
@@ -364,6 +378,7 @@ class EventSubscription:
                 old.expires = expires
             else:
                 self.sub = sub
+            self.phase = "registered"
             self.service.record("subscribed", sid)
             self.trace(
                 "subscription.refreshed"
@@ -378,6 +393,8 @@ class EventSubscription:
             }
 
     def reset(self, *, forget=True):
+        self.phase = "idle"
+        self.proposal_until = 0.0
         self.verified_until = 0.0
         self.approval_changed.set()
         self.sub = None
@@ -388,12 +405,34 @@ class EventSubscription:
         self.tokens.clear()
 
     def describe(self):
-        status = {"pending_url": self.pending_url, "subscribed": False, "approved": bool(self.approved_url or self.parked)}
+        if self.pending_url and time.monotonic() >= self.proposal_until:
+            self.pending_url = ""
+            self.phase = "restore_required"
+        state = self.phase
+        if self.sub and self.sub.expires <= time.time():
+            state = "expired"
+        elif self.parked:
+            state = "restore_required"
+        elif self.pending_url:
+            state = "waiting_approval"
+        elif self.approved_url and not self.sub and time.monotonic() >= self.proposal_until:
+            state = "restore_required"
+        status = {"pending_url": self.pending_url, "subscribed": False,
+                  "approved": bool(self.approved_url or self.parked), "state": state,
+                  "registration": list(self.diagnostics)}
+        try:
+            self.check("dot_events")
+        except ValueError:
+            status["state"] = "permission_error"
+            return status
         try:
             self.authorize(self.sub)
         except ValueError:
-            pass
+            if self.sub and state != "expired":
+                status["state"] = "restore_required"
         else:
+            if state not in {"external_error", "delivery_error", "verifying", "waiting_approval"}:
+                status["state"] = "registered"
             status.update(subscribed=True, receiver_host=urlsplit(self.sub.url).hostname)
         return status
 
@@ -420,7 +459,6 @@ class Requests(EventSubscription):
             result["events"].append(BRIEFING_EVENT)
             return result
         if params.get("name") == BRIEFING:
-            self.briefings.trace(method)
             return await self.briefings.rpc(method, params)
         return await super().rpc(method, params)
 
@@ -501,6 +539,8 @@ class Requests(EventSubscription):
             try:
                 check()
                 status, _ = await asyncio.to_thread(self.sender, sub, event, key, check)
+                self.trace("delivery.http_status", str(status))
+                self.phase = "registered" if 200 <= status < 300 else "external_error"
                 if 200 <= status < 300:
                     await asyncio.to_thread(self.state, key, "sent")
                     await asyncio.to_thread(
@@ -510,6 +550,8 @@ class Requests(EventSubscription):
                 if status not in (408, 429) and status < 500:
                     break
             except (OSError, http.client.HTTPException):
+                self.phase = "delivery_error"
+                self.trace("delivery.connection_error")
                 continue
             except ValueError:
                 break

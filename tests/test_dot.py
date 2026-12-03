@@ -194,6 +194,31 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(len(self.dot.local_snapshot()["history"]), 1)
 
+    def test_history_keeps_latest_deadline_per_independent_series(self):
+        self.authorize()
+        t = datetime.now(UTC).replace(microsecond=0)
+        stamps = [t - timedelta(seconds=n) for n in (270, 212, 151, 91)]
+        ids = []
+        for i, at in enumerate(stamps):
+            key = f"ram-{i}"
+            ids.append(key)
+            self.store.run(lambda db: append(db, event_id=key, category="system", kind="memory",
+                source="local_monitor", severity="info", observed=at.timestamp(), ttl=120, summary=key))
+        card = dict(category="system", title="RAM", text="Samples", provenance="local",
+                    observed_at=stamps[-1], event_ids=ids)
+        data = dict(version=1, briefing_id="series", generated_at=t, valid_until=t + timedelta(hours=1),
+                    timezone="UTC", cards=[card])
+        self.dot.publish(Report.model_validate(data), lambda: None)
+        expected = stamps[-1].timestamp() + 120
+        self.assertEqual(self.dot.local_snapshot("series")["report"]["cards"][0]["source_deadline"], expected)
+        self.store.run(lambda db: append(db, event_id="disk", category="system", kind="disk",
+            source="local_monitor", severity="info", observed=stamps[0].timestamp(), ttl=60, summary="disk"))
+        ids.append("disk")
+        self.dot.publish(Report.model_validate(data | {"briefing_id": "independent"}), lambda: None)
+        self.store.run(lambda db: db.execute("DELETE FROM events"))
+        self.assertEqual(self.dot.local_snapshot("independent")["report"]["cards"][0]["source_deadline"],
+                         stamps[0].timestamp() + 60)
+
     async def test_observation_deadline_survives_retention_and_legacy_replay(self):
         self.authorize()
         t = datetime.now(UTC) - timedelta(minutes=3)
@@ -259,6 +284,7 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
                     "observed": t.timestamp(),
                     "expires": ev.valid_until.timestamp(),
                     "summary": "Memory sample",
+                    "event_id": "ram", "source": "local_monitor", "kind": "ram",
                 }
             ],
         )
@@ -316,7 +342,14 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
         with self.assertLogs("marvin.dot.events", level="INFO") as logs:
             with self.assertRaisesRegex(ValueError, "approval_required"):
                 await self.requests.rpc("events/subscribe", params)
+            await self.requests.rpc("events/unsubscribe", params)
+            self.assertEqual(self.requests.describe()["state"], "waiting_approval")
+            self.access.set_grant("dot_events", False)
+            with self.assertRaisesRegex(ValueError, "permission_denied"):
+                self.requests.approve(url)
+            self.access.set_grant("dot_events", True)
             self.requests.approve(url)
+            self.assertEqual(self.requests.describe()["state"], "approved")
             self.requests.sender = lambda *a: (302, b"private-response")
             with self.assertRaisesRegex(ValueError, "challenge_failed"):
                 await self.requests.rpc("events/subscribe", params)

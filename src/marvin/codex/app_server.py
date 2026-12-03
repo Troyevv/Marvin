@@ -20,7 +20,7 @@ from .proxy import SocksTunnel, proxy_environment
 
 VERSION = "0.173.0"
 MAX_TEXT = 4096
-MAX_PNG = 256 * 1024
+from marvin.desktop.contracts import MAX_BYTES as MAX_PNG
 TURN_TIMEOUT = 120
 PROFILE = "marvin_analysis"
 DISABLED = (
@@ -877,7 +877,7 @@ class AppServer:
                 {
                     "type": "image",
                     "url": "data:image/png;base64,"
-                    + base64.b64encode(frame.png).decode("ascii"),
+                    + (await asyncio.to_thread(base64.b64encode, frame.png)).decode("ascii"),
                 }
             )
             fields = (
@@ -895,6 +895,8 @@ class AppServer:
         if kind != "chatgpt" or owner != self.account:
             raise ValueError("codex_account")
         if frame:
+            if frame.before_transfer is not None:
+                await frame.before_transfer()
             frame.authorize()
             if time.monotonic() >= frame.deadline:
                 raise ValueError("timeout")
@@ -967,4 +969,4 @@ class AppServer:
 
 
 def exhausted(limits):
-    return any(w.get("usedPercent", 0) >= 100 for w in (limits or {}).values())
+    return any(isinstance(w.get("usedPercent"), (int, float)) and w["usedPercent"] >= 100 for w in (limits or {}).values())

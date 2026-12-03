@@ -158,17 +158,20 @@ def exercise():
                 ],
             }
             panel.dot_data["history"] = [{"id": "fresh", "received": t.isoformat()}]
+            panel.dot_data["generation"] = {"state": "expired", "created": t.timestamp() - 60}
             window.afterStartup()
             QTest.qWait(60)
             assert window.property("page") == "briefing"
             daily = visual_item(window, "dailyBriefing")
             assert daily and not daily.property("stale")
+            assert daily.property("generationLabel") == ""
             panel.dot_data["report"]["valid_until"] = (
                 t - timedelta(seconds=2)
             ).isoformat()
             panel.dotChanged.emit()
             QTest.qWait(60)
             assert daily.property("stale")
+            assert "истекло" in daily.property("generationLabel")
             panel.dot_data["shown"] = {"id": "fresh"}
             window.go("overview", "", 0)
             window.afterStartup()

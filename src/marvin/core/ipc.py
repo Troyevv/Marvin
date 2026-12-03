@@ -45,6 +45,7 @@ class ModuleRequest(Model):
     op: Literal["module"]
     name: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,63}$")]
     running: bool
+    wait: bool = True
 
 
 class AuditPage(Model):

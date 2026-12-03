@@ -575,7 +575,7 @@ class RuntimePanel(QObject):
                 name: "Включается…" if running else "Отключается…"
             }
             self.busyChanged.emit()
-            self.request("module", dict(name=name, running=running), key="module")
+            self.request("module", dict(name=name, running=running, wait=False), key="module")
 
     @Slot("QVariantMap", str)
     def connectTunnel(self, fields, secret):

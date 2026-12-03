@@ -27,6 +27,8 @@ DIAGNOSTICS = {
     "codex_checking": "Выполняется проверка соединения.",
     "module_disabled": "Модуль Codex выключен.",
     "timeout": "Истёк срок ожидания App Server.",
+    "stale_target": "После подтверждения изменился источник снимка.",
+    "size_limit": "Размер снимка превышает предел Desktop.",
     "permission_denied": "Локальный доступ отозван.",
     "source_unavailable": "Источник недоступен.",
     "needs_review": "Требуется сверить результат.",
@@ -85,6 +87,7 @@ class Codex(Module):
         super().__init__(DESCRIPTOR, {})
         self.route = CodexRoute()
         self.inherited_route = Route()
+        self.providers = None
         self.store, self.jobs, self.probe, self.client = store, jobs, probe, client
         self.lock = asyncio.Lock()
         self.discovery = self.active = None
@@ -395,9 +398,9 @@ class Codex(Module):
     def check(self, epoch, image=False):
         if self.state != "running":
             raise ValueError("permission_denied")
-        self.probe.check("codex", epoch)
+        self.probe.check("codex", epoch[0] if image == 2 else epoch)
         if image:
-            self.probe.check("image", epoch)
+            self.probe.check("desktop_capture" if image == 2 else "image", epoch[1] if image == 2 else epoch)
 
     async def analyze(
         self, frame: AuthorizedFrame, *, request_key: str, prompt: str
@@ -421,10 +424,17 @@ class Codex(Module):
         session=None,
         image=False,
         frame=None,
+        target=None,
     ):
         if not 0 < len(prompt) <= 4096 or not re.fullmatch(r"[a-zA-Z0-9_-]{1,80}", key):
             raise ValueError("invalid_argument")
         epoch = self.probe.check("codex")
+        if target is not None:
+            epoch = (epoch, self.probe.check("desktop_capture"))
+            image = 2  # persisted turns.image: 0 text, 1 probe, 2 Desktop
+            if (getattr(self.probe, "desktop", None) is None or not self.providers
+                    or self.providers.select("codex", "single_image") is not self):
+                raise ValueError("source_unavailable")
         self.check(epoch, image)
         digest = hashlib.sha256(
             json.dumps(
@@ -440,7 +450,7 @@ class Codex(Module):
                         hashlib.sha256(frame.png).hexdigest(),
                     ]
                     if frame
-                    else None,
+                    else target.model_dump(mode="json") if target is not None else None,
                 ],
                 ensure_ascii=False,
             ).encode()
@@ -449,12 +459,12 @@ class Codex(Module):
         # while SQLite was committing. Finish attaching the in-memory worker.
         return await asyncio.shield(
             self.enqueue(
-                epoch, key, digest, prompt, model, effort, session, image, frame
+                epoch, key, digest, prompt, model, effort, session, image, frame, target
             )
         )
 
     async def enqueue(
-        self, epoch, key, digest, prompt, model, effort, session, image, frame
+        self, epoch, key, digest, prompt, model, effort, session, image, frame, target
     ):
         async with self.lock:
             self.check(epoch, image)
@@ -475,7 +485,7 @@ class Codex(Module):
             run = Run(ticket["task_id"], ticket["session_id"], asyncio.Event())
             self.active = run
             run.task = asyncio.create_task(
-                self.execute(run, epoch, prompt, model, effort, session, image, frame)
+                self.execute(run, epoch, prompt, model, effort, session, image, frame, target)
             )
             return ticket
 
@@ -494,7 +504,7 @@ class Codex(Module):
             raise ValueError("source_unavailable")
         return row
 
-    async def execute(self, run, epoch, prompt, model, effort, session, image, frame):
+    async def execute(self, run, epoch, prompt, model, effort, session, image, frame, target):
         client = self.new_client()
 
         def check():
@@ -549,7 +559,11 @@ class Codex(Module):
                 )
                 actual = frame
                 expected = None
-                if image and not actual:
+                if target is not None:
+                    from .desktop import DesktopRecipient
+                    recipient = DesktopRecipient(self.providers, self, check)
+                    actual = await self.probe.desktop.deliver(target, recipient)
+                elif image and not actual:
                     check()
                     png, meta = await asyncio.to_thread(
                         self.probe.window.call, "image", epoch, {"recipient": "codex"}
@@ -612,6 +626,9 @@ class Codex(Module):
                         snapshot_id=actual.snapshot_id,
                         captured_at=actual.captured_at,
                     )
+                if actual and actual.metadata:
+                    result["snapshot"] = actual.metadata
+                    result["text"] = result["observations"]["observation"]
                 check()
                 await asyncio.to_thread(
                     self.store.run,
@@ -693,7 +710,7 @@ class Codex(Module):
             ).fetchone(),
         )
         if not local and row and row["image"]:
-            self.probe.check("image")
+            self.probe.check("desktop_capture" if row["image"] == 2 else "image")
         result = (
             json.loads(row["result"])
             if job["state"] == "succeeded" and row and row["result"]
@@ -780,6 +797,8 @@ def safe_error(exc):
             "permission_denied",
             "invalid_argument",
             "source_unavailable",
+            "stale_target",
+            "size_limit",
         }
         else "codex_transport"
     )
@@ -790,5 +809,6 @@ def build(context):
         return None
     module = Codex(context.stores.get("codex"), context.jobs, context.probe)
     module.inherited_route = context.route
-    context.registry.vision_providers.register(module)
+    module.providers = context.registry.vision_providers
+    module.providers.register(module)
     return module

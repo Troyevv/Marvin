@@ -88,7 +88,10 @@ def install_events(app, gateway, requests):
             return await app(scope, replay, advertise)
         if method not in ("events/list", "events/subscribe", "events/unsubscribe"):
             return await app(scope, replay, send)
-        requests.trace(method)
+        params = rpc.get("params", {})
+        endpoint = (requests.briefings if isinstance(params, dict) and
+                    params.get("name") == requests.briefings.name else requests)
+        endpoint.trace(method)
         response = {"jsonrpc": "2.0", "id": rpc["id"]}
         try:
             params = rpc.get("params", {})
@@ -116,7 +119,7 @@ def install_events(app, gateway, requests):
                 "timeout",
             }:
                 reason = "challenge_failed"
-            requests.trace("rpc.error", reason)
+            endpoint.trace("rpc.error", reason)
             response["error"] = {
                 "code": -32015
                 if reason in ("challenge_failed", "timeout")

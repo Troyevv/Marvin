@@ -280,7 +280,11 @@ class BriefingRequests(EventSubscription):
 
         try:
             status, _ = await asyncio.to_thread(self.sender, sub, event, rid, permitted)
+            self.trace("delivery.http_status", str(status))
+            self.phase = "registered" if 200 <= status < 300 else "external_error"
         except (OSError, HTTPException):
+            self.trace("delivery.connection_error")
+            self.phase = "delivery_error"
             status = 503
         except ValueError:
             status = 403

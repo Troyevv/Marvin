@@ -1,5 +1,6 @@
 """Thin runtime adapters. The native approval capability has no MCP adapter."""
 
+from hashlib import sha256
 from typing import Annotated
 
 import anyio
@@ -18,6 +19,9 @@ class Page(Model):
 
 
 class SourceHealth(Model):
+    source_time: str | None
+    observed_at: str | None
+    processed_at: str | None
     source_available: bool | None
     revision: int | None
 
@@ -25,6 +29,8 @@ class SourceHealth(Model):
 class Capabilities(Model):
     modules: dict[str, str]
     tools: dict[str, str]
+    conditional_permissions: dict[str, dict[str, str]]
+    catalogue_revision: str
 
 
 class TaskSummary(Model):
@@ -66,8 +72,19 @@ def register(gateway, ops, registry, probe, jobs):
     async def marvin_get_capabilities() -> Result[Capabilities]:
         """List module states and available tools with their required local grants."""
         tools = await gateway.list_tools()
+        names = {tool.name for tool in tools}
+        conditions = {
+            "marvin_show_message": {"notification": "dot_notify"},
+            "marvin_get_message_status": {"notification": "dot_notify"},
+            "codex_analyze_probe": {"probe image": "image"},
+            "codex_analyze_screenshot": {"desktop image": "desktop_capture"},
+            "codex_get_task": {"probe image": "image", "desktop image": "desktop_capture"},
+            "codex_cancel_task": {"probe image": "image", "desktop image": "desktop_capture"},
+        }
         return result(
             Capabilities(
+                conditional_permissions={k: v for k, v in conditions.items() if k in names},
+                catalogue_revision=sha256("\n".join(sorted(names)).encode()).hexdigest(),
                 modules={n: m.state for n, m in registry.modules.items()},
                 tools={t.name: gateway.grants[t.name] for t in tools},
             ),
@@ -137,7 +154,10 @@ def register_edgpt(gateway, module):
     @gateway.guarded("edgpt_read", annotations=READ)
     def edgpt_get_source_health() -> Result[SourceHealth]:
         """Read the collector's last observation of the Status.json source."""
-        return result(
-            SourceHealth(source_available=module.available, revision=module.revision),
-            "edgpt",
-        )
+        health = SourceHealth(source_available=module.available, revision=module.revision, **module.telemetry())
+        response = result(health, "edgpt", health.observed_at, str(health.revision) if health.revision is not None else None)
+        response.meta.source_time = health.source_time
+        if not health.source_time:
+            response.meta.completeness = "partial"
+            response.meta.limitations = ["source_time_unavailable"]
+        return response

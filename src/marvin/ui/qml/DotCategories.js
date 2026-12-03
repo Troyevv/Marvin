@@ -26,7 +26,15 @@ function observation(card, now) {
 var observations = {absent:"Нет сведений", unavailable:"Источник недоступен", unknown:"Свежесть неизвестна",
                     stale:"Наблюдение устарело", fresh:"Наблюдение актуально"}
 
+var subscriptionStates = {
+    idle: "Запрос регистрации пока не поступал", waiting_approval: "Ожидается локальное подтверждение",
+    approved: "Получатель подтверждён · ожидаем регистрацию", verifying: "Проверяется обратное соединение",
+    registered: "Подписка зарегистрирована", expired: "Срок подписки истёк", restore_required: "Требуется восстановление подписки",
+    permission_error: "Нет доступа к событиям", delivery_error: "Ошибка доставки",
+    external_error: "Получатель вернул ошибку"
+}
 var registration = {
+    "delivery.http_status":"Доставка · HTTP-ответ получателя", "delivery.connection_error":"Ошибка соединения при доставке",
     "capability.advertised":"Marvin объявил поддержку событий",
     "events/list":"Получен events/list", "catalog.returned":"Каталог событий отправлен",
     "events/subscribe":"Получен events/subscribe", "events/unsubscribe":"Получен events/unsubscribe",

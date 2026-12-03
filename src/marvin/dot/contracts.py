@@ -93,7 +93,7 @@ class Card(Contract):
     fresh_for_seconds: int = Field(3600, ge=1, le=86400)
     rich_response: RichResponse | None = None
     links: list[SourceLink] = Field(default_factory=list, max_length=8)
-    event_ids: list[Key] = Field(default_factory=list, max_length=4)
+    event_ids: list[Key] = Field(default_factory=list, max_length=32)
 
 
 class Report(Contract):

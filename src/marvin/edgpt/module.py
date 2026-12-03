@@ -141,17 +141,26 @@ class EDGPT(Module):
         await super().stop()
 
     def source_observation(self):
-        """Last observed availability change, without path or game payload."""
+        """Publish availability separately from the last valid game timestamp."""
         if self.state != "running" or not self.store:
             return None
-        row = self.store.run(
-            lambda db: db.execute(
-                "SELECT revision,available,observed FROM source_health WHERE source='Status.json'"
-            ).fetchone()
+        health = self.telemetry()
+        if self.revision is None:
+            return None
+        return self.revision, bool(self.available), (
+            datetime.fromisoformat(health["source_time"]).timestamp() if health["source_time"] else None
         )
-        if row:
-            return row[0], bool(row[1]), datetime.fromisoformat(row[2]).timestamp()
-        return None
+
+    def telemetry(self):
+        status = next((row for row in self.metrics.get("sidecars", ())
+                       if row["name"] == "Status.json" and row["status"] == "ok"), {})
+        try:
+            event_time = datetime.fromisoformat(status.get("source_time") or "")
+            source_time = event_time.isoformat() if event_time.tzinfo else None
+        except (TypeError, ValueError):
+            source_time = None
+        return {"source_time": source_time, "observed_at": self.last_observation,
+                "processed_at": status.get("processed_at")}
 
     def health(self):
         return {
@@ -161,15 +170,7 @@ class EDGPT(Module):
             "source_available": self.available,
             "source_path": str(self.source),
             "source_directory": str(self.source.parent),
-            "source_time": next(
-                (
-                    s["source_time"]
-                    for s in self.metrics.get("sidecars", ())
-                    if s["name"] == "Status.json"
-                ),
-                None,
-            ),
-            "observed_at": self.last_observation,
+            **self.telemetry(),
             "game_running": self.game_running if self.state == "running" else None,
             "revision": self.revision,
         }

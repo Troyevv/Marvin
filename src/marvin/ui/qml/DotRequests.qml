@@ -155,7 +155,7 @@ ColumnLayout {
                 color: Theme.border
             }
             Txt {
-                text: "Новый запрос"
+                text: (Categories.subscriptionStates[page.snapshot.state] || "Новый запрос") + (page.snapshot.missing_permission ? " · " + page.snapshot.missing_permission : "")
                 strong: true
                 size: 18
             }

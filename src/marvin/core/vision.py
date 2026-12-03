@@ -1,6 +1,6 @@
 """Recipient-bound single-frame interface shared with Desktop providers."""
 
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
@@ -27,6 +27,8 @@ class AuthorizedFrame:
     recipient: str
     deadline: float  # monotonic, local runtime
     authorize: Callable[[], None]  # revalidate the original grant before transmission
+    before_transfer: Callable[[], Awaitable[None]] | None = None
+    metadata: dict | None = None
 
 
 class VisionProvider(Protocol):

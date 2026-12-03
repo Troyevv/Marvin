@@ -182,6 +182,25 @@ class Fixture(unittest.TestCase):
         )
         self.assertTrue(self.rows("SELECT * FROM observation_gaps"))
 
+    def test_status_observation_does_not_refresh_old_game_event(self):
+        from marvin.edgpt.module import EDGPT
+        module = EDGPT(self.store, EventBus(), self.folder)
+        module.state = "running"
+        path = self.folder / "Status.json"
+        path.write_bytes(line("Status"))
+        module.metrics = self.scan()
+        module.available, module.revision, module.last_observation = self.collector.status_health
+        health = module.telemetry()
+        self.assertTrue(health["source_time"].startswith("2026-01-01"))
+        self.assertNotEqual(health["source_time"], health["observed_at"])
+        self.assertIsNotNone(health["processed_at"])
+        before = module.source_observation()
+        module.metrics = self.scan()
+        self.assertEqual(module.source_observation(), before)
+        path.write_text('{"Flags":1}')
+        module.metrics = self.scan()
+        self.assertIsNone(module.source_observation()[2])
+
     def test_sidecars_retry_deduplicate_and_isolate(self):
         self.log.write_bytes(HEADER + line("NewCommander", FID="F-A") + FUTURE)
         for name in SIDECARS:

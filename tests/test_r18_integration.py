@@ -82,6 +82,12 @@ class IntegratedProfile(unittest.TestCase):
                 ipc.request(self.profile, "module", name=name, running=True)
             self.assertTrue(set(represented.values()) <= tools())
             catalogue = tools(with_schemas=True)
+            self.assertIn("codex_analyze_screenshot", catalogue)
+            self.assertEqual(len(catalogue), 41)
+            transition = ipc.request(self.profile, "module", name="codex", running=False, wait=False)
+            self.assertEqual(transition["state"], "stopping")
+            self.assertNotIn("codex_analyze_screenshot", tools())
+            ipc.request(self.profile, "module", name="codex", running=True)
             baseline_dir = self.source.parent / "docs/audit/mcp-2026-12-03/schemas"
             for source in ("main", "pr40", "pr41", "pr42"):
                 prior = json.loads((baseline_dir / f"{source}.json").read_text(encoding="utf8"))

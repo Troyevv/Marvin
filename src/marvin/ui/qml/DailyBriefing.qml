@@ -25,7 +25,9 @@ ColumnLayout {
     readonly property var generation: panel.dot.generation || ({})
     readonly property var subscription: panel.dot.briefing_subscription || ({})
     readonly property bool inFlight: ["waiting","sending","retry","delivered","running"].includes(generation.state)
-    readonly property string generationLabel: ({
+    readonly property bool superseded: !!report.briefing_id && !stale && !inFlight
+        && Date.parse(received) >= (generation.created || 0) * 1000
+    readonly property string generationLabel: shell.selectedBriefing || superseded ? "" : ({
         waiting: subscription.subscribed ? "Запрос поставлен в очередь" : "Ожидаем подписку на брифинги",
         sending: "Передаём запрос", retry: "Доставка не подтверждена · повторная попытка",
         delivered: "Запрос доставлен · ожидаем публикацию", running: "Dot подтвердил начало формирования",

@@ -91,11 +91,21 @@ class Gateway(FastMCP):
 
         return register
 
+    @staticmethod
+    def input_schema(tool):
+        schema = {**tool.inputSchema, "additionalProperties": False}
+        choices = {"marvin_show_message": ("content_markdown", "rich_response"),
+                   "dot_answer_request": ("answer", "rich_response")}.get(tool.name)
+        if choices:
+            schema["anyOf"] = [{"required": [key], "properties": {key: {"not": {"type": "null"}}}}
+                               for key in choices]
+        return schema
+
     async def list_tools(self):
         return [
             tool.model_copy(
                 update={
-                    "inputSchema": {**tool.inputSchema, "additionalProperties": False}
+                    "inputSchema": self.input_schema(tool)
                 }
             )
             for tool in await super().list_tools()
@@ -138,6 +148,10 @@ class Gateway(FastMCP):
             if journal is not None:
                 await asyncio.to_thread(journal.record)
             epoch = self.probe.check(grant)
+            if name == "marvin_list_tasks" and arguments and any(
+                key in arguments and type(arguments[key]) is not int for key in ("cursor", "limit")
+            ):
+                raise ValueError("invalid_argument")
             if arguments and arguments.keys() - self.parameters[name]:
                 raise ValueError("invalid_argument")
             token = call_id.set(request_id)

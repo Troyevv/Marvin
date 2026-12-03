@@ -62,7 +62,12 @@ def register(mcp, desktop):
     @mcp.guarded("desktop_metadata", annotations=READ)
     async def desktop_list_windows() -> Result[list[Window]]:
         """List visible top-level windows with process, geometry and lifetime IDs. Titles are private."""
-        return result((await desktop.inventory()).windows, "windows_windows")
+        inventory = await desktop.inventory()
+        response = result(inventory.windows, "windows_windows")
+        if inventory.skipped_windows:
+            response.meta.completeness = "partial"
+            response.meta.limitations.append(f"windows_unavailable:{inventory.skipped_windows}")
+        return response
 
     @mcp.guarded("desktop_metadata", annotations=READ)
     async def desktop_get_active_window() -> Result[Window]:

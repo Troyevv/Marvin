@@ -166,7 +166,9 @@ def window_row(hwnd, foreground, monitor_ids):
         C.c_void_p,
         W.DWORD,
     )
-    if attr(hwnd, 14, C.byref(cloaked), C.sizeof(cloaked)) or cloaked.value:
+    if attr(hwnd, 14, C.byref(cloaked), C.sizeof(cloaked)):
+        raise ValueError("window_unavailable")
+    if cloaked.value:
         return None
     affinity = W.DWORD()
     affinity_fn = api(
@@ -178,12 +180,12 @@ def window_row(hwnd, foreground, monitor_ids):
     process = psutil.Process(pid)
     rect = W.RECT()
     if attr(hwnd, 9, C.byref(rect), C.sizeof(rect)):
-        return None
+        raise ValueError("window_unavailable")
     bounds = rectangle((rect.left, rect.top, rect.right, rect.bottom))
     monitor = int(win32api.MonitorFromWindow(hwnd, 2))
     dpi = api(C.windll.user32, "GetDpiForWindow", W.UINT, W.HWND)(hwnd)
     if not dpi or monitor not in monitor_ids:
-        return None
+        raise ValueError("window_unavailable")
     # HWND and PID may both be recycled, including within the same process.
     # A window property belongs to this HWND lifetime. UIPI failure excludes it.
     prop = "Marvin.Desktop.WindowGeneration.v1"
@@ -193,9 +195,9 @@ def window_row(hwnd, foreground, monitor_ids):
         generation = secrets.randbits(62) + 1
         put = api(C.windll.user32, "SetPropW", W.BOOL, W.HWND, W.LPCWSTR, W.HANDLE)
         if not put(hwnd, prop, generation) or get(hwnd, prop) != generation:
-            return None
+            raise ValueError("window_unavailable")
     if tuple(win32process.GetWindowThreadProcessId(hwnd)) != (tid, pid):
-        return None
+        raise ValueError("window_unavailable")
     key = identifier(f"{hwnd}/{pid}/{process.create_time()}/{tid}/{generation}")
     return Window(
         window_id=key,
@@ -223,19 +225,22 @@ def inventory(include_windows=True):
         windows = []
         hwnds = {}
 
+        skipped = 0
+
         def visit(hwnd, _):
+            nonlocal skipped
             try:
                 row = window_row(hwnd, foreground, by_monitor)
                 if row:
                     hwnds[row.window_id] = hwnd
                     windows.append(row)
             except (psutil.Error, ValueError, pywintypes.error, OSError):
-                pass  # Inaccessible or destroyed during enumeration.
+                skipped += 1  # Inaccessible or destroyed during enumeration.
             return True
 
         if include_windows:
             win32gui.EnumWindows(visit, None)
-        return Inventory(displays=displays, windows=windows), handles, hwnds
+        return Inventory(displays=displays, windows=windows, skipped_windows=skipped), handles, hwnds
 
 
 def protect_consent(hwnd):

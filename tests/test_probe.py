@@ -407,6 +407,7 @@ class WireTest(WireHarness):
                     client.status, Settings(connect_at_start=True)
                 )
                 self.assertIsNotNone(health["last_remote_call"], health)
+                self.assertEqual(result["resp_json"]["result"]["structuredContent"]["request_id"], health["last_remote_request_id"])
                 self.assertIn(health["channel"], {"connected", "recent_activity"})
                 previous = client.last_remote
                 async with self.connect() as session:
