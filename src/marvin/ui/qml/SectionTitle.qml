@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 
 RowLayout {
+    property int titleSize: 19
     property string title
     property var count: null
     property string glyph
@@ -20,7 +21,7 @@ RowLayout {
         spacing: 3
         Txt {
             text: title
-            size: 19
+            size: titleSize
             strong: true
             Layout.fillWidth: true
         }

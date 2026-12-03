@@ -3,6 +3,8 @@ import QtQuick.Layouts
 
 RowLayout {
     property string title
+    property int titleSize: 15
+    property int descriptionSize: 14
     property string description
     default property alias controls: controls.data
     spacing: 14
@@ -12,7 +14,7 @@ RowLayout {
         Txt {
             text: title
             strong: true
-            size: 15
+            size: titleSize
             Layout.fillWidth: true
         }
         Txt {
@@ -20,7 +22,7 @@ RowLayout {
             visible: !!text
             color: Theme.muted
             Layout.fillWidth: true
-            size: 14
+            size: descriptionSize
         }
     }
     RowLayout {

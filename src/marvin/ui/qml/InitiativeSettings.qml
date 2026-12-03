@@ -8,15 +8,15 @@ ColumnLayout {
     readonly property var policy: scope.p
     readonly property bool proactive: !!policy.level && policy.level !== "off"
     readonly property bool mayResearch: ["active","companion"].includes(policy.level)
-    spacing: 12
+    spacing: 16
 
     component Toggle: SettingRow {
         id: toggle
         required property string setting
-        Layout.fillWidth: true
+        Layout.fillWidth: true; titleSize: 18; descriptionSize: 15
         Switcher {
             objectName: "initiative-toggle-" + toggle.setting
-            label: toggle.title
+            large: true; label: toggle.title
             checked: !!form.policy[toggle.setting]
             onClicked: form.scope.save(toggle.setting, !form.policy[toggle.setting])
         }
@@ -26,10 +26,10 @@ ColumnLayout {
         required property string setting
         required property string title
         Layout.fillWidth: true
-        spacing: 5
-        Txt { text: categories.title; color: Theme.muted; Layout.fillWidth: true }
+        spacing: 8
+        Txt { text: categories.title; size: 16; color: Theme.muted; Layout.fillWidth: true }
         Flow {
-            Layout.fillWidth: true; Layout.preferredHeight: childrenRect.height; spacing: 4
+            Layout.fillWidth: true; Layout.preferredHeight: childrenRect.height; spacing: 7
             Repeater {
                 model: Object.keys(form.scope.labels)
                 MarvinButton {
@@ -38,7 +38,7 @@ ColumnLayout {
                     selected: (form.policy[categories.setting] || []).includes(modelData)
                     glyph: selected ? "check" : ""
                     variant: selected ? "primary" : "normal"
-                    implicitHeight: 30; typeSize: 14
+                    implicitHeight: 39; typeSize: 15
                     Accessible.checkable: true; Accessible.checked: selected
                     onClicked: form.scope.flip(categories.setting, modelData)
                 }
@@ -63,44 +63,71 @@ ColumnLayout {
         }
     }
     Card {
-        Layout.fillWidth: true; pad: 16; spacing: 10
-        SectionTitle { Layout.fillWidth: true; title: "Когда Dot может обратиться к вам"; glyph: "chat-text" }
+        Layout.fillWidth: true; pad: form.width >= 720 ? 22 : 14; spacing: 15
+        SectionTitle { Layout.fillWidth: true; titleSize: 23; title: "Когда Dot может обратиться к вам"; glyph: "chat-text" }
         GridLayout {
-            Layout.fillWidth: true; columns: width >= 1000 ? 4 : width >= 430 ? 2 : 1
-            uniformCellWidths: true; rowSpacing: 6; columnSpacing: 7
+            Layout.fillWidth: true; columns: width >= 1020 ? 4 : width >= 435 ? 2 : 1
+            uniformCellWidths: true; rowSpacing: 10; columnSpacing: 12
             Repeater {
                 model: form.scope.modes
                 MarvinButton {
                     id: mode
                     required property var modelData
+                    required property int index
                     Layout.fillWidth: true; Layout.fillHeight: true
-                    implicitHeight: contentItem.implicitHeight + 20
-                    padding: 10
+                    implicitHeight: contentItem.implicitHeight + 28
+                    padding: 14
                     objectName: "initiative-mode-" + modelData[0]
                     selected: form.policy.level === modelData[0]
                     Accessible.name: modelData[1] + ". " + modelData[2]
                     Accessible.checkable: true; Accessible.checked: selected
                     onClicked: form.scope.save("level",modelData[0])
                     background: Rectangle {
-                        radius: 7
+                        radius: 10
                         color: mode.selected ? Theme.selected : mode.hovered ? Theme.hover : Theme.bg
                         border.color: mode.selected || mode.visualFocus ? Theme.blue : Theme.border
                         border.width: mode.selected || mode.visualFocus ? 2 : 1
                     }
                     contentItem: ColumnLayout {
-                        spacing: 3
+                        spacing: 8
                         RowLayout {
-                            Layout.fillWidth: true; spacing: 6
-                            Glyph {
-                                symbol: mode.selected ? "check-circle" : "circle"
-                                color: mode.selected ? Theme.blue : Theme.muted
-                                Layout.preferredWidth: 17; Layout.preferredHeight: 17
+                            Layout.fillWidth: true
+                            Tile {
+                                objectName: "modeIcon-" + mode.modelData[0]
+                                glyph: ["chat-text","flag","magnifying-glass","planet"][mode.index]
+                                implicitWidth: 45; implicitHeight: 45
+                                ink: mode.selected ? Theme.blue : Theme.muted
                             }
-                            Txt { Layout.fillWidth: true; strong: true; text: mode.modelData[1]; color: mode.selected ? Theme.blue : Theme.text }
+                            Item { Layout.fillWidth: true }
+                            Glyph {
+                                Layout.alignment: Qt.AlignTop
+                                symbol: mode.selected ? "check-circle" : "circle"
+                                color: mode.selected ? Theme.blue : Theme.border
+                                Layout.preferredWidth: 20; Layout.preferredHeight: 20
+                            }
                         }
-                        Txt { Layout.fillWidth: true; text: mode.modelData[2]; size: 13; color: Theme.muted }
+                        Txt { Layout.fillWidth: true; strong: true; size: 19; text: mode.modelData[1]; color: mode.selected ? Theme.blue : Theme.text }
+                        Txt { Layout.fillWidth: true; Layout.fillHeight: true; verticalAlignment: Text.AlignTop; text: mode.modelData[2]; size: 15; color: Theme.muted }
                     }
                 }
+            }
+        }
+        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.border }
+        Flow {
+            objectName: "initiativeSummary"
+            Layout.fillWidth: true; Layout.preferredHeight: implicitHeight
+            spacing: 12
+            Txt { text: "Текущие настройки"; strong: true; size: 15 }
+            StatusLabel { visible: !form.proactive; glyph: "chat-text"; label: form.policy.level === "off" ? "Только ответы на запросы" : "Настройки не получены" }
+            StatusLabel { visible: form.proactive; glyph: "flag"; label: "Темы: " + (form.policy.categories?.length ?? "—") }
+            StatusLabel { visible: form.proactive; glyph: "chat-text"; label: "Сообщений в сутки: до " + (form.policy.per_day ?? "—") }
+            StatusLabel {
+                objectName: "initiativeResearchSummary"; visible: form.mayResearch
+                glyph: "magnifying-glass"; label: form.policy.discovery ? "Проектов для исследований: " + (form.policy.repositories?.length ?? "—") : "Исследования выключены"
+            }
+            StatusLabel {
+                visible: form.proactive; glyph: "codex-branch"
+                label: form.policy.delegate ? "Задач Codex в сутки: до " + (form.policy.tasks_per_day ?? "—") : "Codex выключен"
             }
         }
     }
@@ -108,14 +135,16 @@ ColumnLayout {
         visible: form.proactive; Layout.fillWidth: true
         columns: form.scope.wide ? 2 : 1; uniformCellWidths: true; rowSpacing: 10; columnSpacing: 12
         Card {
-            Layout.fillWidth: true; Layout.alignment: Qt.AlignTop; pad: 15; spacing: 10
-            SectionTitle { Layout.fillWidth: true; title: "Темы и уведомления"; glyph: "flag" }
+            Layout.fillWidth: true; Layout.alignment: Qt.AlignTop; pad: form.width >= 720 ? 21 : 14; spacing: 13
+            SectionTitle { Layout.fillWidth: true; titleSize: 21; title: "Темы и уведомления"; glyph: "flag" }
             CategorySet { title: "О чём Dot может вам писать"; setting: "categories" }
             Disclosure {
+                spacious: true
                 Layout.fillWidth: true; title: "Приоритетные темы"
                 CategorySet { title: "Какие события считать важными"; setting: "priority_categories" }
             }
             Disclosure {
+                spacious: true
                 objectName: "initiativeQuiet"; Layout.fillWidth: true
                 title: "Тихие часы   " + String(form.policy.quiet_start ?? 22).padStart(2,"0") + ":00 – "
                      + String(form.policy.quiet_end ?? 7).padStart(2,"0") + ":00"
@@ -124,6 +153,7 @@ ColumnLayout {
                 Toggle { title: "Разрешать важные уведомления"; setting: "important_in_quiet" }
             }
             Disclosure {
+                spacious: true
                 Layout.fillWidth: true; title: "Частота и повторы"
                 Field { title: "Сообщений за сутки"; setting: "per_day"; minimum: 1; maximum: 100 }
                 Field { title: "Интервал между сообщениями"; setting: "interval"; minimum: 1; maximum: 86400; format: "duration" }
@@ -137,8 +167,8 @@ ColumnLayout {
             }
         }
         Card {
-            Layout.fillWidth: true; Layout.alignment: Qt.AlignTop; pad: 15; spacing: 10
-            SectionTitle { Layout.fillWidth: true; title: "Возможности Dot"; glyph: "magnifying-glass" }
+            Layout.fillWidth: true; Layout.alignment: Qt.AlignTop; pad: form.width >= 720 ? 21 : 14; spacing: 13
+            SectionTitle { Layout.fillWidth: true; titleSize: 21; title: "Возможности Dot"; glyph: "magnifying-glass" }
             Toggle {
                 visible: form.mayResearch
                 title: "Самостоятельные исследования"; setting: "discovery"
@@ -147,25 +177,16 @@ ColumnLayout {
             ColumnLayout {
                 visible: form.mayResearch && !!form.policy.discovery
                 Layout.fillWidth: true; spacing: 5
-                Txt { text: "Разрешённые проекты"; strong: true }
-                Entry {
+                ProjectPicker {
                     objectName: "initiativeProjects"
-                    Layout.fillWidth: true; Accessible.name: "Разрешённые проекты через запятую"
-                    placeholderText: "Владелец/репозиторий, через запятую"
-                    text: (form.policy.repositories || []).join(", ")
-                    onEditingFinished: form.scope.save("repositories", text.split(",").map(x => x.trim()).filter(Boolean))
-                }
-                Loader {
                     Layout.fillWidth: true
-                    active: form.mayResearch && !!form.policy.discovery && !!form.scope.snapshot.github_project_revision
-                    visible: active
-                    sourceComponent: ProjectPicker {
-                        revision: form.scope.snapshot.github_project_revision || ""
-                        allowed: form.policy.repositories || []
-                        onAddProjects: projects => panel.dotAction("add_github_projects","",{revision:revision,repositories:projects})
-                    }
+                    revision: form.scope.snapshot.github_project_revision || ""
+                    allowed: form.policy.repositories || []
+                    onAddProjects: projects => panel.dotAction("add_github_projects","",{revision:revision,repositories:projects})
+                    onSaveProjects: projects => form.scope.save("repositories",projects)
                 }
                 Disclosure {
+                    spacious: true
                     Layout.fillWidth: true; title: "Частота исследований"
                     Field { title: "Исследований за сутки"; setting: "research_per_day"; minimum: 1; maximum: 24 }
                     Field { title: "Интервал"; setting: "research_interval"; minimum: 60; maximum: 86400; format: "duration" }
@@ -180,6 +201,7 @@ ColumnLayout {
                 visible: !!form.policy.delegate; Layout.fillWidth: true; spacing: 8
                 CategorySet { title: "Что можно передавать Codex"; setting: "delegate_categories" }
                 Disclosure {
+                    spacious: true
                     objectName: "initiativeCodexBudget"; Layout.fillWidth: true; title: "Бюджет и параметры Codex"
                     Field { title: "Задач за сутки"; setting: "tasks_per_day"; minimum: 1; maximum: 20 }
                     Field { title: "Резерв лимита, %"; setting: "reserve_percent"; minimum: 1; maximum: 99 }
@@ -192,7 +214,7 @@ ColumnLayout {
                                 required property var modelData
                                 text: modelData[1]; selected: form.policy.max_effort === modelData[0]
                                 glyph: selected ? "check" : ""; variant: selected ? "primary" : "normal"
-                                implicitHeight: 30; typeSize: 14
+                                implicitHeight: 39; typeSize: 15
                                 Accessible.checkable: true; Accessible.checked: selected
                                 onClicked: form.scope.save("max_effort",modelData[0])
                             }
@@ -206,6 +228,7 @@ ColumnLayout {
         }
     }
     Disclosure {
+                spacious: true
         objectName: "initiativeAccess"
         Layout.fillWidth: true; title: "Разрешения и получатель"
         expanded: form.proactive && form.scope.sub.state === "permission_error"

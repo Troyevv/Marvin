@@ -444,12 +444,14 @@ def capture(dest):
                         return True
                     return False
 
+                icons = [visual_item(win,"modeIcon-"+level).property("glyph") for level in ("off","important","active","companion")]
+                assert len(set(icons)) == 4
                 assert hidden("initiativeCodexBudget")
                 assert not hidden("initiativeProjects")
                 click(win,"initiative-toggle-discovery")
                 assert hidden("initiativeProjects")
                 click(win,"initiative-toggle-discovery")
-                assert visual_item(win,"initiativeProjects").property("text") == "example/engine"
+                assert visual_item(win,"initiativeResearchSummary").property("label").endswith(": 1")
                 click(win,"initiative-toggle-delegate")
                 click(win,"initiativeCodexBudget-toggle")
                 QTest.qWait(240)
@@ -460,19 +462,23 @@ def capture(dest):
                 assert hidden("initiative-toggle-discovery") and hidden("initiativeQuiet")
                 visual_item(win,"initiativeAccess-toggle")
                 click(win,"initiative-mode-active")
-                assert visual_item(win,"initiativeProjects").property("text") == "example/engine"
+                assert visual_item(win,"initiativeResearchSummary").property("label").endswith(": 1")
                 assert hidden("chooseGithubProjects")
                 initiative["github_project_revision"] = "fixture-account"
                 panel.dotChanged.emit()
                 QTest.qWait(120)
                 click(win,"chooseGithubProjects")
+                QTest.qWait(120)
                 assert not visual_item(win,"github-project-example/engine").isEnabled()
                 click(win,"github-project-example/tools")
                 click(win,"nextGithubProjects")
+                QTest.qWait(120)
                 click(win,"github-project-example/demo")
                 click(win,"previousGithubProjects")
+                QTest.qWait(120)
                 visual_item(win,"githubProjectSearch").setProperty("text","tools")
                 click(win,"searchGithubProjects")
+                QTest.qWait(120)
                 assert hidden("github-project-example/engine")
                 assert visual_item(win,"github-project-example/tools").property("selected")
                 assert win.grabWindow().save(str(target / "projects-with-test-provider.png"))
@@ -481,7 +487,15 @@ def capture(dest):
                 panel.dotChanged.emit()
                 QTest.qWait(120)
                 assert hidden("chooseGithubProjects")
-                assert visual_item(win,"initiativeProjects").property("text") == "example/engine, example/tools, example/demo"
+                assert visual_item(win,"initiativeResearchSummary").property("label").endswith(": 3")
+                click(win,"editProjectList")
+                manual = visual_item(win,"projectNamesEntry")
+                assert manual.property("text") == "example/engine, example/tools, example/demo"
+                manual.setProperty("text","invalid")
+                assert not visual_item(win,"saveProjectNames").isEnabled()
+                manual.setProperty("text","example/engine, local/project")
+                click(win,"saveProjectNames")
+                assert visual_item(win,"initiativeResearchSummary").property("label").endswith(": 2")
                 native_focus = sys.platform == "win32" and app.platformName() == "windows" and expected == 1
                 if native_focus:
                     import win32gui
@@ -528,6 +542,7 @@ def capture(dest):
                 for profile in ("marvin","covas"):
                     copyfile(dest/profile/"hardware-two-volumes-1920x1080.png",review/f"{profile}-disks.png")
                     copyfile(dest/profile/"initiative-empty-companion.png",review/f"{profile}-initiative-empty.png")
+                    copyfile(dest/profile/"projects-with-test-provider.png",review/f"{profile}-project-picker.png")
                 (review / "README.txt").write_text(
                     "Окна работающего приложения. Все задачи, измерения, находки и предложения в этой серии "
                     "получены из изолированных демонстрационных данных. Codex и операции Windows не запускались.",

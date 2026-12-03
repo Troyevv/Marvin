@@ -4,6 +4,7 @@ import QtQuick.Layouts
 ColumnLayout {
     id: section
     property string title: "Технические подробности"
+    property bool spacious: false
     property bool expanded: false
     default property alias details: inner.data
     spacing: 10
@@ -15,6 +16,8 @@ ColumnLayout {
     MarvinButton {
         objectName: section.objectName ? section.objectName + "-toggle" : ""
         Accessible.description: section.expanded ? "Раздел раскрыт" : "Раздел свёрнут"
+        implicitHeight: section.spacious ? 41 : 29
+        typeSize: section.spacious ? 16 : 15
         text: section.title
         glyph: section.expanded ? "caret-down" : "caret-right"
         variant: "link"
