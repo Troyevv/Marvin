@@ -71,6 +71,11 @@ def plot(e, d):
         "remaining_route_ly": length(stops) if anchored else None,
         "flown_ly": 0 if anchored else None,
     }
+    start = coordinate(stops[0]) if anchored else None
+    goal = coordinate(stops[-1]) if stops else None
+    route["direct_to_destination_ly"] = (
+        math.dist(start, goal) if start and goal else None
+    )
     if not anchored:
         route["reason"] = "missing_route_snapshot_or_origin"
     e.put(

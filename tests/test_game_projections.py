@@ -131,6 +131,13 @@ class ProjectionTests(unittest.TestCase):
             ),
             2,
         )
+        period = self.game.period_summary(
+            self.scope, EPOCH.isoformat(), (EPOCH + timedelta(minutes=5)).isoformat()
+        )
+        self.assertEqual(
+            (period["known_net_credits"], period["sessions_with_changes"]),
+            (600, [session]),
+        )
         feed = self.game.significant_events(limit=2)
         next_feed = self.game.significant_events(feed["next_revision"])
         self.assertTrue(
@@ -897,3 +904,29 @@ class ProjectionTests(unittest.TestCase):
                 "events"
             ]
         )
+
+    def test_public_revision_follows_page_and_stream_order_survives_rename(self):
+        self.scope = self.ingest(LOGIN)
+        existing = self.game.scopes()["revision"]
+        name = self.logs / "Journal.renamed.log"
+        (self.logs / "Journal.one.log").rename(name)
+        with name.open("a") as f:
+            # Equal and regressing times in the same renamed generation.
+            for cost in (2, 3, 5):
+                f.write(journal([("Repair", {"Cost": cost})], 1))
+        while self.collector.tick(0):
+            pass
+        with patch("marvin.edgpt.projections.BATCH_ROWS", 1):
+            self.store.run(advance)
+            actual = self.state("commander")
+            delta = next(i for i in actual["items"] if i["kind"] == "balance")
+            self.assertEqual(actual["revision"], existing + 1)
+            self.assertEqual(delta["value"], 9998)
+            while self.store.run(advance):
+                pass
+        self.assertEqual(self.items("commander", "balance")[0]["value"], 9990)
+        finance = self.game.history(self.scope, section="finance")["history"]
+        self.assertEqual(
+            [r["details"]["credits_delta"] for r in finance], [-5, -3, -2, None]
+        )
+        self.assertEqual(finance[0]["provenance"]["filename"], name.name)

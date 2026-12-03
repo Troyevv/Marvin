@@ -26,6 +26,7 @@ def main():
         choices=[
             "sessions",
             "summary",
+            "period",
             "history",
             "coverage",
             "significant",
@@ -69,6 +70,10 @@ def main():
             if not args.session:
                 parser.error("Укажите --session из отчёта sessions.")
             result = game.session_summary(scope, args.session)
+        elif args.report == "period":
+            if not args.start or not args.end:
+                parser.error("Укажите --start и --end с часовым поясом.")
+            result = game.period_summary(scope, args.start, args.end)
         elif args.report == "history":
             result = game.history(
                 scope,

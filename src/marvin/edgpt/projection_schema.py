@@ -1,6 +1,7 @@
 """Derived EDGPT schema. All projection rows belong to a replaceable edition."""
 
 TABLES = {
+    "snapshot_links": """snapshot INTEGER, marker INTEGER, scope TEXT, session TEXT, PRIMARY KEY(edition,snapshot)""",
     "pilots": """world TEXT, fid TEXT, epoch TEXT, session TEXT, ship TEXT, vehicle TEXT,
                  market TEXT, system TEXT, closed INTEGER DEFAULT 0, seq INTEGER,
                  PRIMARY KEY(edition,world,fid)""",

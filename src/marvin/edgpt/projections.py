@@ -54,7 +54,7 @@ def index_page(db, first, last, control):
     stream_names = {}
     for row in db.execute(
         """SELECT o.seq,o.source,o.kind,o.event,o.source_time,o.generation,o.position,
-                  o.filename,o.commander,o.environment,o.session,length(o.raw) AS bytes,o.prefix_hash,g.header_hash
+                  g.filename AS stream_name,o.commander,o.environment,o.session,length(o.raw) AS bytes,o.prefix_hash,g.header_hash
            FROM observations o LEFT JOIN generations g ON g.id=o.generation
            WHERE o.seq>? AND o.seq<=? ORDER BY o.seq LIMIT ?""",
         (first, last, BATCH_ROWS),
@@ -70,7 +70,9 @@ def index_page(db, first, last, control):
                     "SELECT stamp FROM stream_clocks WHERE generation=?", (gen,)
                 ).fetchone()
                 clocks[gen] = previous[0] if previous else "0000"
-                stream_names[gen] = hashlib.sha256(row["filename"].encode()).hexdigest()
+                stream_names[gen] = hashlib.sha256(
+                    row["stream_name"].encode()
+                ).hexdigest()
             time = clocks[gen] = max(utc_stamp(row["source_time"]), clocks[gen])
             if not (row["commander"] and row["environment"] and row["session"]):
                 size += row["bytes"]
@@ -96,7 +98,7 @@ def index_page(db, first, last, control):
 
 def correlated(db, row, data, target):
     name = MARKERS.get(row["event"])
-    if not name or not utc_stamp(row["source_time"]):
+    if row["event"] == "Status" or not name or not utc_stamp(row["source_time"]):
         return None
     args = (row["source"], row["event"], row["source_time"], target)
     markers = db.execute(
@@ -138,6 +140,11 @@ def apply(db, edition, row, target):
         return
     data = payload(row["raw"])
     supplement = correlated(db, row, data, target)
+    if supplement:
+        db.execute(
+            "INSERT INTO snapshot_links VALUES(?,?,?,?,?)",
+            (edition, supplement[0]["seq"], event.marker, event.scope, event.session),
+        )
     if supplement and row["event"] == "Location":
         snap, status = supplement
         event.seq = snap["seq"]
@@ -186,7 +193,10 @@ def advance(db, force=False):
                 db.execute("UPDATE projection_control SET building=1-active")
                 edition = 1 - c["active"]
             if indexed < target:
-                return True
+                if edition is not None or c["version"] != VERSION:
+                    return True
+                # Publish the complete indexed page atomically, including its public revision.
+                target = indexed
         rebuild = c["version"] != VERSION or edition is not None
         edition = 1 - c["active"] if rebuild else c["active"]
         cursor = "" if rebuild else c["last_key"]
@@ -221,9 +231,9 @@ def advance(db, force=False):
         cursor = row["ordering"]
         size += len(row["raw"])
         count += 1
-        if size >= BATCH_BYTES:
+        if edition != c["active"] and size >= BATCH_BYTES:
             break
-    if count == BATCH_ROWS or size >= BATCH_BYTES:
+    if edition != c["active"] and (count == BATCH_ROWS or size >= BATCH_BYTES):
         db.execute("UPDATE projection_control SET cursor=?", (cursor,))
         return True
     db.execute(

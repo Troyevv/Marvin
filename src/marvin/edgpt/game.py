@@ -469,6 +469,52 @@ class GameData:
                 "reason": "observed_operations_only",
             }
 
+    def period_summary(self, scope, start, end):
+        first, last = datetime.fromisoformat(start), datetime.fromisoformat(end)
+        if not first.tzinfo or not last.tzinfo or first >= last:
+            raise ValueError("expected a non-empty timezone-aware interval")
+        with self.read() as (db, c):
+            self.scope_context(db, c, scope)
+            args = (c["active"], scope, start, end)
+            within = """ WHERE h.edition=? AND h.scope=? AND julianday(o.source_time)>=julianday(?)
+                       AND julianday(o.source_time)<julianday(?)"""
+            records = db.execute(
+                "SELECT h.section,count(*) FROM game_history h JOIN observations o ON o.seq=h.seq"
+                + within
+                + " GROUP BY h.section",
+                args,
+            )
+            changes = dict(records.fetchall())
+            amounts = [
+                r[0]
+                for r in db.execute(
+                    "SELECT h.amount FROM ledger h JOIN observations o ON o.seq=h.seq"
+                    + within
+                    + " AND h.amount IS NOT NULL",
+                    args,
+                )
+            ]
+            sessions = [
+                r[0]
+                for r in db.execute(
+                    "SELECT DISTINCT h.session FROM game_history h JOIN observations o "
+                    "ON o.seq=h.seq" + within + " ORDER BY h.session",
+                    args,
+                )
+            ]
+            return {
+                **self.envelope(db, c),
+                "scope": scope,
+                "start": start,
+                "end": end,
+                "sessions_with_changes": sessions,
+                "changes": changes,
+                "known_net_credits": sum(amounts) if amounts else None,
+                "known_transactions": len(amounts),
+                "quality": "partial",
+                "reason": "observed_operations_only",
+            }
+
     def coverage(self):
         from .coverage import registry
 
@@ -493,6 +539,28 @@ class GameData:
                 "registry": entries,
                 "source_versions": versions,
                 "unhandled_events": unknown,
+                "attribution_gaps": [
+                    dict(r)
+                    for r in db.execute(
+                        """SELECT s.filename, count(*) AS observations
+                     FROM raw_snapshots s LEFT JOIN snapshot_links l ON l.snapshot=s.seq AND l.edition=?
+                     WHERE s.seq<=? AND l.snapshot IS NULL GROUP BY s.filename ORDER BY s.filename""",
+                        (c["active"], c["revision"]),
+                    )
+                ],
+                "unassigned_journal_events": db.execute(
+                    """SELECT count(*) FROM raw_events WHERE seq<=?
+                        AND (commander IS NULL OR environment IS NULL OR session IS NULL)""",
+                    (c["revision"],),
+                ).fetchone()[0],
+                "incompatible_fields": [
+                    dict(r)
+                    for r in db.execute(
+                        """SELECT action,count(*) AS observations
+                       FROM game_history WHERE edition=? AND section='source_errors' GROUP BY action""",
+                        (c["active"],),
+                    )
+                ],
             }
 
     def changes(

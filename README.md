@@ -6,7 +6,7 @@
 
 - Codex делегирует текстовые задачи и анализирует одиночный кадр, разрешённый для этого получателя. [Codex](docs/integration/R1.5.md)
 - Dot доставляет ответы и автоматические Daily Briefing через две событийные подписки. [Dot](docs/integration/R1.6.md)
-- Desktop захватывает окно, экран или область. EDGPT собирает игровые журналы и сохраняет исходные наблюдения в SQLite. [Захват](docs/integration/R1.7.md) · [Сбор EDGPT](docs/integration/R2.1.md)
+- Desktop захватывает окно, экран или область. EDGPT собирает игровые журналы, сохраняет исходные наблюдения в SQLite и строит прикладные игровые проекции. Локальная приёмка R2.2 описана в протоколе. [Захват](docs/integration/R1.7.md) · [Сбор EDGPT](docs/integration/R2.1.md) · [Проекции и история](docs/integration/R2.2.md)
 
 QA-02 [#53](https://github.com/Troyevv/Marvin/issues/53) проверяет прямое чтение PNG обычным ChatGPT, QA-03 [#54](https://github.com/Troyevv/Marvin/issues/54) — автоматическое обновление клиентского каталога, QA-14 [#55](https://github.com/Troyevv/Marvin/issues/55) — доставку обоих событий Dot после полной перезагрузки Windows. [Дорожная карта](ROADMAP.md)
 

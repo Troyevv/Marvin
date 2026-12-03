@@ -75,6 +75,7 @@ class EDGPT(Module):
                     c.import_id, c.source, c.done, c.total, state, metrics["error"]
                 )
                 self.reported = state == "succeeded"
+            self.available, self.revision, self.last_observation = c.status_health
             self.metrics = metrics
             self.last_report = time.monotonic()
         return more or projecting
