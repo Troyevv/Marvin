@@ -4,6 +4,7 @@ version = "0.1.0"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "mcp==1.30.0",
+    "cryptography==51.0.0",
     "PySide6-Essentials==6.11.3",
     "uvicorn>=0.31,<1",
     "anyio>=4,<5",

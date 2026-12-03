@@ -12,7 +12,7 @@ import socket
 import sys
 import threading
 import time
-from contextlib import AsyncExitStack, closing
+from contextlib import AsyncExitStack, closing, nullcontext
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -20,6 +20,8 @@ import pysqlite3
 import uvicorn
 from PySide6.QtCore import QCoreApplication, QLockFile
 
+from .updates import transaction as update_tx
+from .updates.service import Updates
 from .core import ipc
 from .core.component import Components
 from .core.config import load, prepare_profile, save
@@ -92,6 +94,10 @@ class Management:
         self.settings = load(profile)
         self.last_prune = 0
         self.closing = False
+        self.maintenance = False
+        self.active_requests = 0
+        self.probe_nonce = None
+        self.update_exit = None
         self.active = asyncio.Lock()
         self.transitions = {}
         self.connecting = None
@@ -301,12 +307,40 @@ class Management:
         return data
 
     async def handle(self, cmd):
-        if self.closing:
+        if self.probe_nonce:
+            if cmd.op == "status":
+                return {"nonce": self.probe_nonce}
+            raise ValueError("runtime_busy")
+        if self.closing or self.maintenance and cmd.op not in {"status", "update_action"}:
             raise ValueError("runtime_stopping")
         async with self.active:
-            if self.closing:
+            if self.closing or self.maintenance and cmd.op not in {"status", "update_action"}:
                 raise ValueError("runtime_stopping")
             return await self.dispatch(cmd)
+
+    def update_blocker(self):
+        if self.active.locked() or self.transitions or self.active_requests:
+            return "активный запрос Marvin"
+        if self.components.worker and self.components.worker.is_alive():
+            return "установка машинного компонента"
+        if self.requests:
+            owners = (self.requests, self.requests.briefings, self.requests.proactive)
+            briefing = self.requests.briefings.snapshot()
+            if (briefing.get("state") in {"retry", "sending", "delivered", "running"} and briefing.get("expires", 0) > time.time()
+                    or any(owner.jobs or any(ticket[1] > time.time() for ticket in owner.tokens.values()) for owner in owners)):
+                return "ответ или доставка Dot"
+        if getattr(self.registry.modules.get("codex"), "active", None):
+            return "активная задача Codex"
+        if self.windows.current and self.windows.current.lock.locked():
+            return "локальное действие в панели"
+        def pending(db):
+            job = db.execute("SELECT kind FROM jobs WHERE kind<>'edgpt_import' AND state IN ('queued','running') LIMIT 1").fetchone()
+            if job:
+                return "задача " + job[0]
+            if db.execute("SELECT 1 FROM operations WHERE state IN ('approved','running','awaiting_approval') LIMIT 1").fetchone():
+                return "решение по системной операции"
+            return ""
+        return self.jobs.core.run(pending)
 
     async def configure_module(self, name, running):
         try:
@@ -337,6 +371,9 @@ class Management:
             if not hasattr(codex, "connection_view"):
                 raise ValueError("source_unavailable")
         match cmd.op:
+            case "update_action":
+                self.updates.action(cmd.action, cmd.value)
+                return {}
             case "dot_panel":
                 if not self.dot:
                     raise ValueError("source_unavailable")
@@ -369,6 +406,7 @@ class Management:
                 counts = await asyncio.to_thread(self.jobs.dashboard_counts)
                 last_diagnostic = getattr(self.registry.modules.get("system"), "dashboard_snapshot", None)
                 return {
+                    "updates": self.updates.view.copy(),
                     "retention": await asyncio.to_thread(history.settings),
                     "storage": sizes,
                     "pid": os.getpid(),
@@ -607,6 +645,7 @@ async def run(profile, headless, port):
             stores["core"],
             stores.get("system"),
             lambda epoch: probe.check("operations", epoch),
+            imported_from=default_profile(False) if profile == update_tx.PROFILE else None,
         )
         jobs.operations = operations
         for module in registry.modules.values():
@@ -633,20 +672,44 @@ async def run(profile, headless, port):
                     module.registration_error = type(exc).__name__
                     module.state, module.error = "degraded", module.registration_error
                     access.module(module.manifest.name, False)
+        module_app = app
+
+        async def protected_app(scope, receive, send):
+            if scope["type"] != "http":
+                return await module_app(scope, receive, send)
+            if management.maintenance:
+                await send({"type": "http.response.start", "status": 503, "headers": []})
+                await send({"type": "http.response.body", "body": b"Marvin is updating"})
+                return
+            if scope.get("method") == "GET":
+                return await module_app(scope, receive, send)
+            management.active_requests += 1
+            try:
+                await module_app(scope, receive, send)
+            finally:
+                management.active_requests -= 1
+
         server = uvicorn.Server(
             uvicorn.Config(
-                app, log_level="warning", access_log=False, timeout_graceful_shutdown=4
+                protected_app, log_level="warning", access_log=False, timeout_graceful_shutdown=4
             )
         )
         saved = await asyncio.to_thread(registry.settings)
-        await jobs.start()
-        stack.push_async_callback(jobs.stop)
-        for name in registry.modules:
-            await registry.change(name, saved.get(name, access.catalog.modules[name].default_enabled))
-            stack.push_async_callback(registry.change, name, False)
+        async def start_modules():
+            await jobs.start()
+            stack.push_async_callback(jobs.stop)
+            for name in registry.modules:
+                await registry.change(name, saved.get(name, access.catalog.modules[name].default_enabled))
+                stack.push_async_callback(registry.change, name, False)
+
+        candidate = os.environ.get("MARVIN_UPDATE_PROBE")
+        if not candidate:
+            await start_modules()
         tunnel = Tunnel(profile, port, os.environ.pop("CONTROL_PLANE_API_KEY", ""))
         windows.tunnel = tunnel
         management = Management(profile, server, windows, tunnel, registry, jobs)
+        management.probe_nonce = candidate
+        management.maintenance = bool(candidate)
         management.dot, management.requests = dot, requests
         if requests:
             requests.proactive.operations = jobs.operations
@@ -661,13 +724,30 @@ async def run(profile, headless, port):
                 await asyncio.sleep(0.02)
             if not server.started:
                 raise RuntimeError("MCP startup failed")
+            if candidate:
+                await asyncio.to_thread(ipc_server.start)
+                stack.push_async_callback(ipc_server.close)
+                state = update_tx.read(update_tx.JOURNAL)
+                healthy = {m for m, module in registry.modules.items() if not getattr(module, "registration_error", None)}
+                if set(stores) != set(SCHEMAS) or not set(state["modules"]).issubset(healthy):
+                    raise RuntimeError("Новая версия не открыла все ожидаемые хранилища или модули")
+                await verify_update_start(profile, windows, stores, state)
+                await start_modules()
+                management.probe_nonce = None
+                management.maintenance = False
+            # A trial runtime starts before commit and can still see the result
+            # of an earlier rollback. Read the coordinator's durable result now.
+            management.updates = Updates(management, port)
+            stack.push_async_callback(management.updates.close)
+            management.updates.start()
             management.connect()
-            if not headless:
-                await asyncio.to_thread(windows.open)
-                if requests:
-                    requests.proactive.signal()
-            await asyncio.to_thread(ipc_server.start)
-            stack.push_async_callback(ipc_server.close)
+            if not candidate:
+                if not headless:
+                    await asyncio.to_thread(windows.open)
+                await asyncio.to_thread(ipc_server.start)
+                stack.push_async_callback(ipc_server.close)
+            if not headless and requests:
+                requests.proactive.signal()
             if not headless:
                 management.components.start()
             logger.info("Runtime ready; SQLite %s", pysqlite3.sqlite_version)
@@ -680,6 +760,47 @@ async def run(profile, headless, port):
             # A caller timeout must not tear down storage while its native operation is in flight.
             async with management.active:
                 await asyncio.gather(*(task for _, task in management.transitions.values()))
+
+    # AsyncExitStack has completed all provider stops, worker joins and Store.close.
+    # A process exit or an expired PID alone cannot authorize switching packages.
+    if management.update_exit:
+        transaction, nonce, previous = management.update_exit
+        stopped = all(registry.modules[name].state == "stopped"
+                      and registry.modules[name].error in {None, error} for name, error in previous.items())
+        if stopped:
+            update_tx.write(transaction / "stopped", {"nonce": nonce})
+
+
+async def verify_update_start(profile, windows, stores, state):
+    from .version import application_version
+    nonce = os.environ["MARVIN_UPDATE_PROBE"]
+    if profile != update_tx.PROFILE or state["nonce"] != nonce or state["phase"] != "probe":
+        raise RuntimeError("Неверная транзакция проверки запуска")
+    txn = update_tx.WORK / state["id"]
+    await asyncio.to_thread(windows.open)
+    for _ in range(300):
+        if (txn / "panel-ready").is_file() and windows.is_alive():
+            break
+        if not windows.is_alive() or (txn / "abort").exists():
+            raise RuntimeError("Не запустилось окно Marvin")
+        await asyncio.sleep(.1)
+    else:
+        raise RuntimeError("Окно не подтвердило готовность")
+    update_tx.write(txn / "ready", dict(nonce=nonce, version=application_version(),
+                                        revision=(update_tx.CURRENT / "REVISION.txt").read_text().strip(),
+                                        schemas={name: store.db.execute("PRAGMA user_version").fetchone()[0]
+                                                 for name, store in stores.items()}))
+    for _ in range(900):
+        if (txn / "abort").exists():
+            raise RuntimeError("Установка отменена")
+        if not update_tx.JOURNAL.exists():
+            if update_tx.read(update_tx.WORK / "installed.json")["sha256"] == state["new"]["sha256"]:
+                break
+            raise RuntimeError("Обновление отозвано")
+        await asyncio.sleep(.1)
+    else:
+        raise RuntimeError("Координатор не подтвердил установку")
+    os.environ.pop("MARVIN_UPDATE_PROBE", None)
 
 
 def default_profile(dev):
@@ -721,7 +842,16 @@ def main():
         parser.error("Эти команды доступны только для профилей разработки (--dev)")
     if not 1 <= args.port <= 65535:
         parser.error("invalid MCP port")
-    profile = (args.profile or default_profile(args.dev)).resolve()
+    managed = update_tx.installed()
+    profile = (args.profile or (update_tx.PROFILE if managed and not args.dev else default_profile(args.dev))).resolve()
+    if managed and (args.dev or profile != update_tx.PROFILE):
+        parser.error("Установленная копия использует только собственный профиль")
+    if profile.is_relative_to(update_tx.WORK) or (
+        profile.is_relative_to(update_tx.PROFILE.parent) and (not managed or args.dev or profile != update_tx.PROFILE)
+    ) or (args.dev and profile == default_profile(False).resolve()):
+        parser.error("Установленный и dev-профили должны быть раздельными")
+    if args.dev:
+        os.environ["MARVIN_DEV_RUN"] = "1"
     app = QCoreApplication.instance() or QCoreApplication([])
     if args.dev:
         from . import dev_profiles
@@ -737,7 +867,7 @@ def main():
                     {
                         "profile": str(profile),
                         "previous": str(dev_profiles.legacy_profile()),
-                        "installed": str(default_profile(False)),
+                        "installed": str(update_tx.PROFILE if update_tx.PROFILE.exists() else default_profile(False)),
                     },
                     ensure_ascii=True,
                 )
@@ -751,7 +881,25 @@ def main():
             return
         if not (args.status or args.stop or args.audit is not None or args.module):
             print("Профиль разработки:", profile, file=sys.stderr)
-    prepare_profile(profile)
+    if managed:
+        prepare_profile(update_tx.WORK)
+    with update_tx.exclusive(update_tx.WORK / "entry.lock", 45000) if managed else nullcontext():
+        if managed and profile == update_tx.PROFILE:
+            if update_tx.JOURNAL.exists() and not os.environ.get("MARVIN_UPDATE_PROBE"):
+                update_tx.restart_pending()
+                return
+            if os.environ.get("MARVIN_UPDATE_PROBE"):
+                state = update_tx.read(update_tx.JOURNAL)
+                if state["phase"] != "probe" or state["nonce"] != os.environ["MARVIN_UPDATE_PROBE"]:
+                    raise ValueError("Неизвестный сеанс проверки")
+                update_tx.require_databases(profile, state["databases"])
+            update_tx.first_profile(default_profile(False))
+        prepare_profile(profile)
+        lock = QLockFile(str(profile / "runtime.lock"))
+        lock.setStaleLockTime(0)
+        acquired = False
+        if args.audit is None and not (args.module or args.status or args.stop):
+            acquired = lock.tryLock(0)
     if args.audit is not None:
         print(json.dumps(ipc.request(profile, "audit", cursor=args.audit)))
         return
@@ -771,9 +919,7 @@ def main():
             )
         )
         return
-    lock = QLockFile(str(profile / "runtime.lock"))
-    lock.setStaleLockTime(0)
-    if not lock.tryLock(0):
+    if not acquired:
         if args.restore:
             raise ValueError("Перед восстановлением завершите Marvin")
         for attempt in range(30):

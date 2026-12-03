@@ -59,6 +59,12 @@ class RetryComponent(Model):
     panel_token: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
 
 
+class UpdateAction(RetryComponent):
+    op: Literal["update_action"]
+    action: Literal["check", "channel", "later", "notified", "install", "cancel", "autostart", "history"]
+    value: Annotated[str, Field(max_length=192)] = ""
+
+
 class CodexPage(RetryComponent):
     op: Literal["codex_page", "codex_refresh"]
     before: Annotated[int, Field(ge=0, le=2**63-1)] = 0
@@ -179,6 +185,7 @@ class Decision(Model):
 Command = Annotated[
     Basic
     | Configure
+    | UpdateAction
     | Submit
     | JobRequest
     | ModuleRequest

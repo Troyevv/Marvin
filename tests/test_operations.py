@@ -57,6 +57,19 @@ class OperationTest(unittest.TestCase):
         self.ops.decide(plan.plan.operation_id, plan.digest, True)
         return self.ops.get(plan.plan.operation_id).task_id
 
+    def test_imported_history_keeps_ids_without_inheriting_pending_authority(self):
+        old = self.plan()
+        imported = Operations(self.core, self.system, self.ops.check, self.markers,
+                              imported_from=self.core.path.parent)
+        # The copied database's active owner is now the installed profile.
+        from marvin.core.operations import sha
+        imported.profile = sha(str(self.core.path.parent / "installed"))
+        self.assertEqual(imported.get(old.plan.operation_id).digest, old.digest)
+        self.assertEqual(imported.page(0, 10)["items"][0].plan.operation_id, old.plan.operation_id)
+        with self.assertRaisesRegex(ValueError, "permission_denied"):
+            imported.decide(old.plan.operation_id, old.digest, True)
+        self.assertIsNone(imported.get(old.plan.operation_id).task_id)
+
     def test_duplicate_approval_and_recovery_material(self):
         with ThreadPoolExecutor(4) as pool:
             plans = list(pool.map(lambda _: self.plan(), range(4)))

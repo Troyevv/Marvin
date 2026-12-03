@@ -92,7 +92,7 @@ def overlap(a, b):
 
 def dev_destination(path):
     path = Path(path).resolve()
-    if overlap(path, (profile_home() / "user").resolve()):
+    if any(overlap(path, (profile_home() / name).resolve()) for name in ("user", "installed", "updates")):
         raise ValueError(
             "Профиль установленного Marvin зарезервирован. Выберите отдельный dev-профиль."
         )

@@ -219,7 +219,7 @@ class RuntimePanel(QObject):
             self.menu.addAction("Завершить приложение", self.quitRuntime)
             self.tray.setContextMenu(self.menu)
             self.tray.activated.connect(self.tray_activated)
-            self.tray.messageClicked.connect(self.reveal)
+            self.tray.messageClicked.connect(self.open_tray_message)
         self.apply_identity()
         if self.tray:
             self.tray.show()
@@ -335,6 +335,10 @@ class RuntimePanel(QObject):
     def error(self, text):
         self.problem = text
         self.errorChanged.emit()
+
+    @Slot(str, str)
+    def updateAction(self, action, value):
+        self.request("update_action", dict(action=action, value=value), key="update-" + action, trusted=True)
 
     @Slot()
     def clearError(self):
@@ -518,6 +522,13 @@ class RuntimePanel(QObject):
         )
 
     def display(self, data):
+        update = data.get("updates", {})
+        if (self.tray and not self.prefs.dnd and update.get("phase") == "available" and update.get("target")
+                and update["target"] not in {update.get("notified"), getattr(self, "notified_version", "")}):
+            self.notified_version = update["target"]
+            self.tray_update = True
+            self.tray.showMessage("Обновление Marvin", "Версия " + update["target"] + " доступна в настройках.")
+            self.updateAction("notified", "")
         for field in ("action_center", "pending_operation"):
             if data.get(field):
                 data[field] = file_decision_view(data[field])
@@ -536,6 +547,12 @@ class RuntimePanel(QObject):
             self.schedule("stop_metrics", self.sensors.close, sensor=True)
         if self.problem.startswith("Нет связи с локальным runtime"):
             self.error("")
+
+    def open_tray_message(self):
+        self.reveal()
+        if getattr(self, "tray_update", False):
+            self.window.go("settings", "", 4)
+            self.tray_update = False
 
     def update_metrics(self, data):
         self.metrics = data if self.system_on() else {}
@@ -871,6 +888,7 @@ class RuntimePanel(QObject):
             self.dot_proposals = proposals
             self.dotAction("read", self.window.property("selectedBriefing") or "", {})
             if proposals and self.tray and not self.prefs.dnd and not self.window.isActive():
+                self.tray_update = False
                 self.tray.showMessage("Marvin · Dot", "Требуется подтверждение адреса получателя в панели Marvin.")
         if "desktop" in data and self.desktop_info != data["desktop"]:
             self.desktop_info = data["desktop"]
@@ -1841,6 +1859,23 @@ def run_panel(channel, access, profile, focus, shutdown, panel_token, opened=Non
     app.setApplicationName("Marvin")
     app.setApplicationVersion(application_version())
     panel = RuntimePanel(channel, access, profile, focus, shutdown, panel_token, opened)
+    if os.environ.get("MARVIN_UPDATE_PROBE"):
+        from marvin.updates import transaction as tx
+        state = tx.read(tx.JOURNAL)
+        if state["nonce"] != os.environ["MARVIN_UPDATE_PROBE"]:
+            raise ValueError("Неверный сеанс обновления")
+        panel.window.contentItem().setEnabled(False)
+        panel.timer.stop()
+        (tx.WORK / state["id"] / "panel-ready").touch()
+        def await_commit():
+            if not tx.JOURNAL.exists():
+                panel.window.contentItem().setEnabled(True)
+                panel.timer.start()
+            elif (tx.WORK / state["id"] / "abort").exists() or not multiprocessing.parent_process().is_alive():
+                app.quit()
+            else:
+                QTimer.singleShot(150, await_commit)
+        QTimer.singleShot(150, await_commit)
     try:
         app.exec()
     finally:

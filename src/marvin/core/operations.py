@@ -64,13 +64,14 @@ def sha(value):
 
 
 class Operations:
-    def __init__(self, core, system, check, backend=None):
+    def __init__(self, core, system, check, backend=None, *, imported_from=None):
         self.providers = {}
         self.system = system
         self.core, self.check = core, check
         self.backend = backend or MarkerRegistry()
         self.proposal_check = None
         self.profile = sha(str(core.path.parent.resolve()))
+        self.history_profile = sha(str(imported_from.resolve())) if imported_from else self.profile
 
     def register_provider(self, action, provider):
         if action in self.providers or action == "set_probe_dword":
@@ -82,7 +83,7 @@ class Operations:
             raise ValueError("unsupported")
         return self._prepare(action, key, fingerprint, build, epoch, provider=True)
 
-    def _view(self, db, oid):
+    def _view(self, db, oid, *, history=False):
         row = db.execute("SELECT * FROM operations WHERE id=?", (oid,)).fetchone()
         if row is None:
             raise ValueError("source_unavailable")
@@ -90,7 +91,8 @@ class Operations:
             raise ValueError("conflict")
         model = FilePlan if json.loads(row["manifest"]).get("version") == 2 else Plan
         plan = model.model_validate_json(row["manifest"])
-        if plan.operation_id != oid or plan.profile != self.profile:
+        allowed = (self.profile, self.history_profile) if history else (self.profile,)
+        if plan.operation_id != oid or plan.profile not in allowed:
             raise ValueError("permission_denied")
         steps = [
             r[0]
@@ -142,7 +144,7 @@ class Operations:
 
     def get(self, oid, remote=False):
         self.core.run(self.expire_waiting)
-        op = self.core.run(self._view, oid)
+        op = self.core.run(lambda db: self._view(db, oid, history=True))
         if remote and not self.can_inspect(op):
             raise ValueError("permission_denied")
         return op
@@ -160,10 +162,10 @@ class Operations:
         def fetch(db):
             self.expire_waiting(db)
             rows = db.execute(
-                "SELECT rowid,id FROM operations WHERE rowid>? AND json_extract(manifest,'$.profile')=? ORDER BY rowid LIMIT ?",
-                (cursor, self.profile, limit + 1),
+                "SELECT rowid,id FROM operations WHERE rowid>? AND json_extract(manifest,'$.profile') IN (?,?) ORDER BY rowid LIMIT ?",
+                (cursor, self.profile, self.history_profile, limit + 1),
             ).fetchall()
-            items = [self._view(db, r["id"]) for r in rows[:limit]]
+            items = [self._view(db, r["id"], history=True) for r in rows[:limit]]
             return {
                 "items": [op for op in items if not remote or self.can_inspect(op)],
                 "next_cursor": rows[limit - 1][0] if len(rows) > limit else None,
@@ -286,6 +288,8 @@ class Operations:
 
     def rollback(self, oid, key, epoch):
         op = self.get(oid)
+        if op.plan.profile != self.profile:
+            raise ValueError("permission_denied")
         if isinstance(op.plan, FilePlan):
             provider = self.providers.get(op.plan.action)
             if provider is None:

@@ -1,0 +1,314 @@
+"""Exercise the native Setup, normal UI consent, native Update.exe applies and offline rollback."""
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+from contextlib import closing
+import pysqlite3 as sql
+import psutil
+
+from PySide6.QtCore import QCoreApplication
+from marvin.core import ipc
+from marvin.core.storage import Store
+from marvin.core.component import MSI_SHA256
+from marvin.core.catalog import CATALOG
+from marvin.mcp.policy import PolicyFiles
+from marvin.updates import transaction as tx
+from marvin.updates.feed import digest
+
+
+def wait(description, ready, timeout=420):
+    print("Checking", description, flush=True)
+    last = ""
+    until = time.monotonic() + timeout
+    while time.monotonic() < until:
+        try:
+            result = ready()
+            if result:
+                return result
+        except (ConnectionError, FileNotFoundError, ValueError, RuntimeError, KeyError) as error:
+            last = repr(error)
+        time.sleep(.25)
+    raise RuntimeError(f"Timeout: {description} ({last})")
+
+
+# The markers use the real owners' existing tables in a disposable profile.
+CHECKS = {
+    "core": "SELECT grant_name,enabled FROM observed_grants WHERE grant_name='qa-history'",
+    "edgpt": "SELECT filename,position,end_offset,raw FROM observations WHERE filename='qa.log'",
+    "system": "SELECT snapshot,ordinal,payload FROM diagnostic_evidence WHERE snapshot='qa'",
+    "dot": "SELECT name,value FROM settings WHERE name='qa-retained'",
+    "codex": "SELECT name,value FROM preferences WHERE name='qa-retained'",
+}
+
+
+def seed(legacy):
+    statements = {
+        "core": ["INSERT INTO observed_grants VALUES ('qa-history',0)"],
+        "edgpt": ["INSERT INTO journal_sources(id,directory,import_id) VALUES (971,'qa-directory','qa')",
+                  """INSERT INTO observations(kind,source,filename,position,end_offset,observed_at,raw)
+                     VALUES ('event',971,'qa.log',0,20,'2026-12-01',X'7b226576656e74223a224c6f636174696f6e227d')"""],
+        "system": ["INSERT INTO diagnostic_evidence VALUES ('qa',0,'{}')"],
+        "dot": ["INSERT INTO settings VALUES ('qa-retained','enabled')"],
+        "codex": ["INSERT INTO preferences VALUES ('qa-retained','1')"]
+    }
+    for name, commands in statements.items():
+        with closing(Store(legacy, name)) as store:
+            for command in commands:
+                store.run(lambda db: db.execute(command))
+    (legacy / "access-policy.json").write_text('{"version":1,"allowed":["read"]}')
+    policy = legacy / "access-policy.json"
+    PolicyFiles(policy, CATALOG.bindings).save({"read", "dot_read"}, reviewed="dot_read")
+    (legacy / "settings.json").write_text('{"version":1,"connect_at_start":false,"qa_preserve":true}')
+
+
+def values(root):
+    result = {}
+    for name, query in CHECKS.items():
+        with closing(sql.connect((root / (name + ".sqlite")).as_uri() + "?mode=ro", uri=True)) as db:
+            rows = db.execute(query).fetchall()
+            assert len(rows) == 1, name
+            result[name] = rows
+    return result
+
+
+def launch_during_profile_switch(lab, port):
+    assert not tx.PROFILE.exists()
+    launchers = [subprocess.Popen([str(tx.CURRENT / "Marvin.exe"), "--port", str(port)]) for _ in range(2)]
+    for process in launchers:
+        assert process.wait(timeout=60) == 0
+    assert not tx.PROFILE.exists(), "parallel launch created a new profile in the rename gap"
+    (lab / "profile-gap-continue").touch()
+    print("Two concurrent native launchers left the profile rename gap intact", flush=True)
+
+
+def firewall(transaction, *, remove=False):
+    command = ["pwsh", "-NoProfile", "-NonInteractive", "-File", str(Path("packaging/update-offline.ps1").resolve()),
+               "-Transaction", str(transaction)]
+    subprocess.run(command + (["-Remove"] if remove else []), check=True, timeout=90)
+
+
+def block_recovery_network(lab, txn):
+    # Leave the Actions agent connected while enforcing offline recovery for
+    # both native engines and the old/new interpreters, including the shortcut.
+    (lab / "firewall-transaction").write_text(str(txn), encoding="utf-8")
+    firewall(txn)
+    address = socket.gethostbyname("api.github.com")
+    check = ("import socket,sys\ntry: socket.create_connection((sys.argv[1],443),3).close()"
+             "\nexcept OSError: sys.exit(0)\nsys.exit(2)")
+    subprocess.run([str(txn / "runner/python/python.exe"), "-I", "-c", check, address], check=True, timeout=15)
+    print("Firewall blocks external TCP from recovery binaries", flush=True)
+
+
+def interrupt_and_recover(lab):
+    from win32com.shell import shell, shellcon
+    state = tx.read(tx.JOURNAL)
+    txn = tx.WORK / state["id"]
+    worker = txn / "runner/python/pythonw.exe"
+    processes = [p for p in psutil.process_iter(["exe"], ad_value=None) if p.info["exe"] and Path(p.info["exe"]) == worker]
+    process, = processes
+    process.kill()
+    process.wait(30)
+    block_recovery_network(lab, txn)
+    # Reproduce a partial binary switch with the old VERSION.txt intact.
+    shutil.copyfile(txn / "runner/VERSION.txt", tx.CURRENT / "VERSION.txt")
+    version_digest = digest(tx.CURRENT / "VERSION.txt")
+    (tx.CURRENT / "sq.version").write_bytes(b"incomplete manifest")
+    (tx.CURRENT / "Marvin.exe").rename(txn / "missing-launcher.exe")
+    (tx.ROOT / "Update.exe").write_bytes(b"incomplete updater")
+    assert digest(tx.CURRENT / "VERSION.txt") == version_digest and (lab / "offline").exists()
+    (lab / "partial-install-continue").touch()
+    programs = Path(shell.SHGetFolderPath(0, shellcon.CSIDL_PROGRAMS, None, 0))
+    os.startfile(str(programs / "Восстановление Marvin.lnk"))
+    print("Started offline recovery via the Cyrillic shell link with partial binaries and surviving VERSION.txt", flush=True)
+
+
+def main():
+    app = QCoreApplication([])
+    lab = Path(os.environ["MARVIN_QA_RELEASES"])
+    evidence = Path(os.environ["MARVIN_QA_EVIDENCE"])
+    initial_version, stable, broken, interrupted, final = ("v0.1.0-preview.1", "v0.1.0", "v0.1.1-preview.1", "v0.1.1-preview.2", "v0.1.2")
+    if tx.ROOT.exists() or tx.DATA.exists():
+        raise RuntimeError("QA requires a clean Windows user account")
+    # Historical ZIP profile, existing backups, and unrelated dev data.
+    legacy = tx.DATA / "user"
+    legacy.mkdir(parents=True)
+    (legacy / "helper-install-declined").write_text(MSI_SHA256)
+    (legacy / "backups/manual").mkdir(parents=True)
+    (legacy / "backups/manual/keep").write_text("manual")
+    history = Path("История полётов") / "Сеанс № 1.bin"
+    (legacy / history.parent).mkdir()
+    (legacy / history).write_bytes(os.urandom(4096))
+    dev = tx.DATA / "dev-Параллельная копия"
+    dev.mkdir()
+    (dev / "keep").write_text("dev")
+    seed(legacy)
+    before = values(legacy)
+    setup, = (lab / initial_version).glob("*-Setup.exe")
+    subprocess.run([str(setup), "--silent"], check=True, timeout=180)
+    (lab / "offer").write_text(stable)
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        dev_port = sock.getsockname()[1]
+    os.environ["MARVIN_NO_PAUSE"] = "1"
+    dev_runtime = subprocess.Popen([str(Path("start_dev.bat").resolve()), "--headless", "--profile", str(dev), "--port", str(dev_port)])
+    dev_pid = wait("independent dev runtime", lambda: ipc.request(dev, "status")["pid"])
+    assert (tx.CURRENT / "velopack_libc.dll").is_file()
+    installed_engine = digest(tx.ROOT / "Update.exe")
+    stable_engine = None
+    initial = subprocess.Popen([str(tx.CURRENT / "Marvin.exe"), "--port", str(port)])
+    last_state = None
+    def status(allow_error=False):
+        nonlocal last_state
+        data = ipc.request(tx.PROFILE, "status")
+        view = data["updates"]
+        detail = (view["phase"], view["message"], view["received"] // (32 * 1024**2))
+        if detail != last_state:
+            print("Panel:", *detail, flush=True)
+            last_state = detail
+        if view["phase"] == "error" and not allow_error:
+            raise AssertionError(view["message"])
+        return data
+    def capture_history(scope, theme):
+        action = f"history-{scope}-{theme}"
+        (lab / "panel-action").write_text(action)
+        wait(action, lambda: not (lab / "panel-action").exists() and (evidence / (action + ".png")).is_file(), 90)
+        return tx.read(evidence / (action + ".json"))
+
+    try:
+        def started():
+            if initial.poll() is not None:
+                raise AssertionError(f"Installed EXE exited with {initial.returncode:#x}")
+            return status()["updates"]["current"] == initial_version
+        wait("installed runtime", started)
+        for candidate in (stable, broken, interrupted, final):
+            should_fail = candidate in {broken, interrupted}
+            expected = stable if should_fail else candidate
+            checksum = tx.read(lab / candidate / "marvin-update.json")["sha256"]
+            (lab / "offer").write_text(candidate)
+            control = lab / "panel-action"
+            marker = lab / "firewall-transaction"
+            if marker.exists():
+                firewall(marker.read_text(encoding="utf-8"), remove=True)
+                marker.unlink()
+                (lab / "offline").unlink()
+            if candidate == stable:
+                control.write_text("autostart")
+                wait("per-user Windows startup", lambda: not control.exists() and tx.autostart())
+            else:
+                control.write_text("preview" if should_fail else "stable")
+            wait("signed offer " + candidate, lambda: status(allow_error=candidate in {interrupted, final})["updates"]["target"] == candidate)
+            # The Stable offer was found by the periodic check; exercise manual recheck too.
+            control.write_text("check")
+            wait("manual check", lambda: not control.exists())
+            wait("offer after manual check", lambda: status()["updates"]["target"] == candidate)
+            offer = status()["updates"]
+            assert offer["offerStory"]["rows"] and not offer.get("offerNotice"), offer
+            assert offer["installedStory"]["rows"] and not offer.get("installedNotice"), offer
+            if candidate == interrupted:
+                for theme in ("marvin", "covas"):
+                    page = capture_history("offer", theme)
+                    assert page["version"] == interrupted and len(page["rows"]) == 12 and len(page["modules"]) >= 5
+            if candidate == stable:
+                with closing(sql.connect(tx.PROFILE / "core.sqlite")) as db, db:
+                    db.execute("""INSERT INTO jobs (id,owner,kind,params,state,created,updated)
+                                  VALUES ('qa-active','user','qa-active','{}','running',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)""")
+            control.write_text("confirm")
+            wait("local consent", lambda: not control.exists())
+            if candidate == stable:
+                wait("active task drains before install", lambda: "qa-active" in status()["updates"]["message"])
+                assert not tx.JOURNAL.exists() and tx.current_version() == initial_version
+                with closing(sql.connect(tx.PROFILE / "core.sqlite")) as db, db:
+                    db.execute("UPDATE jobs SET state='succeeded' WHERE id='qa-active'")
+            last_phase = None
+            def completed():
+                nonlocal last_phase
+                if (lab / "profile-gap").exists() and not (lab / "profile-gap-continue").exists():
+                    launch_during_profile_switch(lab, port)
+                if (lab / "automatic-rollback").exists() and not (lab / "automatic-rollback-continue").exists():
+                    block_recovery_network(lab, tx.WORK / tx.read(tx.JOURNAL)["id"])
+                    (lab / "automatic-rollback-continue").touch()
+                if (lab / "partial-install").exists() and not (lab / "partial-install-continue").exists():
+                    interrupt_and_recover(lab)
+                if tx.JOURNAL.exists():
+                    phase = tx.read(tx.JOURNAL)["phase"]
+                    if phase != last_phase:
+                        print("Transaction:", phase, flush=True)
+                        last_phase = phase
+                    return False
+                if not (tx.WORK / "result.json").exists():
+                    return False
+                result = tx.read(tx.WORK / "result.json")
+                failed = result["failed"]
+                if not should_fail and failed == checksum:
+                    raise AssertionError(result)
+                if failed != (checksum if should_fail else ""):
+                    return False
+                panel = status(allow_error=should_fail)["updates"]
+                if panel["current"] != expected:
+                    return False
+                if panel["phase"] == "idle":
+                    assert panel["message"] == result["message"], (panel, result)
+                return True
+            wait("native update / recovery " + candidate, completed)
+            assert digest(tx.PROFILE / history) == digest(legacy / history)
+            dev_status = ipc.request(dev, "status")
+            assert dev_status["pid"] == dev_pid and not dev_status["updates"]["enabled"]
+            assert (dev / "keep").read_text() == "dev"
+            assert tx.autostart()
+            engine = digest(tx.ROOT / "Update.exe")
+            if candidate == stable:
+                assert engine != installed_engine, "Stable must install its new Velopack engine"
+                stable_engine = engine
+            elif should_fail:
+                assert (lab / "offline").exists()
+                assert engine == stable_engine, "Rollback must restore the previous engine"
+            if candidate == interrupted:
+                # The recovered installed session starts with the network blocked.
+                cached = capture_history("installed", "marvin")
+                assert cached["version"] == stable and cached["date"]
+            assert (legacy / "backups/manual/keep").read_text() == "manual"
+            assert values(tx.PROFILE) == before
+            restored_policy = PolicyFiles(tx.PROFILE / "access-policy.json", CATALOG.bindings)
+            previous_policy = PolicyFiles(legacy / "access-policy.json", CATALOG.bindings)
+            assert restored_policy.allowed == previous_policy.allowed == {"read", "dot_read"}
+            assert restored_policy.saved.grant_ids == previous_policy.saved.grant_ids
+            assert json.loads((tx.PROFILE / "settings.json").read_text())["qa_preserve"]
+            assert not (tx.PROFILE / "backups/manual/keep").exists()
+            print(candidate, tx.read(tx.WORK / "result.json"), flush=True)
+        assert (lab / "profile-gap-continue").exists() and (lab / "partial-install-continue").exists()
+        assert len(list(tx.WORK.glob("*/profile"))) == 1
+        (evidence / "cycle.json").write_text(json.dumps(dict(installed=initial_version, updated=stable,
+                                                              automatic_rollback=broken, interrupted_rollback=interrupted, restored=stable, next_update=tx.current_version())))
+    finally:
+        marker = lab / "firewall-transaction"
+        if marker.exists():
+            firewall(marker.read_text(encoding="utf-8"), remove=True)
+        try:
+            latest = status(allow_error=True)
+            (evidence / "latest-status.json").write_text(json.dumps(latest.get("updates", {}), ensure_ascii=False))
+        except Exception:
+            pass
+        ipc.request(dev, "shutdown")
+        dev_runtime.wait(timeout=30)
+        for p in (tx.WORK / "error.json", tx.JOURNAL, tx.WORK / "result.json", tx.PROFILE / "runtime.log", tx.DATA / "launcher.log"):
+            if p.exists():
+                shutil.copy(p, evidence)
+                print(p.name, p.read_text(encoding="utf-8", errors="replace")[-3500:], flush=True)
+        for path in tx.WORK.glob("*/worker.log"):
+            shutil.copy(path, evidence / (path.parent.name + ".log"))
+        try:
+            ipc.request(tx.PROFILE, "shutdown")
+        except Exception:
+            pass
+
+
+if __name__ == "__main__":
+    main()
