@@ -137,7 +137,27 @@ def release_notes(pr, repo, revision, changes):
     return "\n".join(lines) + "\n"
 
 
+def merged_pr_for_push(repo, revision):
+    if not SHA.fullmatch(revision):
+        raise ValueError("Invalid push SHA")
+    rows = api_items(f"repos/{repo}/commits/{revision}/pulls?per_page=100")
+    matches = {
+        str(pr["number"]) for pr in rows
+        if pr.get("merged_at") and pr["base"]["ref"] == "main"
+        and pr["base"]["repo"]["full_name"].casefold() == repo.casefold()
+        and pr.get("merge_commit_sha") == revision
+    }
+    if len(matches) > 1:
+        raise ValueError("More than one merged main PR matches this SHA")
+    return next(iter(matches), None)
+
+
 def prepare(repo, number, event_sha, notes_file):
+    if not number and event_sha:
+        number = merged_pr_for_push(repo, event_sha)
+        if number is None:
+            print(f"No merged main PR matches {event_sha}; skipping release")
+            return {"eligible": "false"}
     if not re.fullmatch(r"[1-9][0-9]*", number):
         raise ValueError("A positive PR number is required")
     pr = api(f"repos/{repo}/pulls/{number}")
