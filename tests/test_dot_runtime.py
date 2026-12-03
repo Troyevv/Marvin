@@ -35,6 +35,7 @@ class DotRuntimeTest(unittest.TestCase):
             dot.configure({"allowed": ["system"], "quiet_start": 0, "quiet_end": 0})
             eid = dot.test_event()
         access = LocalAccess(profile)
+        access.module("dot", True)
         for grant in ["dot_read", "dot_publish", "dot_notify"]:
             access.set_policy(grant, "always")
         (profile / "appearance.json").write_text('{"animations":false}')

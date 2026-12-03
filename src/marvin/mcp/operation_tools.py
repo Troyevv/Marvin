@@ -74,14 +74,15 @@ def register(gateway, ops, registry, probe, jobs):
             "gateway",
         )
 
-    @gateway.guarded("edgpt_read", annotations=READ)
-    def edgpt_get_source_health() -> Result[SourceHealth]:
-        """Read the collector's last observation of the Status.json source."""
-        module = registry.modules["edgpt"]
-        return result(
-            SourceHealth(source_available=module.available, revision=module.revision),
-            "edgpt",
-        )
+    if "edgpt" in registry.modules:
+        @gateway.guarded("edgpt_read", annotations=READ)
+        def edgpt_get_source_health() -> Result[SourceHealth]:
+            """Read the collector's last observation of the Status.json source."""
+            module = registry.modules["edgpt"]
+            return result(
+                SourceHealth(source_available=module.available, revision=module.revision),
+                "edgpt",
+            )
 
     @gateway.guarded("operations", annotations=WRITE)
     async def system_prepare_probe_markers(

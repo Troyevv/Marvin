@@ -1,0 +1,11 @@
+from marvin.core.contract import Manifest, Permission
+from .schema import SCHEMA
+
+DESCRIPTOR = Manifest("dot", 1, ("events", "briefings", "vision_probe"), schema=SCHEMA,
+    default_enabled=False, permissions=(
+        Permission("dot_read", "Читать разрешённые агрегаты", "read"),
+        Permission("dot_publish", "Публиковать брифинги", "write"),
+        Permission("dot_notify", "Доставлять фоновые уведомления", "notify"),
+        Permission("dot_events", "Подписка на локальные запросы и ответы", "disclose"),
+        Permission("dot_image", "Передавать один тестовый PNG по согласию", "capture"),
+    ), ui=("Dot", "Персональный фоновый ассистент", "Брифинги, запросы и разрешённые события с этого устройства", "DOT", "dot-companion"))

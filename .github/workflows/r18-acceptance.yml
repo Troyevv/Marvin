@@ -1,0 +1,21 @@
+name: R1.8 Windows acceptance
+on: [pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: astral-sh/setup-uv@v7
+      - name: Build and start the portable Windows distribution
+        shell: pwsh
+        run: ./packaging/windows-acceptance.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Marvin-R1.8-Windows-x64
+          path: ${{ runner.temp }}/Marvin-R1.8-Windows-x64.zip
+          compression-level: 0

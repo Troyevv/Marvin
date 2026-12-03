@@ -166,10 +166,10 @@ class Management:
         data = await asyncio.to_thread(
             self.dot.local_snapshot, cmd.key if cmd.action == "read" else None
         )
-        ed = self.registry.modules["edgpt"]
+        ed = self.registry.modules.get("edgpt")
         data["sources"] = {
             "system": self.registry.modules["system"].state,
-            "edgpt": ed.state
+            "edgpt": "unavailable" if ed is None else ed.state
             if ed.state != "running"
             else "available"
             if ed.available is True
@@ -425,28 +425,25 @@ async def run(profile, headless, port):
         windows.desktop = probe.desktop = DesktopCapture(windows, probe.check)
         jobs = Jobs(stores, profile)
         registry = Registry(stores, EventBus(), access, jobs)
-        try:
-            from .codex.module import Codex
-        except ImportError:
-            logger.warning("Codex module is unavailable")
-        else:
-            registry.modules["codex"] = Codex(stores.get("codex"), jobs, probe)
-            registry.modules["codex"].inherited_route = (await asyncio.to_thread(load, profile)).route
-            registry.vision_providers.register(registry.modules["codex"])
+        if "codex" in access.catalog.modules:
+            try:
+                from .codex.module import Codex
+                codex = Codex(stores.get("codex"), jobs, probe)
+                codex.inherited_route = (await asyncio.to_thread(load, profile)).route
+                registry.vision_providers.register(codex)
+                registry.register(codex)
+            except Exception as exc:
+                access.module("codex", False)
+                logger.error("Codex unavailable (%s)", type(exc).__name__)
         operations = Operations(
             stores["core"],
             stores.get("system"),
             lambda epoch: probe.check("operations", epoch),
         )
         jobs.operations = operations
-        from .dot.service import Service
-        from .dot.events import Requests
-        from .dot.monitor import monitor
-        from .mcp.dot_events import install_events
-
         def source_state(category):
-            module = registry.modules[category]
-            if module.state != "running":
+            module = registry.modules.get(category)
+            if module is None or module.state != "running":
                 return "unavailable"
             if category == "edgpt":
                 return (
@@ -458,17 +455,19 @@ async def run(profile, headless, port):
                 )
             return "available"
 
-        dot = (
-            Service(stores["dot"], stores["core"], source_state)
-            if "dot" in stores
-            else None
-        )
-        try:
-            requests = Requests(dot, probe.check) if dot else None
-        except (pysqlite3.Error, OSError, ValueError) as exc:
-            logger.error("Dot unavailable (%s)", type(exc).__name__)
-            dot = requests = None
-            registry.modules["dot"].store = None
+        dot = requests = None
+        if "dot" in stores:
+            try:
+                from .dot.service import Service
+                from .dot.events import Requests
+                from .dot.monitor import monitor
+                from .mcp.dot_events import install_events
+                dot = Service(stores["dot"], stores["core"], source_state)
+                requests = Requests(dot, probe.check)
+            except Exception as exc:
+                logger.error("Dot unavailable (%s)", type(exc).__name__)
+                dot = requests = None
+                registry.modules["dot"].store = None
         gateway = create_server(
             probe,
             port,
@@ -480,6 +479,8 @@ async def run(profile, headless, port):
         )
         app = gateway.streamable_http_app()
         if requests:
+            registry.modules["dot"].requests = requests
+            registry.modules["dot"].monitor = lambda stopping: monitor(dot, registry, stopping)
             app = install_events(app,gateway,requests)
         server = uvicorn.Server(
             uvicorn.Config(
@@ -491,7 +492,7 @@ async def run(profile, headless, port):
         await jobs.start()
         stack.push_async_callback(jobs.stop)
         for name in registry.modules:
-            await registry.change(name, saved.get(name, name != "dot"))
+            await registry.change(name, saved.get(name, access.catalog.modules[name].default_enabled))
             stack.push_async_callback(registry.change, name, False)
         tunnel = Tunnel(profile, port, os.environ.pop("CONTROL_PLANE_API_KEY", ""))
         windows.tunnel = tunnel
@@ -499,15 +500,6 @@ async def run(profile, headless, port):
         management.dot, management.requests = dot, requests
         if requests:
             requests.route = lambda: management.settings.route
-        if dot:
-            worker = asyncio.create_task(monitor(dot, registry))
-            stack.push_async_callback(requests.close)
-
-            async def stop_monitor():
-                worker.cancel()
-                await asyncio.gather(worker, return_exceptions=True)
-
-            stack.push_async_callback(stop_monitor)
         stack.push_async_callback(management.disconnect)
         ipc_server = ipc.Server(profile, management.handle)
         serving = asyncio.create_task(server.serve(sockets=[listener]))

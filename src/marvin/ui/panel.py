@@ -145,6 +145,10 @@ class RuntimePanel(QObject):
         if not self.engine.rootObjects():
             raise RuntimeError("Не удалось загрузить центр управления QML")
         self.window = self.engine.rootObjects()[0]
+        self.native_frame = None
+        if os.name == "nt" and self.app.platformName() == "windows":
+            from .windows_frame import WindowsFrame
+            self.native_frame = WindowsFrame(self.app, self.window)
         self.opened = opened
         if opened is not None and opened.is_set():
             self.window.setProperty("firstExposure", False)
@@ -184,7 +188,7 @@ class RuntimePanel(QObject):
             self.tray = QSystemTrayIcon(self)
             self.menu = QMenu()
             self.menu.addAction("Открыть центр управления", self.reveal)
-            self.menu.addAction("Скрыть центр управления", self.window.hide)
+            self.menu.addAction("Скрыть в трей", self.hideCenter)
             self.menu.addSeparator()
             self.menu.addAction("Приостановить ввод · нет сеанса").setEnabled(False)
             self.menu.addAction("Отключить удалённый доступ", self.stopAccess)
@@ -1557,7 +1561,12 @@ class RuntimePanel(QObject):
     def reveal(self):
         reopening = not self.window.isVisible() or self.window.visibility() == QQuickWindow.Visibility.Minimized
         if self.window.visibility() == QQuickWindow.Visibility.Minimized:
-            self.window.showNormal()
+            if self.native_frame:
+                import win32con
+                import win32gui
+                win32gui.ShowWindow(self.native_frame.hwnd, win32con.SW_RESTORE)
+            else:
+                self.window.showNormal()
         else:
             self.window.show()
         self.window.raise_()
@@ -1599,6 +1608,8 @@ class RuntimePanel(QObject):
         self.export_worker.shutdown(wait=True)
         self.ipc_pool.waitForDone()
         self.channel.close()
+        if self.native_frame:
+            self.app.removeNativeEventFilter(self.native_frame)
         delete(self.engine)
 
 

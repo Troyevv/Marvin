@@ -13,7 +13,8 @@ from pydantic import ValidationError
 
 from marvin.core.config import CodexRoute, Route
 from marvin.core.models import now
-from marvin.core.modules import Manifest, Module
+from marvin.core.modules import Module
+from .descriptor import DESCRIPTOR
 from marvin.core.rich_response import Code, RichResponse
 from marvin.core.storage import audit
 from marvin.core.vision import AuthorizedFrame, VisionCapabilities
@@ -77,7 +78,7 @@ class Run:
 
 class Codex(Module):
     def __init__(self, store, jobs, probe, client=AppServer):
-        super().__init__(Manifest("codex", "1", ("delegate", "single_image")), {})
+        super().__init__(DESCRIPTOR, {})
         self.route = CodexRoute()
         self.inherited_route = Route()
         self.store, self.jobs, self.probe, self.client = store, jobs, probe, client

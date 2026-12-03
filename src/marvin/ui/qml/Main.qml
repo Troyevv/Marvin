@@ -9,6 +9,8 @@ ApplicationWindow {
     objectName: "controlCenter"
     title: Theme.profile.toUpperCase() + " · Центр управления"
     visible: false
+    readonly property real captionHeight: 51
+    readonly property real captionButtonWidth: 45
     flags: Qt.Window | Qt.FramelessWindowHint | Qt.WindowMinMaxButtonsHint
     width: Math.min(1272, Screen.desktopAvailableWidth)
     height: Math.min(920, Screen.desktopAvailableHeight)
@@ -297,7 +299,7 @@ ApplicationWindow {
             spacing: 0
             Rectangle {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 51
+                Layout.preferredHeight: shell.captionHeight
                 color: Theme.bg
                 MouseArea {
                     anchors.fill: parent
@@ -326,8 +328,8 @@ ApplicationWindow {
                         MarvinButton {
                             required property string modelData
                             required property int index
-                            width: 45
-                            height: 51
+                            width: shell.captionButtonWidth
+                            height: shell.captionHeight
                             glyph: modelData
                             variant: "ghost"
                             hint: ["Свернуть", "Изменить размер окна", "Скрыть центр управления"][index]

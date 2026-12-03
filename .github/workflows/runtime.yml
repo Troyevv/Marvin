@@ -16,7 +16,7 @@ jobs:
       - name: Start legacy runtimes and R1.6 on the same disposable Windows profile
         shell: pwsh
         run: |
-          git fetch --no-tags --depth=1 origin 86702849e2fa6cf6606990ac0b7c522c2a7f66bb 67b3060d829f8c75b313ef47152591fdf4ab33dc 1aa887e33deaa2fd4543412ed98a2a2f8b369886 697bbaeba01d3e416023440d0fca3353195b7061
+          git fetch --no-tags --depth=1 origin 86702849e2fa6cf6606990ac0b7c522c2a7f66bb 67b3060d829f8c75b313ef47152591fdf4ab33dc 1aa887e33deaa2fd4543412ed98a2a2f8b369886 697bbaeba01d3e416023440d0fca3353195b7061 1b7fff2330d737573a1c67dda3e1812179cdc74b
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           uv run --no-sync python tests/policy_branch_switch.py
 

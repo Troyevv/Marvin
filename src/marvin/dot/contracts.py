@@ -16,9 +16,8 @@ from pydantic import (
 
 from marvin.core.rich_response import RichResponse
 
-Category = Literal[
-    "calendar", "system", "projects", "edgpt", "news", "tasks", "recommendations"
-]
+from marvin.core.notification import Category, Notification
+
 CATEGORIES = get_args(Category)
 Severity = Literal["info", "warning", "critical"]
 Freshness = Literal["fresh", "stale", "unknown"]
@@ -193,9 +192,3 @@ class VisionInfo(Contract):
     cancellation: Literal["local_denial_or_grant_revocation"] = (
         "local_denial_or_grant_revocation"
     )
-
-
-class Notification(Contract):
-    category: Category
-    priority: Literal["info", "warning"] = "info"
-    expires_at: AwareDatetime

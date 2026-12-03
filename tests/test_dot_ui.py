@@ -182,6 +182,7 @@ def exercise():
 
             codes = set()
             images = set()
+            panel.access.module("dot", True)
             panel.access.set_grant("dot_image", True)
             for allow in (True, True, False):
                 request = PanelRequest(

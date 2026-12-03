@@ -8,8 +8,6 @@ from datetime import datetime
 import psutil
 import pysqlite3
 from .catalog import CATALOG, Manifest
-from marvin.edgpt.collector import Collector
-from marvin.edgpt.source import journal_directory
 from .models import now
 from .vision import VisionProviders
 from .storage import audit
@@ -59,7 +57,6 @@ class Module:
             "ui": self.manifest.ui,
             "capabilities": self.manifest.capabilities,
             "settings": self.settings,
-            "builtin": self.manifest.name in {"system", "desktop"},
             "state": self.state,
             "error": self.error,
         }
@@ -92,6 +89,7 @@ class EDGPT(Module):
             except psutil.Error:
                 self.game_running = None
         if self.collector is None:
+            from marvin.edgpt.collector import Collector
             self.collector = Collector(self.store, self.source.parent)
         c = self.collector
         more = c.tick(self.settings["interval"])
@@ -242,15 +240,31 @@ class System(Module):
 
 class DotModule(Module):
     def __init__(self, store):
-        super().__init__(
-            Manifest("dot", 1, ("events", "briefings", "vision_probe")), {}
-        )
+        super().__init__(CATALOG.modules["dot"], {})
         self.store = store
+        self.monitor = self.requests = self.worker = None
 
     async def start(self):
         if self.store is None:
             raise ValueError("storage_unavailable")
+        if self.monitor and self.worker is None:
+            self.stopping = asyncio.Event()
+            self.worker = asyncio.create_task(self.monitor(self.stopping))
         await super().start()
+
+    async def stop(self):
+        if self.worker is not None:
+            self.stopping.set()
+            await self.worker
+            self.worker = None
+        if self.requests:
+            await self.requests.close()
+        await super().stop()
+
+
+class UnavailableModule(Module):
+    async def start(self):
+        raise ValueError("source_unavailable")
 
 
 class Registry:
@@ -260,11 +274,19 @@ class Registry:
         self.access = access
         self.lifecycle = asyncio.Lock()
         modules = [
-            EDGPT(stores.get("edgpt"), bus, journal_directory(), jobs=jobs),
             System(stores.get("system")),
-            DotModule(stores.get("dot")),
             Module(CATALOG.modules["desktop"], {}),
         ]
+        if "edgpt" in CATALOG.modules:
+            try:
+                from marvin.edgpt.source import journal_directory
+                modules.append(EDGPT(stores.get("edgpt"), bus, journal_directory(), jobs=jobs))
+            except Exception as error:
+                module = UnavailableModule(CATALOG.modules["edgpt"], {})
+                module.state, module.error = "degraded", type(error).__name__
+                modules.append(module)
+        if "dot" in CATALOG.modules:
+            modules.append(DotModule(stores.get("dot")))
         self.modules = {}
         for module in modules:
             self.register(module)
@@ -282,7 +304,7 @@ class Registry:
                 "SELECT value FROM local_preferences WHERE name='journal_folder'"
             ).fetchone()
         )
-        if row:
+        if row and isinstance(self.modules.get("edgpt"), EDGPT):
             self.modules["edgpt"].source = Path(row[0]) / "Status.json"
 
     async def set_journal_folder(self, folder):

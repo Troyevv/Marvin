@@ -32,6 +32,7 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(lambda: self.store.close())
         self.dot = Service(self.store, self.core)
         self.access = LocalAccess()
+        self.access.module("dot", True)
         self.window = Mock(durable_messages=True)
         self.window.process.is_alive.return_value = True
         self.window.tunnel.current_transport.side_effect = lambda tag: (

@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 REVISIONS = {
     "R1.4": "86702849e2fa6cf6606990ac0b7c522c2a7f66bb",
     "R1.5": "67b3060d829f8c75b313ef47152591fdf4ab33dc",
+    "R1.6": "1b7fff2330d737573a1c67dda3e1812179cdc74b",
     "R1.6-before": "697bbaeba01d3e416023440d0fca3353195b7061",
     "R1.7": "1aa887e33deaa2fd4543412ed98a2a2f8b369886",
 }
@@ -96,7 +97,7 @@ def exercise():
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
         sources = {stage: snapshot(stage, directory) for stage in REVISIONS}
-        sources["R1.6"] = ROOT / "src"
+        sources["R1.8"] = ROOT / "src"
         profile = directory / "profile"
         profile.mkdir()
         # A real, nondefault local setting belongs to the user throughout the switches.
@@ -234,6 +235,23 @@ elif stage == 'R1.6':
             "dot_read",
         }, side
         assert not side["allowed"]
+        integrated_env = env | {"PYTHONPATH": str(sources["R1.8"])}
+        start(integrated_env, profile, show=True)
+        subprocess.run([sys.executable, "-c", """
+from pathlib import Path
+from marvin.mcp.access import LocalAccess
+access = LocalAccess(Path("."))
+access.module("dot", True)
+access.module("codex", True)
+access.restore_policy()
+access.require("read")
+for name in ("codex", "dot_read", "desktop_capture", "desktop_metadata"):
+    try:
+        access.require(name)
+    except ValueError:
+        continue
+    raise AssertionError(name)
+"""], cwd=profile, env=integrated_env, check=True)
     app.quit()
 
 

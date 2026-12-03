@@ -3,6 +3,8 @@
 import json
 import tempfile
 import unittest
+from dataclasses import replace
+from marvin.core.catalog import CATALOG, Catalog
 from hashlib import sha256
 from pathlib import Path
 from unittest.mock import patch
@@ -16,6 +18,11 @@ from marvin.mcp.policy import PORTABLE, PolicyFiles
 class GrantCompatibility(unittest.TestCase):
     def setUp(self):
         self.profile = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        # The R1.6 fixture intentionally omits Codex and the two R1.7 permissions.
+        self.catalog = Catalog(
+            replace(m, permissions=tuple(p for p in m.permissions if p.id not in {"desktop_capture", "desktop_metadata"}))
+            for m in CATALOG.modules.values() if m.name != "codex"
+        )
         self.path = self.profile / "access-policy.json"
         self.extra = self.profile / "access-policy.modules.json"
 
@@ -24,8 +31,11 @@ class GrantCompatibility(unittest.TestCase):
         atomic_write(self.path, raw)
         return raw
 
-    def open(self):
-        result = access.LocalAccess(self.profile)
+    def open(self, catalog=None):
+        result = access.LocalAccess(self.profile, catalog or self.catalog)
+        result.module("dot", True)
+        if "codex" in result.modules:
+            result.module("codex", True)
         result.restore_policy()
         return result
 
@@ -67,25 +77,16 @@ class GrantCompatibility(unittest.TestCase):
     def test_integrated_registry_requires_a_new_local_decision(self):
         self.legacy("read", "codex")
         self.open()
-        with (
-            patch.dict(access.OWNERS, {"codex": "core"}),
-            patch.object(access, "GRANTS", (*access.GRANTS, "codex")),
-        ):
-            integrated = self.open()
-            integrated.require("read")
-            self.denied(integrated, "codex")
-            integrated.set_policy("jobs", "always")
-            self.denied(self.open(), "codex")
-            integrated.set_policy("codex", "always")
-            self.open().require("codex")
-        # A build without the module sees a previously active v2 grant.
+        integrated = self.open(CATALOG)
+        integrated.require("read")
+        self.denied(integrated, "codex")
+        integrated.set_policy("jobs", "always")
+        self.denied(self.open(CATALOG), "codex")
+        integrated.set_policy("codex", "always")
+        self.open(CATALOG).require("codex")
         self.denied(self.open(), "codex")
         self.assertIn("codex", json.loads(self.extra.read_bytes())["inactive"])
-        with (
-            patch.dict(access.OWNERS, {"codex": "core"}),
-            patch.object(access, "GRANTS", (*access.GRANTS, "codex")),
-        ):
-            self.denied(self.open(), "codex")
+        self.denied(self.open(CATALOG), "codex")
 
     def test_old_writer_cannot_resurrect_a_module_after_global_revoke(self):
         policy = self.open()
@@ -154,16 +155,16 @@ class GrantCompatibility(unittest.TestCase):
                     atomic_write(target, data)
 
                 with patch("marvin.mcp.policy.atomic_write", interrupted):
-                    unavailable = access.LocalAccess(profile)
+                    unavailable = access.LocalAccess(profile, self.catalog)
                     unavailable.restore_policy()
                     self.denied(unavailable, "read", "codex", "dot_read")
-                restored = access.LocalAccess(profile)
+                restored = access.LocalAccess(profile, self.catalog)
                 restored.restore_policy()
                 restored.require("read")
                 self.denied(restored, "codex")
                 self.assertEqual(
                     (profile / "access-policy.before-v2.json").read_bytes(), original
                 )
-                disk = PolicyFiles(path, access.GRANTS)
+                disk = PolicyFiles(path, self.catalog.bindings)
                 self.assertIn("codex", disk.inactive)
                 self.assertIn("dot_read", disk.inactive | disk.allowed)

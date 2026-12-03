@@ -9,70 +9,23 @@ from pathlib import Path
 
 import pysqlite3 as sql
 
-from marvin.edgpt.schema import MIGRATION as EDGPT_MIGRATION
-
+from .catalog import CATALOG
 from .models import Receipt, now
 
-from marvin.dot.schema import SCHEMA as DOT_SCHEMA
+SCHEMAS = CATALOG.schemas
 
-SCHEMAS = {
-    "dot": DOT_SCHEMA,
-    "core": (
-        0x4D5601,
-        (
-            (
-                "CREATE TABLE jobs (id TEXT PRIMARY KEY, owner TEXT NOT NULL, kind TEXT NOT NULL, params TEXT NOT NULL, state TEXT NOT NULL, checkpoint INTEGER NOT NULL DEFAULT 0, result TEXT, error TEXT, cancel_requested INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL, updated TEXT NOT NULL)",
-                "CREATE TABLE audit (id INTEGER PRIMARY KEY, at TEXT NOT NULL, event TEXT NOT NULL, object_id TEXT NOT NULL)",
-                "CREATE TABLE messages (id TEXT PRIMARY KEY, payload TEXT NOT NULL, delivery TEXT NOT NULL)",
-            ),
-            (
-                "ALTER TABLE jobs ADD COLUMN request_key TEXT",
-                "CREATE UNIQUE INDEX job_retry ON jobs(owner,request_key)",
-            ),
-            (
-                "CREATE TABLE observed_grants (grant_name TEXT PRIMARY KEY, enabled INTEGER NOT NULL)",
-                "CREATE TABLE module_policy (name TEXT PRIMARY KEY, enabled INTEGER NOT NULL)",
-                "CREATE TABLE operations (id TEXT PRIMARY KEY, owner TEXT NOT NULL, kind TEXT NOT NULL, request_key TEXT NOT NULL, payload TEXT NOT NULL, manifest TEXT NOT NULL, digest TEXT NOT NULL, epoch INTEGER NOT NULL, state TEXT NOT NULL, error TEXT, task_id TEXT UNIQUE REFERENCES jobs(id), decision_hash TEXT, decision_at TEXT, UNIQUE(owner,kind,request_key))",
-                "CREATE TABLE operation_steps (operation_id TEXT NOT NULL, ordinal INTEGER NOT NULL, state TEXT NOT NULL, PRIMARY KEY(operation_id,ordinal))",
-            ),
-            (
-                "CREATE TABLE local_preferences (name TEXT PRIMARY KEY, value TEXT NOT NULL)",
-                "CREATE TABLE expired_messages (id TEXT PRIMARY KEY, digest TEXT NOT NULL, delivery TEXT NOT NULL)",
-                "CREATE INDEX audit_event_object ON audit(event,object_id)",
-                "CREATE INDEX messages_delivery ON messages(delivery)",
-            ),
-            ("CREATE TABLE message_revisions (id TEXT NOT NULL, revision INTEGER NOT NULL, digest TEXT NOT NULL, PRIMARY KEY(id, revision))",),
-        ),
-    ),
-    "codex": (
-        0x4D5604,
-        ((
-            "CREATE TABLE turns (task TEXT PRIMARY KEY, session TEXT NOT NULL, thread TEXT, account TEXT NOT NULL, model TEXT NOT NULL, image INTEGER NOT NULL, created TEXT NOT NULL, result TEXT)",
-            "CREATE INDEX turns_session ON turns(session)",
-            "CREATE TABLE preferences (name TEXT PRIMARY KEY, value TEXT)",
-        ),),
-    ),
-    "edgpt": (
-        0x4D5602,
-        (
-            (
-                "CREATE TABLE source_health (source TEXT PRIMARY KEY, available INTEGER NOT NULL, modified_ns INTEGER, size INTEGER, observed TEXT NOT NULL, revision INTEGER NOT NULL)",
-            ),
-            EDGPT_MIGRATION,
-        ),
-    ),
-    "system": (
-        0x4D5603,
-        (
-            (
-                "CREATE TABLE module_health (module TEXT PRIMARY KEY, started TEXT NOT NULL)",
-            ),
-            (
-                "CREATE TABLE marker_recovery (operation_id TEXT NOT NULL, digest TEXT NOT NULL, slot TEXT NOT NULL, before_value INTEGER, PRIMARY KEY(operation_id,slot))",
-            ),
-        ),
-    ),
-}
+
+def legacy_identity(db, name, actual, version):
+    # R1.5 and R1.6 published the same application_id. Check the original schema
+    # before accepting a file, including read-only backup sources.
+    if actual != 0x4D5604:
+        return False
+    tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if name == "codex" and version == 1 and tables == {"turns", "preferences"}:
+        return True
+    if name == "dot" and {"settings", "events"} <= tables and "turns" not in tables:
+        return False
+    raise ValueError("Несовместимая база Codex/Dot. Выберите копию профиля соответствующего модуля.")
 
 
 def verified(db):
@@ -112,14 +65,15 @@ class Store:
                 "SELECT 1 FROM sqlite_master LIMIT 1"
             ).fetchone()
             foreign = actual != ident and (actual or version or populated)
-            if foreign or version > len(migrations):
+            migrate_id = legacy_identity(self.db, name, actual, version)
+            if (foreign and not migrate_id) or version > len(migrations):
                 raise ValueError(f"Несовместимая схема {name}; исходная БД сохранена")
             if self.db.execute("pragma journal_mode=WAL").fetchone()[0] != "wal":
                 raise RuntimeError("Для профиля требуется поддержка SQLite WAL")
             self.db.execute("pragma synchronous=FULL")
             if name == "edgpt":
                 self.db.execute("pragma foreign_keys=ON")
-            if version and version < len(migrations):
+            if migrate_id or (version and version < len(migrations)):
                 snapshot(
                     self.db,
                     profile
@@ -166,9 +120,9 @@ class Store:
             ) as src:
                 ident, migrations = SCHEMAS[self.name]
                 version = src.execute("pragma user_version").fetchone()[0]
-                if src.execute("pragma application_id").fetchone()[
-                    0
-                ] != ident or not 1 <= version <= len(migrations):
+                actual = src.execute("pragma application_id").fetchone()[0]
+                migrate_id = legacy_identity(src, self.name, actual, version)
+                if (actual != ident and not migrate_id) or not 1 <= version <= len(migrations):
                     raise ValueError("Копия другой БД или неизвестной версии схемы")
                 snapshot(src, Path(tmp) / self.path.name)
             # Reuse the normal migration path on the staged copy.

@@ -26,7 +26,7 @@ from marvin.core.rich_response import RichResponse, StreamReceipt, Update, updat
 from marvin.core.config import Settings
 from marvin.core.tunnel import init_client_profile, launch_spec
 
-from marvin.dot.contracts import Notification
+from marvin.core.notification import Notification
 from .access import OWNERS, Grant, LocalAccess
 from .fixture import Fixture, FixtureState, Marker, Receipt, now
 from .gateway import Gateway
