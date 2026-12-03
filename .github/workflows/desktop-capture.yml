@@ -1,0 +1,47 @@
+name: Desktop Capture
+on: [pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    env:
+      QT_QPA_PLATFORM: windows
+      QT_QUICK_BACKEND: software
+      MARVIN_R17_EVIDENCE: '1'
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync --locked --python 3.12
+      - name: Capture physical pixels through the Gateway and native consent window
+        shell: pwsh
+        run: |
+          $dest = Join-Path $env:RUNNER_TEMP 'r17'
+          $gpu = Start-Job {
+            Get-Counter '\GPU Engine(*)\Utilization Percentage' -SampleInterval 1 -Continuous |
+              ForEach-Object {
+                ($_.CounterSamples | Measure-Object -Property CookedValue -Maximum).Maximum
+              }
+          }
+          try {
+            uv run --locked --with pillow python tests/control_center_capture.py $dest
+            $result = $LASTEXITCODE
+          } finally {
+            Stop-Job $gpu
+            $values = @(Receive-Job $gpu -ErrorAction SilentlyContinue)
+            $max = ($values | Measure-Object -Maximum).Maximum
+            @{scope='busiest GPU engine on runner, 1 s samples'; samples=$values.Count; max_percent=$max} |
+              ConvertTo-Json | Out-File "$dest/gpu.json"
+            Remove-Job $gpu
+          }
+          exit $result
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Windows-Desktop-Capture-measurements
+          path: |
+            ${{ runner.temp }}/r17/metrics.json
+            ${{ runner.temp }}/r17/gpu.json
+            ${{ runner.temp }}/r17/failure.txt

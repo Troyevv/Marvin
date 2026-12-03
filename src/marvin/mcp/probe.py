@@ -329,6 +329,11 @@ def create_server(
             )
             return result(task, "task_manager", task["updated"])
 
+    if getattr(probe, "desktop", None) is not None:
+        from .desktop_tools import register as register_desktop
+
+        register_desktop(mcp, probe.desktop)
+
     if operations is not None:
         from .operation_tools import register
 

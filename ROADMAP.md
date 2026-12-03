@@ -85,3 +85,5 @@
 ## Текущая контрольная точка
 
 Результаты совместной проверки на ПК и открытые сценарии записаны в [отчёте R1.1](docs/integration/R1.1-results.md) и [протоколе R1.2](docs/integration/R1.2.md). В Windows CI прошли 17 тестов, включая BAT, native IPC, DPAPI и реальный tunnel-client. В Ubuntu CI прошли 15 применимых тестов. [Отчёт CI](https://github.com/Troyevv/Marvin/actions/runs/46853219265)
+
+Ветка R1.7 реализует [одиночный Desktop Capture](docs/integration/R1.7.md). До ручной приёмки задача #33 открыта. #13 расширяет тот же сервис, #15 проверяет его в поставке.

@@ -190,7 +190,7 @@ class Registry:
         modules = [
             EDGPT(stores.get("edgpt"), bus, source),
             System(stores.get("system")),
-            Module(Manifest("desktop", 1, ()), {}),
+            Module(Manifest("desktop", 1, ("capture_targets", "single_screenshot")), {}),
         ]
         self.modules = {m.manifest.name: m for m in modules}
 

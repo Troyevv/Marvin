@@ -8,8 +8,10 @@ from pydantic import Field
 
 from marvin.core.config import Model, atomic_write
 
-Grant = Literal["read", "image", "write", "message", "jobs", "operations", "edgpt_read"]
+Grant = Literal["read", "image", "write", "message", "jobs", "operations", "edgpt_read", "desktop_metadata", "desktop_capture"]
 OWNERS = {
+    "desktop_metadata": "desktop",
+    "desktop_capture": "desktop",
     "read": "core",
     "image": "desktop",
     "write": "core",

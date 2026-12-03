@@ -163,6 +163,11 @@ def capture_panel(channel, access, profile, focus, shutdown, token, opened=None)
         return result["structuredContent"]["data"]
 
     try:
+        if os.environ.get("MARVIN_R17_EVIDENCE"):
+            from desktop_windows import run
+            run(panel, out, spin, wait, call, remote, click)
+            (out / "verified.txt").write_text("Desktop / WGC / Qt / HTTP MCP OK")
+            return
         wait(lambda: panel.metrics.get("cpu") is not None and panel.recent)
         if os.environ.get("MARVIN_RESPONSE_EVIDENCE"):
             from response_evidence import run

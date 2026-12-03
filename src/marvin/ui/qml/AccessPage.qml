@@ -118,6 +118,15 @@ ColumnLayout {
             grantName: "image"
             description: "Один снимок тестового окна после отдельного решения."
         }
+        GrantRow {
+            Layout.fillWidth: true
+            grantName: "desktop_metadata"
+        }
+        GrantRow {
+            Layout.fillWidth: true
+            grantName: "desktop_capture"
+            description: "Каждая передача требует локального согласия на цель и получателя."
+        }
         SettingRow {
             Layout.fillWidth: true
             title: "Содержимое файлов"

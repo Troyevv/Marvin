@@ -476,6 +476,18 @@ ApplicationWindow {
                 size: 26
                 strong: true
             }
+            Row {
+                Rectangle { width: 8; height: 16; color: "#fa14ce" }
+                Repeater {
+                    model: 32
+                    Rectangle {
+                        required property int index
+                        width: 8; height: 16
+                        color: ((parseInt(fixtureWindow.code, 16) >>> (31-index)) & 1) ? "white" : "black"
+                    }
+                }
+                Rectangle { width: 8; height: 16; color: "#12e5cf" }
+            }
             Txt {
                 text: "Проверка передачи пикселей"
                 color: Theme.muted

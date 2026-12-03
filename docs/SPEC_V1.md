@@ -152,7 +152,7 @@ R1.1 устанавливает источник и версию EDGPT, фикс
 | EDGPT | `edgpt_get_state`, `edgpt_get_ship`, `edgpt_get_inventory`, `edgpt_get_missions`, `edgpt_get_navigation`, `edgpt_get_history`, `edgpt_get_session_summary`, `edgpt_compare_states`, `edgpt_get_coverage`; остальные разделы — типизированные запросы |
 | System чтение | `system_get_overview`, `system_scan_disk`, `system_find_files`, `system_read_file`, `system_get_startup`, `system_get_processes`, `system_get_applications`, `system_get_services`, `system_get_scheduled_tasks`, `system_get_events`, `system_get_network`, `system_get_hardware` |
 | System изменения | `system_prepare_cleanup`, `system_prepare_file_changes`, `system_prepare_startup_changes`, `system_prepare_service_changes`, `system_prepare_task_changes`, `system_prepare_setting_changes`, `system_prepare_process_action`, `system_prepare_app_action` |
-| Desktop чтение | `desktop_get_windows`, `desktop_get_monitors`, `desktop_get_screenshot`, `desktop_get_ui_tree`, `desktop_get_clipboard` |
+| Desktop чтение | `desktop_list_windows`, `desktop_list_displays`, `desktop_get_active_window`, `desktop_get_snapshot_metadata`, `desktop_get_screenshot`, `desktop_get_ui_tree`, `desktop_get_clipboard` |
 | Desktop управление | `desktop_request_control`, `desktop_end_control`, `desktop_click_element`, `desktop_click_position`, `desktop_type_text`, `desktop_press_keys`, `desktop_scroll`, `desktop_drag`, `desktop_set_window`, `desktop_set_clipboard` |
 
 Это минимальные пользовательские сценарии и рекомендуемые имена, не требование десятков однотипных обёрток. Объединять близкие запросы можно только через ограниченные схемой параметры с сохранением прав, discoverability и приёмки. Изменения каталога документировать. Четыре старых EDGPT-инструмента сохранять совместимыми адаптерами после аудита контрактов либо описать явную миграцию подключения.
@@ -320,3 +320,5 @@ BAT реализуется в R1.2, финальная поставка EXE и �
 Трей: двойной клик открывает/активирует центр управления; закрытие главного окна скрывает его в трей без остановки runtime, туннеля и сборщиков. Контекстное меню: открыть/скрыть, пауза ввода, экстренное отключение удалённого доступа, полное завершение Marvin. Повторное открытие не создаёт второй runtime. Overlay остаётся отдельным компактным окном ответов с выбираемой позицией и сохраняет фокус активного приложения.
 
 Обновление показателей не блокирует GUI, частота ограничена, графики используют ограниченный буфер; скрытое окно не должно тратить ресурсы на ненужную отрисовку. Данные и права берутся из runtime, а не из декоративных заглушек.
+
+Одиночный снимок R1.7 и контракт передачи Vision Providers описаны в [Desktop Capture](integration/R1.7.md). Наблюдение, UIA и ввод остаются в R4.

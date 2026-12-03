@@ -138,7 +138,7 @@ Window {
                     spacing: 13
                     Notice {
                         Layout.fillWidth: true
-                        message: "Запрашиваемые данные — один снимок тестового окна Marvin, включая видимый текст."
+                        message: dialog.d.target ? "Передать один снимок выбранной цели, включая видимый текст?" : "Запрашиваемые данные — один снимок тестового окна Marvin, включая видимый текст."
                     }
                     GridLayout {
                         Layout.fillWidth: true
@@ -157,20 +157,20 @@ Window {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
                             label: "Размер"
-                            value: "480 px · до 256 КиБ"
+                            value: dialog.d.geometry || "480 px · до 256 КиБ"
                             glyph: "desktop"
                         }
                     }
                     Fact {
                         Layout.fillWidth: true
-                        label: "Целевое окно"
-                        value: "Marvin R1.1 · Тестовое окно"
+                        label: "Цель захвата"
+                        value: dialog.d.target || "Marvin R1.1 · Тестовое окно"
                         glyph: "monitor"
                     }
                     Fact {
                         Layout.fillWidth: true
-                        label: "Отправитель"
-                        value: "Неизвестен · через MCP"
+                        label: "Получатель"
+                        value: dialog.d.recipient || "Неизвестный клиент · через MCP"
                         glyph: "shield-check"
                         ink: Theme.amber
                     }
