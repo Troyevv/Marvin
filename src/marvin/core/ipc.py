@@ -94,6 +94,7 @@ class Retention(RetryComponent):
 
 class PanelRead(RetryComponent):
     op: Literal["panel_events"]
+    review_id: Id | None = None
     watch_id: Annotated[str, Field(max_length=80)] = ""
     revision: Annotated[int, Field(ge=0, le=256)] = 0
     state: Literal["", "open", "complete", "error", "cancelled", "timeout"] = ""
@@ -104,7 +105,8 @@ class DotCommand(RetryComponent):
     op: Literal["dot_panel"]
     action: Literal[
         "read", "settings", "test", "seen", "request", "cancel", "approve_callback", "request_history",
-        "refresh_briefing", "approve_briefing", "forget_briefing", "forget_callback", "briefing_noticed"
+        "refresh_briefing", "approve_briefing", "forget_briefing", "forget_callback", "briefing_noticed", "initiative_settings", "initiative_page", "approve_initiative",
+        "forget_initiative", "connect_initiative", "follow_initiative", "cancel_delegation", "discovery_details", "discovery_defer", "discovery_delete", "discovery_send", "discovery_page", "github_projects", "add_github_projects"
     ]
     key: str = Field("", max_length=2048)
     changes: dict = Field(default_factory=dict)

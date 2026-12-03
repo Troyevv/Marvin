@@ -23,6 +23,8 @@ class Jobs:
         self.stopping = False
         self.worker = None
         self.operations = None
+        self.codex_completed = None
+        self.observation_committed = None
         self.handlers = {}
         self.provider_worker = None
 
@@ -146,11 +148,15 @@ class Jobs:
 
     def finish_codex(self, identifier, state, error, context=None):
         def finish(db):
-            db.execute("UPDATE jobs SET state=?,error=?,checkpoint=?,result=?,updated=? WHERE id=? AND "
+            changed = db.execute("UPDATE jobs SET state=?,error=?,checkpoint=?,result=?,updated=? WHERE id=? AND "
                        "owner=? AND kind='codex' AND state='running'", (state, error, int(state == "succeeded"),
                        json.dumps(context) if context else None, now(), identifier, self.owner))
+            if changed.rowcount and state == "succeeded" and self.codex_completed:
+                self.codex_completed(db, identifier)
             audit(db, "job." + state, identifier)
         self.core.run(finish)
+        if self.observation_committed:
+            self.observation_committed()
 
     def linked_operation(self, job_id):
         return (
@@ -230,6 +236,22 @@ class Jobs:
             }
 
         return self.core.run(select)
+
+    def dashboard_counts(self):
+        # The primary job and counters must describe the same profile at the same instant.
+        return self.core.run(lambda db: dict(db.execute(
+            """WITH primary_job AS (
+                   SELECT kind, params FROM jobs WHERE owner=? AND state='running'
+                   ORDER BY created, rowid LIMIT 1
+               )
+               SELECT count(*) FILTER (WHERE state='succeeded') AS finished,
+                      count(*) FILTER (WHERE state IN ('queued','running')) AS active,
+                      count(*) FILTER (WHERE state='running') AS running,
+                      (SELECT kind FROM primary_job) AS primary_kind,
+                      (SELECT CASE WHEN kind='system_diagnostics' AND json_valid(params)
+                                   THEN json_extract(params,'$[0].category') END FROM primary_job) AS primary_category
+               FROM jobs WHERE owner=?""", (self.owner, self.owner)
+        ).fetchone()))
 
     def recent(self):
         return self.core.run(

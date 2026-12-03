@@ -67,6 +67,7 @@ class Operations:
         self.system = system
         self.core, self.check = core, check
         self.backend = backend or MarkerRegistry()
+        self.proposal_check = None
         self.profile = sha(str(core.path.parent.resolve()))
 
     def _view(self, db, oid):
@@ -133,10 +134,12 @@ class Operations:
 
         return self.core.run(fetch)
 
-    def _prepare(self, kind, key, payload, build, epoch):
+    def _prepare(self, kind, key, payload, build, epoch, proposal=None, authorize=None):
         def insert(db):
             self.expire_waiting(db)
             self.check(epoch)
+            if authorize:
+                authorize()
             old = db.execute(
                 "SELECT id,payload FROM operations WHERE owner=? AND kind=? AND request_key=?",
                 (self.profile, kind, key),
@@ -160,7 +163,7 @@ class Operations:
                 profile=self.profile,
                 scope=scope,
                 steps=tuple(steps),
-                expires=int(time.time()) + 300,
+                expires=min(int(time.time()) + 300, int(proposal["expires"])) if proposal else int(time.time()) + 300,
                 rollback_of=parent,
                 idempotency_key=key,
                 risk="machine_registry" if scope == "machine" else "user_registry",
@@ -185,12 +188,16 @@ class Operations:
                 "INSERT INTO operation_steps VALUES (?,?,'pending')",
                 [(plan.operation_id, i) for i in range(len(steps))],
             )
+            if proposal:
+                authorize()
+                db.execute("INSERT INTO operation_proposals VALUES (?,?,?,?,?,?)",
+                    (plan.operation_id,sha(raw),proposal["id"],proposal["provider"],proposal["observed"],proposal["reason"]))
             audit(db, "operation.prepared", plan.operation_id)
             return self._view(db, plan.operation_id)
 
         return self.core.run(insert)
 
-    def prepare(self, key, scope: Scope, slots: list[Slot], value: Value, epoch):
+    def prepare(self, key, scope: Scope, slots: list[Slot], value: Value, epoch, *, proposal=None, authorize=None):
         if len(set(slots)) != len(slots) or (scope == "machine" and len(slots) != 1):
             raise ValueError("invalid_argument")
 
@@ -202,7 +209,7 @@ class Operations:
                     steps.append(Step(slot=slot, before=before, after=value))
             return scope, steps, None
 
-        return self._prepare("set", key, [scope, sorted(slots), value], build, epoch)
+        return self._prepare("initiative_set" if proposal else "set", key, [scope, sorted(slots), value], build, epoch, proposal, authorize)
 
     def rollback(self, oid, key, epoch):
         def build(db):
@@ -239,6 +246,25 @@ class Operations:
             (task_state, error, now(), oid),
         )
         audit(db, "operation." + state, oid)
+
+    def center(self, compact=False, before=0, *, pending_only=False):
+        def read(db):
+            self.expire_waiting(db)
+            pending = db.execute("SELECT count(*) FROM operations WHERE owner=? AND state='awaiting_approval'",
+                                 (self.profile,)).fetchone()[0]
+            limit = 3 if compact else 20
+            rows = db.execute("""SELECT o.id,o.rowid AS sequence,p.source,p.observed,p.reason,p.event_id,
+                (SELECT at FROM audit WHERE event='operation.prepared' AND object_id=o.id ORDER BY id LIMIT 1) AS proposed_at
+                FROM operations o LEFT JOIN operation_proposals p ON o.id=p.operation_id AND o.digest=p.digest
+                WHERE o.owner=? AND (?=0 OR o.state='awaiting_approval') AND (?=0 OR o.rowid<?)
+                ORDER BY o.rowid DESC LIMIT ?""",(self.profile,int(compact or pending_only),before,before,limit+1)).fetchall()
+            items = []
+            for row in rows[:limit]:
+                op = self._view(db,row["id"])
+                items.append(dict(op.model_dump(mode="json"), source=row["source"], observed=row["observed"],
+                                  reason=row["reason"], event_id=row["event_id"], proposed_at=row["proposed_at"]))
+            return dict(pending=pending,items=items,next_cursor=rows[limit-1]["sequence"] if len(rows)>limit else None)
+        return self.core.run(read)
 
     def activity(self):
         def fetch(db):
@@ -278,14 +304,16 @@ class Operations:
 
         return self.core.run(fetch)
 
-    def pending(self):
+    def pending(self, review_id=None):
         def fetch(db):
             for row in db.execute(
-                "SELECT id,epoch FROM operations WHERE state='awaiting_approval' ORDER BY rowid"
+                """SELECT id,epoch FROM operations WHERE state='awaiting_approval' AND
+                   (id=? OR NOT EXISTS (SELECT 1 FROM operation_proposals WHERE operation_id=operations.id))
+                   ORDER BY (id=?) DESC,rowid""",(review_id,review_id)
             ).fetchall():
                 try:
                     op = self._view(db, row[0])
-                    self._authorize(op, row[1])
+                    self._authorize(db, op, row[1])
                     return op.model_dump(mode="json")
                 except ValueError as exc:
                     reason = str(exc)
@@ -299,10 +327,18 @@ class Operations:
 
         return self.core.run(fetch)
 
-    def _authorize(self, op, epoch):
+    def _authorize(self, db, op, epoch):
         self.check(epoch)
         if op.plan.expires <= time.time():
             raise ValueError("expired_plan")
+        proposal = db.execute("SELECT event_id,digest FROM operation_proposals WHERE operation_id=?",
+                              (op.plan.operation_id,)).fetchone()
+        if proposal:
+            if proposal["digest"] != op.digest:
+                raise ValueError("conflict")
+            if self.proposal_check is None:
+                raise ValueError("source_unavailable")
+            self.proposal_check(proposal["event_id"])
 
     def decide(self, oid, digest, allow):
         def decide(db):
@@ -316,7 +352,7 @@ class Operations:
             epoch = db.execute(
                 "SELECT epoch FROM operations WHERE id=?", (oid,)
             ).fetchone()[0]
-            self._authorize(op, epoch)
+            self._authorize(db, op, epoch)
             task = uuid4().hex
             db.execute(
                 "INSERT INTO jobs(id,owner,kind,params,state,created,updated) VALUES (?,?,'operation',?,'queued',?,?)",
@@ -402,7 +438,7 @@ class Operations:
                 raise ValueError("cancelled")
             if row[1] != op.digest:
                 raise ValueError("conflict")
-            self._authorize(op, row[0])
+            self._authorize(db, op, row[0])
             return op
 
         def verify(scope, step):

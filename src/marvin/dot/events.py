@@ -43,6 +43,11 @@ DEFINITION = {
 }
 
 
+DEFINITION["payloadSchema"]["properties"]["parent_event_id"] = {
+    "type":"string","pattern":"^[0-9a-f]{32}$","description":"Present only for an explicit local reply to a significant event."
+}
+
+
 class Response(Contract):
     request_id: Key
     state: str
@@ -130,6 +135,7 @@ def post(sub, body, event_id, check, route=None):
 
 
 class EventSubscription:
+    permission = "dot_events"
     def __init__(self, service, check, name, sender=None, *, authority):
         self.name = name
         self.authority = authority
@@ -150,7 +156,8 @@ class EventSubscription:
         self.approved_url = ""
         self.pending_url = ""
         self.candidate_epoch = None
-        self.file = SubscriptionFile(service.store.path.parent, briefing=name != NAME)
+        self.file = SubscriptionFile(service.store.path.parent, briefing=name == "marvin.briefing.requested",
+                                     proactive=self.permission == "dot_proactive")
         # The live grant and device identity are checked after policy restoration.
         try:
             self.parked = self.file.load(keep_expired=True)
@@ -171,10 +178,10 @@ class EventSubscription:
 
     def reconcile(self):
         """Resume a verified lease only with the same live grant and device/event identity."""
-        epoch = self.check("dot_events")
+        epoch = self.check(self.permission)
         if self.parked:
             saved = self.parked
-            grant_id = self.authority("dot_events")
+            grant_id = self.authority(self.permission)
             self.parked = None
             if saved["expires"] <= time.time():
                 self.phase, self.approval_reason = "expired", "expired"
@@ -189,7 +196,7 @@ class EventSubscription:
                 self.phase = "registered"
                 self.trace("subscription.resumed")
         elif self.sub and self.sub.epoch != epoch and self.sub.url == self.approved_url:
-            if self.sub.grant_id == self.authority("dot_events"):
+            if self.sub.grant_id == self.authority(self.permission):
                 self.sub = replace(self.sub, epoch=epoch)
                 self.candidate_epoch = epoch
             else:
@@ -209,7 +216,7 @@ class EventSubscription:
     def approve(self, url):
         if not url or url != self.pending_url or time.monotonic() >= self.proposal_until:
             raise ValueError("stale_target")
-        epoch = self.check("dot_events")
+        epoch = self.check(self.permission)
         self.candidate_epoch = epoch
         self.parked = None
         self.approved_url = url
@@ -221,12 +228,12 @@ class EventSubscription:
     def authorize(self, sub):
         if sub is None:
             raise ValueError("permission_denied")
-        self.check("dot_events", sub.epoch)
+        self.check(self.permission, sub.epoch)
         if self.sub is not sub or sub.expires <= time.time():
             raise ValueError("permission_denied")
 
     async def rpc(self, method, params):
-        epoch = self.check("dot_events")
+        epoch = self.check(self.permission)
         if method == "events/list":
             self.trace("catalog.returned")
             return {"events": [DEFINITION]}
@@ -296,12 +303,12 @@ class EventSubscription:
                     )
                 except TimeoutError:
                     raise ValueError("approval_required") from None
-                self.check("dot_events", epoch)
+                self.check(self.permission, epoch)
                 if self.approved_url != url or self.candidate_epoch != epoch:
                     raise ValueError("permission_denied")
             expires = time.time() + min(3_600_000, ttl or 3_600_000) / 1000
             sid = self.receiver_id(url)
-            sub = Subscription(sid, url, key, epoch, expires, grant_id=self.authority("dot_events"))
+            sub = Subscription(sid, url, key, epoch, expires, grant_id=self.authority(self.permission))
             old = self.sub
             if self.name != NAME:
                 if old and old.id == sid:
@@ -320,7 +327,7 @@ class EventSubscription:
                 deadline = time.monotonic() + 8
 
                 def verify_access():
-                    self.check("dot_events", epoch)
+                    self.check(self.permission, epoch)
                     if self.approved_url != url or time.monotonic() >= deadline:
                         raise ValueError("timeout")
 
@@ -371,7 +378,7 @@ class EventSubscription:
                 self.verified_until = time.monotonic() + 600
                 if old and old.id == sid and old.key != key and old.epoch == epoch:
                     sub.old_key, sub.rotate_until = old.key, time.time() + 30
-            self.check("dot_events", epoch)
+            self.check(self.permission, epoch)
             if self.approved_url != url:
                 raise ValueError("permission_denied")
             try:
@@ -380,7 +387,7 @@ class EventSubscription:
                 self.trace("subscription.storage_error")
                 raise ValueError("storage_unavailable") from None
             try:
-                self.check("dot_events", epoch)
+                self.check(self.permission, epoch)
                 if self.approved_url != url:
                     raise ValueError("permission_denied")
             except ValueError:
@@ -440,7 +447,7 @@ class EventSubscription:
                   "proposal_expires_at": (time.time() + max(0, self.proposal_until - time.monotonic())
                                           if self.pending_url else None)}
         try:
-            self.check("dot_events")
+            self.check(self.permission)
         except ValueError:
             status["state"] = "permission_error"
             return status
@@ -461,6 +468,8 @@ class Requests(EventSubscription):
         super().__init__(service, check, NAME, sender, authority=authority)
         from .generation import BriefingRequests
         self.briefings = BriefingRequests(service, check, sender, authority=authority)
+        from .proactive import SignificantEvents
+        self.proactive = SignificantEvents(service, check, sender, authority=authority)
         # In-flight questions are never resent on a new runtime session.
         def startup(db):
             db.execute(
@@ -474,14 +483,31 @@ class Requests(EventSubscription):
     async def rpc(self, method, params):
         from .generation import BRIEFING, BRIEFING_EVENT
         if method == "events/list":
-            result = await super().rpc(method, params)
-            result["events"].append(BRIEFING_EVENT)
+            result = {"events": []}
+            try:
+                self.check("dot_events")
+            except ValueError:
+                pass
+            else:
+                result["events"].extend([DEFINITION, BRIEFING_EVENT])
+            try:
+                self.check("dot_proactive")
+            except ValueError:
+                if not result["events"]:
+                    raise
+            else:
+                from .proactive import DEFINITION as significant
+                result["events"].append(significant)
             return result
+        if params.get("name") == self.proactive.name:
+            return await self.proactive.rpc(method, params)
         if params.get("name") == BRIEFING:
             return await self.briefings.rpc(method, params)
         return await super().rpc(method, params)
 
-    async def submit(self, question):
+    async def submit(self, question, *, parent_event_id=None, initiative_setup=False):
+        if not isinstance(question,str) or not 0 < len(question.strip()) <= 500:
+            raise ValueError("invalid_argument")
         self.reconcile()
         sub = self.sub
         if not sub:
@@ -491,6 +517,17 @@ class Requests(EventSubscription):
         created = time.time()
 
         def insert(db):
+            if initiative_setup:
+                self.check("dot_proactive")
+                self.check("dot_notify")
+                existing = db.execute(
+                    "SELECT id FROM requests WHERE id=? AND state IN ('pending','sent','running') AND expires>?",
+                    (get(db, "initiative_setup_request", None), created),
+                ).fetchone()
+                if existing:
+                    return existing["id"]
+            if parent_event_id and not db.execute("SELECT 1 FROM significant_events WHERE id=? AND message_id IS NOT NULL",(parent_event_id,)).fetchone():
+                raise ValueError("source_unavailable")
             db.execute(
                 "DELETE FROM requests WHERE notice IS NULL AND created<?",
                 (created - 86400,),
@@ -503,15 +540,21 @@ class Requests(EventSubscription):
             ):
                 raise ValueError("busy")
             db.execute(
-                "INSERT INTO requests (id,device,created,expires,state,question) VALUES (?,?,?,?,?,?)",
-                (key, self.device, created, created + 120, "pending", question),
+                "INSERT INTO requests (id,device,created,expires,state,question,parent_event_id) VALUES (?,?,?,?,?,?,?)",
+                (key, self.device, created, created + 120, "pending", question,parent_event_id),
             )
 
-        await asyncio.to_thread(self.service.store.run, insert)
+            if initiative_setup:
+                put(db, "initiative_setup_request", key)
+            return key
+
+        saved = await asyncio.to_thread(self.service.store.run, insert)
+        if saved != key:
+            return saved
         self.tokens = {k: v for k, v in self.tokens.items() if v[1] > created}
         self.tokens[key] = (token, created + 120, sub.id, sub.epoch)
         await asyncio.to_thread(self.service.record, "request.created", key)
-        task = asyncio.create_task(self.deliver(sub, key, question, token, created))
+        task = asyncio.create_task(self.deliver(sub, key, question, token, created, parent_event_id))
         self.jobs.add(task)
         task.add_done_callback(self.jobs.discard)
         return key
@@ -536,7 +579,7 @@ class Requests(EventSubscription):
         if value == "failed":
             self.service.flush_request_results()
 
-    async def deliver(self, sub, key, question, token, created):
+    async def deliver(self, sub, key, question, token, created, parent_event_id=None):
         def check():
             self.authorize(sub)
             if key not in self.tokens or time.time() >= created + 120:
@@ -554,6 +597,8 @@ class Requests(EventSubscription):
                 "reply_token": token,
             },
         }
+        if parent_event_id is not None:
+            event["data"]["parent_event_id"] = parent_event_id
         for delay in (0, 1, 4):
             await asyncio.sleep(delay)
             try:
@@ -647,6 +692,7 @@ class Requests(EventSubscription):
         return Response(request_id=key, state=state)
 
     async def close(self):
+        self.proactive.reset(forget=False)
         self.briefings.reset(forget=False)
         self.reset(forget=False)
         if self.jobs:

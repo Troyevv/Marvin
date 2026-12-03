@@ -67,7 +67,8 @@ ColumnLayout {
             Tabs {
                 Layout.fillWidth: true
                 Layout.preferredWidth: 400
-                labels: ["Всё", "Ответы · " + (history.counts.message || 0), "Действия · " + (history.counts.action || 0), "Аудит · " + (history.counts.audit || 0)]
+                labels: ["Всё", "Ответы", "Действия", "Аудит"]
+                counts: [null, history.counts.message, history.counts.action, history.counts.audit]
                 selected: history.category
                 onPick: index => {
                     history.category = index;

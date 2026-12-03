@@ -41,7 +41,7 @@ ColumnLayout {
         icon: "chat-text"
         kicker: "Запрос с устройства"
         title: page.names[page.last.state] || (page.snapshot.pending_url ? "Подтвердите получателя" : page.snapshot.subscribed ? "Можно отправить запрос" : "Подписка отсутствует")
-        detail: page.failure ? (page.last.state === "expired" ? "В срок не пришёл коррелированный ответ. При необходимости отправьте новый запрос." : "Проверьте подписку и доступность получателя перед следующей отправкой.") : page.last.state === "running" ? "Получатель подтвердил начало работы над этим запросом." : page.last.state === "sent" ? "Получатель принял событие. Ответ появится в истории этого устройства." : page.last.state === "answered" ? "Ответ сохранён вместе с исходным вопросом." : page.snapshot.subscribed ? "Подтверждённый адрес · " + page.snapshot.receiver_host : "Для доставки нужна подписка MCP Events и локальное подтверждение адреса."
+        detail: page.failure ? (page.last.state === "expired" ? "В срок не пришёл коррелированный ответ. При необходимости отправьте новый запрос." : "Проверьте подписку и доступность получателя перед следующей отправкой.") : page.last.state === "running" ? "Получатель подтвердил начало работы над этим запросом." : page.last.state === "sent" ? "Получатель принял событие. Ответ появится в истории этого устройства." : page.last.state === "answered" ? "Ответ сохранён вместе с исходным вопросом." : page.snapshot.subscribed ? "Введите вопрос и отправьте его Dot." : "Подключите фонового получателя и подтвердите его адрес на этом устройстве."
         ink: page.failure ? Theme.danger : page.last.state === "answered" ? Theme.green : Theme.blue
         DotSync {
             visible: page.controller.wide
@@ -159,10 +159,9 @@ ColumnLayout {
                 implicitHeight: 1
                 color: Theme.border
             }
-            Txt {
-                text: (Categories.subscriptionStates[page.snapshot.state] || "Новый запрос") + (page.snapshot.missing_permission ? " · " + page.snapshot.missing_permission : "")
-                strong: true
-                size: 18
+            StatusLabel {
+                Layout.fillWidth: true; glyph: page.snapshot.subscribed ? "check-circle" : "plug"
+                ink: Theme.stateInk(page.snapshot.state); label: Categories.subscriptionStates[page.snapshot.state] || "Новый запрос"
             }
             Entry {
                 id: question
@@ -242,7 +241,7 @@ ColumnLayout {
                         }
                     }
                     Txt {
-                        text: modelData.question || modelData.id
+                        text: modelData.question || "Запрос к Dot"
                         strong: true
                         size: 18
                         Layout.fillWidth: true
@@ -252,33 +251,30 @@ ColumnLayout {
                         text: modelData.answer || (modelData.has_rich ? "Структурированный ответ" : "")
                         Layout.fillWidth: true
                     }
-                    Repeater {
-                        model: [["Отправлен", "created"], ["Доставка подтверждена", "delivered_at"],
-                                ["Начало подтверждено", "started_at"], ["Ответ получен", "answered_at"]]
-                        Txt {
-                            required property var modelData
-                            Layout.fillWidth: true
-                            readonly property var stamp: thread.modelData[modelData[1]]
-                            size: 14; color: Theme.muted
-                            text: modelData[0] + " · " + (stamp != null ? Categories.stamp(stamp * 1000) : "Нет отметки")
+                    Disclosure {
+                        Layout.fillWidth: true; title: "Ход доставки"
+                        Repeater {
+                            model: [["Отправлен","created"],["Доставлен","delivered_at"],["Взят в работу","started_at"],["Ответ получен","answered_at"]]
+                            Pair {
+                                required property var modelData
+                                Layout.fillWidth: true; label: modelData[0]
+                                readonly property var stamp: thread.modelData[modelData[1]]
+                                value: stamp == null ? "Нет отметки" : Categories.stamp(stamp*1000)
+                            }
                         }
-                    }
-                    Txt {
-                        visible: thread.modelData.elapsed_seconds != null || thread.modelData.processing_seconds != null
-                        Layout.fillWidth: true; color: thread.ink
-                        text: [[thread.modelData.processing_seconds,"Обработка"], [thread.modelData.elapsed_seconds,"От отправки до ответа"]]
-                            .filter(v => v[0] != null).map(v => v[1] + " " + panel.formatNumber(Math.round(v[0] * 10) / 10, 8) + " с").join("  ·  ")
+                        Repeater {
+                            model: [["Обработка",thread.modelData.processing_seconds],["До ответа",thread.modelData.elapsed_seconds]].filter(v => v[1] != null)
+                            Pair {
+                                required property var modelData
+                                Layout.fillWidth: true; label: modelData[0]; value: panel.formatNumber(Math.round(modelData[1]*10)/10,8) + " с"
+                            }
+                        }
+                        Pair { Layout.fillWidth: true; label: "Идентификатор"; value: thread.modelData.id }
                     }
                     MarvinButton {
                         visible: ["answered","failed","interrupted","expired"].includes(thread.modelData.state) && !!thread.modelData.in_history
                         text: "Открыть в истории ответов"; variant: "link"; glyph: "book-open"
                         onClicked: panel.messageDetails("dot:" + thread.modelData.id)
-                    }
-                    Txt {
-                        text: "ID · " + modelData.id
-                        color: Theme.muted
-                        size: 13
-                        Layout.fillWidth: true
                     }
                     MarvinButton {
                         visible: ["pending", "sent", "running"].includes(modelData.state)
@@ -314,18 +310,18 @@ ColumnLayout {
                 variant: "link"; onClicked: registration.expanded = !registration.expanded
             }
         }
-        Txt {
-            Layout.fillWidth: true
-            text: "Обратный HTTPS · " + ({direct:"напрямую", http:"HTTP-прокси", socks5:"SOCKS5-прокси"}[page.snapshot.callback_route] || "маршрут неизвестен") + (page.snapshot.tunnel_version ? "   ·   tunnel-client " + page.snapshot.tunnel_version : "")
-            color: Theme.muted
+        Pair {
+            Layout.fillWidth: true; visible: registration.expanded; label: "Обратное соединение"
+            value: ({direct:"Напрямую", http:"HTTP-прокси", socks5:"SOCKS5-прокси"})[page.snapshot.callback_route] || "Маршрут неизвестен"
         }
+        Pair { Layout.fillWidth: true; visible: registration.expanded && !!page.snapshot.tunnel_version; label: "Версия клиента"; value: page.snapshot.tunnel_version || "—" }
         Txt {
             visible: !page.snapshot.registration?.length
             Layout.fillWidth: true
-            text: "В этом сеансе Marvin ещё не зарегистрировал входящих вызовов MCP Events."
+            text: "Получатель ещё не запросил подключение."
         }
         Repeater {
-            model: (page.snapshot.registration || []).slice(0, registration.expanded ? 32 : 4)
+            model: registration.expanded ? (page.snapshot.registration || []).slice(0,32) : []
             RowLayout {
                 required property var modelData
                 Layout.fillWidth: true

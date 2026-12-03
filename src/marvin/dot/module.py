@@ -16,6 +16,8 @@ class DotModule(Module):
     def __init__(self, store):
         super().__init__(DESCRIPTOR, {})
         self.store = store
+        self.drain = None
+        self.registry = None
         self.monitor = self.requests = self.worker = self.generation = None
 
     async def start(self):
@@ -23,16 +25,26 @@ class DotModule(Module):
             raise ValueError("storage_unavailable")
         if self.monitor and self.worker is None:
             self.stopping = asyncio.Event()
+            engine = self.requests.proactive
+            if self.registry is not None:
+                self.registry.observation_receiver = engine.receive
+                self.registry.discovery_view = engine.discoveries
+            engine.delegation.recover()
+            self.event_worker = asyncio.create_task(engine.run(self.stopping, self.drain))
             self.worker = asyncio.create_task(self.monitor(self.stopping))
             self.generation = asyncio.create_task(self.requests.briefings.run(
                 lambda: self.state == "running", self.stopping))
         await super().start()
 
     async def stop(self):
+        if self.registry is not None:
+            self.registry.observation_receiver = None
+            self.registry.discovery_view = None
         if self.worker is not None:
             self.stopping.set()
             self.requests.briefings.wake.set()
-            await asyncio.gather(self.worker, self.generation)
+            self.requests.proactive.wake.set()
+            await asyncio.gather(self.worker, self.generation, self.event_worker)
             self.worker = self.generation = None
         if self.requests:
             await self.requests.close()
@@ -64,9 +76,24 @@ def build(context):
 
 
     module = DotModule(context.stores.get("dot"))
+    module.registry = context.registry
     module.service = None
     if module.store and context.probe:
         module.service = Service(module.store, context.stores["core"], source_state)
         module.requests = Requests(module.service, context.probe.check, authority=context.probe.access.grant_identity)
+        catalog = context.probe.access.catalog
+        engine = module.requests.proactive
+        engine.registry = catalog.events
+        engine.operations = context.jobs.operations if context.jobs else None
+        if context.jobs and "codex.task_completed" in catalog.events.kinds:
+            from marvin.core.observations import drain_outbox
+            def drain():
+                producer = context.registry.modules.get("codex")
+                if producer is None or not producer.publish_observation:
+                    return
+                while drain_outbox(context.stores["core"], producer.publish_observation) == 32:
+                    pass
+            module.drain = drain
+            context.jobs.observation_committed = engine.signal
         module.monitor = lambda stopping: monitor(module.service, context.registry, stopping)
     return module

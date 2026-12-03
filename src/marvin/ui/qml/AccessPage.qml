@@ -133,22 +133,25 @@ ColumnLayout {
             grantName: "image"
             description: "Один снимок тестового окна после отдельного решения."
         }
-        SettingRow {
-            Layout.fillWidth: true
-            title: "Содержимое файлов"
-            description: "Конкретный файл и диапазон · R3"
-            Switcher {
-                enabled: false
-                label: "Содержимое файлов"
+        Disclosure {
+            Layout.fillWidth: true; title: "Недоступные разрешения"
+            SettingRow {
+                Layout.fillWidth: true
+                title: "Содержимое файлов"
+                description: "Конкретный файл и диапазон · R3"
+                Switcher {
+                    enabled: false
+                    label: "Содержимое файлов"
+                }
             }
-        }
-        SettingRow {
-            Layout.fillWidth: true
-            title: "Буфер обмена"
-            description: "Отдельное согласие на передачу · R4"
-            Switcher {
-                enabled: false
-                label: "Буфер обмена"
+            SettingRow {
+                Layout.fillWidth: true
+                title: "Буфер обмена"
+                description: "Отдельное согласие на передачу · R4"
+                Switcher {
+                    enabled: false
+                    label: "Буфер обмена"
+                }
             }
         }
         Notice {

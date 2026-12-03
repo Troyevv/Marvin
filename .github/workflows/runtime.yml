@@ -329,6 +329,19 @@ jobs:
       - run: uv sync --locked --python 3.12
       - name: Record both native profiles and exercise progressive MCP delivery
         run: uv run --no-sync --with pillow --with imageio-ffmpeg python tests/control_center_capture.py "${{ runner.temp }}/response"
+      - name: Exercise Initiative and overview at three DPI scales in both native profiles
+        shell: pwsh
+        run: |
+          foreach ($factor in @('1', '1.5', '2')) {
+            $env:QT_SCALE_FACTOR = $factor
+            uv run --no-sync --with pillow python tests/proactive_windows_capture.py "${{ runner.temp }}/response/initiative/$factor"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Initiative-Windows-review
+          path: ${{ runner.temp }}/response/initiative/review
+          if-no-files-found: error
       - if: always()
         uses: actions/upload-artifact@v4
         with:

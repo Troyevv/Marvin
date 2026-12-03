@@ -83,6 +83,9 @@ def exercise(stage, directory):
     QTest.qWait(100)
 
     def position(key, fraction):
+        if key in {"width","maxHeightPercent","opacity","offset"} and not visual_item(w, "overlayDetails").property("expanded"):
+            click(w, "overlayDetails-toggle")
+            QTest.qWait(250)
         item = visual_item(w, "overlay-" + key)
         return item.mapToScene(
             QPointF(14 + fraction * (item.width() - 28), item.height() / 2)

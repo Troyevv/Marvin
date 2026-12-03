@@ -151,21 +151,20 @@ ColumnLayout {
                             Layout.fillWidth: true
                             spacing: 3
                             Txt {
-                                text: (modelData.severity === "critical" ? "Критично · " : "") + modelData.summary
+                                text: modelData.summary
                                 strong: true
                                 Layout.fillWidth: true
                             }
-                            Txt {
-                                size: 13
-                                color: Theme.muted
-                                Layout.fillWidth: true
-                                text: Categories.stamp(modelData.observed_at) + "   ·   " + modelData.source + "   ·   " + (Categories.freshness[modelData.freshness] || "Время неизвестно")
+                            Flow {
+                                Layout.fillWidth: true; Layout.preferredHeight: childrenRect.height; spacing: 7
+                                Badge { visible: modelData.severity === "critical"; text: "Критично"; ink: Theme.danger }
+                                Badge { text: Categories.freshness[modelData.freshness] || "Время неизвестно"; ink: modelData.freshness === "stale" ? Theme.amber : Theme.muted }
+                                Txt { height: 25; text: Categories.stamp(modelData.observed_at); color: Theme.muted; size: 13 }
                             }
-                            Txt {
-                                size: 13
-                                color: Theme.muted
-                                text: modelData.event_id
-                                Layout.fillWidth: true
+                            Disclosure {
+                                Layout.fillWidth: true; title: "Источник"
+                                Pair { Layout.fillWidth: true; label: "Источник"; value: modelData.source }
+                                Pair { Layout.fillWidth: true; label: "Идентификатор"; value: modelData.event_id }
                             }
                         }
                     }

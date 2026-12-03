@@ -1,322 +1,168 @@
 import QtQuick
 import QtQuick.Layouts
-import "."
+import QtQuick.Controls.Basic
+import "InitiativeView.js" as View
 
 ColumnLayout {
     id: overview
-    spacing: 20
     property alias dotBerth: companionSlot
-    readonly property bool latePublication: !!shell.lateAfter && shell.unreadBriefing &&
-        Date.parse(panel.dot.history[0].received) > Date.parse(shell.lateAfter)
-    property int metric: 0
-    readonly property bool compact: width < 900
-    Item {
-        id: titleBand
-        Layout.fillWidth: true
-        Layout.minimumWidth: 0
-        Layout.maximumWidth: Math.min(overview.width, shell.pageViewportWidth)
-        implicitHeight: Math.max(titleTools.implicitHeight, companionDock.implicitHeight)
-        RowLayout {
-            id: titleTools
-            anchors.left: parent.left
-            anchors.right: companionDock.left
-            anchors.rightMargin: 5
-            anchors.verticalCenter: parent.verticalCenter
-            ColumnLayout {
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                spacing: 5
-                Txt {
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    text: "Обзор системы"
-                    size: 30
-                    strong: true
-                    font.letterSpacing: -.7
-                }
-                Flow {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: childrenRect.height
-                    spacing: 8
-                    Repeater {
-                        model: [["Активные модули  " + shell.activeModules + "/" + shell.modules.length, "modules"],
-                            ["Задачи в работе  " + shell.working, "tasks"], ["Ожидают подтверждения  " + (panel.state.counts
-                                                                                                          ?.pending || 0),
-                                                                             "tasks"]]
-                        MarvinButton {
-                            required property var modelData
-                            text: modelData[0]
-                            typeSize: 13
-                            ink: Theme.muted
-                            variant: "link"
-                            onClicked: shell.go(modelData[1])
-                        }
-                    }
-                }
-            }
-            MarvinButton {
-                visible: overview.width >= 660
-                objectName: "overviewPrimary"
-                readonly property bool needsConnection: !panel.state.settings?.tunnel_id
-                text: needsConnection ? "Подключить ChatGPT" : "Окно ответов"
-                glyph: needsConnection ? "plug" : "monitor"
-                variant: needsConnection ? "primary" : "normal"
-                onClicked: shell.go("settings","",needsConnection ? 0 : 2)
-            }
+    readonly property var initiative: panel.dot.initiative || ({})
+    readonly property var stats: initiative.stats || ({})
+    readonly property var latestProposal: {
+        const f = initiative.discoveries?.items?.[0]
+        const op = (panel.state.action_center?.items || [])[0]
+        if (op && (!f || op.observed > f.created)) return {title: View.operationTitle(op), glyph: "shield-check"}
+        return f ? {title: f.hypothesis, glyph: "magnifying-glass"} : null
+    }
+    readonly property var activity: {
+        let rows = View.rows(initiative,Theme)
+        for (const r of panel.latest) {
+            if (r.kind === "message" && rows.some(i => i.message === r.object_id)) continue
+            if (r.event?.startsWith("step.") || r.title === r.event) continue
+            rows.push({kind:r.event?.startsWith("operation.") ? "operation" : "event",
+                       state:r.delivery, at:Date.parse(r.at)/1000, title:r.title, status:r.delivery ? Theme.status(r.delivery) : r.summary, audit:r})
         }
-        ColumnLayout {
-            id: companionDock
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: 0
-            width: titleBand.width >= 660 ? 120 : 106
-            Item {
-                id: companionSlot
-                objectName: "overviewDotBerth"
-                Layout.alignment: Qt.AlignHCenter
-                Layout.preferredWidth: overview.width >= 660 ? 100 : 76
-                Layout.preferredHeight: Layout.preferredWidth
-            }
-            Txt {
-                Layout.alignment: Qt.AlignHCenter
-                text: overview.latePublication ? "Поздний брифинг" : ({
-                    unread: "Новый брифинг", disabled: "Dot выключен", error: "Недоступно",
-                    pending: "Отправка", running: "В работе", sent: "Ожидаем ответ", answered: "Ответ получен"
-                })[shell.dotActivity] || (shell.dotPassage.attentive ? "Открыть брифинг" : "Dot")
-                color: shell.dotActivity === "unread" ? "#f3ce9d" : Theme.muted
-                size: 13
-                strong: shell.dotActivity === "unread"
-            }
+        return rows.sort((a,b) => b.at-a.at).slice(0,5)
+    }
+    function openDot(section, pending) {
+        shell.dotTab = 4
+        shell.initiativeSection = section
+        shell.initiativePendingOnly = pending
+        shell.go("modules","dot")
+    }
+    spacing: 12
+    RowLayout {
+        Layout.fillWidth: true
+        Txt { Layout.maximumWidth: overview.width * .64; text: "Обзор системы"; size: overview.width < 450 ? 24 : 30; strong: true }
+        Badge { text: panel.state.pid && !panel.errorText ? "На связи" : "Нет связи"; ink: panel.state.pid && !panel.errorText ? Theme.green : Theme.muted }
+        Item { Layout.fillWidth: true }
+        MarvinButton {
+            objectName: "overviewPrimary"; visible: !!panel.state.settings && !panel.state.settings.tunnel_id
+            text: overview.width < 630 ? "" : "Подключить ChatGPT"; glyph: "plug"; hint: "Подключить ChatGPT"; variant: "link"
+            onClicked: shell.go("settings","",0)
         }
     }
-    MarvinButton {
-        visible: overview.width < 660
-        objectName: "overviewPrimary"
-        text: !panel.state.settings?.tunnel_id ? "Подключить ChatGPT" : "Окно ответов"
-        glyph: !panel.state.settings?.tunnel_id ? "plug" : "monitor"
-        onClicked: shell.go("settings", "", panel.state.settings?.tunnel_id ? 2 : 0)
+    RowLayout {
+        Layout.fillWidth: true; spacing: overview.width < 500 ? 4 : 9
+        Repeater {
+            model: ["modules","tasks","approvals"]
+            OverviewCounter {
+                required property int index
+                required property string modelData
+                objectName: "overview-" + modelData
+                Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.preferredWidth: 160
+                tight: width < 200
+                title: ["Активные модули","Задачи в работе","Ожидают подтверждения"][index]
+                symbol: ["cube","pulse","shield-check"][index]
+                count: index === 0 ? (panel.state.modules ? shell.activeModules : -1) :
+                       index === 1 ? panel.state.counts?.active ?? -1 : panel.state.action_center?.pending ?? -1
+                statusText: count < 0 ? "Нет данных" : index === 0 ? "Из " + shell.modules.length :
+                            index === 1 ? (count ? "В работе" : "Свободно") : (count ? "Нужно решение" : "Нет запросов")
+                accent: index === 2 ? Theme.amber : Theme.blue
+                highlighted: index > 0 && count > 0
+                onClicked: index === 2 ? overview.openDot(0,true) : shell.go(modelData,"",1)
+            }
+        }
     }
     AssistantSurface { Layout.fillWidth: true }
     GridLayout {
-        Layout.fillWidth: true
-        columns: overview.width < 975 ? 2 : 4
-        rowSpacing: 14
-        columnSpacing: 15
-        uniformCellWidths: true
-        Repeater {
-            model: 4
-            MetricCard {
-                selected: overview.metric === index && value != null
-                Layout.fillWidth: true
-                onPicked: overview.metric = index
-            }
-        }
-    }
-    GridLayout {
-        Layout.fillWidth: true
-        columns: overview.compact ? 1 : 2
-        columnSpacing: 20
-        rowSpacing: 16
+        Layout.fillWidth: true; columns: overview.width >= 760 ? 2 : 1
+        uniformCellWidths: true; columnSpacing: 12; rowSpacing: 10
         Card {
-            Layout.fillWidth: true
-            Layout.preferredWidth: 760
-            Layout.fillHeight: true
-            implicitHeight: 360
-            spacing: 8
+            objectName: "overviewDisks"
+            Layout.fillWidth: true; Layout.fillHeight: true; pad: 14; spacing: 8
             RowLayout {
                 Layout.fillWidth: true
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    Txt {
-                        text: "Производительность"
-                        size: 17
-                        strong: true
-                    }
-                    Txt {
-                        text: (overview.metric > 1 ? "Использование памяти" : "Загрузка компонентов") + " за " + ({
-                                                                                                                      60: "последнюю минуту",
-                                                                                                                      300: "5 минут",
-                                                                                                                      3600: "час"
-                                                                                                                  })[shell.period]
-                        size: 14
-                        color: Theme.muted
-                        Layout.fillWidth: true
-                    }
-                }
-                Row {
-                    spacing: 2
-                    Repeater {
-                        model: [["1 мин", 60], ["5 мин", 300], ["1 ч", 3600]]
-                        MarvinButton {
-                            required property var modelData
-                            text: modelData[0]
-                            selected: shell.period === modelData[1]
-                            variant: "ghost"
-                            typeSize: 12
-                            implicitHeight: 29
-                            onClicked: shell.period = modelData[1]
-                        }
-                    }
-                }
+                Txt { Layout.fillWidth: true; text: "Состояние компьютера"; strong: true; size: 18 }
+                MarvinButton { variant: "link"; glyph: "caret-right"; hint: "Открыть System"; onClicked: shell.go("modules","system") }
             }
-            RowLayout {
-                spacing: 16
-                Repeater {
-                    model: overview.metric < 2 ? ["cpu", "gpu"] : ["cpu", "gpu", overview.metric === 2 ? "ram" : "vram"]
-                    RowLayout {
-                        required property string modelData
-                        spacing: 5
-                        Rectangle {
-                            width: 6
-                            height: 6
-                            radius: 3
-                            color: ({
-                                        cpu: "#91aaff",
-                                        gpu: "#b8a2e3",
-                                        ram: "#85b5aa",
-                                        vram: "#dab48b"
-                                    })[modelData]
-                        }
-                        Txt {
-                            text: modelData.toUpperCase() + "  " + Theme.metric(panel.hardware[modelData]) + (
-                                      panel.hardware[modelData] != null ? "%" : "")
-                            size: 13
-                        }
-                    }
-                }
+            HardwareReadings { Layout.fillWidth: true; hardware: panel.hardware }
+            StatusLabel {
+                Layout.fillWidth: true; glyph: "clock"
+                label: panel.hardware.measuredAt ? "Нагрузка измерена " + Theme.observationTime(panel.hardware.measuredAt*1000) : "Время измерения неизвестно"
             }
-            Chart {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                Layout.minimumHeight: 165
-                period: shell.period
-                keys: overview.metric < 2 ? ["cpu", "gpu"] : ["cpu", "gpu", overview.metric === 2 ? "ram" : "vram"]
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                Txt {
-                    text: "Интервал 2 с"
-                    size: 13
-                    color: Theme.muted
-                    Layout.fillWidth: true
-                }
-                MarvinButton {
-                    text: "Подробнее о системе"
-                    glyph: "caret-right"
-                    variant: "link"
-                    typeSize: 13
-                    onClicked: shell.go("modules", "system")
-                }
-            }
-        }
-
-    }
-    RowLayout {
-        Layout.fillWidth: true
-        Txt {
-            text: "Модули"
-            size: 18
-            strong: true
-        }
-        Badge {
-            text: "Активно: " + shell.activeModules + "/" + shell.modules.length
-        }
-        Item {
-            Layout.fillWidth: true
-        }
-        MarvinButton {
-            text: "Все модули"
-            glyph: "caret-right"
-            variant: "link"
-            onClicked: shell.go("modules")
-        }
-    }
-    GridLayout {
-        Layout.fillWidth: true
-        columns: shell.width <= 700 ? 1 : 3
-        uniformCellWidths: true
-        columnSpacing: 17
-        rowSpacing: 12
-        Repeater {
-            model: shell.modules
-            ModuleCard {
-                required property var modelData
-                module: modelData
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-            }
-        }
-    }
-    GridLayout {
-        Layout.fillWidth: true
-        columns: shell.width <= 700 ? 1 : 2
-        uniformCellWidths: true
-        columnSpacing: 20
-        rowSpacing: 16
-        DiskCard {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-        }
-        Card {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            RowLayout {
-                Layout.fillWidth: true
-                Txt {
-                    text: "Последние события"
-                    strong: true
-                    size: 17
-                    Layout.fillWidth: true
-                }
-                MarvinButton {
-                    text: "История"
-                    variant: "link"
-                    onClicked: shell.go("history")
-                }
+            Disclosure {
+                visible: !!panel.state.system_snapshot?.completed_at; Layout.fillWidth: true
+                title: "Сохранённая диагностика"
+                Pair { Layout.fillWidth: true; label: "Проверка"; value: Theme.job("system_diagnostics",panel.state.system_snapshot?.category) }
+                Pair { Layout.fillWidth: true; label: "Снимок получен"; value: Theme.observationTime(panel.state.system_snapshot?.completed_at) }
             }
             Repeater {
-                model: panel.latest
-                RowLayout {
-                    required property var modelData
-                    Layout.fillWidth: true
-                    spacing: 10
-                    Tile {
-                        glyph: modelData.module === "codex" ? "codex-branch" : modelData.kind === "message" ? "chat-text" : "shield-check"
-                        implicitWidth: 33
-                        implicitHeight: 33
-                    }
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 2
-                        Txt {
-                            text: modelData.title
-                            size: 14
-                            strong: true
-                            Layout.fillWidth: true
-                        }
-                        Txt {
-                            text: modelData.summary
-                            size: 14
-                            color: Theme.muted
-                            Layout.fillWidth: true
-                            maximumLineCount: 1
-                            elide: Text.ElideRight
-                        }
-                    }
-                    MarvinButton {
-                        text: Theme.stamp(modelData.at)
-                        typeSize: 12
-                        variant: "ghost"
-                        onClicked: shell.inspect(modelData)
+                model: (overview.initiative.history || []).filter(e => e.category === "system" && ["waiting","delivered"].includes(e.state) && e.priority > 0 && e.expires > shell.eventClock/1000).slice(0,2)
+                StatusLabel { required property var modelData; Layout.fillWidth: true; glyph: "warning"; ink: Theme.amber; label: "Предупреждение System, " + Theme.observationTime(modelData.observed*1000) }
+            }
+        }
+        Card {
+            Layout.fillWidth: true; Layout.fillHeight: true; pad: 14; spacing: 6
+            AbstractButton {
+                id: dotHeading
+                objectName: "overviewDotHeading"
+                Layout.fillWidth: true
+                Layout.leftMargin: -5; Layout.rightMargin: -5
+                implicitHeight: 38
+                horizontalPadding: 5; verticalPadding: 3
+                text: "Активность Dot"
+                Accessible.name: "Активность Dot. Перейти к предложениям и находкам"
+                hoverEnabled: true
+                focusPolicy: Qt.StrongFocus
+                onClicked: overview.openDot(0,false)
+                Keys.onReturnPressed: click()
+                Keys.onEnterPressed: click()
+                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                ToolTip.visible: hovered && !pressed
+                ToolTip.delay: 550
+                ToolTip.text: "Предложения и находки Dot"
+                background: Rectangle {
+                    radius: 7
+                    color: dotHeading.down ? Theme.pressed : dotHeading.hovered ? Theme.hover : "transparent"
+                    border.color: dotHeading.visualFocus ? Theme.blue : "transparent"
+                    Behavior on color { ColorAnimation { duration: Theme.motion(dotHeading) } }
+                }
+                contentItem: RowLayout {
+                    Txt { Layout.fillWidth: true; text: dotHeading.text; size: 18; strong: true }
+                    Rectangle {
+                        implicitWidth: 29; implicitHeight: 29; radius: width/2
+                        color: dotHeading.hovered || dotHeading.visualFocus ? Theme.selected : Theme.raised
+                        Glyph { anchors.centerIn: parent; width: 17; height: 17; symbol: "caret-right"; color: Theme.blue }
                     }
                 }
             }
-            Txt {
-                visible: panel.latest.length === 0
-                text: "Событий пока нет"
-                color: Theme.muted
+            RowLayout {
+                Layout.fillWidth: true; spacing: 12
+                Item { id: companionSlot; objectName: "overviewDotBerth"; Layout.preferredWidth: 62; Layout.preferredHeight: 62 }
+                ColumnLayout {
+                    Layout.fillWidth: true; spacing: 2
+                    Txt { Layout.fillWidth: true; strong: true; text: View.modes.find(m => m[0] === overview.initiative.policy?.level)?.[1] || "Режим неизвестен" }
+                    StatusLabel { Layout.fillWidth: true; glyph: shell.dotActivity === "error" ? "warning" : "pulse"; ink: shell.dotActivity === "error" ? Theme.amber : Theme.muted
+                        label: ({disabled:"Dot выключен",error:"Dot недоступен",pending:"Отправка запроса",running:"В работе",unread:"Новый брифинг",sent:"Ожидает ответа",answered:"Ответ получен",waiting:"Ожидает брифинг",idle:"Готов"})[shell.dotActivity] || "Нет данных" }
+                }
             }
-            Item { Layout.fillHeight: true }
+            InitiativeConnection { Layout.fillWidth: true }
+            MetricStrip {
+                Layout.fillWidth: true
+                metrics: [
+                    {label:"Исследования за сутки", icon:"magnifying-glass", value:overview.stats.research},
+                    {label:"Новые находки", icon:"flag", value:overview.stats.new_findings},
+                    {label:"Отложенные", icon:"archive", value:overview.stats.deferred_findings}
+                ]
+            }
+            StatusLabel {
+                visible: !!overview.latestProposal; Layout.fillWidth: true
+                glyph: overview.latestProposal?.glyph || "flag"; label: overview.latestProposal?.title || ""
+            }
         }
+    }
+    Card {
+        Layout.fillWidth: true; pad: 14; spacing: 3
+        RowLayout {
+            Layout.fillWidth: true
+            Txt { Layout.fillWidth: true; text: "Последняя активность"; strong: true; size: 18 }
+            MarvinButton { text: "История"; variant: "link"; onClicked: shell.go("history") }
+        }
+        Repeater { model: overview.activity
+            ActivityRow { required property var modelData; Layout.fillWidth: true; entry: modelData
+                onPicked: { if (entry.audit) shell.inspect(entry.audit); else if (entry.discovery) panel.openDiscovery(entry.discovery); else if (entry.message) panel.messageDetails(entry.message); else overview.openDot(1,false) } }
+        }
+        Txt { visible: !overview.activity.length; text: "Событий пока нет"; color: Theme.muted }
     }
 }

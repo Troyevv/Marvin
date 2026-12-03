@@ -166,6 +166,14 @@ class Published(Contract):
     received_at: AwareDatetime
 
 
+EditionRevision = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+
+
+class LatestBriefing(Contract):
+    revision: EditionRevision | None
+    report: Report | None
+
+
 class BriefingStatus(Contract):
     latest: Published | None
     freshness: Freshness
