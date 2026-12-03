@@ -9,6 +9,7 @@ import os
 import re
 import secrets
 import socket
+import sys
 import threading
 import time
 from contextlib import AsyncExitStack, closing
@@ -584,14 +585,14 @@ async def run(profile, headless, port):
 
 
 def default_profile(dev):
-    from hashlib import sha256
+    from .dev_profiles import branch_profile, profile_home
 
-    checkout = os.path.normcase(str(Path(__file__).resolve().parent))
-    return (
-        Path(os.environ.get("LOCALAPPDATA", Path.home() / ".local" / "share"))
-        / "Marvin"
-        / ("dev-" + sha256(os.fsencode(checkout)).hexdigest()[:12] if dev else "user")
-    )
+    if dev:
+        checkout = (
+            os.environ.get("MARVIN_DEV_CHECKOUT") or Path(__file__).resolve().parents[2]
+        )
+        return branch_profile(checkout)
+    return profile_home() / "user"
 
 
 def main():
@@ -607,11 +608,51 @@ def main():
     actions.add_argument("--audit", type=int, metavar="AFTER_EVENT_ID")
     actions.add_argument("--module", nargs=2, metavar=("NAME", "on|off"))
     actions.add_argument("--restore", nargs=2, metavar=("DATABASE", "BACKUP_ID"))
+    actions.add_argument("--dev-profile-info", action="store_true")
+    actions.add_argument(
+        "--export-dev-seed",
+        nargs=2,
+        type=Path,
+        metavar=("SOURCE_PROFILE", "NEW_BACKUP"),
+    )
+    actions.add_argument("--init-dev-profile", type=Path, metavar="BACKUP")
     args = parser.parse_args()
+    if (
+        args.dev_profile_info or args.export_dev_seed or args.init_dev_profile
+    ) and not args.dev:
+        parser.error("Эти команды доступны только для профилей разработки (--dev)")
     if not 1 <= args.port <= 65535:
         parser.error("invalid MCP port")
     profile = (args.profile or default_profile(args.dev)).resolve()
     app = QCoreApplication.instance() or QCoreApplication([])
+    if args.dev:
+        from . import dev_profiles
+
+        if args.export_dev_seed:
+            dev_profiles.export_seed(*args.export_dev_seed)
+            print("Создана согласованная копия:", args.export_dev_seed[1].resolve())
+            return
+        profile = dev_profiles.dev_destination(profile)
+        if args.dev_profile_info:
+            print(
+                json.dumps(
+                    {
+                        "profile": str(profile),
+                        "previous": str(dev_profiles.legacy_profile()),
+                        "installed": str(default_profile(False)),
+                    },
+                    ensure_ascii=True,
+                )
+            )
+            return
+        if args.init_dev_profile:
+            skipped = dev_profiles.initialize_from_seed(args.init_dev_profile, profile)
+            print("Создан профиль разработки:", profile)
+            if skipped:
+                print("Требуют отдельного локального решения:", ", ".join(skipped))
+            return
+        if not (args.status or args.stop or args.audit is not None or args.module):
+            print("Профиль разработки:", profile, file=sys.stderr)
     prepare_profile(profile)
     if args.audit is not None:
         print(json.dumps(ipc.request(profile, "audit", cursor=args.audit)))
