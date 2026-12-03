@@ -295,6 +295,12 @@ class Management:
                     "message": await asyncio.to_thread(History(self.jobs.core).message, cmd.watch_id,
                                                        cmd.revision if cmd.watch_id else None, cmd.state, cmd.resume, categories),
                     "resumed": cmd.resume,
+                    "desktop": {
+                        "phase": self.windows.desktop.phase,
+                        "current": dict(self.windows.desktop.current),
+                        "history": [{k: v for k, v in entry.items() if k != "metadata"}
+                                    for entry in list(self.windows.desktop.recent)[:8]],
+                    },
                 }
             case "task_list":
                 return await asyncio.to_thread(
@@ -414,6 +420,9 @@ async def run(profile, headless, port):
         probe = Probe(
             Fixture(profile / "fixture"), windows, access, Outbox(stores["core"])
         )
+        from .desktop.service import DesktopCapture
+
+        windows.desktop = probe.desktop = DesktopCapture(windows, probe.check)
         jobs = Jobs(stores, profile)
         registry = Registry(stores, EventBus(), access, jobs)
         try:

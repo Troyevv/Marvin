@@ -138,12 +138,34 @@ Window {
                     Layout.fillWidth: true
                 }
                 ColumnLayout {
-                    visible: dialog.kind === "capture"
+                    visible: dialog.kind === "capture" && !!dialog.d.target
+                    Layout.fillWidth: true
+                    spacing: 15
+                    RowLayout {
+                        Layout.fillWidth:true;spacing:12
+                        Tile { glyph:"desktop-focus";ink:Theme.moduleStyle("desktop").ink;implicitWidth:54;implicitHeight:54 }
+                        ColumnLayout {
+                            Layout.fillWidth:true
+                            Txt { text:"Цель захвата";color:Theme.muted;size:13 }
+                            Txt { Layout.fillWidth:true;text:dialog.d.target || "";strong:true;size:21 }
+                            Txt { Layout.fillWidth:true;text:dialog.d.geometry || "";color:Theme.muted }
+                        }
+                    }
+                    Rectangle { Layout.fillWidth:true;height:1;color:Theme.border }
+                    Fact { Layout.fillWidth:true;label:"Получатель одного PNG";value:dialog.d.recipient || "";glyph:"shield-check";ink:Theme.amber }
+                    Txt { Layout.fillWidth:true;text:"Снимок включает видимый текст. Для следующей передачи потребуется новое решение.";color:Theme.muted }
+                    Disclosure {
+                        Layout.fillWidth:true; title:"Идентификатор запроса"
+                        Txt { Layout.fillWidth:true;text:dialog.d.requestId || "";size:13;color:Theme.muted }
+                    }
+                }
+                ColumnLayout {
+                    visible: dialog.kind === "capture" && !dialog.d.target
                     Layout.fillWidth: true
                     spacing: 13
                     Notice {
                         Layout.fillWidth: true
-                        message: dialog.d.recipient === "codex" ? "Разрешить захват одного снимка тестового окна и передачу PNG внешней модели OpenAI Codex для чтения кода?" : "Запрашиваемые данные — один снимок тестового окна Marvin, включая видимый текст."
+                        message: dialog.d.recipient === "codex" ? "Разрешить захват одного снимка тестового окна и передачу PNG внешней модели OpenAI Codex для чтения кода?" : dialog.d.target ? "Передать один снимок выбранной цели, включая видимый текст?" : "Запрашиваемые данные — один снимок тестового окна Marvin, включая видимый текст."
                     }
                     GridLayout {
                         Layout.fillWidth: true
@@ -162,20 +184,26 @@ Window {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
                             label: "Размер"
-                            value: "480 px · до 256 КиБ"
+                            value: dialog.d.geometry || "480 px · до 256 КиБ"
                             glyph: "desktop"
                         }
                     }
                     Fact {
                         Layout.fillWidth: true
-                        label: "Целевое окно"
-                        value: "Marvin R1.1 · Тестовое окно"
+                        label: "Цель захвата"
+                        value: dialog.d.target || "Marvin R1.1 · Тестовое окно"
                         glyph: "monitor"
                     }
                     Fact {
                         Layout.fillWidth: true
                         label: "Отправитель"
                         value: dialog.d.dot ? "Канал Dot Vision · личность клиента не установлена" : "Неизвестен · через MCP"
+                        glyph: "shield-check"
+                    }
+                    Fact {
+                        Layout.fillWidth: true
+                        label: "Получатель"
+                        value: dialog.d.recipient || "Неизвестный клиент · через MCP"
                         glyph: "shield-check"
                         ink: Theme.amber
                     }

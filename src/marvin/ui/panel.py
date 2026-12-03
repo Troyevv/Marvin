@@ -60,6 +60,7 @@ class RuntimePanel(QObject):
     dotLoaded = Signal(str)
     changed = Signal()
     metricsChanged = Signal()
+    desktopChanged = Signal()
     preferencesChanged = Signal()
     overlayGeometryChanged = Signal()
     accessChanged = Signal()
@@ -95,6 +96,11 @@ class RuntimePanel(QObject):
             max_workers=1, thread_name_prefix="panel-export"
         )
         self.sensors = Telemetry()
+        self.desktop_info = {"phase": "idle", "history": []}
+        self.desktop_targets = []
+        self.desktop_inventory_state = "unloaded"
+        self.desktop_observed_at = ""
+        self.desktop_filter = ""
         self.pending = {}
         self.completed.connect(self.finish, Qt.ConnectionType.QueuedConnection)
         self.dot_data = {}
@@ -330,6 +336,10 @@ class RuntimePanel(QObject):
             elif key == "dot-read":
                 self.dot_read_failed = True
                 self.dotChanged.emit()
+            elif key == "desktop_targets":
+                self.desktop_targets = []
+                self.desktop_inventory_state = "unavailable"
+                self.desktopChanged.emit()
             elif key == "appearance":
                 self.error("Не удалось сохранить appearance.json в профиле Marvin.")
             elif not key.startswith("paint-"):
@@ -372,10 +382,10 @@ class RuntimePanel(QObject):
             if self.opened is not None:
                 self.opened.set()
             self.window.firstOpen()
-        self.dispatch_capture()
         t = time.monotonic()
         if self.capture_request and t >= self.capture_request.deadline:
             self.resolveCapture(False)
+        self.dispatch_capture()
         if (
             self.current_plan
             and self.current_plan["plan"]["expires"] <= time.time()
@@ -711,6 +721,9 @@ class RuntimePanel(QObject):
             )
 
     def events(self, data):
+        if "desktop" in data and self.desktop_info != data["desktop"]:
+            self.desktop_info = data["desktop"]
+            self.desktopChanged.emit()
         if self.follow_id and self.dialog.get("kind") == "result":
             oid = self.follow_id
 
@@ -861,29 +874,39 @@ class RuntimePanel(QObject):
             try:
                 self.access.require(req.grant, req.epoch)
                 if (
-                    req.grant not in {"dot_image", "image"}
+                    req.grant not in {"dot_image", "image", "desktop_capture"}
                     or not self.access.enabled("desktop")
                     or req.deadline <= time.monotonic()
                 ):
                     raise ValueError("timeout")
                 if self.dialog.get("kind") in {"plan", "capture"}:
                     raise ValueError("busy")
-                recipient = (req.payload or {}).get("recipient")
-                if recipient == "codex":
-                    self.access.require("codex", req.epoch)
-                code = secrets.token_hex(3 if recipient == "codex" else 6).upper()
-                self.fixture.setProperty("code", code)
-                if req.grant == "dot_image":
-                    pixels = render_challenge(code, self.prefs.assistant)
-                    self.challenge = (req.id, now(), pixels)
-                    self.fixture.setProperty(
-                        "challengeImage", "data:image/png;base64," + pixels
-                    )
+                details = {}
+                if req.grant == "desktop_capture":
+                    from marvin.desktop.windows import protect_consent
+
+                    details = req.payload or {}
+                    if self.desktop_filter and self.desktop_filter != details.get("source_id"):
+                        raise ValueError("permission_denied")
+                    if not protect_consent(int(self.consent.winId())):
+                        raise ValueError("unsupported")
+                else:
+                    self.fixture.setProperty("desktopMode", False)
+                    recipient = (req.payload or {}).get("recipient")
+                    if recipient == "codex":
+                        self.access.require("codex", req.epoch)
+                    code = secrets.token_hex(3 if recipient == "codex" else 6).upper()
+                    self.fixture.setProperty("code", code)
+                    if req.grant == "dot_image":
+                        pixels = render_challenge(code, self.prefs.assistant)
+                        self.challenge = (req.id, now(), pixels)
+                        self.fixture.setProperty(
+                            "challengeImage", "data:image/png;base64," + pixels
+                        )
+                    self.fixture.show()
+                    details = dict(recipient=recipient, dot=req.grant == "dot_image")
                 self.capture_request = req
-                self.fixture.show()
-                self.set_dialog(
-                    dict(kind="capture", requestId=req.id, recipient=recipient, dot=req.grant == "dot_image")
-                )
+                self.set_dialog(dict(kind="capture", requestId=req.id, **details))
             except ValueError as exc:
                 self.reply_capture(req, error=str(exc))
         except (OSError, ValueError, EOFError):
@@ -898,8 +921,16 @@ class RuntimePanel(QObject):
             self.access.require(req.grant, req.epoch)
             if time.monotonic() >= req.deadline:
                 raise ValueError("timeout")
-            if not allow:
+            if not allow or self.presented != req.id:
                 raise ValueError("permission_denied")
+            if req.grant == "desktop_capture":
+                if self.desktop_filter and self.desktop_filter != req.payload["source_id"]:
+                    raise ValueError("permission_denied")
+                self.set_dialog({})
+                self.desktop_info = dict(self.desktop_info, phase="capturing")
+                self.desktopChanged.emit()
+                self.reply_capture(req)
+                return
             if not self.fixture.isExposed():
                 raise ValueError("source_unavailable")
             if req.grant == "dot_image":
@@ -956,9 +987,10 @@ class RuntimePanel(QObject):
         except ValueError as exc:
             self.reply_capture(req, error=str(exc))
         finally:
-            self.fixture.hide()
-            self.fixture.setProperty("challengeImage", "")
-            self.challenge = None
+            if req.grant != "desktop_capture":
+                self.fixture.hide()
+                self.fixture.setProperty("challengeImage", "")
+                self.challenge = None
             self.set_dialog({})
 
     @Slot(int, str)
@@ -1223,11 +1255,15 @@ class RuntimePanel(QObject):
     def screen_changed(self, *_):
         if self.closed:
             return
+        self.access.invalidate_capture()
         self.display_keys = display_keys(self.app)
         self.screens_connected.intersection_update(self.app.screens())
         for screen in self.app.screens():
             if screen not in self.screens_connected:
                 self.screens_connected.add(screen)
+                screen.availableGeometryChanged.connect(self.invalidateDesktopGeometry)
+                screen.geometryChanged.connect(self.invalidateDesktopGeometry)
+                screen.logicalDotsPerInchChanged.connect(self.invalidateDesktopGeometry)
                 screen.availableGeometryChanged.connect(self.place_overlay)
                 screen.availableGeometryChanged.connect(self.request_dialog_fit)
                 screen.logicalDotsPerInchChanged.connect(self.place_overlay)
@@ -1235,6 +1271,9 @@ class RuntimePanel(QObject):
         self.place_overlay()
         # Some platforms migrate native windows after emitting screenRemoved.
         QTimer.singleShot(0, self, self.place_overlay)
+
+    def invalidateDesktopGeometry(self, *_):
+        self.access.invalidate_capture()
 
     def request_dialog_fit(self, *_):
         if self.consent.isVisible():
@@ -1398,15 +1437,66 @@ class RuntimePanel(QObject):
         constant=True,
     )
 
-    @Property("QVariantMap", constant=True)
-    def captureTarget(self):
-        return dict(
-            title=self.fixture.title(),
-            application=Path(sys.executable).name,
-            pid=os.getpid(),
-            sensitivity="Содержимое тестового окна",
-            detail=f"{Path(sys.executable).name} · Тестовое окно · {self.fixture.width()} × {self.fixture.height()}",
-        )
+    desktopInfo = Property("QVariantMap", lambda s: s.desktop_info, notify=desktopChanged)
+    desktopTargets = Property("QVariantList", lambda s: s.desktop_targets, notify=desktopChanged)
+    desktopInventoryState = Property(str, lambda s: s.desktop_inventory_state, notify=desktopChanged)
+    desktopObservedAt = Property(str, lambda s: s.desktop_observed_at, notify=desktopChanged)
+    desktopFilter = Property(str, lambda s: s.desktop_filter, notify=desktopChanged)
+
+    @Slot()
+    def showCaptureFixture(self):
+        self.fixture.setProperty("desktopMode", True)
+        self.fixture.show()
+        self.fixture.raise_()
+
+    @Slot(str)
+    def restrictDesktop(self, source_id):
+        if source_id and not any(t["id"] == source_id for t in self.desktop_targets):
+            return
+        self.desktop_filter = source_id
+        # Invalidates requests approved under the previous local restriction.
+        self.access.invalidate_capture()
+        self.desktopChanged.emit()
+
+    @Slot()
+    def refreshDesktop(self):
+        from marvin.desktop.windows import inventory
+
+        if "desktop_targets" in self.pending or self.closed:
+            return
+        fixture = int(self.fixture.winId())
+        self.desktop_inventory_state = "loading"
+        self.desktopChanged.emit()
+
+        def load():
+            from .app_icon import class_icon
+
+            observed_at = now()
+            state, _, handles = inventory()
+            icons = {}
+            rows = [
+                dict(id=d.display_id, kind="display", label=d.name, bounds=d.bounds.model_dump(),
+                     primary=d.primary, dpi=d.dpi, active=d.active_window_display)
+                for d in state.displays
+            ]
+            for w in state.windows:
+                hwnd = handles[w.window_id]
+                name = "Тестовое окно Marvin" if hwnd == fixture else w.process
+                try:
+                    icon = class_icon(hwnd, icons)
+                except OSError:
+                    icon = ""
+                rows.append(dict(id=w.window_id, kind="window", label=name, pid=w.pid,
+                                 active=w.foreground, minimized=w.minimized, display_id=w.display_id,
+                                 bounds=w.bounds.model_dump(), icon=icon))
+            return rows, observed_at
+
+        def loaded(result):
+            self.desktop_targets, self.desktop_observed_at = result
+            self.desktop_inventory_state = "ready"
+            self.desktopChanged.emit()
+
+        self.schedule("desktop_targets", load, loaded)
 
     @Property("QVariantMap", notify=preferencesChanged)
     def longPreviewContent(self):
@@ -1481,6 +1571,9 @@ class RuntimePanel(QObject):
 
     @Slot()
     def hideCenter(self):
+        self.access.invalidate_capture()
+        if self.capture_request:
+            self.resolveCapture(False)
         if self.tray:
             self.window.hide()
         else:

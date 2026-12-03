@@ -94,7 +94,7 @@ Rectangle {
             ColumnLayout {
                 Layout.fillWidth:true
                 Txt { text:"Захват экрана";strong:true }
-                Txt { text:instrument.running && panel.grants.some(g=>g.name==="image" && g.enabled) ? "С локальным согласием" : "Доступ закрыт";color:instrument.ink;size:13;Layout.fillWidth:true }
+                Txt { text:instrument.running && panel.grants.some(g=>g.name==="desktop_capture" && g.enabled) ? "С локальным согласием" : "Доступ закрыт";color:instrument.ink;size:13;Layout.fillWidth:true }
             }
         }
     }

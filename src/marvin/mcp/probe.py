@@ -353,6 +353,11 @@ def create_server(
 
         register_dot(mcp, dot, requests, probe)
         mcp.dot = dot
+    if getattr(probe, "desktop", None) is not None:
+        from .desktop_tools import register as register_desktop
+
+        register_desktop(mcp, probe.desktop)
+
     if operations is not None:
         from .operation_tools import register
 

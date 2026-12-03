@@ -670,6 +670,8 @@ ApplicationWindow {
     Window {
         id: fixtureWindow
         objectName: "probeFixture"
+        transientParent: null
+        flags: Qt.Window | Qt.WindowTitleHint | Qt.WindowCloseButtonHint
         property string code: ""
         property string challengeImage: ""
         readonly property bool challengeReady: challenge.status === Image.Ready
@@ -680,7 +682,8 @@ ApplicationWindow {
             source: fixtureWindow.challengeImage
             visible: !!fixtureWindow.challengeImage
         }
-        title: "Marvin R1.1 · Тестовое окно"
+        property bool desktopMode: false
+        title: desktopMode ? "Desktop · Тестовое окно" : "Marvin R1.1 · Тестовое окно"
         width: 480
         height: 260
         color: Theme.bg
@@ -690,9 +693,21 @@ ApplicationWindow {
             anchors.centerIn: parent
             spacing: 15
             Txt {
-                text: "Marvin R1.1  ·  " + fixtureWindow.code
+                text: (fixtureWindow.desktopMode ? "Desktop" : "Marvin R1.1") + "  ·  " + fixtureWindow.code
                 size: 26
                 strong: true
+            }
+            Row {
+                Rectangle { width: 8; height: 16; color: "#fa14ce" }
+                Repeater {
+                    model: 32
+                    Rectangle {
+                        required property int index
+                        width: 8; height: 16
+                        color: ((parseInt(fixtureWindow.code, 16) >>> (31-index)) & 1) ? "white" : "black"
+                    }
+                }
+                Rectangle { width: 8; height: 16; color: "#12e5cf" }
             }
             Txt {
                 text: "Проверка передачи пикселей"
