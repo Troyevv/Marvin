@@ -75,9 +75,12 @@ def prepare_hosted_desktop():
         if not front or win32gui.GetWindowText(front) != "Microsoft account":
             return
         window = desktop.window(handle=front)
-        controls = window.descendants()
-        names = [c.window_text().strip() for c in controls]
-        buttons = [c for c in controls if c.element_info.control_type == "Button"]
+        def page_controls():
+            controls = window.descendants()
+            names = [c.window_text().strip() for c in controls]
+            buttons = [c for c in controls if c.element_info.control_type == "Button"]
+            return (names, buttons) if buttons else None
+        names, buttons = until(page_controls, 15)
         print("Provisioning buttons:", [b.window_text() for b in buttons], flush=True)
         if not (any("privacy settings" in name.lower() for name in names)
                 or any(b.window_text() == "Learn more" for b in buttons)):
@@ -215,7 +218,9 @@ def record(profile, output, assistant, peer_hwnd):
         # Click the real peer while Marvin is minimized, then restore via the taskbar.
         win32gui.ShowWindow(peer_hwnd, wc.SW_RESTORE)
         win32gui.SetWindowPos(peer_hwnd, wc.HWND_TOPMOST, left + 80, top + 100, 360, 220, wc.SWP_SHOWWINDOW)
-        click((left + 200, top + 160))
+        peer_point = (left + 200, top + 160)
+        until(lambda: ctypes.windll.user32.GetAncestor(win32gui.WindowFromPoint(peer_point), 2) == peer_hwnd)
+        click(peer_point)
         until(lambda: win32gui.GetForegroundWindow() == peer_hwnd)
         win32gui.SetWindowPos(peer_hwnd, wc.HWND_NOTOPMOST, 0, 0, 0, 0,
                               wc.SWP_NOSIZE | wc.SWP_NOMOVE | wc.SWP_NOACTIVATE)
