@@ -92,7 +92,14 @@ class IntegratedProfile(unittest.TestCase):
                 self.assertEqual(catalogue[name], published["tools"][name])
                 validate(published["examples"][name], catalogue[name]["inputSchema"])
             self.assertTrue(diagnostics <= catalogue.keys())
-            self.assertEqual(len(catalogue.keys() - diagnostics), 41)
+            edgpt_contract = json.loads((self.source.parent / "docs/integration/edgpt-r23-tools.json").read_text(encoding="utf8"))
+            for name, metadata in edgpt_contract["tools"].items():
+                schema = metadata.copy()
+                if "outputSchemaRef" in schema:
+                    schema["outputSchema"] = edgpt_contract["outputSchemas"][schema.pop("outputSchemaRef")]
+                self.assertEqual(catalogue[name], schema, name)
+                validate(edgpt_contract["examples"][name], schema["inputSchema"])
+            self.assertEqual(len(catalogue.keys() - diagnostics - edgpt_contract["tools"].keys()), 41)
             transition = ipc.request(self.profile, "module", name="codex", running=False, wait=False)
             self.assertEqual(transition["state"], "stopping")
             self.assertNotIn("codex_analyze_screenshot", tools())

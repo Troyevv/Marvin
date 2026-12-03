@@ -72,6 +72,7 @@ class RuntimePanel(QObject):
     dialogChanged = Signal()
     consentPainted = Signal()
     messageChanged = Signal()
+    notebookPage = Signal(str, "QVariantMap")
     taskPage = Signal("QVariantMap")
     historyReady = Signal("QVariantMap")
     answerWillUpdate = Signal(str)
@@ -926,6 +927,14 @@ class RuntimePanel(QObject):
             req = PanelRequest.model_validate_json(self.channel.recv_bytes(16384))
             try:
                 self.access.require(req.grant, req.epoch)
+                if req.grant == "edgpt_knowledge":
+                    if req.deadline <= time.monotonic():
+                        raise ValueError("timeout")
+                    if self.consent_id() or self.capture_request:
+                        raise ValueError("busy")
+                    self.capture_request = req
+                    self.set_dialog(dict(kind="capture", requestId=req.id, archive=req.payload))
+                    return
                 if (
                     req.grant not in {"dot_image", "image", "desktop_capture"}
                     or not self.access.enabled("desktop")
@@ -977,6 +986,9 @@ class RuntimePanel(QObject):
                 raise ValueError("timeout")
             if not allow or self.presented != req.id:
                 raise ValueError("permission_denied")
+            if req.grant == "edgpt_knowledge":
+                self.reply_capture(req)
+                return
             if req.grant == "desktop_capture":
                 if self.desktop_filter and self.desktop_filter != req.payload["source_id"]:
                     raise ValueError("permission_denied")
@@ -1041,11 +1053,17 @@ class RuntimePanel(QObject):
         except ValueError as exc:
             self.reply_capture(req, error=str(exc))
         finally:
-            if req.grant != "desktop_capture":
+            if req.grant not in {"desktop_capture","edgpt_knowledge"}:
                 self.fixture.hide()
                 self.fixture.setProperty("challengeImage", "")
                 self.challenge = None
             self.set_dialog({})
+
+    @Slot(str, bool, str, str)
+    def readNotebook(self, request_id, archived, text, cursor):
+        self.request("edgpt_notebook", dict(archived=archived, text=text[:256], cursor=cursor or None),
+                     lambda page: self.notebookPage.emit(request_id,page),
+                     key="notebook-"+request_id,trusted=True)
 
     @Slot(int, str)
     def tasks(self, before, category):

@@ -123,6 +123,7 @@ def registry():
     return [
         {
             "section": section,
+            "mcp_tool": "edgpt_get_" + {"commander":"state","ships":"ship","sessions":"session_summary"}.get(section,section),
             "events": sorted(names.split() if isinstance(names, str) else names),
             "handler": handler,
             "fixture": "tests/test_game_projections.py::test_" + fixture,

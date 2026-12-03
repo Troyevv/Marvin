@@ -110,6 +110,13 @@ class DotCommand(RetryComponent):
     changes: dict = Field(default_factory=dict)
 
 
+class NotebookPage(RetryComponent):
+    op: Literal["edgpt_notebook"]
+    archived: bool = False
+    text: Annotated[str, Field(max_length=256)] = ""
+    cursor: Annotated[str, Field(max_length=180)] | None = None
+
+
 class TaskList(RetryComponent):
     op: Literal["task_list"]
     before: Annotated[int, Field(ge=0, le=2**63 - 1)] = 0
@@ -158,6 +165,7 @@ Command = Annotated[
     | JournalFolder
     | PanelRead
     | DotCommand
+    | NotebookPage
     | TaskList
     | HistoryPage
     | MessageRequest

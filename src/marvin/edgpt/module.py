@@ -18,7 +18,9 @@ from .projections import advance
 class EDGPT(Module):
     def register_tools(self, gateway):
         from marvin.mcp.operation_tools import register_edgpt
+        from .tools import register
         register_edgpt(gateway, self)
+        register(gateway, self)
 
     def __init__(self, store, bus, source, interval=1, jobs=None):
         super().__init__(
@@ -28,6 +30,7 @@ class EDGPT(Module):
         self.game = GameData(store, lambda: {"state": self.state, "game_running": self.game_running,
                                            "source_available": self.available, "error": self.error})
         self.jobs = jobs
+        self.reports = None
         self.task = self.collector = None
         self.available = self.last_observation = self.revision = None
         self.game_running = None
@@ -36,6 +39,12 @@ class EDGPT(Module):
         self.reported = False
         self.last_report = 0
         self.next_scan = 0
+
+    def read_notebook(self, text, archived, cursor):
+        from .knowledge import Notebook
+        if self.store is None or self.state == "stopped":
+            raise ValueError("source_unavailable")
+        return Notebook(self.store).search({"text": text or None}, archived, cursor, 20)
 
     def observe(self):
         if os.name == "nt" and time.monotonic() - self.game_checked > 30:
@@ -131,6 +140,9 @@ class EDGPT(Module):
             self.task = asyncio.create_task(self.collect())
 
     async def stop(self):
+        if self.reports:
+            from .reports import KIND
+            await asyncio.to_thread(self.jobs.cancel_provider, KIND)
         if self.task:
             self.stopping.set()
             await self.task
@@ -224,6 +236,9 @@ class EDGPT(Module):
 
 def build(context):
     module = EDGPT(context.stores.get("edgpt"), context.bus, journal_directory(), jobs=context.jobs)
+    if context.jobs and context.probe:
+        from .reports import Reports
+        module.reports = Reports(module, context.probe)
     if context.stores.get("core"):
         module.load_source(context.stores["core"])
     return module

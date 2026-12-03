@@ -1,0 +1,3607 @@
+{
+  "tools": {
+    "edgpt_get_state": {
+      "name": "edgpt_get_state",
+      "description": "Read commander, ranks, statistics, credit balance (CR) and current location. Use view=current for projected records or activity for event history. Requires local edgpt_game. Read only. Omit scope for the latest observed commander/save, or obtain it from edgpt_list_sessions. Rows identify kind/key/owner, quality, source time and original observation. A path denotes a JSON Pointer fragment; text_offset counts characters. Follow next_cursor with identical filters. Restart on stale_cursor; not_found means unknown scope or ID. Null means unobserved.",
+      "inputSchema": {
+        "properties": {
+          "scope": {
+            "default": "",
+            "description": "Opaque scope returned by edgpt_list_sessions. Empty selects the default.",
+            "maxLength": 2048,
+            "title": "Scope",
+            "type": "string"
+          },
+          "view": {
+            "default": "current",
+            "enum": [
+              "current",
+              "activity"
+            ],
+            "title": "View",
+            "type": "string"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "description": "Opaque continuation from an identical query. Restart on stale_cursor.",
+                "maxLength": 180,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 20,
+            "description": "Maximum records or fragments per page, 1–50.",
+            "maximum": 50,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "title": "queryArguments",
+        "type": "object",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      },
+      "outputSchemaRef": "Result[GamePage]"
+    },
+    "edgpt_get_ship": {
+      "name": "edgpt_get_ship",
+      "description": "Read active ship, loadout slots, engineering, damage and power. Use view=current for projected records or activity for event history. Requires local edgpt_game. Read only. Omit scope for the latest observed commander/save, or obtain it from edgpt_list_sessions. Rows identify kind/key/owner, quality, source time and original observation. A path denotes a JSON Pointer fragment; text_offset counts characters. Follow next_cursor with identical filters. Restart on stale_cursor; not_found means unknown scope or ID. Null means unobserved.",
+      "inputSchema": {
+        "properties": {
+          "scope": {
+            "default": "",
+            "description": "Opaque scope returned by edgpt_list_sessions. Empty selects the default.",
+            "maxLength": 2048,
+            "title": "Scope",
+            "type": "string"
+          },
+          "view": {
+            "default": "current",
+            "enum": [
+              "current",
+              "activity"
+            ],
+            "title": "View",
+            "type": "string"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "description": "Opaque continuation from an identical query. Restart on stale_cursor.",
+                "maxLength": 180,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 20,
+            "description": "Maximum records or fragments per page, 1–50.",
+            "maximum": 50,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "title": "queryArguments",
+        "type": "object",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      },
+      "outputSchemaRef": "Result[GamePage]"
+    },
+    "edgpt_get_fleet": {
+      "name": "edgpt_get_fleet",
+      "description": "Read stored ships, modules and their last known locations. Use view=current for projected records or activity for event history. Requires local edgpt_game. Read only. Omit scope for the latest observed commander/save, or obtain it from edgpt_list_sessions. Rows identify kind/key/owner, quality, source time and original observation. A path denotes a JSON Pointer fragment; text_offset counts characters. Follow next_cursor with identical filters. Restart on stale_cursor; not_found means unknown scope or ID. Null means unobserved.",
+      "inputSchema": {
+        "properties": {
+          "scope": {
+            "default": "",
+            "description": "Opaque scope returned by edgpt_list_sessions. Empty selects the default.",
+            "maxLength": 2048,
+            "title": "Scope",
+            "type": "string"
+          },
+          "view": {
+            "default": "current",
+            "enum": [
+              "current",
+              "activity"
+            ],
+            "title": "View",
+            "type": "string"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "description": "Opaque continuation from an identical query. Restart on stale_cursor.",
+                "maxLength": 180,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 20,
+            "description": "Maximum records or fragments per page, 1–50.",
+            "maximum": 50,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "title": "queryArguments",
+        "type": "object",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      },
+      "outputSchemaRef": "Result[GamePage]"
+    },
+    "edgpt_get_inventory": {
+      "name": "edgpt_get_inventory",
+      "description": "Read materials, vessel cargo (tonnes), Odyssey locker, backpack, suits and weapons. Use view=current for projected records or activity for event history. Requires local edgpt_game. Read only. Omit scope for the latest observed commander/save, or obtain it from edgpt_list_sessions. Rows identify kind/key/owner, quality, source time and original observation. A path denotes a JSON Pointer fragment; text_offset counts characters. Follow next_cursor with identical filters. Restart on stale_cursor; not_found means unknown scope or ID. Null means unobserved.",
+      "inputSchema": {
+        "properties": {
+          "scope": {
+            "default": "",
+            "description": "Opaque scope returned by edgpt_list_sessions. Empty selects the default.",
+            "maxLength": 2048,
+            "title": "Scope",
+            "type": "string"
+          },
+          "view": {
+            "default": "current",
+            "enum": [
+              "current",
+              "activity"
+            ],
+            "title": "View",
+            "type": "string"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "description": "Opaque continuation from an identical query. Restart on stale_cursor.",
+                "maxLength": 180,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 20,
+            "description": "Maximum records or fragments per page, 1–50.",
+            "maximum": 50,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "title": "queryArguments",
+        "type": "object",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      },
+      "outputSchemaRef": "Result[GamePage]"
+    },
+    "edgpt_get_engineers": {
+      "name": "edgpt_get_engineers",
+      "description": "Read engineer access, rank, progress and known engineering activity. Use view=current for projected records or activity for event history. Requires local edgpt_game. Read only. Omit scope for the latest observed commander/save, or obtain it from edgpt_list_sessions. Rows identify kind/key/owner, quality, source time and original observation. A path denotes a JSON Pointer fragment; text_offset counts characters. Follow next_cursor with identical filters. Restart on stale_cursor; not_found means unknown scope or ID. Null means unobserved.",
+      "inputSchema": {
+        "properties": {
+          "scope": {
+            "default": "",
+            "description": "Opaque scope returned by edgpt_list_sessions. Empty selects the default.",
+            "maxLength": 2048,
+            "title": "Scope",
+            "type": "string"
+          },
+          "view": {
+            "default": "current",
+            "enum": [
+              "current",
+              "activity"
+            ],
+            "title": "View",
+            "type": "string"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "description": "Opaque continuation from an identical query. Restart on stale_cursor.",
+                "maxLength": 180,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 20,
+            "description": "Maximum records or fragments per page, 1–50.",
+            "maximum": 50,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "title": "queryArguments",
+        "type": "object",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      },
+      "outputSchemaRef": "Result[GamePage]"
+    },
+    "edgpt_get_missions": {
+      "name": "edgpt_get_missions",
+      "description": "Read mission IDs, objectives, confirmed progress, rewards, status and passengers. Use view=current for projected records or activity for event history. Requires local edgpt_game. Read only. Omit scope for the latest observed commander/save, or obtain it from edgpt_list_sessions. Rows identify kind/key/owner, quality, source time and original observation. A path denotes a JSON Pointer fragment; text_offset counts characters. Follow next_cursor with identical filters. Restart on stale_cursor; not_found means unknown scope or ID. Null means unobserved.",
+      "inputSchema": {
+        "properties": {
+          "scope": {
+            "default": "",
+            "description": "Opaque scope returned by edgpt_list_sessions. Empty selects the default.",
+            "maxLength": 2048,
+            "title": "Scope",
+            "type": "string"
+          },
+          "view": {
+            "default": "current",
+            "enum": [
+              "current",
+              "activity"
+            ],
+            "title": "View",
+            "type": "string"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "description": "Opaque continuation from an identical query. Restart on stale_cursor.",
+                "maxLength": 180,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 20,
+            "description": "Maximum records or fragments per page, 1–50.",
+            "maximum": 50,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "title": "queryArguments",
+        "type": "object",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      },
+      "outputSchemaRef": "Result[GamePage]"
+    },
+    "edgpt_get_navigation": {
+      "name": "edgpt_get_navigation",
+      "description": "Read current system, telemetry, route revisions, legs, actual jumps and distances in ly. Use view=current for projected records or activity for event history. Requires local edgpt_game. Read only. Omit scope for the latest observed commander/save, or obtain it from edgpt_list_sessions. Rows identify kind/key/owner, quality, source time and original observation. A path denotes a JSON Pointer fragment; text_offset counts characters. Follow next_cursor with identical filters. Restart on stale_cursor; not_found means unknown scope or ID. Null means unobserved.",
+      "inputSchema": {
+        "properties": {
+          "scope": {
+            "default": "",
+            "description": "Opaque scope returned by edgpt_list_sessions. Empty selects the default.",
+            "maxLength": 2048,
+            "title": "Scope",
+            "type": "string"
+          },
+          "view": {
+            "default": "current",
+            "enum": [
+              "current",
+              "activity"
+            ],
+            "title": "View",
+            "type": "string"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "description": "Opaque continuation from an identical query. Restart on stale_cursor.",
+                "maxLength": 180,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 20,
+            "description": "Maximum records or fragments per page, 1–50.",
+            "maximum": 50,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "title": "queryArguments",
+        "type": "object",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      },
+      "outputSchemaRef": "Result[GamePage]"
+    },
+    "edgpt_get_economy": {
+      "name": "edgpt_get_economy",
+      "description": "Read stations, market and service snapshots, trade and finance activity in CR. Use view=current for projected records or activity for event history. Requires local edgpt_game. Read only. Omit scope for the latest observed commander/save, or obtain it from edgpt_list_sessions. Rows identify kind/key/owner, quality, source time and original observation. A path denotes a JSON Pointer fragment; text_offset counts characters. Follow next_cursor with identical filters. Restart on stale_cursor; not_found means unknown scope or ID. Null means unobserved.",
+      "inputSchema": {
+        "properties": {
+          "scope": {
+            "default": "",
+            "description": "Opaque scope returned by edgpt_list_sessions. Empty selects the default.",
+            "maxLength": 2048,
+            "title": "Scope",
+            "type": "string"
+          },
+          "view": {
+            "default": "current",
+            "enum": [
+              "current",
+              "activity"
+            ],
+            "title": "View",
+            "type": "string"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "description": "Opaque continuation from an identical query. Restart on stale_cursor.",
+                "maxLength": 180,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 20,
+            "description": "Maximum records or fragments per page, 1–50.",
+            "maximum": 50,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "title": "queryArguments",
+        "type": "object",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      },
+      "outputSchemaRef": "Result[GamePage]"
+    },
+    "edgpt_get_combat": {
+      "name": "edgpt_get_combat",
+      "description": "Read observed combat damage, bounties and possible mission links; use activity for kills. Use view=current for projected records or activity for event history. Requires local edgpt_game. Read only. Omit scope for the latest observed commander/save, or obtain it from edgpt_list_sessions. Rows identify kind/key/owner, quality, source time and original observation. A path denotes a JSON Pointer fragment; text_offset counts characters. Follow next_cursor with identical filters. Restart on stale_cursor; not_found means unknown scope or ID. Null means unobserved.",
+      "inputSchema": {
+        "properties": {
+          "scope": {
+            "default": "",
+            "description": "Opaque scope returned by edgpt_list_sessions. Empty selects the default.",
+            "maxLength": 2048,
+            "title": "Scope",
+            "type": "string"
+          },
+          "view": {
+            "default": "current",
+            "enum": [
+              "current",
+              "activity"
+            ],
+            "title": "View",
+            "type": "string"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "description": "Opaque continuation from an identical query. Restart on stale_cursor.",
+                "maxLength": 180,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 20,
+            "description": "Maximum records or fragments per page, 1–50.",
+            "maximum": 50,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "title": "queryArguments",
+        "type": "object",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      },
+      "outputSchemaRef": "Result[GamePage]"
+    },
+    "edgpt_get_exploration": {
+      "name": "edgpt_get_exploration",
+      "description": "Read surveys, exploration, Codex discoveries and exobiology. Use view=current for projected records or activity for event history. Requires local edgpt_game. Read only. Omit scope for the latest observed commander/save, or obtain it from edgpt_list_sessions. Rows identify kind/key/owner, quality, source time and original observation. A path denotes a JSON Pointer fragment; text_offset counts characters. Follow next_cursor with identical filters. Restart on stale_cursor; not_found means unknown scope or ID. Null means unobserved.",
+      "inputSchema": {
+        "properties": {
+          "scope": {
+            "default": "",
+            "description": "Opaque scope returned by edgpt_list_sessions. Empty selects the default.",
+            "maxLength": 2048,
+            "title": "Scope",
+            "type": "string"
+          },
+          "view": {
+            "default": "current",
+            "enum": [
+              "current",
+              "activity"
+            ],
+            "title": "View",
+            "type": "string"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "description": "Opaque continuation from an identical query. Restart on stale_cursor.",
+                "maxLength": 180,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 20,
+            "description": "Maximum records or fragments per page, 1–50.",
+            "maximum": 50,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "title": "queryArguments",
+        "type": "object",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      },
+      "outputSchemaRef": "Result[GamePage]"
+    },
+    "edgpt_get_carrier": {
+      "name": "edgpt_get_carrier",
+      "description": "Read fleet carrier identity, location, finance and services. Use view=current for projected records or activity for event history. Requires local edgpt_game. Read only. Omit scope for the latest observed commander/save, or obtain it from edgpt_list_sessions. Rows identify kind/key/owner, quality, source time and original observation. A path denotes a JSON Pointer fragment; text_offset counts characters. Follow next_cursor with identical filters. Restart on stale_cursor; not_found means unknown scope or ID. Null means unobserved.",
+      "inputSchema": {
+        "properties": {
+          "scope": {
+            "default": "",
+            "description": "Opaque scope returned by edgpt_list_sessions. Empty selects the default.",
+            "maxLength": 2048,
+            "title": "Scope",
+            "type": "string"
+          },
+          "view": {
+            "default": "current",
+            "enum": [
+              "current",
+              "activity"
+            ],
+            "title": "View",
+            "type": "string"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "description": "Opaque continuation from an identical query. Restart on stale_cursor.",
+                "maxLength": 180,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 20,
+            "description": "Maximum records or fragments per page, 1–50.",
+            "maximum": 50,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "title": "queryArguments",
+        "type": "object",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      },
+      "outputSchemaRef": "Result[GamePage]"
+    },
+    "edgpt_get_powerplay": {
+      "name": "edgpt_get_powerplay",
+      "description": "Read Powerplay rank, merits and activity. Use view=current for projected records or activity for event history. Requires local edgpt_game. Read only. Omit scope for the latest observed commander/save, or obtain it from edgpt_list_sessions. Rows identify kind/key/owner, quality, source time and original observation. A path denotes a JSON Pointer fragment; text_offset counts characters. Follow next_cursor with identical filters. Restart on stale_cursor; not_found means unknown scope or ID. Null means unobserved.",
+      "inputSchema": {
+        "properties": {
+          "scope": {
+            "default": "",
+            "description": "Opaque scope returned by edgpt_list_sessions. Empty selects the default.",
+            "maxLength": 2048,
+            "title": "Scope",
+            "type": "string"
+          },
+          "view": {
+            "default": "current",
+            "enum": [
+              "current",
+              "activity"
+            ],
+            "title": "View",
+            "type": "string"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "description": "Opaque continuation from an identical query. Restart on stale_cursor.",
+                "maxLength": 180,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 20,
+            "description": "Maximum records or fragments per page, 1–50.",
+            "maximum": 50,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "title": "queryArguments",
+        "type": "object",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      },
+      "outputSchemaRef": "Result[GamePage]"
+    },
+    "edgpt_get_colonisation": {
+      "name": "edgpt_get_colonisation",
+      "description": "Read colony claims, construction and deliveries. Use view=current for projected records or activity for event history. Requires local edgpt_game. Read only. Omit scope for the latest observed commander/save, or obtain it from edgpt_list_sessions. Rows identify kind/key/owner, quality, source time and original observation. A path denotes a JSON Pointer fragment; text_offset counts characters. Follow next_cursor with identical filters. Restart on stale_cursor; not_found means unknown scope or ID. Null means unobserved.",
+      "inputSchema": {
+        "properties": {
+          "scope": {
+            "default": "",
+            "description": "Opaque scope returned by edgpt_list_sessions. Empty selects the default.",
+            "maxLength": 2048,
+            "title": "Scope",
+            "type": "string"
+          },
+          "view": {
+            "default": "current",
+            "enum": [
+              "current",
+              "activity"
+            ],
+            "title": "View",
+            "type": "string"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "description": "Opaque continuation from an identical query. Restart on stale_cursor.",
+                "maxLength": 180,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 20,
+            "description": "Maximum records or fragments per page, 1–50.",
+            "maximum": 50,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "title": "queryArguments",
+        "type": "object",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      },
+      "outputSchemaRef": "Result[GamePage]"
+    },
+    "edgpt_list_sessions": {
+      "name": "edgpt_list_sessions",
+      "description": "List commander/world/save scopes and session IDs, newest first. Omit scope for all. Rows include observed boundaries, ship and source. Continue with next_cursor. Requires edgpt_game.",
+      "inputSchema": {
+        "properties": {
+          "scope": {
+            "default": "",
+            "description": "Opaque scope returned by edgpt_list_sessions. Empty selects the default.",
+            "maxLength": 2048,
+            "title": "Scope",
+            "type": "string"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "description": "Opaque continuation from an identical query. Restart on stale_cursor.",
+                "maxLength": 180,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 20,
+            "description": "Maximum records or fragments per page, 1–50.",
+            "maximum": 50,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "title": "edgpt_list_sessionsArguments",
+        "type": "object",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      },
+      "outputSchemaRef": "Result[GamePage]"
+    },
+    "edgpt_get_history": {
+      "name": "edgpt_get_history",
+      "description": "Read EDGPT changes newest first by exact session, history section, Journal action or object ID (string). Optional timezone-aware [start,end). Includes stable change IDs, time, provenance and archive/live origin. Use next_cursor with same filters; stale_cursor requests a restart. Requires edgpt_game.",
+      "inputSchema": {
+        "properties": {
+          "scope": {
+            "description": "Opaque commander/world/save scope returned by edgpt_list_sessions.",
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Scope",
+            "type": "string"
+          },
+          "session": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Session"
+          },
+          "section": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Section"
+          },
+          "action": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Action"
+          },
+          "object_id": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Object Id"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Start"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "End"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "description": "Opaque continuation from an identical query. Restart on stale_cursor.",
+                "maxLength": 180,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 20,
+            "description": "Maximum records or fragments per page, 1–50.",
+            "maximum": 50,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "scope"
+        ],
+        "title": "edgpt_get_historyArguments",
+        "type": "object",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      },
+      "outputSchemaRef": "Result[GamePage]"
+    },
+    "edgpt_get_observations": {
+      "name": "edgpt_get_observations",
+      "description": "Trace evidence to original EDGPT SQLite observations. Supply a scope, an exact provenance.seq, or a generation from coverage/journal_files. Session needs its scope. Ascending ingestion positions include damaged records. fields=true includes decoded original game fields with exact IDs. Read only; requires edgpt_game.",
+      "inputSchema": {
+        "properties": {
+          "scope": {
+            "default": "",
+            "description": "Opaque scope returned by edgpt_list_sessions. Empty selects the default.",
+            "maxLength": 2048,
+            "title": "Scope",
+            "type": "string"
+          },
+          "session": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Session"
+          },
+          "seq": {
+            "anyOf": [
+              {
+                "maximum": 9223372036854775807,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Seq"
+          },
+          "generation": {
+            "anyOf": [
+              {
+                "maximum": 9223372036854775807,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Generation"
+          },
+          "fields": {
+            "default": false,
+            "title": "Fields",
+            "type": "boolean"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "description": "Opaque continuation from an identical query. Restart on stale_cursor.",
+                "maxLength": 180,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 20,
+            "description": "Maximum records or fragments per page, 1–50.",
+            "maximum": 50,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "title": "edgpt_get_observationsArguments",
+        "type": "object",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      },
+      "outputSchemaRef": "Result[GamePage]"
+    },
+    "edgpt_get_ledger": {
+      "name": "edgpt_get_ledger",
+      "description": "Trace known credit transactions and balance observations in CR to Journal positions. UTC or offset-aware [start,end). Only amount_cr contributes to observed net. Null denotes missing evidence. Requires edgpt_game.",
+      "inputSchema": {
+        "properties": {
+          "scope": {
+            "description": "Opaque commander/world/save scope returned by edgpt_list_sessions.",
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Scope",
+            "type": "string"
+          },
+          "session": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Session"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Start"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "End"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "description": "Opaque continuation from an identical query. Restart on stale_cursor.",
+                "maxLength": 180,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 20,
+            "description": "Maximum records or fragments per page, 1–50.",
+            "maximum": 50,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "scope"
+        ],
+        "title": "edgpt_get_ledgerArguments",
+        "type": "object",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      },
+      "outputSchemaRef": "Result[GamePage]"
+    },
+    "edgpt_get_session_summary": {
+      "name": "edgpt_get_session_summary",
+      "description": "Summarize an observed session by ID from list_sessions. Includes boundaries, duration in seconds when known, change counts, gaps and observed net CR. Trace amounts through get_ledger and counts through get_history using the same scope/session. Requires edgpt_game.",
+      "inputSchema": {
+        "properties": {
+          "scope": {
+            "description": "Opaque commander/world/save scope returned by edgpt_list_sessions.",
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Scope",
+            "type": "string"
+          },
+          "session": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Session",
+            "type": "string"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "description": "Opaque continuation from an identical query. Restart on stale_cursor.",
+                "maxLength": 180,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 20,
+            "description": "Maximum records or fragments per page, 1–50.",
+            "maximum": 50,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "scope",
+          "session"
+        ],
+        "title": "edgpt_get_session_summaryArguments",
+        "type": "object",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      },
+      "outputSchemaRef": "Result[GamePage]"
+    },
+    "edgpt_get_coverage": {
+      "name": "edgpt_get_coverage",
+      "description": "Read projection coverage, fixture and tool map, or inspect imported file offsets, errors and attribution gaps for real archive acceptance. No absolute paths. Data concerns the local EDGPT archive. Requires edgpt_game.",
+      "inputSchema": {
+        "properties": {
+          "dataset": {
+            "default": "registry",
+            "enum": [
+              "registry",
+              "journal_files",
+              "unhandled",
+              "unattributed_snapshots",
+              "source_errors"
+            ],
+            "title": "Dataset",
+            "type": "string"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "description": "Opaque continuation from an identical query. Restart on stale_cursor.",
+                "maxLength": 180,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 20,
+            "description": "Maximum records or fragments per page, 1–50.",
+            "maximum": 50,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "title": "edgpt_get_coverageArguments",
+        "type": "object",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      },
+      "outputSchemaRef": "Result[GamePage]"
+    },
+    "edgpt_compare_states": {
+      "name": "edgpt_compare_states",
+      "description": "Compare two saved snapshots in the same scope. Pass report IDs from completed snapshot tasks. Returns added/removed/changed values and evidence on both sides. Page with next_cursor. Requires edgpt_game.",
+      "inputSchema": {
+        "properties": {
+          "scope": {
+            "description": "Opaque commander/world/save scope returned by edgpt_list_sessions.",
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Scope",
+            "type": "string"
+          },
+          "before": {
+            "pattern": "^[a-f0-9]{32}$",
+            "title": "Before",
+            "type": "string"
+          },
+          "after": {
+            "pattern": "^[a-f0-9]{32}$",
+            "title": "After",
+            "type": "string"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "description": "Opaque continuation from an identical query. Restart on stale_cursor.",
+                "maxLength": 180,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 20,
+            "description": "Maximum records or fragments per page, 1–50.",
+            "maximum": 50,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "scope",
+          "before",
+          "after"
+        ],
+        "title": "edgpt_compare_statesArguments",
+        "type": "object",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      },
+      "outputSchemaRef": "Result[GamePage]"
+    },
+    "edgpt_prepare_report": {
+      "name": "edgpt_prepare_report",
+      "description": "Queue an immutable full-state snapshot or period summary. Period requires timezone-aware [start,end); omit dates for snapshot. Same key and plan returns the same task. Requires edgpt_game and jobs. Poll marvin_get_task, then edgpt_get_report with result.report_id. No Journal rescan.",
+      "inputSchema": {
+        "properties": {
+          "idempotency_key": {
+            "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+            "title": "Idempotency Key",
+            "type": "string"
+          },
+          "scope": {
+            "description": "Opaque commander/world/save scope returned by edgpt_list_sessions.",
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Scope",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "period",
+              "snapshot"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Start"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "End"
+          }
+        },
+        "required": [
+          "idempotency_key",
+          "scope",
+          "kind"
+        ],
+        "title": "edgpt_prepare_reportArguments",
+        "type": "object",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "outputSchemaRef": "Result[ReportReceipt]"
+    },
+    "edgpt_get_report": {
+      "name": "edgpt_get_report",
+      "description": "Read saved snapshot values or the immutable period summary and its contributing history/ledger observations. Use report_id from the completed task. Follow next_cursor. Requires edgpt_game.",
+      "inputSchema": {
+        "properties": {
+          "scope": {
+            "description": "Opaque commander/world/save scope returned by edgpt_list_sessions.",
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Scope",
+            "type": "string"
+          },
+          "report_id": {
+            "pattern": "^[a-f0-9]{32}$",
+            "title": "Report Id",
+            "type": "string"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "description": "Opaque continuation from an identical query. Restart on stale_cursor.",
+                "maxLength": 180,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 20,
+            "description": "Maximum records or fragments per page, 1–50.",
+            "maximum": 50,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "scope",
+          "report_id"
+        ],
+        "title": "edgpt_get_reportArguments",
+        "type": "object",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      },
+      "outputSchemaRef": "Result[GamePage]"
+    },
+    "edgpt_search_knowledge": {
+      "name": "edgpt_search_knowledge",
+      "description": "Search the commander's local notebook before external lookup. Exact case-folded place/material/tag; text is a literal substring of title, notes or method. Filters combine. Pass only entry_id and revision to read a prior version and source. Use archived=true for archived entries. Returns sources, revision and age since verification. Requires edgpt_knowledge.",
+      "inputSchema": {
+        "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "enum": [
+                  "raw_trader",
+                  "manufactured_trader",
+                  "encoded_trader",
+                  "farming_site",
+                  "combat_zone",
+                  "engineer",
+                  "ship_shop",
+                  "module_shop",
+                  "exobiology",
+                  "favorite_place",
+                  "note"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Category"
+          },
+          "system": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "System"
+          },
+          "station": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Station"
+          },
+          "material": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Material"
+          },
+          "tag": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Tag"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Text"
+          },
+          "entry_id": {
+            "anyOf": [
+              {
+                "pattern": "^[a-f0-9]{32}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Entry Id"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Revision"
+          },
+          "archived": {
+            "default": false,
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "description": "Opaque continuation from an identical query. Restart on stale_cursor.",
+                "maxLength": 180,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 10,
+            "description": "Maximum records or fragments per page, 1–50.",
+            "maximum": 50,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "title": "edgpt_search_knowledgeArguments",
+        "type": "object",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      },
+      "outputSchemaRef": "Result[KnowledgePage]"
+    },
+    "edgpt_list_knowledge": {
+      "name": "edgpt_list_knowledge",
+      "description": "List notebook entries by stable ID. Default active only; archived=true lists restorable entries. Follow next_cursor. Requires local edgpt_knowledge.",
+      "inputSchema": {
+        "properties": {
+          "archived": {
+            "default": false,
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "description": "Opaque continuation from an identical query. Restart on stale_cursor.",
+                "maxLength": 180,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 10,
+            "description": "Maximum records or fragments per page, 1–50.",
+            "maximum": 50,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "title": "edgpt_list_knowledgeArguments",
+        "type": "object",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      },
+      "outputSchemaRef": "Result[KnowledgePage]"
+    },
+    "edgpt_save_knowledge": {
+      "name": "edgpt_save_knowledge",
+      "description": "With local edgpt_knowledge enabled, proactively save a useful game finding with its source. External findings require a URL. An identical retry is safe. Similar places return candidate IDs; inspect before intentionally saving a distinct record with a new key and distinct=true. Personal verification needs dated personal evidence.",
+      "inputSchema": {
+        "$defs": {
+          "Knowledge": {
+            "additionalProperties": false,
+            "properties": {
+              "category": {
+                "enum": [
+                  "raw_trader",
+                  "manufactured_trader",
+                  "encoded_trader",
+                  "farming_site",
+                  "combat_zone",
+                  "engineer",
+                  "ship_shop",
+                  "module_shop",
+                  "exobiology",
+                  "favorite_place",
+                  "note"
+                ],
+                "title": "Category",
+                "type": "string"
+              },
+              "title": {
+                "maxLength": 256,
+                "minLength": 1,
+                "title": "Title",
+                "type": "string"
+              },
+              "system": {
+                "anyOf": [
+                  {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "System"
+              },
+              "station": {
+                "anyOf": [
+                  {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Station"
+              },
+              "body": {
+                "anyOf": [
+                  {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Body"
+              },
+              "signal": {
+                "anyOf": [
+                  {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Signal"
+              },
+              "system_address": {
+                "anyOf": [
+                  {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "System Address"
+              },
+              "market_id": {
+                "anyOf": [
+                  {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Market Id"
+              },
+              "body_id": {
+                "anyOf": [
+                  {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Body Id"
+              },
+              "materials": {
+                "items": {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 32,
+                "title": "Materials",
+                "type": "array"
+              },
+              "method": {
+                "anyOf": [
+                  {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Method"
+              },
+              "efficiency": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Efficiency"
+              },
+              "unit": {
+                "anyOf": [
+                  {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Unit"
+              },
+              "notes": {
+                "default": "",
+                "maxLength": 4096,
+                "title": "Notes",
+                "type": "string"
+              },
+              "tags": {
+                "items": {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 32,
+                "title": "Tags",
+                "type": "array"
+              },
+              "source": {
+                "$ref": "#/$defs/Source"
+              },
+              "verification": {
+                "default": "unverified",
+                "enum": [
+                  "unverified",
+                  "personally_verified",
+                  "externally_reported"
+                ],
+                "title": "Verification",
+                "type": "string"
+              },
+              "observed_at": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Observed At"
+              },
+              "verified_at": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Verified At"
+              }
+            },
+            "required": [
+              "category",
+              "title",
+              "source"
+            ],
+            "title": "Knowledge",
+            "type": "object"
+          },
+          "Source": {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "enum": [
+                  "personal_observation",
+                  "external",
+                  "user_note"
+                ],
+                "title": "Kind",
+                "type": "string"
+              },
+              "url": {
+                "anyOf": [
+                  {
+                    "format": "uri",
+                    "maxLength": 2083,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Url"
+              },
+              "description": {
+                "anyOf": [
+                  {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Description"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "title": "Source",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "idempotency_key": {
+            "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+            "title": "Idempotency Key",
+            "type": "string"
+          },
+          "record": {
+            "$ref": "#/$defs/Knowledge"
+          },
+          "distinct": {
+            "default": false,
+            "title": "Distinct",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "idempotency_key",
+          "record"
+        ],
+        "title": "edgpt_save_knowledgeArguments",
+        "type": "object",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "outputSchemaRef": "Result[KnowledgeResult]"
+    },
+    "edgpt_update_knowledge": {
+      "name": "edgpt_update_knowledge",
+      "description": "Replace one notebook record, preserving previous content and sources. Supply its current revision from search/list; conflict means re-read. Updating an archived entry restores it. Same key and payload is idempotent. Requires edgpt_knowledge.",
+      "inputSchema": {
+        "$defs": {
+          "Knowledge": {
+            "additionalProperties": false,
+            "properties": {
+              "category": {
+                "enum": [
+                  "raw_trader",
+                  "manufactured_trader",
+                  "encoded_trader",
+                  "farming_site",
+                  "combat_zone",
+                  "engineer",
+                  "ship_shop",
+                  "module_shop",
+                  "exobiology",
+                  "favorite_place",
+                  "note"
+                ],
+                "title": "Category",
+                "type": "string"
+              },
+              "title": {
+                "maxLength": 256,
+                "minLength": 1,
+                "title": "Title",
+                "type": "string"
+              },
+              "system": {
+                "anyOf": [
+                  {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "System"
+              },
+              "station": {
+                "anyOf": [
+                  {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Station"
+              },
+              "body": {
+                "anyOf": [
+                  {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Body"
+              },
+              "signal": {
+                "anyOf": [
+                  {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Signal"
+              },
+              "system_address": {
+                "anyOf": [
+                  {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "System Address"
+              },
+              "market_id": {
+                "anyOf": [
+                  {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Market Id"
+              },
+              "body_id": {
+                "anyOf": [
+                  {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Body Id"
+              },
+              "materials": {
+                "items": {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 32,
+                "title": "Materials",
+                "type": "array"
+              },
+              "method": {
+                "anyOf": [
+                  {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Method"
+              },
+              "efficiency": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Efficiency"
+              },
+              "unit": {
+                "anyOf": [
+                  {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Unit"
+              },
+              "notes": {
+                "default": "",
+                "maxLength": 4096,
+                "title": "Notes",
+                "type": "string"
+              },
+              "tags": {
+                "items": {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 32,
+                "title": "Tags",
+                "type": "array"
+              },
+              "source": {
+                "$ref": "#/$defs/Source"
+              },
+              "verification": {
+                "default": "unverified",
+                "enum": [
+                  "unverified",
+                  "personally_verified",
+                  "externally_reported"
+                ],
+                "title": "Verification",
+                "type": "string"
+              },
+              "observed_at": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Observed At"
+              },
+              "verified_at": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Verified At"
+              }
+            },
+            "required": [
+              "category",
+              "title",
+              "source"
+            ],
+            "title": "Knowledge",
+            "type": "object"
+          },
+          "Source": {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "enum": [
+                  "personal_observation",
+                  "external",
+                  "user_note"
+                ],
+                "title": "Kind",
+                "type": "string"
+              },
+              "url": {
+                "anyOf": [
+                  {
+                    "format": "uri",
+                    "maxLength": 2083,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Url"
+              },
+              "description": {
+                "anyOf": [
+                  {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Description"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "title": "Source",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "idempotency_key": {
+            "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+            "title": "Idempotency Key",
+            "type": "string"
+          },
+          "entry_id": {
+            "pattern": "^[a-f0-9]{32}$",
+            "title": "Entry Id",
+            "type": "string"
+          },
+          "expected_revision": {
+            "minimum": 1,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "record": {
+            "$ref": "#/$defs/Knowledge"
+          }
+        },
+        "required": [
+          "idempotency_key",
+          "entry_id",
+          "expected_revision",
+          "record"
+        ],
+        "title": "edgpt_update_knowledgeArguments",
+        "type": "object",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "outputSchemaRef": "Result[KnowledgeResult]"
+    },
+    "edgpt_delete_knowledge": {
+      "name": "edgpt_delete_knowledge",
+      "description": "Archive a notebook entry after one-time local approval showing its title, ID and revision. Timeout, refusal or conflict leaves it intact. Reversible with update. Requires edgpt_knowledge.",
+      "inputSchema": {
+        "properties": {
+          "idempotency_key": {
+            "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+            "title": "Idempotency Key",
+            "type": "string"
+          },
+          "entry_id": {
+            "pattern": "^[a-f0-9]{32}$",
+            "title": "Entry Id",
+            "type": "string"
+          },
+          "expected_revision": {
+            "minimum": 1,
+            "title": "Expected Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "idempotency_key",
+          "entry_id",
+          "expected_revision"
+        ],
+        "title": "edgpt_delete_knowledgeArguments",
+        "type": "object",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "outputSchemaRef": "Result[KnowledgeResult]"
+    },
+    "get_elite_state": {
+      "name": "get_elite_state",
+      "description": "EDGPT compatibility adapter (7def706). Read get_elite_state from the committed SQLite archive. Requires edgpt_game. For paged results with source metadata use edgpt_get_navigation or edgpt_get_state.",
+      "inputSchema": {
+        "properties": {},
+        "title": "readArguments",
+        "type": "object",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    "get_status": {
+      "name": "get_status",
+      "description": "EDGPT compatibility adapter (7def706). Read get_status from the committed SQLite archive. Requires edgpt_game. For paged results with source metadata use edgpt_get_navigation or edgpt_get_state.",
+      "inputSchema": {
+        "properties": {},
+        "title": "readArguments",
+        "type": "object",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    "get_navroute": {
+      "name": "get_navroute",
+      "description": "EDGPT compatibility adapter (7def706). Read get_navroute from the committed SQLite archive. Requires edgpt_game. For paged results with source metadata use edgpt_get_navigation or edgpt_get_state.",
+      "inputSchema": {
+        "properties": {},
+        "title": "readArguments",
+        "type": "object",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    "get_recent_events": {
+      "name": "get_recent_events",
+      "description": "Legacy EDGPT: newest count journal events of latest commander/save in chronological order. Default 250, clamped to 1–5000. Requires edgpt_game. Use edgpt_get_history for stable pagination and provenance.",
+      "inputSchema": {
+        "properties": {
+          "count": {
+            "default": 250,
+            "title": "Count",
+            "type": "integer"
+          }
+        },
+        "title": "get_recent_eventsArguments",
+        "type": "object",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    }
+  },
+  "outputSchemas": {
+    "Result[GamePage]": {
+      "$defs": {
+        "Collector": {
+          "additionalProperties": false,
+          "properties": {
+            "state": {
+              "title": "State",
+              "type": "string"
+            },
+            "source_available": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Source Available"
+            },
+            "game_running": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Game Running"
+            }
+          },
+          "required": [
+            "state"
+          ],
+          "title": "Collector",
+          "type": "object"
+        },
+        "GamePage": {
+          "additionalProperties": false,
+          "properties": {
+            "scope": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Scope"
+            },
+            "revision": {
+              "title": "Revision",
+              "type": "integer"
+            },
+            "archive_revision": {
+              "title": "Archive Revision",
+              "type": "integer"
+            },
+            "up_to_date": {
+              "title": "Up To Date",
+              "type": "boolean"
+            },
+            "collector": {
+              "$ref": "#/$defs/Collector"
+            },
+            "session_status": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Session Status"
+            },
+            "source_time": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Time"
+            },
+            "observed_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed At"
+            },
+            "limitations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Limitations",
+              "type": "array"
+            },
+            "rows": {
+              "items": {
+                "$ref": "#/$defs/QueryRow"
+              },
+              "title": "Rows",
+              "type": "array"
+            },
+            "next_cursor": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Next Cursor"
+            }
+          },
+          "required": [
+            "scope",
+            "revision",
+            "archive_revision",
+            "up_to_date",
+            "collector",
+            "session_status",
+            "source_time",
+            "observed_at",
+            "limitations",
+            "rows",
+            "next_cursor"
+          ],
+          "title": "GamePage",
+          "type": "object"
+        },
+        "GameValue": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "$ref": "#/$defs/GameValue"
+              },
+              "type": "object"
+            },
+            {
+              "items": {
+                "$ref": "#/$defs/GameValue"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "Metadata": {
+          "properties": {
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "source_time": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Time"
+            },
+            "observed_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed At"
+            },
+            "generated_at": {
+              "title": "Generated At",
+              "type": "string"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            },
+            "completeness": {
+              "enum": [
+                "complete",
+                "partial"
+              ],
+              "title": "Completeness",
+              "type": "string"
+            },
+            "limitations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Limitations",
+              "type": "array"
+            }
+          },
+          "required": [
+            "source",
+            "source_time",
+            "observed_at",
+            "generated_at",
+            "revision",
+            "completeness",
+            "limitations"
+          ],
+          "title": "Metadata",
+          "type": "object"
+        },
+        "Provenance": {
+          "additionalProperties": false,
+          "properties": {
+            "seq": {
+              "title": "Seq",
+              "type": "integer"
+            },
+            "source": {
+              "title": "Source",
+              "type": "integer"
+            },
+            "filename": {
+              "title": "Filename",
+              "type": "string"
+            },
+            "position": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Position"
+            },
+            "kind": {
+              "title": "Kind",
+              "type": "string"
+            },
+            "event": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Event"
+            },
+            "source_time": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Time"
+            },
+            "observed_at": {
+              "title": "Observed At",
+              "type": "string"
+            },
+            "prefix_hash": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Prefix Hash"
+            }
+          },
+          "required": [
+            "seq",
+            "source",
+            "filename",
+            "position",
+            "kind",
+            "event",
+            "source_time",
+            "observed_at",
+            "prefix_hash"
+          ],
+          "title": "Provenance",
+          "type": "object"
+        },
+        "QueryRow": {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "title": "Kind",
+              "type": "string"
+            },
+            "key": {
+              "title": "Key",
+              "type": "string"
+            },
+            "owner": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Owner"
+            },
+            "quality": {
+              "title": "Quality",
+              "type": "string"
+            },
+            "freshness": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Freshness"
+            },
+            "provenance": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Provenance"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "value": {
+              "$ref": "#/$defs/GameValue",
+              "description": "Normalized fields for this record kind. For current rows value.value is the domain payload, field_observations maps fields to source seq, unit is CR, t or count when applicable. Activity rows include action, details, session and origin."
+            },
+            "path": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Path"
+            },
+            "text_offset": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Text Offset"
+            }
+          },
+          "required": [
+            "kind",
+            "key",
+            "quality",
+            "value"
+          ],
+          "title": "QueryRow",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "schema_version": {
+          "const": "1",
+          "default": "1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "status": {
+          "const": "ok",
+          "default": "ok",
+          "title": "Status",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/GamePage"
+        },
+        "meta": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "error": {
+          "default": null,
+          "title": "Error",
+          "type": "null"
+        }
+      },
+      "required": [
+        "data",
+        "meta"
+      ],
+      "title": "Result[GamePage]",
+      "type": "object"
+    },
+    "Result[ReportReceipt]": {
+      "$defs": {
+        "Metadata": {
+          "properties": {
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "source_time": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Time"
+            },
+            "observed_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed At"
+            },
+            "generated_at": {
+              "title": "Generated At",
+              "type": "string"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            },
+            "completeness": {
+              "enum": [
+                "complete",
+                "partial"
+              ],
+              "title": "Completeness",
+              "type": "string"
+            },
+            "limitations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Limitations",
+              "type": "array"
+            }
+          },
+          "required": [
+            "source",
+            "source_time",
+            "observed_at",
+            "generated_at",
+            "revision",
+            "completeness",
+            "limitations"
+          ],
+          "title": "Metadata",
+          "type": "object"
+        },
+        "ReportReceipt": {
+          "additionalProperties": false,
+          "properties": {
+            "task_id": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "task_id"
+          ],
+          "title": "ReportReceipt",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "schema_version": {
+          "const": "1",
+          "default": "1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "status": {
+          "const": "ok",
+          "default": "ok",
+          "title": "Status",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/ReportReceipt"
+        },
+        "meta": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "error": {
+          "default": null,
+          "title": "Error",
+          "type": "null"
+        }
+      },
+      "required": [
+        "data",
+        "meta"
+      ],
+      "title": "Result[ReportReceipt]",
+      "type": "object"
+    },
+    "Result[KnowledgePage]": {
+      "$defs": {
+        "Knowledge": {
+          "additionalProperties": false,
+          "properties": {
+            "category": {
+              "enum": [
+                "raw_trader",
+                "manufactured_trader",
+                "encoded_trader",
+                "farming_site",
+                "combat_zone",
+                "engineer",
+                "ship_shop",
+                "module_shop",
+                "exobiology",
+                "favorite_place",
+                "note"
+              ],
+              "title": "Category",
+              "type": "string"
+            },
+            "title": {
+              "maxLength": 256,
+              "minLength": 1,
+              "title": "Title",
+              "type": "string"
+            },
+            "system": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "System"
+            },
+            "station": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Station"
+            },
+            "body": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Body"
+            },
+            "signal": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Signal"
+            },
+            "system_address": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "System Address"
+            },
+            "market_id": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Market Id"
+            },
+            "body_id": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Body Id"
+            },
+            "materials": {
+              "items": {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 32,
+              "title": "Materials",
+              "type": "array"
+            },
+            "method": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Method"
+            },
+            "efficiency": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Efficiency"
+            },
+            "unit": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Unit"
+            },
+            "notes": {
+              "default": "",
+              "maxLength": 4096,
+              "title": "Notes",
+              "type": "string"
+            },
+            "tags": {
+              "items": {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 32,
+              "title": "Tags",
+              "type": "array"
+            },
+            "source": {
+              "$ref": "#/$defs/Source"
+            },
+            "verification": {
+              "default": "unverified",
+              "enum": [
+                "unverified",
+                "personally_verified",
+                "externally_reported"
+              ],
+              "title": "Verification",
+              "type": "string"
+            },
+            "observed_at": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Observed At"
+            },
+            "verified_at": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Verified At"
+            }
+          },
+          "required": [
+            "category",
+            "title",
+            "source"
+          ],
+          "title": "Knowledge",
+          "type": "object"
+        },
+        "KnowledgeEntry": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "revision": {
+              "title": "Revision",
+              "type": "integer"
+            },
+            "archived": {
+              "title": "Archived",
+              "type": "boolean"
+            },
+            "created": {
+              "title": "Created",
+              "type": "string"
+            },
+            "updated": {
+              "title": "Updated",
+              "type": "string"
+            },
+            "days_since_verification": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Days Since Verification"
+            },
+            "record": {
+              "$ref": "#/$defs/Knowledge"
+            }
+          },
+          "required": [
+            "id",
+            "revision",
+            "archived",
+            "created",
+            "updated",
+            "days_since_verification",
+            "record"
+          ],
+          "title": "KnowledgeEntry",
+          "type": "object"
+        },
+        "KnowledgePage": {
+          "additionalProperties": false,
+          "properties": {
+            "entries": {
+              "items": {
+                "$ref": "#/$defs/KnowledgeEntry"
+              },
+              "title": "Entries",
+              "type": "array"
+            },
+            "next_cursor": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Next Cursor"
+            }
+          },
+          "required": [
+            "entries",
+            "next_cursor"
+          ],
+          "title": "KnowledgePage",
+          "type": "object"
+        },
+        "Metadata": {
+          "properties": {
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "source_time": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Time"
+            },
+            "observed_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed At"
+            },
+            "generated_at": {
+              "title": "Generated At",
+              "type": "string"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            },
+            "completeness": {
+              "enum": [
+                "complete",
+                "partial"
+              ],
+              "title": "Completeness",
+              "type": "string"
+            },
+            "limitations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Limitations",
+              "type": "array"
+            }
+          },
+          "required": [
+            "source",
+            "source_time",
+            "observed_at",
+            "generated_at",
+            "revision",
+            "completeness",
+            "limitations"
+          ],
+          "title": "Metadata",
+          "type": "object"
+        },
+        "Source": {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "personal_observation",
+                "external",
+                "user_note"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "url": {
+              "anyOf": [
+                {
+                  "format": "uri",
+                  "maxLength": 2083,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Url"
+            },
+            "description": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Description"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "title": "Source",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "schema_version": {
+          "const": "1",
+          "default": "1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "status": {
+          "const": "ok",
+          "default": "ok",
+          "title": "Status",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/KnowledgePage"
+        },
+        "meta": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "error": {
+          "default": null,
+          "title": "Error",
+          "type": "null"
+        }
+      },
+      "required": [
+        "data",
+        "meta"
+      ],
+      "title": "Result[KnowledgePage]",
+      "type": "object"
+    },
+    "Result[KnowledgeResult]": {
+      "$defs": {
+        "KnowledgeResult": {
+          "additionalProperties": false,
+          "properties": {
+            "status": {
+              "enum": [
+                "saved",
+                "updated",
+                "archived",
+                "candidates"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "ids": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Ids",
+              "type": "array"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            }
+          },
+          "required": [
+            "status",
+            "ids",
+            "revision"
+          ],
+          "title": "KnowledgeResult",
+          "type": "object"
+        },
+        "Metadata": {
+          "properties": {
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "source_time": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Time"
+            },
+            "observed_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed At"
+            },
+            "generated_at": {
+              "title": "Generated At",
+              "type": "string"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            },
+            "completeness": {
+              "enum": [
+                "complete",
+                "partial"
+              ],
+              "title": "Completeness",
+              "type": "string"
+            },
+            "limitations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Limitations",
+              "type": "array"
+            }
+          },
+          "required": [
+            "source",
+            "source_time",
+            "observed_at",
+            "generated_at",
+            "revision",
+            "completeness",
+            "limitations"
+          ],
+          "title": "Metadata",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "schema_version": {
+          "const": "1",
+          "default": "1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "status": {
+          "const": "ok",
+          "default": "ok",
+          "title": "Status",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/KnowledgeResult"
+        },
+        "meta": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "error": {
+          "default": null,
+          "title": "Error",
+          "type": "null"
+        }
+      },
+      "required": [
+        "data",
+        "meta"
+      ],
+      "title": "Result[KnowledgeResult]",
+      "type": "object"
+    }
+  },
+  "examples": {
+    "edgpt_get_state": {},
+    "edgpt_get_ship": {},
+    "edgpt_get_fleet": {},
+    "edgpt_get_inventory": {},
+    "edgpt_get_engineers": {},
+    "edgpt_get_missions": {},
+    "edgpt_get_navigation": {},
+    "edgpt_get_economy": {},
+    "edgpt_get_combat": {},
+    "edgpt_get_exploration": {},
+    "edgpt_get_carrier": {},
+    "edgpt_get_powerplay": {},
+    "edgpt_get_colonisation": {},
+    "edgpt_list_sessions": {},
+    "edgpt_get_history": {
+      "scope": "[\"live\",\"F-EXAMPLE\",\"unconfirmed/demo\"]",
+      "action": "MissionAccepted",
+      "limit": 10
+    },
+    "edgpt_get_observations": {
+      "seq": 42,
+      "fields": true
+    },
+    "edgpt_get_ledger": {
+      "scope": "[\"live\",\"F-EXAMPLE\",\"unconfirmed/demo\"]"
+    },
+    "edgpt_get_session_summary": {
+      "scope": "[\"live\",\"F-EXAMPLE\",\"unconfirmed/demo\"]",
+      "session": "example-session"
+    },
+    "edgpt_get_coverage": {},
+    "edgpt_compare_states": {
+      "scope": "[\"live\",\"F-EXAMPLE\",\"unconfirmed/demo\"]",
+      "before": "0123456789abcdef0123456789abcdef",
+      "after": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "edgpt_prepare_report": {
+      "scope": "[\"live\",\"F-EXAMPLE\",\"unconfirmed/demo\"]",
+      "kind": "period",
+      "start": "2026-08-05T00:00:00Z",
+      "end": "2026-08-06T00:00:00Z",
+      "idempotency_key": "day-1"
+    },
+    "edgpt_get_report": {
+      "scope": "[\"live\",\"F-EXAMPLE\",\"unconfirmed/demo\"]",
+      "report_id": "0123456789abcdef0123456789abcdef"
+    },
+    "edgpt_search_knowledge": {
+      "material": "iron"
+    },
+    "edgpt_list_knowledge": {},
+    "edgpt_save_knowledge": {
+      "idempotency_key": "iron-1",
+      "record": {
+        "category": "farming_site",
+        "title": "Iron field",
+        "system": "Sol",
+        "body": "A1",
+        "materials": [
+          "iron"
+        ],
+        "source": {
+          "kind": "user_note"
+        }
+      }
+    },
+    "edgpt_update_knowledge": {
+      "idempotency_key": "iron-2",
+      "record": {
+        "category": "farming_site",
+        "title": "Iron field",
+        "system": "Sol",
+        "body": "A1",
+        "materials": [
+          "iron"
+        ],
+        "source": {
+          "kind": "user_note"
+        }
+      },
+      "entry_id": "0123456789abcdef0123456789abcdef",
+      "expected_revision": 1
+    },
+    "edgpt_delete_knowledge": {
+      "idempotency_key": "iron-3",
+      "entry_id": "0123456789abcdef0123456789abcdef",
+      "expected_revision": 2
+    },
+    "get_elite_state": {},
+    "get_status": {},
+    "get_navroute": {},
+    "get_recent_events": {}
+  }
+}
