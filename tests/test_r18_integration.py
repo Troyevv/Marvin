@@ -52,12 +52,13 @@ class IntegratedProfile(unittest.TestCase):
                 else:
                     self.fail("Runtime did not publish its endpoint: " + (self.root / "runtime-output.log").read_text(errors="replace")[-2500:])
                 with httpx.Client(base_url=f"http://127.0.0.1:{port}", trust_env=False) as client:
-                    def tools():
+                    def tools(with_schemas=False):
                         reply = client.post("/mcp", headers={"Accept": "application/json, text/event-stream"},
                                             json={"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}})
-                        names = [tool["name"] for tool in reply.json()["result"]["tools"]]
+                        items = reply.json()["result"]["tools"]
+                        names = [tool["name"] for tool in items]
                         self.assertEqual(len(names), len(set(names)))
-                        return set(names)
+                        return {tool["name"]: tool for tool in items} if with_schemas else set(names)
                     yield status, tools
             finally:
                 if child.poll() is None:
@@ -80,6 +81,17 @@ class IntegratedProfile(unittest.TestCase):
             for name in ("dot", "codex"):
                 ipc.request(self.profile, "module", name=name, running=True)
             self.assertTrue(set(represented.values()) <= tools())
+            catalogue = tools(with_schemas=True)
+            baseline_dir = self.source.parent / "docs/audit/mcp-2026-12-03/schemas"
+            for source in ("main", "pr40", "pr41", "pr42"):
+                prior = json.loads((baseline_dir / f"{source}.json").read_text(encoding="utf8"))
+                for name, previous in prior.items():
+                    with self.subTest(baseline=source, tool=name):
+                        self.assertIn(name, catalogue)
+                        old = previous["inputSchema"]
+                        current = catalogue[name]["inputSchema"]
+                        self.assertLessEqual(set(old.get("properties", {})), set(current.get("properties", {})))
+                        self.assertLessEqual(set(current.get("required", [])), set(old.get("required", [])))
             for name in ("dot", "codex", "edgpt"):
                 ipc.request(self.profile, "module", name=name, running=False)
                 names = tools()
