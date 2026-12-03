@@ -91,6 +91,21 @@ jobs:
           name: transport-${{ runner.os }}-${{ matrix.client }}
           path: ${{ runner.temp }}/transport
           if-no-files-found: warn
+      - name: Capture seven Codex states in both native Windows profiles
+        if: runner.os == 'Windows' && matrix.client == '0.0.21'
+        working-directory: 'Marvin исходники'
+        env:
+          QT_QPA_PLATFORM: windows
+          QT_QUICK_BACKEND: software
+          MARVIN_CODEX_CAPTURES: ${{ runner.temp }}/codex-captures
+        run: uv run --no-sync python tests/visual/codex.py
+      - name: Publish full-resolution Codex screenshots
+        if: runner.os == 'Windows' && matrix.client == '0.0.21'
+        uses: actions/upload-artifact@v4
+        with:
+          name: R1.5-Windows-Codex-1920x1080
+          path: ${{ runner.temp }}/codex-captures/*.png
+          if-no-files-found: error
       - name: Capture native Windows control center and verify MCP delivery
         if: runner.os == 'Windows' && matrix.client == '0.0.21'
         working-directory: 'Marvin исходники'

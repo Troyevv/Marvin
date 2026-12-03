@@ -150,10 +150,85 @@ def check():
             with patch.object(p, "request"):
                 w.go("modules", "codex", 0)
                 QTest.qWait(100)
-                assert visual_item(w, "codexPage").isVisible()
-                p.codexPageReady.emit(dict(ready=False, diagnostic="Требуется вход в ChatGPT", tasks=[]))
+                page = visual_item(w, "codexPage")
+                assert "Модуль выключен" in visible_text(page)
+                p.display({"modules": [{"name": "codex", "state": "running"}]})
+                p.codexPageReady.emit(
+                    {
+                        "reason": "codex_login",
+                        "auth": "signed_out",
+                        "diagnostic": "Требуется вход в ChatGPT",
+                        "tasks": [],
+                    }
+                )
                 QTest.qWait(50)
-                assert "Требуется вход в ChatGPT" in visible_text(visual_item(w, "codexPage"))
+                assert "Требуется вход в ChatGPT" in visible_text(page)
+                active, previous_task = uuid4().hex, uuid4().hex
+                tasks = [
+                    {"id": active, "state": "running", "session_id": uuid4().hex},
+                    {"id": previous_task, "state": "succeeded", "session_id": uuid4().hex},
+                ]
+                update = {
+                    "ready": True,
+                    "active": active,
+                    "partial": "Начало ответа",
+                    "tasks": tasks,
+                }
+                p.codexPageReady.emit(update)
+                QTest.qWait(50)
+                assert visual_item(w, "codexOutput").property("text") == "Начало ответа"
+                w.resize(1920, 1080)
+                QTest.qWait(70)
+                signal = visual_item(w, "codexActivity")
+                p.preference("animations", False)
+                assert not signal.property("moving")
+                p.preference("animations", True)
+                assert signal.property("moving")
+                with patch.object(p, "request") as requests:
+                    click(w, "codexCancel")
+                    assert any(
+                        call.args[:2] == ("job_cancel", {"id": active})
+                        for call in requests.call_args_list
+                    )
+                task_button = visual_item(w, "codexTask-" + previous_task)
+                task_button.forceActiveFocus()
+                QTest.keyClick(w, Qt.Key.Key_Space)
+                p.codexTaskReady.emit(
+                    {
+                        "task_id": previous_task,
+                        "state": "succeeded",
+                        "result": {"text": "Ранее полученный ответ"},
+                    }
+                )
+                p.codexPageReady.emit(update)
+                p.codexTaskReady.emit(
+                    {"task_id": active, "state": "running", "partial": "Запоздалый фрагмент"}
+                )
+                QTest.qWait(50)
+                assert visual_item(w, "codexOutput").property("text") == "Ранее полученный ответ"
+                assert task_button.hasActiveFocus()
+                for width, scale, columns in [
+                    (1920, 100, 2),
+                    (1920, 150, 2),
+                    (780, 125, 1),
+                    (600, 150, 1),
+                ]:
+                    p.preference("scale", scale)
+                    w.resize(width, 900)
+                    QTest.qWait(70)
+                    assert page.property("columns") == columns
+                    for name in (
+                        "codexHero",
+                        "codexOutput",
+                        "codexRefresh",
+                        "codexModel",
+                        "grant-image",
+                    ):
+                        item = visual_item(w, name)
+                        rect = item.mapRectToScene(item.boundingRect())
+                        assert rect.left() >= 0 and rect.right() <= width + 1, (name, width, rect)
+                p.preference("scale", 100)
+                w.resize(1260, 940)
                 p.access.module("codex", True)
                 p.access.configure({"codex", "image"})
                 epoch = p.access.require("codex")

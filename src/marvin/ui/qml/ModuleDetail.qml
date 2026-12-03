@@ -62,9 +62,9 @@ ColumnLayout {
             onClicked: panel.module(shell.moduleId, m.state !== "running")
         }
     }
-    ModuleInstrument { module:detail.m; Layout.fillWidth:true }
+    ModuleInstrument { visible: shell.moduleId !== "codex"; module:detail.m; Layout.fillWidth:true }
     Notice {
-        visible: m.state !== "running"
+        visible: m.state !== "running" && shell.moduleId !== "codex"
         Layout.fillWidth: true
         warning: true
         message: m.error || "Модуль выключен. Фоновая работа остановлена, история сохранена."

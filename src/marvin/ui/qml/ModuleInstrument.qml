@@ -14,7 +14,7 @@ Rectangle {
     Loader {
         anchors.fill: parent
         anchors.margins: 10
-        sourceComponent: instrument.kind === "hardware" ? hardware : instrument.kind === "navigation" ? navigation : instrument.kind === "display" ? display : generic
+        sourceComponent: instrument.kind === "hardware" ? hardware : instrument.kind === "navigation" ? navigation : instrument.kind === "display" ? display : instrument.kind === "codex" ? codex : generic
     }
     Component {
         id: hardware
@@ -68,5 +68,19 @@ Rectangle {
             }
         }
     }
-    Component { id:generic; Txt { text:instrument.module.name === "codex" ? (instrument.module.ready ? "App Server готов" : instrument.running ? "Требуется проверка подключения" : "App Server остановлен") : instrument.module.description || instrument.module.title; color:instrument.ink } }
+    Component {
+        id: codex
+        RowLayout {
+            spacing: 10
+            CodexSignal {
+                Layout.preferredWidth: 75; Layout.fillHeight: true
+                phase: instrument.running ? "idle" : "off"
+            }
+            Txt {
+                Layout.fillWidth: true; size: 14
+                text: !instrument.running ? "App Server остановлен" : instrument.module.ready ? "Готов к запросу" : "Анализ недоступен"
+            }
+        }
+    }
+    Component { id:generic; Txt { text:instrument.module.description || instrument.module.title; color:instrument.ink } }
 }

@@ -5,6 +5,7 @@ import json
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 scenario, directory, *args = sys.argv[1:]
@@ -137,10 +138,20 @@ for line in sys.stdin:
                 }
             )
             continue
-        event("item/agentMessage/delta", dict(address, itemId="msg", delta="partial"))
+        answer = "fixture answer"
+        partial = "partial"
+        if scenario == "visual-stream":
+            partial = "Оба текста называют получателя изображения и требуют согласия на передачу."
+            answer = partial + "\n\nВо втором тексте указан формат PNG. Это позволяет понять, какой именно файл будет отправлен."
+        event("item/agentMessage/delta", dict(address, itemId="msg", delta=partial))
         if scenario == "wait":
             continue
-        answer = "fixture answer"
+        if scenario == "visual-stream":
+            deadline = time.monotonic() + 5
+            while not (path / "finish-stream").exists():
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("capture did not acknowledge the partial response")
+                time.sleep(0.02)
         if len(params["input"]) == 2:
             image = params["input"][1]
             assert image["type"] == "image"
