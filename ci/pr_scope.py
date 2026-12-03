@@ -27,7 +27,8 @@ DOMAIN_TESTS = {
 # Reviewed documentation inputs used outside the documentation tree.
 # Wheel force-includes are added from both Git trees in changed().
 RUNTIME_DOCS = {"docs/design/r1.4/identity/approved", "docs/design/r1.4/Marvin_Control_Center.html"}
-DOCUMENT_MEDIA = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg", ".pdf", ".mp4", ".webm"}
+DOCUMENT_MEDIA = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif", ".ico", ".svg", ".pdf", ".mp4", ".webm"}
+DESIGN_EXPORTS = {".zip", ".html", ".css", ".json", ".csv", ".txt"}
 UPDATE_UI = {"Main.qml", "SettingsPage.qml", "UpdateCard.qml", "ReleaseHistory.qml"}
 
 def document(name, protected=()):
@@ -39,7 +40,7 @@ def document(name, protected=()):
     if p.parts[:1] != ("docs",):
         return False
     return (p.suffix.lower() in DOCUMENT_MEDIA | {".md"}
-            or (p.parts[:2] == ("docs", "design") and p.suffix.lower() == ".zip"))
+            or (p.parts[:2] == ("docs", "design") and p.suffix.lower() in DESIGN_EXPORTS))
 
 def plan(paths, protected=()):
     full = not paths
