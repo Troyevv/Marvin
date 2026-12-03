@@ -1,8 +1,9 @@
 """Read-only EDGPT application API. Each response uses a single SQLite read snapshot."""
 
+import hashlib
 import json
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 
 import pysqlite3 as sql
 
@@ -141,7 +142,7 @@ class GameData:
         if seq is None:
             return None
         row = db.execute(
-            """SELECT seq,source,filename,position,kind,event,source_time,observed_at
+            """SELECT seq,source,filename,position,kind,event,source_time,observed_at,hex(prefix_hash) AS prefix_hash
                             FROM observations WHERE seq=?""",
             (seq,),
         ).fetchone()
@@ -631,3 +632,44 @@ class GameData:
             for r in page.pop("changes")
         ]
         return page
+
+    def session_observations(self, after_revision=0, limit=100):
+        """Provider payloads for Observation v1 (#58), before binding to the merged runtime sink."""
+        page = self.changes(after_revision, limit, significant_only=True)
+        observations = []
+        for change in page.pop("changes"):
+            action = change["action"]
+            if change["section"] != "sessions" or action not in {
+                "LoadGame",
+                "Shutdown",
+            }:
+                continue
+            source = change["provenance"]
+            try:
+                stamp = datetime.fromisoformat(source["source_time"])
+                if not stamp.tzinfo:
+                    continue
+                observed = stamp.astimezone(UTC)
+                expires = observed + timedelta(minutes=15)
+            except (ValueError, TypeError, OverflowError):
+                continue
+            # The immutable session anchor is unique across save boundaries, including a
+            # previously unconfirmed epoch that was resolved during late backfill.
+            world, fid, _ = json.loads(change["scope"])
+            subject = json.dumps([world, fid, change["session"]], separators=(",", ":"))
+            observations.append(
+                {
+                    "schema_version": 1,
+                    "kind": "edgpt.session",
+                    "source_event_id": "journal." + source["prefix_hash"].lower(),
+                    "subject_id": hashlib.sha256(subject.encode()).hexdigest(),
+                    "position": source["position"],
+                    "historical": not change["live_eligible"],
+                    "transition": "entered" if action == "LoadGame" else "cleared",
+                    "observed_at": observed.isoformat(),
+                    "expires_at": expires.isoformat(),
+                    "facts": {},
+                    "parent_event_id": None,
+                }
+            )
+        return {**page, "observations": observations}

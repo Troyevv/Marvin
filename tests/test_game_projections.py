@@ -146,6 +146,18 @@ class ProjectionTests(unittest.TestCase):
             )
         )
         self.assertEqual(next_feed["events"][-1]["event"], "Shutdown")
+        start, stop = self.game.session_observations()["observations"]
+        self.assertEqual(
+            (start["transition"], stop["transition"]), ("entered", "cleared")
+        )
+        self.assertEqual(start["subject_id"], stop["subject_id"])
+        self.assertLess(start["position"], stop["position"])
+        self.assertTrue(start["historical"])
+        self.assertEqual(start["facts"], {})
+        rebuild(self.store)
+        self.assertEqual(
+            self.game.session_observations()["observations"], [start, stop]
+        )
 
     def test_materials_loadouts_odyssey_and_snapshots(self):
         seq = LOGIN + [("MaterialDiscarded", {"Name": "iron", "Count": 2})]
