@@ -31,7 +31,14 @@ try {
     $site = & $python -I -c "import sysconfig; print(sysconfig.get_path('purelib'))"
     $Version | Set-Content -LiteralPath "$site/marvin/VERSION.txt" -Encoding ascii
 
-    cmake -S packaging/launcher -B "$build/launcher" -A x64 "-DMARVIN_VERSION=$Version"
+    $sdk = Join-Path $build 'velopack'
+    $sdkArchive = "$sdk.zip"
+    Invoke-WebRequest 'https://github.com/velopack/velopack/releases/download/1.2.161/velopack_libc_1.2.161.zip' -OutFile $sdkArchive
+    if ((Get-FileHash $sdkArchive -Algorithm SHA256).Hash -ine '31de8f2cf05a47bd5328a9f98b0c41aec1582156f6075f1058b26941f7f17c20') {
+        throw 'Unexpected Velopack SDK digest'
+    }
+    Expand-Archive -LiteralPath $sdkArchive -DestinationPath $sdk
+    cmake -S packaging/launcher -B "$build/launcher" -A x64 "-DMARVIN_VERSION=$Version" "-DVELOPACK_SDK=$sdk"
     cmake --build "$build/launcher" --config Release
     cmake --install "$build/launcher" --config Release --prefix $Destination
     if (!(Test-Path "$runtime/msvcp140.dll")) { throw 'MSVC redistributable runtime is missing' }

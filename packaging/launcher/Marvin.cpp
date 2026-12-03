@@ -1,4 +1,5 @@
 #include <windows.h>
+#include <Velopack.h>
 
 #include <filesystem>
 #include <fstream>
@@ -24,6 +25,8 @@ int startup_error(const wchar_t* message, DWORD code) {
 }
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR arguments, int) {
+    vpkc_app_set_auto_apply_on_startup(false);
+    vpkc_app_run(nullptr);
     wchar_t path[32768];
     const DWORD length = GetModuleFileNameW(nullptr, path, ARRAYSIZE(path));
     if (!length || length >= ARRAYSIZE(path)) {
