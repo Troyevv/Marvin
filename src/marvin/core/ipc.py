@@ -59,6 +59,7 @@ class RetryComponent(Model):
 class CodexPage(RetryComponent):
     op: Literal["codex_page", "codex_refresh"]
     before: Annotated[int, Field(ge=0, le=2**63-1)] = 0
+    model_offset: Annotated[int, Field(ge=0, le=256)] = 0
 
 
 class CodexTask(RetryComponent):

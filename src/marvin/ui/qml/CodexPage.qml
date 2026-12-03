@@ -8,6 +8,7 @@ ColumnLayout {
     property var snapshot: ({})
     property var selected: ({})
     property int before: 0
+    property int modelOffset: 0
     property string taskId: ""
     readonly property var catalog: snapshot.models || []
     readonly property var names: ["Автовыбор"].concat(catalog.map(m => m.id))
@@ -16,7 +17,7 @@ ColumnLayout {
     readonly property var levels: ["По умолчанию"].concat(chosen.efforts || [])
     readonly property bool enabledModule: shell.modules.some(m => m.name === "codex" && m.state === "running")
     function load() {
-        panel.codexPage(before)
+        panel.codexPage(before, modelOffset)
         if (taskId) panel.codexTask(taskId)
     }
     Component.onCompleted: load()
@@ -28,7 +29,7 @@ ColumnLayout {
     }
     Connections {
         target: panel
-        function onCodexPageReady(value) { if ((value.before || 0) === page.before) page.snapshot = value }
+        function onCodexPageReady(value) { if ((value.before || 0) === page.before && (value.model_offset || 0) === page.modelOffset) page.snapshot = value }
         function onCodexTaskReady(value) { if (value.task_id === page.taskId) page.selected = value }
     }
     Card {
@@ -78,6 +79,11 @@ ColumnLayout {
                 onActivated: i => panel.chooseCodex(i ? page.names[i] : "", "")
             }
         }
+        RowLayout {
+            visible: page.modelOffset > 0 || !!page.snapshot.more_models
+            MarvinButton { visible: page.modelOffset > 0; text: "Предыдущие модели"; variant: "link"; onClicked: { page.modelOffset -= 16; page.load() } }
+            MarvinButton { visible: !!page.snapshot.more_models; text: "Ещё модели"; variant: "link"; onClicked: { page.modelOffset += 16; page.load() } }
+        }
         SettingRow {
             Layout.fillWidth: true; title: "Уровень reasoning"; description: page.chosen.id || ""
             Choice {
@@ -86,6 +92,7 @@ ColumnLayout {
                 onActivated: i => panel.chooseCodex(page.chosenModel, i ? page.levels[i] : "")
             }
         }
+        Pair { Layout.fillWidth: true; label: "Анализ одного кадра"; value: page.snapshot.vision?.ready ? "Доступен" : page.snapshot.vision?.reason === "codex_model" ? "Выберите модель с поддержкой изображений" : "Недоступен" }
         GrantRow { Layout.fillWidth: true; grantName: "codex" }
         GrantRow { Layout.fillWidth: true; grantName: "image"; description: "Передача каждого PNG требует отдельного локального решения." }
     }

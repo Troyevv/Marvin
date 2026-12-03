@@ -600,10 +600,10 @@ class RuntimePanel(QObject):
     codexPageReady = Signal("QVariantMap")
     codexTaskReady = Signal("QVariantMap")
 
-    @Slot(int)
-    def codexPage(self, before):
-        self.request("codex_page", {"before": before}, lambda value: self.codexPageReady.emit(
-            dict(value, before=before)), key=f"codex-page-{before}", trusted=True)
+    @Slot(int, int)
+    def codexPage(self, before, model_offset):
+        self.request("codex_page", {"before": before, "model_offset": model_offset}, lambda value: self.codexPageReady.emit(
+            dict(value, before=before)), key=f"codex-page-{before}-{model_offset}", trusted=True)
 
     @Slot()
     def refreshCodex(self):

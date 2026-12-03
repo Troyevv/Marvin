@@ -177,6 +177,9 @@ def check():
                     assert code == p.fixture.property("code")
                     assert previous != (png, code)
                     previous = (png, code)
+                    if destination := os.environ.get("MARVIN_TEST_CODEX_PROBE_DIR"):
+                        Path(destination, "expected.png").write_bytes(png)
+                        Path(destination, "local-meta.json").write_text(json.dumps(reply["metadata"]))
         finally:
             p.close()
             test_channel.close()

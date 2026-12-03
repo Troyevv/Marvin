@@ -44,6 +44,8 @@ GRANT_LABELS = {
     "write": "Изменение тестового маркера",
 }
 EVENTS = {
+    "codex.transfer_authorized": "Разрешена передача кадра Codex",
+    "codex.turn_accepted": "Запрос принят внешним Codex",
     "module.enabled": "Модуль включён",
     "module.disabled": "Модуль выключен",
     "grant.enabled": "Доступ разрешён",

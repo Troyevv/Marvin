@@ -293,7 +293,7 @@ class Management:
             case "job_get":
                 return await asyncio.to_thread(self.jobs.get, cmd.id)
             case "codex_page":
-                return await self.registry.modules["codex"].page(cmd.before)
+                return await self.registry.modules["codex"].page(cmd.before, cmd.model_offset)
             case "codex_task":
                 return await self.registry.modules["codex"].status(cmd.id, local=True)
             case "codex_refresh":
@@ -303,7 +303,7 @@ class Management:
             case "job_cancel":
                 codex = self.registry.modules.get("codex")
                 if codex and codex.active and codex.active.id == cmd.id:
-                    return await codex.cancel(cmd.id)
+                    return await codex.cancel(cmd.id, local=True)
                 return await asyncio.to_thread(self.jobs.cancel, cmd.id)
             case "shutdown":
                 self.windows.access.configure(set())
@@ -342,9 +342,13 @@ async def run(profile, headless, port):
         )
         jobs = Jobs(stores, profile)
         registry = Registry(stores, EventBus(), access)
-        from .codex.module import Codex
-        registry.modules["codex"] = Codex(stores.get("codex"), jobs, probe)
-        registry.vision_providers.register(registry.modules["codex"])
+        try:
+            from .codex.module import Codex
+        except ImportError:
+            logger.warning("Codex module is unavailable")
+        else:
+            registry.modules["codex"] = Codex(stores.get("codex"), jobs, probe)
+            registry.vision_providers.register(registry.modules["codex"])
         operations = Operations(
             stores["core"],
             stores.get("system"),
