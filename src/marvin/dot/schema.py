@@ -65,5 +65,10 @@ SCHEMA = (
             "ALTER TABLE discovery_queue ADD COLUMN evidence_key TEXT",
             "CREATE INDEX discovery_evidence ON discovery_queue(evidence_key)",
         ),
+        (
+            "ALTER TABLE significant_events ADD COLUMN briefing_digest TEXT",
+            "ALTER TABLE significant_events ADD COLUMN briefing_id TEXT",
+            "ALTER TABLE significant_events ADD COLUMN briefing_received TEXT",
+        ),
     ),
 )

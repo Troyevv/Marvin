@@ -3,6 +3,7 @@ import base64
 import json
 import secrets
 import tempfile
+import time
 import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -37,6 +38,8 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
             "dot_events",
             "dot_notify",
             "dot_read",
+            "dot_briefing_read",
+            "dot_publish",
             "operations",
             "dot_delegate",
         }
@@ -348,6 +351,145 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
             0,
         )
 
+    async def test_event_briefing_concurrency_permissions_and_recovery(self):
+        from marvin.dot.contracts import Report
+        from marvin.dot.service import append
+
+        async def call(name, **args):
+            reply = await self.server.call_tool(name, args)
+            return reply[1] if isinstance(reply, tuple) else reply.structuredContent
+
+        async def read():
+            return await call("dot_get_latest_briefing")
+
+        async def update(data, base, *cards):
+            return await call("dot_update_briefing_for_event", base_revision=base,
+                              cards=list(cards), correlation={k: data[k] for k in Correlation.model_fields})
+
+        def card(category, text, observed):
+            return dict(category=category, title=category, provenance="Test source", text=text, observed_at=observed)
+
+        self.service.configure({"allowed": ["projects", "system", "tasks"]})
+        self.assertEqual(await read(), {"report": None, "revision": None})
+        t = datetime.now(UTC) - timedelta(minutes=3)
+        self.store.run(lambda db: append(db, event_id="sample", category="system", kind="cpu", source="test",
+                       severity="info", observed=t.timestamp(), summary="original"))
+        unchanged = card("system", "restricted contents", t) | {
+            "event_ids": ["sample"], "links": [{"label": "source", "url": "https://example.org/evidence"}],
+            "rich_response": {"version": 1, "blocks": [{"type":"markdown", "text":"**original**"}]}}
+        initial = Report(version=1, briefing_id="initial", generated_at=t, valid_until=t+timedelta(days=1),
+                         timezone="UTC", cards=[unchanged, card("projects", "start", t)])
+        self.service.publish(initial, lambda: None)
+        first = await read()
+        original_card = first["report"]["cards"][0]
+        self.assertEqual(original_card["links"], unchanged["links"])
+        self.assertEqual(original_card["rich_response"]["blocks"][0]["text"], "**original**")
+        original_samples = self.service.local_snapshot()["report"]["cards"][0]["observations"]
+        self.store.run(lambda db: append(db, event_id="sample", revision=2, category="system", kind="cpu",
+                       source="test", severity="info", observed=time.time(), summary="newer sample"))
+        await self.event()
+        event_a = self.delivered[0]["data"]
+
+        # Two deliveries may be researched concurrently even when separated by the notification cooldown.
+        await asyncio.sleep(1.05)
+        later = self.observation(subject_id="second")
+        self.sink(later)
+        event_b = self.store.run(self.engine.claim, self.engine.sub)["data"]
+        a = card("projects", "new project state", event_a["observed_at"])
+        b = card("tasks", "new task state", event_b["observed_at"])
+        self.service.configure({"allowed": ["projects", "tasks"]})
+        self.assertNotIn("restricted contents", json.dumps(await read()))
+        denied = await update(event_a, first["revision"], unchanged | {"observed_at": event_a["observed_at"]})
+        self.assertEqual(denied["code"], "permission_denied")
+
+        self.service.configure({"allowed": ["projects"]})
+        self.assertEqual((await update(event_b, first["revision"], b))["code"], "permission_denied")
+        self.service.configure({"allowed": ["projects", "tasks"]})
+
+        receipts = await asyncio.gather(update(event_a, first["revision"], a), update(event_b, first["revision"], b))
+        self.assertCountEqual([row.get("code", "published") for row in receipts], ["published","briefing_changed"])
+        loser = next(i for i, row in enumerate(receipts) if "code" in row)
+        changes = [(event_a, a), (event_b, b)]
+        event, replacement = changes[loser]
+        receipts[loser] = await update(event, (await read())["revision"], replacement)
+        self.assertIn("briefing_id", receipts[loser])
+        self.assertEqual(await update(event, first["revision"], replacement), receipts[loser])
+        self.assertEqual((await update(event, None, replacement | {"text":"other"}))["code"], "conflict")
+        self.assertEqual(len(self.service.local_snapshot()["history"]), 3)
+
+        self.service.configure({"allowed": ["projects", "system", "tasks"]})
+        latest = await read()
+        by_category = {c["category"]: c for c in latest["report"]["cards"]}
+        self.assertEqual(by_category["system"], original_card)
+        self.assertEqual(by_category["projects"]["text"], a["text"])
+        self.assertEqual(by_category["tasks"]["text"], b["text"])
+        self.assertLessEqual(by_category["tasks"]["fresh_for_seconds"], 120)
+        self.assertEqual(self.service.local_snapshot()["report"]["cards"][0]["observations"], original_samples)
+        stale_full = initial.model_copy(update={"briefing_id":"late-full", "generated_at":datetime.now(UTC)})
+        with self.assertRaisesRegex(ValueError, "stale_observation"):
+            self.service.publish(stale_full, lambda: None)
+
+        # A late observation has a valid lease but cannot replace a fresher card after a re-read.
+        await asyncio.sleep(1.05)
+        old = self.observation(subject_id="third", observed_at=t + timedelta(seconds=1))
+        self.sink(old)
+        event_c = self.store.run(self.engine.claim, self.engine.sub)["data"]
+        self.assertEqual((await update(event_c, latest["revision"],
+                                       card("projects", "older project", event_c["observed_at"]),
+                                       card("tasks", "older task", event_c["observed_at"])))["code"], "stale_observation")
+        self.assertEqual(await read(), latest)
+
+        # Reopen SQLite and restore its registered receiver from the persisted subscription.
+        directory = self.store.path.parent
+        self.store.close()
+        self.store = Store(directory, "dot")
+        self.addCleanup(self.store.close)
+        self.service = Service(self.store, self.core)
+        self.requests = Requests(self.service, self.probe.check, authority=self.access.grant_identity)
+        self.addAsyncCleanup(self.requests.close)
+        self.engine = self.requests.proactive
+        self.engine.registry = CATALOG.events
+        self.engine.reconcile()
+        self.server = create_server(self.probe, dot=self.service, requests=self.requests)
+        self.assertEqual(await read(), latest)
+        self.assertEqual(await update(event, first["revision"], replacement), receipts[loser])
+        self.service.configure({"allowed": []})
+        self.assertEqual(await read(), {"report": None, "revision": None})
+        self.assertEqual((await update(event, first["revision"], replacement))["code"], "permission_denied")
+        self.access.configure(self.grants - {"dot_briefing_read"})
+        self.assertEqual((await read())["code"], "permission_denied")
+        self.assertEqual(len(self.service.local_snapshot()["history"]), 3)
+
+    def test_existing_briefing_migrates_with_backup(self):
+        import pysqlite3
+        from marvin.dot import briefing_editions
+        from marvin.dot.schema import SCHEMA
+
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        before = len(SCHEMA[1]) - 1
+        db = pysqlite3.connect(str(directory / "dot.sqlite"))
+        t = datetime.now(UTC)
+        legacy = dict(version=1, briefing_id="existing", generated_at=t.isoformat(),
+                      valid_until=(t + timedelta(hours=1)).isoformat(), timezone="UTC",
+                      cards=[dict(category="projects", title="P", text="Previously published", provenance="test",
+                                  observed_at=(t-timedelta(minutes=2)).isoformat())])
+        with db:
+            for migration in SCHEMA[1][:before]:
+                for statement in migration:
+                    db.execute(statement)
+            db.execute(f"pragma application_id={SCHEMA[0]}")
+            db.execute(f"pragma user_version={before}")
+            db.execute("INSERT INTO briefings VALUES (?,?,?,?,?)",
+                       ("existing",t.timestamp(),t.isoformat(),json.dumps(legacy),None))
+            db.execute("INSERT INTO settings VALUES ('preferences',?)", (json.dumps({"allowed":["projects"]}),))
+        db.close()
+        store = Store(directory, "dot")
+        self.addCleanup(store.close)
+        migrated = briefing_editions.latest(Service(store, self.core), lambda: None)
+        self.assertEqual(migrated.report.cards[0].observed_at, t-timedelta(minutes=2))
+        self.assertEqual(migrated.report.briefing_id, "existing")
+        self.assertTrue((directory / "backups" / f"before-v{before}" / "dot.sqlite").is_file())
+
     async def test_published_schema_and_denied_legacy_rights(self):
         self.access.configure({"dot_proactive"})
         self.assertEqual(
@@ -360,6 +502,8 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
         tools = {t.name: t for t in await self.server.list_tools()}
         schemas = json.loads((docs / "dot-tools.schema.json").read_text())
         for name in (
+            "dot_get_latest_briefing",
+            "dot_update_briefing_for_event",
             "dot_begin_research",
             "dot_complete_research",
             "dot_get_discovery_scope",

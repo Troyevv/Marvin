@@ -204,6 +204,18 @@ def observation_limits(db, cards, *, publishing=False):
     return limits
 
 
+def encode_report(report):
+    # Optional display fields must not consume legacy text reports' byte budget.
+    unused = {
+        index: {name for name in ("rich_response", "links") if not getattr(card, name)}
+        for index, card in enumerate(report.cards)
+    }
+    encoded = report.model_dump_json(exclude={"cards": unused})
+    if len(encoded.encode()) > 16384 or report.generated_at.timestamp() < time.time() - RETENTION:
+        raise ValueError("invalid_argument")
+    return encoded
+
+
 class Service:
     def __init__(self, store, core, source_state=None):
         self.store, self.core = store, core
@@ -303,19 +315,10 @@ class Service:
         )
 
     def publish(self, report, check, correlate=None):
-        # Optional display fields must not consume legacy text reports' byte budget.
-        unused = {
-            i: {name for name in ("rich_response", "links") if not getattr(card, name)}
-            for i, card in enumerate(report.cards)
-        }
-        encoded = report.model_dump_json(exclude={"cards": unused})
-        if (
-            len(encoded.encode()) > 16384
-            or report.generated_at.timestamp() < time.time() - RETENTION
-        ):
-            raise ValueError("invalid_argument")
+        encoded = encode_report(report)
 
         def save(db):
+            db.execute("BEGIN IMMEDIATE")
             check()
             allowed = prefs(db).allowed
             for card in report.cards:
@@ -330,6 +333,15 @@ class Service:
                     raise ValueError("conflict")
                 received = old["received"]
             else:
+                # A concurrent full edition may be archived, but a new head must
+                # not replace a more recent observation with an older one.
+                current = db.execute("SELECT id,generated,report FROM briefings ORDER BY generated DESC,id DESC LIMIT 1").fetchone()
+                if current and (report.generated_at.timestamp(), report.briefing_id) > (current["generated"], current["id"]):
+                    timestamps = {card.category: card.observed_at for card in Report.model_validate_json(current["report"]).cards}
+                    if any(timestamps.get(card.category) and
+                           (card.observed_at is None or card.observed_at < timestamps[card.category])
+                           for card in report.cards):
+                        raise ValueError("stale_observation")
                 limits = observation_limits(
                     db, json.loads(encoded)["cards"], publishing=True
                 )

@@ -98,7 +98,7 @@ ColumnLayout {
                 color: Theme.muted
             }
             Repeater {
-                model: page.accessPage ? ["dot_read", "dot_publish", "dot_notify", "dot_events", "dot_image"] : []
+                model: page.accessPage ? ["dot_read", "dot_briefing_read", "dot_publish", "dot_notify", "dot_events", "dot_image"] : []
                 GrantRow {
                     required property string modelData
                     grantName: modelData

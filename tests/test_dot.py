@@ -1077,7 +1077,8 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
                     from marvin.core.catalog import CATALOG
                     from marvin.core.observations import Observation
                     self.access.module("codex",True)
-                    self.access.configure({"dot_read","dot_notify","dot_proactive","dot_events","codex_observations"})
+                    self.access.configure({"dot_read","dot_briefing_read","dot_publish","dot_notify","dot_proactive","dot_events","codex_observations"})
+                    self.dot.configure({"allowed":["system","projects"]})
                     engine = self.requests.proactive
                     engine.registry = CATALOG.events
                     listed = await wire("events/list",{})
@@ -1109,6 +1110,19 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
                             while not delivered:
                                 await asyncio.sleep(.02)
                         correlation = {k:delivered[0][k] for k in ("event_id","device_id","reply_token")}
+                        async def briefing_call(name, **args):
+                            result = await wire("tools/call", {"name": name, "arguments": args})
+                            self.assertFalse(result.get("isError"), result)
+                            return result["structuredContent"]
+                        base = await briefing_call("dot_get_latest_briefing")
+                        project = dict(category="projects", title="Готов результат", text="Задача завершилась.",
+                                       provenance="Codex", observed_at=delivered[0]["observed_at"])
+                        patch_args = dict(correlation=correlation, base_revision=base["revision"], cards=[project])
+                        edition = await briefing_call("dot_update_briefing_for_event", **patch_args)
+                        self.assertEqual(await briefing_call("dot_update_briefing_for_event", **patch_args), edition)
+                        updated = await briefing_call("dot_get_latest_briefing")
+                        self.assertEqual(updated["report"]["briefing_id"], edition["briefing_id"])
+                        self.assertIn("projects", [c["category"] for c in updated["report"]["cards"]])
                         response = await wire("tools/call",{"name":"marvin_show_message","arguments":dict(
                             message_id="significant",source="Dot",title="Результат проверки",initiative=correlation,
                             rich_response=rich)})

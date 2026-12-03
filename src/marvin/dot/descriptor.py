@@ -7,6 +7,7 @@ DESCRIPTOR = Manifest("dot", 1, ("events", "briefings", "vision_probe"), schema=
         Permission("dot_proactive", "Передавать выбранные значимые события в Dot", "disclose"),
         Permission("dot_delegate", "Передавать разрешённые факты событий из Dot в Codex", "delegate"),
         Permission("dot_read", "Читать разрешённые агрегаты", "read"),
+        Permission("dot_briefing_read", "Читать опубликованные карточки разрешённых категорий", "disclose"),
         Permission("dot_publish", "Публиковать брифинги", "write"),
         Permission("dot_notify", "Доставлять фоновые уведомления", "notify"),
         Permission("dot_events", "Подписка на локальные запросы и ответы", "disclose"),

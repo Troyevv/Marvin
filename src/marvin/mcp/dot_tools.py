@@ -7,7 +7,11 @@ from mcp.types import CallToolResult
 from pydantic import Field
 
 from marvin.core.rich_response import RichResponse
+from marvin.dot import briefing_editions
 from marvin.dot.contracts import (
+    Card,
+    EditionRevision,
+    LatestBriefing,
     BriefingStatus,
     Category,
     Context,
@@ -59,9 +63,14 @@ ReplyToken = Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{43}$", description="4
 def register(mcp, service, requests, probe):
     vision = DotVisionProvider(probe)
 
-    def guard(name):
-        epoch = probe.check(name)
-        return lambda: probe.check(name, epoch)
+    def guard(*names):
+        epochs = [(name, probe.check(name)) for name in names]
+
+        def check():
+            for name, epoch in epochs:
+                probe.check(name, epoch)
+
+        return check
 
     engine = requests.proactive
 
@@ -152,6 +161,20 @@ def register(mcp, service, requests, probe):
     async def dot_get_briefing_status() -> BriefingStatus:
         """Return the latest permitted publication receipt and current freshness."""
         return await asyncio.to_thread(service.status)
+
+    @mcp.guarded("dot_briefing_read", annotations=READ, conditions=(("read cards", "dot_read", "additional"),))
+    async def dot_get_latest_briefing() -> LatestBriefing:
+        """Read the latest edition's full permitted cards, including original observation times, links and Rich Response. A null report means no visible cards. Use revision for an event update."""
+        return await asyncio.to_thread(briefing_editions.latest, service, guard("dot_briefing_read", "dot_read"))
+
+    @mcp.guarded("dot_publish", annotations=WRITE, conditions=(("event", "dot_proactive", "additional"),
+                                                              ("edition", "dot_briefing_read", "additional"),
+                                                              ("read cards", "dot_read", "additional")))
+    async def dot_update_briefing_for_event(correlation: EventCorrelation, base_revision: EditionRevision | None,
+                                            cards: Annotated[list[Card], Field(min_length=1, max_length=7)]) -> Published:
+        """On a delivered significant event only, send just its affected cards. Use the event's exact observed_at and the revision from dot_get_latest_briefing (null if no edition). The runtime preserves other cards. On briefing_changed reread and reassess; on stale_observation stop. Repeat identical cards after a lost response. No polling."""
+        return await asyncio.to_thread(briefing_editions.update_for_event, engine, correlation, base_revision, cards,
+                                       guard("dot_publish", "dot_briefing_read", "dot_read"))
 
     @mcp.guarded("dot_publish", annotations=WRITE, conditions=(('correlation supplied', 'dot_events', 'additional'),))
     async def dot_publish_briefing(report: Report, correlation: Correlation | None = None) -> Published:

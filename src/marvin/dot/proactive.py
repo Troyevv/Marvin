@@ -51,7 +51,8 @@ DEFINITION = {
     "name": NAME,
     "description": "A permitted observation deserves consideration. Inspect it with "
     "dot_investigate_event. If useful, return a Rich Response with marvin_show_message and initiative "
-    "correlation before reply_by. Repeated eventId identifies the same event.",
+    "correlation before reply_by. For relevant briefing changes, read dot_get_latest_briefing and call "
+    "dot_update_briefing_for_event with only affected cards and the original observation time. Repeated eventId identifies the same event.",
     "delivery": ["webhook"],
     "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
     "payloadSchema": EnvelopeData.model_json_schema(),
