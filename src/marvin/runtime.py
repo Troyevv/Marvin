@@ -330,6 +330,12 @@ class Management:
                 await asyncio.to_thread(
                     History(self.jobs.core).set_days, cmd.category, cmd.days
                 )
+            case "file_folder":
+                system = self.registry.modules.get("system")
+                if not system or system.state != "running":
+                    raise ValueError("source_unavailable")
+                await asyncio.to_thread(system.files.scope.select, cmd.path)
+                return {"folder": cmd.path}
             case "journal_folder":
                 await self.registry.set_journal_folder(Path(cmd.path))
             case "panel_events":
@@ -504,6 +510,9 @@ async def run(profile, headless, port):
             lambda epoch: probe.check("operations", epoch),
         )
         jobs.operations = operations
+        for module in registry.modules.values():
+            if bind := getattr(module, "bind_operations", None):
+                bind(operations)
         dot_module = registry.modules.get("dot")
         dot = getattr(dot_module, "service", None)
         requests = getattr(dot_module, "requests", None)

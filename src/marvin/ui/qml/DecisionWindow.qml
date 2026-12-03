@@ -133,9 +133,36 @@ Window {
                 width: scroll.width - 8
                 spacing: 14
                 OperationView {
-                    visible: dialog.operation
+                    visible: dialog.operation && dialog.plan.action !== "file_changes"
                     operation: dialog.d
                     Layout.fillWidth: true
+                }
+                ColumnLayout {
+                    visible: dialog.operation && dialog.plan.action === "file_changes"
+                    Layout.fillWidth: true
+                    Fact { Layout.fillWidth:true; label:"Область файлов"; value:dialog.plan.scope || ""; glyph:"folder"; ink:Theme.blue }
+                    Txt { Layout.fillWidth:true; strong:true; text:dialog.plan.risk === "irreversible_files" ? "План включает окончательное удаление" : "Файловая операция" }
+                    Repeater {
+                        model: parent.visible ? dialog.steps : []
+                        Card {
+                            required property var modelData
+                            required property int index
+                            Layout.fillWidth: true
+                            Txt { Layout.fillWidth:true;strong:true;text:({"create_text":"Создать текст","replace_text":"Заменить текст","copy":"Копировать","move":"Переместить","recycle":"В Корзину","delete":"Удалить окончательно","empty_recycle":"Удалить из Корзины"})[modelData.method] || "" }
+                            Txt { Layout.fillWidth:true;text:modelData.path + (modelData.destination ? " → " + modelData.destination : "") }
+                            Txt { Layout.fillWidth:true;text:modelData.bytes + " байт" + (modelData.before ? " · исходный размер " + modelData.before.size : "") }
+                            Txt { Layout.fillWidth:true;visible:!!modelData.content_hash;text:"SHA-256: " + (modelData.content_hash || "") }
+                            Txt { Layout.fillWidth:true;visible:dialog.kind === "result"; text:(dialog.d.steps || [])[index] || "" }
+                        }
+                    }
+                    Txt { Layout.fillWidth:true;text:dialog.plan.reversible ? "Восстановление потребует нового решения и проверки файлов." : "Общий откат плана недоступен." }
+                }
+                ColumnLayout {
+                    visible: dialog.kind === "capture" && !!dialog.d.file
+                    Layout.fillWidth: true
+                    Fact { Layout.fillWidth:true;label:"Передать содержимое файла";value:dialog.d.file || "";glyph:"shield-check";ink:Theme.amber }
+                    Txt { Layout.fillWidth:true;text:"Смещение + максимум байтов: " + (dialog.d.byte_range || "") }
+                    Txt { Layout.fillWidth:true;text:dialog.d.recipient || "" }
                 }
                 ColumnLayout {
                     visible: dialog.kind === "capture" && !!dialog.d.target
@@ -160,7 +187,7 @@ Window {
                     }
                 }
                 ColumnLayout {
-                    visible: dialog.kind === "capture" && !dialog.d.target
+                    visible: dialog.kind === "capture" && !dialog.d.target && !dialog.d.file
                     Layout.fillWidth: true
                     spacing: 13
                     Notice {
@@ -336,7 +363,7 @@ Window {
                 onClicked: panel.copyResponse(dialog.d)
             }
             MarvinButton {
-                visible: dialog.kind === "result" && (dialog.d.steps || []).includes("applied") && !dialog.rollback
+                visible: dialog.kind === "result" && (dialog.d.steps || []).includes("applied") && !dialog.rollback && dialog.plan.reversible
                 text: "Подготовить откат"
                 enabled: !panel.action
                 onClicked: panel.rollback(dialog.plan.operation_id)

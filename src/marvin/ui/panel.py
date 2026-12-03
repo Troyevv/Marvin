@@ -673,6 +673,18 @@ class RuntimePanel(QObject):
         self.schedule("test-route", check, self.info.emit)
 
     @Slot()
+    def chooseFiles(self):
+        path = QFileDialog.getExistingDirectory(None, "Папка или диск для файловых операций")
+        if path:
+            self.request("file_folder", {"path": path}, lambda r: self.info.emit("Область файлов: " + r["folder"]),
+                         key="files-folder", trusted=True)
+
+    @Slot()
+    def revokeFiles(self):
+        self.request("file_folder", {"path": ""}, lambda _: self.info.emit("Область файлов отозвана"),
+                     key="files-folder", trusted=True)
+
+    @Slot()
     def chooseJournal(self):
         path = QFileDialog.getExistingDirectory(None, "Папка журналов Elite Dangerous")
         if path:
@@ -927,15 +939,19 @@ class RuntimePanel(QObject):
             try:
                 self.access.require(req.grant, req.epoch)
                 if (
-                    req.grant not in {"dot_image", "image", "desktop_capture"}
-                    or not self.access.enabled("desktop")
+                    req.grant not in {"dot_image", "image", "desktop_capture", "system_file_read"}
+                    or (req.grant != "system_file_read" and not self.access.enabled("desktop"))
                     or req.deadline <= time.monotonic()
                 ):
                     raise ValueError("timeout")
                 if self.dialog.get("kind") in {"plan", "capture"}:
                     raise ValueError("busy")
                 details = {}
-                if req.grant == "desktop_capture":
+                if req.grant == "system_file_read":
+                    details = req.payload or {}
+                    if not details.get("file") or not details.get("byte_range"):
+                        raise ValueError("invalid_argument")
+                elif req.grant == "desktop_capture":
                     from marvin.desktop.windows import protect_consent
 
                     self.fixture.setProperty("code", secrets.token_hex(4).upper())
@@ -977,6 +993,9 @@ class RuntimePanel(QObject):
                 raise ValueError("timeout")
             if not allow or self.presented != req.id:
                 raise ValueError("permission_denied")
+            if req.grant == "system_file_read":
+                self.reply_capture(req)
+                return
             if req.grant == "desktop_capture":
                 if self.desktop_filter and self.desktop_filter != req.payload["source_id"]:
                     raise ValueError("permission_denied")

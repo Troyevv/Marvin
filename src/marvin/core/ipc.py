@@ -81,6 +81,11 @@ class CodexConnection(RetryComponent):
     route: CodexRoute
 
 
+class FileFolder(RetryComponent):
+    op: Literal["file_folder"]
+    path: Annotated[str, Field(max_length=2048)]
+
+
 class JournalFolder(RetryComponent):
     op: Literal["journal_folder"]
     path: Annotated[str, Field(min_length=1, max_length=2048)]
@@ -155,6 +160,7 @@ Command = Annotated[
     | CodexTask
     | CodexConnection
     | CodexSelection
+    | FileFolder
     | JournalFolder
     | PanelRead
     | DotCommand

@@ -77,12 +77,18 @@ ColumnLayout {
                 strong: true
             }
             Repeater {
-                model: ["system_inventory", "system_network", "system_event_metadata"]
+                model: ["system_inventory", "system_network", "system_event_metadata", "system_file_metadata", "system_file_read", "system_file_changes"]
                 GrantRow {
                     required property string modelData
                     Layout.fillWidth: true
                     grantName: modelData
                 }
+            }
+            Flow {
+                Layout.fillWidth: true
+                spacing: 8
+                MarvinButton { text: "Выбрать папку или диск"; onClicked: panel.chooseFiles() }
+                MarvinButton { text: "Отозвать область"; onClicked: panel.revokeFiles() }
             }
             GrantRow {
                 Layout.fillWidth: true
