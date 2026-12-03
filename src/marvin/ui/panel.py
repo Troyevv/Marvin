@@ -57,6 +57,17 @@ from .vision_probe import render_challenge
 QML = Path(__file__).with_name("qml")
 
 
+def file_decision_view(value):
+    """Keep exact large integers displayable across the Qt QVariant/JavaScript boundary."""
+    if isinstance(value, dict):
+        return {key: file_decision_view(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [file_decision_view(item) for item in value]
+    if type(value) is int and abs(value) >= 2**53:
+        return str(value)
+    return value
+
+
 class RuntimePanel(QObject):
     dotChanged = Signal()
     dotHistoryLoaded = Signal(str, "QVariantMap")
@@ -879,6 +890,9 @@ class RuntimePanel(QObject):
             self.consentPainted.emit()
 
     def set_dialog(self, data):
+        if data.get("plan", {}).get("action") == "file_changes":
+            # Core retains the typed, hashed plan used by decide().
+            data = file_decision_view(data)
         if self.consent_id() and data and data.get("kind") not in {"plan", "capture"}:
             return
         fresh = data.get("kind") in {"plan", "capture"} and data != self.dialog

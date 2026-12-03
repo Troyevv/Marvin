@@ -20,7 +20,25 @@ from control_center_capture import click, visual_item
 from marvin import runtime
 from marvin.core import ipc
 from marvin.core.markers import MarkerRegistry
-from marvin.ui.panel import RuntimePanel
+from marvin.ui.panel import RuntimePanel, file_decision_view
+
+
+class FileDecisionViewTest(unittest.TestCase):
+    def test_native_identifiers_keep_all_digits_in_the_qml_view(self):
+        plan = {
+            "directories": [{"device": 2**64 - 1, "inode": 2**100}],
+            "steps": [{"bytes": 42, "before": {"changed_ns": 2**63 + 75}}],
+            "reversible": True,
+        }
+        view = file_decision_view(plan)
+        self.assertEqual(
+            view["directories"], [{"device": str(2**64 - 1), "inode": str(2**100)}]
+        )
+        self.assertEqual(
+            view["steps"][0], {"bytes": 42, "before": {"changed_ns": str(2**63 + 75)}}
+        )
+        self.assertIs(view["reversible"], True)
+        self.assertEqual(plan["directories"][0]["device"], 2**64 - 1)
 
 
 def operate_panel(channel, access, profile, focus, shutdown, token, opened=None):
