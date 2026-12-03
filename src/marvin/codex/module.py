@@ -783,3 +783,12 @@ def safe_error(exc):
         }
         else "codex_transport"
     )
+
+
+def build(context):
+    if context.probe is None:
+        return None
+    module = Codex(context.stores.get("codex"), context.jobs, context.probe)
+    module.inherited_route = context.route
+    context.registry.vision_providers.register(module)
+    return module

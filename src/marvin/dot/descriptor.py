@@ -1,7 +1,7 @@
 from marvin.core.contract import Manifest, Permission
 from .schema import SCHEMA
 
-DESCRIPTOR = Manifest("dot", 1, ("events", "briefings", "vision_probe"), schema=SCHEMA,
+DESCRIPTOR = Manifest("dot", 1, ("events", "briefings", "vision_probe"), schema=SCHEMA, provider="marvin.dot.module",
     default_enabled=False, permissions=(
         Permission("dot_read", "Читать разрешённые агрегаты", "read"),
         Permission("dot_publish", "Публиковать брифинги", "write"),

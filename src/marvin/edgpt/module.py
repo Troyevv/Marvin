@@ -1,0 +1,212 @@
+"""Collector lifecycle and source preferences owned by EDGPT."""
+import asyncio
+import os
+import time
+from datetime import datetime
+from pathlib import Path
+
+import psutil
+import pysqlite3
+
+from marvin.core.modules import Module
+from marvin.core.models import now
+from .descriptor import DESCRIPTOR
+from .source import journal_directory
+
+class EDGPT(Module):
+    def register_tools(self, gateway):
+        from marvin.mcp.operation_tools import register_edgpt
+        register_edgpt(gateway, self)
+
+    def __init__(self, store, bus, source, interval=1, jobs=None):
+        super().__init__(
+            DESCRIPTOR, {"interval": interval}
+        )
+        self.store, self.bus, self.source = store, bus, Path(source) / "Status.json"
+        self.jobs = jobs
+        self.task = self.collector = None
+        self.available = self.last_observation = self.revision = None
+        self.game_running = None
+        self.game_checked = 0
+        self.metrics = {}
+        self.reported = False
+        self.last_report = 0
+
+    def observe(self):
+        if os.name == "nt" and time.monotonic() - self.game_checked > 30:
+            self.game_checked = time.monotonic()
+            try:
+                self.game_running = any(
+                    (p.info["name"] or "").casefold()
+                    in {"elitedangerous64.exe", "elitedangerous.exe"}
+                    for p in psutil.process_iter(["name"])
+                )
+            except psutil.Error:
+                self.game_running = None
+        if self.collector is None:
+            from marvin.edgpt.collector import Collector
+            self.collector = Collector(self.store, self.source.parent)
+        c = self.collector
+        more = c.tick(self.settings["interval"])
+        if not more or time.monotonic() - self.last_report >= 0.5:
+            metrics = self.store.run(c.metrics)
+            if self.jobs and not self.reported:
+                state = (
+                    "failed"
+                    if metrics["error"]
+                    else "succeeded"
+                    if c.complete
+                    else "running"
+                )
+                state = self.jobs.import_progress(
+                    c.import_id, c.source, c.done, c.total, state, metrics["error"]
+                )
+                self.reported = state == "succeeded"
+            self.metrics = metrics
+            self.last_report = time.monotonic()
+        return more
+
+    async def collect(self):
+        while not self.stopping.is_set():
+            old_revision = self.metrics.get("revision")
+            try:
+                more = await asyncio.to_thread(self.observe)
+                self.available, self.revision, self.last_observation = (
+                    self.collector.status_health
+                )
+                self.state, self.error = "running", None
+                revision = self.metrics.get("revision")
+                if revision is not None and revision != old_revision:
+                    self.bus.publish("edgpt", revision)
+                if more:
+                    continue
+            except Exception as exc:  # noqa: BLE001 - retry from committed offsets
+                self.state = "degraded"
+                self.error = (
+                    getattr(exc, "sqlite_errorname", None)
+                    or str(exc)[:180]
+                    or type(exc).__name__
+                )
+                if self.jobs and self.collector and not self.reported:
+                    c = self.collector
+                    try:
+                        await asyncio.to_thread(
+                            self.jobs.import_progress,
+                            c.import_id,
+                            c.source,
+                            c.done,
+                            c.total,
+                            "failed",
+                            self.error,
+                        )
+                    except (OSError, pysqlite3.Error):
+                        pass  # core.sqlite can be on the same full disk
+            try:
+                await asyncio.wait_for(self.stopping.wait(), self.settings["interval"])
+            except TimeoutError:
+                pass
+
+    async def start(self):
+        if self.store is None:
+            raise RuntimeError("storage_unavailable")
+        if self.task is None:
+            await super().start()
+            self.stopping = asyncio.Event()
+            self.task = asyncio.create_task(self.collect())
+
+    async def stop(self):
+        if self.task:
+            self.stopping.set()
+            await self.task
+            self.task = None
+            c, self.collector = self.collector, None
+            if c:
+                try:
+                    await asyncio.to_thread(c.close)
+                except (OSError, pysqlite3.Error) as exc:
+                    self.error = str(exc)[:180]
+                if self.jobs and not self.reported:
+                    try:
+                        await asyncio.to_thread(
+                            self.jobs.import_progress,
+                            c.import_id,
+                            c.source,
+                            c.done,
+                            c.total,
+                            "interrupted",
+                        )
+                    except (OSError, pysqlite3.Error) as exc:
+                        self.error = str(exc)[:180]
+            self.reported = False
+        await super().stop()
+
+    def source_observation(self):
+        """Last observed availability change, without path or game payload."""
+        if self.state != "running" or not self.store:
+            return None
+        row = self.store.run(
+            lambda db: db.execute(
+                "SELECT revision,available,observed FROM source_health WHERE source='Status.json'"
+            ).fetchone()
+        )
+        if row:
+            return row[0], bool(row[1]), datetime.fromisoformat(row[2]).timestamp()
+        return None
+
+    def health(self):
+        return {
+            **super().health(),
+            "collector": self.metrics,
+            "collecting": self.task is not None,
+            "source_available": self.available,
+            "source_path": str(self.source),
+            "source_directory": str(self.source.parent),
+            "source_time": next(
+                (
+                    s["source_time"]
+                    for s in self.metrics.get("sidecars", ())
+                    if s["name"] == "Status.json"
+                ),
+                None,
+            ),
+            "observed_at": self.last_observation,
+            "game_running": self.game_running if self.state == "running" else None,
+            "revision": self.revision,
+        }
+
+
+    def load_source(self, core):
+        row = core.run(
+            lambda db: db.execute(
+                "SELECT value FROM local_preferences WHERE name='journal_folder'"
+            ).fetchone()
+        )
+        if row:
+            self.source = Path(row[0]) / "Status.json"
+
+    async def set_journal_folder(self, core, folder):
+        if not folder.is_absolute() or not await asyncio.to_thread(folder.is_dir):
+            raise ValueError("Папка журналов недоступна")
+        await asyncio.to_thread(
+            core.run,
+            lambda db: db.execute(
+                "INSERT OR REPLACE INTO local_preferences VALUES ('journal_folder',?)",
+                (str(folder),),
+            ),
+        )
+        running = self.task is not None
+        if running:
+            await self.stop()
+        self.source = folder / "Status.json"
+        self.metrics = {}
+        self.available = self.revision = self.last_observation = None
+        if running:
+            await self.start()
+
+
+
+def build(context):
+    module = EDGPT(context.stores.get("edgpt"), context.bus, journal_directory(), jobs=context.jobs)
+    if context.stores.get("core"):
+        module.load_source(context.stores["core"])
+    return module

@@ -424,53 +424,17 @@ async def run(profile, headless, port):
 
         windows.desktop = probe.desktop = DesktopCapture(windows, probe.check)
         jobs = Jobs(stores, profile)
-        registry = Registry(stores, EventBus(), access, jobs)
-        if "codex" in access.catalog.modules:
-            try:
-                from .codex.module import Codex
-                codex = Codex(stores.get("codex"), jobs, probe)
-                codex.inherited_route = (await asyncio.to_thread(load, profile)).route
-                registry.vision_providers.register(codex)
-                registry.register(codex)
-            except Exception as exc:
-                access.module("codex", False)
-                logger.error("Codex unavailable (%s)", type(exc).__name__)
+        settings = await asyncio.to_thread(load, profile)
+        registry = Registry(stores, EventBus(), access, jobs, probe, settings.route)
         operations = Operations(
             stores["core"],
             stores.get("system"),
             lambda epoch: probe.check("operations", epoch),
         )
         jobs.operations = operations
-        def source_state(category):
-            module = registry.modules.get(category)
-            if module is None or module.state != "running":
-                return "unavailable"
-            if category == "edgpt":
-                return (
-                    "unknown"
-                    if module.available is None
-                    else "available"
-                    if module.available
-                    else "unavailable"
-                )
-            return "available"
-
-        dot = requests = None
-        if "dot" in stores:
-            try:
-                from .dot.service import Service
-                from .dot.events import Requests
-                from .dot.monitor import monitor
-                from .mcp.dot_events import install_events
-                dot = Service(stores["dot"], stores["core"], source_state)
-                requests = Requests(dot, probe.check)
-            except Exception as exc:
-                logger.error("Dot unavailable (%s)", type(exc).__name__)
-                dot = requests = None
-                registry.modules["dot"].store = None
-        if requests:
-            registry.modules["dot"].requests = requests
-            registry.modules["dot"].monitor = lambda stopping: monitor(dot, registry, stopping)
+        dot_module = registry.modules.get("dot")
+        dot = getattr(dot_module, "service", None)
+        requests = getattr(dot_module, "requests", None)
         gateway = create_server(
             probe,
             port,
@@ -481,14 +445,14 @@ async def run(profile, headless, port):
             requests=requests,
         )
         app = gateway.streamable_http_app()
-        if requests and not getattr(registry.modules["dot"], "registration_error", None):
-            app = install_events(app,gateway,requests)
+        for module in registry.modules.values():
+            if not getattr(module, "registration_error", None):
+                app = module.wrap_mcp(app, gateway)
         server = uvicorn.Server(
             uvicorn.Config(
                 app, log_level="warning", access_log=False, timeout_graceful_shutdown=4
             )
         )
-        await asyncio.to_thread(registry.load_source)
         saved = await asyncio.to_thread(registry.settings)
         await jobs.start()
         stack.push_async_callback(jobs.stop)

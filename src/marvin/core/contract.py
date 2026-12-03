@@ -26,6 +26,7 @@ class Manifest:
     permissions: tuple[Permission, ...] = ()
     ui: tuple[str, ...] = ()
     schema: tuple | None = None
+    provider: str | None = None
     builtin: bool = False
     default_enabled: bool = True
 

@@ -11,6 +11,6 @@ SCHEMA = (
         ),
     )
 
-DESCRIPTOR = Manifest("edgpt", 2, ("journal_source_health", "journal_ingest"), schema=SCHEMA, permissions=(
+DESCRIPTOR = Manifest("edgpt", 2, ("journal_source_health", "journal_ingest"), schema=SCHEMA, provider="marvin.edgpt.module", permissions=(
     Permission("edgpt_read", "Чтение состояния источника EDGPT", "read"),
 ), ui=("EDGPT", "Elite Dangerous", "Бортовая телеметрия Elite Dangerous", "ELITE DANGEROUS", "edgpt-emblem"))

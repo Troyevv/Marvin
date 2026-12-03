@@ -9,7 +9,7 @@ SCHEMA = (
         ),),
     )
 
-DESCRIPTOR = Manifest("codex", 1, ("delegate", "single_image"), schema=SCHEMA,
+DESCRIPTOR = Manifest("codex", 1, ("delegate", "single_image"), schema=SCHEMA, provider="marvin.codex.module",
     default_enabled=False, permissions=(
         Permission("codex", "Передавать задачи внешней модели OpenAI Codex", "delegate"),
     ), ui=("Codex", "Codex", "Делегирование задач и анализ изображений", "OPENAI", "codex-branch"))
