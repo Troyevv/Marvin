@@ -11,7 +11,13 @@ ApplicationWindow {
     visible: false
     readonly property real captionHeight: 51
     readonly property real captionButtonWidth: 45
-    flags: Qt.Window | Qt.FramelessWindowHint | Qt.WindowMinMaxButtonsHint
+    flags: Qt.platform.os === "windows"
+           ? Qt.Window | Qt.CustomizeWindowHint | Qt.ExpandedClientAreaHint | Qt.NoTitleBarBackgroundHint
+           : Qt.Window | Qt.FramelessWindowHint | Qt.WindowMinMaxButtonsHint
+    topPadding: 0
+    bottomPadding: 0
+    leftPadding: 0
+    rightPadding: 0
     width: Math.min(1272, Screen.desktopAvailableWidth)
     height: Math.min(920, Screen.desktopAvailableHeight)
     minimumWidth: Math.min(470, Screen.desktopAvailableWidth)

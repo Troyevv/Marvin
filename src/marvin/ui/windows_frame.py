@@ -13,6 +13,7 @@ class WindowsFrame(QAbstractNativeEventFilter):
     def __init__(self, app, window):
         super().__init__()
         self.window = window
+        self.tracking_maximize = False
         self.hwnd = int(window.winId())
         app.installNativeEventFilter(self)
         style = win32gui.GetWindowLong(self.hwnd, wc.GWL_STYLE)
@@ -29,18 +30,27 @@ class WindowsFrame(QAbstractNativeEventFilter):
         event = wintypes.MSG.from_address(int(message))
         if event.hWnd != self.hwnd:
             return False, 0
-        if event.message == wc.WM_NCCALCSIZE and event.wParam:
-            # Keep the custom title inside the client area. Maximized windows
-            # use the shell's work area in physical pixels on their own monitor.
-            if win32gui.GetWindowPlacement(self.hwnd)[1] == wc.SW_SHOWMAXIMIZED:
-                monitor = win32api.MonitorFromWindow(self.hwnd, 2)
-                rect = wintypes.RECT.from_address(event.lParam)
-                rect.left, rect.top, rect.right, rect.bottom = win32api.GetMonitorInfo(monitor)["Work"]
+        if event.message == wc.WM_NCLBUTTONDOWN and event.wParam == wc.HTMAXBUTTON:
+            self.tracking_maximize = True
+            win32gui.SetCapture(self.hwnd)
+            return True, 0
+        if event.message == wc.WM_CAPTURECHANGED:
+            self.tracking_maximize = False
+        if self.tracking_maximize and event.message == wc.WM_LBUTTONUP:
+            self.tracking_maximize = False
+            win32gui.ReleaseCapture()
+            if self.hit_test(win32gui.GetCursorPos()) == wc.HTMAXBUTTON:
+                maximized = win32gui.GetWindowPlacement(self.hwnd)[1] == wc.SW_SHOWMAXIMIZED
+                win32gui.PostMessage(self.hwnd, wc.WM_SYSCOMMAND,
+                                     wc.SC_RESTORE if maximized else wc.SC_MAXIMIZE, 0)
             return True, 0
         if event.message != wc.WM_NCHITTEST:
             return False, 0
         screen_point = (ctypes.c_short(event.lParam & 0xffff).value,
                         ctypes.c_short((event.lParam >> 16) & 0xffff).value)
+        return True, self.hit_test(screen_point)
+
+    def hit_test(self, screen_point):
         x, y = win32gui.ScreenToClient(self.hwnd, screen_point)
         _, _, width, height = win32gui.GetClientRect(self.hwnd)
         dpi = self.window.devicePixelRatio()
@@ -48,22 +58,22 @@ class WindowsFrame(QAbstractNativeEventFilter):
             border = max(1, round(5 * dpi))
             left, right = x < border, x >= width - border
             if y < border:
-                return True, wc.HTTOPLEFT if left else wc.HTTOPRIGHT if right else wc.HTTOP
+                return wc.HTTOPLEFT if left else wc.HTTOPRIGHT if right else wc.HTTOP
             if y >= height - border:
-                return True, wc.HTBOTTOMLEFT if left else wc.HTBOTTOMRIGHT if right else wc.HTBOTTOM
+                return wc.HTBOTTOMLEFT if left else wc.HTBOTTOMRIGHT if right else wc.HTBOTTOM
             if left or right:
-                return True, wc.HTLEFT if left else wc.HTRIGHT
+                return wc.HTLEFT if left else wc.HTRIGHT
         if self.window.property("booting"):
-            return False, 0
+            return wc.HTCLIENT
         scale = dpi * self.window.property("zoom")
         if 0 <= y < self.window.property("captionHeight") * scale:
             button = self.window.property("captionButtonWidth") * scale
             margin = width - x
             if 0 < margin <= button:
-                return True, wc.HTCLOSE
+                return wc.HTCLIENT
             if button < margin <= 2 * button:
-                return True, wc.HTMAXBUTTON
+                return wc.HTMAXBUTTON
             if 2 * button < margin <= 3 * button:
-                return True, wc.HTMINBUTTON
-            return True, wc.HTCAPTION
-        return False, 0
+                return wc.HTCLIENT
+            return wc.HTCAPTION
+        return wc.HTCLIENT

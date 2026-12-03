@@ -195,7 +195,7 @@ def main():
                         page.setProperty("contentY", 0)
                         QTest.qWait(120)
                         shot = w.grabWindow()
-                        assert (shot.width(), shot.height()) == (1920, 1080)
+                        assert (shot.width(), shot.height()) == (1920, 1080), (shot.size(), w.size(), w.devicePixelRatio())
                         assert shot.save(str(args.out / f"{profile}-{phase}.png"))
                         if phase == "live":
                             page.setProperty(

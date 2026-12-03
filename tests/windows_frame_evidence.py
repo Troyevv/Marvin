@@ -21,6 +21,7 @@ import win32process
 
 from PySide6.QtCore import QCoreApplication
 from marvin.core import ipc
+from marvin.core.component import MSI_SHA256
 
 
 def until(predicate, seconds=10):
@@ -79,6 +80,7 @@ def film(path, stop, ready):
 
 
 def record(profile, output, assistant):
+    (profile / "helper-install-declined").write_text(MSI_SHA256)
     (profile / "appearance.json").write_text(json.dumps({"assistant": assistant}))
     process = subprocess.Popen([sys.executable, "-I", "-m", "marvin", "--profile", str(profile)],
                                creationflags=subprocess.CREATE_NO_WINDOW)
@@ -111,10 +113,14 @@ def record(profile, output, assistant):
         def hit(point):
             return win32gui.SendMessage(hwnd, wc.WM_NCHITTEST, 0, win32api.MAKELONG(*point))
         maximize, minimize = button(1), button(2)
-        assert hit(maximize) == wc.HTMAXBUTTON and hit(minimize) == wc.HTMINBUTTON
+        assert hit(maximize) == wc.HTMAXBUTTON and hit(minimize) == wc.HTCLIENT
         camera.start()
         assert ready.wait(12)
         time.sleep(.7)
+        info["minimize_point"] = minimize
+        info["under_pointer"] = win32gui.GetWindowText(win32gui.WindowFromPoint(minimize))
+        info["foreground_class"] = win32gui.GetClassName(win32gui.GetForegroundWindow())
+        print(json.dumps(info, ensure_ascii=True), flush=True)
         click(minimize)
         until(lambda: win32gui.IsIconic(hwnd))
         assert win32gui.IsWindowVisible(hwnd)
@@ -156,6 +162,7 @@ def record(profile, output, assistant):
         stop.set()
         if camera.ident:
             camera.join(15)
+        print(json.dumps(info, ensure_ascii=True), flush=True)
         (output / f"{assistant}.json").write_text(json.dumps(info, indent=2))
         try:
             ipc.request(profile, "shutdown")

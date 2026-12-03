@@ -99,5 +99,7 @@ if __name__ == "__main__":
                 Service(store, core).configure(
                     {"allowed": ["system"], "wait_seconds": 15}
                 )
-            LocalAccess(directory).set_policy("dot_publish", "always")
+            access = LocalAccess(directory)
+            access.module("dot", True)
+            access.set_policy("dot_publish", "always")
             record(directory, dest, profile_name, during_open)

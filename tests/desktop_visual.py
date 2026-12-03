@@ -54,7 +54,7 @@ def run(panel, out, spin, wait, remote, click, visual_item):
         image = surface.grabWindow()
         assert not image.isNull()
         if surface is win:
-            assert (image.width(), image.height()) == (1920, 1080)
+            assert (image.width(), image.height()) == (1920, 1080), (image.size(), win.size(), win.devicePixelRatio())
         assert image.save(str(out / (name + ".png")))
 
     win.go("modules", "", 0)

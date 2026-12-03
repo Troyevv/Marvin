@@ -79,6 +79,7 @@ def capture(dest, width=1920, height=1080):
         patch.object(RuntimePanel, "tick", lambda self: None),
     ):
         access = LocalAccess()
+        access.module("dot", True)
         panel = RuntimePanel(Mock(), access, Path(tmp), Mock(), Mock(), "")
         win = panel.window
         try:

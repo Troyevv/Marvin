@@ -889,6 +889,7 @@ class RuntimePanel(QObject):
                 if req.grant == "desktop_capture":
                     from marvin.desktop.windows import protect_consent
 
+                    self.fixture.setProperty("code", secrets.token_hex(4).upper())
                     details = req.payload or {}
                     if self.desktop_filter and self.desktop_filter != details.get("source_id"):
                         raise ValueError("permission_denied")
