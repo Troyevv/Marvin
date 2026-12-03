@@ -3,11 +3,13 @@
 import json
 import tempfile
 import unittest
+from hashlib import sha256
 from pathlib import Path
 from unittest.mock import patch
 
 from marvin.core.config import atomic_write
 from marvin.mcp import access
+from marvin.mcp import policy as codec
 from marvin.mcp.policy import PORTABLE, PolicyFiles
 
 
@@ -105,9 +107,6 @@ class GrantCompatibility(unittest.TestCase):
         # Simulate the legacy writer on a filesystem that reuses both inode and mtime.
         # The remaining content digest must independently disarm the old approval.
         revision = json.loads(self.extra.read_bytes())["base_revision"]
-        from hashlib import sha256
-        from marvin.mcp import policy as codec
-
         legacy_revision = (
             revision.rsplit(":", 1)[0] + ":" + sha256(old_bytes).hexdigest()
         )
