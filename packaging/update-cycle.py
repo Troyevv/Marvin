@@ -203,6 +203,9 @@ def main():
             control.write_text("check")
             wait("manual check", lambda: not control.exists())
             wait("offer after manual check", lambda: status()["updates"]["target"] == candidate)
+            offer = status()["updates"]
+            assert offer["offerStory"]["rows"] and not offer.get("offerNotice"), offer
+            assert offer["installedStory"]["rows"] and not offer.get("installedNotice"), offer
             if candidate == stable:
                 with closing(sql.connect(tx.PROFILE / "core.sqlite")) as db, db:
                     db.execute("""INSERT INTO jobs (id,owner,kind,params,state,created,updated)

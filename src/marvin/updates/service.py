@@ -15,6 +15,8 @@ from cryptography.exceptions import InvalidSignature
 
 from marvin.core.config import atomic_write, prepare_profile
 from marvin.version import application_version
+from marvin import release_notes as notes
+from .history import History, history_page, page_rows
 from . import transaction as tx
 from .feed import MANIFEST, UpdateError, client, discover, download
 
@@ -24,6 +26,8 @@ class Updates:
         self.host = management
         self.port = port
         self.enabled = tx.installed() and management.profile == tx.PROFILE and not os.environ.get("MARVIN_DEV_RUN")
+        self.stories = {"installed": [], "offer": []}
+        self.selection = ("installed", "", "", 0, 0)
         self.offer = None
         self.metadata = {}
         self.task = None
@@ -57,6 +61,7 @@ class Updates:
             self.timer = asyncio.create_task(self.schedule())
 
     async def schedule(self):
+        await self.restore_history()
         await asyncio.sleep(random.uniform(5, 25))
         while True:
             if not self.task or self.task.done():
@@ -89,16 +94,69 @@ class Updates:
                 message = "Не удалось подготовить обновление. Подробности в локальном журнале Marvin."
             self.view.update(phase="error", message=message)
 
+    def story_page(self, scope, version, module, page, offset):
+        self.selection = scope, version, module, page, offset
+        self.view["historyPage"] = history_page(self.stories[scope], *self.selection)
+
+    def set_story(self, scope, rows):
+        if rows != self.stories[scope]:
+            self.stories[scope] = rows
+            highlights = [row for row in rows if row.get("urgent")]
+            self.view[scope + "Story"] = dict(rows=(highlights or rows)[:2])
+            if self.selection[0] == scope:
+                self.story_page(*self.selection)
+
+    def load_story(self, scope, version, http=None, manifest=None):
+        current = self.view["current"]
+        history = History(tx.WORK / "history", (tx.CURRENT / "update-key.txt").read_bytes())
+        revision = (tx.CURRENT / "REVISION.txt").read_text(encoding="ascii").strip() if scope == "installed" else None
+        doc = history.read(version, http, manifest=manifest, revision=revision)
+        channel = self.view["channel"] if scope == "offer" else ("Preview" if "-preview." in version else "Stable")
+        groups = history.interval(doc, current if scope == "offer" else None, channel, http)
+        return page_rows(groups, doc.get("dates"))
+
+    async def restore_history(self):
+        for scope, version in (("installed", self.view["current"]), ("offer", self.preferences.get("historyTarget"))):
+            if not version or scope == "offer" and (version == self.view["current"] or
+                    "-preview." in version and self.view["channel"] == "Stable"):
+                continue
+            try:
+                rows = await asyncio.to_thread(self.load_story, scope, version)
+                self.set_story(scope, rows)
+                if scope == "offer":
+                    self.view["historyTarget"] = version
+            except (OSError, ValueError, InvalidSignature):
+                continue
+
+    async def read_story(self, scope, version, manifest=None):
+        def fetch():
+            with client() as http:
+                return self.load_story(scope, version, http, manifest)
+        try:
+            rows = await asyncio.to_thread(fetch)
+        except (httpx.HTTPError, OSError, ValueError, InvalidSignature):
+            self.view[scope + "Notice"] = "История неполна. Проверьте соединение и повторите проверку."
+            return
+        self.view[scope + "Notice"] = ""
+        self.set_story(scope, rows)
+        if scope == "offer":
+            self.view["historyTarget"] = self.preferences["historyTarget"] = version
+            tx.write(self.path, self.preferences)
+
     async def check(self):
         self.view.update(phase="checking", message="Проверяем GitHub Releases", target="", consent="", changes=[])
         self.offer = None
         def fetch():
             with client() as http:
                 return discover(http, self.view["current"], self.view["channel"], (tx.CURRENT / "update-key.txt").read_bytes(), self.metadata)
+        await self.read_story("installed", self.view["current"])
         self.offer = await asyncio.to_thread(fetch)
         self.view["checked"] = datetime.now().astimezone().strftime("%d.%m %H:%M")
         self.retry = 12 * 3600
         if not self.offer:
+            self.set_story("offer", [])
+            self.preferences.pop("historyTarget", None)
+            tx.write(self.path, self.preferences)
             self.view.update(phase="current", message="Доступных обновлений нет")
             return
         release = self.offer[0]
@@ -115,12 +173,24 @@ class Updates:
         if failed.exists() and tx.read(failed).get("failed") == release.sha256:
             self.view.update(phase="error", message="Эта версия ранее не прошла проверку запуска")
             return
+        if self.preferences.get("historyTarget") != release.version:
+            self.set_story("offer", [])
+        if notes.LEGACY_HINT in release.changes:
+            await self.read_story("offer", release.version, notes.checksum(self.offer[1]))
+        else:
+            self.set_story("offer", [dict(version=release.version, message=line) for line in release.changes])
+            self.view["offerNotice"] = "Описание прежнего формата."
         self.view.update(phase="available", message="Доступно обновление", target=release.version,
-                         consent=release.sha256, changes=release.changes, total=release.size, received=0)
+                         consent=release.sha256, changes=[], total=release.size, received=0)
 
     def action(self, operation, value):
         if not self.enabled:
             raise UpdateError("Обновление доступно в установленном Marvin")
+        if operation == "history":
+            parts = value.split("|")
+            if len(parts) == 5 and parts[0] in self.stories and all(v.isascii() and v.isdigit() for v in parts[3:]):
+                self.story_page(*parts[:3], int(parts[3]), int(parts[4]))
+            return
         if operation == "autostart":
             if value not in {"on", "off"}:
                 raise UpdateError("Неизвестное значение автозапуска")
@@ -141,6 +211,9 @@ class Updates:
         if operation == "channel":
             if value not in {"Stable", "Preview"}:
                 raise UpdateError("Неизвестный канал")
+            self.set_story("offer", [])
+            self.view["offerNotice"] = ""
+            self.preferences.pop("historyTarget", None)
             self.view["channel"] = self.preferences["channel"] = value
             tx.write(self.path, self.preferences)
         if operation in {"check", "channel"}:

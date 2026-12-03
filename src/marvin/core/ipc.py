@@ -61,8 +61,8 @@ class RetryComponent(Model):
 
 class UpdateAction(RetryComponent):
     op: Literal["update_action"]
-    action: Literal["check", "channel", "later", "notified", "install", "cancel", "autostart"]
-    value: Annotated[str, Field(max_length=64)] = ""
+    action: Literal["check", "channel", "later", "notified", "install", "cancel", "autostart", "history"]
+    value: Annotated[str, Field(max_length=192)] = ""
 
 
 class CodexPage(RetryComponent):

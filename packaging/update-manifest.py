@@ -5,10 +5,15 @@ import hashlib
 import json
 import os
 import re
+import sys
 from pathlib import Path
 from zipfile import ZipFile
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from marvin import release_notes as notes
 
 
 def main():
@@ -30,10 +35,9 @@ def main():
         unpacked = sum(i.file_size for i in bundle.infolist())
     with package.open("rb") as stream:
         checksum = hashlib.file_digest(stream, "sha256").hexdigest()
-    notes = args.notes.read_text(encoding="utf-8").split("## Запуск", 1)[0]
-    changes = [re.sub(r"\[([^]]+)\]\([^)]+\)", r"\1", line[2:])[:1000] for line in notes.splitlines() if line.startswith("- ")][:40]
-    if not changes:
-        raise ValueError("Release notes must contain a list of changes")
+    history = notes.document(notes.decode(args.notes.read_bytes()), "marvin", args.version)
+    notes.require(history["revision"] == args.revision)
+    changes = notes.legacy_summary(history)
     data = dict(protocol=1, product="MarvinApp", platform="windows-x64", version=args.version,
                 revision=args.revision, channel="Preview" if "-preview." in args.version else "Stable",
                 filename=package.name, size=package.stat().st_size, unpacked=unpacked, sha256=checksum, changes=changes)
@@ -42,6 +46,10 @@ def main():
         raise ValueError("Release notes exceed the client manifest limit")
     (args.directory / "marvin-update.json").write_bytes(raw)
     (args.directory / "marvin-update.json.sig").write_bytes(base64.b64encode(key.sign(raw)))
+    history["manifest"] = hashlib.sha256(raw).hexdigest()
+    content = notes.encode(history)
+    (args.directory / notes.ASSET).write_bytes(content)
+    (args.directory / (notes.ASSET + ".sig")).write_bytes(base64.b64encode(key.sign(content)))
 
 
 if __name__ == "__main__":

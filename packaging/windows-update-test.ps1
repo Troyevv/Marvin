@@ -28,8 +28,8 @@ foreach ($n in 1..5) {
         Add-Content "$site/marvin/runtime.py" 'raise RuntimeError("QA: intentional candidate startup failure")'
     }
     & ./packaging/windows-installer.ps1 -Bundle $bundle -Version $version -Destination $release -PublicKey $key -VelopackVersion $engineVersion
-    '- Проверка установленного пакета Marvin' | Set-Content "$lab/notes.md" -Encoding utf8NoBOM
-    & $python packaging/update-manifest.py $release $version $revision "$lab/notes.md"
+    & $python tests/release_history_fixture.py $lab $version $revision
+    & $python packaging/update-manifest.py $release $version $revision "$release/release-notes-v1.json"
     Remove-Item -Recurse -Force $bundle
 }
 Remove-Item Env:MARVIN_SIGNING_KEY

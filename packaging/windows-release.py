@@ -1,15 +1,20 @@
 """Plan and publish verified Windows prereleases from merged main PRs."""
 
 import argparse
+from datetime import datetime, timezone
 import hashlib
 import json
 import os
 import re
 import subprocess
+import sys
 import tomllib
 from collections import defaultdict
 from pathlib import Path, PurePosixPath
 from zipfile import ZipFile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from marvin import release_notes as notes
 
 SHA = re.compile(r"[0-9a-f]{40}")
 BASE_VERSION = re.compile(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}")
@@ -20,26 +25,6 @@ CI_PACKAGING = {
     "packaging/windows-release.py",
 }
 DEPENDENCIES = {"pyproject.toml", "uv.lock"}
-COMPONENTS = {
-    "codex": "Codex",
-    "core": "ядро",
-    "desktop": "рабочий стол",
-    "dot": "Dot",
-    "edgpt": "EDGPT",
-    "mcp": "MCP",
-    "runtime.py": "среда выполнения",
-    "system": "Windows и System",
-    "ui": "интерфейс",
-}
-CHANGES = {
-    "src": "Изменения в приложении",
-    "migrations": "Изменения миграций",
-    "dependencies": "Изменения зависимостей или конфигурации проекта",
-    "resources": "Обновление ресурсов приложения",
-    "packaging": "Изменения поставки Windows",
-}
-
-
 def command(*args, missing_ok=False):
     result = subprocess.run(args, capture_output=True, encoding="utf-8", check=False)
     if result.returncode:
@@ -96,36 +81,71 @@ def functional_changes(files, included):
     return changes
 
 
-def release_notes(pr, repo, revision, changes):
-    link = f"https://github.com/{repo}/pull/{pr['number']}"
-    commit = f"https://github.com/{repo}/commit/{revision}"
-    lines = [f"<!-- marvin-windows-release {revision} -->", "", "## Изменения", ""]
-    # The opt-in block is reviewed with the PR. Only use it for functional changes.
-    block = re.search(
-        r"<!-- release-notes:start -->(.*?)<!-- release-notes:end -->",
-        pr.get("body") or "",
-        re.DOTALL,
-    )
-    if block:
-        for line in block[1].splitlines():
-            line = line.strip()
-            if line.startswith("- ") and re.search(r"[А-Яа-яЁё]", line):
-                lines.append(line)
-    for kind, label in CHANGES.items():
-        if kind not in changes:
+def fragments_at(revision):
+    for path in command("git", "ls-tree", "-r", "--name-only", revision, "--", "changes").splitlines():
+        item = notes.fragment(notes.decode(command("git", "show", f"{revision}:{path}").encode()))
+        component, slug = item["id"].split(".")
+        notes.require(path == f"changes/{component}/{slug}.json" and component in notes.COMPONENTS)
+        yield item
+
+
+def compose(repo, number, revision, version, path):
+    releases = api_items(f"repos/{repo}/releases?per_page=100")
+    existing = [r for r in releases if not r["draft"] and r["tag_name"] == version]
+    if existing:
+        ensure_tag(repo, version, revision, False)
+        return False
+    ancestors = set(command("git", "rev-list", "--first-parent", revision).splitlines())
+    history, structured = {}, []
+    dates = {version: datetime.now(timezone.utc).date().isoformat()}
+    for row in releases:
+        tag = row["tag_name"]
+        if row["draft"] or not RELEASE_VERSION.fullmatch(tag):
             continue
-        if kind == "src":
-            components = {
-                COMPONENTS[parts[2]]
-                for name in changes[kind]
-                if len(parts := PurePosixPath(name).parts) > 2 and parts[2] in COMPONENTS
-            }
-            if components:
-                label += " · " + ", ".join(sorted(components))
-        lines.append(f"- {label} ([файлы PR]({link}/files)).")
+        marker = re.match(r"<!-- marvin-windows-release ([0-9a-f]{40}) -->", row["body"] or "")
+        asset = next((a for a in row["assets"] if a["name"] == notes.ASSET), None)
+        if not marker or marker[1] not in ancestors:
+            if asset:
+                raise ValueError("A later revision already owns published fragments")
+            continue
+        dates[tag] = row["published_at"][:10]
+        if asset:
+            algorithm, digest = asset["digest"].split(":")
+            notes.require(algorithm == "sha256" and notes.HASH.fullmatch(digest))
+            structured.append((row["published_at"], row["id"], tag))
+            history[tag] = digest
+        else:
+            history[tag] = None
+    previous = None
+    if structured:
+        _, _, tag = max(structured)
+        raw = command("gh", "release", "download", tag, "--repo", repo, "--pattern", notes.ASSET, "--output", "-").encode()
+        notes.require(notes.checksum(raw) == history[tag])
+        previous = notes.document(notes.decode(raw), "marvin", tag)
+        notes.require(all(history.get(v) == h and v in history for v, h in previous["history"].items()))
+        notes.require(set(v for _, _, v in structured) == {tag} | {v for v,h in previous["history"].items() if h})
+    doc = notes.assemble("marvin", version, revision, fragments_at(revision), history, previous, dates)
+    path.with_name(notes.ASSET).write_bytes(notes.encode(doc))
+    path.write_text(release_notes(number, repo, revision, doc), encoding="utf-8")
+    return True
+
+
+def release_notes(number, repo, revision, doc):
+    link = f"https://github.com/{repo}/pull/{number}"
+    commit = f"https://github.com/{repo}/commit/{revision}"
+    lines = [f"<!-- marvin-windows-release {revision} -->", "", "## Изменения", *notes.markdown(doc)]
+    if "-preview." not in doc["version"]:
+        # Give Stable readers the original Preview notes without republishing fragments.
+        stable = max((v for v in doc["history"] if "-preview." not in v), key=notes.version_key, default=None)
+        origins = {doc["owners"][i][0] for i in doc["active"]}
+        for v in sorted(origins, key=notes.version_key):
+            if "-preview." in v and (not stable or notes.version_key(v) > notes.version_key(stable)):
+                lines.append(f"- [Изменения из {v}](https://github.com/{repo}/releases/tag/{v})")
+    if len(lines) == 3:
+        lines.extend(["", "Новых пользовательских изменений для этого выпуска нет."])
     lines.extend([
         "",
-        f"Изменения вошли с [PR #{pr['number']}]({link}).",
+        f"Изменения вошли с [PR #{number}]({link}).",
         f"Коммит сборки [{revision}]({commit}).",
         "",
         "## Запуск и ограничения",
@@ -153,7 +173,7 @@ def merged_pr_for_push(repo, revision):
     return next(iter(matches), None)
 
 
-def prepare(repo, number, event_sha, notes_file):
+def prepare(repo, number, event_sha):
     if not number and event_sha:
         number = merged_pr_for_push(repo, event_sha)
         if number is None:
@@ -188,9 +208,8 @@ def prepare(repo, number, event_sha, notes_file):
         raise ValueError("Expected a numeric major.minor.patch in pyproject.toml")
     sequence = command("git", "rev-list", "--first-parent", "--count", revision).strip()
     version = f"v{base}" if os.environ.get("RELEASE_CHANNEL") == "Stable" else f"v{base}-preview.{sequence}"
-    notes_file.write_text(release_notes(pr, repo, revision, changes), encoding="utf-8")
     print(f"PR #{number}: {version} at {revision}")
-    return {"eligible": "true", "revision": revision, "version": version}
+    return {"eligible": "true", "revision": revision, "version": version, "number": number}
 
 
 def digest(path):
@@ -245,6 +264,10 @@ def publish(repo, version, revision, notes_file, directory):
     if not notes_file.read_text(encoding="utf-8").startswith(marker + "\n"):
         raise ValueError("Release notes do not match the merge SHA")
     assets = verified_assets(directory, version, revision)
+    history_file = directory / notes.ASSET
+    doc = notes.document(notes.decode(history_file.read_bytes()), "marvin", version)
+    notes.require(doc["revision"] == revision)
+    assets.append(history_file)
     preview = "-preview." in version
     if not preview and not (directory / "marvin-update.json").exists():
         raise ValueError("Stable requires a signed installable package")
@@ -257,7 +280,8 @@ def publish(repo, version, revision, notes_file, directory):
             version, revision, digest(pkg), pkg.stat().st_size, pkg.name
         ):
             raise ValueError("Signed manifest does not match the release")
-        assets += [setup, pkg, manifest, directory / "marvin-update.json.sig"]
+        notes.require(doc["manifest"] == digest(manifest))
+        assets += [setup, pkg, manifest, directory / "marvin-update.json.sig", directory / (notes.ASSET + ".sig")]
     release = find_release(repo, version)
     if release and (
         not (release["body"] or "").startswith(marker + "\n") or release["prerelease"] != preview
@@ -274,13 +298,15 @@ def publish(repo, version, revision, notes_file, directory):
             "--notes-file", str(notes_file), "--draft", "--prerelease" if preview else "--prerelease=false", "--latest=false" if preview else "--latest",
         )
 
+    elif release["body"].strip() != notes_file.read_text(encoding="utf-8").strip():
+        command("gh", "release", "edit", version, "--repo", repo, "--notes-file", str(notes_file))
     # A failed upload leaves a draft. A retry can replace its incomplete set.
     command("gh", "release", "upload", version, "--repo", repo, "--clobber",
             *(str(path) for path in assets))
     draft = find_release(repo, version)
     expected = {path.name: f"sha256:{digest(path)}" for path in assets}
     if (not draft or not draft["draft"] or draft["prerelease"] != preview
-            or not (draft["body"] or "").startswith(marker + "\n")
+            or (draft["body"] or "").strip() != notes_file.read_text(encoding="utf-8").strip()
             or {asset["name"]: asset["digest"] for asset in draft["assets"]} != expected):
         raise ValueError("The draft does not contain the verified release assets")
     ensure_tag(repo, version, revision, may_create=False)
@@ -293,16 +319,20 @@ def publish(repo, version, revision, notes_file, directory):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("prepare", "publish"))
-    parser.add_argument("--notes", type=Path, required=True)
+    parser.add_argument("mode", choices=("prepare", "compose", "publish"))
+    parser.add_argument("--notes", type=Path)
     parser.add_argument("--assets", type=Path)
     args = parser.parse_args()
     repo = os.environ["GITHUB_REPOSITORY"]
     if args.mode == "prepare":
-        outputs = prepare(repo, os.environ["PR_NUMBER"], os.environ.get("EVENT_MERGE_SHA", ""), args.notes)
+        outputs = prepare(repo, os.environ["PR_NUMBER"], os.environ.get("EVENT_MERGE_SHA", ""))
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
             for name, value in outputs.items():
                 print(f"{name}={value}", file=output)
+    elif args.mode == "compose":
+        ready = compose(repo, os.environ["PR_NUMBER"], os.environ["REVISION"], os.environ["VERSION"], args.notes)
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+            print("ready=" + str(ready).lower(), file=output)
     else:
         publish(repo, os.environ["VERSION"], os.environ["REVISION"], args.notes, args.assets)
 

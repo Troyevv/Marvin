@@ -67,7 +67,7 @@ class PlanTests(unittest.TestCase):
         with patch.object(release, "api", return_value=pr), patch.object(
             release, "command", side_effect=command,
         ):
-            return release.prepare(REPO, "" if automatic else "23", event_sha, self.notes)
+            return release.prepare(REPO, "" if automatic else "23", event_sha)
 
     def association(self, revision, *, number=23, branch="main", merged=True, repo=REPO):
         return {
@@ -88,7 +88,7 @@ class PlanTests(unittest.TestCase):
         plan = self.plan(self.first, files, event_sha=self.first, automatic=True,
                          associated=associated)
         self.assertEqual(plan["revision"], self.first)
-        self.assertIn("/pull/23", self.notes.read_text(encoding="utf-8"))
+        self.assertEqual(plan["number"], "23")
 
     def test_main_push_without_exact_match_skips_release(self):
         files = [[{"filename": "src/marvin/runtime.py"}]]
@@ -121,12 +121,7 @@ class PlanTests(unittest.TestCase):
             [{"filename": "docs/archive.svg", "previous_filename": "docs/runtime.svg"}],
         ]
         self.assertEqual(self.plan(self.first, pages)["version"], "v0.1.0-preview.2")
-        notes = self.notes.read_text(encoding="utf-8")
-        self.assertIn("Обновление ресурсов приложения", notes)
-        self.assertIn("Добавлена проверка версии", notes)
-        self.assertIn("/pull/23", notes)
-        self.assertIn(self.first, notes)
-        self.assertNotIn("guide-", notes)
+        self.assertFalse(self.notes.exists())  # Content is composed under the publication lock.
 
     def test_two_merges_and_manual_recovery_use_each_exact_revision(self):
         files = [[{"filename": "src/marvin/runtime.py"}]]
@@ -198,6 +193,8 @@ class PublishTests(unittest.TestCase):
         directory.mkdir()
         notes = directory / "notes.md"
         notes.write_text(f"<!-- marvin-windows-release {revision} -->\n", encoding="utf-8")
+        history = release.notes.assemble("marvin", version, revision, [], {})
+        (directory / release.notes.ASSET).write_bytes(release.notes.encode(history))
         archive = directory / f"Marvin-{version}-Windows-x64.zip"
         rev = directory / "REVISION.txt"
         rev.write_text(revision + "\n", encoding="ascii")

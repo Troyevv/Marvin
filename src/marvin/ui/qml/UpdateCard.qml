@@ -35,14 +35,24 @@ Card {
         text: "Новая версия  " + (card.update.target || "")
         strong: true
     }
+    function showHistory(scope) {
+        panel.updateAction("history", scope + "|||0|0")
+        shell.go("releaseHistory", scope)
+    }
     Repeater {
-        model: card.update.changes || []
+        model: (card.update.offerStory?.rows || []).slice(0, 2)
         delegate: RowLayout {
-            required property string modelData
+            required property var modelData
             Layout.fillWidth: true
-            Rectangle { implicitWidth: 4; implicitHeight: 4; radius: 2; color: Theme.blue; Layout.alignment: Qt.AlignTop; Layout.topMargin: 8 }
-            Txt { Layout.fillWidth: true; text: modelData; textFormat: Text.PlainText; wrapMode: Text.Wrap }
+            Glyph { symbol: modelData.urgent ? "warning" : "list-checks"; color: modelData.urgent ? Theme.amber : Theme.blue; Layout.preferredWidth: 18; Layout.preferredHeight: 18 }
+            Txt { Layout.fillWidth: true; text: modelData.title || modelData.message; size: 14 }
         }
+    }
+    Txt { visible: !!card.update.offerNotice; Layout.fillWidth: true; color: Theme.amber; size: 13; text: card.update.offerNotice || "" }
+    Flow {
+        Layout.fillWidth: true; spacing: 8
+        MarvinButton { visible: !!card.update.target || !!card.update.offerStory?.rows?.length; objectName: "openOfferHistory"; text: "Все изменения"; glyph: "list-checks"; onClicked: card.showHistory("offer") }
+        MarvinButton { objectName: "openInstalledHistory"; variant: "link"; text: "История версий"; glyph: "clock"; onClicked: card.showHistory("installed") }
     }
     Bar { Layout.fillWidth: true; visible: card.fetching; value: card.update.total ? 100 * card.update.received / card.update.total : 0 }
     Txt {
