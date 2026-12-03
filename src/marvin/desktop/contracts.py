@@ -19,8 +19,8 @@ class Frozen(Model):
 
 
 class Rect(Frozen):
-    x: int = Field(ge=-2**31, lt=2**31)
-    y: int = Field(ge=-2**31, lt=2**31)
+    x: int = Field(ge=-(2**31), lt=2**31)
+    y: int = Field(ge=-(2**31), lt=2**31)
     width: Dimension
     height: Dimension
 
@@ -81,7 +81,9 @@ class Region(Frozen):
     revision: Id
 
 
-Target = Annotated[ByDisplay | ByWindow | Selector | Region, Field(discriminator="kind")]
+Target = Annotated[
+    ByDisplay | ByWindow | Selector | Region, Field(discriminator="kind")
+]
 
 
 class Inventory(Frozen):
@@ -129,4 +131,6 @@ class VisionRecipient(Protocol):
 
     def require_available(self) -> None: ...
 
-    async def deliver(self, frame: VisionFrame, authorize_transfer: Callable[[], Awaitable[None]]): ...
+    async def deliver(
+        self, frame: VisionFrame, authorize_transfer: Callable[[], Awaitable[None]]
+    ): ...

@@ -9,6 +9,11 @@ ColumnLayout {
     readonly property var phases: ({"idle":"Ожидание запроса", "resolving":"Проверка цели",
                                     "consent":"Ожидание решения", "capturing":"Идёт захват",
                                     "delivering":"Передача снимка"})
+    readonly property var outcomes: ({"prepared":"PNG подготовлен", "cancelled":"Запрос отменён",
+                                      "permission_denied":"Доступ отклонён", "timeout":"Время истекло",
+                                      "stale_target":"Цель изменилась", "unsupported":"Захват недоступен",
+                                      "source_unavailable":"Источник недоступен", "busy":"Захват занят",
+                                      "size_limit":"Превышен размер"})
     Card {
         Layout.fillWidth: true
         SectionTitle { Layout.fillWidth: true; title: "Снимок рабочего стола"; glyph: "camera" }
@@ -52,7 +57,7 @@ ColumnLayout {
                 required property var modelData
                 Layout.fillWidth: true
                 label: (modelData.target || "Запрос снимка") + " · " + modelData.requested_at
-                value: modelData.status + " · " + modelData.recipient + " · " + modelData.elapsed_ms + " мс"
+                value: (desk.outcomes[modelData.status] || modelData.status) + " · " + modelData.recipient + " · " + modelData.elapsed_ms + " мс"
             }
         }
     }

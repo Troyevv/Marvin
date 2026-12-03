@@ -20,14 +20,18 @@ class DesktopCapture:
 
     async def inventory(self, include_windows=True):
         state, _, _ = await asyncio.wait_for(
-            asyncio.to_thread(windows.inventory, include_windows), timeout=3)
+            asyncio.to_thread(windows.inventory, include_windows), timeout=3
+        )
         return state
 
     async def acquire(self, bound, epoch, deadline):
         context = multiprocessing.get_context("spawn")
         rx, tx = context.Pipe(duplex=False)
-        child = context.Process(target=worker.run, args=(tx, bound, self.panel.access, epoch, deadline),
-                                daemon=True)
+        child = context.Process(
+            target=worker.run,
+            args=(tx, bound, self.panel.access, epoch, deadline),
+            daemon=True,
+        )
         try:
             child.start()
             tx.close()
@@ -36,7 +40,10 @@ class DesktopCapture:
                 if time.monotonic() >= deadline:
                     raise ValueError("timeout")
                 await asyncio.sleep(0.025)
-            error, png, stamps, metrics = await asyncio.to_thread(rx.recv)
+            async with asyncio.timeout(max(0, deadline - time.monotonic())):
+                error, png, stamps, metrics = await asyncio.to_thread(rx.recv)
+            if time.monotonic() >= deadline:
+                raise ValueError("timeout")
             if error:
                 raise ValueError(error)
             return png, stamps, metrics
@@ -56,7 +63,9 @@ class DesktopCapture:
             epoch = self.check("desktop_capture")
             start = time.monotonic()
             deadline = start + 38
-            entry = dict(requested_at=now(), snapshot_id=uuid4().hex, recipient=recipient.label)
+            entry = dict(
+                requested_at=now(), snapshot_id=uuid4().hex, recipient=recipient.label
+            )
 
             def recheck():
                 self.check("desktop_capture", epoch)
@@ -70,44 +79,88 @@ class DesktopCapture:
                 bound = bind(target, await self.inventory())
                 box = bound.bounds
                 geometry = f"{box.width} × {box.height} px · ({box.x}, {box.y})"
-                entry.update(source_id=bound.source_id, target=bound.label, geometry=geometry)
+                entry.update(
+                    source_id=bound.source_id, target=bound.label, geometry=geometry
+                )
                 self.phase = "consent"
                 recheck()
                 allowed = await asyncio.to_thread(
-                    self.panel.call, "desktop_capture", epoch,
-                    dict(target=bound.label, geometry=geometry, recipient=recipient.label,
-                         source_id=bound.source_id))
+                    self.panel.call,
+                    "desktop_capture",
+                    epoch,
+                    dict(
+                        target=bound.label,
+                        geometry=geometry,
+                        recipient=recipient.label,
+                        source_id=bound.source_id,
+                    ),
+                )
+                approved_at = time.monotonic()
                 if allowed is not True:
                     raise ValueError("permission_denied")
                 recheck()
                 verify(bound, await self.inventory(bool(bound.window)))
                 self.phase = "capturing"
-                png, stamps, metrics = await self.acquire(bound, epoch, min(deadline, time.monotonic()+8))
+                png, stamps, metrics = await self.acquire(
+                    bound, epoch, min(deadline, time.monotonic() + 8)
+                )
                 recheck()
                 verify(bound, await self.inventory(bool(bound.window)))
                 recheck()
-                metadata = Snapshot(snapshot_id=entry["snapshot_id"], source_id=bound.source_id,
-                                    kind=bound.kind, bounds=box, revision=bound.revision,
-                                    display_dpi={d.display_id: d.dpi for d in bound.displays},
-                                    window_dpi=bound.window.dpi if bound.kind == "window" else None,
-                                    captured_at=min(stamps), frame_times=stamps, png_bytes=len(png),
-                                    limitations=["protected_content_may_be_blank"] +
-                                    (["non_simultaneous_displays"] if len(stamps)>1 else []))
+                metadata = Snapshot(
+                    snapshot_id=entry["snapshot_id"],
+                    source_id=bound.source_id,
+                    kind=bound.kind,
+                    bounds=box,
+                    revision=bound.revision,
+                    display_dpi={d.display_id: d.dpi for d in bound.displays},
+                    window_dpi=bound.window.dpi if bound.kind == "window" else None,
+                    captured_at=min(stamps),
+                    frame_times=stamps,
+                    png_bytes=len(png),
+                    limitations=["protected_content_may_be_blank"]
+                    + (["non_simultaneous_displays"] if len(stamps) > 1 else []),
+                )
                 self.phase = "delivering"
+
                 async def authorize_transfer():
                     recheck()
                     verify(bound, await self.inventory(bool(bound.window)))
                     recheck()
 
-                result = await recipient.deliver(VisionFrame(png, metadata), authorize_transfer)
-                entry.update(status="delivered", metadata=metadata.model_dump(mode="json"), **metrics)
+                result = await recipient.deliver(
+                    VisionFrame(png, metadata), authorize_transfer
+                )
+                entry.update(
+                    status="prepared",
+                    metadata=metadata.model_dump(mode="json"),
+                    after_consent_ms=round((time.monotonic() - approved_at) * 1000),
+                    **metrics,
+                )
                 return result
-            except BaseException as exc:
-                entry["status"] = str(exc) if isinstance(exc, ValueError) and str(exc) in {
-                    "timeout", "permission_denied", "unsupported", "stale_target", "busy", "size_limit"
-                } else "cancelled" if isinstance(exc, asyncio.CancelledError) else "source_unavailable"
+            except asyncio.CancelledError:
+                entry["status"] = "cancelled"
+                raise
+            except TimeoutError:
+                entry["status"] = "timeout"
+                raise
+            except Exception as exc:
+                entry["status"] = (
+                    str(exc)
+                    if isinstance(exc, ValueError)
+                    and str(exc)
+                    in {
+                        "timeout",
+                        "permission_denied",
+                        "unsupported",
+                        "stale_target",
+                        "busy",
+                        "size_limit",
+                    }
+                    else "source_unavailable"
+                )
                 raise
             finally:
                 self.phase = "idle"
-                entry["elapsed_ms"] = round((time.monotonic()-start)*1000)
+                entry["elapsed_ms"] = round((time.monotonic() - start) * 1000)
                 self.recent.appendleft(entry)

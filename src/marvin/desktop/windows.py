@@ -26,9 +26,17 @@ def ensure_interactive():
     # WTSInfoEx level 1 on supported x64 Windows. Its union is 8-byte aligned.
     wts = C.windll.wtsapi32
     buf, size = C.c_void_p(), W.DWORD()
-    query = api(wts, "WTSQuerySessionInformationW", W.BOOL, W.HANDLE, W.DWORD,
-                C.c_int, C.POINTER(C.c_void_p), C.POINTER(W.DWORD))
-    if not query(None, 0xffffffff, 25, C.byref(buf), C.byref(size)):
+    query = api(
+        wts,
+        "WTSQuerySessionInformationW",
+        W.BOOL,
+        W.HANDLE,
+        W.DWORD,
+        C.c_int,
+        C.POINTER(C.c_void_p),
+        C.POINTER(W.DWORD),
+    )
+    if not query(None, 0xFFFFFFFF, 25, C.byref(buf), C.byref(size)):
         raise ValueError("source_unavailable")
     try:
         if size.value < 20:
@@ -39,14 +47,27 @@ def ensure_interactive():
     finally:
         api(wts, "WTSFreeMemory", None, C.c_void_p)(buf)
     user = C.windll.user32
-    desktop = api(user, "OpenInputDesktop", W.HANDLE, W.DWORD, W.BOOL, W.DWORD)(0, False, 1)
+    desktop = api(user, "OpenInputDesktop", W.HANDLE, W.DWORD, W.BOOL, W.DWORD)(
+        0, False, 1
+    )
     if not desktop:
         raise ValueError("source_unavailable")
     try:
         name = C.create_unicode_buffer(128)
-        read = api(user, "GetUserObjectInformationW", W.BOOL, W.HANDLE, C.c_int,
-                   C.c_void_p, W.DWORD, C.POINTER(W.DWORD))
-        if not read(desktop, 2, name, C.sizeof(name), C.byref(size)) or name.value.casefold() != "default":
+        read = api(
+            user,
+            "GetUserObjectInformationW",
+            W.BOOL,
+            W.HANDLE,
+            C.c_int,
+            C.c_void_p,
+            W.DWORD,
+            C.POINTER(W.DWORD),
+        )
+        if (
+            not read(desktop, 2, name, C.sizeof(name), C.byref(size))
+            or name.value.casefold() != "default"
+        ):
             raise ValueError("source_unavailable")
     finally:
         api(user, "CloseDesktop", W.BOOL, W.HANDLE)(desktop)
@@ -67,7 +88,7 @@ def physical_pixels():
 
 def rectangle(coords):
     left, top, right, bottom = coords
-    return Rect(x=left, y=top, width=right-left, height=bottom-top)
+    return Rect(x=left, y=top, width=right - left, height=bottom - top)
 
 
 def monitors(active):
@@ -87,20 +108,45 @@ def monitors(active):
             raise ValueError("source_unavailable")
         handles[key] = int(handle)
         x, y = W.UINT(), W.UINT()
-        dpi = api(C.windll.shcore, "GetDpiForMonitor", C.c_long, W.HANDLE, C.c_int,
-                  C.POINTER(W.UINT), C.POINTER(W.UINT))
+        dpi = api(
+            C.windll.shcore,
+            "GetDpiForMonitor",
+            C.c_long,
+            W.HANDLE,
+            C.c_int,
+            C.POINTER(W.UINT),
+            C.POINTER(W.UINT),
+        )
         if dpi(int(handle), 0, C.byref(x), C.byref(y)) != 0:
             raise ValueError("source_unavailable")
         mode = win32api.EnumDisplaySettings(device, -1)
-        rows.append(dict(display_id=key, name="Монитор " + device.split("DISPLAY")[-1],
-                         primary=bool(info["Flags"] & 1), bounds=rectangle(info["Monitor"]),
-                         work_area=rectangle(info["Work"]), dpi=x.value,
-                         orientation_degrees=90 * mode.DisplayOrientation))
+        rows.append(
+            dict(
+                display_id=key,
+                name="Монитор " + device.split("DISPLAY")[-1],
+                primary=bool(info["Flags"] & 1),
+                bounds=rectangle(info["Monitor"]),
+                work_area=rectangle(info["Work"]),
+                dpi=x.value,
+                orientation_degrees=90 * mode.DisplayOrientation,
+            )
+        )
     rows.sort(key=lambda d: d["display_id"])
-    revision = identifier(json.dumps([(handles[r["display_id"]], r) for r in rows],
-                                     default=lambda v: v.model_dump(), sort_keys=True))
-    return [Display(**r, revision=revision, active_window_display=handles[r["display_id"]] == active)
-            for r in rows], handles
+    revision = identifier(
+        json.dumps(
+            [(handles[r["display_id"]], r) for r in rows],
+            default=lambda v: v.model_dump(),
+            sort_keys=True,
+        )
+    )
+    return [
+        Display(
+            **r,
+            revision=revision,
+            active_window_display=handles[r["display_id"]] == active,
+        )
+        for r in rows
+    ], handles
 
 
 def window_row(hwnd, foreground, monitor_ids):
@@ -111,12 +157,21 @@ def window_row(hwnd, foreground, monitor_ids):
     if not win32gui.IsWindowVisible(hwnd):
         return None
     cloaked = W.DWORD()
-    attr = api(C.windll.dwmapi, "DwmGetWindowAttribute", C.c_long, W.HWND, W.DWORD,
-               C.c_void_p, W.DWORD)
+    attr = api(
+        C.windll.dwmapi,
+        "DwmGetWindowAttribute",
+        C.c_long,
+        W.HWND,
+        W.DWORD,
+        C.c_void_p,
+        W.DWORD,
+    )
     if attr(hwnd, 14, C.byref(cloaked), C.sizeof(cloaked)) or cloaked.value:
         return None
     affinity = W.DWORD()
-    affinity_fn = api(C.windll.user32, "GetWindowDisplayAffinity", W.BOOL, W.HWND, C.POINTER(W.DWORD))
+    affinity_fn = api(
+        C.windll.user32, "GetWindowDisplayAffinity", W.BOOL, W.HWND, C.POINTER(W.DWORD)
+    )
     if affinity_fn(hwnd, C.byref(affinity)) and affinity.value:
         return None
     tid, pid = win32process.GetWindowThreadProcessId(hwnd)
@@ -139,12 +194,20 @@ def window_row(hwnd, foreground, monitor_ids):
         put = api(C.windll.user32, "SetPropW", W.BOOL, W.HWND, W.LPCWSTR, W.HANDLE)
         if not put(hwnd, prop, generation) or get(hwnd, prop) != generation:
             return None
-    if win32process.GetWindowThreadProcessId(hwnd) != (tid, pid):
+    if tuple(win32process.GetWindowThreadProcessId(hwnd)) != (tid, pid):
         return None
     key = identifier(f"{hwnd}/{pid}/{process.create_time()}/{tid}/{generation}")
-    return Window(window_id=key, pid=pid, process=process.name(), bounds=bounds,
-                  dpi=dpi, display_id=monitor_ids[monitor], visible=True,
-                  minimized=bool(win32gui.IsIconic(hwnd)), foreground=hwnd == foreground)
+    return Window(
+        window_id=key,
+        pid=pid,
+        process=process.name(),
+        bounds=bounds,
+        dpi=dpi,
+        display_id=monitor_ids[monitor],
+        visible=True,
+        minimized=bool(win32gui.IsIconic(hwnd)),
+        foreground=hwnd == foreground,
+    )
 
 
 def inventory(include_windows=True):
@@ -178,5 +241,7 @@ def inventory(include_windows=True):
 def protect_consent(hwnd):
     if sys.platform != "win32":
         return False
-    set_affinity = api(C.windll.user32, "SetWindowDisplayAffinity", W.BOOL, W.HWND, W.DWORD)
+    set_affinity = api(
+        C.windll.user32, "SetWindowDisplayAffinity", W.BOOL, W.HWND, W.DWORD
+    )
     return bool(set_affinity(hwnd, 0x11))  # WDA_EXCLUDEFROMCAPTURE

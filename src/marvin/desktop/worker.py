@@ -5,6 +5,8 @@ import ctypes
 from contextlib import ExitStack
 from datetime import UTC, datetime
 import time
+import logging
+import traceback
 
 from .contracts import MAX_BYTES
 from .targets import verify
@@ -31,8 +33,11 @@ async def read_item(device, item, bounds, check):
     if (size.width, size.height) != (bounds.width, bounds.height):
         raise ValueError("stale_target")
     with ExitStack() as resources:
-        pool = resources.enter_context(Direct3D11CaptureFramePool.create_free_threaded(
-            device, DirectXPixelFormat.B8_G8_R8_A8_UINT_NORMALIZED, 1, size))
+        pool = resources.enter_context(
+            Direct3D11CaptureFramePool.create_free_threaded(
+                device, DirectXPixelFormat.B8_G8_R8_A8_UINT_NORMALIZED, 1, size
+            )
+        )
         session = resources.enter_context(pool.create_capture_session(item))
         check()
         session.start_capture()
@@ -43,12 +48,20 @@ async def read_item(device, item, bounds, check):
         if frame.content_size.unpack() != size.unpack():
             raise ValueError("stale_target")
         timestamp = frame_time(frame.system_relative_time)
-        bitmap = resources.enter_context(await SoftwareBitmap.create_copy_from_surface_async(frame.surface))
+        bitmap = resources.enter_context(
+            await SoftwareBitmap.create_copy_from_surface_async(frame.surface)
+        )
         if (bitmap.pixel_width, bitmap.pixel_height) != (bounds.width, bounds.height):
             raise ValueError("stale_target")
         raw = bytearray(bounds.width * bounds.height * 4)
         bitmap.copy_to_buffer(raw)
-        image = QImage(raw, bounds.width, bounds.height, bounds.width * 4, QImage.Format.Format_RGB32)
+        image = QImage(
+            raw,
+            bounds.width,
+            bounds.height,
+            bounds.width * 4,
+            QImage.Format.Format_RGB32,
+        )
         return image.copy(), timestamp
 
 
@@ -56,8 +69,14 @@ async def one_frame(bound, access, epoch, deadline):
     from PySide6.QtCore import QByteArray, QBuffer, QIODevice
     from PySide6.QtGui import QImage, QPainter
     from winrt.windows.graphics.capture import GraphicsCaptureSession
-    from winrt.windows.graphics.capture.interop import create_for_monitor, create_for_window
-    from winrt.windows.graphics.directx.direct3d11.interop import create_direct3d11_device
+    from winrt.windows.graphics.capture.interop import (
+        create_for_monitor,
+        create_for_window,
+    )
+    from winrt.windows.graphics.directx.direct3d11.interop import (
+        D3dDriverType,
+        create_direct3d11_device,
+    )
 
     def check():
         access.require("desktop_capture", epoch)
@@ -79,19 +98,34 @@ async def one_frame(bound, access, epoch, deadline):
     if bound.kind == "window":
         sources = [(create_for_window(hwnds[bound.source_id]), bound.bounds)]
     else:
-        sources = [(create_for_monitor(handles[d.display_id]), d.bounds) for d in bound.displays]
+        sources = [
+            (create_for_monitor(handles[d.display_id]), d.bounds)
+            for d in bound.displays
+        ]
     output = QImage(bound.bounds.width, bound.bounds.height, QImage.Format.Format_RGB32)
-    output.fill(0xff000000)
+    output.fill(0xFF000000)
     stamps = []
-    with create_direct3d11_device() as device:
+    try:
+        device = create_direct3d11_device()
+    except OSError:
+        # WARP is a software D3D device. WGC owns the exact same protected item.
+        device = create_direct3d11_device(driver_type=D3dDriverType.WARP)
+    with device:
         for item, rect in sources:
             validate()
             image, stamp = await read_item(device, item, rect, check)
             stamps.append(stamp)
             clip = bound.bounds.intersection(rect)
             with QPainter(output) as painter:
-                painter.drawImage(clip.x-bound.bounds.x, clip.y-bound.bounds.y, image,
-                                  clip.x-rect.x, clip.y-rect.y, clip.width, clip.height)
+                painter.drawImage(
+                    clip.x - bound.bounds.x,
+                    clip.y - bound.bounds.y,
+                    image,
+                    clip.x - rect.x,
+                    clip.y - rect.y,
+                    clip.width,
+                    clip.height,
+                )
     validate()
     raw = QByteArray()
     stream = QBuffer(raw)
@@ -120,13 +154,40 @@ def run(channel, bound, access, epoch, deadline):
         access.require("desktop_capture", epoch)
         proc = psutil.Process()
         cpu = proc.cpu_times()
-        channel.send((None, png, stamps, dict(worker_ms=round((time.monotonic()-start)*1000),
-                                             cpu_ms=round((cpu.user+cpu.system)*1000),
-                                             peak_rss_bytes=proc.memory_info().peak_wset)))
+        channel.send(
+            (
+                None,
+                png,
+                stamps,
+                dict(
+                    worker_ms=round((time.monotonic() - start) * 1000),
+                    cpu_ms=round((cpu.user + cpu.system) * 1000),
+                    peak_rss_bytes=proc.memory_info().peak_wset,
+                ),
+            )
+        )
     except Exception as exc:
-        code = str(exc) if isinstance(exc, ValueError) and str(exc) in {
-            "stale_target", "timeout", "permission_denied", "unsupported", "size_limit"
-        } else "source_unavailable"
+        code = (
+            str(exc)
+            if isinstance(exc, ValueError)
+            and str(exc)
+            in {
+                "stale_target",
+                "timeout",
+                "permission_denied",
+                "unsupported",
+                "size_limit",
+            }
+            else "source_unavailable"
+        )
+        location = traceback.extract_tb(exc.__traceback__)[-1]
+        logging.getLogger(__name__).warning(
+            "Desktop capture failed in %s:%d (%s, HRESULT=%s)",
+            location.name,
+            location.lineno,
+            type(exc).__name__,
+            getattr(exc, "winerror", None),
+        )
         channel.send((code, None, None, None))
     finally:
         channel.close()
