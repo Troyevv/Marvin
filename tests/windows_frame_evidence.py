@@ -57,6 +57,30 @@ def visible_windows():
     return rows
 
 
+def prepare_hosted_desktop():
+    """Complete the stock image's first-run privacy page on the disposable VM."""
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        return
+    desktop = Desktop(backend="uia")
+    for _ in range(5):
+        front = win32gui.GetForegroundWindow()
+        if not front or win32gui.GetWindowText(front) != "Microsoft account":
+            return
+        window = desktop.window(handle=front)
+        controls = window.descendants()
+        names = [c.window_text().strip() for c in controls]
+        buttons = [c for c in controls if c.element_info.control_type == "Button"]
+        print("Provisioning buttons:", [b.window_text() for b in buttons], flush=True)
+        if not (any("privacy settings" in name.lower() for name in names)
+                or any(b.window_text() == "Learn more" for b in buttons)):
+            raise RuntimeError("Unexpected first-run page on the hosted Windows image")
+        advance = next((b for b in buttons if b.window_text() in ("Next", "Accept")), None)
+        if advance is None:
+            raise RuntimeError("The privacy page has no Next or Accept button")
+        advance.click_input()
+        time.sleep(1.5)
+
+
 def film(path, stop, ready):
     image = ImageGrab.grab().convert("RGB")
     size = tuple(value // 2 * 2 for value in image.size)
@@ -86,7 +110,6 @@ def record(profile, output, assistant):
                                creationflags=subprocess.CREATE_NO_WINDOW)
     stop, ready = threading.Event(), threading.Event()
     camera = threading.Thread(target=film, args=(output / f"{assistant}.mp4", stop, ready))
-    welcome = []
     info = {"os": platform.platform(), "monitors": [r[2] for r in win32api.EnumDisplayMonitors()]}
     try:
         def main_window():
@@ -104,12 +127,6 @@ def record(profile, output, assistant):
         info["dpi"] = ctypes.windll.user32.GetDpiForWindow(wintypes.HWND(hwnd))
         work = win32api.GetMonitorInfo(win32api.MonitorFromWindow(hwnd, 2))["Work"]
         left, top, right, bottom = work
-        # The hosted client image can open an account welcome window during
-        # provisioning. Move it out of the way on this disposable desktop.
-        for other in visible_windows():
-            if win32gui.GetWindowText(other) == "Microsoft account":
-                welcome.append(other)
-                win32gui.ShowWindow(other, wc.SW_HIDE)
         win32api.keybd_event(wc.VK_MENU, 0, 0, 0)
         win32api.keybd_event(wc.VK_MENU, 0, wc.KEYEVENTF_KEYUP, 0)
         ctypes.windll.user32.SetForegroundWindow(wintypes.HWND(hwnd))
@@ -197,9 +214,6 @@ def record(profile, output, assistant):
         assert info["shell_layout_observed"], "Snap flyout was not detected on this desktop"
     finally:
         stop.set()
-        for other in welcome:
-            if win32gui.IsWindow(other):
-                win32gui.ShowWindow(other, wc.SW_SHOWNOACTIVATE)
         if camera.ident:
             camera.join(15)
         print(json.dumps(info, ensure_ascii=True), flush=True)
@@ -219,6 +233,14 @@ if __name__ == "__main__":
     assert sys.getwindowsversion().product_type == 1 and sys.getwindowsversion().build >= 22000
     output = Path(sys.argv[1])
     output.mkdir(exist_ok=True, parents=True)
+    prepare_hosted_desktop()
+    # A second ordinary app gives Alt+Tab and Snap Assist a real peer.
+    peer = subprocess.Popen([sys.executable, "-I", "-c",
+        "from PySide6.QtWidgets import QApplication,QWidget; "
+        "a=QApplication([]); w=QWidget(); w.setWindowTitle('R1.8 companion window'); "
+        "w.setGeometry(80,100,360,220); w.show(); a.exec()"],
+        creationflags=subprocess.CREATE_NO_WINDOW)
+    until(lambda: any(win32gui.GetWindowText(h) == "R1.8 companion window" for h in visible_windows()))
     errors = []
     for assistant in ("marvin", "covas"):
         with tempfile.TemporaryDirectory() as tmp:
@@ -228,5 +250,7 @@ if __name__ == "__main__":
                 import traceback
                 traceback.print_exc()
                 errors.append(error)
+    peer.terminate()
+    peer.wait(10)
     if errors:
         raise ExceptionGroup("Windows shell evidence", errors)
