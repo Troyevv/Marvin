@@ -125,7 +125,12 @@ class ProfileRelaunchTests(unittest.TestCase):
                             )
                             self.fail(f"No response to {stage} request: {details}")
                         self.assertEqual(reply["request_id"], command["request_id"])
-                        self.assertFalse(reply["resp_json"]["result"]["isError"])
+                        result = reply["resp_json"]["result"]
+                        self.assertFalse(
+                            result["isError"],
+                            failure.read_text(encoding="utf8") if failure.exists()
+                            else f"{stage}: {result.get('structuredContent', {}).get('code')}",
+                        )
                         child.wait(timeout=55)
                         self.assertFalse(
                             failure.exists(),
