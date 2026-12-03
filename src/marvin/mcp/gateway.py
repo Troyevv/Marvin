@@ -2,6 +2,7 @@
 
 import asyncio
 import inspect
+from contextlib import contextmanager
 from uuid import uuid4
 
 from mcp.server.fastmcp import FastMCP
@@ -40,17 +41,35 @@ ERRORS = {
 class Gateway(FastMCP):
     def __init__(self, *args, probe, **kwargs):
         self.probe = probe
+        self.registering = None
         self.grants = {}
         self.parameters = {}
         super().__init__(*args, **kwargs)
 
+    @contextmanager
+    def provider(self, owner):
+        existing = set(self.grants)
+        self.registering = owner
+        try:
+            yield
+        except Exception:
+            for name in set(self.grants) - existing:
+                self.remove_tool(name)
+                del self.grants[name], self.parameters[name]
+            raise
+        finally:
+            self.registering = None
+
     def guarded(self, grant, **kwargs):
         def register(fn):
-            if grant not in self.probe.access.catalog.owners or fn.__name__ in self.grants:
-                raise ValueError(f"invalid_tool_registration: {fn.__name__}")
-            self.parameters[fn.__name__] = frozenset(inspect.signature(fn).parameters)
-            self.grants[fn.__name__] = grant
-            return self.tool(**kwargs)(fn)
+            owner = self.probe.access.catalog.owners.get(grant)
+            name = kwargs.get("name") or fn.__name__
+            if owner is None or name in self.grants or (self.registering and owner != self.registering):
+                raise ValueError(f"invalid_tool_registration: {name}")
+            registered = self.tool(**kwargs)(fn)
+            self.parameters[name] = frozenset(inspect.signature(fn).parameters)
+            self.grants[name] = grant
+            return registered
 
         return register
 

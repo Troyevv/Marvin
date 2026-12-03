@@ -25,7 +25,7 @@ from marvin.core.rich_response import RichResponse, StreamReceipt, Update, updat
 from marvin.core.config import Settings
 from marvin.core.tunnel import init_client_profile, launch_spec
 
-from .access import OWNERS, Grant, LocalAccess
+from .access import Grant, LocalAccess
 from .fixture import Fixture, FixtureState, Marker, Receipt, now
 from .gateway import Gateway
 from .window import ProbeWindow
@@ -333,7 +333,7 @@ def create_server(
         from .operation_tools import register
 
         register(mcp, operations, registry, probe, jobs)
-        registry.bind_tools(mcp.grants, probe.access.catalog.owners)
+        registry.register_tools(mcp)
     return mcp
 
 
