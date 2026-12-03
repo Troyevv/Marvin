@@ -1,17 +1,40 @@
 """R3.1 public read contracts. Unit suffixes belong to the wire format."""
+
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
-Category = Literal["hardware", "resources", "gpu", "storage", "temperatures", "processes",
-                   "applications", "services", "scheduler", "adapters", "connections",
-                   "reachability", "events"]
+Category = Literal[
+    "hardware",
+    "resources",
+    "gpu",
+    "storage",
+    "temperatures",
+    "processes",
+    "applications",
+    "services",
+    "scheduler",
+    "adapters",
+    "connections",
+    "reachability",
+    "events",
+]
 Id = Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")]
 Name = Annotated[str, Field(max_length=512)]
-Unit = Literal["bytes", "percent", "celsius", "seconds", "count", "MHz", "ms", "Mbps"]
-Reason = Literal["not_reported", "access_denied", "source_unavailable", "unsupported",
-                 "timeout", "size_limit", "invalid_source_data", "no_sensor"]
+Unit = Literal[
+    "bytes", "percent", "celsius", "seconds", "count", "MHz", "ms", "Mbps", "hours"
+]
+Reason = Literal[
+    "not_reported",
+    "access_denied",
+    "source_unavailable",
+    "unsupported",
+    "timeout",
+    "size_limit",
+    "invalid_source_data",
+    "no_sensor",
+]
 
 
 class Model(BaseModel):
@@ -20,18 +43,28 @@ class Model(BaseModel):
 
 class EventFilter(Model):
     """UTC-offset timestamps, at most seven days. Defaults to the last hour."""
+
     start: AwareDatetime | None = None
     end: AwareDatetime | None = None
-    provider: Annotated[str, Field(min_length=1, max_length=128, pattern=r"^[\w .()/-]+$")] | None = None
-    level: Literal[1, 2, 3, 4, 5] | None = Field(None, description="1 critical, 2 error, 3 warning, 4 information, 5 verbose.")
+    provider: (
+        Annotated[str, Field(min_length=1, max_length=128, pattern=r"^[\w .()/-]+$")]
+        | None
+    ) = None
+    level: Literal[1, 2, 3, 4, 5] | None = Field(
+        None, description="1 critical, 2 error, 3 warning, 4 information, 5 verbose."
+    )
 
     def bounds(self):
         end = self.end or datetime.now(UTC)
         start = self.start or end - timedelta(hours=1)
         if not timedelta(0) < end - start <= timedelta(days=7):
             raise ValueError("invalid_argument")
-        return {"start": start.isoformat(), "end": end.isoformat(),
-                "provider": self.provider, "level": self.level}
+        return {
+            "start": start.isoformat(),
+            "end": end.isoformat(),
+            "provider": self.provider,
+            "level": self.level,
+        }
 
     @model_validator(mode="after")
     def validate_period(self):
@@ -41,10 +74,33 @@ class EventFilter(Model):
 
 class Metric(Model):
     """A null reading always includes its source-specific reason."""
-    name: Literal["cpu_load", "ram_total", "ram_available", "logical_processors", "cores",
-                  "clock", "gpu_load", "vram_total", "vram_used", "temperature", "capacity",
-                  "free", "working_set", "latency", "link_speed", "cpu_sample_duration",
-                  "cpu_min_interval_load", "uptime"]
+
+    name: Literal[
+        "cpu_load",
+        "ram_total",
+        "ram_available",
+        "logical_processors",
+        "cores",
+        "clock",
+        "gpu_load",
+        "vram_total",
+        "vram_used",
+        "temperature",
+        "capacity",
+        "free",
+        "working_set",
+        "latency",
+        "link_speed",
+        "cpu_sample_duration",
+        "cpu_min_interval_load",
+        "uptime",
+        "wear",
+        "power_on",
+        "read_uncorrected",
+        "write_uncorrected",
+        "kernel_cpu_time",
+        "user_cpu_time",
+    ]
     value: float | int | None
     unit: Unit
     reason: Reason | None = None
@@ -58,6 +114,7 @@ class Metric(Model):
 
 class Observation(Model):
     """One source record. Event time is distinct from the source read time."""
+
     name: Name
     observed_at: AwareDatetime
     source: str
@@ -74,7 +131,7 @@ class Disk(Observation):
     kind: Literal["disk", "volume"]
     device_id: Name | None = None
     filesystem: Name | None = None
-    health: Literal["Healthy","Warning","Unhealthy","Unknown"] | None = None
+    health: Literal["Healthy", "Warning", "Unhealthy", "Unknown"] | None = None
     health_reason: Reason | None = None
 
 
@@ -114,8 +171,27 @@ class Event(Observation):
     event_time: AwareDatetime
 
 
-Row = Annotated[Hardware | Disk | Process | Application | Service | Network | Event,
-                Field(discriminator="kind")]
+Row = Annotated[
+    Hardware | Disk | Process | Application | Service | Network | Event,
+    Field(discriminator="kind"),
+]
+
+
+class UnavailableField(Model):
+    field: Literal[
+        "temperature",
+        "vram_total",
+        "vram_used",
+        "gpu_load",
+        "health",
+        "wear",
+        "power_on",
+        "read_uncorrected",
+        "write_uncorrected",
+    ]
+    value: None = None
+    unit: Unit | None
+    reason: Reason
 
 
 class SourceReport(Model):
@@ -124,6 +200,7 @@ class SourceReport(Model):
     observed_at: AwareDatetime
     rows: int
     issues: list[Reason]
+    unavailable_fields: list[UnavailableField] = Field(default_factory=list)
 
 
 class VolumeFacts(Model):
@@ -149,7 +226,12 @@ class Evidence(Model):
     schema_version: Literal[1] = 1
     source_event_id: str
     subject_id: str
-    kind: Literal["system.volume_space", "system.cpu_load", "system.log_error", "system.disk_health"]
+    kind: Literal[
+        "system.volume_space",
+        "system.cpu_load",
+        "system.log_error",
+        "system.disk_health",
+    ]
     observed_at: AwareDatetime
     expires_at: AwareDatetime
     transition: Literal["point", "updated"]
@@ -179,5 +261,6 @@ class HistoryPage(Model):
 
 
 class EvidencePage(Model):
+    snapshot: SnapshotInfo
     items: list[Evidence]
     next_offset: int | None

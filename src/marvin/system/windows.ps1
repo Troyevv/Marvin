@@ -61,10 +61,21 @@ try {
         }
         '^display$' {
             Get-CimInstance Win32_VideoController -Property Name,DriverVersion | ForEach-Object {
-                Emit @{kind='graphics';name=$_.Name;version=$_.DriverVersion;metrics=@(
-                    (Metric gpu_load $null percent)
-                    (Metric vram_total $null bytes)
-                    (Metric vram_used $null bytes))}
+                Emit @{kind='graphics';name=$_.Name;version=$_.DriverVersion}
+            }
+        }
+        '^gpu_engine$' {
+            Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine -Property Name,UtilizationPercentage | ForEach-Object {
+                if ($_.Name -ne '_Total') {
+                    Emit @{kind='graphics';name=$_.Name;metrics=@((Metric gpu_load $_.UtilizationPercentage percent))}
+                }
+            }
+        }
+        '^gpu_memory$' {
+            Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUAdapterMemory -Property Name,DedicatedUsage | ForEach-Object {
+                if ($_.Name -ne '_Total') {
+                    Emit @{kind='graphics';name=$_.Name;metrics=@((Metric vram_used $_.DedicatedUsage bytes))}
+                }
             }
         }
         '^lhm$' {
@@ -80,6 +91,21 @@ try {
                 Emit @{kind='disk';device_id=$_.UniqueId;name=$_.FriendlyName;health=$health;health_reason=$reason;metrics=@((Metric capacity $_.Size bytes))}
             }
         }
+        '^reliability$' {
+            Get-PhysicalDisk | ForEach-Object {
+                $disk = $_
+                try {
+                    $counter = $disk | Get-StorageReliabilityCounter
+                    $temperature = if ($counter.Temperature -gt 0) { $counter.Temperature }
+                    Emit @{kind='disk';name=$disk.FriendlyName;device_id=$disk.UniqueId;metrics=@(
+                        (Metric temperature $temperature celsius)
+                        (Metric wear $counter.Wear percent)
+                        (Metric power_on $counter.PowerOnHours hours)
+                        (Metric read_uncorrected $counter.ReadErrorsUncorrected count)
+                        (Metric write_uncorrected $counter.WriteErrorsUncorrected count))}
+                } catch { Issue (Failure $_) }
+            }
+        }
         '^volumes$' {
             Get-Volume | ForEach-Object {
                 $name = if ($_.DriveLetter) {"$($_.DriveLetter):"} else {$_.Path}
@@ -89,8 +115,13 @@ try {
             }
         }
         '^process$' {
-            Get-CimInstance Win32_Process -Property Name,ProcessId,CreationDate,WorkingSetSize | ForEach-Object {
-                Emit @{kind='process';name=$_.Name;pid=$_.ProcessId;created_at=(Stamp $_.CreationDate);metrics=@((Metric working_set $_.WorkingSetSize bytes))}
+            Get-CimInstance Win32_Process -Property Name,ProcessId,CreationDate,WorkingSetSize,KernelModeTime,UserModeTime | ForEach-Object {
+                $kernel = if ($null -ne $_.KernelModeTime) { $_.KernelModeTime / 10000000 }
+                $user = if ($null -ne $_.UserModeTime) { $_.UserModeTime / 10000000 }
+                Emit @{kind='process';name=$_.Name;pid=$_.ProcessId;created_at=(Stamp $_.CreationDate);metrics=@(
+                    (Metric working_set $_.WorkingSetSize bytes)
+                    (Metric kernel_cpu_time $kernel seconds)
+                    (Metric user_cpu_time $user seconds))}
             }
         }
         '^(HKCU|HKLM)(32|64)$' {

@@ -37,6 +37,20 @@ class Jobs:
             raise ValueError("unsupported")
         return self._submit(kind, key, plan, authorize)
 
+    def cancel_provider(self, kind):
+        """Withdraw queued and running reads when their trusted provider stops."""
+        if kind not in self.handlers:
+            return
+        def withdraw(db):
+            rows = db.execute("UPDATE jobs SET cancel_requested=1,updated=?,"
+                              "state=CASE WHEN state='queued' THEN 'cancelled' ELSE state END "
+                              "WHERE owner=? AND kind=? AND cancel_requested=0 "
+                              "AND state IN ('queued','running') RETURNING id",
+                              (now(), self.owner, kind)).fetchall()
+            for (identifier,) in rows:
+                audit(db, "job.cancel", identifier)
+        self.core.run(withdraw)
+
     def submit(self, kind, key, authorize=None):
         if kind not in KINDS:
             raise ValueError("unsupported")
@@ -327,10 +341,10 @@ class Jobs:
                 (step, now(), job_id)))
 
         state, error, result = "failed", None, None
-        task = asyncio.create_task(self.handlers[kind](job_id, json.loads(params), progress))
         try:
+            task = asyncio.create_task(self.handlers[kind](job_id, json.loads(params), progress))
             while not task.done():
-                if self.stopping or await asyncio.to_thread(self.core.run, cancelled):
+                if not task.cancelling() and (self.stopping or await asyncio.to_thread(self.core.run, cancelled)):
                     task.cancel()
                 await asyncio.wait({task}, timeout=0.25)
             result = await task
