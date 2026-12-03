@@ -11,17 +11,19 @@ from uuid import uuid4
 
 from pydantic import ValidationError
 
+from marvin.core.config import CodexRoute, Route
 from marvin.core.models import now
 from marvin.core.modules import Manifest, Module
 from marvin.core.rich_response import Code, RichResponse
 from marvin.core.storage import audit
 from marvin.core.vision import AuthorizedFrame, VisionCapabilities
 
-from .app_server import ERRORS, MAX_PNG, TURN_TIMEOUT, AppServer
+from .app_server import ERRORS, MAX_PNG, TURN_TIMEOUT, AppServer, PolicyFailure
 
 PROBE_PROMPT = "Read the six hexadecimal characters from the image. Return the code and a short observation."
 DIAGNOSTICS = {
     **ERRORS,
+    "codex_checking": "Выполняется проверка соединения.",
     "module_disabled": "Модуль Codex выключен.",
     "timeout": "Истёк срок ожидания App Server.",
     "permission_denied": "Локальный доступ отозван.",
@@ -29,6 +31,27 @@ DIAGNOSTICS = {
     "needs_review": "Требуется сверить результат.",
 }
 TTL = 90
+CHECK_INTERVAL = 60
+BACKOFF = (2, 4, 8, 16, 32, 60)
+STAGES = {
+    "proxy": "Проверка прокси",
+    "locating": "Поиск Codex", "version": "Проверка версии", "starting": "Запуск App Server",
+    "handshake": "Инициализация протокола", "account": "Проверка авторизации",
+    "models": "Получение моделей и reasoning", "limits": "Получение лимитов",
+    "sandbox": "Проверка безопасного режима", "ready": "Готов к работе",
+    "reconnecting": "Переподключение", "error": "Проверка завершена", "off": "Модуль выключен",
+}
+CHECK_HELP = {
+    "process.elevated": "Запустите Marvin из обычной пользовательской сессии Windows.",
+    "account.route": "Конфигурация меняет маршрут учётной записи. Требуется штатный провайдер OpenAI.",
+    "config.mcp_enabled": "App Server не подтвердил отключение пользовательских инструментов в дочернем процессе.",
+    "config.mcp_names": "Регистрацию MCP невозможно безопасно отключить для этого процесса.",
+    "thread.mcp_inventory": "Поток сообщил о доступном или неподтверждённом инструменте MCP.",
+    "thread.cwd": "Рабочий каталог потока отличается от выделенного Marvin.",
+    "thread.sandbox": "Поток не подтвердил доступ только для чтения без сети.",
+    "windows.update_required": "Штатный Windows sandbox сообщает, что требуется обновление через Codex.",
+    "windows.not_ready": "Windows sandbox не готов. Проверьте состояние sandbox в Codex.",
+}
 
 
 @dataclass
@@ -44,11 +67,19 @@ class Run:
 class Codex(Module):
     def __init__(self, store, jobs, probe, client=AppServer):
         super().__init__(Manifest("codex", "1", ("delegate", "single_image")), {})
+        self.route = CodexRoute()
+        self.inherited_route = Route()
         self.store, self.jobs, self.probe, self.client = store, jobs, probe, client
         self.lock = asyncio.Lock()
         self.discovery = self.active = None
         self.checked = 0
         self.observation = {}
+        self.supervised = False
+        self.connection = self.timer = None
+        self.failures = self.attempt = 0
+        self.retry_at = self.last_connected = self.detail_code = None
+        self.stage = "off"
+        self.trace = []
         self.selection = {"model": None, "effort": None}
 
     async def start(self):
@@ -56,20 +87,30 @@ class Codex(Module):
             return
         if self.store is None:
             raise ValueError("storage_unavailable")
-        self.selection.update(
-            await asyncio.to_thread(
-                self.store.run,
-                lambda db: dict(db.execute("SELECT name,value FROM preferences")),
-            )
+        preferences = await asyncio.to_thread(
+            self.store.run, lambda db: dict(db.execute("SELECT name,value FROM preferences"))
         )
+        self.selection.update({key: preferences.get(key) for key in self.selection})
+        if "route" in preferences:
+            self.route = CodexRoute.model_validate_json(preferences["route"])
         await super().start()
+        self.supervised = True
         self.refresh()
 
     async def stop(self):
         self.state = "stopped"
+        self.supervised = False
+        self.cancel_timer()
         if self.discovery:
             self.discovery.cancel()
             await asyncio.gather(self.discovery, return_exceptions=True)
+        if self.connection:
+            connection, self.connection = self.connection, None
+            await connection.close()
+        self.stage = "off"
+        self.detail_code = self.last_connected = None
+        self.trace = []
+        self.failures = 0
         async with self.lock:
             if self.active:
                 self.active.stop.set()
@@ -78,27 +119,124 @@ class Codex(Module):
         self.observation = {}
         await super().stop()
 
+    def new_client(self):
+        client = self.client()
+        client.route = self.route.resolve(self.inherited_route).model_copy()
+        return client
+
+    async def configure_route(self, route, *, inherited=False):
+        if inherited:
+            self.inherited_route = route
+            if self.route.mode != "inherit":
+                return
+        else:
+            if self.active:
+                raise ValueError("busy")
+            await asyncio.to_thread(
+                self.store.run,
+                lambda db: db.execute(
+                    "INSERT OR REPLACE INTO preferences VALUES ('route', ?)",
+                    (route.model_dump_json(),),
+                ),
+            )
+            self.route = route
+        self.cancel_timer()
+        if self.discovery and not self.discovery.done():
+            self.discovery.cancel()
+            await asyncio.gather(self.discovery, return_exceptions=True)
+        if self.connection:
+            previous, self.connection = self.connection, None
+            await previous.close()
+        self.checked = 0
+        self.observation = {}
+        self.last_connected = None
+        self.failures = 0
+        if self.supervised:
+            self.refresh()
+
+    def cancel_timer(self):
+        if self.timer:
+            self.timer.cancel()
+        self.timer = self.retry_at = None
+
+    def schedule(self, delay):
+        self.cancel_timer()
+        if self.supervised:
+            self.retry_at = time.monotonic() + delay
+            self.timer = asyncio.get_running_loop().call_later(delay, self.refresh)
+
     def refresh(self):
-        if (
-            self.state == "running"
-            and not self.active
-            and (not self.discovery or self.discovery.done())
-        ):
-            self.discovery = asyncio.create_task(self.inspect())
+        if self.state != "running" or (self.discovery and not self.discovery.done()):
+            return
+        if self.active:
+            self.schedule(2)
+            return
+        self.cancel_timer()
+        self.attempt += 1
+        self.trace = []
+        self.transition("locating")
+        self.discovery = asyncio.create_task(self.inspect())
+
+    def transition(self, stage):
+        self.stage = stage
+        if not self.trace or self.trace[-1]["stage"] != stage:
+            self.trace.append({"stage": stage, "label": STAGES[stage], "at": now()})
+
+    def lost(self, client):
+        if self.connection is not client or not self.supervised:
+            return
+        self.record(dict(self.observation, reason=client.failure or "codex_transport"))
+        self.detail_code = "stdio.closed"
+        self.retry()
+
+    def retry(self):
+        delay = BACKOFF[min(self.failures, len(BACKOFF)-1)]
+        self.failures = min(self.failures + 1, len(BACKOFF))
+        self.transition("reconnecting")
+        self.schedule(delay)
 
     async def inspect(self):
-        client = self.client()
+        client = self.new_client()
+        client.report = self.transition
         data = {}
+        self.detail_code = None
+        keep = False
         try:
-            async with asyncio.timeout(35), client:
+            if self.connection:
+                previous, self.connection = self.connection, None
+                await previous.close()
+            async with asyncio.timeout(45):
+                await client.__aenter__()
+                self.last_connected = client.public_data["connected_at"]
                 data = await client.discover()
                 if not data["reason"]:
                     model = self.choose(data, None, None, False)[0]
                     await client.open_thread(model, image=True)
-        except Exception as exc:  # noqa: BLE001 - isolate optional provider failures
-            data.setdefault("version", client.version)
+                if self.supervised and not client.failure:
+                    self.connection = client
+                    keep = True
+                    client.reader.add_done_callback(lambda _: self.lost(client))
+        except Exception as exc:  # isolate optional provider failures
+            data.update(client.public_data)
             data["reason"] = safe_error(exc)
+            self.detail_code = exc.check if isinstance(exc, PolicyFailure) else client.last_rpc or self.stage
+        finally:
+            if not keep:
+                await client.close()
         self.record(data)
+        if self.supervised and data.get("reason") in {"codex_transport","timeout","codex_proxy","codex_proxy_upstream"}:
+            self.retry()
+        else:
+            self.failures = 0
+            self.transition("error" if data.get("reason") else "ready")
+            self.schedule(CHECK_INTERVAL)
+
+    def connection_view(self):
+        return {"stage": self.stage, "label": STAGES[self.stage], "attempt": self.attempt,
+                "checking": self.stage not in {"ready","error","off","reconnecting"},
+                "last_connected_at":self.last_connected, "check":self.detail_code,
+                "trace":self.trace.copy(),
+                "retry_in":max(0, round(self.retry_at-time.monotonic())) if self.stage=="reconnecting" and self.retry_at else None}
 
     def record(self, data):
         self.checked = time.monotonic()
@@ -107,6 +245,8 @@ class Codex(Module):
     def reason(self):
         if self.state != "running":
             return "module_disabled"
+        if self.supervised and self.stage not in {"ready", "off", "error", "reconnecting"}:
+            return "codex_checking"
         if not self.checked or time.monotonic() - self.checked > TTL:
             return "codex_stale"
         return self.observation.get("reason")
@@ -137,12 +277,25 @@ class Codex(Module):
             vision=asdict(self.capabilities()),
         )
 
+    def diagnostic(self):
+        reason = self.reason()
+        base = DIAGNOSTICS.get(reason)
+        if base and self.detail_code:
+            detail = CHECK_HELP.get(self.detail_code)
+            if ".feature." in self.detail_code:
+                detail = "Не подтверждено отключение возможности " + self.detail_code.rsplit(".", 1)[-1] + "."
+            elif not detail and self.detail_code.startswith("config."):
+                detail = "Проверьте параметр конфигурации " + self.detail_code[7:] + "."
+            return " ".join(part for part in (base, detail, f"[{self.detail_code}]") if part)
+        return base
+
     def availability(self):
         return dict(
             self.observation,
             ready=self.reason() is None,
             reason=self.reason(),
-            diagnostic=DIAGNOSTICS.get(self.reason()),
+            diagnostic=self.diagnostic(),
+            connection=self.connection_view(),
             selection=self.selection,
             vision=asdict(self.capabilities()),
         )
@@ -286,7 +439,7 @@ class Codex(Module):
         return row
 
     async def execute(self, run, epoch, prompt, model, effort, session, image, frame):
-        client = self.client()
+        client = self.new_client()
 
         def check():
             self.check(epoch, image)
@@ -453,7 +606,8 @@ class Codex(Module):
                 else "failed"
             )
             if error in ERRORS or error == "timeout":
-                self.record(dict(self.observation, reason=error))
+                self.detail_code = exc.check if isinstance(exc, PolicyFailure) else client.last_rpc or "starting"
+                self.record(dict(self.observation | client.public_data, reason=error))
         finally:
             if not work.done():
                 work.cancel()
@@ -507,7 +661,7 @@ class Codex(Module):
         return view
 
     async def page(self, before=0, model_offset=0):
-        if self.reason() == "codex_stale":
+        if not self.supervised and self.reason() == "codex_stale":
             self.refresh()
         rows = await asyncio.to_thread(
             self.jobs.core.run,
@@ -533,6 +687,8 @@ class Codex(Module):
                 batch.append(model)
         return dict(
             snapshot,
+            route=self.route.model_dump(),
+            effective_route=self.route.resolve(self.inherited_route).model_dump(),
             models=batch,
             more_models=model_offset + 16 < len(catalog),
             model_offset=model_offset,

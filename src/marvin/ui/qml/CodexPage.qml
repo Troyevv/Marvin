@@ -6,6 +6,8 @@ GridLayout {
     objectName: "codexPage"
     columns: width >= 980 ? 2 : 1
     columnSpacing: 20; rowSpacing: 16
+    property var connection: ({})
+    property bool requesting: false
     property var snapshot: ({})
     property var selected: ({})
     property int before: 0
@@ -54,22 +56,31 @@ GridLayout {
     function openTask(id) {
         taskId = id
     }
+    function routeLabel(route) {
+        if (!route || route.mode === "direct") return "Напрямую"
+        return route.mode.toUpperCase() + " · " + (route.host.includes(":") ? "[" + route.host + "]" : route.host) + ":" + route.port
+    }
+    onEnabledModuleChanged: Qt.callLater(load)
     Component.onCompleted: load()
     onFocusIdChanged: if (focusId) panel.codexTask(focusId)
     Timer {
-        interval: page.snapshot.active ? 450 : 1800
+        interval: page.connection.checking || page.requesting ? 100 : page.snapshot.active ? 450 : 1000
         running: page.visible && shell.visible
         repeat: true
         onTriggered: page.load()
     }
     Connections {
         target: panel
+        function onCodexCheckReady(value) { page.requesting = false; page.connection = value; page.load() }
         function onCodexPageReady(value) {
             if ((value.before || 0) !== page.before || (value.model_offset || 0) !== page.modelOffset) return
+            if ((value.connection?.attempt || 0) < (page.connection.attempt || 0)) return
             const rows = value.tasks || []
             if (JSON.stringify(page.tasks) !== JSON.stringify(rows)) page.tasks = rows
             const models = value.models || []
             if (JSON.stringify(page.catalog) !== JSON.stringify(models)) page.catalog = models
+            page.connection = value.connection || ({})
+            page.requesting = false
             page.snapshot = value
         }
         function onCodexTaskReady(value) { if (value.task_id === page.focusId) page.selected = value }
@@ -80,7 +91,7 @@ GridLayout {
         Layout.alignment: Qt.AlignTop; spacing: 16
         CodexHero {
             objectName: "codexHero"
-            Layout.fillWidth: true; snapshot: page.snapshot; moduleOn: page.enabledModule
+            Layout.fillWidth: true; snapshot: page.snapshot; connection: page.connection; moduleOn: page.enabledModule
             lastState: page.before === 0 ? page.latest.state || "" : ""
         }
         Card {
@@ -220,11 +231,64 @@ GridLayout {
                 Layout.fillWidth: true
                 Txt { Layout.fillWidth: true; text: "Лимиты подписки"; strong: true; size: 19 }
                 MarvinButton {
-                    objectName: "codexRefresh"; text: "Проверить"; glyph: "arrows-clockwise"; enabled: page.enabledModule
-                    onClicked: panel.refreshCodex()
+                    objectName: "codexRefresh"; text: page.requesting || page.connection.checking ? "Проверка…" : "Проверить"
+                    glyph: "arrows-clockwise"; spinning: !!page.connection.checking
+                    enabled: page.enabledModule && !page.snapshot.active && !page.requesting && !page.connection.checking
+                    onClicked: { page.requesting = true; panel.refreshCodex() }
                 }
             }
             Txt { Layout.fillWidth: true; color: Theme.muted; size: 13; text: page.snapshot.observed_at ? "Проверено " + Theme.observationTime(page.snapshot.observed_at) : "Проверка ещё не выполнена" }
+            Txt {
+                Layout.fillWidth: true; visible: !!page.connection.last_connected_at; color: Theme.muted; size: 13
+                text: "Последнее соединение " + Theme.observationTime(page.connection.last_connected_at)
+            }
+            Txt {
+                Layout.fillWidth: true; size: 14; color: page.ink
+                text: (page.snapshot.route?.mode === "inherit" ? "Маршрут Marvin · " : "Маршрут Codex · ") + page.routeLabel(page.snapshot.effective_route)
+                visible: !!page.snapshot.effective_route
+            }
+            Disclosure {
+                id: routing
+                Layout.fillWidth: true; title: "Маршрут App Server"
+                property var modes: ["inherit","direct","http","socks5"]
+                onExpandedChanged: if (expanded) {
+                    const route = page.snapshot.route || ({mode:"inherit",host:"127.0.0.1",port:9090})
+                    source.currentIndex = ["inherit","direct"].includes(route.mode) ? modes.indexOf(route.mode) : 2
+                    protocol.currentIndex = route.mode === "socks5" ? 1 : 0
+                    address.text = route.host; port.text = String(route.port)
+                }
+                Choice {
+                    id: source; objectName: "codexRouteMode"; Layout.fillWidth: true
+                    Accessible.name: "Маршрут подключения Codex"
+                    model: ["Настройки Marvin", "Напрямую", "Собственный прокси"]
+                }
+                Choice {
+                    id: protocol; Layout.fillWidth: true; visible: source.currentIndex === 2
+                    Accessible.name: "Протокол прокси"; model: ["HTTP", "SOCKS5"]
+                }
+                RowLayout {
+                    visible: source.currentIndex === 2; Layout.fillWidth: true
+                    Entry { id: address; Layout.fillWidth: true; placeholderText: "Адрес прокси"; Accessible.name: placeholderText }
+                    Entry {
+                        id: port; Layout.preferredWidth: 80; placeholderText: "Порт"; Accessible.name: placeholderText
+                        validator: IntValidator { bottom: 1; top: 65535 }
+                    }
+                }
+                MarvinButton {
+                    text: "Применить маршрут"; enabled: page.enabledModule && !page.snapshot.active && (source.currentIndex !== 2 || (address.text.trim().length > 0 && port.acceptableInput))
+                    onClicked: panel.saveCodexRoute(source.currentIndex === 2 ? (protocol.currentIndex ? "socks5" : "http") : routing.modes[source.currentIndex], address.text.trim() || "127.0.0.1", Number(port.text) || 9090)
+                }
+            }
+            Disclosure {
+                Layout.fillWidth: true; title: "Диагностика подключения"
+                Pair { Layout.fillWidth: true; label: "Состояние"; value: page.connection.label || "Нет сведений" }
+                Pair { Layout.fillWidth: true; visible: !!page.snapshot.installation; label: "Установка"; value: ({"npm":"npm", "native":"Нативный CLI", "override":"Указанный путь"})[page.snapshot.installation] || "" }
+                Pair { Layout.fillWidth: true; visible: !!page.connection.check; label: "Проверка"; value: page.connection.check || "" }
+                Repeater {
+                    model: page.connection.trace || []
+                    Pair { required property var modelData; Layout.fillWidth: true; label: modelData.label; value: Theme.observationTime(modelData.at) }
+                }
+            }
             Repeater {
                 model: Object.entries(page.snapshot.limits || {})
                 CodexQuota {

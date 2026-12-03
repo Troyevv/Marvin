@@ -46,6 +46,9 @@ for line in sys.stdin:
     if method == "initialize":
         assert params["capabilities"]["experimentalApi"]
         result = {"userAgent": "marvin/0.173.0 (fixture)"}
+    elif method == "windowsSandbox/readiness":
+        assert "params" not in call
+        result = {"status":"ready"}
     elif method == "config/read":
         result = {
             "config": {

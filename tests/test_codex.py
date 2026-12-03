@@ -19,6 +19,7 @@ from PySide6.QtGui import QColor, QImage
 from marvin.codex.app_server import VERSION, AppServer
 from marvin.codex.module import PROBE_PROMPT, Codex
 from marvin.codex.tools import register
+from marvin.core.config import CodexRoute, Route
 from marvin.core.jobs import Jobs
 from marvin.core.storage import Store
 from marvin.core.vision import AuthorizedFrame, VisionProviders
@@ -306,6 +307,68 @@ class AdapterTests(unittest.IsolatedAsyncioTestCase):
         old = self.jobs.find_codex("power-loss", "digest")
         self.assertEqual(self.jobs.get(old["task_id"])["state"], "interrupted")
 
+    async def test_sandbox_refusal_preserves_discovery_and_blocks_turn(self):
+        self.scenario = "unsafe"
+        (self.root / "visual-quota").touch()
+        await self.module.inspect()
+        status = await self.module.page()
+        self.assertFalse(status["ready"])
+        self.assertEqual(status["auth"], "chatgpt")
+        self.assertEqual(status["plan"], "pro")
+        self.assertTrue(status["models"][0]["efforts"])
+        self.assertTrue(status["limits"]["primary"])
+        self.assertIn("effective.feature.shell_tool", status["diagnostic"])
+        self.assertNotIn("fixture-user", str(status))
+        ticket = await self.module.submit("blocked", "test")
+        self.assertEqual((await self.finish(ticket))["error"], "codex_policy")
+        self.assertFalse((self.root / "dispatch-count").exists())
+
+    async def test_automatic_check_reconnect_single_flight_and_disable(self):
+        await self.module.stop()
+        self.enterContext(patch("marvin.codex.module.BACKOFF", (0.05, 0.1)))
+        await self.module.start()
+        first = self.module.discovery
+        self.module.refresh()
+        self.assertIs(first, self.module.discovery)
+        await first
+        self.assertTrue(self.module.availability()["ready"])
+        self.assertTrue(self.module.connection_view()["last_connected_at"])
+        old = self.module.connection
+        old.proc.kill()
+        async with asyncio.timeout(5):
+            while self.module.connection is old or not self.module.availability()["ready"]:
+                await asyncio.sleep(0.01)
+        self.assertEqual(self.module.attempt, 2)
+        self.assertFalse((self.root / "dispatch-count").exists())
+        await self.module.stop()
+        self.assertIsNone(self.module.timer)
+        self.assertIsNone(self.module.connection)
+
+    async def test_route_inheritance_persistence_and_failure(self):
+        await self.module.stop()
+        await self.module.start()
+        await self.module.discovery
+        import socket
+        with socket.socket() as reserved:
+            reserved.bind(("127.0.0.1", 0))
+            route = Route(mode="http", port=reserved.getsockname()[1])
+            await self.module.configure_route(route, inherited=True)
+            await self.module.discovery
+            status = await self.module.page()
+            self.assertEqual(status["reason"], "codex_proxy")
+            self.assertEqual(status["connection"]["stage"], "reconnecting")
+            self.assertEqual(status["route"]["mode"], "inherit")
+            self.assertEqual(status["effective_route"], route.model_dump())
+            self.assertNotIn("effective_route", self.module.availability())
+            await self.module.configure_route(CodexRoute(mode="direct"))
+            await self.module.discovery
+            self.assertTrue(self.module.availability()["ready"])
+            await self.module.stop()
+            await self.module.start()
+            await self.module.discovery
+            self.assertEqual(self.module.connection.route.mode, "direct")
+            self.assertNotIn("route", self.module.selection)
+
     async def test_settings_backup_restore_and_status_budget(self):
         await self.module.inspect()
         self.assertTrue(self.module.capabilities().ready)
@@ -338,6 +401,7 @@ class OfficialProtocol(unittest.IsolatedAsyncioTestCase):
             ),
         ):
             if elevated():
+                self.assertFalse(os.getenv("MARVIN_REQUIRE_STANDARD_CODEX"), "Windows smoke must use a standard token")
                 with self.assertRaisesRegex(ValueError, "codex_policy"):
                     async with AppServer():
                         self.fail("elevated launch")
@@ -350,3 +414,30 @@ class OfficialProtocol(unittest.IsolatedAsyncioTestCase):
                 model = next(row for row in data["models"] if row["default"])
                 self.assertTrue(await server.open_thread(model["id"], image=True))
                 self.assertFalse(server.dispatched)
+
+    async def test_user_mcp_is_disabled_before_thread(self):
+        from marvin.codex.app_server import elevated
+        if elevated():
+            self.skipTest("exercised by standard-token Windows job")
+        for enabled in ("false", "true"):
+            with self.subTest(enabled=enabled), tempfile.TemporaryDirectory() as home, patch.dict(
+                os.environ, {"CODEX_HOME": home, "MARVIN_CODEX_EXECUTABLE": os.environ["MARVIN_TEST_CODEX_RELEASE"]},
+            ):
+                profile = Path(home, "config.toml")
+                content = ('[mcp_servers.sample]\ncommand="unavailable-test-marker"\nenabled=' + enabled + '\n').encode()
+                profile.write_bytes(content)
+                async with AppServer() as server:
+                    data = await server.discover()
+                    model = next(row["id"] for row in data["models"] if row["default"])
+                    self.assertTrue(await server.open_thread(model, image=True))
+                    self.assertFalse(server.dispatched)
+                self.assertEqual(profile.read_bytes(), content)
+
+    @unittest.skipUnless(os.name == "nt", "Windows npm global resolver")
+    async def test_npm_native_without_shim_or_path(self):
+        from marvin.codex.app_server import executable
+        with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, {"APPDATA":root, "PATH":"", "MARVIN_CODEX_EXECUTABLE":""}):
+            binary = Path(root, "npm/node_modules/@openai/codex/node_modules/@openai/codex-win32-x64/vendor/x86_64-pc-windows-msvc/bin/codex.exe")
+            binary.parent.mkdir(parents=True)
+            binary.write_bytes(b"MZ")
+            self.assertEqual(Path(executable()), binary.resolve())

@@ -3,6 +3,7 @@ import QtQuick.Layouts
 
 Rectangle {
     id: hero
+    required property var connection
     required property var snapshot
     required property bool moduleOn
     required property string lastState
@@ -10,15 +11,17 @@ Rectangle {
     readonly property bool active: !!snapshot.active
     readonly property bool available: !!snapshot.ready
     readonly property bool hasLogin: snapshot.auth === "chatgpt"
-    readonly property string phase: !moduleOn ? "off" : active ? "active" : available ? "ready" : "blocked"
+    readonly property string phase: !moduleOn ? "off" : connection.checking || active ? "active" : available ? "ready" : "blocked"
     readonly property color ink: Theme.warm ? Theme.blue : Theme.moduleStyle("codex").ink
     readonly property color stateInk: phase === "off" || waiting ? Theme.muted : phase === "blocked" ? Theme.amber : ink
-    readonly property string headline: !moduleOn ? "Модуль выключен" : waiting ? "Проверка соединения" :
+    readonly property string headline: !moduleOn ? "Модуль выключен" : connection.checking ? connection.label : connection.stage === "reconnecting" ? "Переподключение" : waiting ? "Проверка соединения" :
         active ? "Codex обрабатывает запрос" : snapshot.reason === "codex_login" ? "Требуется вход" :
         snapshot.reason === "codex_limits" ? "Лимит исчерпан" :
         snapshot.reason === "codex_transport" ? "Связь с Codex прервана" :
         !available ? "Анализ недоступен" : lastState === "succeeded" ? "Ответ получен" : "Готов к запросу"
     readonly property string summary: !moduleOn ? "Включите Codex переключателем вверху страницы. История задач сохранена." :
+        connection.checking ? "Marvin проверяет соединение с OpenAI Codex." :
+        connection.stage === "reconnecting" ? "Повторная проверка через " + (connection.retry_in ?? 0) + " с. " + (snapshot.diagnostic || "") :
         active ? (snapshot.partial ? "Ответ поступает частями. Его можно читать по мере получения." : "Задача принята Marvin. Ожидается ответ исполнителя.") :
         snapshot.reason === "codex_limits" ? "Проверьте квоту подписки перед следующим запросом." :
         snapshot.reason === "codex_transport" ? "Повторите проверку подключения перед новой задачей." :

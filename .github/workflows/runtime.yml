@@ -79,6 +79,11 @@ jobs:
           $turn = Get-Content "$schema/v2/TurnStartParams.json" -Raw | ConvertFrom-Json
           if (!$turn.properties.environments -or !$turn.properties.outputSchema) { throw 'Missing protocol fields' }
           "MARVIN_TEST_CODEX_RELEASE=$($binary.FullName)" >> $env:GITHUB_ENV
+      - name: Verify real Codex isolation under a standard Windows token
+        if: runner.os == 'Windows' && matrix.client == '0.0.21'
+        working-directory: 'Marvin исходники'
+        shell: pwsh
+        run: ./tests/codex_standard_windows.ps1
       - name: Integration tests
         working-directory: 'Marvin исходники'
         env:

@@ -139,7 +139,10 @@ class Management:
         self.windows.access.configure(set())
         await self.disconnect()
         await asyncio.to_thread(save, self.profile, settings)
+        route_changed = self.settings.route != settings.route
         self.settings = settings
+        if route_changed and (codex := self.registry.modules.get("codex")):
+            await codex.configure_route(settings.route, inherited=True)
         if settings.connect_at_start:
             self.windows.access.restore_policy()
         self.connect()
@@ -297,7 +300,11 @@ class Management:
             case "codex_task":
                 return await self.registry.modules["codex"].status(cmd.id, local=True)
             case "codex_refresh":
-                self.registry.modules["codex"].refresh()
+                codex = self.registry.modules["codex"]
+                codex.refresh()
+                return codex.connection_view()
+            case "codex_route":
+                await self.registry.modules["codex"].configure_route(cmd.route)
             case "codex_selection":
                 await self.registry.modules["codex"].configure_selection(cmd.model, cmd.effort)
             case "job_cancel":
@@ -348,6 +355,7 @@ async def run(profile, headless, port):
             logger.warning("Codex module is unavailable")
         else:
             registry.modules["codex"] = Codex(stores.get("codex"), jobs, probe)
+            registry.modules["codex"].inherited_route = (await asyncio.to_thread(load, profile)).route
             registry.vision_providers.register(registry.modules["codex"])
         operations = Operations(
             stores["core"],

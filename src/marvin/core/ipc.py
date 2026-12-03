@@ -13,7 +13,7 @@ from uuid import uuid4
 from pydantic import Field
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 
-from .config import Model, Settings, atomic_write
+from .config import CodexRoute, Model, Settings, atomic_write
 
 LIMIT = 32768
 Id = Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
@@ -71,6 +71,11 @@ class CodexSelection(RetryComponent):
     op: Literal["codex_selection"]
     model: Annotated[str, Field(max_length=128)]
     effort: Annotated[str, Field(max_length=32)]
+
+
+class CodexConnection(RetryComponent):
+    op: Literal["codex_route"]
+    route: CodexRoute
 
 
 class JournalFolder(RetryComponent):
@@ -135,6 +140,7 @@ Command = Annotated[
     | Retention
     | CodexPage
     | CodexTask
+    | CodexConnection
     | CodexSelection
     | JournalFolder
     | PanelRead

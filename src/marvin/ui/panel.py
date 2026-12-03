@@ -597,6 +597,7 @@ class RuntimePanel(QObject):
         if self.start_action("component_retry"):
             self.request("component_retry", trusted=True)
 
+    codexCheckReady = Signal("QVariantMap")
     codexPageReady = Signal("QVariantMap")
     codexTaskReady = Signal("QVariantMap")
 
@@ -607,7 +608,11 @@ class RuntimePanel(QObject):
 
     @Slot()
     def refreshCodex(self):
-        self.request("codex_refresh", trusted=True)
+        self.request("codex_refresh", callback=self.codexCheckReady.emit, trusted=True)
+
+    @Slot(str, str, int)
+    def saveCodexRoute(self, mode, host, port):
+        self.request("codex_route", {"route": {"mode": mode, "host": host, "port": port}}, trusted=True)
 
     @Slot(str, str)
     def chooseCodex(self, model, effort):

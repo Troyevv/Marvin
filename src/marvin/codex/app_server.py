@@ -7,12 +7,16 @@ import hashlib
 import json
 import os
 import re
-import shutil
 import subprocess
 import tempfile
 import time
 from contextlib import suppress
 from pathlib import Path
+
+from marvin.core.config import Route
+from marvin.core.models import now
+
+from .proxy import SocksTunnel, proxy_environment
 
 VERSION = "0.173.0"
 MAX_TEXT = 4096
@@ -20,6 +24,8 @@ MAX_PNG = 256 * 1024
 TURN_TIMEOUT = 120
 PROFILE = "marvin_analysis"
 DISABLED = (
+    "respect_system_proxy",
+    "system_proxy_fallback",
     "shell_tool",
     "unified_exec",
     "view_image",
@@ -55,9 +61,11 @@ DISABLED = (
     "agent_message_board",
 )
 ERRORS = {
+    "codex_proxy": "Прокси недоступен. Проверьте адрес, порт и работу прокси.",
+    "codex_proxy_upstream": "App Server не получил ответ сервиса через выбранный прокси. Проверьте его протокол и маршрут.",
     "codex_missing": "Установите официальный Codex CLI.",
     "codex_version": f"Для проверенного протокола требуется Codex CLI {VERSION}.",
-    "codex_login": "Войдите в Codex CLI через ChatGPT и обновите состояние.",
+    "codex_login": "Войдите в Codex CLI через ChatGPT. Marvin автоматически проверит вход.",
     "codex_limits": "Доступная квота Codex исчерпана.",
     "codex_model": "Модель или уровень reasoning недоступны.",
     "codex_policy": "App Server не подтвердил ограничения режима анализа.",
@@ -86,42 +94,61 @@ def rpc_error(error):
     }.get(info, "codex_transport")
 
 
+class PolicyFailure(ValueError):
+    """Only fixed check names cross the adapter boundary."""
+
+    def __init__(self, check):
+        super().__init__("codex_policy")
+        self.check = check
+        self.add_note(check)
+
+
 def executable():
+    windows = os.name == "nt"
+    suffix = "codex.exe" if windows else "codex"
+    magic = b"MZ" if windows else b"\x7fELF"
+
+    def native(path):
+        try:
+            if path.is_file():
+                with path.open("rb") as stream:
+                    return stream.read(len(magic)) == magic
+        except OSError:
+            pass
+        return False
+
     override = os.environ.get("MARVIN_CODEX_EXECUTABLE")
-    if override and not Path(override).is_absolute():
+    if override:
+        path = Path(override)
+        if path.is_absolute() and native(path):
+            return str(path.resolve())
         raise ValueError("codex_missing")
-    path = override or shutil.which("codex.exe" if os.name == "nt" else "codex")
-    if path and Path(path).is_file():
-        native = Path(path).resolve()
-        with native.open("rb") as file:
-            header = file.read(4)
-        if (header.startswith(b"MZ") and os.name == "nt") or (
-            header == b"\x7fELF" and os.name != "nt"
-        ):
-            return str(native)
-    # Npm installs a Node launcher. Run its native payload directly so cancellation
-    # owns the actual app-server PID, including on systems without POSIX signals.
-    shim = path or (shutil.which("codex.cmd") if os.name == "nt" else None)
-    if not shim or override:
-        raise ValueError("codex_missing")
-    wrapper = Path(shim).resolve()
-    package = (
-        wrapper.parent / "node_modules" / "@openai" / "codex"
-        if os.name == "nt"
-        else wrapper.parent.parent
-    )
-    pattern = (
-        "codex-win32-*/vendor/*/bin/codex.exe"
-        if os.name == "nt"
-        else "codex-linux-*/vendor/*/bin/codex"
-    )
-    roots = (package / "node_modules" / "@openai", package.parent)
-    candidates = {
-        f.resolve() for root in roots for f in root.glob(pattern) if f.is_file()
-    }
-    if len(candidates) != 1:
-        raise ValueError("codex_missing")
-    return str(candidates.pop())
+    roots = [Path(v) for v in os.get_exec_path() if v and Path(v).is_absolute()]
+    if windows:
+        for key, tail in (("APPDATA", "npm"), ("LOCALAPPDATA", "Programs/OpenAI/Codex/bin"),
+                          ("ProgramFiles", "nodejs"), ("NPM_CONFIG_PREFIX", "")):
+            if value := os.environ.get(key):
+                roots.append(Path(value) / tail)
+    else:
+        roots.extend([Path.home() / ".local/bin", Path("/usr/local/bin"), Path("/usr/bin")])
+    for root in dict.fromkeys(roots):
+        if not root.is_absolute():
+            continue
+        direct = root / suffix
+        if native(direct):
+            return str(direct.resolve())
+        if windows:
+            packages = [root / "node_modules/@openai/codex"]
+        else:
+            packages = [direct.resolve().parent.parent] if direct.is_file() else []
+        for package in packages:
+            platform = "win32" if windows else "linux"
+            pattern = f"codex-{platform}-*/vendor/*/bin/{suffix}"
+            candidates = {f.resolve() for parent in (package / "node_modules/@openai", package.parent)
+                          for f in parent.glob(pattern) if native(f)}
+            if len(candidates) == 1:
+                return str(candidates.pop())
+    raise ValueError("codex_missing")
 
 
 def options():
@@ -150,45 +177,41 @@ def options():
     return [arg for value in values for arg in ("-c", value)]
 
 
-def verify_config(config):
-    profile = (config.get("permissions") or {}).get(PROFILE, {})
-    filesystem = {
-        k: v for k, v in (profile.get("filesystem") or {}).items() if v is not None
-    }
-    if (
-        config.get("default_permissions") != PROFILE
-        or profile.get("extends")
-        or profile.get("credentials")
-        or profile.get("workspace_roots")
-        or filesystem != {":workspace_roots": "read"}
-        or profile.get("network", {}).get("enabled") is not False
-        or config.get("forced_login_method") != "chatgpt"
-        or config.get("approval_policy") != "never"
-        or config.get("web_search") != "disabled"
-        or any(config.get("features", {}).get(name) is not False for name in DISABLED)
-        or any(
-            config.get(key)
-            for key in (
-                "mcp_servers",
-                "model_providers",
-                "notify",
-                "model_catalog_json",
-                "model_instructions_file",
-                "experimental_thread_store_endpoint",
-                "otel",
-                "rollout_trace",
-            )
-        )
-        or (config.get("agents") or {}).get("enabled") is not False
+def verify_route(config):
+    # Verify route and credential destination before authenticated discovery.
+    for name in ("respect_system_proxy", "system_proxy_fallback"):
+        if (config.get("features") or {}).get(name) is not False:
+            raise PolicyFailure("config.feature." + name)
+    if (config.get("forced_login_method") != "chatgpt"
+        or config.get("model_provider", "openai") != "openai"
         or config.get("openai_base_url")
-        or config.get("chatgpt_base_url")
-        not in (
-            None,
-            "https://chatgpt.com/backend-api/",
-            "https://chatgpt.com/backend-api",
-        )
-    ):
-        raise ValueError("codex_policy")
+        or "openai" in (config.get("model_providers") or {})
+        or config.get("chatgpt_base_url") not in (None, "https://chatgpt.com/backend-api/", "https://chatgpt.com/backend-api")):
+        raise PolicyFailure("account.route")
+
+
+def verify_config(config):
+    verify_route(config)
+    profile = (config.get("permissions") or {}).get(PROFILE) or {}
+    if config.get("default_permissions") != PROFILE or any(profile.get(k) for k in ("extends", "credentials", "workspace_roots")):
+        raise PolicyFailure("config.profile")
+    filesystem = {k: v for k,v in (profile.get("filesystem") or {}).items() if v is not None}
+    if filesystem != {":workspace_roots": "read"}:
+        raise PolicyFailure("config.filesystem")
+    if (profile.get("network") or {}).get("enabled") is not False:
+        raise PolicyFailure("config.network")
+    for key, expected in (("approval_policy", "never"), ("web_search", "disabled")):
+        if config.get(key) != expected:
+            raise PolicyFailure("config." + key)
+    for name in DISABLED:
+        if (config.get("features") or {}).get(name) is not False:
+            raise PolicyFailure("config.feature." + name)
+    for key in ("model_providers","notify","model_catalog_json","model_instructions_file",
+                "experimental_thread_store_endpoint","otel","rollout_trace"):
+        if config.get(key):
+            raise PolicyFailure("config." + key)
+    if (config.get("agents") or {}).get("enabled") is not False:
+        raise PolicyFailure("config.agents")
 
 
 def limits_view(value):
@@ -211,22 +234,36 @@ def elevated():
 
 class AppServer:
     def __init__(self):
+        self.route = Route()
+        self.report = lambda _stage: None
+        self.disabled_servers = ()
+        self.restricted_windows = False
+        self.public_data = {}
+        self.reset_transport()
+
+    def reset_transport(self):
+        self.bridge = None
         self.proc = self.reader = self.directory = None
         self.pending = {}
         self.sequence = 0
         self.events = asyncio.Queue(maxsize=256)
         self.failure = None
-        self.thread = self.turn = None
+        self.thread = self.turn = self.verified_thread = None
         self.dispatched = False
         self.interrupted = False
         self.terminal = False
         self.version = None
         self.account = None
+        self.last_rpc = None
 
     async def __aenter__(self):
+        self.report("locating")
         if elevated():
-            raise ValueError("codex_policy")
-        binary = executable()
+            raise PolicyFailure("process.elevated")
+        binary = await asyncio.to_thread(executable)
+        self.public_data["installation"] = ("override" if os.environ.get("MARVIN_CODEX_EXECUTABLE")
+            else "npm" if "node_modules" in Path(binary).parts else "native")
+        self.report("version")
         # Only the official process owns subscription credentials. Never inherit API keys,
         # tool bridges, override endpoints, runtime IPC or developer/test injection variables.
         keys = (
@@ -240,15 +277,13 @@ class AppServer:
             "TEMP",
             "TMP",
             "LANG",
-            "HTTPS_PROXY",
-            "HTTP_PROXY",
-            "NO_PROXY",
             "SSL_CERT_FILE",
             "CODEX_HOME",
             "XDG_RUNTIME_DIR",
             "DBUS_SESSION_BUS_ADDRESS",
         )
         env = {k: os.environ[k] for k in keys if k in os.environ}
+        env.update(proxy_environment(self.route.url() if self.route.mode == "http" else None))
         self.directory = tempfile.TemporaryDirectory(prefix="marvin-codex-")
         try:
             version_process = await asyncio.create_subprocess_exec(
@@ -267,16 +302,32 @@ class AppServer:
                     with suppress(ProcessLookupError):
                         version_process.kill()
                     await version_process.wait()
-            match = re.fullmatch(rb"codex-cli ([0-9.a-zA-Z-]+)\s*", raw)
+            match = re.fullmatch(rb"codex-cli ([0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}(?:-[0-9a-z.-]{1,24})?)\s*", raw)
             self.version = match.group(1).decode() if match else None
+            self.public_data["version"] = self.version
             if self.version != VERSION:
                 raise ValueError("codex_version")
+            if self.route.mode != "direct":
+                self.report("proxy")
+                try:
+                    async with asyncio.timeout(3):
+                        _, writer = await asyncio.open_connection(self.route.host, self.route.port)
+                        writer.close()
+                        await writer.wait_closed()
+                except (OSError, TimeoutError) as exc:
+                    raise ValueError("codex_proxy") from exc
+            if self.route.mode == "socks5":
+                self.bridge = SocksTunnel(self.route)
+                env.update(proxy_environment(await self.bridge.start()))
+            self.report("starting")
             self.proc = await asyncio.create_subprocess_exec(
                 binary,
                 "app-server",
                 "--stdio",
                 "--strict-config",
                 *options(),
+                *(("-c", 'windows.sandbox="unelevated"') if self.restricted_windows else ()),
+                *(arg for name in self.disabled_servers for arg in ("-c", f"mcp_servers.{name}.enabled=false")),
                 cwd=self.directory.name,
                 env=env,
                 stdin=asyncio.subprocess.PIPE,
@@ -286,6 +337,7 @@ class AppServer:
                 limit=1024 * 1024,
             )
             self.reader = asyncio.create_task(self.read())
+            self.report("handshake")
             hello = await self.rpc(
                 "initialize",
                 {
@@ -298,10 +350,8 @@ class AppServer:
             if self.version != VERSION:
                 raise ValueError("codex_version")
             await self.send({"method": "initialized"})
-            verify_config(
-                (await self.rpc("config/read", {"includeLayers": False}))["config"]
-            )
-            await self.verify_features()
+            self.public_data["connected_at"] = now()
+            verify_route(await self.config())
             return self
         except BaseException:
             await self.close()
@@ -325,8 +375,13 @@ class AppServer:
             # Drain the killed child before waiting for asyncio to close the pipe.
             await self.proc.stdout.read()
             await self.proc.wait()
+            self.proc = None
+        if self.bridge:
+            await self.bridge.close()
+            self.bridge = None
         if self.directory:
             self.directory.cleanup()
+            self.directory = None
 
     async def send(self, obj):
         if self.failure:
@@ -378,11 +433,12 @@ class AppServer:
                 self.events.put_nowait(None)
 
     async def rpc(self, method, params, timeout=12):
+        self.last_rpc = method
         self.sequence += 1
         seq = self.sequence
         future = self.pending[seq] = asyncio.get_running_loop().create_future()
         try:
-            await self.send({"id": seq, "method": method, "params": params})
+            await self.send({"id": seq, "method": method, **({"params": params} if params is not None else {})})
             return await asyncio.wait_for(future, timeout)
         finally:
             self.pending.pop(seq, None)
@@ -407,7 +463,10 @@ class AppServer:
         return kind, account.get("planType"), owner
 
     async def discover(self):
+        self.report("account")
         kind, plan, self.account = await self.identity()
+        self.public_data.update(auth=kind or "signed_out", plan=plan)
+        self.report("models")
         models = []
         cursor = None
         for _ in range(8):
@@ -430,10 +489,12 @@ class AppServer:
                 break
         else:
             raise ValueError("codex_protocol")
+        self.public_data["models"] = models
         limits = ordinary_allowed = buckets = None
         reached = False
         if kind == "chatgpt":
             try:
+                self.report("limits")
                 usage = await self.rpc("account/rateLimits/read", {})
                 base = usage.get("rateLimits") or {}
                 limits = limits_view(base)
@@ -447,14 +508,16 @@ class AppServer:
                         name: limits_view(bucket) for name, bucket in by_id.items()
                     }
             except ValueError as exc:
-                if self.failure or str(exc) not in {"codex_transport"}:
+                if self.failure or str(exc) != "codex_transport":
                     raise
+                if self.route.mode != "direct":
+                    raise ValueError("codex_proxy_upstream") from exc
         reason = None if kind == "chatgpt" else "codex_login"
         if not models and not reason:
             reason = "codex_model"
         if ordinary_allowed is False or reached or exhausted(limits):
             reason = "codex_limits"
-        return {
+        self.public_data.update({
             "version": self.version,
             "auth": kind or "signed_out",
             "plan": plan,
@@ -463,7 +526,55 @@ class AppServer:
             "limit_buckets": buckets,
             "ordinary_usage_allowed": ordinary_allowed,
             "reason": reason,
-        }
+        })
+        return dict(self.public_data)
+
+    async def config(self):
+        return (await self.rpc("config/read", {"includeLayers": False}))["config"]
+
+    async def secure_config(self):
+        self.report("sandbox")
+        config = await self.config()
+        verify_config(config)
+        servers = config.get("mcp_servers") or {}
+        if not isinstance(servers, dict) or len(servers) > 32:
+            raise PolicyFailure("config.mcp_inventory")
+        if any(not isinstance(v,dict) for v in servers.values()):
+            raise PolicyFailure("config.mcp_inventory")
+        initialize_windows = False
+        if os.name == "nt":
+            status = (await self.rpc("windowsSandbox/readiness", None)).get("status")
+            initialize_windows = (status == "notConfigured" and not (config.get("windows") or {}).get("sandbox")
+                                  and not any(key in (config.get("features") or {}) for key in ("experimental_windows_sandbox", "enable_elevated_windows_sandbox")))
+            if status != "ready" and not initialize_windows:
+                raise PolicyFailure("windows.update_required" if status == "updateRequired" else "windows.not_ready")
+        if initialize_windows or any(v.get("enabled") is not False for v in servers.values()):
+            # TOML table overrides merge recursively. An empty table does not mask a user's tools.
+            # Restart only the isolated child with explicit per-registration overrides BEFORE thread/start.
+            if any(not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", name) for name in servers):
+                raise PolicyFailure("config.mcp_names")
+            account = self.account
+            await self.close()
+            self.reset_transport()
+            self.disabled_servers = tuple(sorted(servers))
+            self.restricted_windows = initialize_windows
+            await self.__aenter__()
+            self.report("sandbox")
+            config = await self.config()
+            verify_config(config)
+            servers = config.get("mcp_servers") or {}
+            if (set(servers) != set(self.disabled_servers)
+                or any(v.get("enabled") is not False for v in servers.values())):
+                raise PolicyFailure("config.mcp_enabled")
+            if account and (await self.identity())[2] != account:
+                raise ValueError("codex_account")
+            self.account = account
+        if initialize_windows:
+            status = (await self.rpc("windowsSandbox/readiness", None)).get("status")
+            if status != "ready":
+                raise PolicyFailure("windows.update_required" if status == "updateRequired" else "windows.not_ready")
+        await self.verify_features()
+        return set(servers)
 
     async def verify_features(self, thread=None):
         # The effective feature registry can differ from config/read. In 0.173.0
@@ -477,15 +588,19 @@ class AppServer:
                 {"threadId": thread, "limit": 100, "cursor": cursor},
             )
             for feature in page["data"]:
-                if feature["name"] in required and feature["enabled"] is False:
+                if feature["name"] in required:
+                    if feature["enabled"] is not False:
+                        raise PolicyFailure(("thread.feature." if thread else "effective.feature.") + feature["name"])
                     required.remove(feature["name"])
             cursor = page.get("nextCursor")
             if not cursor:
                 break
         if required or cursor:
-            raise ValueError("codex_policy")
+            raise PolicyFailure(("thread.feature." if thread else "effective.feature.") + (min(required) if required else "pagination"))
 
     async def open_thread(self, model, saved_thread=None, image=False):
+        self.verified_thread = None
+        disabled_servers = await self.secure_config()
         params = {
             "cwd": self.directory.name,
             "model": model,
@@ -512,27 +627,36 @@ class AppServer:
                     allowProviderModelFallback=False,
                 ),
             )
-        if (
-            reply.get("activePermissionProfile", {}).get("id") != PROFILE
-            or reply.get("sandbox") != {"type": "readOnly", "networkAccess": False}
-            or reply.get("approvalPolicy") != "never"
-            or reply.get("approvalsReviewer") != "user"
-            or reply.get("modelProvider") != "openai"
-            or reply.get("model") != model
-            or reply.get("instructionSources") != []
-            or Path(reply["cwd"]) != Path(self.directory.name)
-        ):
-            raise ValueError("codex_policy")
+        if (reply.get("activePermissionProfile") or {}).get("id") != PROFILE:
+            raise PolicyFailure("thread.profile")
+        expected = {"sandbox": {"type": "readOnly", "networkAccess": False}, "approvalPolicy":"never",
+                    "approvalsReviewer":"user","modelProvider":"openai","model":model,"instructionSources":[]}
+        for key, value in expected.items():
+            if reply.get(key) != value:
+                raise PolicyFailure("thread." + key)
+        try:
+            same_directory = Path(reply["cwd"]).samefile(self.directory.name)
+        except (OSError, KeyError, TypeError):
+            same_directory = False
+        if not same_directory:
+            raise PolicyFailure("thread.cwd")
         self.thread = reply["thread"]["id"]
         if saved_thread and self.thread != saved_thread:
             raise ValueError("codex_protocol")
         await self.verify_features(self.thread)
-        status = await self.rpc("mcpServerStatus/list", {"limit": 1})
-        if status["data"] or status.get("nextCursor"):
-            raise ValueError("codex_policy")
+        status = await self.rpc("mcpServerStatus/list", {"threadId": self.thread, "detail": "toolsAndAuthOnly", "limit": 64})
+        if status.get("nextCursor") or any(
+            row.get("name") not in disabled_servers or row.get("runtimeStatus") != "disabled"
+            or row.get("tools") != {} or row.get("resources") != [] or row.get("resourceTemplates") != []
+            for row in status["data"]
+        ):
+            raise PolicyFailure("thread.mcp_inventory")
+        self.verified_thread = self.thread
         return self.thread
 
     async def run_turn(self, prompt, effort, frame, check, progress, accepted):
+        if not self.thread or self.thread != self.verified_thread:
+            raise PolicyFailure("thread.unverified")
         inputs = [{"type": "text", "text": prompt}]
         params = {
             "threadId": self.thread,
