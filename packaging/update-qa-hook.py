@@ -97,6 +97,14 @@ def attach():
     RuntimePanel.display = display
 
 
+# A Start Menu recovery launch can receive Explorer's environment. Keep the
+# fixture paths inside the disposable QA package across that independent launch.
+config = Path(__file__).with_name("marvin-qa-paths.json")
+if __name__ != "__main__" and config.is_file():
+    paths = json.loads(config.read_bytes())
+    os.environ["MARVIN_QA_RELEASES"] = paths["release"]
+    os.environ["MARVIN_QA_EVIDENCE"] = paths["evidence"]
+
 # CPython processes site .pth before setting the arguments to -m. Arm only
 # when the packaged interpreter is inside a disposable QA installation.
 if os.environ.get("MARVIN_QA_RELEASES") and "marvinapp" in str(sys.executable).lower():
@@ -123,7 +131,9 @@ def instrument_worker(namespace):
             barrier("profile-gap")
 
     def rollback(txn, state):
-        if state["new"]["version"] == "v0.1.1-preview.1" and not (lab / "partial-install-continue").exists():
+        if state["new"]["version"] == "v0.1.1-preview.1" and not (lab / "automatic-rollback-continue").exists():
+            barrier("automatic-rollback")
+        if state["new"]["version"] == "v0.1.1-preview.2" and not (lab / "partial-install-continue").exists():
             barrier("partial-install")
         return original_rollback(txn, state)
 

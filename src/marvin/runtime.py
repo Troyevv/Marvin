@@ -660,9 +660,6 @@ async def verify_update_start(profile, windows, stores, state):
     if profile != update_tx.PROFILE or state["nonce"] != nonce or state["phase"] != "probe":
         raise RuntimeError("Неверная транзакция проверки запуска")
     txn = update_tx.WORK / state["id"]
-    status = await asyncio.to_thread(ipc.request, profile, "status")
-    if status != {"nonce": nonce}:
-        raise RuntimeError("Ошибка проверки IPC")
     await asyncio.to_thread(windows.open)
     for _ in range(300):
         if (txn / "panel-ready").is_file() and windows.is_alive():

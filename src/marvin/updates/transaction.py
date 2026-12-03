@@ -16,7 +16,7 @@ from zipfile import ZipFile
 
 import psutil
 import pysqlite3 as sql
-from PySide6.QtCore import QLockFile
+from PySide6.QtCore import QCoreApplication, QLockFile
 
 from marvin.core.config import prepare_profile
 from marvin.core.storage import SCHEMAS, Store, invalidate_restored_jobs, snapshot
@@ -583,6 +583,16 @@ def execute(txn, state):
                     raise UpdateError("Ответ новой версии не совпадает с параметрами транзакции")
                 if not set(SCHEMAS).issubset(ready["schemas"]):
                     raise UpdateError("Новая версия не подтвердила схемы хранилищ")
+                # Use the independent worker as the named-pipe peer. Qt's
+                # blocking reads can hold the GIL of a same-process server.
+                from marvin.core import ipc
+                try:
+                    reply = ipc.request(PROFILE, "status")
+                except (ConnectionError, FileNotFoundError):
+                    time.sleep(.15)
+                    continue
+                if reply != {"nonce": state["nonce"]}:
+                    raise UpdateError("Приложение не подтвердило готовность по IPC")
                 break
             time.sleep(0.15)
         else:
@@ -620,6 +630,7 @@ def finish_commit(txn, state):
 
 
 def worker():
+    application = QCoreApplication.instance() or QCoreApplication([])
     lock = QLockFile(str(WORK / "worker.lock"))
     lock.setStaleLockTime(0)
     if not lock.tryLock(0):
