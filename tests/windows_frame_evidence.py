@@ -154,7 +154,14 @@ def record(profile, output, assistant, peer_hwnd):
         port_probe.bind(("127.0.0.1", 0))
         port = port_probe.getsockname()[1]
     started = time.monotonic()
-    process = subprocess.Popen([sys.executable, "-I", "-m", "marvin", "--profile", str(profile), "--port", str(port)],
+    # The acceptance ZIP contains the shipped GUI launcher. It configures
+    # pythonw.exe for multiprocessing children, unlike a console "python -m marvin".
+    fixture = Path(__file__).resolve().parent
+    if fixture.name == "recording":
+        command = [str(fixture.parent / "Marvin.exe")]
+    else:
+        command = [sys.executable, "-I", "-m", "marvin"]
+    process = subprocess.Popen([*command, "--profile", str(profile), "--port", str(port)],
                                creationflags=subprocess.CREATE_NO_WINDOW)
     stop, ready = threading.Event(), threading.Event()
     camera = threading.Thread(target=film, args=(output / f"{assistant}.mp4", stop, ready))
@@ -381,6 +388,13 @@ def record(profile, output, assistant, peer_hwnd):
             finally:
                 animation[1] = saved
                 ctypes.windll.user32.SystemParametersInfoW(0x0049, 8, animation, 2)
+    except Exception:
+        front = win32gui.GetForegroundWindow()
+        if front:
+            info["foreground_on_failure"] = {"hwnd": front, "title": win32gui.GetWindowText(front),
+                                             "class": win32gui.GetClassName(front),
+                                             "pid": win32process.GetWindowThreadProcessId(front)[1]}
+        raise
     finally:
         stop.set()
         if camera.ident:
@@ -392,7 +406,18 @@ def record(profile, output, assistant, peer_hwnd):
             process.wait(20)
         finally:
             if process.poll() is None:
+                # The packaged EXE owns a bootstrap child and a separate UI.
+                # A failed IPC shutdown must not leave them on the next desktop.
+                try:
+                    children = psutil.Process(process.pid).children(recursive=True)
+                except psutil.NoSuchProcess:
+                    children = []
                 process.kill()
+                for child in reversed(children):
+                    try:
+                        child.kill()
+                    except psutil.NoSuchProcess:
+                        pass
                 process.wait()
 
 
