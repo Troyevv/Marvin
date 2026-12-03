@@ -17,7 +17,7 @@ from PIL import ImageGrab
 import win32api
 import win32con as wc
 import win32gui
-import win32process
+from pywinauto import Desktop
 
 from PySide6.QtCore import QCoreApplication
 from marvin.core import ipc
@@ -86,6 +86,7 @@ def record(profile, output, assistant):
                                creationflags=subprocess.CREATE_NO_WINDOW)
     stop, ready = threading.Event(), threading.Event()
     camera = threading.Thread(target=film, args=(output / f"{assistant}.mp4", stop, ready))
+    welcome = []
     info = {"os": platform.platform(), "monitors": [r[2] for r in win32api.EnumDisplayMonitors()]}
     try:
         def main_window():
@@ -107,12 +108,20 @@ def record(profile, output, assistant):
         # provisioning. Move it out of the way on this disposable desktop.
         for other in visible_windows():
             if win32gui.GetWindowText(other) == "Microsoft account":
-                win32gui.ShowWindow(other, wc.SW_MINIMIZE)
+                welcome.append(other)
+                win32gui.ShowWindow(other, wc.SW_HIDE)
         win32api.keybd_event(wc.VK_MENU, 0, 0, 0)
         win32api.keybd_event(wc.VK_MENU, 0, wc.KEYEVENTF_KEYUP, 0)
-        win32gui.SetForegroundWindow(hwnd)
-        win32gui.SetWindowPos(hwnd, wc.HWND_TOP, left + 50, top + 50,
+        ctypes.windll.user32.SetForegroundWindow(wintypes.HWND(hwnd))
+        win32gui.SetWindowPos(hwnd, wc.HWND_TOPMOST, left + 50, top + 50,
                               min(960, right-left-120), min(660, bottom-top-90), wc.SWP_SHOWWINDOW)
+        time.sleep(.6)
+        # A real caption click gives the app foreground activation. Drop the
+        # temporary test z-order before exercising the taskbar and shell.
+        click((left + 100, top + 72))
+        win32gui.SetWindowPos(hwnd, wc.HWND_NOTOPMOST, 0, 0, 0, 0,
+                              wc.SWP_NOSIZE | wc.SWP_NOMOVE)
+        time.sleep(.4)
         original = win32gui.GetWindowRect(hwnd)
         scale = info["dpi"] / 96
         def button(slot):
@@ -134,9 +143,28 @@ def record(profile, output, assistant):
         until(lambda: win32gui.IsIconic(hwnd))
         assert win32gui.IsWindowVisible(hwnd)
         time.sleep(.9)
-        win32gui.PostMessage(hwnd, wc.WM_SYSCOMMAND, wc.SC_RESTORE, 0)
+        taskbar = Desktop(backend="uia").window(class_name="Shell_TrayWnd")
+        button_names = []
+        task_button = None
+        for item in taskbar.descendants():
+            title = item.window_text()
+            if title:
+                button_names.append(title)
+            if assistant.casefold() in title.casefold() or "центр управления" in title.casefold():
+                task_button = item
+                break
+        info["taskbar_items"] = button_names
+        if task_button is None:
+            raise AssertionError("Marvin taskbar entry not found")
+        task_button.click_input()
+        info["taskbar_restore"] = True
         until(lambda: not win32gui.IsIconic(hwnd))
         time.sleep(.9)
+        chord(wc.VK_MENU, wc.VK_TAB)
+        until(lambda: win32gui.GetForegroundWindow() != hwnd)
+        chord(wc.VK_MENU, wc.VK_TAB)
+        until(lambda: win32gui.GetForegroundWindow() == hwnd)
+        info["alt_tab"] = True
         click(maximize)
         until(lambda: win32gui.GetWindowPlacement(hwnd)[1] == wc.SW_SHOWMAXIMIZED)
         time.sleep(.9)
@@ -169,6 +197,9 @@ def record(profile, output, assistant):
         assert info["shell_layout_observed"], "Snap flyout was not detected on this desktop"
     finally:
         stop.set()
+        for other in welcome:
+            if win32gui.IsWindow(other):
+                win32gui.ShowWindow(other, wc.SW_SHOWNOACTIVATE)
         if camera.ident:
             camera.join(15)
         print(json.dumps(info, ensure_ascii=True), flush=True)
@@ -188,6 +219,14 @@ if __name__ == "__main__":
     assert sys.getwindowsversion().product_type == 1 and sys.getwindowsversion().build >= 22000
     output = Path(sys.argv[1])
     output.mkdir(exist_ok=True, parents=True)
+    errors = []
     for assistant in ("marvin", "covas"):
         with tempfile.TemporaryDirectory() as tmp:
-            record(Path(tmp), output, assistant)
+            try:
+                record(Path(tmp), output, assistant)
+            except Exception as error:
+                import traceback
+                traceback.print_exc()
+                errors.append(error)
+    if errors:
+        raise ExceptionGroup("Windows shell evidence", errors)

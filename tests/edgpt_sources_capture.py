@@ -184,6 +184,10 @@ def main():
                 w.show()
                 app.processEvents()
                 w.finishStartup()
+                w.setMinimumWidth(1920)
+                w.setMinimumHeight(1080)
+                w.setMaximumWidth(1920)
+                w.setMaximumHeight(1080)
                 w.resize(1920, 1080)
                 for phase, data in states_by_phase.items():
                     p.display(data)

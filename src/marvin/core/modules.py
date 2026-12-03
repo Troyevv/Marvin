@@ -194,10 +194,6 @@ class Registry:
     async def _configure(self, name, running):
         if name not in self.modules:
             raise ValueError("unsupported")
-        if self.access and name in self.access.modules and not running:
-            await asyncio.to_thread(self.access.revoke_policy, name)
-            self.access.module(name, False)
-
         def save(db):
             db.execute(
                 "INSERT OR REPLACE INTO module_policy VALUES (?,?)",
@@ -205,8 +201,16 @@ class Registry:
             )
             audit(db, "module.enabled" if running else "module.disabled", name)
 
+        if not running:
+            result = await self.change(name, False)
+            try:
+                if self.access:
+                    await asyncio.to_thread(self.access.revoke_policy, name)
+            finally:
+                await asyncio.to_thread(self.core.run, save)
+            return result
         await asyncio.to_thread(self.core.run, save)
-        return await self.change(name, running)
+        return await self.change(name, True)
 
     async def change(self, name, running):
         module = self.modules[name]

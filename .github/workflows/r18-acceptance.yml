@@ -40,7 +40,7 @@ jobs:
           New-Item -ItemType Directory -Path $app
           tar.exe -xf Marvin-R1.8-Windows-x64.zip -C $app
           $python = Join-Path $app 'python/python.exe'
-          uv pip install --python $python --break-system-packages pillow imageio-ffmpeg
+          uv pip install --python $python --break-system-packages pillow imageio-ffmpeg pywinauto
           & $python -I tests/windows_frame_evidence.py "$env:RUNNER_TEMP/window-evidence"
       - if: always()
         uses: actions/upload-artifact@v4

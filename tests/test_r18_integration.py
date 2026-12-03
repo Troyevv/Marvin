@@ -40,7 +40,8 @@ class IntegratedProfile(unittest.TestCase):
                                       str(self.profile), "--port", str(port)], cwd=self.root,
                                      env=env, stdout=log, stderr=subprocess.STDOUT)
             try:
-                for _ in range(300):
+                deadline = time.monotonic() + 90
+                while time.monotonic() < deadline:
                     self.assertIsNone(child.poll(), "Runtime exited during startup")
                     try:
                         status = ipc.request(self.profile, "status")
@@ -49,7 +50,7 @@ class IntegratedProfile(unittest.TestCase):
                     else:
                         break
                 else:
-                    self.fail("Runtime did not publish its endpoint")
+                    self.fail("Runtime did not publish its endpoint: " + (self.root / "runtime-output.log").read_text(errors="replace")[-2500:])
                 with httpx.Client(base_url=f"http://127.0.0.1:{port}", trust_env=False) as client:
                     def tools():
                         reply = client.post("/mcp", headers={"Accept": "application/json, text/event-stream"},
@@ -61,7 +62,8 @@ class IntegratedProfile(unittest.TestCase):
             finally:
                 if child.poll() is None:
                     try:
-                        ipc.request(self.profile, "shutdown")
+                        if (self.profile / "instance.json").exists():
+                            ipc.request(self.profile, "shutdown")
                         child.wait(timeout=15)
                     finally:
                         if child.poll() is None:

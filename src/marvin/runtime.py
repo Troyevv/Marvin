@@ -472,7 +472,12 @@ async def run(profile, headless, port):
         app = gateway.streamable_http_app()
         for module in registry.modules.values():
             if not getattr(module, "registration_error", None):
-                app = module.wrap_mcp(app, gateway)
+                try:
+                    app = module.wrap_mcp(app, gateway)
+                except Exception as exc:
+                    module.registration_error = type(exc).__name__
+                    module.state, module.error = "degraded", module.registration_error
+                    access.module(module.manifest.name, False)
         server = uvicorn.Server(
             uvicorn.Config(
                 app, log_level="warning", access_log=False, timeout_graceful_shutdown=4

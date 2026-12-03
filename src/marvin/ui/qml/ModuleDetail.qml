@@ -134,6 +134,15 @@ ColumnLayout {
         Layout.fillWidth: true
         source: active ? "CodexPage.qml" : ""
     }
+    Repeater {
+        model: ["system", "desktop", "edgpt", "codex", "dot"].includes(shell.moduleId)
+               ? [] : panel.grants.filter(grant => grant.owner === shell.moduleId)
+        GrantRow {
+            required property var modelData
+            Layout.fillWidth: true
+            grantName: modelData.name
+        }
+    }
     DesktopPage {
         visible: desktop
         Layout.fillWidth: true
