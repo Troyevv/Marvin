@@ -194,6 +194,7 @@ class Registry:
     async def _configure(self, name, running):
         if name not in self.modules:
             raise ValueError("unsupported")
+
         def save(db):
             db.execute(
                 "INSERT OR REPLACE INTO module_policy VALUES (?,?)",

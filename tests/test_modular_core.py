@@ -119,3 +119,24 @@ class Registration(unittest.IsolatedAsyncioTestCase):
         await registry.change("example", True)
         with self.assertRaisesRegex(ValueError, "permission_denied"):
             access.require("example.read", epoch)
+
+    async def test_stop_even_when_policy_file_cannot_be_saved(self):
+        from contextlib import closing
+        from unittest.mock import patch
+        from marvin.core.modules import EventBus, Registry
+        from marvin.core.storage import Store
+
+        with tempfile.TemporaryDirectory() as temporary:
+            profile = Path(temporary)
+            access = LocalAccess(profile)
+            with closing(Store(profile, "core")) as core:
+                registry = Registry({"core": core}, EventBus(), access)
+                await registry.configure("desktop", True)
+                access.set_policy("image", "session")
+                with patch.object(access, "write_policy", side_effect=OSError("read-only")):
+                    with self.assertRaises(OSError):
+                        await registry.configure("desktop", False)
+                self.assertEqual(registry.modules["desktop"].state, "stopped")
+                self.assertFalse(registry.settings()["desktop"])
+                with self.assertRaises(ValueError):
+                    access.require("image")
