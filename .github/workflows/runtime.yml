@@ -91,7 +91,7 @@ jobs:
           name: transport-${{ runner.os }}-${{ matrix.client }}
           path: ${{ runner.temp }}/transport
           if-no-files-found: warn
-      - name: Capture seven Codex states in both native Windows profiles
+      - name: Capture Codex states and diagnostics in both native Windows profiles
         if: runner.os == 'Windows' && matrix.client == '0.0.21'
         working-directory: 'Marvin исходники'
         env:

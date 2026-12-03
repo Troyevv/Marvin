@@ -7,13 +7,14 @@ Item {
     property color color: Theme.muted
     implicitWidth: 20
     implicitHeight: 20
+    readonly property real rasterScale: symbol === "codex-folio" ? Math.max(1, (panel.preferences.scale || 100) / 100) : 1
     IconImage {
         anchors.fill: parent
         source: glyph.symbol ? Qt.resolvedUrl("icons/" + glyph.symbol + ".svg") : ""
         mipmap: true
         color: glyph.color
-        sourceSize.width: Math.ceil(width * Screen.devicePixelRatio)
-        sourceSize.height: Math.ceil(height * Screen.devicePixelRatio)
+        sourceSize.width: Math.ceil(width * Screen.devicePixelRatio * glyph.rasterScale)
+        sourceSize.height: Math.ceil(height * Screen.devicePixelRatio * glyph.rasterScale)
         fillMode: Image.PreserveAspectFit
     }
 }

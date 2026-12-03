@@ -27,6 +27,7 @@ class Capture(AdapterTests):
         destination = Path(os.environ["MARVIN_CODEX_CAPTURES"])
         destination.mkdir(parents=True, exist_ok=True)
         snapshots = []
+        (self.root / "visual-quota").touch()
 
         async def collect(label):
             snap = await module.page()
@@ -65,12 +66,21 @@ class Capture(AdapterTests):
         await collect("05-completed")
         self.scenario = "crash"
         await self.finish(
-            await module.submit("capture-interrupt", "Тест потери соединения")
+            await module.submit(
+                "capture-interrupt",
+                "Тест потери соединения",
+                session=ticket["session_id"],
+            )
         )
         await collect("06-interrupted")
         self.scenario = "quota"
         await self.finish(await module.submit("capture-quota", "Тест лимита"))
         await collect("07-error")
+
+        def save(win, profile, label):
+            shot = win.grabWindow()
+            self.assertEqual((shot.width(), shot.height()), (1920, 1080))
+            self.assertTrue(shot.save(str(destination / f"{profile}-{label}.png")))
 
         for label, health, snap, details in snapshots:
 
@@ -112,11 +122,13 @@ class Capture(AdapterTests):
                         # Deliver an IPC refresh as on the panel's next polling tick.
                         page.load()
                         QTest.qWait(250)
-                        shot = win.grabWindow()
-                        self.assertEqual((shot.width(), shot.height()), (1920, 1080))
-                        self.assertTrue(
-                            shot.save(str(destination / f"{profile}-{label}.png"))
-                        )
+                        save(win, profile, label)
+                        if label == "07-error":
+                            diagnostic = visual_item(win, "codexTaskDetails")
+                            diagnostic.setProperty("expanded", True)
+                            QTest.qWait(240)
+                            save(win, profile, "08-diagnostics")
+                            diagnostic.setProperty("expanded", False)
                 finally:
                     p.close()
 

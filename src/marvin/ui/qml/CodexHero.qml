@@ -44,7 +44,7 @@ Rectangle {
                 RowLayout {
                     spacing: 8
                     Rectangle { implicitWidth: 7; implicitHeight: 7; radius: 4; color: hero.stateInk }
-                    Txt { text: "КАНАЛ АНАЛИЗА"; size: 12; font.letterSpacing: 1.8; strong: true; color: hero.ink }
+                    Txt { text: "OPENAI CODEX  /  КАНАЛ АНАЛИЗА"; size: 12; font.letterSpacing: 1.15; strong: true; color: hero.ink }
                 }
                 Txt { Layout.fillWidth: true; text: hero.headline; size: hero.width > 620 ? 31 : 24; strong: true }
                 Txt { Layout.fillWidth: true; text: hero.summary; color: Theme.muted; size: 15 }
@@ -64,7 +64,7 @@ Rectangle {
             uniformCellWidths: true; columnSpacing: 10; rowSpacing: 8
             Repeater {
                 model: [
-                    {label:"Исполнитель", value:"OpenAI Codex", glyph:"circuitry"},
+                    {label:"App Server", value:hero.snapshot.version ? hero.snapshot.version + (hero.available ? " · готов" : " · обнаружен") : hero.moduleOn ? "Нет сведений" : "Выключен", glyph:"codex-folio"},
                     {label:"Авторизация", value:hero.hasLogin ? "ChatGPT" + (hero.snapshot.plan ? " · " + hero.snapshot.plan : "") : hero.snapshot.auth === "signed_out" ? "Требуется вход" : "Нет сведений", glyph:"key"},
                     {label:"Канал ответа", value:hero.active ? (hero.snapshot.partial ? "Идёт передача" : "Ожидание") : "Нет передачи", glyph:"pulse"}
                 ]

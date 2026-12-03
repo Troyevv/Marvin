@@ -11,13 +11,24 @@ GridLayout {
     property int before: 0
     property int modelOffset: 0
     property string taskId: ""
-    readonly property var catalog: snapshot.models || []
+    property var catalog: []
     readonly property var names: ["Автовыбор"].concat(catalog.map(m => m.id))
     readonly property string chosenModel: snapshot.selection?.model || ""
     readonly property var chosen: catalog.find(m => chosenModel ? m.id === chosenModel : m.default) || ({})
-    readonly property var levels: ["По умолчанию"].concat(chosen.efforts || [])
+    readonly property var efforts: ["", ...(chosen.efforts || [])]
+    readonly property var levels: efforts.map(e => ({"":"По умолчанию", none:"Без рассуждения", minimal:"Минимальный",
+        low:"Низкий", medium:"Средний", high:"Высокий", xhigh:"Очень высокий"})[e] || e)
+    readonly property var limitGroups: Object.entries(snapshot.limit_buckets || {}).filter(pair => pair[1] && Object.keys(pair[1]).length)
     readonly property bool enabledModule: shell.modules.some(m => m.name === "codex" && m.state === "running")
     property var tasks: []
+    readonly property var sessions: {
+        const grouped = new Map()
+        for (const task of tasks) {
+            if (!grouped.has(task.session_id)) grouped.set(task.session_id, [])
+            grouped.get(task.session_id).push(task)
+        }
+        return Array.from(grouped, ([session, rows]) => ({session, rows}))
+    }
     readonly property var latest: tasks[0] || ({})
     readonly property string focusId: taskId || snapshot.active || latest.id || ""
     readonly property var row: tasks.find(t => t.id === focusId) || ({})
@@ -57,6 +68,8 @@ GridLayout {
             if ((value.before || 0) !== page.before || (value.model_offset || 0) !== page.modelOffset) return
             const rows = value.tasks || []
             if (JSON.stringify(page.tasks) !== JSON.stringify(rows)) page.tasks = rows
+            const models = value.models || []
+            if (JSON.stringify(page.catalog) !== JSON.stringify(models)) page.catalog = models
             page.snapshot = value
         }
         function onCodexTaskReady(value) { if (value.task_id === page.focusId) page.selected = value }
@@ -75,7 +88,7 @@ GridLayout {
             Layout.fillWidth: true; spacing: 12
             RowLayout {
                 Layout.fillWidth: true; spacing: 10
-                Glyph { symbol: page.focusId ? page.icon(page.resultState) : "chat-text"; color: page.focusId ? page.tone(page.resultState) : page.ink; Layout.preferredWidth: 22; Layout.preferredHeight: 22 }
+                Glyph { symbol: page.focusId ? page.icon(page.resultState) : "codex-folio"; color: page.focusId ? page.tone(page.resultState) : page.ink; Layout.preferredWidth: 22; Layout.preferredHeight: 22 }
                 Txt {
                     Layout.fillWidth: true; strong: true; size: 20
                     text: !page.focusId ? "Ответ Codex" : page.streaming ? "Прямой ответ" : page.problem ? "Диагностика задачи" : "Ответ задачи"
@@ -122,17 +135,27 @@ GridLayout {
                     }
                 }
             }
-            Txt {
-                Layout.fillWidth: true; visible: !!page.focusId; color: Theme.muted; size: 13
-                text: [page.row.session_id ? "Сессия " + page.row.session_id.slice(0,8) : "",
-                       page.row.updated ? Theme.observationTime(page.row.updated) : ""].filter(Boolean).join("   ·   ")
+            RowLayout {
+                Layout.fillWidth: true; visible: !!page.focusId
+                Txt {
+                    Layout.fillWidth: true; color: Theme.muted; size: 13
+                    text: [page.detail.input_mode === "image" ? "Изображение" : page.detail.input_mode === "text" ? "Текст" : "",
+                           page.detail.model || "", page.row.updated ? Theme.observationTime(page.row.updated) : ""].filter(Boolean).join("   ·   ")
+                }
+            }
+            Disclosure {
+                objectName: "codexTaskDetails"
+                Layout.fillWidth: true; visible: !!page.focusId; title: "Данные задачи"
+                Pair { Layout.fillWidth: true; label: "Задача"; value: page.focusId }
+                Pair { Layout.fillWidth: true; label: "Сессия"; value: page.row.session_id || "Нет сведений" }
+                Pair { Layout.fillWidth: true; visible: !!page.detail.error; label: "Код диагностики"; value: page.detail.error || "" }
             }
         }
         ColumnLayout {
             Layout.fillWidth: true; spacing: 6
             RowLayout {
                 Layout.fillWidth: true
-                Txt { Layout.fillWidth: true; text: "История задач"; size: 20; strong: true }
+                Txt { Layout.fillWidth: true; text: "Задачи и сессии"; size: 20; strong: true }
                 Glyph { symbol: "clock-counter-clockwise"; color: Theme.muted; Layout.preferredWidth: 19; Layout.preferredHeight: 19 }
             }
             Txt {
@@ -140,30 +163,43 @@ GridLayout {
                 text: "В этом профиле ещё нет задач Codex."
             }
             Repeater {
-                model: page.tasks
-                MarvinButton {
+                model: page.sessions
+                ColumnLayout {
                     required property var modelData
-                    readonly property bool picked: page.focusId === modelData.id
-                    Layout.fillWidth: true; implicitHeight: Math.max(50, contentItem.implicitHeight + 14)
-                    objectName: "codexTask-" + modelData.id
-                    Accessible.name: "Открыть задачу " + Theme.status(modelData.state) + ", сессия " + modelData.session_id.slice(0,8)
-                    selected: picked; variant: "ghost"
-                    onClicked: page.openTask(modelData.id)
-                    contentItem: RowLayout {
-                        spacing: 12
-                        Glyph { symbol: page.icon(modelData.state); color: page.tone(modelData.state); Layout.preferredWidth: 19; Layout.preferredHeight: 19 }
-                        ColumnLayout {
-                            Layout.fillWidth: true; spacing: 2
-                            Txt { Layout.fillWidth: true; text: Theme.status(modelData.state); strong: true; size: 15 }
-                            Txt { Layout.fillWidth: true; text: "Сессия " + modelData.session_id.slice(0,8); color: Theme.muted; size: 13 }
-                        }
-                        Txt { text: Theme.observationTime(modelData.updated); color: Theme.muted; size: 13 }
-                        Glyph { symbol: "caret-right"; color: picked ? page.ink : Theme.muted; Layout.preferredWidth: 16; Layout.preferredHeight: 16 }
+                    Layout.fillWidth: true; spacing: 5
+                    RowLayout {
+                        Layout.fillWidth: true; Layout.topMargin: 5; spacing: 7
+                        Glyph { symbol: "codex-folio"; color: page.ink; Layout.preferredWidth: 15; Layout.preferredHeight: 15 }
+                        Txt { text: "Сессия " + modelData.session.slice(0, 8); size: 13; color: Theme.muted }
+                        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.border }
                     }
-                    background: Rectangle {
-                        radius: 7
-                        color: parent.hovered ? Theme.hover : parent.picked ? Theme.selected : Theme.surface
-                        border.color: parent.visualFocus ? Theme.blue : parent.picked ? page.ink : Theme.border
+                    Repeater {
+                        model: modelData.rows
+                        MarvinButton {
+                            required property var modelData
+                            readonly property bool picked: page.focusId === modelData.id
+                            Layout.fillWidth: true; implicitHeight: Math.max(50, contentItem.implicitHeight + 14)
+                            objectName: "codexTask-" + modelData.id
+                            Accessible.name: "Открыть задачу " + Theme.status(modelData.state) + ", сессия " + modelData.session_id.slice(0,8)
+                            selected: picked; variant: "ghost"
+                            onClicked: page.openTask(modelData.id)
+                            contentItem: RowLayout {
+                                spacing: 12
+                                Glyph { symbol: page.icon(modelData.state); color: page.tone(modelData.state); Layout.preferredWidth: 19; Layout.preferredHeight: 19 }
+                                ColumnLayout {
+                                    Layout.fillWidth: true; spacing: 2
+                                    Txt { Layout.fillWidth: true; text: Theme.status(modelData.state); strong: true; size: 15 }
+                                    Txt { Layout.fillWidth: true; text: "Запрос " + modelData.id.slice(0,8); color: Theme.muted; size: 13 }
+                                }
+                                Txt { text: Theme.observationTime(modelData.updated); color: Theme.muted; size: 13 }
+                                Glyph { symbol: "caret-right"; color: picked ? page.ink : Theme.muted; Layout.preferredWidth: 16; Layout.preferredHeight: 16 }
+                            }
+                            background: Rectangle {
+                                radius: 7
+                                color: parent.hovered ? Theme.hover : parent.picked ? Theme.selected : Theme.surface
+                                border.color: parent.visualFocus ? Theme.blue : parent.picked ? page.ink : Theme.border
+                            }
+                        }
                     }
                 }
             }
@@ -182,28 +218,43 @@ GridLayout {
             Layout.fillWidth: true
             RowLayout {
                 Layout.fillWidth: true
-                Txt { Layout.fillWidth: true; text: "Подключение"; strong: true; size: 19 }
+                Txt { Layout.fillWidth: true; text: "Лимиты подписки"; strong: true; size: 19 }
                 MarvinButton {
                     objectName: "codexRefresh"; text: "Проверить"; glyph: "arrows-clockwise"; enabled: page.enabledModule
                     onClicked: panel.refreshCodex()
                 }
             }
-            Pair { Layout.fillWidth: true; label: "App Server"; value: page.snapshot.version || "Нет сведений" }
-            Pair { Layout.fillWidth: true; label: "Последняя проверка"; value: Theme.observationTime(page.snapshot.observed_at) }
-            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.border }
-            Txt { text: "Квота подписки"; strong: true; size: 16 }
+            Txt { Layout.fillWidth: true; color: Theme.muted; size: 13; text: page.snapshot.observed_at ? "Проверено " + Theme.observationTime(page.snapshot.observed_at) : "Проверка ещё не выполнена" }
             Repeater {
                 model: Object.entries(page.snapshot.limits || {})
-                ColumnLayout {
+                CodexQuota {
                     required property var modelData
-                    readonly property var used: modelData[1].usedPercent
-                    Layout.fillWidth: true; spacing: 5
-                    Pair { Layout.fillWidth: true; label: modelData[0] === "primary" ? "Основное окно" : "Дополнительное окно"; value: used == null ? "Неизвестно" : used + "% использовано" }
-                    Bar { visible: used != null; Layout.fillWidth: true; value: used ?? 0; ink: used >= 100 ? Theme.danger : page.ink }
-                    Txt { visible: !!modelData[1].resetsAt; Layout.fillWidth: true; color: Theme.muted; size: 13; text: "Сброс " + Theme.observationTime(modelData[1].resetsAt * 1000) }
+                    Layout.fillWidth: true
+                    label: modelData[0] === "primary" ? "Основное окно" : "Дополнительное окно"
+                    window: modelData[1]
                 }
             }
-            Txt { Layout.fillWidth: true; visible: !Object.keys(page.snapshot.limits || {}).length; text: "Данных о лимитах нет"; color: Theme.muted; size: 14 }
+            Txt { Layout.fillWidth: true; visible: !Object.keys(page.snapshot.limits || {}).length && !page.limitGroups.length; text: "Данных о лимитах нет"; color: Theme.muted; size: 14 }
+            Disclosure {
+                Layout.fillWidth: true; title: "Лимиты по категориям"; visible: page.limitGroups.length > 0
+                Repeater {
+                    model: page.limitGroups
+                    ColumnLayout {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        Txt { Layout.fillWidth: true; text: modelData[0]; strong: true }
+                        Repeater {
+                            model: Object.entries(modelData[1])
+                            CodexQuota {
+                                required property var modelData
+                                Layout.fillWidth: true
+                                label: modelData[0] === "primary" ? "Основное окно" : "Дополнительное окно"
+                                window: modelData[1]
+                            }
+                        }
+                    }
+                }
+            }
         }
         Card {
             Layout.fillWidth: true
@@ -222,18 +273,35 @@ GridLayout {
                 MarvinButton { visible: page.modelOffset > 0; text: "Назад"; variant: "link"; onClicked: { page.modelOffset -= 16; page.load() } }
                 MarvinButton { visible: !!page.snapshot.more_models; text: "Ещё модели"; variant: "link"; onClicked: { page.modelOffset += 16; page.load() } }
             }
-            SettingRow {
-                Layout.fillWidth: true; title: "Уровень рассуждения"
-                Choice {
-                    objectName: "codexEffort"; Accessible.name: "Уровень рассуждения"
-                    model: page.levels; enabled: page.enabledModule && page.levels.length > 1
-                    currentIndex: Math.max(0, page.levels.indexOf(page.snapshot.selection?.effort || ""))
-                    onActivated: i => panel.chooseCodex(page.chosenModel, i ? page.levels[i] : "")
+            Txt { Layout.fillWidth: true; text: "Уровень рассуждения"; strong: true }
+            Flow {
+                objectName: "codexEffort"
+                Layout.fillWidth: true; Layout.preferredHeight: childrenRect.height
+                visible: page.efforts.length > 1; spacing: 6
+                Repeater {
+                    model: page.efforts
+                    MarvinButton {
+                        required property int index
+                        required property string modelData
+                        objectName: "codexEffort-" + index
+                        text: page.levels[index]; typeSize: 13; implicitHeight: 32
+                        selected: modelData === (page.snapshot.selection?.effort || "")
+                        glyph: selected ? "check" : ""
+                        enabled: page.enabledModule
+                        Accessible.role: Accessible.RadioButton
+                        Accessible.checked: selected
+                        Accessible.name: "Уровень рассуждения · " + text
+                        onClicked: panel.chooseCodex(page.chosenModel, modelData)
+                    }
                 }
+            }
+            Txt {
+                Layout.fillWidth: true; visible: page.efforts.length <= 1; color: Theme.muted; size: 14
+                text: "Данных об уровнях рассуждения нет"
             }
             Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.border }
             Txt { text: "Разрешения"; strong: true; size: 16 }
-            GrantRow { Layout.fillWidth: true; grantName: "codex" }
+            CodexGrant { Layout.fillWidth: true }
             GrantRow { Layout.fillWidth: true; grantName: "image"; description: "Для передачи каждого PNG потребуется локальное согласие." }
             Pair { Layout.fillWidth: true; label: "Анализ одного кадра"; value: page.snapshot.vision?.ready ? "Доступен" : page.snapshot.vision?.reason === "codex_model" ? "Нужна модель с поддержкой изображений" : "Недоступен" }
         }

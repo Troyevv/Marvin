@@ -164,14 +164,18 @@ def check():
                 QTest.qWait(50)
                 assert "Требуется вход в ChatGPT" in visible_text(page)
                 active, previous_task = uuid4().hex, uuid4().hex
+                codex_session = uuid4().hex
                 tasks = [
-                    {"id": active, "state": "running", "session_id": uuid4().hex},
-                    {"id": previous_task, "state": "succeeded", "session_id": uuid4().hex},
+                    {"id": active, "state": "running", "session_id": codex_session},
+                    {"id": previous_task, "state": "succeeded", "session_id": codex_session},
                 ]
                 update = {
                     "ready": True,
                     "active": active,
                     "partial": "Начало ответа",
+                    "models": [{"id": "test-provider", "default": True, "efforts": ["high"]}],
+                    "limits": {"primary": {"usedPercent": 0, "windowDurationMins": 60}},
+                    "limit_buckets": {"other": {"secondary": {"usedPercent": 100}}},
                     "tasks": tasks,
                 }
                 p.codexPageReady.emit(update)
@@ -179,6 +183,13 @@ def check():
                 assert visual_item(w, "codexOutput").property("text") == "Начало ответа"
                 w.resize(1920, 1080)
                 QTest.qWait(70)
+                assert visible_text(page).count("Сессия " + codex_session[:8]) == 1
+                assert "Время сброса не предоставлено" in visible_text(page)
+                assert visible_text(page).count("0%") == 1
+                with patch.object(p, "request") as requests:
+                    click(w, "codexEffort-1")
+                    assert any(call.args[:2] == ("codex_selection", {"model": "", "effort": "high"})
+                               for call in requests.call_args_list)
                 signal = visual_item(w, "codexActivity")
                 p.preference("animations", False)
                 assert not signal.property("moving")

@@ -489,7 +489,7 @@ class Codex(Module):
             result = {"text": result["text"]}
         if result and not local:
             result["rich_response"] = display_result(result["text"]).model_dump()
-        return {
+        view = {
             "task_id": task,
             "session_id": row["session"] if row else None,
             "state": job["state"],
@@ -500,6 +500,11 @@ class Codex(Module):
             if self.active and self.active.id == task
             else None,
         }
+        if local and row:
+            view.update(
+                model=row["model"], input_mode="image" if row["image"] else "text"
+            )
+        return view
 
     async def page(self, before=0, model_offset=0):
         if self.reason() == "codex_stale":

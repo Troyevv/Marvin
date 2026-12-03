@@ -87,6 +87,11 @@ Window {
         RowLayout {
             id: header
             Layout.fillWidth: true
+            Glyph {
+                visible: dialog.d.recipient === "codex" || dialog.d.jobKind === "codex" || dialog.d.module === "codex"
+                symbol: "codex-folio"; color: Theme.moduleStyle("codex").ink
+                Layout.preferredWidth: 32; Layout.preferredHeight: 32
+            }
             ColumnLayout {
                 Layout.fillWidth: true
                 Txt {
@@ -196,7 +201,7 @@ Window {
                     SectionTitle {
                         Layout.fillWidth: true
                         title: Theme.job(dialog.d.jobKind || "")
-                        glyph: dialog.d.jobKind === "backup" ? "database" : "hard-drives"
+                        glyph: dialog.d.jobKind === "codex" ? "codex-folio" : dialog.d.jobKind === "backup" ? "database" : "hard-drives"
                     }
                     GridLayout {
                         Layout.fillWidth: true
@@ -211,6 +216,7 @@ Window {
                         }
                         Fact {
                             Layout.fillWidth: true
+                            visible: dialog.d.jobKind !== "codex"
                             label: "Завершено шагов"
                             value: (dialog.d.checkpoint || 0) + " / " + (dialog.d.total || 0)
                             glyph: "list-checks"
@@ -218,6 +224,7 @@ Window {
                     }
                     Bar {
                         Layout.fillWidth: true
+                        visible: dialog.d.jobKind !== "codex"
                         value: 100 * (dialog.d.checkpoint || 0) / Math.max(1, dialog.d.total || 0)
                     }
                     Repeater {

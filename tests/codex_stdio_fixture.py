@@ -93,12 +93,26 @@ for line in sys.stdin:
                 }
             ]
         }
+        if (path / "visual-quota").exists():
+            result["data"][0]["supportedReasoningEfforts"] = [
+                {"reasoningEffort": level} for level in ("low", "medium", "high")
+            ]
     elif method == "account/rateLimits/read":
         result = {
             "rateLimits": {
                 "primary": {"usedPercent": 100 if scenario == "quota" else 12}
             }
         }
+        if (path / "visual-quota").exists():
+            instant = int(time.time())
+            result["rateLimits"]["primary"].update(
+                windowDurationMins=300, resetsAt=instant + 7200
+            )
+            result["rateLimits"]["secondary"] = {
+                "usedPercent": 38,
+                "windowDurationMins": 10080,
+                "resetsAt": instant + 345600,
+            }
     elif method == "mcpServerStatus/list":
         result = {"data": []}
     elif method in {"thread/start", "thread/resume"}:
@@ -142,7 +156,10 @@ for line in sys.stdin:
         partial = "partial"
         if scenario == "visual-stream":
             partial = "Оба текста называют получателя изображения и требуют согласия на передачу."
-            answer = partial + "\n\nВо втором тексте указан формат PNG. Это позволяет понять, какой именно файл будет отправлен."
+            answer = (
+                partial
+                + "\n\nВо втором тексте указан формат PNG. Это позволяет понять, какой именно файл будет отправлен."
+            )
         event("item/agentMessage/delta", dict(address, itemId="msg", delta=partial))
         if scenario == "wait":
             continue
@@ -150,7 +167,9 @@ for line in sys.stdin:
             deadline = time.monotonic() + 5
             while not (path / "finish-stream").exists():
                 if time.monotonic() >= deadline:
-                    raise TimeoutError("capture did not acknowledge the partial response")
+                    raise TimeoutError(
+                        "capture did not acknowledge the partial response"
+                    )
                 time.sleep(0.02)
         if len(params["input"]) == 2:
             image = params["input"][1]
