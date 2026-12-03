@@ -372,8 +372,9 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
         self.service.configure({"allowed": ["projects", "system", "tasks"]})
         self.assertEqual(await read(), {"report": None, "revision": None})
         t = datetime.now(UTC) - timedelta(minutes=3)
-        self.store.run(lambda db: append(db, event_id="sample", category="system", kind="cpu", source="test",
-                       severity="info", observed=t.timestamp(), summary="original"))
+        with patch("marvin.dot.service.time.time", return_value=t.timestamp()):
+            self.store.run(lambda db: append(db, event_id="sample", category="system", kind="cpu", source="test",
+                           severity="info", observed=t.timestamp(), summary="original"))
         unchanged = card("system", "restricted contents", t) | {
             "event_ids": ["sample"], "links": [{"label": "source", "url": "https://example.org/evidence"}],
             "rich_response": {"version": 1, "blocks": [{"type":"markdown", "text":"**original**"}]}}
@@ -385,8 +386,12 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(original_card["links"], unchanged["links"])
         self.assertEqual(original_card["rich_response"]["blocks"][0]["text"], "**original**")
         original_samples = self.service.local_snapshot()["report"]["cards"][0]["observations"]
-        self.store.run(lambda db: append(db, event_id="sample", revision=2, category="system", kind="cpu",
-                       source="test", severity="info", observed=time.time(), summary="newer sample"))
+        # Legacy receipts and journal arrivals are wall times. Give the fixture
+        # distinct instants even on hosts whose clock ticks span both writes.
+        later_arrival = time.time() + 1
+        with patch("marvin.dot.service.time.time", return_value=later_arrival):
+            self.store.run(lambda db: append(db, event_id="sample", revision=2, category="system", kind="cpu",
+                           source="test", severity="info", observed=later_arrival, summary="newer sample"))
         # Simulate an older installation that had not materialized evidence per edition.
         self.store.run(lambda db: db.execute("UPDATE briefings SET observation_limits=NULL WHERE id='initial'"))
         self.assertEqual(self.service.local_snapshot()["report"]["cards"][0]["observations"], original_samples)

@@ -425,7 +425,7 @@ class Service:
                             # Upgrade a historical edition only where retained evidence
                             # still matches its frozen sample, including its lifetime.
                             if any("event_id" not in sample for sample in saved):
-                                resolved = observation_limits(db, [card], received_by=datetime.fromisoformat(row["received"]).timestamp())[card["category"]]
+                                resolved = observation_limits(db, [card])[card["category"]]
                                 changed = False
                                 for old, new in zip(saved, resolved):
                                     if ("event_id" not in old and "event_id" in new and
