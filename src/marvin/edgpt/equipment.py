@@ -2,6 +2,7 @@
 
 from collections import Counter
 
+from .tracking import invalidate_route
 from .values import identifier, records, select
 
 MODULE_FIELDS = "Slot Item On Priority Health Value AmmoInClip AmmoInHopper Engineering"
@@ -38,14 +39,30 @@ def ships(e, d):
             return
         e.vehicle = "Ship" if e.ship else None
         e.save_pilot()
+        if a.startswith("Shipyard"):
+            for field in ("SellShipID", "ShipID"):
+                if key := identifier(d.get(field)):
+                    e.remove("fleet", key=key)
+            if key := identifier(d.get("StoreShipID")):
+                e.put(
+                    "fleet",
+                    {
+                        "ShipType": d.get("StoreOldShip"),
+                        "MarketID": d.get("MarketID"),
+                        "SystemAddress": e.system,
+                    },
+                    key=key,
+                )
         if e.ship:
             info = select(
                 d,
                 "Ship ShipType ShipName ShipIdent HullValue ModulesValue HullHealth UnladenMass "
                 "FuelCapacity MaxJumpRange Rebuy CargoCapacity",
             )
-            e.put("ships", e.get("ships", key=e.ship) | info, key=e.ship)
+            e.put("ships", info, key=e.ship, merge=a != "Loadout")
         if previous != e.ship:
+            if previous is not None:
+                invalidate_route(e, "ship_changed")
             e.record("ships", {"previous_ship_id": previous, "ship_id": e.ship}, e.ship)
     if a in {
         "LaunchSRV",
@@ -78,6 +95,15 @@ def ships(e, d):
         }[a]
         if a == "Embark" and (d.get("Taxi") or d.get("Multicrew")):
             e.vehicle = "Taxi" if d.get("Taxi") else "Multicrew"
+        if a == "Embark" and not (d.get("SRV") or d.get("Taxi") or d.get("Multicrew")):
+            e.ship = identifier(d.get("ID", e.ship))
+        if e.ship and e.vehicle == "SRV" and a.startswith("Launch"):
+            container = "cargo/" + e.ship + "/SRV"
+            e.db.execute(
+                "DELETE FROM stock WHERE edition=? AND scope=? AND container=?",
+                (*e.base, container),
+            )
+            e.remove("stock_snapshot", key=container)
         e.save_pilot()
     if a == "StoredShips" and all(
         isinstance(d.get(k), list) for k in ("ShipsHere", "ShipsRemote")
@@ -212,8 +238,15 @@ def engineering(e, d):
             old = e.get("modules", e.ship, slot)
             module = d.get("Module")
             if module and old.get("Item") != module:
-                old = {"Slot": slot, "Item": module}
-            e.put("modules", old | {"Engineering": info}, e.ship, slot)
+                e.put(
+                    "modules",
+                    {"Slot": slot, "Item": module, "Engineering": info},
+                    e.ship,
+                    slot,
+                    "partial",
+                )
+            else:
+                e.put("modules", {"Engineering": info}, e.ship, slot, merge=True)
             e.record("configuration", info, e.ship)
 
 
@@ -236,6 +269,7 @@ def snapshot(e, container, items):
             (*e.base, container, name, count, e.seq),
         )
     e.put("stock_snapshot", {"items": len(counts)}, key=container)
+    e.record("inventory", {"counts": dict(counts), "snapshot_seq": e.seq}, container)
 
 
 def delta(e, container, name, quantity, sign=1):
@@ -258,6 +292,11 @@ def delta(e, container, name, quantity, sign=1):
     e.db.execute(
         "INSERT OR REPLACE INTO stock VALUES(?,?,?,?,?,?,?)",
         (*e.base, container, name, count, net, e.seq),
+    )
+    e.record(
+        "inventory",
+        {"container": container, "item": name, "delta": change, "count": count},
+        container + "/" + name,
     )
 
 
@@ -305,7 +344,7 @@ def inventory(e, d):
         if group:
             for item in records(d, group):
                 material_delta(e, item, 1 if a == "MissionCompleted" else -1)
-        elif d.get("Type") == "Materials":
+        elif str(d.get("Type", "")).casefold() == "materials":
             material_delta(e, d, -1)
     elif a in {"Backpack", "BackpackMaterials", "ShipLocker", "ShipLockerMaterials"}:
         if all(isinstance(d.get(k), list) for k in MICRO):
@@ -377,7 +416,29 @@ def inventory(e, d):
                     "SuitID Name SuitName SuitMods SuitModuleID Class WeaponMods LoadoutName Modules "
                     "SlotName ModuleName",
                 )
-                e.put(kind, e.get(kind, key=key) | info, key=key)
+                if a in {"LoadoutEquipModule", "LoadoutRemoveModule"}:
+                    prior = e.get(kind, key=key)
+                    slot = d.get("SlotName")
+                    modules = [
+                        i
+                        for i in records(prior, "Modules")
+                        if i.get("SlotName") != slot
+                    ]
+                    if a == "LoadoutEquipModule":
+                        modules.append(
+                            select(
+                                d, "SlotName ModuleName SuitModuleID Class WeaponMods"
+                            )
+                        )
+                    e.put(
+                        kind,
+                        {"Modules": modules},
+                        key=key,
+                        merge=True,
+                        quality="known" if "Modules" in prior else "partial",
+                    )
+                else:
+                    e.put(kind, info, key=key, merge="Modules" not in info)
             e.record(
                 kind,
                 select(d, "Name SuitName Class LoadoutName SlotName ModuleName"),

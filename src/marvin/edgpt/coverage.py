@@ -84,20 +84,20 @@ MATRIX = {
     "carrier": (
         CARRIER,
         "special_mechanics",
-        "exploration_carrier_power_colonisation",
+        "extended_event_registry_and_current_state",
         "План прыжка и его исполнение учитываются отдельно.",
     ),
     "powerplay": (
         POWER,
         "special_mechanics",
-        "exploration_carrier_power_colonisation",
+        "extended_event_registry_and_current_state",
         "TotalMerits задаёт снимок. MeritsGained уже входит в итог.",
     ),
     "colonisation": (
         "ColonisationSystemClaim ColonisationSystemClaimRelease ColonisationBeaconDeployed "
         "ColonisationConstructionDepot ColonisationContribution",
         "special_mechanics",
-        "exploration_carrier_power_colonisation",
+        "extended_event_registry_and_current_state",
         "Вклад сохраняется отдельно от подтверждённого количества на складе.",
     ),
     "sessions": (

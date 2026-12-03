@@ -506,3 +506,394 @@ class ProjectionTests(unittest.TestCase):
         self.assertEqual(self.state("commander"), before)
         self.assertEqual(before["handler_version"], VERSION)
         self.store.verify()
+
+    def test_extended_event_registry_and_current_state(self):
+        from marvin.edgpt.domains import CARRIER, POWER
+
+        rows = json.loads(
+            (
+                Path(__file__).parent / "fixtures/edgpt/extended-mechanics.json"
+            ).read_text()
+        )
+        seq = [
+            (row["event"], {k: v for k, v in row.items() if k != "event"})
+            for row in rows
+        ]
+        self.scope = self.ingest(
+            LOGIN + seq + [("UncataloguedGameEvent", {"FutureID": BIG})]
+        )
+        coverage = self.game.coverage()
+        actual = {row["section"]: row["events"] for row in coverage["registry"]}
+        seen = {r["action"] for r in self.game.history(self.scope)["history"]}
+        for domain in ("carrier", "powerplay", "colonisation"):
+            self.assertTrue(set(actual[domain]) <= seen, domain)
+        self.assertEqual(set(actual["carrier"]), set(CARRIER))
+        self.assertEqual(set(actual["powerplay"]), set(POWER))
+        self.assertEqual(
+            coverage["unhandled_events"],
+            [{"event": "UncataloguedGameEvent", "count": 1}],
+        )
+        self.assertEqual(coverage["source_versions"][0]["version"], "4.4.0.3")
+        self.assertEqual(
+            self.items("powerplay", "powerplay")[0]["value"], {"pledged": False}
+        )
+        carrier = {i["key"]: i for i in self.items("carrier", "carrier")}
+        self.assertEqual(carrier["ship"]["value"]["Name"], "Test 3")
+        self.assertFalse(carrier["ship"]["value"]["PendingDecommission"])
+        self.assertNotIn("pending_jump", carrier)
+        self.assertEqual(carrier["finance"]["value"]["AvailableBalance"], 600)
+        self.assertEqual(
+            self.items("colonisation", "colony_claims")[0]["value"]["stage"],
+            "ColonisationSystemClaimRelease",
+        )
+
+    def test_sidecar_after_marker_ambiguous_timestamp_and_shutdown(self):
+        seq = LOGIN + [
+            (
+                "Location",
+                {"StarSystem": "Example", "Body": "Example A", "SystemAddress": BIG},
+            ),
+            ("Cargo", {"Vessel": "Ship"}),
+        ]
+        self.scope = self.ingest(seq)
+        (self.logs / "Cargo.json").write_text(
+            journal(
+                [
+                    (
+                        "Cargo",
+                        {"Vessel": "Ship", "Inventory": [{"Name": "gold", "Count": 2}]},
+                    )
+                ],
+                4,
+            )
+        )
+        (self.logs / "Status.json").write_text(
+            journal([("Status", {"BodyName": "Example A", "Flags": 100})], 3)
+        )
+        self.scan()
+        self.assertEqual(self.items("inventory", "stock")[0]["value"], 2)
+        self.assertEqual(
+            self.items("navigation", "telemetry")[0]["value"]["Flags"], 100
+        )
+        (self.logs / "Cargo.json").write_text("{")
+        self.scan()
+        self.assertEqual(self.items("inventory", "stock")[0]["quality"], "last_known")
+        # Second commander + same clock creates two matching witnesses. Both lose the ambiguous attribution.
+        self.ingest(
+            [
+                ("Fileheader", {"gameversion": "4.4.0.3", "part": 2}),
+                ("Commander", {"FID": "Other"}),
+                ("LoadGame", {"FID": "Other", "ShipID": 99}),
+                seq[3],
+                seq[4],
+                ("Shutdown", {}),
+            ],
+            "two",
+        )
+        self.assertFalse(self.items("inventory", "stock"))
+        self.assertFalse(self.items("navigation", "telemetry"))
+        self.assertTrue(
+            all(
+                not self.game.state(s["scope"], "inventory")["items"]
+                for s in self.game.scopes()["sessions"]
+            )
+        )
+
+    def test_profile_v2_upgrade_and_restart_before_projection_commit(self):
+        from marvin.core.storage import SCHEMAS
+        from marvin.edgpt import projections
+
+        folder = self.path / "old"
+        folder.mkdir()
+        ident, migrations = SCHEMAS["edgpt"]
+        with patch.dict(SCHEMAS, edgpt=(ident, migrations[:2])):
+            legacy = Store(folder, "edgpt")
+            try:
+                (self.logs / "Journal.old.log").write_text(
+                    journal(
+                        LOGIN
+                        + [
+                            ("Bounty", {"TotalReward": 30}),
+                            ("RepairAll", {"Cost": 10}),
+                            ("Shutdown", {}),
+                        ]
+                    )
+                )
+                collector = Collector(legacy, self.logs)
+                while collector.tick(0):
+                    pass
+                expected = [
+                    tuple(r)
+                    for r in legacy.db.execute(
+                        "SELECT seq,raw FROM observations ORDER BY seq"
+                    )
+                ]
+            finally:
+                legacy.close()
+        upgraded = Store(folder, "edgpt")
+        self.addCleanup(upgraded.close)
+        with pysqlite3.connect(
+            str(folder / "backups/before-v2/edgpt.sqlite")
+        ) as backup:
+            self.assertEqual(backup.execute("PRAGMA user_version").fetchone()[0], 2)
+            self.assertEqual(
+                backup.execute(
+                    "SELECT seq,raw FROM observations ORDER BY seq"
+                ).fetchall(),
+                expected,
+            )
+        run = projections.apply
+
+        def fail(db, edition, row, target):
+            run(db, edition, row, target)
+            if row["event"] == "RepairAll":
+                raise RuntimeError("power loss")
+
+        with (
+            patch.object(projections, "apply", fail),
+            self.assertRaisesRegex(RuntimeError, "power loss"),
+        ):
+            upgraded.run(advance)
+        self.assertEqual(GameData(upgraded).scopes()["sessions"], [])
+        with patch.object(projections, "BATCH_ROWS", 1):
+            while upgraded.run(advance):
+                pass
+        game = GameData(upgraded)
+        scope = game.scopes()["sessions"][0]["scope"]
+        after = game.state(scope, "commander")
+        self.assertEqual(
+            next(i["value"] for i in after["items"] if i["kind"] == "balance"), 9990
+        )
+        with patch.object(projections, "BATCH_ROWS", 1):
+            upgraded.run(advance, True)
+            # Simulate an interrupted older handler, then restart on the current handler.
+            upgraded.run(
+                lambda db: db.execute(
+                    "UPDATE projection_control SET processing_version=-1"
+                )
+            )
+            while upgraded.run(advance):
+                pass
+        self.assertEqual(game.state(scope, "commander"), after)
+
+    def test_parallel_pirate_objectives_and_confirmed_depot_progress(self):
+        mission = {
+            "Name": "Mission_Massacre",
+            "TargetType": "$MissionUtil_FactionTag_Pirate;",
+            "TargetFaction": "Pirates",
+            "DestinationSystem": "Hunting ground",
+            "KillCount": 3,
+        }
+        seq = LOGIN + [
+            ("Location", {"StarSystem": "Hunting ground", "SystemAddress": 100}),
+            ("MissionAccepted", mission | {"MissionID": BIG, "Faction": "Issuer A"}),
+            (
+                "MissionAccepted",
+                mission | {"MissionID": 2, "Faction": "Issuer B", "KillCount": 5},
+            ),
+            ("MissionAccepted", mission | {"MissionID": 3, "TargetFaction": "Other"}),
+            (
+                "Bounty",
+                {"VictimFaction": "Pirates", "Target": "anaconda", "TotalReward": 120},
+            ),
+            ("MissionAccepted", {"MissionID": 9, "Name": "Delivery", "Count": 8}),
+            (
+                "CargoDepot",
+                {
+                    "MissionID": 9,
+                    "ItemsDelivered": 3,
+                    "ItemsCollected": 6,
+                    "TotalItemsToDeliver": 8,
+                    "Progress": 0.375,
+                },
+            ),
+            (
+                "CargoDepot",
+                {
+                    "MissionID": 9,
+                    "UpdateType": "WingUpdate",
+                    "ItemsDelivered": 5,
+                    "TotalItemsToDeliver": 8,
+                },
+            ),
+        ]
+        self.scope = self.ingest(seq)
+        combat = self.game.history(self.scope, section="combat")["history"][0]
+        candidates = combat["details"]["candidate_missions"]
+        self.assertEqual({r["mission_id"] for r in candidates}, {str(BIG), "2"})
+        self.assertTrue(all(r["confirmed_credit"] is None for r in candidates))
+        active = {i["key"]: i["value"] for i in self.items("missions", "missions")}
+        self.assertIsNone(active["2"]["objective_progress"]["remaining"])
+        self.assertIsNone(active[str(BIG)]["objective_progress"]["confirmed"])
+        depot = active["9"]["objective_progress"]
+        self.assertEqual((depot["confirmed"], depot["remaining"]), (5, 3))
+        change = self.game.history(self.scope, section="missions")["history"][0]
+        self.assertEqual(change["details"]["previous_progress"]["confirmed"], 3)
+        self.assertEqual(change["details"]["mission_id"], "9")
+        self.ingest(
+            seq
+            + [
+                (
+                    "Missions",
+                    {
+                        "Active": [
+                            {"MissionID": 2},
+                            {"MissionID": 3},
+                            {"MissionID": 9},
+                        ],
+                        "Complete": [{"MissionID": BIG}],
+                        "Failed": [],
+                    },
+                ),
+                (
+                    "Bounty",
+                    {
+                        "VictimFaction": "Pirates",
+                        "Target": "sidewinder",
+                        "TotalReward": 50,
+                    },
+                ),
+            ]
+        )
+        self.assertEqual(
+            [
+                c["mission_id"]
+                for c in self.game.history(self.scope, section="combat")["history"][0][
+                    "details"
+                ]["candidate_missions"]
+            ],
+            ["2"],
+        )
+
+    def test_route_revisions_distances_fuel_off_route_and_replay(self):
+        stops = [
+            {"StarSystem": name, "SystemAddress": n, "StarPos": pos}
+            for n, (name, pos) in enumerate(
+                [("Start", [0, 0, 0]), ("Next", [3, 4, 0]), ("Goal", [3, 4, 12])], 10
+            )
+        ]
+        seq = LOGIN + [
+            ("Location", stops[0]),
+            ("NavRoute", {"Route": stops}),
+            ("StartJump", {"JumpType": "Hyperspace"}),
+            ("FSDJump", stops[1] | {"JumpDist": 5.0, "FuelUsed": 0.4, "FuelLevel": 12}),
+            ("SupercruiseEntry", {"StarSystem": "Next", "SystemAddress": 11}),
+        ]
+        self.scope = self.ingest(seq)
+        route = lambda: next(
+            i["value"]
+            for i in self.items("navigation", "navigation")
+            if i["key"] == "route"
+        )
+        plan = route()
+        self.assertEqual(
+            (plan["jump_index"], plan["total_jumps"], plan["remaining_jumps"]),
+            (1, 2, 1),
+        )
+        self.assertEqual(
+            (plan["route_length_ly"], plan["remaining_route_ly"], plan["flown_ly"]),
+            (17, 12, 5),
+        )
+        self.assertEqual(len(plan["stops"]), 3)
+        jump = self.game.history(self.scope, section="jumps")["history"][0]
+        self.assertEqual(
+            (jump["details"]["FuelLevel"], jump["details"]["revision_id"]),
+            (12, plan["revision_id"]),
+        )
+        seq += [
+            ("NavRoute", {"Route": stops[1:]}),
+            ("FSDJump", stops[2] | {"JumpDist": 12}),
+        ]
+        self.ingest(seq)
+        self.assertNotEqual(route()["revision_id"], plan["revision_id"])
+        self.assertEqual(
+            (route()["remaining_jumps"], route()["flown_ly"], route()["status"]),
+            (0, 12, "arrived"),
+        )
+        self.assertEqual(
+            len(self.game.history(self.scope, section="jumps")["history"]), 2
+        )
+        seq += [
+            ("NavRouteClear", {}),
+            ("NavRoute", {"Route": [stops[2], stops[0]]}),
+            (
+                "CarrierJump",
+                {
+                    "Docked": True,
+                    "StarSystem": "Moved",
+                    "SystemAddress": 123,
+                    "MarketID": 99,
+                },
+            ),
+        ]
+        self.ingest(seq)
+        self.assertFalse(
+            any(i["key"] == "route" for i in self.items("navigation", "navigation"))
+        )
+        self.assertEqual(
+            len(self.game.history(self.scope, section="jumps")["history"]), 2
+        )
+        self.assertTrue(
+            any(
+                r["details"].get("status") == "cleared"
+                for r in self.game.history(self.scope, section="routes")["history"]
+            )
+        )
+        seq += [
+            ("NavRoute", {"Route": [{"SystemAddress": 123}, {"SystemAddress": 200}]}),
+            ("FSDJump", {"SystemAddress": 555, "StarSystem": "Outside"}),
+        ]
+        self.ingest(seq)
+        self.assertEqual(
+            self.game.history(self.scope, section="jumps")["history"][0]["details"][
+                "status"
+            ],
+            "off_route",
+        )
+        before = self.game.changes()["changes"]
+        rebuild(self.store)
+        self.assertEqual(before, self.game.changes()["changes"])
+        self.assertEqual(len(before), len({r["id"] for r in before}))
+
+    def test_live_changes_cursor_ignores_cold_import_late_copy_and_rebuild(self):
+        self.scope = self.ingest(LOGIN + [("MissionAccepted", {"MissionID": 2})])
+        initial = self.game.changes()
+        self.assertTrue(initial["changes"])
+        self.assertFalse(self.game.changes(live_only=True)["changes"])
+        stamp = datetime.now(UTC).replace(microsecond=0).isoformat()
+        path = self.logs / "Journal.one.log"
+        with path.open("a") as f:
+            f.write(
+                json.dumps(
+                    {
+                        "timestamp": stamp,
+                        "event": "MissionCompleted",
+                        "MissionID": 2,
+                        "Reward": 20,
+                    }
+                )
+                + "\n"
+            )
+        self.scan()
+        page = self.game.changes(initial["next_revision"], limit=1, live_only=True)
+        self.assertEqual(
+            {r["section"] for r in page["changes"]}, {"missions", "finance"}
+        )
+        self.assertEqual({r["origin"] for r in page["changes"]}, {"live_append"})
+        self.assertEqual(len({r["revision"] for r in page["changes"]}), 1)
+        old = [
+            ("Fileheader", {"gameversion": "4.4", "part": 7}),
+            ("Commander", {"FID": "F-TEST"}),
+            ("LoadGame", {"FID": "F-TEST", "Credits": 5}),
+        ]
+        self.ingest(old, "late", -100)
+        rebuild(self.store)
+        after = self.game.changes(page["next_revision"], live_only=True)
+        self.assertFalse(after["changes"])
+        self.assertTrue(after["reconcile_state"])
+        self.assertEqual(len(self.game.changes(live_only=True)["changes"]), 2)
+        self.assertFalse(
+            self.game.significant_events(after["next_revision"], live_only=True)[
+                "events"
+            ]
+        )

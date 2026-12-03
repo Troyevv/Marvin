@@ -29,6 +29,7 @@ def main():
             "history",
             "coverage",
             "significant",
+            "changes",
             *SECTIONS,
         ],
     )
@@ -38,6 +39,11 @@ def main():
     parser.add_argument("--end", help="Конец интервала UTC исключительно")
     parser.add_argument("--limit", type=int, default=100)
     parser.add_argument("--offset", type=int, default=0)
+    parser.add_argument(
+        "--live-only",
+        action="store_true",
+        help="Только впервые опубликованные live-изменения",
+    )
     args = parser.parse_args()
     game = GameData(Archive(args.archive))
     if args.report == "sessions":
@@ -45,7 +51,13 @@ def main():
     elif args.report == "coverage":
         result = game.coverage()
     elif args.report == "significant":
-        result = game.significant_events(args.offset, args.limit)
+        result = game.significant_events(
+            args.offset, args.limit, live_only=args.live_only
+        )
+    elif args.report == "changes":
+        result = game.changes(
+            args.offset, args.limit, scope=args.scope, live_only=args.live_only
+        )
     else:
         scope = args.scope
         if not scope:

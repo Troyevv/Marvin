@@ -5,7 +5,7 @@ import json
 from .domains import combat_exploration, economy_navigation, special_mechanics
 from .equipment import engineering, inventory, ships
 
-
+from .tracking import progress
 from .values import dump, identifier, records, select
 
 
@@ -14,6 +14,8 @@ class GameEvent:
         self.db, self.edition, self.row = db, edition, row
         self.seq = self.marker = row["seq"]
         self.action = row["event"] or "DamagedRecord"
+        self.changed_sections = set()
+        self.recorded = False
         self.world, self.fid = row["environment"], row["commander"]
         self.pilot = (edition, self.world, self.fid)
         # R2.1 stores local generation numbers. Derive the public session identity
@@ -87,15 +89,36 @@ class GameEvent:
         ).fetchone()
         return json.loads(row[0]) if row else {}
 
-    def put(self, section, data, owner="", key="", quality="known"):
+    def put(self, section, data, owner="", key="", quality="known", *, merge=False):
         if owner is None or key is None:
             return
+        self.changed_sections.add(section)
+        sources = {field: self.seq for field in data}
+        if merge:
+            prior = self.db.execute(
+                "SELECT data,field_sources FROM entities WHERE edition=? AND scope=? AND "
+                "section=? AND owner=? AND object=?",
+                (*self.base, section, owner, key),
+            ).fetchone()
+            if prior:
+                data = json.loads(prior["data"]) | data
+                sources = json.loads(prior["field_sources"]) | sources
         self.db.execute(
-            "INSERT OR REPLACE INTO entities VALUES(?,?,?,?,?,?,?,?)",
-            (*self.base, section, owner, key, dump(data), self.seq, quality),
+            "INSERT OR REPLACE INTO entities VALUES(?,?,?,?,?,?,?,?,?)",
+            (
+                *self.base,
+                section,
+                owner,
+                key,
+                dump(data),
+                self.seq,
+                quality,
+                dump(sources),
+            ),
         )
 
     def remove(self, section, owner="", key=None):
+        self.changed_sections.add(section)
         clause = " AND object=?" if key is not None else ""
         args = (*self.base, section, owner)
         self.db.execute(
@@ -105,8 +128,9 @@ class GameEvent:
         )
 
     def record(self, section, details, key="", significant=False):
+        self.recorded = True
         self.db.execute(
-            "INSERT OR REPLACE INTO game_history VALUES(?,?,?,?,?,?,?,?,?,?)",
+            "INSERT OR REPLACE INTO game_history VALUES(?,?,?,?,?,?,?,?,?,?,?)",
             (
                 *self.base,
                 self.session,
@@ -117,6 +141,7 @@ class GameEvent:
                 self.action,
                 dump(details),
                 int(significant),
+                self.seq,
             ),
         )
 
@@ -133,7 +158,9 @@ def missions(e, d):
                 continue
             if group == "Active":
                 active = {
-                    identifier(entry.get("MissionID")) for entry in records(d, group)
+                    identifier(entry.get("MissionID"))
+                    for g in ("Active", "Complete", "Failed")
+                    for entry in records(d, g)
                 }
                 for row in e.db.execute(
                     """SELECT object,data FROM entities WHERE edition=? AND scope=? AND section='missions'
@@ -141,20 +168,41 @@ def missions(e, d):
                     e.base,
                 ).fetchall():
                     if row[0] not in active:
+                        e.record(
+                            "missions",
+                            {
+                                "mission_id": row[0],
+                                "previous_status": "active",
+                                "status": "no_longer_active",
+                            },
+                            row[0],
+                        )
                         e.put(
                             "missions",
-                            json.loads(row[1]) | {"status": "no_longer_active"},
+                            {"status": "no_longer_active"},
                             key=row[0],
+                            merge=True,
                         )
             for entry in records(d, group):
                 key = identifier(entry.get("MissionID"))
                 if key:
+                    previous = e.get("missions", key=key).get("status")
+                    if previous != status:
+                        e.record(
+                            "missions",
+                            {
+                                "mission_id": key,
+                                "previous_status": previous,
+                                "status": status,
+                            },
+                            key,
+                        )
                     e.put(
                         "missions",
-                        e.get("missions", key=key)
-                        | select(entry, "Name Expires PassengerMission")
+                        select(entry, "Name Expires PassengerMission")
                         | {"status": status},
                         key=key,
+                        merge=True,
                     )
         e.record(
             "missions",
@@ -189,7 +237,9 @@ def missions(e, d):
             "Name LocalisedName Faction DestinationSystem DestinationStation Reward Expiry "
             "Count Commodity PassengerCount PassengerType PassengerVIP PassengerWanted "
             "NewDestinationSystem NewDestinationStation ItemsDelivered TotalItemsToDeliver "
-            "UpdateType KillCount TargetType MaterialsReward CommodityReward",
+            "UpdateType KillCount Target TargetType TargetFaction Wing Influence Reputation TargetType_Localised "
+            "DestinationSettlement OldDestinationSystem OldDestinationStation PassengerVIPs Fine PermitsAwarded "
+            "ItemsCollected CargoType StartMarketID EndMarketID Progress MaterialsReward CommodityReward",
         )
         statuses = {
             "MissionAccepted": "active",
@@ -197,10 +247,20 @@ def missions(e, d):
             "MissionFailed": "failed",
             "MissionAbandoned": "abandoned",
         }
+        prior = e.get("missions", key=key)
+        objective = progress(a, prior, d)
+        if objective and (a == "CargoDepot" or a == "MissionAccepted"):
+            detail["objective_progress"] = objective
+        if a == "MissionAccepted":
+            detail["accepted_at"] = e.row["source_time"]
+            detail["origin"] = e.get("navigation", e.session, "location")
         if a in statuses:
             detail["status"] = statuses[a]
-        e.put("missions", e.get("missions", key=key) | detail, key=key)
-        e.record("missions", detail, key, a == "MissionCompleted")
+        e.put("missions", detail, key=key, merge=True)
+        change = {**detail, "mission_id": key, "previous_status": prior.get("status")}
+        if "objective_progress" in detail:
+            change["previous_progress"] = prior.get("objective_progress")
+        e.record("missions", change, key, a == "MissionCompleted")
 
 
 def reduce_event(e, d):
@@ -224,9 +284,7 @@ def reduce_event(e, d):
             "Alliance Independent",
         )
         key = "Rank" if a == "Promotion" else a
-        if a == "Promotion":
-            detail = e.get("commander", key=key) | detail
-        e.put("commander", detail, key=key)
+        e.put("commander", detail, key=key, merge=a == "Promotion")
     elif a == "Statistics":
         for name, values in d.items():
             if isinstance(values, dict):
@@ -242,3 +300,5 @@ def reduce_event(e, d):
     economy_navigation(e, d)
     combat_exploration(e, d)
     special_mechanics(e, d)
+    if not e.recorded and e.changed_sections:
+        e.record("state", {"updated_sections": sorted(e.changed_sections)})

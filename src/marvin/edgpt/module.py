@@ -35,6 +35,7 @@ class EDGPT(Module):
         self.metrics = {}
         self.reported = False
         self.last_report = 0
+        self.next_scan = 0
 
     def observe(self):
         if os.name == "nt" and time.monotonic() - self.game_checked > 30:
@@ -50,10 +51,15 @@ class EDGPT(Module):
         if self.collector is None:
             from marvin.edgpt.collector import Collector
             self.collector = Collector(self.store, self.source.parent)
+            self.next_scan = 0
         c = self.collector
-        more = c.tick(self.settings["interval"])
+        more = False
+        if c.iteration is not None or time.monotonic() >= self.next_scan:
+            more = c.tick(self.settings["interval"])
+            if not more:
+                self.next_scan = time.monotonic() + self.settings["interval"]
         projecting = self.store.run(advance)
-        if not more or time.monotonic() - self.last_report >= 0.5:
+        if (not more and not projecting) or time.monotonic() - self.last_report >= 0.5:
             metrics = self.store.run(c.metrics)
             metrics["projection_revision"] = self.store.run(lambda db: db.execute(
                 "SELECT revision FROM projection_control").fetchone()[0])
@@ -84,11 +90,9 @@ class EDGPT(Module):
                 )
                 self.state, self.error = "running", None
                 revision = self.metrics.get("revision")
-                if revision is not None and revision != old_revision:
-                    self.bus.publish("edgpt", revision)
                 game_revision = self.metrics.get("projection_revision")
-                if game_revision and game_revision != old_game:
-                    self.bus.publish("edgpt.game", game_revision)
+                if revision is not None and (revision != old_revision or game_revision != old_game):
+                    self.bus.publish("edgpt", revision)
                 if more:
                     continue
             except Exception as exc:  # noqa: BLE001 - retry from committed offsets

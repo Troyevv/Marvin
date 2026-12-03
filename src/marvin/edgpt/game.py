@@ -2,10 +2,12 @@
 
 import json
 from contextlib import contextmanager
+from datetime import datetime
 
 import pysqlite3 as sql
 
 from .projections import VERSION
+from .tracking import observation_id
 
 
 SECTIONS = {
@@ -36,7 +38,7 @@ HISTORY = {
     "economy": ("station_activity", "finance"),
     "exploration": ("exploration",),
     "missions": ("missions",),
-    "navigation": ("visits", "routes"),
+    "navigation": ("visits", "routes", "jumps"),
     "colonisation": ("colonisation",),
     "powerplay": ("powerplay",),
     "carrier": ("carrier",),
@@ -84,6 +86,7 @@ class GameData:
             "required_version": VERSION,
             "revision": c["revision"],
             "archive_revision": archived,
+            "last_replay_revision": c["replay_revision"],
             "up_to_date": c["version"] == VERSION and c["revision"] == archived,
             "collector": self.collector_health()
             if self.collector_health
@@ -94,7 +97,7 @@ class GameData:
         with self.read() as (db, c):
             rows = db.execute(
                 """SELECT scope,id AS session,first_seq,last_seq,closed,event_count
-                                FROM sessions WHERE edition=? ORDER BY last_seq DESC""",
+                                FROM sessions s JOIN journal_order j ON j.seq=s.last_seq WHERE edition=? ORDER BY j.ordering DESC""",
                 (c["active"],),
             )
             return {**self.envelope(db, c), "sessions": [dict(r) for r in rows]}
@@ -152,7 +155,13 @@ class GameData:
             args = c["active"], scope
             groups = SECTIONS[section]
             items = []
-            old = ctx["session_status"] != "open_observed"
+            envelope = self.envelope(db, c)
+            collector = envelope["collector"]
+            old = (
+                ctx["session_status"] != "open_observed"
+                or collector.get("game_running") is False
+                or collector["state"] in ("stopped", "degraded")
+            )
             for r in db.execute(
                 "SELECT * FROM entities WHERE edition=? AND scope=? AND section IN ("
                 + ",".join("?" for _ in groups)
@@ -201,6 +210,7 @@ class GameData:
                         if old or quality == "last_known"
                         else "observed",
                         "source_status": availability,
+                        "field_observations": json.loads(r["field_sources"]),
                         "provenance": p,
                     }
                 )
@@ -255,6 +265,30 @@ class GameData:
                             "provenance": self.provenance(db, r["seq"]),
                         }
                     )
+            for item in items:
+                source = item["provenance"]
+                if "source_status" not in item and source["kind"] == "snapshot":
+                    sidecar = db.execute(
+                        "SELECT status,latest FROM sidecars WHERE source=? AND name=?",
+                        (source["source"], source["filename"]),
+                    ).fetchone()
+                    item["source_status"] = sidecar["status"] if sidecar else "unknown"
+                    if (
+                        not sidecar
+                        or sidecar["status"] != "ok"
+                        or sidecar["latest"] != source["seq"]
+                    ):
+                        item["quality"] = (
+                            "last_known"
+                            if item["quality"] == "known"
+                            else item["quality"]
+                        )
+                item.setdefault(
+                    "freshness",
+                    "last_known"
+                    if old or item["quality"] == "last_known"
+                    else "observed",
+                )
             recent = (
                 self._history(db, c, scope, HISTORY.get(section, ()), limit=20)
                 if section in HISTORY
@@ -273,7 +307,7 @@ class GameData:
                 )
             )
             return {
-                **self.envelope(db, c),
+                **envelope,
                 "scope": scope,
                 "section": section,
                 "session": ctx["id"],
@@ -302,7 +336,7 @@ class GameData:
     ):
         if type(offset) is not int or offset < 0:
             raise ValueError("negative offset")
-        query = "SELECT h.* FROM game_history h JOIN observations o ON o.seq=h.seq WHERE h.edition=? AND h.scope=?"
+        query = self.change_select() + " WHERE h.edition=? AND h.scope=?"
         args = [c["active"], scope]
         if sections:
             query += " AND h.section IN (" + ",".join("?" for _ in sections) + ")"
@@ -319,17 +353,33 @@ class GameData:
             query + " ORDER BY h.ordering DESC,h.section,h.object LIMIT ? OFFSET ?",
             (*args, limit_value(limit), offset),
         )
-        return [
-            {
-                "section": r["section"],
-                "action": r["action"],
-                "object": r["object"],
-                "session": r["session"],
-                "details": wire(json.loads(r["details"])),
-                "provenance": self.provenance(db, r["seq"]),
-            }
-            for r in rows
-        ]
+        return [self.change(db, r) for r in rows]
+
+    @staticmethod
+    def change_select():
+        return """SELECT h.*,o.generation,o.position,o.prefix_hash,l.published FROM game_history h
+                  JOIN observations o ON o.seq=h.seq LEFT JOIN live_observations l ON l.seq=h.seq"""
+
+    def change(self, db, row):
+        obs = observation_id(row)
+        return {
+            "id": obs
+            + "/"
+            + json.dumps([row["section"], row["object"]], separators=(",", ":")),
+            "revision": row["seq"],
+            "scope": row["scope"],
+            "session": row["session"],
+            "section": row["section"],
+            "action": row["action"],
+            "object": row["object"],
+            "details": wire(json.loads(row["details"])),
+            "provenance": self.provenance(db, row["data_seq"]),
+            "journal": self.provenance(db, row["seq"])
+            if row["data_seq"] != row["seq"]
+            else None,
+            "origin": "live_append" if row["published"] is not None else "archive",
+            "live_eligible": bool(row["published"]),
+        }
 
     def history(
         self,
@@ -377,6 +427,20 @@ class GameData:
             )
             first = self.provenance(db, ctx["first_seq"])
             last = self.provenance(db, ctx["last_seq"])
+            duration = None
+            if ctx["closed"] == 1 and first["event"] in {
+                "NewCommander",
+                "LoadGame",
+                "Commander",
+            }:
+                try:
+                    seconds = (
+                        datetime.fromisoformat(last["source_time"])
+                        - datetime.fromisoformat(first["source_time"])
+                    ).total_seconds()
+                    duration = seconds if seconds >= 0 else None
+                except (ValueError, TypeError, OverflowError):
+                    pass
             gaps = [
                 dict(r)
                 for r in db.execute(
@@ -394,6 +458,10 @@ class GameData:
                 "last": last,
                 "observed_events": ctx["event_count"],
                 "changes": dict(counts.fetchall()),
+                "duration_seconds": duration,
+                "duration_reason": "missing_or_inconsistent_boundary"
+                if duration is None
+                else None,
                 "known_net_credits": sums[0],
                 "known_transactions": sums[1],
                 "source_gaps": gaps,
@@ -427,28 +495,71 @@ class GameData:
                 "unhandled_events": unknown,
             }
 
-    def significant_events(self, after_revision=0, limit=100):
+    def changes(
+        self,
+        after_revision=0,
+        limit=100,
+        *,
+        scope=None,
+        live_only=False,
+        significant_only=False,
+    ):
+        """Page whole observations. A single observation can update several projections."""
+        if type(after_revision) is not int or after_revision < 0:
+            raise ValueError("invalid revision")
         with self.read() as (db, c):
-            rows = db.execute(
-                """SELECT h.*,o.prefix_hash FROM game_history h JOIN observations o ON o.seq=h.seq
-                       WHERE edition=? AND significant=1 AND h.seq>? AND h.seq<=? ORDER BY h.seq LIMIT ?""",
-                (c["active"], after_revision, c["revision"], limit_value(limit)),
-            )
-            events = [
-                {
-                    "id": "edgpt/" + r["prefix_hash"].hex() + "/" + r["action"],
-                    "revision": r["seq"],
-                    "event": r["action"],
-                    "scope": r["scope"],
-                    "session": r["session"],
-                    "source": self.provenance(db, r["seq"]),
-                }
-                for r in rows
+            where = " WHERE h.edition=? AND h.seq>? AND h.seq<=?"
+            params = [c["active"], after_revision, c["revision"]]
+            if scope is not None:
+                where += " AND h.scope=?"
+                params.append(scope)
+            if live_only:
+                where += " AND l.published=1"
+            if significant_only:
+                where += " AND h.significant=1"
+            seqs = [
+                r[0]
+                for r in db.execute(
+                    "SELECT DISTINCT h.seq FROM game_history h LEFT JOIN live_observations l "
+                    "ON l.seq=h.seq" + where + " ORDER BY h.seq LIMIT ?",
+                    (*params, limit_value(limit)),
+                )
             ]
+            rows = []
+            if seqs:
+                params[2] = seqs[-1]
+                rows = [
+                    self.change(db, r)
+                    for r in db.execute(
+                        self.change_select()
+                        + where
+                        + " ORDER BY h.seq,h.section,h.object",
+                        params,
+                    )
+                ]
             return {
                 **self.envelope(db, c),
-                "events": events,
-                "next_revision": events[-1]["revision"]
-                if len(events) == limit
-                else c["revision"],
+                "changes": rows,
+                "reconcile_state": after_revision < c["replay_revision"]
+                or after_revision > c["revision"],
+                "next_revision": seqs[-1] if len(seqs) == limit else c["revision"],
             }
+
+    def significant_events(self, after_revision=0, limit=100, *, live_only=False):
+        page = self.changes(
+            after_revision, limit, live_only=live_only, significant_only=True
+        )
+        page["events"] = [
+            {
+                "id": r["id"],
+                "event": r["action"],
+                "revision": r["revision"],
+                "scope": r["scope"],
+                "session": r["session"],
+                "source": r["provenance"],
+                "origin": r["origin"],
+                "live_eligible": r["live_eligible"],
+            }
+            for r in page.pop("changes")
+        ]
+        return page

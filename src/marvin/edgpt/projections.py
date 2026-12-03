@@ -8,11 +8,18 @@ from .collector import SIDECARS
 from .journal import BATCH_BYTES, BATCH_ROWS
 from .projection_schema import TABLES
 from .reducers import GameEvent, reduce_event
+from .values import select
 
 VERSION = 1
 MARKERS = {name[:-5]: name for name in SIDECARS}
 MARKERS["Location"] = "Status.json"
 MARKERS["ModuleInfo"] = "ModulesInfo.json"
+
+
+def payload(raw):
+    return json.loads(
+        raw, parse_int=lambda token: int(token) if len(token) < 1000 else token
+    )
 
 
 def utc_stamp(value):
@@ -29,7 +36,7 @@ def utc_stamp(value):
 
 def marker_key(db, row, target):
     return db.execute(
-        """SELECT min(j.ordering) FROM observations o JOIN journal_order j ON j.seq=o.seq
+        """SELECT min(j.ordering) FROM observations o INDEXED BY correlate_snapshot CROSS JOIN journal_order j ON j.seq=o.seq
            WHERE o.source=? AND o.event=? AND o.source_time=? AND o.kind='event' AND o.seq<=?""",
         (
             row["source"],
@@ -43,9 +50,11 @@ def marker_key(db, row, target):
 def index_page(db, first, last, control):
     rewind = False
     size = 0
+    clocks = {}
+    stream_names = {}
     for row in db.execute(
         """SELECT o.seq,o.source,o.kind,o.event,o.source_time,o.generation,o.position,
-                  o.filename,length(o.raw) AS bytes,o.prefix_hash,g.header_hash
+                  o.filename,o.commander,o.environment,o.session,length(o.raw) AS bytes,o.prefix_hash,g.header_hash
            FROM observations o LEFT JOIN generations g ON g.id=o.generation
            WHERE o.seq>? AND o.seq<=? ORDER BY o.seq LIMIT ?""",
         (first, last, BATCH_ROWS),
@@ -55,17 +64,21 @@ def index_page(db, first, last, control):
             old_marker = marker_key(db, row, control["revision"])
             rewind |= bool(old_marker and old_marker <= control["last_key"])
         if row["generation"] is not None:
-            previous = db.execute(
-                "SELECT ordering FROM journal_order WHERE generation=? ORDER BY seq DESC LIMIT 1",
-                (row["generation"],),
-            ).fetchone()
-            # A clock regression cannot reverse physical records in one stream.
-            time = max(
-                utc_stamp(row["source_time"]),
-                previous[0].split("|")[0] if previous else "",
-            )
+            gen = row["generation"]
+            if gen not in clocks:
+                previous = db.execute(
+                    "SELECT stamp FROM stream_clocks WHERE generation=?", (gen,)
+                ).fetchone()
+                clocks[gen] = previous[0] if previous else "0000"
+                stream_names[gen] = hashlib.sha256(row["filename"].encode()).hexdigest()
+            time = clocks[gen] = max(utc_stamp(row["source_time"]), clocks[gen])
+            if not (row["commander"] and row["environment"] and row["session"]):
+                size += row["bytes"]
+                if size >= BATCH_BYTES:
+                    break
+                continue
             stream = row["header_hash"].hex()
-            name = hashlib.sha256(row["filename"].encode()).hexdigest()
+            name = stream_names[gen]
             key = f"{time}|{stream}|{name}|{row['position']:018d}|{row['prefix_hash'].hex()}"
             # Divergent generations can share their prefix byte for byte.
             key += f"|{row['generation']:018d}"
@@ -77,6 +90,7 @@ def index_page(db, first, last, control):
         size += row["bytes"]
         if size >= BATCH_BYTES:
             break
+    db.executemany("INSERT OR REPLACE INTO stream_clocks VALUES(?,?)", clocks.items())
     return first, rewind
 
 
@@ -101,16 +115,16 @@ def correlated(db, row, data, target):
     if len(snapshots) != 1:
         return None
     snap = snapshots[0]
-    payload = json.loads(snap["raw"])
+    body = payload(snap["raw"])
     if row["event"] == "Location" and not (
-        data.get("Body") and data["Body"] == payload.get("BodyName")
+        data.get("Body") and data["Body"] == body.get("BodyName")
     ):
         return None
     for field in ("MarketID", "Vessel", "FID", "ShipID", "StarSystem", "StationName"):
         expected = row["commander"] if field == "FID" else data.get(field)
-        if expected is not None and field in payload and expected != payload[field]:
+        if expected is not None and field in body and expected != body[field]:
             return None
-    return snap, payload
+    return snap, body
 
 
 def apply(db, edition, row, target):
@@ -122,12 +136,11 @@ def apply(db, edition, row, target):
         event.record("sessions", {"reason": "damaged_record"})
         event.end_session(False)
         return
-    data = json.loads(row["raw"])
+    data = payload(row["raw"])
     supplement = correlated(db, row, data, target)
     if supplement and row["event"] == "Location":
         snap, status = supplement
         event.seq = snap["seq"]
-        from .values import select
 
         event.put(
             "telemetry",
@@ -149,15 +162,15 @@ def advance(db, force=False):
     """One bounded import or replay page; readers keep the previous edition during rewind."""
     db.execute("BEGIN IMMEDIATE")
     c = db.execute("SELECT * FROM projection_control").fetchone()
-    if force:
-        db.execute("UPDATE projection_control SET version=0,target=NULL")
+    if force or (c["target"] is not None and c["processing_version"] != VERSION):
+        db.execute("UPDATE projection_control SET building=1-active,target=NULL")
         c = db.execute("SELECT * FROM projection_control").fetchone()
     target, edition, cursor = c["target"], c["building"], c["cursor"]
     if target is None:
         target = db.execute("SELECT coalesce(max(seq),0) FROM observations").fetchone()[
             0
         ]
-        if target == c["revision"] and c["version"] == VERSION:
+        if target == c["revision"] and c["version"] == VERSION and edition is None:
             return False
         progress = db.execute(
             "SELECT seq FROM replay_cursors WHERE consumer='game_order' AND version=1"
@@ -181,8 +194,8 @@ def advance(db, force=False):
             for name in TABLES:
                 db.execute(f"DELETE FROM {name} WHERE edition=?", (edition,))
         db.execute(
-            "UPDATE projection_control SET target=?,building=?,cursor=?",
-            (target, edition, cursor),
+            "UPDATE projection_control SET target=?,building=?,cursor=?,processing_version=?",
+            (target, edition, cursor, VERSION),
         )
     size = count = 0
     for row in db.execute(
@@ -190,7 +203,21 @@ def advance(db, force=False):
            WHERE j.ordering>? AND j.seq<=? ORDER BY j.ordering LIMIT ?""",
         (cursor, target, BATCH_ROWS),
     ):
-        apply(db, edition, row, target)
+        db.execute("SAVEPOINT game_observation")
+        try:
+            apply(db, edition, row, target)
+        except (ValueError, TypeError, OverflowError, RecursionError):
+            # A recognized event with an incompatible field type cannot stall the archive.
+            db.execute("ROLLBACK TO game_observation")
+            if row["commander"] and row["environment"] and row["session"]:
+                event = GameEvent(db, edition, row)
+                event.open_session()
+                event.record("source_errors", {"reason": "incompatible_event_fields"})
+        db.execute("RELEASE game_observation")
+        if edition == c["active"] and row["seq"] > c["revision"]:
+            db.execute(
+                "UPDATE live_observations SET published=1 WHERE seq=?", (row["seq"],)
+            )
         cursor = row["ordering"]
         size += len(row["raw"])
         count += 1
@@ -200,9 +227,10 @@ def advance(db, force=False):
         db.execute("UPDATE projection_control SET cursor=?", (cursor,))
         return True
     db.execute(
-        """UPDATE projection_control SET version=?,active=?,revision=?,last_key=?,
+        """UPDATE projection_control SET replay_revision=CASE WHEN active!=? THEN ? ELSE replay_revision END,
+                  version=?,active=?,revision=?,last_key=?,
                   target=NULL,building=NULL,cursor=''""",
-        (VERSION, edition, target, cursor),
+        (edition, target, VERSION, edition, target, cursor),
     )
     return (
         target

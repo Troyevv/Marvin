@@ -1,5 +1,6 @@
 """Journal observations of travel, economy, combat, exploration and political activity."""
 
+from .tracking import candidate_missions, plot, travel
 from .values import identifier, records, select
 
 INCOME = {
@@ -25,6 +26,7 @@ COST = {
     "RefuelAll": "Cost",
     "RefuelPartial": "Cost",
     "RestockVehicle": "Cost",
+    "PowerplayFastTrack": "Cost",
     "BuyAmmo": "Cost",
     "BuyDrones": "TotalCost",
     "MarketBuy": "TotalCost",
@@ -129,6 +131,7 @@ def economy_navigation(e, d):
     }:
         if a == "CarrierJump" and not d.get("Docked") and not d.get("OnFoot"):
             return
+        previous_system = e.system
         old = e.get("navigation", e.session, "location")
         if a in {"Location", "FSDJump", "CarrierJump", "Docked"}:
             loc = select(d, LOCATION)
@@ -149,39 +152,10 @@ def economy_navigation(e, d):
         e.remove("open_service", e.session)
         e.put("navigation", loc, e.session, "location")
         e.record("visits", loc, e.system)
-        route = e.get("navigation", e.session, "route")
-        if a in {"FSDJump", "CarrierJump", "Location"} and route.get("stops"):
-            stops = route["stops"]
-            index = next(
-                (
-                    i
-                    for i, s in enumerate(stops)
-                    if identifier(s.get("SystemAddress")) == e.system
-                ),
-                None,
-            )
-            if index is None:
-                e.remove("navigation", e.session, "route")
-            else:
-                e.put("navigation", {"stops": stops[index:]}, e.session, "route")
-    elif a == "NavRouteClear":
-        e.put("navigation", {"stops": []}, e.session, "route")
-    elif a == "NavRoute" and isinstance(d.get("Route"), list):
-        stops = [
-            select(s, "StarSystem SystemAddress StarPos StarClass")
-            for s in records(d, "Route")
-        ]
-        confirmed = bool(
-            stops and e.system and identifier(stops[0].get("SystemAddress")) == e.system
-        )
-        e.put(
-            "navigation",
-            {"stops": stops},
-            e.session,
-            "route",
-            "known" if confirmed else "last_known",
-        )
-        e.record("routes", {"stops": stops})
+        if a in {"FSDJump", "CarrierJump", "Location"}:
+            travel(e, d, previous_system)
+    elif a in {"NavRoute", "NavRouteClear"}:
+        plot(e, d)
     elif a in {
         "FSDTarget",
         "StartJump",
@@ -247,10 +221,10 @@ COMBAT = {
     "RepairAll": "Cost",
     "HeatDamage": "ID",
     "HeatWarning": "ID",
-    "ScientificResearch": "Category Name Count",
     "CapShipBond": "Reward AwardingFaction VictimFaction",
 }
 EXPLORATION = {
+    "ScientificResearch": "Category Name Count MarketID",
     "Scan": "ScanType BodyName BodyID StarSystem SystemAddress PlanetClass StarType TerraformState "
     "Landable DistanceFromArrivalLS WasDiscovered WasMapped WasFootfalled SurfaceGravity",
     "FSSDiscoveryScan": "Progress BodyCount NonBodyCount SystemAddress SystemName",
@@ -270,6 +244,13 @@ def combat_exploration(e, d):
     a = e.action
     if a in COMBAT:
         detail = select(d, COMBAT[a])
+        if a in {"Bounty", "FactionKillBond"}:
+            detail.update(
+                candidate_missions=candidate_missions(e, d),
+                confirmed_mission_id=None,
+                reason="no_mission_credit_in_combat_record",
+                system_address=e.system,
+            )
         e.record("combat", detail, e.ship, a == "Died")
         if e.ship and a in {"ShieldState", "HullDamage"}:
             e.put("damage_observations", detail, e.ship, a, "last_known")
@@ -310,12 +291,13 @@ CARRIER = {
     "CarrierFinance": "TaxRate CarrierBalance ReserveBalance AvailableBalance ReservePercent",
     "CarrierDockingPermission": "DockingAccess AllowNotorious",
     "CarrierNameChange": "Name Callsign",
+    "CarrierNameChanged": "Name Callsign",
     "CarrierDecommission": "ScrapRefund ScrapTime",
     "CarrierCancelDecommission": "CarrierType",
-    "CarrierTradeOrder": "Commodity PurchaseOrder SaleOrder CancelTrade Price",
+    "CarrierTradeOrder": "Commodity PurchaseOrder SaleOrder CancelTrade Price BlackMarket",
     "CarrierCrewServices": "CrewRole Operation CrewName",
-    "CarrierShipPack": "Operation PackTheme PackTier",
-    "CarrierModulePack": "Operation PackTheme PackTier",
+    "CarrierShipPack": "Operation PackTheme PackTier Cost Refund",
+    "CarrierModulePack": "Operation PackTheme PackTier Cost Refund",
 }
 POWER = {
     "Powerplay": "Power Rank Merits Votes TimePledged",
@@ -327,9 +309,11 @@ POWER = {
     "PowerplayCollect": "Power Type Count",
     "PowerplayDeliver": "Power Type Count",
     "PowerplaySalary": "Power Amount",
+    "PowerplayFastTrack": "Power Cost",
+    "PowerplayVote": "Power Votes System",
     "PowerplayVoucher": "Power Systems",
     "DeliverPowerMicroResources": "TotalCount MicroResources MarketID",
-    "CollectPowerMicroResources": "TotalCount MicroResources MarketID",
+    "RequestPowerMicroResources": "TotalCount MicroResources MarketID",
 }
 
 
@@ -342,43 +326,80 @@ def special_mechanics(e, d):
         if carrier:
             detail = select(d, CARRIER[a])
             e.record("carrier", detail, carrier)
-            piece = {
-                "CarrierDepositFuel": "fuel",
-                "CarrierBankTransfer": "account",
-                "CarrierFinance": "finance",
-                "CarrierJumpRequest": "pending_jump",
-                "CarrierJumpCancelled": "pending_jump",
-                "CarrierLocation": "location",
-                "CarrierJump": "location",
-                "CarrierDecommission": "decommission",
-                "CarrierCancelDecommission": "decommission",
-            }.get(a, a)
             if a == "CarrierStats":
-                for key, field in (("fuel", "FuelLevel"), ("finance", "Finance")):
-                    if field in d:
-                        e.put("carrier", {"value": d[field]}, carrier, key)
-            if a == "CarrierJump":
+                e.put(
+                    "carrier",
+                    select(
+                        d,
+                        "Name Callsign CarrierType DockingAccess AllowNotorious "
+                        "PendingDecommission SpaceUsage JumpRangeCurr JumpRangeMax Crew ShipPacks ModulePacks",
+                    ),
+                    carrier,
+                    "ship",
+                )
+                if "FuelLevel" in d:
+                    e.put("carrier", {"Total": d["FuelLevel"]}, carrier, "fuel")
+                if isinstance(d.get("Finance"), dict):
+                    e.put("carrier", d["Finance"], carrier, "finance")
+            elif a in {"CarrierJump", "CarrierLocation"}:
+                e.put("carrier", detail, carrier, "location")
+                if a == "CarrierJump":
+                    e.remove("carrier", carrier, "pending_jump")
+            elif a == "CarrierJumpRequest":
+                e.put("carrier", detail, carrier, "pending_jump")
+            elif a == "CarrierJumpCancelled":
                 e.remove("carrier", carrier, "pending_jump")
-            e.put("carrier", {"event": a, **detail}, carrier, piece)
+            elif a == "CarrierDepositFuel":
+                e.put("carrier", select(d, "Total"), carrier, "fuel")
+            elif a in {"CarrierFinance", "CarrierBankTransfer"}:
+                e.put(
+                    "carrier",
+                    select(
+                        d,
+                        "CarrierBalance ReserveBalance AvailableBalance TaxRate ReservePercent",
+                    ),
+                    carrier,
+                    "finance",
+                    merge=True,
+                )
+            elif a in {"CarrierDecommission", "CarrierCancelDecommission"}:
+                e.put(
+                    "carrier",
+                    {"PendingDecommission": a == "CarrierDecommission"},
+                    carrier,
+                    "ship",
+                    merge=True,
+                )
+            elif a in {
+                "CarrierNameChange",
+                "CarrierNameChanged",
+                "CarrierDockingPermission",
+                "CarrierBuy",
+            }:
+                e.put("carrier", detail, carrier, "ship", merge=True)
+            else:
+                discriminator = (
+                    d.get("Commodity") or d.get("CrewRole") or d.get("PackTheme")
+                )
+                if discriminator:
+                    e.put("carrier", detail, carrier, a + "/" + str(discriminator))
     if a in POWER:
         detail = select(d, POWER[a])
         e.record("powerplay", detail)
-        power = e.get("powerplay")
-        if a in {"PowerplayLeave", "PowerplayJoin", "PowerplayDefect", "Powerplay"} or (
-            "Power" in d and d["Power"] != power.get("Power")
-        ):
-            power = {}
         if a == "PowerplayLeave":
-            power = {"pledged": False}
+            e.put("powerplay", {"pledged": False})
         elif a == "PowerplayDefect":
-            power = {"pledged": True, "Power": d.get("ToPower")}
+            e.put("powerplay", {"pledged": True, "Power": d.get("ToPower")})
         elif a in {"Powerplay", "PowerplayJoin", "PowerplayRank", "PowerplayMerits"}:
-            power.update(select(d, "Power Rank Merits TimePledged Votes"))
-            power["pledged"] = True
+            power = select(d, "Power Rank Merits TimePledged Votes") | {"pledged": True}
             if "TotalMerits" in d:
                 power["Merits"] = d["TotalMerits"]
-        if power:
-            e.put("powerplay", power)
+            same_power = d.get("Power") == e.get("powerplay").get("Power")
+            e.put(
+                "powerplay",
+                power,
+                merge=same_power and a in {"PowerplayRank", "PowerplayMerits"},
+            )
     if a in {
         "ColonisationSystemClaim",
         "ColonisationSystemClaimRelease",
