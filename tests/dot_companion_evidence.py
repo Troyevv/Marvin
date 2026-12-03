@@ -5,9 +5,11 @@ import itertools
 import json
 import math
 import os
+import queue
 import statistics
 import subprocess
 import tempfile
+import threading
 import time
 from contextlib import ExitStack
 from datetime import UTC, datetime, timedelta
@@ -98,8 +100,8 @@ class Capture:
         self.pointer = Pointer(window)
         self.fps = 30
         self.start = time.monotonic()
-        self.frames = 0
-        self.last = b""
+        self.last_enqueued = 0
+        self.queue = queue.Queue(maxsize=3)
         self.process = subprocess.Popen(
             [
                 "ffmpeg",
@@ -133,6 +135,8 @@ class Capture:
             ],
             stdin=subprocess.PIPE,
         )
+        self.writer = threading.Thread(target=self.encode, name="evidence-encoder")
+        self.writer.start()
         self.timer = QTimer()
         self.timer.setTimerType(Qt.TimerType.PreciseTimer)
         self.timer.timeout.connect(self.grab)
@@ -141,22 +145,31 @@ class Capture:
 
     def grab(self):
         wanted = int((time.monotonic() - self.start) * self.fps) + 1
-        if wanted <= self.frames:
+        if wanted <= self.last_enqueued or self.queue.full():
             return
         frame = self.window.grabWindow().convertToFormat(QImage.Format.Format_ARGB32)
         assert (frame.width(), frame.height()) == (1920, 1080)
         self.pointer.draw(frame)
-        data = bytes(frame.constBits())
-        while self.frames + 1 < wanted:
-            self.process.stdin.write(self.last or data)
-            self.frames += 1
-        self.process.stdin.write(data)
-        self.frames += 1
-        self.last = data
+        self.queue.put_nowait((wanted, bytes(frame.constBits())))
+        self.last_enqueued = wanted
+
+    def encode(self):
+        frames = 0
+        previous = None
+        while (item := self.queue.get()) is not None:
+            wanted, image = item
+            while frames + 1 < wanted:
+                self.process.stdin.write(previous or image)
+                frames += 1
+            self.process.stdin.write(image)
+            frames += 1
+            previous = image
 
     def close(self):
         self.timer.stop()
         self.grab()
+        self.queue.put(None)
+        self.writer.join()
         self.process.stdin.close()
         assert self.process.wait(timeout=30) == 0
 
@@ -441,6 +454,28 @@ def exercise(profile, directory, recording, benchmark):
             assert not avatar.property("motion") and rested()
             window.show()
             docked("briefing")
+            avatar.forceActiveFocus()
+            QTest.keyClick(window, Qt.Key.Key_Space)
+            until(rested)
+            docked("overview")
+            window.showMinimized()
+            until(lambda: not avatar.property("motion"))
+            window.showNormal()
+            until(lambda: avatar.property("motion"))
+            for request_state, expected in (
+                ("pending", "pending"),
+                ("sent", "sent"),
+                ("running", "running"),
+                ("answered", "answered"),
+                ("failed", "error"),
+            ):
+                panel.dot_data["requests"] = [{"state": request_state}]
+                panel.dotChanged.emit()
+                assert avatar.property("activity") == expected
+            panel.display({"modules": [{"name": "dot", "state": "stopped"}]})
+            assert avatar.property("activity") == "disabled" and not avatar.property(
+                "motion"
+            )
             assert not app.closingDown()
 
 

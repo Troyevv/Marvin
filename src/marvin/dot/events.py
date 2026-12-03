@@ -145,7 +145,7 @@ class Requests:
         def startup(db):
             db.execute(
                 """UPDATE requests SET state=CASE WHEN expires<=? THEN 'expired' ELSE 'interrupted' END
-                       WHERE state IN ('pending','sent')""",
+                       WHERE state IN ('pending','sent','running')""",
                 (time.time(),),
             )
             device = get(db, "device") or uuid4().hex
@@ -305,8 +305,9 @@ class Requests:
     def state(self, key, value):
         self.service.store.run(
             lambda db: db.execute(
-                "UPDATE requests SET state=? WHERE id=? AND state IN ('pending','sent')",
-                (value, key),
+                """UPDATE requests SET state=? WHERE id=? AND
+                   (state='pending' OR (?='cancelled' AND state IN ('sent','running')))""",
+                (value, key, value),
             )
         )
 
@@ -352,7 +353,13 @@ class Requests:
         self.state(key, "cancelled")
         self.service.record("request.cancel", key)
 
+    def started(self, key, device, token):
+        return self._receipt(key, device, token, None)
+
     def complete(self, key, device, token, answer):
+        return self._receipt(key, device, token, answer)
+
+    def _receipt(self, key, device, token, answer):
         sub = self.sub
         self.authorize(sub)
         credential = self.tokens.get(key)
@@ -376,19 +383,25 @@ class Requests:
             if (
                 not row
                 or row["expires"] <= time.time()
-                or row["state"] not in ("pending", "sent", "answered")
+                or row["state"] not in ("pending", "sent", "running", "answered")
             ):
                 raise ValueError("cancelled")
-            if row["state"] == "answered" and row["answer"] != answer:
-                raise ValueError("conflict")
+            if row["state"] == "answered":
+                if answer is not None and row["answer"] != answer:
+                    raise ValueError("conflict")
+                return "answered", False
+            state = "answered" if answer is not None else "running"
+            if row["state"] == state:
+                return state, False
             db.execute(
-                "UPDATE requests SET state='answered',answer=? WHERE id=?",
-                (answer, key),
+                "UPDATE requests SET state=?,answer=? WHERE id=?", (state, answer, key)
             )
+            return state, True
 
-        self.service.store.run(save)
-        self.service.record("request.answered", key)
-        return Response(request_id=key, state="answered")
+        state, changed = self.service.store.run(save)
+        if changed:
+            self.service.record("request." + state, key)
+        return Response(request_id=key, state=state)
 
     async def close(self):
         self.reset(forget=False)

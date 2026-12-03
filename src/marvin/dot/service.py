@@ -142,7 +142,7 @@ def prune(db):
         (time.time() - RETENTION,),
     )
     db.execute(
-        "UPDATE requests SET state='expired' WHERE state IN ('pending','sent') AND expires<=?",
+        "UPDATE requests SET state='expired' WHERE state IN ('pending','sent','running') AND expires<=?",
         (time.time(),),
     )
     db.execute("DELETE FROM requests WHERE created<?", (time.time() - 86400,))

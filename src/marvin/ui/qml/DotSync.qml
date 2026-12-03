@@ -7,7 +7,7 @@ Item {
     required property string phase
     // Motion follows only a local read, a pending publication wait or a request
     // recorded by the device. It never indicates remote model execution.
-    readonly property bool active: ["reading", "waiting", "pending", "sent"].includes(phase)
+    readonly property bool active: ["reading", "waiting", "pending", "sent", "running"].includes(phase)
     readonly property bool animate: active && Theme.motion(sync, true) > 0
     property bool showMark: true
     property bool compact: false
@@ -19,6 +19,7 @@ Item {
             waiting: "Ожидание публикации",
             pending: "Отправка запроса",
             sent: "Ожидание ответа",
+            running: "Начало работы подтверждено получателем",
             answered: "Ответ сохранён"
         })[phase] || "Dot"
     Item {

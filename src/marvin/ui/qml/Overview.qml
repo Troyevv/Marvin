@@ -65,7 +65,7 @@ ColumnLayout {
                 Layout.alignment: Qt.AlignHCenter
                 text: overview.latePublication ? "Поздний брифинг" : ({
                     unread: "Новый брифинг", disabled: "Dot выключен", error: "Недоступно",
-                    pending: "Отправка", sent: "Ожидаем ответ", answered: "Ответ получен"
+                    pending: "Отправка", running: "В работе", sent: "Ожидаем ответ", answered: "Ответ получен"
                 })[shell.dotActivity] || (shell.dotPassage.attentive ? "Открыть брифинг" : "Dot")
                 color: shell.dotActivity === "unread" ? "#f3ce9d" : Theme.muted
                 size: 13

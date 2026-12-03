@@ -87,7 +87,7 @@ ApplicationWindow {
         if (unreadBriefing && page === "overview") return "unread";
         const state = panel.dot.requests?.[0]?.state;
         if (["failed", "expired", "interrupted"].includes(state)) return "error";
-        return ["pending", "sent", "answered"].includes(state) ? state : "idle";
+        return ["pending", "sent", "running", "answered"].includes(state) ? state : "idle";
     }
     readonly property alias dotPassage: passage
     function readLatestBriefing() {
@@ -411,7 +411,7 @@ ApplicationWindow {
                     Item {
                         id: pageArea
                         Layout.fillWidth: true
-                        Layout.preferredHeight: mainLoader.item?.implicitHeight || 0
+                        Layout.preferredHeight: pageView.currentItem?.implicitHeight || 0
                         Item {
                             id: aperture
                             readonly property real amount: passage.aperture
@@ -420,25 +420,42 @@ ApplicationWindow {
                             x: (pageArea.width - width) / 2
                             y: amount >= 1 ? 0 : Math.max(0, scroller.contentY - content.y) + (Math.min(scroller.height, pageArea.height) - height) / 2
                             clip: passage.moving && amount < 1
-                            Loader {
-                                id: mainLoader
+                            Item {
+                                id: pageView
+                                readonly property var currentItem: shell.page === "overview" ? overviewPage.item : mainLoader.item
                                 width: pageArea.width
+                                height: pageArea.height
                                 x: -aperture.x; y: -aperture.y
-                                onLoaded: if (!passage.moving && Theme.motion(mainLoader,true)) pageEnter.restart()
+                                function enter() {
+                                    if (!passage.moving && Theme.motion(pageView,true)) pageEnter.restart();
+                                }
                                 transform: Translate { id: pageOffset }
                                 ParallelAnimation {
                                     id: pageEnter
-                                    NumberAnimation { target: mainLoader; property:"opacity"; from:.35; to:1; duration:Theme.motion(mainLoader,true); easing.type: Theme.easing }
-                                    NumberAnimation { target:pageOffset; property:"y";from:14;to:0;duration:Theme.motion(mainLoader,true);easing.type:Theme.easing }
+                                    NumberAnimation { target: pageView; property:"opacity"; from:.35; to:1; duration:Theme.motion(pageView,true); easing.type: Theme.easing }
+                                    NumberAnimation { target:pageOffset; property:"y";from:14;to:0;duration:Theme.motion(pageView,true);easing.type:Theme.easing }
                                 }
-                                source: ({
-                                    overview: "Overview.qml",
-                                    briefing: "DailyBriefing.qml",
-                                    modules: shell.moduleId === "dot" ? "DotMonitor.qml" : shell.moduleId ? "ModuleDetail.qml" : "Catalog.qml",
-                                    tasks: "Tasks.qml",
-                                    history: "History.qml",
-                                    settings: "SettingsPage.qml"
-                                })[shell.page]
+                                Loader {
+                                    id: overviewPage
+                                    width: parent.width
+                                    active: shell.page === "overview" || shell.page === "briefing"
+                                    visible: shell.page === "overview"
+                                    source: "Overview.qml"
+                                    onLoaded: if (visible) pageView.enter()
+                                }
+                                Loader {
+                                    id: mainLoader
+                                    width: parent.width
+                                    onLoaded: pageView.enter()
+                                    source: ({
+                                        overview: "",
+                                        briefing: "DailyBriefing.qml",
+                                        modules: shell.moduleId === "dot" ? "DotMonitor.qml" : shell.moduleId ? "ModuleDetail.qml" : "Catalog.qml",
+                                        tasks: "Tasks.qml",
+                                        history: "History.qml",
+                                        settings: "SettingsPage.qml"
+                                    })[shell.page]
+                                }
                             }
                             Image {
                                 anchors.fill: parent
@@ -456,7 +473,7 @@ ApplicationWindow {
                 objectName: "dotPassage"
                 anchors.fill: scroller
                 visible: frame.visible && !shell.booting
-                berth: mainLoader.item?.dotBerth || null
+                berth: pageView.currentItem?.dotBerth || null
                 activity: shell.dotActivity
                 canOpen: shell.dotEnabled || !!panel.dot.report || panel.dotReadFailed
                 page: shell.page

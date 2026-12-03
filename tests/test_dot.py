@@ -273,8 +273,24 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
                 ],
                 "permission_denied",
             )
+            self.assertEqual(
+                (await self.call("dot_acknowledge_request", **wrong_device))["code"],
+                "permission_denied",
+            )
+            for _ in range(2):
+                self.assertEqual(
+                    (await self.call("dot_acknowledge_request", **d))["state"],
+                    "running",
+                )
+            self.requests.state(
+                rid, "sent"
+            )  # Late delivery receipt cannot undo receiver progress.
+            self.assertEqual(
+                self.dot.local_snapshot()["requests"][0]["state"], "running"
+            )
             answer = await self.call("dot_answer_request", **d, answer="Read")
             self.assertEqual(answer["state"], "answered")
+            self.assertEqual(await self.call("dot_acknowledge_request", **d), answer)
             self.assertEqual(
                 await self.call("dot_answer_request", **d, answer="Read"), answer
             )
@@ -293,6 +309,9 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.gather(*self.requests.jobs)
             late = received[-1]["data"].copy()
             late.pop("text")
+            self.assertEqual(
+                (await self.call("dot_acknowledge_request", **late))["state"], "running"
+            )
             self.store.run(
                 lambda db: db.execute(
                     "UPDATE requests SET expires=0 WHERE id=?", (expiring,)

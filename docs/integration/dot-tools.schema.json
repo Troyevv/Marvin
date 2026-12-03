@@ -672,6 +672,55 @@
       "type": "object"
     }
   },
+  "dot_acknowledge_request": {
+    "input": {
+      "properties": {
+        "request_id": {
+          "pattern": "^[A-Za-z0-9_-]{1,80}$",
+          "title": "Request Id",
+          "type": "string"
+        },
+        "device_id": {
+          "pattern": "^[A-Za-z0-9_-]{1,80}$",
+          "title": "Device Id",
+          "type": "string"
+        },
+        "reply_token": {
+          "pattern": "^[a-zA-Z0-9_-]{43}$",
+          "title": "Reply Token",
+          "type": "string"
+        }
+      },
+      "required": [
+        "request_id",
+        "device_id",
+        "reply_token"
+      ],
+      "title": "dot_acknowledge_requestArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "output": {
+      "additionalProperties": false,
+      "properties": {
+        "request_id": {
+          "pattern": "^[A-Za-z0-9_-]{1,80}$",
+          "title": "Request Id",
+          "type": "string"
+        },
+        "state": {
+          "title": "State",
+          "type": "string"
+        }
+      },
+      "required": [
+        "request_id",
+        "state"
+      ],
+      "title": "Response",
+      "type": "object"
+    }
+  },
   "dot_answer_request": {
     "input": {
       "properties": {

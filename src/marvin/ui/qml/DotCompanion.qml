@@ -16,13 +16,10 @@ Item {
     readonly property real aimY: attentive ? Math.max(-1, Math.min(1, hover.point.position.y / height * 2 - 1)) : 0
     readonly property var labels: ({
         unread: "Новый брифинг", waiting: "Ожидание публикации", pending: "Отправка события с устройства",
-        sent: "Ожидание ответа", answered: "Ответ получен", error: "Сведения недоступны", disabled: "Dot выключен"
+        sent: "Ожидание ответа", running: "Получатель подтвердил начало работы", answered: "Ответ получен", error: "Сведения недоступны", disabled: "Dot выключен"
     })
     readonly property string caption: labels[activity] || "Dot"
     readonly property color signalInk: activity === "error" ? Theme.danger : activity === "answered" ? Theme.green : activity === "unread" ? "#fbce95" : Theme.blue
-    property real floatPhase: 0
-    property real breathPhase: 0
-    property real orbit: 0
     property real orbitImpulse: 0
     property real eyelid: 1
     property real drift: 0
@@ -55,9 +52,6 @@ Item {
         blink.stop();
         eyelid = 1;
     }
-    NumberAnimation on floatPhase { running: dot.motion; from: 0; to: 6.283185; duration: 5170; loops: Animation.Infinite }
-    NumberAnimation on breathPhase { running: dot.motion; from: 0; to: 6.283185; duration: 3680; loops: Animation.Infinite }
-    NumberAnimation on orbit { running: dot.motion; from: 0; to: 360; duration: 18300; loops: Animation.Infinite }
     Timer {
         id: blinkClock
         interval: 2600
@@ -102,9 +96,8 @@ Item {
             id: track
             anchors.centerIn: parent
             width: 95; height: 38
-            rotation: -24 + 3 * Math.sin(dot.floatPhase)
+            rotation: -24
             scale: 1 + .35 * dot.expansion
-            property real phase: (dot.orbit + dot.orbitImpulse + 32 * dot.expansion) * Math.PI / 180
             Canvas {
                 anchors.fill: parent
                 onPaint: {
@@ -115,50 +108,101 @@ Item {
             }
         }
         Item {
-            id: body
-            x: 14 + dot.drift * .5 + (dot.variation === 2 ? 3 * dot.hop : 0) + dot.lookX * 1.4
-            y: 12 + 2.4 * Math.sin(dot.floatPhase) - (dot.variation === 1 ? 12 : 9) * dot.hop
-            width: 72; height: 72
-            rotation: 2.5 * Math.sin(dot.floatPhase + .3) + dot.drift + 6 * dot.lookX + (dot.variation === 1 ? -10 : dot.variation === 2 ? 13 : 7) * dot.pulse * Math.sin(dot.delight * (dot.variation === 2 ? 9 : 7))
-            readonly property real squash: dot.smile * (.13 * Math.cos(dot.delight * 9))
-            transform: Scale {
-                origin.x: 36; origin.y: 55
-                xScale: 1 + .022 * Math.sin(dot.breathPhase) + .065 * dot.attention + body.squash
-                yScale: 1 + .028 * Math.sin(dot.breathPhase) + .065 * dot.attention - body.squash
+            id: floatRig
+            x: 14; y: 12; width: 72; height: 72
+            SequentialAnimation on y {
+                running: dot.motion; loops: Animation.Infinite
+                YAnimator { from: 12; to: 9.6; duration: 1350; easing.type: Easing.InOutSine }
+                YAnimator { from: 9.6; to: 14.4; duration: 2540; easing.type: Easing.InOutSine }
+                YAnimator { from: 14.4; to: 12; duration: 1280; easing.type: Easing.InOutSine }
             }
-            Image { anchors.fill: parent; source: "icons/dot-body.svg"; sourceSize: Qt.size(192,192); mipmap: true }
+            SequentialAnimation on rotation {
+                running: dot.motion; loops: Animation.Infinite
+                RotationAnimator { from: -2; to: 2.5; duration: 2350; easing.type: Easing.InOutSine; direction: RotationAnimator.Numerical }
+                RotationAnimator { from: 2.5; to: -2; duration: 2100; easing.type: Easing.InOutSine; direction: RotationAnimator.Numerical }
+            }
+            SequentialAnimation on scale {
+                running: dot.motion; loops: Animation.Infinite
+                ScaleAnimator { from: 1; to: 1.038; duration: 1960; easing.type: Easing.InOutSine }
+                ScaleAnimator { from: 1.038; to: 1; duration: 1720; easing.type: Easing.InOutSine }
+            }
             Item {
-                x: dot.lookX * 3; y: dot.lookY * 2
+                id: body
+                x: dot.drift * .5 + (dot.variation === 2 ? 3 * dot.hop : 0) + dot.lookX * 1.4
+                y: - (dot.variation === 1 ? 12 : 9) * dot.hop
                 width: 72; height: 72
+                rotation: dot.drift + 6 * dot.lookX + (dot.variation === 1 ? -10 : dot.variation === 2 ? 13 : 7) * dot.pulse * Math.sin(dot.delight * (dot.variation === 2 ? 9 : 7))
+                readonly property real squash: dot.smile * (.13 * Math.cos(dot.delight * 9))
+                transform: Scale {
+                    origin.x: 36; origin.y: 55
+                    xScale: 1 + .065 * dot.attention + body.squash
+                    yScale: 1 + .065 * dot.attention - body.squash
+                }
+                Image { anchors.fill: parent; source: "icons/dot-body.svg"; sourceSize: Qt.size(192,192); mipmap: true }
                 Item {
+                    x: dot.lookX * 3; y: dot.lookY * 2
                     width: 72; height: 72
-                    rotation: -8
-                    opacity: 1 - dot.smile
-                    Repeater {
-                        model: 2
-                        Rectangle {
-                            required property int index
-                            x: 24 + index * 16; y: 37.5 - height / 2
-                            width: 6; height: 9 * dot.eyelid; radius: 3; color: "#302737"
+                    Item {
+                        width: 72; height: 72
+                        rotation: -8
+                        opacity: 1 - dot.smile
+                        Repeater {
+                            model: 2
+                            Rectangle {
+                                required property int index
+                                x: 24 + index * 16; y: 37.5 - height / 2
+                                width: 6; height: 9 * dot.eyelid; radius: 3; color: "#302737"
+                            }
+                        }
+                    }
+                    Image { anchors.fill: parent; source: "icons/dot-joy.svg"; sourceSize: Qt.size(192,192); opacity: dot.smile }
+                }
+            }
+        }
+        // Render-thread transforms carry the satellites around an inclined plane.
+        // The inverse rotation keeps the small spheres round under its foreshortening.
+        Repeater {
+            model: 2
+            Item {
+                id: plane
+                required property int index
+                anchors.centerIn: parent
+                width: 92; height: 92
+                rotation: track.rotation
+                scale: track.scale
+                z: index ? -.1 : 1
+                Item {
+                    anchors.fill: parent
+                    transform: Scale { origin.x: 46; origin.y: 46; yScale: .40 }
+                    Item {
+                        anchors.fill: parent
+                        rotation: (plane.index ? 102 : -47) + dot.orbitImpulse + 32 * dot.expansion
+                        Item {
+                            anchors.fill: parent
+                            RotationAnimator on rotation {
+                                running: dot.motion; loops: Animation.Infinite; from: 0; to: 360; duration: 18300
+                            }
+                            Item {
+                                x: 92; y: 46
+                                RotationAnimator on rotation {
+                                    running: dot.motion; loops: Animation.Infinite; from: 0; to: -360; duration: 18300
+                                    direction: RotationAnimator.Numerical
+                                }
+                                Item {
+                                    rotation: -(plane.index ? 102 : -47) - dot.orbitImpulse - 32 * dot.expansion
+                                    transformOrigin: Item.TopLeft
+                                    Rectangle {
+                                        id: bead
+                                        anchors.centerIn: parent
+                                        width: plane.index ? 5 : 10; height: width; radius: width/2
+                                        transform: Scale { origin.x: bead.width/2; origin.y: bead.height/2; yScale: 2.5 }
+                                        color: plane.index ? "#c8abe9" : "#f3ce9d"; border.color: "#493c51"
+                                    }
+                                }
+                            }
                         }
                     }
                 }
-                Image { anchors.fill: parent; source: "icons/dot-joy.svg"; sourceSize: Qt.size(192,192); opacity: dot.smile }
-            }
-        }
-        Repeater {
-            model: 2
-            Rectangle {
-                required property int index
-                readonly property real angle: track.phase + (index ? 2.55 : -.85)
-                readonly property real u: Math.cos(angle) * 46 * track.scale
-                readonly property real v: Math.sin(angle) * 18 * track.scale
-                readonly property real tilt: track.rotation * Math.PI / 180
-                width: index ? 5 : 10; height: width; radius: width / 2
-                x: 50 + u * Math.cos(tilt) - v * Math.sin(tilt) - radius
-                y: 50 + u * Math.sin(tilt) + v * Math.cos(tilt) - radius
-                color: index ? "#c8abe9" : "#f3ce9d"; border.color: "#493c51"
-                z: Math.sin(angle) < 0 ? -.1 : 1
             }
         }
         Repeater {
@@ -179,7 +223,7 @@ Item {
             color: Theme.bg; border.color: dot.signalInk
             Glyph {
                 anchors.centerIn: parent; width: 14; height: 14; color: dot.signalInk
-                symbol: ({ unread: "book-open", waiting: "timer", pending: "arrows-clockwise", sent: "clock", answered: "check-circle", error: "warning" })[dot.activity] || "clock"
+                symbol: ({ unread: "book-open", waiting: "timer", pending: "arrows-clockwise", sent: "clock", running: "pulse", answered: "check-circle", error: "warning" })[dot.activity] || "clock"
             }
         }
     }

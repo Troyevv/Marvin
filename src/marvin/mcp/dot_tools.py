@@ -66,6 +66,17 @@ def register(mcp, service, requests, probe):
         return await asyncio.to_thread(service.publish, report, guard("dot_publish"))
 
     @mcp.guarded("dot_events", annotations=WRITE)
+    async def dot_acknowledge_request(
+        request_id: Key,
+        device_id: Key,
+        reply_token: Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{43}$")],
+    ) -> Response:
+        """Optionally report that this receiver began work on the correlated request."""
+        return await asyncio.to_thread(
+            requests.started, request_id, device_id, reply_token
+        )
+
+    @mcp.guarded("dot_events", annotations=WRITE)
     async def dot_answer_request(
         request_id: Key,
         device_id: Key,

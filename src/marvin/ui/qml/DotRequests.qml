@@ -11,6 +11,7 @@ ColumnLayout {
     readonly property var names: ({
             pending: "Отправка",
             sent: "Ожидаем ответ",
+            running: "Получатель работает над запросом",
             answered: "Ответ получен",
             failed: "Ошибка доставки",
             interrupted: "Прервано перезапуском",
@@ -18,7 +19,7 @@ ColumnLayout {
             expired: "Время ожидания истекло"
         })
     readonly property bool failure: ["failed", "interrupted", "expired"].includes(last.state)
-    readonly property int stage: last.state === "answered" ? 3 : last.state === "sent" ? 2 : last.state === "pending" ? 1 : 0
+    readonly property int stage: last.state === "answered" ? 3 : ["sent","running"].includes(last.state) ? 2 : last.state === "pending" ? 1 : 0
     readonly property int failedStage: last.state === "failed" ? 1 : last.state === "expired" ? 2 : -1
     spacing: 16
     DotHeader {
@@ -26,7 +27,7 @@ ColumnLayout {
         icon: "chat-text"
         kicker: "Запрос с устройства"
         title: page.names[page.last.state] || (page.snapshot.pending_url ? "Подтвердите получателя" : page.snapshot.subscribed ? "Можно отправить запрос" : "Подписка отсутствует")
-        detail: page.failure ? (page.last.state === "expired" ? "В срок не пришёл коррелированный ответ. При необходимости отправьте новый запрос." : "Проверьте подписку и доступность получателя перед следующей отправкой.") : page.last.state === "sent" ? "Получатель принял событие. Ответ появится в истории этого устройства." : page.last.state === "answered" ? "Ответ сохранён вместе с исходным вопросом." : page.snapshot.subscribed ? "Подтверждённый адрес · " + page.snapshot.receiver_host : "Для доставки нужна подписка MCP Events и локальное подтверждение адреса."
+        detail: page.failure ? (page.last.state === "expired" ? "В срок не пришёл коррелированный ответ. При необходимости отправьте новый запрос." : "Проверьте подписку и доступность получателя перед следующей отправкой.") : page.last.state === "running" ? "Получатель подтвердил начало работы над этим запросом." : page.last.state === "sent" ? "Получатель принял событие. Ответ появится в истории этого устройства." : page.last.state === "answered" ? "Ответ сохранён вместе с исходным вопросом." : page.snapshot.subscribed ? "Подтверждённый адрес · " + page.snapshot.receiver_host : "Для доставки нужна подписка MCP Events и локальное подтверждение адреса."
         ink: page.failure ? Theme.danger : page.last.state === "answered" ? Theme.green : Theme.blue
         DotSync {
             visible: page.controller.wide
@@ -58,7 +59,7 @@ ColumnLayout {
                             color: index < page.stage ? Theme.selected : Theme.surface
                             border.color: index === page.failedStage ? Theme.danger : index < page.stage ? Theme.blue : Theme.border
                             SequentialAnimation on opacity {
-                                running: (page.last.state === "pending" || page.last.state === "sent") && index === page.stage && Theme.motion(page, true) > 0
+                                running: ["pending", "sent", "running"].includes(page.last.state) && index === page.stage && Theme.motion(page, true) > 0
                                 loops: Animation.Infinite
                                 NumberAnimation {
                                     from: .45
@@ -228,7 +229,7 @@ ColumnLayout {
                         Layout.fillWidth: true
                     }
                     MarvinButton {
-                        visible: ["pending", "sent"].includes(modelData.state)
+                        visible: ["pending", "sent", "running"].includes(modelData.state)
                         text: "Отменить"
                         onClicked: panel.dotAction("cancel", modelData.id, {})
                     }
