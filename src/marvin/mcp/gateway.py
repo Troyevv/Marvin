@@ -6,6 +6,9 @@ import time
 from collections import deque
 from contextlib import contextmanager
 from uuid import uuid4
+from contextvars import ContextVar
+
+call_id = ContextVar("marvin_call_id", default=None)
 
 from mcp.server.fastmcp import FastMCP
 from mcp.types import CallToolResult, TextContent
@@ -137,8 +140,12 @@ class Gateway(FastMCP):
             epoch = self.probe.check(grant)
             if arguments and arguments.keys() - self.parameters[name]:
                 raise ValueError("invalid_argument")
-            async with asyncio.timeout(40):
-                reply = await super().call_tool(name, arguments)
+            token = call_id.set(request_id)
+            try:
+                async with asyncio.timeout(40):
+                    reply = await super().call_tool(name, arguments)
+            finally:
+                call_id.reset(token)
             self.probe.check(grant, epoch)
             success = not getattr(reply, "isError", False)
             if getattr(self, "dot", None) and grant.startswith("dot_"):

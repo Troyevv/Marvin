@@ -209,9 +209,9 @@ class Management:
     async def handle(self, cmd):
         if self.closing:
             raise ValueError("runtime_stopping")
-        if self.active.locked():
-            raise ValueError("runtime_busy")
         async with self.active:
+            if self.closing:
+                raise ValueError("runtime_stopping")
             return await self.dispatch(cmd)
 
     async def dispatch(self, cmd):
