@@ -2,7 +2,9 @@ import QtQuick
 import QtQuick.Layouts
 
 RowLayout {
+    property int titleSize: 19
     property string title
+    property var count: null
     property string glyph
     property string subtitle: ""
     property color ink: Theme.blue
@@ -15,11 +17,11 @@ RowLayout {
         Layout.preferredHeight: 22
     }
     ColumnLayout {
-        Layout.fillWidth: true
+        Layout.fillWidth: count == null
         spacing: 3
         Txt {
             text: title
-            size: 19
+            size: titleSize
             strong: true
             Layout.fillWidth: true
         }
@@ -31,4 +33,10 @@ RowLayout {
             Layout.fillWidth: true
         }
     }
+    Badge {
+        visible: count != null
+        text: String(count ?? "")
+        ink: count > 0 ? Theme.blue : Theme.muted
+    }
+    Item { visible: count != null; Layout.fillWidth: true }
 }

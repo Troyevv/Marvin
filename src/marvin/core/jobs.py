@@ -23,6 +23,8 @@ class Jobs:
         self.stopping = False
         self.worker = None
         self.operations = None
+        self.codex_completed = None
+        self.observation_committed = None
         self.handlers = {}
         self.provider_worker = None
 
@@ -146,11 +148,15 @@ class Jobs:
 
     def finish_codex(self, identifier, state, error, context=None):
         def finish(db):
-            db.execute("UPDATE jobs SET state=?,error=?,checkpoint=?,result=?,updated=? WHERE id=? AND "
+            changed = db.execute("UPDATE jobs SET state=?,error=?,checkpoint=?,result=?,updated=? WHERE id=? AND "
                        "owner=? AND kind='codex' AND state='running'", (state, error, int(state == "succeeded"),
                        json.dumps(context) if context else None, now(), identifier, self.owner))
+            if changed.rowcount and state == "succeeded" and self.codex_completed:
+                self.codex_completed(db, identifier)
             audit(db, "job." + state, identifier)
         self.core.run(finish)
+        if self.observation_committed:
+            self.observation_committed()
 
     def linked_operation(self, job_id):
         return (
@@ -170,6 +176,7 @@ class Jobs:
             if operation_access is None:
                 raise ValueError("permission_denied")
             operation_access()
+            self.operations.get(linked[0], remote=True)
             remote = False
 
         def fetch(db):
@@ -189,12 +196,12 @@ class Jobs:
     def remote_page(self, cursor, limit, include_operations):
         def select(db):
             rows = db.execute(
-                "SELECT rowid,id,kind,state,checkpoint,updated FROM jobs WHERE owner=? AND rowid>? AND (request_key LIKE 'mcp-%' OR (? AND EXISTS (SELECT 1 FROM operations o WHERE o.task_id=jobs.id AND o.owner=?))) ORDER BY rowid LIMIT ?",
+                "SELECT j.rowid,j.id,j.kind,j.state,j.checkpoint,j.updated,o.id AS operation_id FROM jobs j LEFT JOIN operations o ON o.task_id=j.id AND o.owner=? WHERE j.owner=? AND j.rowid>? AND (j.request_key LIKE 'mcp-%' OR (? AND o.id IS NOT NULL)) ORDER BY j.rowid LIMIT ?",
                 (
+                    self.operations.profile,
                     self.owner,
                     cursor,
                     include_operations,
-                    self.operations.profile,
                     limit + 1,
                 ),
             ).fetchall()
@@ -202,6 +209,10 @@ class Jobs:
                 "items": [
                     {k: r[k] for k in ("id", "kind", "state", "checkpoint", "updated")}
                     for r in rows[:limit]
+                    if r["kind"] != "operation" or (
+                        r["operation_id"] and include_operations
+                        and self.operations.can_inspect(self.operations._view(db, r["operation_id"]))
+                    )
                 ],
                 "next_cursor": rows[limit - 1][0] if len(rows) > limit else None,
             }
@@ -231,6 +242,22 @@ class Jobs:
 
         return self.core.run(select)
 
+    def dashboard_counts(self):
+        # The primary job and counters must describe the same profile at the same instant.
+        return self.core.run(lambda db: dict(db.execute(
+            """WITH primary_job AS (
+                   SELECT kind, params FROM jobs WHERE owner=? AND state='running'
+                   ORDER BY created, rowid LIMIT 1
+               )
+               SELECT count(*) FILTER (WHERE state='succeeded') AS finished,
+                      count(*) FILTER (WHERE state IN ('queued','running')) AS active,
+                      count(*) FILTER (WHERE state='running') AS running,
+                      (SELECT kind FROM primary_job) AS primary_kind,
+                      (SELECT CASE WHEN kind='system_diagnostics' AND json_valid(params)
+                                   THEN json_extract(params,'$[0].category') END FROM primary_job) AS primary_category
+               FROM jobs WHERE owner=?""", (self.owner, self.owner)
+        ).fetchone()))
+
     def recent(self):
         return self.core.run(
             lambda db: [
@@ -254,7 +281,7 @@ class Jobs:
                         raise ValueError("permission_denied")
                     operation_access()
 
-            self.operations.cancel(linked[0], check)
+            self.operations.cancel(linked[0], check, remote=remote)
             return self.get(job_id, remote, operation_access)
 
         def update(db):

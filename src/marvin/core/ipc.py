@@ -93,6 +93,18 @@ class CockpitRead(RetryComponent):
     hull: Annotated[int, Field(ge=10, le=90)] = 40
 
 
+class CleanupTargets(RetryComponent):
+    op: Literal["cleanup_targets"]
+    id: Id
+    digest: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+    offset: Annotated[int, Field(ge=0,le=2**63-1)]
+
+
+class FileFolder(RetryComponent):
+    op: Literal["file_folder"]
+    path: Annotated[str, Field(max_length=2048)]
+
+
 class JournalFolder(RetryComponent):
     op: Literal["journal_folder"]
     path: Annotated[str, Field(min_length=1, max_length=2048)]
@@ -106,6 +118,7 @@ class Retention(RetryComponent):
 
 class PanelRead(RetryComponent):
     op: Literal["panel_events"]
+    review_id: Id | None = None
     watch_id: Annotated[str, Field(max_length=80)] = ""
     revision: Annotated[int, Field(ge=0, le=256)] = 0
     state: Literal["", "open", "complete", "error", "cancelled", "timeout"] = ""
@@ -116,10 +129,18 @@ class DotCommand(RetryComponent):
     op: Literal["dot_panel"]
     action: Literal[
         "read", "settings", "test", "seen", "request", "cancel", "approve_callback", "request_history",
-        "refresh_briefing", "approve_briefing", "forget_briefing", "forget_callback", "briefing_noticed"
+        "refresh_briefing", "approve_briefing", "forget_briefing", "forget_callback", "briefing_noticed", "initiative_settings", "initiative_page", "approve_initiative",
+        "forget_initiative", "connect_initiative", "follow_initiative", "cancel_delegation", "discovery_details", "discovery_defer", "discovery_delete", "discovery_send", "discovery_page", "github_projects", "add_github_projects"
     ]
     key: str = Field("", max_length=2048)
     changes: dict = Field(default_factory=dict)
+
+
+class NotebookPage(RetryComponent):
+    op: Literal["edgpt_notebook"]
+    archived: bool = False
+    text: Annotated[str, Field(max_length=256)] = ""
+    cursor: Annotated[str, Field(max_length=180)] | None = None
 
 
 class TaskList(RetryComponent):
@@ -168,9 +189,12 @@ Command = Annotated[
     | CodexConnection
     | CodexSelection
     | CockpitRead
+    | CleanupTargets
+    | FileFolder
     | JournalFolder
     | PanelRead
     | DotCommand
+    | NotebookPage
     | TaskList
     | HistoryPage
     | MessageRequest

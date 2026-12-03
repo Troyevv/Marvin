@@ -12,7 +12,7 @@ Item {
     readonly property real rasterScale: codexMark ? Math.max(1, (panel.preferences.scale || 100) / 100) : 1
     IconImage {
         anchors.fill: parent
-        source: glyph.asset === "edgpt-emblem" ? Qt.resolvedUrl("../art/edgpt-emblem.svg") : glyph.asset ? Qt.resolvedUrl("icons/" + glyph.asset + ".svg") : ""
+        source: glyph.symbol === "edgpt-emblem" ? Qt.resolvedUrl("../art/edgpt-emblem.svg") : glyph.asset ? Qt.resolvedUrl("icons/" + glyph.asset + ".svg") : ""
         mipmap: true
         color: glyph.codexMark ? "transparent" : glyph.color
         sourceSize.width: Math.ceil(width * Screen.devicePixelRatio * glyph.rasterScale)

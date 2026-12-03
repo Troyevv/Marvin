@@ -133,9 +133,10 @@ ColumnLayout {
                 Txt {
                     Layout.fillWidth: true
                     strong: true
-                    text: "Окна приложений" + (desk.windows.length ? " · " + desk.windows.length : "")
+                    text: "Окна приложений"
                     size: 16
                 }
+                Badge { text: String(desk.windows.length); visible: desk.windows.length > 0 }
                 MarvinButton {
                     text: desk.width < 630 ? "Тестовое окно" : "Открыть тестовое окно"
                     variant: "link"
@@ -201,16 +202,15 @@ ColumnLayout {
                                 wrapMode: Text.NoWrap
                             }
                             Txt {
-                                text: "PID " + win.modelData.pid + " · " + win.modelData.bounds.width + " × " + win.modelData.bounds.height + " · " + win.modelData.id.slice(0, 8)
+                                text: win.modelData.bounds.width + " × " + win.modelData.bounds.height + " px"
                                 size: 12
                                 color: Theme.muted
                             }
                         }
-                        Txt {
+                        Badge {
                             visible: !!win.modelData.active || !!win.modelData.minimized
                             text: win.modelData.minimized ? "Свёрнуто" : "В фокусе"
-                            color: win.modelData.minimized ? Theme.muted : Theme.green
-                            size: 13
+                            ink: win.modelData.minimized ? Theme.muted : Theme.green
                         }
                         Glyph {
                             width: 17

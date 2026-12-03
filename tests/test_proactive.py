@@ -1,0 +1,576 @@
+import asyncio
+import base64
+import json
+import secrets
+import tempfile
+import time
+import unittest
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from unittest.mock import AsyncMock, Mock, patch
+from uuid import uuid4
+
+from marvin.core.discoveries import PROJECT_CATALOG_V1, ProjectQuery, catalog_revision, project_page
+from marvin.core.catalog import CATALOG
+from marvin.core.observations import EventKind, Facts, Observation
+from marvin.core.operations import Operations
+from marvin.core.storage import Store, Outbox
+from marvin.dot.events import Requests
+from marvin.dot.proactive import Correlation, DEFINITION, NAME
+from marvin.dot.service import Service
+from marvin.mcp.access import LocalAccess
+from marvin.mcp.probe import Probe, create_server
+
+
+class ProactiveTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.core, self.store = (Store(directory, name) for name in ("core", "dot"))
+        self.addCleanup(self.core.close)
+        self.addCleanup(self.store.close)
+        self.access = LocalAccess()
+        for module in ("codex", "dot", "system"):
+            self.access.module(module, True)
+        self.grants = {
+            "codex",
+            "codex_observations",
+            "dot_proactive",
+            "dot_events",
+            "dot_notify",
+            "dot_read",
+            "dot_briefing_read",
+            "dot_publish",
+            "operations",
+            "dot_delegate",
+        }
+        self.access.configure(self.grants)
+        window = Mock(durable_messages=True)
+        window.process.is_alive.return_value = True
+        self.probe = Probe(None, window, self.access, Outbox(self.core))
+        self.service = Service(self.store, self.core)
+        self.requests = Requests(
+            self.service, self.probe.check, authority=self.access.grant_identity
+        )
+        self.engine = self.requests.proactive
+        self.engine.registry = CATALOG.events
+        self.ops = self.engine.operations = Operations(
+            self.core,
+            None,
+            lambda epoch: self.probe.check("operations", epoch),
+            backend=Mock(read=Mock(return_value=0)),
+        )
+        self.ops.proposal_check = self.engine.check_proposal
+        self.server = create_server(
+            self.probe, dot=self.service, requests=self.requests
+        )
+        self.sink = CATALOG.events.bind("codex", self.engine.receive)
+        self.addAsyncCleanup(self.requests.close)
+
+    async def test_connected_github_catalog_and_durable_project_selection(self):
+        modules = {}
+        query = ProjectQuery(revision="account-1", query="engine", cursor="next")
+        self.assertIsNone(catalog_revision(modules))
+        provider = Mock(revision=query.revision)
+        provider.projects = AsyncMock(return_value={"repositories":["owner/engine"], "next_cursor":""})
+        github = modules["github"] = Mock(state="running", project_catalog=provider)
+        github.manifest.capabilities = (PROJECT_CATALOG_V1,)
+        self.assertEqual(await project_page(modules,query), {"state":"ready","repositories":["owner/engine"],"next_cursor":""})
+        provider.projects.assert_awaited_once_with(query)
+
+        self.engine.configure({"repositories":["manual/project"]})
+        self.engine.configure({}, add_repositories=["owner/engine","MANUAL/project","owner/engine"])
+        github.state = "stopped"
+        self.assertEqual(await project_page(modules,query), {"state":"unavailable"})
+        restored = Requests(self.service, self.probe.check, authority=self.access.grant_identity)
+        self.assertEqual(restored.proactive.snapshot()["policy"]["repositories"], ["manual/project","owner/engine"])
+        self.assertEqual(self.engine.snapshot()["policy"]["delegate"], False)
+
+        async def change_account(_):
+            provider.revision = "account-2"
+            return {"repositories":["private/old"]}
+        github.state = "running"
+        provider.projects.side_effect = change_account
+        self.assertEqual(await project_page(modules,query), {"state":"unavailable"})
+        github.manifest.capabilities = ()
+        self.assertIsNone(catalog_revision(modules))
+
+    async def subscribe(self):
+        def sender(sub, event, key, check):
+            check()
+            if event.get("type") == "verification":
+                return 200, json.dumps({"challenge": event["challenge"]}).encode()
+            self.delivered.append(event)
+            return 202, b""
+
+        self.delivered = []
+        self.engine.sender = sender
+        url = "https://receiver.example/dot"
+        subscription = asyncio.create_task(
+            self.requests.rpc(
+                "events/subscribe",
+                dict(
+                    name=NAME,
+                    delivery=dict(
+                        mode="webhook",
+                        url=url,
+                        secret="whsec_"
+                        + base64.b64encode(secrets.token_bytes(32)).decode(),
+                    ),
+                ),
+            )
+        )
+        await asyncio.sleep(0)
+        self.engine.approve(url)
+        await subscription
+        self.engine.configure(
+            dict(
+                level="active",
+                categories=["development"],
+                quiet_start=0,
+                quiet_end=0,
+                debounce=0,
+                interval=1,
+            )
+        )
+
+    def observation(self, **changes):
+        now = datetime.now(UTC)
+        data = dict(
+            schema_version=1,
+            source_event_id=uuid4().hex,
+            subject_id="subject",
+            kind="codex.task_completed",
+            transition="point",
+            historical=False,
+            position=1,
+            observed_at=now,
+            expires_at=now + timedelta(minutes=2),
+            facts={},
+        )
+        return Observation(**(data | changes))
+
+    async def event(self):
+        await self.subscribe()
+        observation = self.observation()
+        receipt = await asyncio.to_thread(self.sink, observation)
+        stop = asyncio.Event()
+        task = asyncio.create_task(self.engine.run(stop, None))
+        try:
+            async with asyncio.timeout(3):
+                while not self.delivered:
+                    await asyncio.sleep(0.01)
+        finally:
+            stop.set()
+            self.engine.wake.set()
+            await task
+        (event,) = self.delivered
+        self.assertEqual(event["eventId"], receipt.event_id)
+        self.assertNotIn("facts", event["data"])
+        self.assertEqual(self.sink(observation).status, "duplicate")
+        return Correlation(**{k: event["data"][k] for k in Correlation.model_fields})
+
+    async def test_setup_request_uses_existing_receiver_without_granting_initiative(self):
+        from marvin.dot.events import NAME as REQUEST
+        from marvin.dot.proactive import CONNECTION_PROMPT
+        seen = []
+
+        def receive(sub, event, key, check):
+            check()
+            if "challenge" in event:
+                return 200, json.dumps({"challenge":event["challenge"]}).encode()
+            seen.append(event)
+            return 202, b""
+
+        self.requests.sender = receive
+        url = "https://receiver.example/requests"
+        registering = asyncio.create_task(self.requests.rpc("events/subscribe",dict(name=REQUEST,delivery=dict(
+            mode="webhook",url=url,secret="whsec_"+base64.b64encode(secrets.token_bytes(32)).decode()
+        ))))
+        async with asyncio.timeout(2):
+            while self.requests.pending_url != url:
+                await asyncio.sleep(.01)
+        self.requests.approve(url)
+        await registering
+        first, retry = await asyncio.gather(
+            *(self.requests.submit(CONNECTION_PROMPT,initiative_setup=True) for _ in range(2))
+        )
+        self.assertEqual(first,retry)
+        await asyncio.gather(*self.requests.jobs)
+        self.assertEqual([e["data"]["text"] for e in seen], [CONNECTION_PROMPT])
+        self.assertEqual(self.engine.snapshot()["setup_request"]["state"],"sent")
+        self.assertFalse(self.engine.describe()["subscribed"])
+        self.assertFalse(self.engine.approved_url)
+
+    async def test_subscription_reply_retry_and_real_outbox(self):
+        c = await self.event()
+        names = [
+            e["name"] for e in (await self.requests.rpc("events/list", {}))["events"]
+        ]
+        self.assertEqual(
+            names, ["marvin.request.created", "marvin.briefing.requested", NAME]
+        )
+        self.assertEqual(
+            len(
+                {
+                    x.file.path
+                    for x in (self.requests, self.requests.briefings, self.engine)
+                }
+            ),
+            3,
+        )
+        self.assertEqual(self.engine.investigate(c)["kind"], "codex.task_completed")
+        args = dict(
+            message_id="dot-message",
+            title="Анализ завершён",
+            source="Dot",
+            initiative=c.model_dump(),
+            rich_response={
+                "version": 1,
+                "blocks": [{"type": "markdown", "text": "Готов результат анализа."}],
+            },
+        )
+        for _ in range(2):
+            response = await self.server.call_tool("marvin_show_message", args)
+            self.assertFalse(getattr(response, "isError", False), response)
+        self.assertEqual(
+            self.core.run(
+                lambda db: db.execute("SELECT count(*) FROM messages").fetchone()[0]
+            ),
+            1,
+        )
+        snapshot = self.engine.snapshot()
+        self.assertEqual(snapshot["history"][0]["state"], "answered")
+        self.assertEqual(snapshot["stats"]["messages"], 1)
+        self.assertEqual(snapshot["messages"][0]["title"], "Анализ завершён")
+        self.engine.configure({"categories": []})
+        self.assertRaises(ValueError, self.engine.investigate, c)
+        self.assertFalse(self.engine.visible_categories())
+
+    async def test_action_requires_local_immutable_decision(self):
+        c = await self.event()
+        op = self.engine.propose_probe(c, "Контрольный тест", "user", ["A"], 1)
+        again = self.engine.propose_probe(c, "Контрольный тест", "user", ["A"], 1)
+        self.assertEqual(again.digest, op.digest)
+        self.assertEqual(self.ops.center(True)["pending"], 1)
+        from marvin.runtime import Management
+        manager = Mock(requests=self.requests, jobs=Mock(operations=self.ops))
+        reference = dict(id="overlay", event_id=c.event_id, operation_id=op.plan.operation_id, plan_digest=op.digest)
+        self.assertEqual(Management.initiative_presentation(manager, reference)["operation_state"], "awaiting_approval")
+        self.assertNotIn("operation_state", Management.initiative_presentation(manager, dict(reference,plan_digest="0"*64)))
+        self.assertIsNone(self.ops.pending())
+        self.assertEqual(self.ops.pending(op.plan.operation_id)["digest"], op.digest)
+        self.assertRaises(
+            ValueError, self.ops.decide, op.plan.operation_id, "0" * 64, True
+        )
+        self.assertEqual(
+            self.core.run(
+                lambda db: db.execute("SELECT count(*) FROM jobs").fetchone()[0]
+            ),
+            0,
+        )
+        self.ops.decide(op.plan.operation_id, op.digest, False)
+        self.assertEqual(Management.initiative_presentation(manager, reference)["operation_state"], "cancelled")
+        self.assertRaises(
+            ValueError, self.ops.decide, op.plan.operation_id, op.digest, True
+        )
+        self.assertEqual(self.ops.center(True)["pending"], 0)
+
+    async def test_file_plan_and_dot_proposal_share_the_local_queue(self):
+        from types import SimpleNamespace
+        from marvin.system.file_operations import Change
+        from marvin.core.jobs import Jobs
+        from marvin.system.module import SystemDiagnostics
+
+        self.access.configure(self.grants | {"system_file_changes"})
+        store = Store(self.core.path.parent, "system")
+        self.addCleanup(store.close)
+        stores = {"core": self.core, "system": store}
+        jobs = Jobs(stores, self.core.path.parent)
+        jobs.operations = self.ops
+        system = SystemDiagnostics(SimpleNamespace(stores=stores, jobs=jobs, bus=None, probe=self.probe))
+        system.state = "running"
+        system.bind_operations(self.ops)
+        files = system.files
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        files.scope.select(str(folder))
+        event = await self.event()
+        proposal = self.engine.propose_probe(event, "Контрольный тест", "user", ["A"], 1)
+        change = files.operations.prepare(
+            self.ops, "shared-queue", [Change(method="create_text", path="note.txt", text="local")],
+            self.access.require("operations"),
+        )
+        self.assertEqual(self.ops.center(pending_only=True)["pending"], 2)
+        center = {row["digest"]: row for row in self.ops.center()["items"]}
+        result = await self.server.call_tool("dot_propose_probe_operation", {
+            "correlation": event.model_dump(mode="json"), "reason": "Контрольный тест",
+            "scope": "user", "slots": ["A"], "value": 1,
+        })
+        self.assertEqual(result[1]["digest"], proposal.digest)
+        self.assertEqual(result[1]["plan"]["action"], "set_probe_dword")
+        self.assertEqual(center[proposal.digest]["event_id"], event.event_id)
+        self.assertIsNone(center[change.digest]["event_id"])
+        self.assertNotIn("file_preview", self.ops.pending())
+        self.assertEqual(self.ops.pending(local_details=True)["file_preview"], ["local"])
+        review = self.ops.pending(proposal.plan.operation_id, local_details=True)
+        self.assertEqual(review["digest"], proposal.digest)
+        self.assertNotIn("file_preview", review)
+        self.assertFalse((folder / "note.txt").exists())
+        self.ops.decide(proposal.plan.operation_id, proposal.digest, False)
+        self.ops.decide(change.plan.operation_id, change.digest, True)
+        self.ops.execute(self.ops.get(change.plan.operation_id).task_id)
+        self.assertEqual((folder / "note.txt").read_text(), "local")
+        self.assertEqual(self.ops.get(proposal.plan.operation_id).state, "cancelled")
+        self.assertEqual(self.ops.get(change.plan.operation_id).state, "succeeded")
+        self.assertEqual(self.ops.center(pending_only=True)["pending"], 0)
+
+    async def test_delegation_unknown_quota_and_no_grant(self):
+        c = await self.event()
+        self.engine.configure(
+            {"delegate": True, "delegate_categories": ["development"]}
+        )
+        codex = self.engine.codex = Mock()
+        codex.availability.return_value = dict(ready=True, limits=None)
+        with self.assertRaisesRegex(ValueError, "quota_unknown"):
+            await self.engine.delegation.start(c, "analyze_technical_event", "low")
+        codex.availability.return_value = dict(
+            ready=True, limits={"primary": {"usedPercent": 80}}
+        )
+        with self.assertRaisesRegex(ValueError, "codex_limits"):
+            await self.engine.delegation.start(c, "analyze_technical_event", "low")
+        self.access.configure(self.grants - {"dot_delegate"})
+        with self.assertRaises(ValueError):
+            await self.engine.delegation.start(c, "analyze_technical_event", "low")
+        codex.submit.assert_not_called()
+
+    async def test_measurement_hysteresis_reordering_and_quiet_hours(self):
+        await self.subscribe()
+        self.engine.configure(
+            dict(categories=["system"], debounce=5, low_bytes=10, recovered_bytes=20)
+        )
+        kind = EventKind(
+            "system.volume_space", "system", "operations", ("measurement",), Facts
+        )
+        start = datetime.now(UTC)
+
+        def measure(position, free, historical=False):
+            observation = self.observation(
+                kind=kind.name,
+                source_event_id=str(position),
+                position=position,
+                transition="measurement",
+                observed_at=start,
+                historical=historical,
+                facts={"free_bytes": free},
+            )
+            return self.engine.receive("system", kind, observation)
+
+        with patch("marvin.dot.proactive.time.time", return_value=start.timestamp()):
+            measure(1, 9)
+            measure(2, 15)
+            self.assertIsNone(self.store.run(self.engine.claim, self.engine.sub))
+            measure(4, 21)
+            measure(3, 8)
+            measure(5, 8, True)
+            waiting = self.store.run(
+                lambda db: db.execute(
+                    "SELECT transition FROM significant_events WHERE state='waiting'"
+                ).fetchall()
+            )
+            self.assertEqual([r[0] for r in waiting], ["cleared"])
+            self.engine.configure(
+                dict(
+                    quiet_start=start.astimezone().hour,
+                    quiet_end=(start.astimezone().hour + 1) % 24,
+                )
+            )
+            measure(6, 5)
+            self.assertIsNone(self.store.run(self.engine.claim, self.engine.sub))
+
+    async def test_changed_observation_invalidates_prepared_plan(self):
+        c = await self.event()
+        op = self.engine.propose_probe(c, "Проверка состояния", "user", ["A"], 1)
+        self.sink(self.observation(position=2))
+        with self.assertRaisesRegex(ValueError, "stale_target"):
+            self.ops.decide(op.plan.operation_id, op.digest, True)
+        self.assertEqual(
+            self.core.run(
+                lambda db: db.execute("SELECT count(*) FROM jobs").fetchone()[0]
+            ),
+            0,
+        )
+
+    async def test_event_briefing_concurrency_permissions_and_recovery(self):
+        from marvin.dot.contracts import Report
+        from marvin.dot.service import append
+
+        async def call(name, **args):
+            reply = await self.server.call_tool(name, args)
+            return reply[1] if isinstance(reply, tuple) else reply.structuredContent
+
+        async def read():
+            return await call("dot_get_latest_briefing")
+
+        async def update(data, base, *cards):
+            return await call("dot_update_briefing_for_event", base_revision=base,
+                              cards=list(cards), correlation={k: data[k] for k in Correlation.model_fields})
+
+        def card(category, text, observed):
+            return dict(category=category, title=category, provenance="Test source", text=text, observed_at=observed)
+
+        self.service.configure({"allowed": ["projects", "system", "tasks"]})
+        self.assertEqual(await read(), {"report": None, "revision": None})
+        t = datetime.now(UTC) - timedelta(minutes=3)
+        with patch("marvin.dot.service.time.time", return_value=t.timestamp()):
+            self.store.run(lambda db: append(db, event_id="sample", category="system", kind="cpu", source="test",
+                           severity="info", observed=t.timestamp(), summary="original"))
+        unchanged = card("system", "restricted contents", t) | {
+            "event_ids": ["sample"], "links": [{"label": "source", "url": "https://example.org/evidence"}],
+            "rich_response": {"version": 1, "blocks": [{"type":"markdown", "text":"**original**"}]}}
+        initial = Report(version=1, briefing_id="initial", generated_at=t, valid_until=t+timedelta(days=1),
+                         timezone="UTC", cards=[unchanged, card("projects", "start", t)])
+        self.service.publish(initial, lambda: None)
+        first = await read()
+        original_card = first["report"]["cards"][0]
+        self.assertEqual(original_card["links"], unchanged["links"])
+        self.assertEqual(original_card["rich_response"]["blocks"][0]["text"], "**original**")
+        original_samples = self.service.local_snapshot()["report"]["cards"][0]["observations"]
+        # Legacy receipts and journal arrivals are wall times. Give the fixture
+        # distinct instants even on hosts whose clock ticks span both writes.
+        later_arrival = time.time() + 1
+        with patch("marvin.dot.service.time.time", return_value=later_arrival):
+            self.store.run(lambda db: append(db, event_id="sample", revision=2, category="system", kind="cpu",
+                           source="test", severity="info", observed=later_arrival, summary="newer sample"))
+        # Simulate an older installation that had not materialized evidence per edition.
+        self.store.run(lambda db: db.execute("UPDATE briefings SET observation_limits=NULL WHERE id='initial'"))
+        self.assertEqual(self.service.local_snapshot()["report"]["cards"][0]["observations"], original_samples)
+        await self.event()
+        event_a = self.delivered[0]["data"]
+
+        # Two deliveries may be researched concurrently even when separated by the notification cooldown.
+        await asyncio.sleep(1.05)
+        later = self.observation(subject_id="second")
+        self.sink(later)
+        event_b = self.store.run(self.engine.claim, self.engine.sub)["data"]
+        a = card("projects", "new project state", event_a["observed_at"])
+        b = card("tasks", "new task state", event_b["observed_at"])
+        self.service.configure({"allowed": ["projects", "tasks"]})
+        self.assertNotIn("restricted contents", json.dumps(await read()))
+        denied = await update(event_a, first["revision"], unchanged | {"observed_at": event_a["observed_at"]})
+        self.assertEqual(denied["code"], "permission_denied")
+
+        self.service.configure({"allowed": ["projects"]})
+        self.assertEqual((await update(event_b, first["revision"], b))["code"], "permission_denied")
+        self.service.configure({"allowed": ["projects", "tasks"]})
+
+        receipts = await asyncio.gather(update(event_a, first["revision"], a), update(event_b, first["revision"], b))
+        self.assertCountEqual([row.get("code", "published") for row in receipts], ["published","briefing_changed"])
+        loser = next(i for i, row in enumerate(receipts) if "code" in row)
+        changes = [(event_a, a), (event_b, b)]
+        event, replacement = changes[loser]
+        receipts[loser] = await update(event, (await read())["revision"], replacement)
+        self.assertIn("briefing_id", receipts[loser])
+        self.assertEqual(await update(event, first["revision"], replacement), receipts[loser])
+        self.assertEqual((await update(event, None, replacement | {"text":"other"}))["code"], "conflict")
+        self.assertEqual(len(self.service.local_snapshot()["history"]), 3)
+
+        self.service.configure({"allowed": ["projects", "system", "tasks"]})
+        latest = await read()
+        by_category = {c["category"]: c for c in latest["report"]["cards"]}
+        self.assertEqual(by_category["system"], original_card)
+        self.assertEqual(by_category["projects"]["text"], a["text"])
+        self.assertEqual(by_category["tasks"]["text"], b["text"])
+        self.assertLessEqual(by_category["tasks"]["fresh_for_seconds"], 120)
+        self.assertEqual(self.service.local_snapshot()["report"]["cards"][0]["observations"], original_samples)
+        stale_full = initial.model_copy(update={"briefing_id":"late-full", "generated_at":datetime.now(UTC)})
+        with self.assertRaisesRegex(ValueError, "stale_observation"):
+            self.service.publish(stale_full, lambda: None)
+
+        # A late observation has a valid lease but cannot replace a fresher card after a re-read.
+        await asyncio.sleep(1.05)
+        old = self.observation(subject_id="third", observed_at=t + timedelta(seconds=1))
+        self.sink(old)
+        event_c = self.store.run(self.engine.claim, self.engine.sub)["data"]
+        self.assertEqual((await update(event_c, latest["revision"],
+                                       card("projects", "older project", event_c["observed_at"]),
+                                       card("tasks", "older task", event_c["observed_at"])))["code"], "stale_observation")
+        self.assertEqual(await read(), latest)
+
+        # Reopen SQLite and restore its registered receiver from the persisted subscription.
+        directory = self.store.path.parent
+        self.store.close()
+        self.store = Store(directory, "dot")
+        self.addCleanup(self.store.close)
+        self.service = Service(self.store, self.core)
+        self.requests = Requests(self.service, self.probe.check, authority=self.access.grant_identity)
+        self.addAsyncCleanup(self.requests.close)
+        self.engine = self.requests.proactive
+        self.engine.registry = CATALOG.events
+        self.engine.reconcile()
+        self.server = create_server(self.probe, dot=self.service, requests=self.requests)
+        self.assertEqual(await read(), latest)
+        self.assertEqual(await update(event, first["revision"], replacement), receipts[loser])
+        self.service.configure({"allowed": []})
+        self.assertEqual(await read(), {"report": None, "revision": None})
+        self.assertEqual((await update(event, first["revision"], replacement))["code"], "permission_denied")
+        self.access.configure(self.grants - {"dot_briefing_read"})
+        self.assertEqual((await read())["code"], "permission_denied")
+        self.assertEqual(len(self.service.local_snapshot()["history"]), 3)
+
+    def test_existing_briefing_migrates_with_backup(self):
+        import pysqlite3
+        from marvin.dot import briefing_editions
+        from marvin.dot.schema import SCHEMA
+
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        before = len(SCHEMA[1]) - 1
+        db = pysqlite3.connect(str(directory / "dot.sqlite"))
+        t = datetime.now(UTC)
+        legacy = dict(version=1, briefing_id="existing", generated_at=t.isoformat(),
+                      valid_until=(t + timedelta(hours=1)).isoformat(), timezone="UTC",
+                      cards=[dict(category="projects", title="P", text="Previously published", provenance="test",
+                                  observed_at=(t-timedelta(minutes=2)).isoformat())])
+        with db:
+            for migration in SCHEMA[1][:before]:
+                for statement in migration:
+                    db.execute(statement)
+            db.execute(f"pragma application_id={SCHEMA[0]}")
+            db.execute(f"pragma user_version={before}")
+            db.execute("INSERT INTO briefings VALUES (?,?,?,?,?)",
+                       ("existing",t.timestamp(),t.isoformat(),json.dumps(legacy),None))
+            db.execute("INSERT INTO settings VALUES ('preferences',?)", (json.dumps({"allowed":["projects"]}),))
+        db.close()
+        store = Store(directory, "dot")
+        self.addCleanup(store.close)
+        migrated = briefing_editions.latest(Service(store, self.core), lambda: None)
+        self.assertEqual(migrated.report.cards[0].observed_at, t-timedelta(minutes=2))
+        self.assertEqual(migrated.report.briefing_id, "existing")
+        self.assertTrue((directory / "backups" / f"before-v{before}" / "dot.sqlite").is_file())
+
+    async def test_published_schema_and_denied_legacy_rights(self):
+        self.access.configure({"dot_proactive"})
+        self.assertEqual(
+            (await self.requests.rpc("events/list", {}))["events"], [DEFINITION]
+        )
+        docs = Path(__file__).resolve().parents[1] / "docs/integration"
+        self.assertEqual(
+            json.loads((docs / "significant-event.schema.json").read_text()), DEFINITION
+        )
+        tools = {t.name: t for t in await self.server.list_tools()}
+        schemas = json.loads((docs / "dot-tools.schema.json").read_text())
+        for name in (
+            "dot_get_latest_briefing",
+            "dot_update_briefing_for_event",
+            "dot_begin_research",
+            "dot_complete_research",
+            "dot_get_discovery_scope",
+            "dot_investigate_event",
+            "dot_propose_probe_operation",
+            "dot_get_delegation_availability",
+            "dot_delegate_event",
+            "dot_get_delegation",
+            "dot_cancel_delegation",
+        ):
+            self.assertEqual(
+                schemas[name],
+                dict(input=tools[name].inputSchema, output=tools[name].outputSchema),
+            )

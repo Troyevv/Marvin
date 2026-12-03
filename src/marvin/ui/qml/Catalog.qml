@@ -4,7 +4,7 @@ import QtQuick.Layouts
 ColumnLayout {
     id: catalog
     spacing: 22
-    property int filter: 0
+    property int filter: shell.listFilter
     property var shown: shell.modules.filter(m => (filter === 0 || (m.state === "running") === (filter === 1)) && (
                             m.title + " " + m.description).toLowerCase().includes(search.text.toLowerCase()))
     Heading {

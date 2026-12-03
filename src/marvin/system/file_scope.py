@@ -1,0 +1,458 @@
+"""Locally selected volume boundary and handle checks shared by every file provider."""
+
+from contextlib import contextmanager, ExitStack
+import os
+from pathlib import Path, PureWindowsPath
+import stat
+import sys
+import tempfile
+import threading
+from uuid import uuid4
+
+from marvin.core.file_plan import FileIdentity
+
+
+@contextmanager
+def filesystem_errors():
+    if os.name != "nt":
+        yield
+        return
+    import ctypes
+    import pywintypes
+
+    try:
+        yield
+    except pywintypes.error as exc:
+        # pywin32 exceptions need not inherit OSError. Normalize them at the
+        # filesystem boundary so a denied directory is an individual scan skip.
+        raise ctypes.WinError(exc.winerror) from exc
+
+
+def stamp(st):
+    return FileIdentity(
+        device=st.st_dev,
+        inode=st.st_ino,
+        size=st.st_size,
+        modified_ns=st.st_mtime_ns,
+        changed_ns=st.st_ctime_ns,
+    )
+
+
+def is_link(st):
+    return stat.S_ISLNK(st.st_mode) or bool(
+        getattr(st, "st_file_attributes", 0) & 0x400
+    )
+
+
+def directories(path):
+    return [*reversed(path.parents), path]
+
+
+def local_path(path):
+    path = Path(path)
+    if (
+        not path.is_absolute()
+        or ".." in path.parts
+        or str(path).startswith(("//", "\\\\"))
+    ):
+        raise ValueError("invalid_argument")
+    if os.name == "nt":
+        import ctypes
+
+        if ctypes.windll.kernel32.GetDriveTypeW(str(path.anchor)) not in (2, 3, 6):
+            raise ValueError("permission_denied")
+    return path
+
+
+def require_normalized_handle(handle, path):
+    """Compare the normalized DOS name of the opened object, including its leaf."""
+    import ctypes
+    from ctypes import wintypes
+
+    fn = ctypes.WinDLL("kernel32", use_last_error=True).GetFinalPathNameByHandleW
+    fn.argtypes = [wintypes.HANDLE, wintypes.LPWSTR, wintypes.DWORD, wintypes.DWORD]
+    fn.restype = wintypes.DWORD
+    buffer = ctypes.create_unicode_buffer(32768)
+    length = fn(int(handle), buffer, len(buffer), 0)
+    if not length:
+        raise ctypes.WinError(ctypes.get_last_error())
+    if length >= len(buffer):
+        raise ValueError("permission_denied")
+    name = buffer.value
+    prefix = chr(92) * 2 + "?" + chr(92)
+    if not name.startswith(prefix):
+        raise ValueError("permission_denied")
+    actual = Path(name[len(prefix) :])
+    if (
+        not actual.drive.endswith(":")
+        or actual != path
+        or actual.parts[1:] != path.parts[1:]
+    ):
+        raise ValueError("permission_denied")
+
+
+@contextmanager
+def directory_lock(path):
+    if os.name != "nt":
+        yield
+        return
+    import win32file
+    import win32con as wc
+
+    # Open the directory entry itself and exclude FILE_SHARE_DELETE so an ancestor
+    # cannot be renamed or replaced while a child is inspected or mutated.
+    h = win32file.CreateFile(
+        str(path), 0x80, 3, None, wc.OPEN_EXISTING, 0x02200000, None
+    )
+    try:
+        require_normalized_handle(h, path)
+        attrs = win32file.GetFileInformationByHandle(h)[0]
+        if attrs & 0x400 or not attrs & 0x10:
+            raise ValueError("permission_denied")
+        yield
+    finally:
+        h.Close()
+
+
+class FileScope:
+    def __init__(self, profile):
+        self.lock = threading.RLock()
+        self.root = None
+        self.selection = None
+        self.identity = None
+        self.protected = {
+            Path(profile).resolve(),
+            Path(__file__).resolve().parents[2],
+            Path(sys.prefix).resolve(),
+            Path(sys.base_prefix).resolve(),
+        }
+        # Source checkouts, installed code and the portable distribution are protected.
+        code = Path(__file__).resolve()
+        self.protected.update(
+            p
+            for p in code.parents
+            if (p / ".git").exists() or (p / "Marvin.exe").exists()
+        )
+        self.os_roots = set()
+        self.private_roots = self.protected.copy()
+        for var in ("SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramData"):
+            if os.environ.get(var):
+                directory = Path(os.environ[var]).resolve()
+                self.protected.add(directory)
+                if var != "ProgramData":
+                    self.os_roots.add(directory)
+        if os.environ.get("LOCALAPPDATA"):
+            private = Path(os.environ["LOCALAPPDATA"]) / "Marvin"
+            self.private_roots.add(private)
+            self.protected.add(private)
+
+    def aggregate_only(self, path):
+        return (
+            any(path.is_relative_to(p) for p in self.os_roots)
+            and not any(path.is_relative_to(p) for p in self.private_roots)
+            and not any(part.startswith(".") for part in path.parts)
+        )
+
+    def blocked(self, path):
+        return any(path.is_relative_to(p) for p in self.protected) or any(
+            part.startswith(".")
+            or part.casefold()
+            in {"$recycle.bin", "system volume information", "startup", "winsxs"}
+            for part in path.parts
+        )
+
+    def profile_directory(self, directory):
+        return (directory / "core.sqlite").is_file() and any(
+            (directory / name).is_file()
+            for name in ("system.sqlite", "instance.json", "settings.json")
+        )
+
+    def select(self, path):
+        with self.lock:
+            if not path:
+                self.root = self.selection = self.identity = None
+                return
+            root = local_path(path)
+            if self.blocked(root) or any(is_link(p.lstat()) for p in directories(root)):
+                raise ValueError("permission_denied")
+            root = root.resolve(strict=True)
+            if self.blocked(root) or any(
+                self.profile_directory(p) for p in directories(root)
+            ):
+                raise ValueError("permission_denied")
+            st = root.stat()
+            if not stat.S_ISDIR(st.st_mode):
+                raise ValueError("invalid_argument")
+            self.root, self.identity, self.selection = (
+                root,
+                (st.st_dev, st.st_ino),
+                uuid4().hex,
+            )
+
+    def current(self):
+        with self.lock:
+            if not self.root:
+                raise ValueError("permission_denied")
+            return self.root, self.selection
+
+    def path(self, rel, selection, inventory=False):
+        root, token = self.current()
+        if token != selection:
+            raise ValueError("stale_target")
+        parts = rel.replace("\\", "/").split("/")
+        if rel == ".":
+            parts = []
+        if any(
+            not p
+            or p in {".", ".."}
+            or any(ord(c) < 32 or c in ':*?"<>|' for c in p)
+            or p.endswith((" ", "."))
+            or PureWindowsPath(p).is_reserved()
+            for p in parts
+        ):
+            raise ValueError("invalid_argument")
+        path = root.joinpath(*parts)
+        if self.blocked(path) and not (inventory and self.aggregate_only(path)):
+            raise ValueError("permission_denied")
+        return path
+
+    @contextmanager
+    def pinned(self, rel, selection, directory=False, inventory=False):
+        with ExitStack() as stack:
+            stack.enter_context(filesystem_errors())
+            with self.lock:
+                path = self.path(rel, selection, inventory)
+                root = self.root
+                parent = path if directory else path.parent
+                if not parent.is_relative_to(root):
+                    raise ValueError("permission_denied")
+                for p in directories(parent):
+                    stack.enter_context(directory_lock(p))
+                    st = p.stat(follow_symlinks=False)
+                    if is_link(st) or not stat.S_ISDIR(st.st_mode):
+                        raise ValueError("permission_denied")
+                    if (
+                        self.profile_directory(p)
+                        or p.is_relative_to(root)
+                        and self.blocked(p.resolve(strict=True))
+                        and not (
+                            inventory and self.aggregate_only(p.resolve(strict=True))
+                        )
+                    ):
+                        raise ValueError("permission_denied")
+                    if p == root and (st.st_dev, st.st_ino) != self.identity:
+                        raise ValueError("stale_target")
+                    if p.is_relative_to(root) and st.st_dev != self.identity[0]:
+                        raise ValueError("permission_denied")
+            yield path
+
+
+def native_stamp(handle):
+    import ctypes as c
+    from ctypes import wintypes as w
+
+    class Basic(c.Structure):
+        _fields_ = [
+            ("created", c.c_int64),
+            ("accessed", c.c_int64),
+            ("written", c.c_int64),
+            ("changed", c.c_int64),
+            ("attributes", w.DWORD),
+        ]
+
+    info = Basic()
+    api = c.WinDLL("kernel32", use_last_error=True)
+    if not api.GetFileInformationByHandleEx(
+        w.HANDLE(int(handle)), 0, c.byref(info), c.sizeof(info)
+    ):
+        raise c.WinError(c.get_last_error())
+    # Python 3.12 st_ctime on Windows is creation time. NT change time also detects
+    # a write whose size and last-write timestamp were restored after planning.
+    import win32file
+
+    attrs, _, _, _, volume, size_hi, size_lo, links, index_hi, index_lo = (
+        win32file.GetFileInformationByHandle(handle)
+    )
+    if links != 1 or attrs & (0x10 | 0x400):
+        raise ValueError("permission_denied")
+    return FileIdentity(
+        device=volume & 0xFFFFFFFF,
+        inode=(index_hi & 0xFFFFFFFF) << 32 | (index_lo & 0xFFFFFFFF),
+        size=(size_hi & 0xFFFFFFFF) << 32 | (size_lo & 0xFFFFFFFF),
+        modified_ns=(info.written - 116444736000000000) * 100,
+        changed_ns=info.changed * 100,
+    )
+
+
+def stream_identity(stream):
+    st = os.fstat(stream.fileno())
+    if os.name == "nt":
+        import msvcrt
+
+        return native_stamp(msvcrt.get_osfhandle(stream.fileno()))
+    return stamp(st)
+
+
+@filesystem_errors()
+def file_info(path):
+    st = path.stat(follow_symlinks=False)
+    if is_link(st) or not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+        raise ValueError("permission_denied")
+    if os.name == "nt":
+        import win32file
+
+        handle = win32file.CreateFile(str(path), 0x80, 7, None, 3, 0x00200000, None)
+        try:
+            require_normalized_handle(handle, path)
+            if win32file.GetFileInformationByHandle(handle)[0] & (0x10 | 0x400):
+                raise ValueError("permission_denied")
+            return native_stamp(handle)
+        finally:
+            handle.Close()
+    return stamp(st)
+
+
+def temp_provider(path, modified, now):
+    if now - modified < 7 * 86400:
+        return None
+    if path.parent == Path(tempfile.gettempdir()) and path.suffix.casefold() == ".tmp":
+        return "user_temp"
+    local = os.environ.get("LOCALAPPDATA")
+    if (
+        local
+        and path.parent == Path(local) / "CrashDumps"
+        and path.suffix.casefold() == ".dmp"
+    ):
+        return "user_crash_dumps"
+    return None
+
+
+@contextmanager
+def open_file(
+    path,
+    *,
+    write=False,
+    create=False,
+    delete_access=False,
+    shell=False,
+):
+    """Acquire one leaf handle, exclude writers and inspect the opened object."""
+    if os.name == "nt":
+        import msvcrt
+        import win32file
+        import win32con as wc
+
+        access = (
+            wc.GENERIC_READ
+            | (wc.GENERIC_WRITE if write else 0)
+            | (0x10000 if delete_access else 0)
+        )
+        handle = win32file.CreateFile(
+            str(path),
+            access,
+            1 | (4 if shell else 0),
+            None,
+            wc.CREATE_NEW if create else wc.OPEN_EXISTING,
+            0x00200000,
+            None,
+        )
+        try:
+            require_normalized_handle(handle, path)
+            attrs = win32file.GetFileInformationByHandle(handle)[0]
+            if attrs & (0x400 | 0x10):
+                raise ValueError("permission_denied")
+            fd = msvcrt.open_osfhandle(
+                handle.Detach(), os.O_BINARY | (os.O_RDWR if write else os.O_RDONLY)
+            )
+        finally:
+            handle.Close()
+    else:
+        flags = os.O_RDWR if write else os.O_RDONLY
+        fd = os.open(
+            path,
+            flags | os.O_NOFOLLOW | (os.O_CREAT | os.O_EXCL if create else 0),
+            0o600,
+        )
+    with os.fdopen(fd, "r+b" if write else "rb", buffering=0) as stream:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or is_link(st):
+            raise ValueError("permission_denied")
+        yield stream
+
+
+def remove_or_move(stream, path, destination):
+    if os.name != "nt":
+        if destination is None:
+            path.unlink()
+        else:
+            os.link(path, destination)
+            path.unlink()
+        return
+    import msvcrt
+
+    update_name(msvcrt.get_osfhandle(stream.fileno()), destination)
+
+
+def update_name(handle, destination):
+    import ctypes as c
+    from ctypes import wintypes as w
+
+    if destination is None:
+        value = c.c_ubyte(1)
+        mode = 4  # FileDispositionInfo
+    else:
+        name = str(destination)
+        length = len(name.encode("utf-16-le"))
+
+        class Rename(c.Structure):
+            _fields_ = [
+                ("replace", c.c_uint32),
+                ("root", w.HANDLE),
+                ("length", w.DWORD),
+                ("name", c.c_wchar * (length // 2 + 1)),
+            ]
+
+        value = Rename(0, None, length, name)
+        mode = 3  # FileRenameInfo with ReplaceIfExists=False
+    fn = c.WinDLL("kernel32", use_last_error=True).SetFileInformationByHandle
+    if not fn(
+        w.HANDLE(int(handle)),
+        mode,
+        c.byref(value),
+        c.sizeof(value),
+    ):
+        raise c.WinError(c.get_last_error())
+
+
+def remove_empty_directory(path, expected, authorize):
+    if os.name == "nt":
+        import win32file
+
+        handle = win32file.CreateFile(str(path), 0x10080, 3, None, 3, 0x02200000, None)
+        try:
+            require_normalized_handle(handle, path)
+            attrs = win32file.GetFileInformationByHandle(handle)[0]
+            current = path.lstat()
+            if (
+                attrs & 0x400
+                or not attrs & 0x10
+                or (current.st_dev, current.st_ino) != (expected.device, expected.inode)
+            ):
+                raise ValueError("stale_target")
+            if next(path.iterdir(), None) is not None:
+                raise ValueError("stale_target")
+            authorize()
+            update_name(handle, None)
+        finally:
+            handle.Close()
+    else:
+        current = path.lstat()
+        if (current.st_dev, current.st_ino) != (
+            expected.device,
+            expected.inode,
+        ) or not stat.S_ISDIR(current.st_mode):
+            raise ValueError("stale_target")
+        if next(path.iterdir(), None) is not None:
+            raise ValueError("stale_target")
+        authorize()
+        path.rmdir()

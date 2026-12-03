@@ -99,6 +99,9 @@ ApplicationWindow {
         return ["pending", "sent", "running", "answered"].includes(state) ? state : "idle";
     }
     readonly property alias briefingScroll: scroller
+    property bool initiativePendingOnly: false
+    property int initiativeSection: 0
+    property int listFilter: 0
     property int dotTab: 0
     property real briefingTail: 0
     function scrollBriefingTo(item, section) {
@@ -196,7 +199,7 @@ ApplicationWindow {
         if (["degraded","disconnected"].includes(channel)) return "offline";
         if (panel.errorText || shell.modules.some(m => m.state === "degraded") || recent && tunnel.last_remote_outcome === "failed" || panel.state.pending_operation || recent && tunnel.last_remote_outcome === "permission_denied") return "alert";
         if (panel.answer.id && answerPopup.visible) return "answer";
-        if (shell.working) return "work";
+        if (panel.state.counts?.running ?? shell.working) return "work";
         if (recent && tunnel.last_remote_outcome === "received") return "listen";
         if (recent && tunnel.last_remote_outcome === "succeeded") return "done";
         return "idle";
@@ -255,6 +258,8 @@ ApplicationWindow {
         dock.stop();
         firstExposure = false;
         booting = false;
+        if (dest !== "modules" || module !== "dot") initiativePendingOnly = false;
+        listFilter = (dest === "tasks" || dest === "modules") ? tab || 0 : 0;
         moduleId = module || "";
         if (dest === "settings")
             settingsTab = tab || 0;
@@ -441,14 +446,17 @@ ApplicationWindow {
                     Notice {
                         Layout.fillWidth: true
                         id: dotConsentNotice
-                        readonly property int destinationTab: panel.dot.pending_url ? 3 : 1
-                        visible: (!!panel.dot.pending_url || !!panel.dot.briefing_subscription?.pending_url)
-                            && !(shell.page === "modules" && shell.moduleId === "dot" && shell.dotTab === destinationTab)
+                        readonly property int destinationTab: panel.dot.pending_url ? 3 : panel.dot.initiative?.subscription?.pending_url ? 4 : 1
+                        visible: (!!panel.dot.pending_url || !!panel.dot.briefing_subscription?.pending_url || !!panel.dot.initiative?.subscription?.pending_url)
+                            && !(destinationTab === 4 && shell.page === "overview")
+                            && !(shell.page === "modules" && shell.moduleId === "dot" && shell.dotTab === destinationTab
+                                 && (destinationTab !== 4 || shell.initiativeSection === 0))
                         warning: true
-                        message: "Получатель событий запрашивает разрешение на обратное HTTPS-соединение."
+                        message: destinationTab === 4 ? "Dot подключает инициативу. Подтвердите получателя." :
+                                 destinationTab === 3 ? "Подтвердите получателя ваших запросов к Dot." : "Подтвердите получателя запросов на брифинг."
                         MarvinButton {
                             text: "Проверить адрес"
-                            onClicked: { shell.dotTab = dotConsentNotice.destinationTab; shell.go("modules", "dot"); }
+                            onClicked: { shell.dotTab = dotConsentNotice.destinationTab; if (shell.dotTab === 4) shell.initiativeSection = 0; shell.go("modules", "dot"); }
                         }
                     }
                     Notice {

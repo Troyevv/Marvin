@@ -52,7 +52,7 @@ ColumnLayout {
             subtitle: m.description || ""
         }
         Badge {
-            text: m.state === "stopping" ? "Отключается…" : m.state === "starting" ? "Включается…" : m.state === "degraded" ? "Ошибка" : m.state === "running" ? "● Активен" : "Отключён"
+            text: m.state === "stopping" ? "Отключается…" : m.state === "starting" ? "Включается…" : m.state === "degraded" ? "Ошибка" : m.state === "running" ? "Активен" : "Отключён"
             ink: m.state === "running" ? Theme.green : Theme.muted
         }
         Switcher {
@@ -153,19 +153,19 @@ ColumnLayout {
         visible: desktop
         Layout.fillWidth: true
     }
-    RowLayout {
+    ColumnLayout {
         Layout.fillWidth: true
-        Glyph {
-            symbol: "database"
-            width: 16
-            height: 16
-        }
-        Txt {
-            Layout.fillWidth: true
-            text: shell.moduleId === "codex" ? "codex.sqlite" : detail.system ? "system.sqlite" : detail.ed ? "edgpt.sqlite · Journal / Status.json" :
-              detail.desktop ? "Windows · рабочий стол" : ""
-            size: 13
-            color: Theme.muted
+        Disclosure {
+            visible: detail.system || detail.ed || detail.desktop || shell.moduleId === "codex"
+            Layout.fillWidth: true; title: "Источник данных"
+            Pair {
+                Layout.fillWidth: true; label: "Источник"
+                value: detail.ed ? "Журналы Elite Dangerous и Status.json" : detail.desktop ? "Рабочий стол Windows" : detail.system ? "Диагностика Windows" : "Codex"
+            }
+            Pair {
+                visible: !detail.desktop; Layout.fillWidth: true; label: "Хранилище"
+                value: detail.ed ? "edgpt.sqlite" : detail.system ? "system.sqlite" : "codex.sqlite"
+            }
         }
         MarvinButton {
             text: "Инструменты и доступ"
