@@ -11,7 +11,7 @@ def verify(needs, release_build=False):
         "scope": True, "runtime": plan["code"], "policy-compatibility": plan["full"],
         "first-opening": "shared" in visuals, "response-windows": "dot" in visuals,
         "external-overlay": "dot" in visuals, "desktop": "desktop" in visuals, "cockpit": plan["cockpit"],
-        "portable": plan["system"] or "shared" in visuals, "package": plan["package"] and not release_build,
+        "portable": plan["system"] or plan["frame"], "package": plan["package"] and not release_build,
     }
     if expected.keys() != needs.keys():
         raise ValueError(f"Unexpected job set: {expected.keys() ^ needs.keys()}")

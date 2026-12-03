@@ -32,12 +32,18 @@ def document(path):
 
 def plan(paths):
     full = not paths
+    packaging = False
     domains = set()
     visuals = set()
     shared_ui = cockpit = wire = False
     for name in paths:
         path = PurePosixPath(name)
         if document(name):
+            continue
+        if name in {"packaging/windows-release.py", "packaging/windows-bundle.ps1",
+                    "packaging/windows-package.ps1", "packaging/windows-acceptance.ps1",
+                    "packaging/windows-smoke.py", "tests/test_windows_release.py"}:
+            packaging = True
             continue
         if path.parts[:2] == ("src", "marvin") and len(path.parts) >= 4:
             domain = path.parts[2]
@@ -48,7 +54,10 @@ def plan(paths):
                     path.stem in {"live", "live_cards", "tracking", "player_labels", "page_views"}
                     or "locales" in path.parts
                 )
-                if path.stem in {"schema", "contracts", "descriptor"} or "schema" in path.stem:
+                if (path.stem in {"contracts", "descriptor", "file_scope", "app_server", "proxy",
+                                  "callback_route", "delegation", "subscription", "targets"}
+                        or "schema" in path.stem or path.suffix == ".sql"
+                        or any("migrat" in part for part in path.parts)):
                     full = True
                 continue
             if domain == "ui":
@@ -72,7 +81,7 @@ def plan(paths):
                 cockpit |= path.stem == "test_edgpt_cockpit"
                 continue
         full = True
-    if full:
+    if full or packaging:
         domains.update(DOMAINS)
     selected = domains.copy()
     while True:
@@ -84,9 +93,10 @@ def plan(paths):
         visuals.update(DOMAINS)
         visuals.add("shared")
     code = bool(domains) or full
-    return dict(code=code, full=full, ui=bool(visuals), visuals=sorted(visuals),
-                wire=wire or full, cockpit=cockpit or "edgpt" in visuals,
-                system="system" in domains, package=full, domains=sorted(selected))
+    return dict(code=code, full=full or packaging, ui=bool(visuals), visuals=sorted(visuals),
+                frame=packaging or "shared" in visuals,
+                wire=wire or full or packaging, cockpit=cockpit or "edgpt" in visuals,
+                system="system" in domains, package=full or packaging, domains=sorted(selected))
 
 def changed(base, head):
     # Comparing base tree to the tested merge tree excludes base-only changes.
@@ -126,6 +136,10 @@ if __name__ == "__main__":
     base = os.environ.get("BASE_SHA")
     paths = changed(base, os.environ.get("DIFF_HEAD") or "HEAD") if base else []
     result = plan(paths)
+    if os.getenv("LEGACY_REVISION", "").lower() == "true":
+        # Features introduced after this released revision cannot be exercised on it.
+        for key, workflow in (("cockpit", "edgpt-cockpit"), ("system", "system-diagnostics")):
+            result[key] = Path(f".github/workflows/{workflow}.yml").is_file()
     if not result["code"]:
         check_documents(paths)
     print(json.dumps(result))

@@ -16,6 +16,9 @@ on:
         default: false
   workflow_call:
     inputs:
+      legacy_revision:
+        type: boolean
+        default: false
       revision:
         required: true
         type: string
@@ -40,8 +43,17 @@ jobs:
           ref: ${{ inputs.revision || github.sha }}
           fetch-depth: 2
           persist-credentials: false
+      - name: Load the CI harness for historical release recovery
+        if: inputs.revision && inputs.revision != github.sha
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          path: .ci-harness
+          sparse-checkout: ci
+          persist-credentials: false
       - id: plan
         env:
+          LEGACY_REVISION: ${{ inputs.legacy_revision || false }}
           DIFF_HEAD: ${{ inputs.comparison_head }}
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || inputs.comparison_base }}
         run: |
@@ -51,8 +63,8 @@ jobs:
             [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
             if ! git cat-file -e "$commit^{commit}"; then git fetch --no-tags --depth=1 origin "$commit"; fi
           done
-          python -m unittest discover -s ci -v
-          python ci/pr_scope.py
+          python -m unittest discover -s "${{ inputs.revision && inputs.revision != github.sha && '.ci-harness/ci' || 'ci' }}" -v
+          python "${{ inputs.revision && inputs.revision != github.sha && '.ci-harness/ci/pr_scope.py' || 'ci/pr_scope.py' }}"
 
   policy-compatibility:
     needs: scope
@@ -60,16 +72,30 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 8
     env:
+      CI_SUITE: ${{ inputs.revision && inputs.revision != github.sha && '.ci-harness/ci/suite.py' || 'ci/suite.py' }}
+      LEGACY_REVISION: ${{ inputs.legacy_revision || false }}
       PYTHONUTF8: '1'
       MARVIN_NO_PAUSE: '1'
     steps:
       - uses: actions/checkout@v6
         with:
           ref: ${{ inputs.revision || github.sha }}
+      - name: Load the CI harness for historical release recovery
+        if: inputs.revision && inputs.revision != github.sha
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          path: .ci-harness
+          sparse-checkout: ci
+          persist-credentials: false
       - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: ${{ !inputs.cold_uv }}
       - run: uv sync --locked --python 3.12
+      - name: Native Windows provider and QML regression shard
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: uv run --no-sync python "${{ env.CI_SUITE }}" windows-shard
       - name: Start legacy runtimes and R1.6 on the same disposable Windows profile
         shell: pwsh
         run: |
@@ -88,17 +114,27 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
+      CI_SUITE: ${{ inputs.revision && inputs.revision != github.sha && '../.ci-harness/ci/suite.py' || 'ci/suite.py' }}
       PR_PLAN: ${{ needs.scope.outputs.plan }}
       TEST_CLIENT_VERSION: ${{ matrix.client }}
       QT_QPA_PLATFORM: offscreen
       MARVIN_NO_PAUSE: '1'
       MARVIN_TEST_LIVE_DOWNLOAD: '1'
+      LEGACY_REVISION: ${{ inputs.legacy_revision || false }}
       PYTHONUTF8: '1'
     steps:
       - uses: actions/checkout@v6
         with:
           ref: ${{ inputs.revision || github.sha }}
           path: 'Marvin исходники'
+      - name: Load the CI harness for historical release recovery
+        if: inputs.revision && inputs.revision != github.sha
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          path: .ci-harness
+          sparse-checkout: ci
+          persist-credentials: false
       - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: ${{ !inputs.cold_uv }}
@@ -169,7 +205,7 @@ jobs:
         working-directory: 'Marvin исходники'
         env:
           MARVIN_TEST_CAPTURE_CONNECTION: ${{ runner.temp }}/transport
-        run: uv run --no-sync python ci/suite.py runtime
+        run: uv run --no-sync python "${{ env.CI_SUITE }}" runtime
       - name: Verify native window and MCP delivery receipt
         if: runner.os == 'Windows' && matrix.client == '0.0.21' && !contains(fromJSON(needs.scope.outputs.plan).visuals, 'dot')
         working-directory: 'Marvin исходники'
@@ -181,7 +217,7 @@ jobs:
         working-directory: 'Marvin исходники'
         env:
           MARVIN_TEST_CAPTURE_CONNECTION: ${{ runner.temp }}/transport
-        run: uv run --no-sync python ci/suite.py legacy-wire
+        run: uv run --no-sync python "${{ env.CI_SUITE }}" legacy-wire
       - name: Verify MCP Events using the official 0.0.22 client
         if: matrix.client == '0.0.21'
         working-directory: 'Marvin исходники'
@@ -197,7 +233,7 @@ jobs:
           $env:MARVIN_TEST_TUNNEL_CLIENT = Join-Path $dest $(if ($IsWindows) { 'tunnel-client.exe' } else { 'tunnel-client' })
           if (!$IsWindows) { chmod +x $env:MARVIN_TEST_TUNNEL_CLIENT }
           $env:PYTHONPATH = 'tests'
-          uv run --no-sync python ci/suite.py events
+          uv run --no-sync python "${{ env.CI_SUITE }}" events
       - name: Publish pre-request transport evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -276,47 +312,6 @@ jobs:
           name: R1.5-Windows-Codex-1920x1080
           path: ${{ runner.temp }}/codex-captures/*.png
           if-no-files-found: error
-      - name: Capture native Windows control center and verify MCP delivery
-        if: contains(fromJSON(needs.scope.outputs.plan).visuals, 'shared') && runner.os == 'Windows' && matrix.client == '0.0.13'
-        working-directory: 'Marvin исходники'
-        timeout-minutes: 17
-        shell: pwsh
-        env:
-          MARVIN_CAPTURE_MOTION: "1"
-          QT_QPA_PLATFORM: windows
-          QT_QUICK_BACKEND: software
-        run: |
-          Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion | ConvertTo-Json | Out-File "$env:RUNNER_TEMP/display.json"
-          uv run --no-sync --with pillow python tests/control_center_capture.py "$env:RUNNER_TEMP/control-center"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Remove-Item Env:QT_QUICK_BACKEND -ErrorAction SilentlyContinue
-          uv run --no-sync --with pillow python tests/control_center_capture.py --measure-only "$env:RUNNER_TEMP/control-center/performance"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Copy-Item "$env:RUNNER_TEMP/display.json" "$env:RUNNER_TEMP/control-center/identity/display.json"
-      - name: Measure pre-iteration baseline on the same Windows desktop
-        if: contains(fromJSON(needs.scope.outputs.plan).visuals, 'shared') && runner.os == 'Windows' && matrix.client == '0.0.13' && github.event.pull_request.number == 27
-        working-directory: 'Marvin исходники'
-        shell: pwsh
-        env:
-          QT_QPA_PLATFORM: windows
-        run: |
-          $reference = 'f375d7c452dc4ef7f18d7ffeb41ebeff814a5d4c'
-          $baseline = Join-Path $env:RUNNER_TEMP 'before-polish'
-          git fetch --depth=1 origin $reference
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          git worktree add --detach $baseline $reference
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Copy-Item tests/identity_evidence.py "$baseline/tests/identity_evidence.py" -Force
-          $env:PYTHONPATH = "$baseline/src"
-          uv run --no-sync --with pillow python "$baseline/tests/control_center_capture.py" --measure-only "$env:RUNNER_TEMP/control-center/baseline"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-      - name: Publish Windows visual evidence
-        if: always() && contains(fromJSON(needs.scope.outputs.plan).visuals, 'shared') && runner.os == 'Windows' && matrix.client == '0.0.13'
-        uses: actions/upload-artifact@v4
-        with:
-          name: R1.4-Windows-QML
-          path: ${{ runner.temp }}/control-center
-          if-no-files-found: warn
       - name: Publish x64 build for maintainers
         if: runner.os == 'Windows' && matrix.client == '0.0.21'
         uses: actions/upload-artifact@v4
@@ -398,6 +393,47 @@ jobs:
           path: ${{ runner.temp }}/desktop
           if-no-files-found: warn
 
+      - name: Capture native Windows control center and verify MCP delivery
+        working-directory: 'Marvin исходники'
+        timeout-minutes: 17
+        shell: pwsh
+        env:
+          MARVIN_CAPTURE_MOTION: "1"
+          QT_QPA_PLATFORM: windows
+          QT_QUICK_BACKEND: software
+        run: |
+          Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion | ConvertTo-Json | Out-File "$env:RUNNER_TEMP/display.json"
+          uv run --no-sync --with pillow python tests/control_center_capture.py "$env:RUNNER_TEMP/control-center"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Remove-Item Env:QT_QUICK_BACKEND -ErrorAction SilentlyContinue
+          uv run --no-sync --with pillow python tests/control_center_capture.py --measure-only "$env:RUNNER_TEMP/control-center/performance"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item "$env:RUNNER_TEMP/display.json" "$env:RUNNER_TEMP/control-center/identity/display.json"
+      - name: Measure pre-iteration baseline on the same Windows desktop
+        if: github.event.pull_request.number == 27
+        working-directory: 'Marvin исходники'
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: windows
+        run: |
+          $reference = 'f375d7c452dc4ef7f18d7ffeb41ebeff814a5d4c'
+          $baseline = Join-Path $env:RUNNER_TEMP 'before-polish'
+          git fetch --depth=1 origin $reference
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git worktree add --detach $baseline $reference
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item tests/identity_evidence.py "$baseline/tests/identity_evidence.py" -Force
+          $env:PYTHONPATH = "$baseline/src"
+          uv run --no-sync --with pillow python "$baseline/tests/control_center_capture.py" --measure-only "$env:RUNNER_TEMP/control-center/baseline"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Publish Windows visual evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: R1.4-Windows-QML
+          path: ${{ runner.temp }}/control-center
+          if-no-files-found: warn
+
   response-windows:
     needs: scope
     if: contains(fromJSON(needs.scope.outputs.plan).visuals, 'dot')
@@ -418,6 +454,7 @@ jobs:
       - name: Record both native profiles and exercise progressive MCP delivery
         run: uv run --no-sync --with pillow --with imageio-ffmpeg python tests/control_center_capture.py "${{ runner.temp }}/response"
       - name: Exercise Initiative and overview at three DPI scales in both native profiles
+        if: "!inputs.legacy_revision || hashFiles('tests/proactive_windows_capture.py') != ''"
         shell: pwsh
         run: |
           foreach ($factor in @('1', '1.5', '2')) {
@@ -426,6 +463,7 @@ jobs:
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
       - uses: actions/upload-artifact@v4
+        if: "!inputs.legacy_revision || hashFiles('tests/proactive_windows_capture.py') != ''"
         with:
           name: Initiative-Windows-review
           path: ${{ runner.temp }}/response/initiative/review
@@ -480,12 +518,12 @@ jobs:
 
   portable:
     needs: scope
-    if: fromJSON(needs.scope.outputs.plan).system || contains(fromJSON(needs.scope.outputs.plan).visuals, 'shared')
+    if: fromJSON(needs.scope.outputs.plan).system || fromJSON(needs.scope.outputs.plan).frame
     uses: ./.github/workflows/r18-acceptance.yml
     with:
       cold_uv: ${{ inputs.cold_uv || false }}
       revision: ${{ inputs.revision || github.sha }}
-      frame: ${{ contains(fromJSON(needs.scope.outputs.plan).visuals, 'shared') }}
+      frame: ${{ fromJSON(needs.scope.outputs.plan).frame }}
       system: ${{ fromJSON(needs.scope.outputs.plan).system }}
 
   package:
@@ -505,7 +543,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ inputs.revision || github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - name: Verify the selected checks on this revision
         env:

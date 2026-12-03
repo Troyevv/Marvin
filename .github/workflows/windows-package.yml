@@ -14,6 +14,9 @@ on:
         type: string
   workflow_call:
     inputs:
+      legacy_revision:
+        type: boolean
+        default: false
       cold_uv:
         type: boolean
         default: false
@@ -53,7 +56,15 @@ jobs:
           enable-cache: ${{ !inputs.cold_uv }}
       - name: Install the locked test environment
         run: uv sync --locked --python 3.12
+      - name: Qualify the original Windows test suite for historical release recovery
+        if: inputs.legacy_revision
+        env:
+          QT_QPA_PLATFORM: offscreen
+          MARVIN_NO_PAUSE: '1'
+          PYTHONUTF8: '1'
+        run: uv run --no-sync python -m unittest discover -s tests -v
       - name: Verify Windows Server 2022 packaging and native compatibility
+        if: ${{ !inputs.legacy_revision }}
         env:
           QT_QPA_PLATFORM: offscreen
           MARVIN_NO_PAUSE: '1'

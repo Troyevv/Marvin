@@ -25,6 +25,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: ${{ inputs.scan_system_volume && 130 || 20 }}
     outputs:
+      sha256: ${{ steps.digest.outputs.sha256 }}
       archive: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@v6
@@ -51,6 +52,11 @@ jobs:
         if: inputs.scan_system_volume
         shell: pwsh
         run: ./tests/system_standard_windows.ps1 -Python "$env:RUNNER_TEMP/Приёмка Marvin x64/python/python.exe" -VolumeScan
+      - id: digest
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash "$env:RUNNER_TEMP/Marvin-R1.8-Windows-x64.zip" -Algorithm SHA256).Hash
+          "sha256=$hash" >> $env:GITHUB_OUTPUT
       - uses: actions/upload-artifact@v4
         id: upload
         with:
@@ -71,13 +77,21 @@ jobs:
           artifact-ids: ${{ needs.package.outputs.archive }}
           merge-multiple: true
       - name: Record the x64 app on the Windows 11 Explorer desktop
+        env:
+          EXPECTED_DIGEST: ${{ needs.package.outputs.sha256 }}
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
           $PSNativeCommandUseErrorActionPreference = $true
           $app = Join-Path $env:RUNNER_TEMP 'acceptance-x64'
           New-Item -ItemType Directory -Path $app
+          if ((Get-FileHash Marvin-R1.8-Windows-x64.zip -Algorithm SHA256).Hash -cne $env:EXPECTED_DIGEST) {
+            throw 'Unexpected acceptance archive digest'
+          }
           tar.exe -xf Marvin-R1.8-Windows-x64.zip -C $app
+          if ((Get-Content "$app/REVISION.txt" -Raw).Trim() -cne (git rev-parse HEAD)) {
+            throw 'Unexpected acceptance bundle revision'
+          }
           $python = Join-Path $app 'python/python.exe'
           & $python -I "$app/recording/windows_frame_evidence.py" "$env:RUNNER_TEMP/window-evidence"
       - if: always()
