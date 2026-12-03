@@ -31,8 +31,11 @@ def drive_panel(channel, access, profile, focus, shutdown, token, opened=None):
             QTest.qWait(35)
             if predicate():
                 return
+        edgpt = next((m for m in p.snapshot.get("modules", []) if m["name"] == "edgpt"), {})
         raise AssertionError(
-            f"Timeout {stage}: {p.problem}, tunnel={p.snapshot.get('tunnel', {})}, configured={p.snapshot.get('settings', {}).get('connect_at_start')}"
+            f"Timeout {stage}: {p.problem}, busy={p.busy!r}, pending={sorted(p.pending)}, "
+            f"edgpt={edgpt.get('state')}, enabled={p.access.enabled('edgpt')}, "
+            f"tunnel={p.snapshot.get('tunnel', {})}, configured={p.snapshot.get('settings', {}).get('connect_at_start')}"
         )
 
     def capture(state):
@@ -227,7 +230,13 @@ def drive_panel(channel, access, profile, focus, shutdown, token, opened=None):
             p.keepDays("messages", 14)
             p.keepDays("messages", 90)
             p.keepDays("audit", 365)
-            wait(lambda: p.snapshot.get("retention") == {"messages": 90, "audit": 365})
+            # Changing the journal folder stops and restarts the live collector.
+            # Observe that operation before requesting the opposite lifecycle change.
+            wait(lambda: any(m["name"] == "edgpt" and m.get("source_directory") == str(journal)
+                             for m in p.snapshot.get("modules", []))
+                 and not any(key.startswith(("journal-", "retention-")) for key in p.pending)
+                 and p.snapshot.get("retention") == {"messages": 90, "audit": 365}
+                 and not p.busy)
             p.module("edgpt", False)
             wait(lambda: not p.access.enabled("edgpt") and not p.busy)
             w.go("settings", "", 2)
