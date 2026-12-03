@@ -344,6 +344,26 @@ class FileTests(unittest.IsolatedAsyncioTestCase):
             ),
         )
 
+    @unittest.skipUnless(os.name == "nt", "requires Windows share modes")
+    async def test_native_scan_keeps_accessible_sibling_of_locked_directory(self):
+        import win32file
+
+        locked = self.root / "unavailable"
+        locked.mkdir()
+        (locked / "private.txt").write_bytes(b"fixture")
+        (self.root / "visible.txt").write_bytes(b"ok")
+        handle = win32file.CreateFile(str(locked), 0x80, 0, None, 3, 0x02000000, None)
+        try:
+            identifier = await self.completed_scan()
+        finally:
+            handle.Close()
+        page = self.files.find(identifier, "", 0, False, 0, 20)
+        self.assertTrue(page["summary"]["partial"])
+        self.assertGreaterEqual(
+            page["summary"]["skipped"].get("directory_unavailable", 0), 1
+        )
+        self.assertEqual([x["path"] for x in page["items"]], ["visible.txt"])
+
     @unittest.skipUnless(os.name == "nt", "requires NTFS metadata")
     def test_native_replace_preserves_named_stream_and_security(self):
         import win32security
@@ -391,19 +411,14 @@ class FileTests(unittest.IsolatedAsyncioTestCase):
     def test_native_short_name_boundary(self):
         import win32api
 
-        from win32com.shell import shell, shellcon
-
         roots = [self.root]
-        local = Path(shell.SHGetFolderPath(0, shellcon.CSIDL_LOCAL_APPDATA, 0, 0))
-        if local.is_dir() and local.drive != self.root.drive:
-            try:
-                roots.append(
-                    Path(
-                        self.enterContext(tempfile.TemporaryDirectory(dir=local))
-                    ).resolve()
-                )
-            except PermissionError:
-                pass
+        fixture_parent = os.environ.get("MARVIN_SHORTNAME_FIXTURE_PARENT")
+        if fixture_parent:
+            roots.append(
+                Path(
+                    self.enterContext(tempfile.TemporaryDirectory(dir=fixture_parent))
+                ).resolve()
+            )
         for root in roots:
             protected = root / "Protected fixture directory"
             protected.mkdir()

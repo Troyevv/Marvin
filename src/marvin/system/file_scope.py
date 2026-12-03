@@ -12,6 +12,22 @@ from uuid import uuid4
 from marvin.core.file_plan import FileIdentity
 
 
+@contextmanager
+def filesystem_errors():
+    if os.name != "nt":
+        yield
+        return
+    import ctypes
+    import pywintypes
+
+    try:
+        yield
+    except pywintypes.error as exc:
+        # pywin32 exceptions need not inherit OSError. Normalize them at the
+        # filesystem boundary so a denied directory is an individual scan skip.
+        raise ctypes.WinError(exc.winerror) from exc
+
+
 def stamp(st):
     return FileIdentity(
         device=st.st_dev,
@@ -203,6 +219,7 @@ class FileScope:
     @contextmanager
     def pinned(self, rel, selection, directory=False, inventory=False):
         with ExitStack() as stack:
+            stack.enter_context(filesystem_errors())
             with self.lock:
                 path = self.path(rel, selection, inventory)
                 root = self.root
@@ -276,6 +293,7 @@ def stream_identity(stream):
     return stamp(st)
 
 
+@filesystem_errors()
 def file_info(path):
     st = path.stat(follow_symlinks=False)
     if is_link(st) or not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:

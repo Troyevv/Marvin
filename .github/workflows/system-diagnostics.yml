@@ -7,12 +7,17 @@ on:
       - 'tests/*system*'
       - '.github/workflows/system-diagnostics.yml'
   workflow_dispatch:
+    inputs:
+      scan_system_volume:
+        description: Read-only full system volume benchmark on the disposable standard account
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   acceptance:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: ${{ inputs.scan_system_volume && 130 || 20 }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -26,6 +31,10 @@ jobs:
       - name: Test the packaged providers with a standard Windows token
         shell: pwsh
         run: ./tests/system_standard_windows.ps1 -Python "$env:RUNNER_TEMP/Приёмка Marvin x64/python/python.exe"
+      - name: Measure a full read-only Windows system volume scan
+        if: inputs.scan_system_volume
+        shell: pwsh
+        run: ./tests/system_standard_windows.ps1 -Python "$env:RUNNER_TEMP/Приёмка Marvin x64/python/python.exe" -VolumeScan
       - uses: actions/upload-artifact@v4
         with:
           name: Marvin-R3.1-Windows-x64
