@@ -12,6 +12,8 @@ from marvin.core.modules import Module
 from marvin.core.models import now
 from .descriptor import DESCRIPTOR
 from .source import journal_directory
+from .game import GameData
+from .projections import advance
 
 class EDGPT(Module):
     def register_tools(self, gateway):
@@ -23,6 +25,8 @@ class EDGPT(Module):
             DESCRIPTOR, {"interval": interval}
         )
         self.store, self.bus, self.source = store, bus, Path(source) / "Status.json"
+        self.game = GameData(store, lambda: {"state": self.state, "game_running": self.game_running,
+                                           "source_available": self.available, "error": self.error})
         self.jobs = jobs
         self.task = self.collector = None
         self.available = self.last_observation = self.revision = None
@@ -48,8 +52,11 @@ class EDGPT(Module):
             self.collector = Collector(self.store, self.source.parent)
         c = self.collector
         more = c.tick(self.settings["interval"])
+        projecting = self.store.run(advance)
         if not more or time.monotonic() - self.last_report >= 0.5:
             metrics = self.store.run(c.metrics)
+            metrics["projection_revision"] = self.store.run(lambda db: db.execute(
+                "SELECT revision FROM projection_control").fetchone()[0])
             if self.jobs and not self.reported:
                 state = (
                     "failed"
@@ -64,11 +71,12 @@ class EDGPT(Module):
                 self.reported = state == "succeeded"
             self.metrics = metrics
             self.last_report = time.monotonic()
-        return more
+        return more or projecting
 
     async def collect(self):
         while not self.stopping.is_set():
             old_revision = self.metrics.get("revision")
+            old_game = self.metrics.get("projection_revision")
             try:
                 more = await asyncio.to_thread(self.observe)
                 self.available, self.revision, self.last_observation = (
@@ -78,6 +86,9 @@ class EDGPT(Module):
                 revision = self.metrics.get("revision")
                 if revision is not None and revision != old_revision:
                     self.bus.publish("edgpt", revision)
+                game_revision = self.metrics.get("projection_revision")
+                if game_revision and game_revision != old_game:
+                    self.bus.publish("edgpt.game", game_revision)
                 if more:
                     continue
             except Exception as exc:  # noqa: BLE001 - retry from committed offsets
