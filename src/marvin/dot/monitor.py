@@ -12,6 +12,7 @@ from .service import prefs
 
 async def monitor(service, registry, stopping):
     def sample():
+        service.flush_request_results()
         if not service.store.run(prefs).monitoring:
             return
         percent = None

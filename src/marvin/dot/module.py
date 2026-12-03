@@ -16,7 +16,7 @@ class DotModule(Module):
     def __init__(self, store):
         super().__init__(DESCRIPTOR, {})
         self.store = store
-        self.monitor = self.requests = self.worker = None
+        self.monitor = self.requests = self.worker = self.generation = None
 
     async def start(self):
         if self.store is None:
@@ -24,13 +24,16 @@ class DotModule(Module):
         if self.monitor and self.worker is None:
             self.stopping = asyncio.Event()
             self.worker = asyncio.create_task(self.monitor(self.stopping))
+            self.generation = asyncio.create_task(self.requests.briefings.run(
+                lambda: self.state == "running", self.stopping))
         await super().start()
 
     async def stop(self):
         if self.worker is not None:
             self.stopping.set()
-            await self.worker
-            self.worker = None
+            self.requests.briefings.wake.set()
+            await asyncio.gather(self.worker, self.generation)
+            self.worker = self.generation = None
         if self.requests:
             await self.requests.close()
         await super().stop()

@@ -135,6 +135,9 @@ class Management:
 
     async def configure(self, settings):
         if settings.tunnel_id != self.settings.tunnel_id:
+            if getattr(self,"requests",None):
+                self.requests.reset()
+                self.requests.briefings.reset()
             await asyncio.to_thread(self.windows.access.revoke_policy)
         self.windows.access.configure(set())
         await self.disconnect()
@@ -148,6 +151,12 @@ class Management:
         self.connect()
 
     async def dot_panel(self, cmd):
+        briefings = self.requests.briefings
+        if cmd.action == "briefing_noticed":
+            await asyncio.to_thread(briefings.noticed, cmd.key)
+            return {}
+        if cmd.action == "request_history":
+            return await asyncio.to_thread(self.dot.request_history, cmd.key)
         if cmd.action == "settings":
             if await asyncio.to_thread(self.dot.configure, cmd.changes):
                 self.windows.access.invalidate_tickets()
@@ -161,6 +170,16 @@ class Management:
             await self.requests.submit(cmd.key)
         elif cmd.action == "cancel":
             await asyncio.to_thread(self.requests.cancel, cmd.key)
+        elif cmd.action == "refresh_briefing":
+            if self.registry.modules["dot"].state != "running":
+                raise ValueError("module_disabled")
+            await asyncio.to_thread(briefings.request, True)
+            briefings.wake.set()
+        elif cmd.action == "approve_briefing":
+            briefings.approve(cmd.key)
+            briefings.wake.set()
+        elif cmd.action == "forget_briefing":
+            briefings.reset()
         elif cmd.action == "approve_callback":
             self.requests.approve(cmd.key)
         data = await asyncio.to_thread(
@@ -178,6 +197,8 @@ class Management:
             else "unknown",
         }
         data["enabled"] = self.registry.modules["dot"].state == "running"
+        data["briefing_subscription"] = briefings.describe()
+        data["generation"] = await asyncio.to_thread(briefings.snapshot)
         data["registration"] = list(self.requests.diagnostics)
         data["tunnel_version"] = (self.observed or {}).get("client_version")
         data["callback_route"] = self.settings.route.mode
@@ -301,6 +322,8 @@ class Management:
                         "history": [{k: v for k, v in entry.items() if k != "metadata"}
                                     for entry in list(self.windows.desktop.recent)[:8]],
                     },
+                    "briefing_ready": await asyncio.to_thread(self.requests.briefings.notice)
+                        if getattr(self,"requests",None) and self.registry.modules["dot"].state == "running" else {},
                 }
             case "task_list":
                 return await asyncio.to_thread(
@@ -335,6 +358,7 @@ class Management:
             case "disconnect":
                 if getattr(self, "requests", None):
                     self.requests.reset()
+                    self.requests.briefings.reset()
                 try:
                     await asyncio.to_thread(self.windows.access.revoke_policy)
                 finally:
@@ -356,6 +380,7 @@ class Management:
                     and getattr(self, "requests", None)
                 ):
                     self.requests.reset()
+                    self.requests.briefings.reset()
                 return await self.registry.configure(cmd.name, cmd.running)
             case "operation_decide":
                 await asyncio.to_thread(
@@ -464,7 +489,7 @@ async def run(profile, headless, port):
         management = Management(profile, server, windows, tunnel, registry, jobs)
         management.dot, management.requests = dot, requests
         if requests:
-            requests.route = lambda: management.settings.route
+            requests.route = requests.briefings.route = lambda: management.settings.route
         stack.push_async_callback(management.disconnect)
         ipc_server = ipc.Server(profile, management.handle)
         serving = asyncio.create_task(server.serve(sockets=[listener]))

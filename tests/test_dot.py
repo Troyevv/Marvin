@@ -6,7 +6,7 @@ import socket
 import tempfile
 import time
 import unittest
-from contextlib import ExitStack
+from contextlib import ExitStack, closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -345,6 +345,311 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
         ):
             self.assertNotIn(private, audit)
 
+    async def register_briefing(self, endpoint=None):
+        from marvin.dot.generation import BRIEFING
+
+        endpoint = endpoint or self.requests
+        channel = endpoint.briefings
+        url = "https://example.org/briefings"
+        params = {
+            "name": BRIEFING,
+            "delivery": {
+                "mode": "webhook",
+                "url": url,
+                "secret": "whsec_" + base64.b64encode(bytes(range(32))).decode(),
+            },
+        }
+        events = []
+
+        def receiver(sub, body, key, check):
+            check()
+            if "challenge" in body:
+                return 200, json.dumps({"challenge": body["challenge"]}).encode()
+            events.append(body)
+            return 202, b""
+
+        channel.sender = receiver
+        pending = asyncio.create_task(endpoint.rpc("events/subscribe", params))
+        async with asyncio.timeout(2):
+            while channel.pending_url != url:
+                await asyncio.sleep(0.01)
+        self.assertNotEqual(endpoint.pending_url, url)
+        channel.approve(url)
+        await pending
+        return events, params
+
+    async def test_generation_registration_delivery_restart_and_atomic_publication(
+        self,
+    ):
+        from marvin.dot.generation import BRIEFING
+
+        self.authorize()
+        names = [
+            e["name"] for e in (await self.requests.rpc("events/list", {}))["events"]
+        ]
+        self.assertEqual(names, [NAME, BRIEFING])
+        events, params = await self.register_briefing()
+        channel = self.requests.briefings
+        rid = await asyncio.to_thread(channel.request)
+        self.assertEqual(
+            await asyncio.gather(
+                *[asyncio.to_thread(channel.request, True) for _ in range(4)]
+            ),
+            [rid] * 4,
+        )
+        await channel.tick()
+        self.assertEqual(channel.snapshot()["state"], "delivered")
+        (event,) = events
+        self.assertEqual((event["eventId"], event["name"]), (rid, BRIEFING))
+        auth = {k: v for k, v in event["data"].items() if k != "expires_at"}
+        # A new runtime resumes the approved leased receiver; an accepted event is never resent.
+        resumed = Requests(self.dot, self.probe.check)
+        self.addAsyncCleanup(resumed.close)
+        resumed.briefings.sender = lambda *_: self.fail("unexpected webhook replay")
+        self.assertEqual(resumed.briefings.request(), rid)
+        await resumed.briefings.tick()
+        self.assertEqual(resumed.briefings.sub.id, channel.sub.id)
+        self.assertEqual(resumed.briefings.snapshot()["attempts"], 1)
+        self.assertEqual(
+            (await self.call("dot_acknowledge_briefing", correlation=auth))["state"],
+            "running",
+        )
+        now = datetime.now(UTC)
+        report = {
+            "version": 1,
+            "briefing_id": "edition",
+            "generated_at": now.isoformat(),
+            "valid_until": (now + timedelta(hours=1)).isoformat(),
+            "timezone": "UTC",
+            "cards": [
+                {
+                    "category": "system",
+                    "title": "Состояние",
+                    "text": "Контрольный результат",
+                    "observed_at": now.isoformat(),
+                    "provenance": "local_test",
+                    "event_ids": [],
+                }
+            ],
+        }
+        bad = await self.call(
+            "dot_publish_briefing",
+            report=report,
+            correlation=auth | {"reply_token": "0" * 64},
+        )
+        self.assertEqual(bad["code"], "permission_denied")
+        self.assertFalse(self.dot.status().latest)
+        proactive = report | {"briefing_id": "proactive"}
+        await self.call("dot_publish_briefing", report=proactive)
+        self.assertEqual(channel.snapshot()["state"], "running")
+        self.assertEqual(
+            (
+                await self.call(
+                    "dot_publish_briefing", report=proactive, correlation=auth
+                )
+            )["code"],
+            "conflict",
+        )
+        # A late publication is still useful; expiry does not invent a fresh observation.
+        self.store.run(
+            lambda db: db.execute(
+                "UPDATE briefing_requests SET expires=0 WHERE id=?", (rid,)
+            )
+        )
+        await channel.tick()
+        self.assertEqual(channel.snapshot()["state"], "expired")
+        accepted = await self.call(
+            "dot_publish_briefing", report=report, correlation=auth
+        )
+        self.assertEqual(accepted["briefing_id"], "edition")
+        self.assertEqual(channel.snapshot()["state"], "late")
+        self.assertEqual(channel.notice()["published_id"], "edition")
+        channel.noticed(rid)
+        self.assertEqual(
+            await self.call("dot_publish_briefing", report=report, correlation=auth),
+            accepted,
+        )
+        self.assertFalse(channel.notice())
+        self.assertIsNone(channel.request())
+        self.dot.configure({"frequency": "always"})
+        self.assertIsNone(channel.request())
+        self.assertTrue(channel.request(True))
+        await self.requests.rpc("events/unsubscribe", params)
+        self.assertEqual(channel.snapshot()["state"], "cancelled")
+        self.assertFalse(channel.file.path.exists())
+
+    async def test_generation_modes_limits_timeout_and_stable_retries(self):
+        self.authorize()
+        channel = self.requests.briefings
+        for changes in ({"briefing": False}, {"briefing": True, "frequency": "new"}):
+            self.dot.configure(changes)
+            self.assertIsNone(channel.request())
+        self.dot.configure(
+            {"frequency": "always", "generation_retries": 1, "generation_timeout": 30}
+        )
+        rid = channel.request()
+        await channel.tick()
+        self.assertEqual(channel.snapshot()["attempts"], 0)
+        self.assertEqual(
+            channel.snapshot()["expires"] - channel.snapshot()["created"], 30
+        )
+        events, _ = await self.register_briefing()
+
+        def unavailable(sub, body, key, check):
+            check()
+            events.append(body)
+            raise OSError("unavailable")
+
+        channel.sender = unavailable
+        await channel.tick()
+        self.assertEqual(channel.snapshot()["state"], "retry")
+        self.store.run(lambda db: db.execute("UPDATE briefing_requests SET retry_at=0"))
+        await channel.tick()
+        await channel.tick()
+        self.assertEqual(events[0], events[1])
+        self.assertEqual(len(events), 2)
+        self.assertEqual(
+            (channel.snapshot()["id"], channel.snapshot()["state"]), (rid, "failed")
+        )
+        self.dot.configure({"frequency": "daily"})
+        self.assertIsNone(channel.request())
+        self.dot.configure({"frequency": "always"})
+        manual = channel.request(True)
+        self.assertNotEqual(manual, rid)
+        self.store.run(
+            lambda db: db.execute(
+                "UPDATE briefing_requests SET expires=0 WHERE id=?", (manual,)
+            )
+        )
+        await channel.tick()
+        self.assertEqual(channel.snapshot()["state"], "expired")
+
+    async def test_async_answer_history_timing_and_durable_delivery(self):
+        from marvin.dot.events import Subscription
+        from marvin.ui.formatting import dot_response_blocks
+
+        self.authorize()
+        sub = Subscription(
+            "sub",
+            "https://example.org/callback",
+            bytes(32),
+            self.probe.check("dot_events"),
+            time.time() + 300,
+        )
+        self.requests.sub = sub
+        sent = []
+        self.requests.sender = lambda _sub, body, _key, check: (
+            check(),
+            sent.append(body),
+            (202, b""),
+        )[-1]
+
+        async def submit(question):
+            rid = await self.requests.submit(question)
+            await asyncio.gather(*self.requests.jobs)
+            data = sent[-1]["data"].copy()
+            data.pop("text")
+            return rid, data
+
+        key, auth = await submit("Исходный вопрос <local>")
+        await self.call("dot_acknowledge_request", **auth)
+        rich = {
+            "version": 1,
+            "blocks": [{"type": "progress", "label": "Измерение", "value": 35}],
+        }
+        first = await self.call(
+            "dot_answer_request", **auth, answer="Ответ", rich_response=rich
+        )
+        self.assertEqual(first["state"], "answered")
+        self.assertEqual(
+            await self.call(
+                "dot_answer_request", **auth, answer="Ответ", rich_response=rich
+            ),
+            first,
+        )
+        self.assertEqual(
+            (await self.call("dot_answer_request", **auth, answer="Ответ"))["code"],
+            "conflict",
+        )
+        item = self.dot.request_history()["items"][0]
+        self.assertTrue(item["in_history"])
+        self.assertLessEqual(item["created"], item["delivered_at"])
+        self.assertLessEqual(item["delivered_at"], item["started_at"])
+        self.assertEqual(
+            item["processing_seconds"], item["answered_at"] - item["started_at"]
+        )
+        history = History(self.core)
+        message = history.message("dot:" + key)
+        self.assertEqual(
+            (message["source"], message["delivery"], message["rich_response"]),
+            ("Dot", "queued", rich),
+        )
+        blocks = dot_response_blocks(
+            rich, message["content_markdown"], message["dot_request"]
+        )
+        self.assertIn("&lt;local&gt;", blocks[1]["html"])
+        self.assertEqual(blocks[-1]["type"], "progress")
+        history.delivery("dot:" + key, "displayed")
+        # Simulate the crash window after the core commit and before the Dot dequeue.
+        self.store.run(
+            lambda db: db.execute(
+                "UPDATE requests SET notice='popup' WHERE id=?", (key,)
+            )
+        )
+        self.dot.flush_request_results()
+        self.assertEqual(history.message("dot:" + key)["delivery"], "displayed")
+        self.assertEqual(history.page(kind="message")["counts"]["message"], 1)
+        self.dot.configure({"auto_show_answers": False, "monitoring": False})
+        silent, auth = await submit("Без окна")
+        await self.call("dot_answer_request", **auth, rich_response=rich)
+        self.assertEqual(history.message("dot:" + silent)["delivery"], "stored")
+        self.assertIsNone(self.dot.request_history()["items"][0]["processing_seconds"])
+        self.assertIsNone(self.dot.request_history()["items"][0]["started_at"])
+        timeout, _ = await submit("Истекает")
+        self.store.run(
+            lambda db: db.execute(
+                "UPDATE requests SET expires=0 WHERE id=?", (timeout,)
+            )
+        )
+        self.dot.flush_request_results()
+        self.dot.flush_request_results()
+        self.assertEqual(
+            history.message("dot:" + timeout)["dot_request"]["state"], "expired"
+        )
+        self.assertIsNone(
+            history.message("dot:" + timeout)["dot_request"]["answered_at"]
+        )
+        self.assertEqual(history.page(kind="message")["counts"]["message"], 3)
+
+    async def test_failed_delivery_has_one_local_notice_without_false_receipts(self):
+        from marvin.dot.events import Subscription
+
+        self.authorize()
+        self.requests.sub = Subscription(
+            "sub",
+            "https://example.org",
+            bytes(32),
+            self.probe.check("dot_events"),
+            time.time() + 120,
+        )
+        self.requests.sender = lambda *args: (403, b"")
+        key = await self.requests.submit("Вопрос")
+        await asyncio.gather(*self.requests.jobs)
+        self.dot.flush_request_results()
+        entry = self.dot.request_history()["items"][0]
+        self.assertEqual(entry["state"], "failed")
+        for field in (
+            "delivered_at",
+            "started_at",
+            "answered_at",
+            "elapsed_seconds",
+            "processing_seconds",
+        ):
+            self.assertIsNone(entry[field])
+        history = History(self.core)
+        self.assertEqual(history.message()["id"], "dot:" + key)
+        self.assertEqual(history.page(kind="message")["counts"]["message"], 1)
+
     async def test_protocol_to_local_answer_cancel_and_revocation(self):
         self.authorize()
         received = []
@@ -556,9 +861,8 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
                     )
                     _, _, replies = await asyncio.to_thread(stack.enter_context, relay)
                     reply = await asyncio.to_thread(replies.get, True, 15)
-                    self.assertEqual(
-                        reply["resp_json"]["result"]["events"][0]["name"], NAME
-                    )
+                    reply_catalog = reply["resp_json"]["result"]["events"]
+                    self.assertEqual(reply_catalog[0]["name"], NAME)
                     url = "https://example.org/callback"
                     params = {
                         "name": NAME,
@@ -591,9 +895,79 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
                     ):
                         self.assertIn(stage, stages)
                     self.assertEqual(stages.count("challenge.verified"), 1)
+                    from marvin.dot.generation import BRIEFING
+
+                    self.assertEqual(
+                        [e["name"] for e in reply_catalog], [NAME, BRIEFING]
+                    )
+                    generation = self.requests.briefings
+                    generation.sender = self.requests.sender
+                    queues[0].put(
+                        command_for("events/subscribe", params | {"name": BRIEFING})
+                    )
+                    async with asyncio.timeout(7):
+                        while generation.pending_url != url:
+                            await asyncio.sleep(0.02)
+                    generation.approve(url)
+                    confirmed = await asyncio.to_thread(replies.get, True, 15)
+                    self.assertNotEqual(confirmed["resp_json"]["result"]["id"], sid)
+                    self.assertEqual(self.requests.sub.id, sid)
+
             finally:
                 server.should_exit = True
                 await task
+
+    def test_v3_answers_migrate_to_history_without_invented_times_or_popups(self):
+        import pysqlite3
+
+        from marvin.dot.schema import SCHEMA
+
+        with tempfile.TemporaryDirectory() as temp:
+            profile = Path(temp)
+            key = "a" * 32
+            created = time.time() - 150
+            with closing(pysqlite3.connect(str(profile / "dot.sqlite"))) as db, db:
+                for migration in SCHEMA[1][:3]:
+                    for statement in migration:
+                        db.execute(statement)
+                db.execute(f"PRAGMA application_id={SCHEMA[0]}")
+                db.execute("PRAGMA user_version=3")
+                db.execute(
+                    "INSERT INTO requests VALUES (?,?,?,?,?,?,?)",
+                    (
+                        key,
+                        "device",
+                        created,
+                        created + 120,
+                        "answered",
+                        "Старый вопрос",
+                        "Старый ответ",
+                    ),
+                )
+            for _ in range(2):
+                with closing(Store(profile, "dot")) as store:
+                    service = Service(store, self.core)
+                    service.flush_request_results()
+                    (item,) = service.request_history()["items"]
+                    self.assertTrue(item["in_history"])
+                    self.assertEqual(item["created"], created)
+                    for field in (
+                        "delivered_at",
+                        "started_at",
+                        "answered_at",
+                        "elapsed_seconds",
+                        "processing_seconds",
+                    ):
+                        self.assertIsNone(item[field])
+                    record = History(self.core).message("dot:" + key)
+                    self.assertEqual(
+                        (record["delivery"], record["content_markdown"]),
+                        ("stored", "Старый ответ"),
+                    )
+            self.assertTrue((profile / "backups/before-v3/dot.sqlite").is_file())
+            self.assertEqual(
+                History(self.core).page(kind="message")["counts"]["message"], 1
+            )
 
     def test_migration_backup_restore_revokes_categories(self):
         import pysqlite3

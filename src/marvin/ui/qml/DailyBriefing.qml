@@ -22,6 +22,17 @@ ColumnLayout {
     readonly property var received: history.find(r => r.id === report.briefing_id)?.received
     readonly property bool wide: width >= 820
     readonly property string status: panel.dotReadFailed ? (report.briefing_id ? "Последняя сохранённая сводка" : "Сводка недоступна") : shell.waitingBriefing ? "Ожидаем публикацию" : !report.briefing_id ? "Публикаций пока нет" : stale ? "Сводка устарела" : shell.selectedBriefing ? "Сводка из истории" : "Свежая сводка"
+    readonly property var generation: panel.dot.generation || ({})
+    readonly property var subscription: panel.dot.briefing_subscription || ({})
+    readonly property bool inFlight: ["waiting","sending","retry","delivered","running"].includes(generation.state)
+    readonly property string generationLabel: ({
+        waiting: subscription.subscribed ? "Запрос поставлен в очередь" : "Ожидаем подписку на брифинги",
+        sending: "Передаём запрос", retry: "Доставка не подтверждена · повторная попытка",
+        delivered: "Запрос доставлен · ожидаем публикацию", running: "Dot подтвердил начало формирования",
+        failed: "Не удалось доставить запрос", expired: "Время ожидания истекло",
+        recipient_changed: "Получатель изменился · обновите брифинг", cancelled: "Запрос отменён",
+        published: "Запрошенный брифинг опубликован", late: "Брифинг получен после срока"
+    })[generation.state] || ""
     property real editionOpacity: 1
     property string selectedCategory: ""
     function selectCategory(category) {
@@ -65,6 +76,15 @@ ColumnLayout {
             glyph: "caret-right"
             hint: "Esc"
             onClicked: shell.closeBriefing()
+        }
+    }
+    RowLayout {
+        Layout.fillWidth: true
+        Txt { Layout.fillWidth: true; text: daily.generationLabel; color: Theme.muted }
+        MarvinButton {
+            objectName: "refreshDailyBriefing"
+            text: "Обновить брифинг"; glyph: "arrows-clockwise"; enabled: shell.dotEnabled && !daily.inFlight
+            onClicked: { shell.selectedBriefing = ""; panel.dotAction("refresh_briefing", "", {}); }
         }
     }
     Notice {

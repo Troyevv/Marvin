@@ -46,6 +46,7 @@ class Rule(Contract):
 
 
 class Preferences(Contract):
+    auto_show_answers: bool = True
     monitoring: bool = True
     allowed: list[Category] = Field(default_factory=list, max_length=7)
     categories: list[Category] = Field(
@@ -53,6 +54,8 @@ class Preferences(Contract):
     )
     briefing: bool = True
     frequency: Literal["daily", "always", "new"] = "daily"
+    generation_timeout: int = Field(180, ge=30, le=900)
+    generation_retries: int = Field(2, ge=0, le=2)
     wait_seconds: int = Field(3, ge=0, le=15)
     quiet_start: int = Field(22, ge=0, le=23)
     quiet_end: int = Field(7, ge=0, le=23)

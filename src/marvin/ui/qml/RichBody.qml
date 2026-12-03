@@ -6,6 +6,7 @@ Flickable {
     id: view
     property string markdown: ""
     property int textSize: 16
+    property var dotRequest: null
     property var rich: ({})
     property string streamDetail: ""
     property string messageKey: ""
@@ -24,7 +25,7 @@ Flickable {
     function colorLinks(html) {
         return html && html.includes("<a ") ? '<style>a { color: ' + Theme.blue + '; }</style>' + html : html;
     }
-    readonly property var blocks: panel.responseBlocks(rich, markdown)
+    readonly property var blocks: dotRequest?.id ? panel.dotResponseBlocks(rich, markdown, dotRequest) : panel.responseBlocks(rich, markdown)
     property var readingAnchor: null
     property bool followEnd: false
     function keepEnd() {
