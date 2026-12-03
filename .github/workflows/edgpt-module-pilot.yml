@@ -1,0 +1,42 @@
+name: EDGPT isolated module measurements
+on:
+  push:
+    branches: [experiment/r433-edgpt-pilot]
+    paths:
+      - 'experiments/edgpt/**'
+      - '.github/workflows/edgpt-module-pilot.yml'
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    env:
+      PYTHONUTF8: '1'
+      QT_QPA_PLATFORM: windows
+      QT_QUICK_BACKEND: software
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v7
+      - name: Materialize isolated runtime and build the pilot
+        shell: pwsh
+        run: |
+          $prefix = Join-Path $env:RUNNER_TEMP pilot-python
+          uv python install 3.12.14 --install-dir $prefix
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          uv sync --locked --python 3.12.14 --no-install-project
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $cpython = Join-Path $prefix cpython-3.12.14-windows-x86_64-none
+          uv run --no-sync python experiments/edgpt/build.py $cpython "$env:RUNNER_TEMP/edgpt-lab"
+      - name: Compare original and package QML
+        run: uv run --no-sync python experiments/edgpt/render.py "$env:RUNNER_TEMP/edgpt-lab"
+      - name: Measure inline and isolated EDGPT
+        run: uv run --no-sync python experiments/edgpt/measure.py "$env:RUNNER_TEMP/edgpt-lab"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: edgpt-pilot-windows-results
+          path: |
+            ${{ runner.temp }}/edgpt-lab/*.json
+            ${{ runner.temp }}/edgpt-lab/visual/*.png
+          retention-days: 14
+          if-no-files-found: error
