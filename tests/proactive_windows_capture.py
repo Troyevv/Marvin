@@ -145,13 +145,34 @@ def capture(dest):
                 tasks = visual_item(win, "overview-tasks")
                 approvals = visual_item(win, "overview-approvals")
                 assert not tasks.property("highlighted") and not approvals.property("highlighted")
+                frames = []
+                def record_flash():
+                    frames.append((round((time.perf_counter() - started) * 1000), tasks.property("flash")))
+                tasks.flashChanged.connect(record_flash)
+                clip_frames = []
+                if expected == 1:
+                    from identity_evidence import bitmap
+                    from PySide6.QtCore import QPointF
+                    origin = tasks.mapToScene(QPointF())
+                    region = (int(origin.x()), int(origin.y()), int(tasks.width()), int(tasks.height()))
+                    clip_frames.append(bitmap(win.grabWindow().copy(*region)))
+                started = time.perf_counter()
                 counts(2, 1)
-                QTest.qWait(80)
+                if clip_frames:
+                    for _ in range(9):
+                        QTest.qWait(35)
+                        clip_frames.append(bitmap(win.grabWindow().copy(*region)))
+                    clip_frames[0].save(target / "counter-increase.gif", save_all=True,
+                                        append_images=clip_frames[1:], duration=45, optimize=False)
+                else:
+                    QTest.qWait(100)
                 assert tasks.property("count") == 2 and approvals.property("highlighted")
-                assert tasks.property("highlighted") and tasks.property("flash") > 0
+                assert tasks.property("highlighted")
                 assert win.grabWindow().save(str(target / "overview-active-highlight.png"))
-                QTest.qWait(420)
-                assert tasks.property("flash") == 0
+                QTest.qWait(500)
+                tasks.flashChanged.disconnect(record_flash)
+                assert any(value > 0 for _, value in frames) and tasks.property("flash") == 0, (profile, frames, win.visibility(), tasks.property("previous"))
+                (target / "counter-animation.json").write_text(json.dumps(frames))
                 click(win, "overview-tasks")
                 assert win.property("page") == "tasks" and win.property("listFilter") == 1
                 win.go("overview", "", 0)
