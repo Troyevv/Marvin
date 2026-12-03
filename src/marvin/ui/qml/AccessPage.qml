@@ -76,6 +76,14 @@ ColumnLayout {
                 size: 17
                 strong: true
             }
+            Repeater {
+                model: ["system_inventory", "system_network", "system_event_metadata"]
+                GrantRow {
+                    required property string modelData
+                    Layout.fillWidth: true
+                    grantName: modelData
+                }
+            }
             GrantRow {
                 Layout.fillWidth: true
                 grantName: "operations"

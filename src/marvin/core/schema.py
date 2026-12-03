@@ -25,15 +25,3 @@ CORE_SCHEMA = (
             ("CREATE TABLE message_revisions (id TEXT NOT NULL, revision INTEGER NOT NULL, digest TEXT NOT NULL, PRIMARY KEY(id, revision))",),
         ),
     )
-
-SYSTEM_SCHEMA = (
-        0x4D5603,
-        (
-            (
-                "CREATE TABLE module_health (module TEXT PRIMARY KEY, started TEXT NOT NULL)",
-            ),
-            (
-                "CREATE TABLE marker_recovery (operation_id TEXT NOT NULL, digest TEXT NOT NULL, slot TEXT NOT NULL, before_value INTEGER, PRIMARY KEY(operation_id,slot))",
-            ),
-        ),
-    )

@@ -1,0 +1,34 @@
+name: R3.1 Windows diagnostics
+on:
+  pull_request:
+    paths:
+      - 'src/marvin/system/**'
+      - 'src/marvin/core/jobs.py'
+      - 'tests/*system*'
+      - '.github/workflows/system-diagnostics.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: astral-sh/setup-uv@v7
+      - name: Build and start the relocatable x64 distribution
+        shell: pwsh
+        run: |
+          ./packaging/windows-acceptance.ps1
+          Move-Item "$env:RUNNER_TEMP/Marvin-R1.8-Windows-x64.zip" "$env:RUNNER_TEMP/Marvin-R3.1-Windows-x64.zip"
+      - name: Test the packaged providers with a standard Windows token
+        shell: pwsh
+        run: ./tests/system_standard_windows.ps1 -Python "$env:RUNNER_TEMP/Приёмка Marvin x64/python/python.exe"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Marvin-R3.1-Windows-x64
+          path: ${{ runner.temp }}/Marvin-R3.1-Windows-x64.zip
+          compression-level: 0
+          if-no-files-found: error

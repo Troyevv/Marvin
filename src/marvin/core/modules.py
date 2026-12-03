@@ -115,16 +115,13 @@ class Registry:
         self.core = stores.get("core")
         self.access = access
         self.lifecycle = asyncio.Lock()
-        modules = [
-            System(stores.get("system")),
-            DesktopModule(CATALOG.modules["desktop"], {}),
-        ]
         self.modules = {}
-        for module in modules:
-            self.register(module)
         context = ModuleContext(stores, bus, jobs, probe, route, self)
         catalog = access.catalog if access else CATALOG
         for descriptor in catalog.modules.values():
+            if descriptor.name == "desktop":
+                self.register(DesktopModule(descriptor, {}))
+                continue
             if not descriptor.provider:
                 continue
             try:

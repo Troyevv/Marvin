@@ -1,0 +1,519 @@
+import asyncio
+import json
+import os
+import sys
+import time
+import tempfile
+import unittest
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from marvin.core.jobs import Jobs
+from marvin.core.modules import EventBus, Registry
+from marvin.core.storage import Store
+from marvin.mcp.access import LocalAccess
+from marvin.mcp.gateway import Gateway
+from marvin.system import history
+from marvin.system.collect import read_lines
+from marvin.system.contracts import Disk, Event, EventFilter, Hardware, SourceReport
+from marvin.system.sources import SOURCES
+
+
+class Diagnostics(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.profile = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.stores = {
+            key: Store(self.profile, key) for key in ("core", "system", "edgpt")
+        }
+        for store in self.stores.values():
+            self.addCleanup(store.close)
+        self.access = LocalAccess()
+        probe = SimpleNamespace(
+            access=self.access, check=self.access.require, window=SimpleNamespace()
+        )
+        self.jobs = Jobs(self.stores, self.profile)
+        self.registry = Registry(self.stores, EventBus(), self.access, self.jobs, probe)
+        self.system = self.registry.modules["system"]
+        self.gateway = Gateway("system-test", probe=probe)
+        self.registry.register_tools(self.gateway)
+        await self.registry.change("system", True)
+        self.access.configure(
+            {"jobs", "system_inventory", "system_network", "system_event_metadata"}
+        )
+        await self.jobs.start()
+        self.addAsyncCleanup(self.jobs.stop)
+        self.addAsyncCleanup(self.system.stop)
+
+    async def finish(self, identifier, timeout=6):
+        async with asyncio.timeout(timeout):
+            while (task := self.jobs.get(identifier, True))["state"] in (
+                "running",
+                "queued",
+            ):
+                await asyncio.sleep(0.03)
+        return task
+
+    async def test_live_gateway_catalog_and_retries(self):
+        catalog = {t.name: t for t in await self.gateway.list_tools()}
+        for name in (
+            "system_collect_snapshot",
+            "system_get_snapshot",
+            "system_list_snapshots",
+            "system_get_observations",
+        ):
+            tool = catalog[name]
+            for schema in (tool.inputSchema, tool.outputSchema):
+                self.assertIsNotNone(schema)
+
+                def check(node):
+                    if isinstance(node, dict):
+                        if "$ref" in node:
+                            self.assertIn(node["$ref"].split("/")[-1], schema["$defs"])
+                        for v in node.values():
+                            check(v)
+                    if isinstance(node, list):
+                        for v in node:
+                            check(v)
+
+                check(schema)
+        with patch("marvin.system.collect.sys.platform", "linux"):
+            arguments = {"category": "gpu", "idempotency_key": "screen"}
+            first = await self.gateway.call_tool("system_collect_snapshot", arguments)
+            task = first[1]["data"]["task_id"]
+            self.assertEqual(
+                (await self.gateway.call_tool("system_collect_snapshot", arguments))[1][
+                    "data"
+                ]["task_id"],
+                task,
+            )
+            self.assertEqual((await self.finish(task))["state"], "succeeded")
+            page = await self.gateway.call_tool(
+                "system_get_snapshot", {"category": "gpu", "snapshot_id": task}
+            )
+            self.assertEqual(page[1]["data"]["snapshot"]["status"], "unavailable")
+            self.assertEqual(page[1]["data"]["items"], [])
+            missing = page[1]["data"]["snapshot"]["sources"][-1]["unavailable_fields"]
+            self.assertIsNone(missing[0]["value"])
+            self.assertEqual(missing[0]["reason"], "unsupported")
+            with self.assertRaisesRegex(ValueError, "conflict"):
+                await self.system.submit("resources", "screen", None)
+        self.access.set_grant("system_event_metadata", False)
+        denied = await self.gateway.call_tool(
+            "system_list_snapshots", {"category": "events"}
+        )
+        self.assertTrue(denied.isError)
+        self.assertEqual(denied.structuredContent["code"], "permission_denied")
+
+    async def test_cancellation_revoke_shutdown_and_storage_jobs(self):
+        for action in ("cancel", "revoke", "disable", "shutdown"):
+            with self.subTest(action=action):
+                started, closed = asyncio.Event(), asyncio.Event()
+
+                async def hanging(*args):
+                    started.set()
+                    try:
+                        await asyncio.Future()
+                    finally:
+                        closed.set()
+
+                with patch("marvin.system.module.collect", hanging):
+                    task = await self.system.submit("resources", action, None)
+                    await asyncio.wait_for(started.wait(), 4)
+                    for kind in ("backup", "verify_storage"):
+                        job = self.jobs.submit(kind, "mcp-" + kind + action)
+                        self.jobs.wake.set()
+                        self.assertEqual((await self.finish(job))["state"], "succeeded")
+                    if action == "cancel":
+                        self.jobs.cancel(task, True)
+                    elif action == "revoke":
+                        self.access.set_grant("system_inventory", False)
+                    elif action == "disable":
+                        await self.registry.change("system", False)
+                    else:
+                        await asyncio.wait_for(self.jobs.stop(), 3)
+                    self.assertIn(
+                        (await self.finish(task))["state"], ("cancelled", "failed")
+                    )
+                    self.assertTrue(closed.is_set())
+                    self.assertFalse(
+                        self.stores["system"]
+                        .run(history.history, "resources", None, 20)
+                        .items
+                    )
+                await self.registry.change("system", True)
+                self.access.configure({"jobs", "system_inventory"})
+
+    async def test_partial_sources_frozen_pages_and_evidence(self):
+        at = datetime.now(UTC)
+
+        async def storage(src, options):
+            rows = (
+                []
+                if src.key != "volumes"
+                else [
+                    Disk(
+                        kind="volume",
+                        name=f"volume{i}",
+                        device_id=f"id{i}",
+                        source=src.key,
+                        observed_at=at,
+                        metrics=[
+                            {"name": "free", "value": 1, "unit": "bytes"},
+                            {"name": "capacity", "value": 100, "unit": "bytes"},
+                        ],
+                    )
+                    for i in range(5)
+                ]
+            )
+            return SourceReport(
+                source=src.key,
+                coverage=src.coverage,
+                observed_at=at,
+                rows=len(rows),
+                issues=[] if rows else ["access_denied"],
+            ), rows
+
+        with patch("marvin.system.module.collect", storage):
+            task = await self.system.submit("storage", "page", None)
+            self.assertEqual((await self.finish(task))["state"], "succeeded")
+        store = self.stores["system"]
+        pg = store.run(history.page, task, "storage", 0, 2, "VOLUME")
+        self.assertEqual(pg.snapshot.status, "partial")
+        self.assertEqual([r.name for r in pg.items], ["volume0", "volume1"])
+        self.assertEqual(
+            store.run(history.page, task, "storage", pg.next_offset, 2, "volume")
+            .items[0]
+            .name,
+            "volume2",
+        )
+        obs = store.run(history.observations, task, "storage", 0, 10).items
+        self.assertEqual(len(obs), 5)
+        self.assertEqual(obs[0].expires_at, at + timedelta(minutes=15))
+        self.assertEqual(obs[0].facts.free_bytes, 1)
+        self.assertEqual(pg.items[0].observed_at, at)
+        self.assertEqual(
+            len(store.run(history.page, task, "storage", 0, 2, "%").items), 0
+        )
+        with self.assertRaisesRegex(ValueError, "source_unavailable"):
+            store.run(history.page, task, "events", 0, 2, "")
+        stream = asyncio.StreamReader()
+        stream.feed_data(b'{"issue":"access_denied"}\n{"unknown":1}\n')
+        stream.feed_eof()
+        issues = set()
+        await read_lines(stream, "event", [], issues)
+        self.assertEqual(issues, {"invalid_source_data", "access_denied"})
+        with self.assertRaises(ValueError):
+            EventFilter(start=at - timedelta(days=12), end=at)
+
+    async def test_migration_preserves_recovery_rows_and_backup(self):
+        import pysqlite3
+        from contextlib import closing
+        from marvin.system.descriptor import SYSTEM_SCHEMA
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            with closing(pysqlite3.connect(path / "system.sqlite")) as db, db:
+                for migration in SYSTEM_SCHEMA[1][:2]:
+                    for statement in migration:
+                        db.execute(statement)
+                db.execute(f"PRAGMA application_id={SYSTEM_SCHEMA[0]}")
+                db.execute("PRAGMA user_version=2")
+                db.execute(
+                    "INSERT INTO marker_recovery VALUES ('old','digest','slot',4)"
+                )
+            with closing(Store(path, "system")) as upgraded:
+                self.assertEqual(
+                    upgraded.db.execute(
+                        "SELECT before_value FROM marker_recovery"
+                    ).fetchone()[0],
+                    4,
+                )
+                self.assertFalse(
+                    upgraded.run(history.history, "events", None, 10).items
+                )
+            with closing(
+                pysqlite3.connect(path / "backups/before-v2/system.sqlite")
+            ) as backup:
+                self.assertEqual(backup.execute("PRAGMA user_version").fetchone()[0], 2)
+
+    async def test_independent_mcp_client_and_audit(self):
+        from mcp.shared.memory import create_connected_server_and_client_session
+
+        async with create_connected_server_and_client_session(self.gateway) as client:
+            catalog = {tool.name: tool for tool in (await client.list_tools()).tools}
+            self.assertIn("system_get_snapshot", catalog)
+            reply = await client.call_tool(
+                "system_list_snapshots", {"category": "hardware"}
+            )
+            self.assertFalse(reply.isError)
+            self.assertEqual(reply.structuredContent["data"]["items"], [])
+            self.assertIsNone(reply.structuredContent["meta"]["observed_at"])
+        audit = self.stores["core"].run(
+            lambda db: list(
+                db.execute(
+                    "SELECT event,object_id FROM audit WHERE event LIKE 'system.read.%'"
+                )
+            )
+        )
+        self.assertEqual(
+            [tuple(row) for row in audit], [("system.read.history", "hardware")]
+        )
+
+    async def test_windows_hung_source_preserves_already_read_rows(self):
+        if sys.platform != "win32":
+            self.skipTest("Windows subprocess deadline")
+        from marvin.system.collect import collect
+
+        src = SOURCES["hardware"][0]
+        script = (
+            "import time;print("
+            + repr(
+                json.dumps(
+                    {
+                        "kind": "os",
+                        "name": "fixture",
+                        "observed_at": datetime.now(UTC).isoformat(),
+                    }
+                )
+            )
+            + ",flush=True);time.sleep(120)"
+        )
+        with patch(
+            "marvin.system.collect.command",
+            return_value=([sys.executable, "-I", "-c", script], os.environ.copy()),
+        ):
+            report, rows = await asyncio.wait_for(collect(src, {}, timeout=2), 5)
+        self.assertEqual(report.issues, ["timeout"])
+        self.assertEqual([r.name for r in rows], ["fixture"])
+
+    def test_evidence_requires_sustained_load_and_preserves_event_identity(self):
+        at = datetime.now(UTC)
+        cpu = Hardware(
+            kind="cpu",
+            name="total",
+            source="resources",
+            observed_at=at,
+            metrics=[
+                {"name": "cpu_min_interval_load", "value": 95, "unit": "percent"},
+                {"name": "cpu_sample_duration", "value": 5, "unit": "seconds"},
+            ],
+        )
+        self.assertIsNone(history.evidence(cpu))
+        cpu.metrics[1].value = 30.1
+        self.assertEqual(history.evidence(cpu).kind, "system.cpu_load")
+        cpu.metrics[0].value = 89
+        self.assertEqual(history.evidence(cpu).facts.minimum_percent, 89)
+        event = Event(
+            kind="event",
+            name="provider",
+            source="event",
+            observed_at=at,
+            event_time=at - timedelta(minutes=2),
+            record_id=19,
+            event_id=4,
+            level=2,
+        )
+        first = history.evidence(event)
+        event.observed_at += timedelta(minutes=1)
+        self.assertEqual(first, history.evidence(event))
+        self.assertGreater(first.expires_at, at)
+        event.observed_at += timedelta(minutes=20)
+        self.assertIsNone(history.evidence(event))
+        event.level = 4
+        self.assertIsNone(history.evidence(event))
+
+    async def test_shared_outbox_receipt(self):
+        from marvin.core.observations import Receipt
+
+        at = datetime.now(UTC)
+        row = Disk(
+            kind="volume",
+            name="test",
+            device_id="test-volume",
+            observed_at=at,
+            source="volumes",
+            metrics=[
+                {"name": "free", "value": 5, "unit": "bytes"},
+                {"name": "capacity", "value": 100, "unit": "bytes"},
+            ],
+        )
+        db = self.stores["system"]
+
+        def collect():
+            return db.run(history.save, "d" * 32, "storage", [], [row], lambda: None)
+
+        await asyncio.to_thread(collect)
+
+        def status():
+            return db.run(
+                lambda cx: cx.execute(
+                    "SELECT status FROM observation_outbox"
+                ).fetchone()[0]
+            )
+
+        self.assertEqual(status(), "pending")
+        acknowledgements = []
+
+        def receive(owner, kind, event):
+            acknowledgements.append((owner, kind.name, event))
+            return Receipt(status="accepted", event_id="0" * 32)
+
+        self.registry.observation_receiver = receive
+        self.system.changed.set()
+        async with asyncio.timeout(3):
+            while status() == "pending":
+                await asyncio.sleep(0.02)
+        self.assertEqual(status(), "delivered")
+        self.assertEqual(len(acknowledgements), 1)
+        owner, kind, event = acknowledgements[0]
+        self.assertEqual(
+            (owner, kind, event.transition),
+            ("system", "system.volume_space", "measurement"),
+        )
+        self.assertEqual(event.facts, {"free_bytes": 5, "capacity_bytes": 100})
+        self.assertGreater(event.position, 0)
+        self.assertFalse(event.historical)
+
+    async def test_edgpt_projects_journal_while_system_task_is_running(self):
+        journal_dir = self.profile / "journals"
+        journal_dir.mkdir()
+        await self.registry.set_journal_folder(journal_dir)
+        await self.registry.change("edgpt", True)
+        edgpt = self.registry.modules["edgpt"]
+        self.addAsyncCleanup(edgpt.stop)
+        self.access.set_grant("edgpt_read", True)
+        tools = [tool.name for tool in await self.gateway.list_tools()]
+        self.assertEqual(len(tools), len(set(tools)))
+        self.assertIn("edgpt_get_source_health", tools)
+        self.assertIn("system_collect_snapshot", tools)
+
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        async def sample(source, options):
+            entered.set()
+            await release.wait()
+            return SourceReport(
+                source=source.key,
+                coverage=source.coverage,
+                observed_at=datetime.now(UTC),
+                rows=0,
+                issues=[],
+            ), []
+
+        with patch("marvin.system.module.collect", sample):
+            submitted = await self.gateway.call_tool(
+                "system_collect_snapshot",
+                {"category": "resources", "idempotency_key": "coexistence"},
+            )
+            task = submitted[1]["data"]["task_id"]
+            try:
+                await asyncio.wait_for(entered.wait(), 5)
+                journal = [
+                    {
+                        "event": "Fileheader",
+                        "gameversion": "4.4.0.3",
+                        "build": "r330683/r0",
+                        "part": 1,
+                    },
+                    {"event": "NewCommander", "FID": "F-TEST", "Name": "Pilot"},
+                    {
+                        "event": "LoadGame",
+                        "FID": "F-TEST",
+                        "Commander": "Pilot",
+                        "Ship": "python",
+                        "ShipID": 42,
+                        "Credits": 1200,
+                    },
+                ]
+                (journal_dir / "Journal.test.log").write_text(
+                    "".join(
+                        json.dumps({"timestamp": f"2026-08-05T00:00:0{i}Z", **event})
+                        + "\n"
+                        for i, event in enumerate(journal)
+                    ),
+                    encoding="utf-8",
+                )
+                async with asyncio.timeout(12):
+                    while True:
+                        sessions = edgpt.game.scopes()["sessions"]
+                        if sessions:
+                            data = edgpt.game.state(sessions[0]["scope"], "commander")
+                            if any(
+                                item["kind"] == "balance" and item["value"] == 1200
+                                for item in data["items"]
+                            ):
+                                break
+                        await asyncio.sleep(0.05)
+                self.assertEqual(self.jobs.get(task)["state"], "running")
+                health = await self.gateway.call_tool("edgpt_get_source_health", {})
+                self.assertEqual(health[1]["meta"]["source"], "edgpt")
+            finally:
+                release.set()
+            self.assertEqual((await self.finish(task))["state"], "succeeded")
+        page = await self.gateway.call_tool(
+            "system_get_snapshot", {"category": "resources", "snapshot_id": task}
+        )
+        self.assertEqual(page[1]["data"]["snapshot"]["snapshot_id"], task)
+
+    async def test_native_windows_sources(self):
+        if sys.platform != "win32":
+            self.skipTest("Windows APIs")
+        import ctypes
+
+        if os.getenv("MARVIN_REQUIRE_STANDARD_DIAGNOSTICS"):
+            self.assertFalse(ctypes.windll.shell32.IsUserAnAdmin())
+        required = {
+            "hardware": {"os", "computer", "cpu"},
+            "resources": {"cpu", "memory"},
+            "processes": {"process"},
+            "applications": {"application"},
+            "services": {"service"},
+            "adapters": {"adapter"},
+            "connections": {"tcp"},
+            "storage": {"volume"},
+            "reachability": {"ping"},
+            "scheduler": {"scheduled_task"},
+        }
+        for category in SOURCES:
+            with self.subTest(category=category):
+                started = time.monotonic()
+                task = await self.system.submit(
+                    category,
+                    "native-" + category,
+                    EventFilter() if category == "events" else None,
+                )
+                if category == "resources":
+                    reply = await asyncio.wait_for(
+                        self.gateway.call_tool(
+                            "system_list_snapshots", {"category": "hardware"}
+                        ),
+                        4,
+                    )
+                    self.assertTrue(reply[1]["data"]["items"])
+                finished = await self.finish(task, timeout=100)
+                self.assertEqual(finished["state"], "succeeded", finished["error"])
+                pg = self.stores["system"].run(history.page, task, category, 0, 20, "")
+                reports = {s.source: (s.rows, s.issues) for s in pg.snapshot.sources}
+                print(
+                    "R3.1",
+                    category,
+                    reports,
+                    "elapsed_s",
+                    round(time.monotonic() - started, 2),
+                    flush=True,
+                )
+                kinds = {r.kind for r in pg.items}
+                while pg.next_offset is not None:
+                    pg = self.stores["system"].run(
+                        history.page, task, category, pg.next_offset, 20, ""
+                    )
+                    kinds.update(r.kind for r in pg.items)
+                self.assertTrue(required.get(category, set()) <= kinds, reports)
+                self.assertFalse(
+                    any(
+                        "invalid_source_data" in issues
+                        for _, issues in reports.values()
+                    )
+                )
