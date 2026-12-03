@@ -9,17 +9,22 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
+import psutil
 import pysqlite3
 from first_open_windows import record
+from PIL import ImageGrab
 from PySide6.QtCore import QCoreApplication
+from pywinauto import Desktop
 
 from marvin.core.storage import Store
 from marvin.dot.service import Service
 from marvin.mcp.access import LocalAccess
 
 
-def during_open(profile, port):
-    time.sleep(9)
+def during_open(profile, port, hwnd, target, assistant):
+    time.sleep(11)
+    ImageGrab.grab().save(target / (assistant + "-waiting.png"))
+    memory = psutil.virtual_memory().percent
     moment = datetime.now(UTC)
     report = {
         "version": 1,
@@ -30,10 +35,10 @@ def during_open(profile, port):
         "cards": [
             {
                 "category": "system",
-                "title": "Проверка публикации",
-                "text": "Тестовый профиль Windows CI",
+                "title": "Использование памяти",
+                "text": f"На устройстве занято {memory:g}% оперативной памяти.",
                 "observed_at": moment.isoformat(),
-                "provenance": "CI fixture",
+                "provenance": "Локальный замер Windows CI",
                 "severity": "info",
             }
         ],
@@ -67,6 +72,12 @@ def during_open(profile, port):
                 raise AssertionError("QML did not display the late publication")
             time.sleep(0.2)
     time.sleep(2)
+    ImageGrab.grab().save(target / (assistant + "-briefing-ready.png"))
+    window = Desktop(backend="win32").window(handle=hwnd)
+    window.set_focus()
+    window.type_keys("{ESC}", set_foreground=True)
+    time.sleep(2)
+    ImageGrab.grab().save(target / (assistant + "-overview.png"))
 
 
 if __name__ == "__main__":

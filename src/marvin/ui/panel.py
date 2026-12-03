@@ -97,6 +97,7 @@ class RuntimePanel(QObject):
         self.pending = {}
         self.completed.connect(self.finish, Qt.ConnectionType.QueuedConnection)
         self.dot_data = {}
+        self.dot_read_failed = False
         self.dot_saving = False
         self.snapshot, self.metrics, self.recent = {}, {}, []
         self.dialog, self.message, self.capture_request = {}, {}, None
@@ -203,6 +204,8 @@ class RuntimePanel(QObject):
 
     dot = Property("QVariantMap", lambda self: self.dot_data, notify=dotChanged)
 
+    dotReadFailed = Property(bool, lambda self: self.dot_read_failed, notify=dotChanged)
+
     dotSaving = Property(bool, lambda self: self.dot_saving, notify=dotChanged)
 
     @Slot(str, str, "QVariantMap")
@@ -212,6 +215,7 @@ class RuntimePanel(QObject):
             self.dotChanged.emit()
 
         def display(data):
+            self.dot_read_failed = False
             self.dot_data = data
             self.dotChanged.emit()
             self.dotLoaded.emit(action)
@@ -311,6 +315,9 @@ class RuntimePanel(QObject):
                 if self.dialog.get("kind") == "plan":
                     self.set_dialog({})
                 self.error("Нет связи с локальным runtime · " + str(exc))
+            elif key == "dot-read":
+                self.dot_read_failed = True
+                self.dotChanged.emit()
             elif key == "appearance":
                 self.error("Не удалось сохранить appearance.json в профиле Marvin.")
             elif not key.startswith("paint-"):

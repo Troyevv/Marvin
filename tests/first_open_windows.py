@@ -166,7 +166,7 @@ def record(profile, target, assistant, on_open=None):
         hwnd = open_and_wait()
         start = time.monotonic()
         if on_open:
-            on_open(profile,port)
+            on_open(profile, port, hwnd, target, assistant)
         else:
             time.sleep(9.6)
         boot_frames = [shot for tick, shot in zip(ticks, shots) if start + .1 < tick < start + 5.6]

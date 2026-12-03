@@ -10,7 +10,7 @@ MARKDOWN.renderer.rules["table_open"] = lambda *args: (
 MARKDOWN.renderer.rules["th_open"] = lambda *args: '<th bgcolor="#303746">'
 
 MODULES = {
-    "dot": ("Dot","Мониторинг и брифинги","События, ежедневные сводки и локальные правила","DOT","clock"),
+    "dot": ("Dot","Персональный фоновый ассистент","Брифинги, запросы и разрешённые события с этого устройства","DOT","dot-companion"),
     "system": (
         "Система",
         "Диагностика Windows",

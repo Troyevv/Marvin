@@ -348,7 +348,7 @@ ApplicationWindow {
                     spacing: 18
                     RowLayout {
                         visible: shell.checkBriefing
-                        BusyIndicator { running: parent.visible && panel.preferences.animations; implicitWidth: 28; implicitHeight: 28 }
+                        DotSync { phase:"reading"; compact:true; Layout.preferredWidth:48; Layout.preferredHeight:38 }
                         Txt { text: "Чтение настроек и сохранённого брифинга…"; color: Theme.muted }
                     }
                     Notice {

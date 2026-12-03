@@ -29,8 +29,8 @@ def exercise():
     from pathlib import Path
     from unittest.mock import Mock, patch
 
-    from control_center_capture import visual_item
-    from PySide6.QtCore import QCoreApplication
+    from control_center_capture import click, visual_item
+    from PySide6.QtCore import QCoreApplication, Qt
     from PySide6.QtGui import QImage
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication
@@ -51,6 +51,9 @@ def exercise():
             # Keep actual QML slots and signals; replace only the management IPC.
             def reply(op, fields, callback, **kwargs):
                 if op == "dot_panel":
+                    if fields["action"] == "settings":
+                        panel.dot_data["preferences"].update(fields["changes"])
+                        panel.dot_saving = False
                     callback(panel.dot_data)
 
             panel.request = reply
@@ -73,11 +76,39 @@ def exercise():
                 for tab in range(4):
                     page.setProperty("tab", tab)
                     QTest.qWait(25)
+                # Keyboard toggles use the real grant/category UI. The categories
+                # shown locally and those granted to MCP remain independent.
+                page.setProperty("tab", 2)
+                QTest.qWait(35)
+                item = visual_item(window, "dotCategory-system")
+                item.forceActiveFocus()
+                QTest.keyClick(window, Qt.Key.Key_Space)
+                QTest.qWait(35)
+                assert panel.dot_data["preferences"]["allowed"] == ["system"]
+                item = visual_item(window, "dotCategory-system")
+                item.forceActiveFocus()
+                QTest.keyClick(window, Qt.Key.Key_Space)
+                QTest.qWait(35)
+                assert panel.dot_data["preferences"]["allowed"] == []
+                assert "system" in panel.dot_data["preferences"]["categories"]
+                click(window, "dotTab3")
+                field = visual_item(window, "dotQuestion")
+                field.forceActiveFocus()
+                QTest.keyClick(window, Qt.Key.Key_A)
+                click(window, "dotTab1")
+                click(window, "dotTab3")
+                assert visual_item(window, "dotQuestion").property("text") == "a"
                 window.go("overview", "", 0)
                 window.afterStartup()
                 QTest.qWait(60)
                 assert window.property("waitingBriefing")
                 assert visual_item(window, "dailyBriefing")
+                surface = visual_item(window, "dotSyncSurface")
+                assert surface.property("phase") == "waiting"
+                panel.preference("animations", False)
+                assert not surface.property("animate")
+                panel.preference("animations", True)
+
                 window.go("overview", "", 0)
                 assert not window.property("waitingBriefing")
             panel.dot_data["preferences"]["frequency"] = "new"

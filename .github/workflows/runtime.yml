@@ -75,6 +75,21 @@ jobs:
           name: transport-${{ runner.os }}-${{ matrix.client }}
           path: ${{ runner.temp }}/transport
           if-no-files-found: warn
+      - name: Capture full-size Dot pages in both native profiles
+        if: runner.os == 'Windows' && matrix.client == '0.0.21'
+        working-directory: 'Marvin исходники'
+        env:
+          QT_QPA_PLATFORM: windows
+          QT_QUICK_BACKEND: software
+          QT_SCALE_FACTOR: '1'
+        run: uv run --no-sync python tests/dot_visual_capture.py "${{ runner.temp }}/dot-pages"
+      - name: Publish full-size Dot screenshots
+        if: runner.os == 'Windows' && matrix.client == '0.0.21'
+        uses: actions/upload-artifact@v4
+        with:
+          name: R1.6-Dot-1920x1080
+          path: ${{ runner.temp }}/dot-pages
+          if-no-files-found: error
       - name: Record both native Daily Briefing profiles
         if: ${{ !cancelled() && runner.os == 'Windows' && matrix.client == '0.0.21' }}
         working-directory: 'Marvin исходники'
