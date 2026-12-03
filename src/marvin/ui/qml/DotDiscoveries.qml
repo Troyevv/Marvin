@@ -10,6 +10,7 @@ Card {
     readonly property var stateLabels: ({new:"Новая",deferred:"Отложена",awaiting_consent:"Доступно задание для ручного запуска",
         analyzing:"Исследуется",fixing:"Готовится исправление",pr_created:"PR создан",not_confirmed:"Гипотеза не подтвердилась",failed:"Ошибка"})
     readonly property var checks: ({unknown:"нет подтверждённых данных",clear:"совпадений не найдено",match:"есть совпадение"})
+    Component.onCompleted: if (initiative.selected_discovery) selected = initiative.selected_discovery
     onInitiativeChanged: if (initiative.selected_discovery) selected = initiative.selected_discovery
     RowLayout {
         Layout.fillWidth: true

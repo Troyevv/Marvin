@@ -289,6 +289,8 @@ class Management:
                 return await self.dot_panel(cmd)
             case "open_ui":
                 await asyncio.to_thread(self.windows.open)
+                if getattr(self, "requests", None):
+                    self.requests.proactive.signal()
                 self.components.start()
             case "component_retry":
                 self.components.start(retry=True)
@@ -572,6 +574,7 @@ async def run(profile, headless, port):
         management.dot, management.requests = dot, requests
         if requests:
             requests.proactive.operations = jobs.operations
+            jobs.operations.proposal_check = requests.proactive.check_proposal
             requests.proactive.codex = registry.modules.get("codex")
             requests.route = requests.briefings.route = requests.proactive.route = lambda: management.settings.route
         stack.push_async_callback(management.disconnect)
@@ -585,6 +588,8 @@ async def run(profile, headless, port):
             management.connect()
             if not headless:
                 await asyncio.to_thread(windows.open)
+                if requests:
+                    requests.proactive.signal()
             await asyncio.to_thread(ipc_server.start)
             stack.push_async_callback(ipc_server.close)
             if not headless:

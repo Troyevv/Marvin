@@ -67,6 +67,7 @@ class Operations:
         self.system = system
         self.core, self.check = core, check
         self.backend = backend or MarkerRegistry()
+        self.proposal_check = None
         self.profile = sha(str(core.path.parent.resolve()))
 
     def _view(self, db, oid):
@@ -311,7 +312,7 @@ class Operations:
             ).fetchall():
                 try:
                     op = self._view(db, row[0])
-                    self._authorize(op, row[1])
+                    self._authorize(db, op, row[1])
                     return op.model_dump(mode="json")
                 except ValueError as exc:
                     reason = str(exc)
@@ -325,10 +326,18 @@ class Operations:
 
         return self.core.run(fetch)
 
-    def _authorize(self, op, epoch):
+    def _authorize(self, db, op, epoch):
         self.check(epoch)
         if op.plan.expires <= time.time():
             raise ValueError("expired_plan")
+        proposal = db.execute("SELECT event_id,digest FROM operation_proposals WHERE operation_id=?",
+                              (op.plan.operation_id,)).fetchone()
+        if proposal:
+            if proposal["digest"] != op.digest:
+                raise ValueError("conflict")
+            if self.proposal_check is None:
+                raise ValueError("source_unavailable")
+            self.proposal_check(proposal["event_id"])
 
     def decide(self, oid, digest, allow):
         def decide(db):
@@ -342,7 +351,7 @@ class Operations:
             epoch = db.execute(
                 "SELECT epoch FROM operations WHERE id=?", (oid,)
             ).fetchone()[0]
-            self._authorize(op, epoch)
+            self._authorize(db, op, epoch)
             task = uuid4().hex
             db.execute(
                 "INSERT INTO jobs(id,owner,kind,params,state,created,updated) VALUES (?,?,'operation',?,'queued',?,?)",
@@ -428,7 +437,7 @@ class Operations:
                 raise ValueError("cancelled")
             if row[1] != op.digest:
                 raise ValueError("conflict")
-            self._authorize(op, row[0])
+            self._authorize(db, op, row[0])
             return op
 
         def verify(scope, step):

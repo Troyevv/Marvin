@@ -6,11 +6,11 @@ import tempfile
 import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 from uuid import uuid4
 
 from marvin.core.catalog import CATALOG
-from marvin.core.observations import Observation
+from marvin.core.observations import EventKind, Facts, Observation
 from marvin.core.operations import Operations
 from marvin.core.storage import Store, Outbox
 from marvin.dot.events import Requests
@@ -55,6 +55,7 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
             lambda epoch: self.probe.check("operations", epoch),
             backend=Mock(read=Mock(return_value=0)),
         )
+        self.ops.proposal_check = self.engine.check_proposal
         self.server = create_server(
             self.probe, dot=self.service, requests=self.requests
         )
@@ -220,6 +221,63 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
             await self.engine.delegation.start(c, "analyze_technical_event", "low")
         codex.submit.assert_not_called()
 
+    async def test_measurement_hysteresis_reordering_and_quiet_hours(self):
+        await self.subscribe()
+        self.engine.configure(
+            dict(categories=["system"], debounce=5, low_bytes=10, recovered_bytes=20)
+        )
+        kind = EventKind(
+            "system.volume_space", "system", "operations", ("measurement",), Facts
+        )
+        start = datetime.now(UTC)
+
+        def measure(position, free, historical=False):
+            observation = self.observation(
+                kind=kind.name,
+                source_event_id=str(position),
+                position=position,
+                transition="measurement",
+                observed_at=start,
+                historical=historical,
+                facts={"free_bytes": free},
+            )
+            return self.engine.receive("system", kind, observation)
+
+        with patch("marvin.dot.proactive.time.time", return_value=start.timestamp()):
+            measure(1, 9)
+            measure(2, 15)
+            self.assertIsNone(self.store.run(self.engine.claim, self.engine.sub))
+            measure(4, 21)
+            measure(3, 8)
+            measure(5, 8, True)
+            waiting = self.store.run(
+                lambda db: db.execute(
+                    "SELECT transition FROM significant_events WHERE state='waiting'"
+                ).fetchall()
+            )
+            self.assertEqual([r[0] for r in waiting], ["cleared"])
+            self.engine.configure(
+                dict(
+                    quiet_start=start.astimezone().hour,
+                    quiet_end=(start.astimezone().hour + 1) % 24,
+                )
+            )
+            measure(6, 5)
+            self.assertIsNone(self.store.run(self.engine.claim, self.engine.sub))
+
+    async def test_changed_observation_invalidates_prepared_plan(self):
+        c = await self.event()
+        op = self.engine.propose_probe(c, "Проверка состояния", "user", ["A"], 1)
+        self.sink(self.observation(position=2))
+        with self.assertRaisesRegex(ValueError, "stale_target"):
+            self.ops.decide(op.plan.operation_id, op.digest, True)
+        self.assertEqual(
+            self.core.run(
+                lambda db: db.execute("SELECT count(*) FROM jobs").fetchone()[0]
+            ),
+            0,
+        )
+
     async def test_published_schema_and_denied_legacy_rights(self):
         self.access.configure({"dot_proactive"})
         self.assertEqual(
@@ -232,6 +290,9 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
         tools = {t.name: t for t in await self.server.list_tools()}
         schemas = json.loads((docs / "dot-tools.schema.json").read_text())
         for name in (
+            "dot_begin_research",
+            "dot_complete_research",
+            "dot_get_discovery_scope",
             "dot_investigate_event",
             "dot_propose_probe_operation",
             "dot_get_delegation_availability",

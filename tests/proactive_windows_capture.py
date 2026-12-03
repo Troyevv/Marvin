@@ -31,6 +31,7 @@ def capture(dest):
             panel.request = lambda op, fields=None, callback=None, **kwargs: (
                 callback(panel.dot_data) if callback and op == "dot_panel" else None
             )
+            panel.preference("typingEnabled", False)
             win.setProperty("firstExposure", False)
             win.setMaximumWidth(4096)
             win.setMaximumHeight(2160)
@@ -110,6 +111,70 @@ def capture(dest):
                         assert win.grabWindow().save(
                             str(target / "overview-awaiting.png")
                         )
+                # The finding is synthetic. No repository or model is contacted.
+                did = "d" * 32
+                sha = "1" * 40
+                finding = dict(
+                    repository="example/engine",
+                    branch="main",
+                    sha=sha,
+                    hypothesis="При пустом имени сохранение пропускает обязательный аргумент.",
+                    risk="low",
+                    confidence=0.72,
+                    plan=["Сверить обработчик пустого имени на указанной ревизии."],
+                    open_issues="unknown",
+                    open_prs="unknown",
+                    active_tasks="unknown",
+                    evidence=[
+                        dict(
+                            path="src/save.py",
+                            line=7,
+                            end_line=7,
+                            link=f"https://github.com/example/engine/blob/{sha}/src/save.py#L7",
+                            observation="Вызов на строке 7 передаёт только имя.",
+                        )
+                    ],
+                )
+                sample = dict(
+                    id=did,
+                    repo=finding["repository"],
+                    sha=sha,
+                    hypothesis=finding["hypothesis"],
+                    state="deferred",
+                )
+                initiative = panel.dot_data["initiative"]
+                initiative.update(
+                    policy=Policy(discovery=True).model_dump(),
+                    discoveries=dict(items=[sample]),
+                    selected_discovery=dict(id=did, finding=finding, handoff=None),
+                )
+                panel.dotChanged.emit()
+                win.go("modules", "dot", 0)
+                QTest.qWait(150)
+                visual_item(win, "dotMonitoring").setProperty("tab", 4)
+                for w, h in ((1920, 1080), (470, 350)):
+                    win.resize(w, h)
+                    QTest.qWait(300)
+                    assert win.grabWindow().save(
+                        str(target / f"discovery-deferred-{w}x{h}.png")
+                    )
+                panel.show_message(
+                    dict(
+                        id="notify:" + "d" * 64,
+                        source="Dot",
+                        title="example/engine",
+                        origin="remote_notification",
+                        content_markdown="Посмотрел сохранение. Похоже, при пустом имени теряется аргумент. Отправить Codex на проверку?",
+                        discovery_id=did,
+                        persistent=True,
+                        delivery="queued",
+                    )
+                )
+                QTest.qWait(350)
+                assert panel.overlay.grabWindow().save(
+                    str(target / "discovery-overlay.png")
+                )
+                panel.closeAnswer("dismissed")
         finally:
             panel.close()
             app.processEvents()

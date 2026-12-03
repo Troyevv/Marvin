@@ -444,6 +444,38 @@ class SignificantEvents(EventSubscription):
             ],
         }
 
+    def check_proposal(self, event_id):
+        def read(db):
+            row = db.execute(
+                "SELECT * FROM significant_events WHERE id=?", (event_id,)
+            ).fetchone()
+            if (
+                not row
+                or row["category"] not in policy(db).categories
+                or not row["grant_id"]
+            ):
+                raise ValueError("permission_denied")
+            kind = self.registry.kinds.get(row["kind"])
+            if (
+                kind is None
+                or self.authority(kind[1].read_permission) != row["source_grant"]
+                or self.authority(self.permission) != row["grant_id"]
+            ):
+                raise ValueError("permission_denied")
+            observation = Observation.model_validate_json(row["body"])
+            watermark = db.execute(
+                "SELECT position FROM observation_watermark WHERE provider=? AND kind=? AND subject_id=?",
+                (row["provider"], observation.kind, observation.subject_id),
+            ).fetchone()
+            if (
+                row["expires"] <= time.time()
+                or not watermark
+                or watermark[0] != observation.position
+            ):
+                raise ValueError("stale_target")
+
+        self.service.store.run(read)
+
     def propose_probe(self, correlation, reason, scope, slots, value):
         epoch = self.check("operations")
         row = self.service.store.run(self.correlated, correlation)
@@ -451,19 +483,10 @@ class SignificantEvents(EventSubscription):
             raise ValueError("unsupported")
         row["reason"] = reason
 
-        def current(db):
-            current_row = self.correlated(db, correlation)
-            obs = Observation.model_validate_json(current_row["body"])
-            watermark = db.execute(
-                "SELECT position FROM observation_watermark WHERE provider=? AND kind=? AND subject_id=?",
-                (row["provider"], obs.kind, obs.subject_id),
-            ).fetchone()
-            if not watermark or watermark[0] != obs.position:
-                raise ValueError("stale_target")
-
         def verify():
             self.check("operations", epoch)
-            self.service.store.run(current)
+            self.service.store.run(self.correlated, correlation)
+            self.check_proposal(row["id"])
 
         op = self.operations.prepare(
             "initiative-" + row["id"],
@@ -583,6 +606,7 @@ class SignificantEvents(EventSubscription):
             delay = None
             try:
                 await asyncio.to_thread(self.discoveries.notify)
+                self.check(self.permission)
                 if drain:
                     try:
                         await asyncio.to_thread(drain)
