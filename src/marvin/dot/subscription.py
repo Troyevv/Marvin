@@ -10,20 +10,23 @@ from marvin.core.config import atomic_write
 
 class SubscriptionFile:
     def __init__(self, directory, *, briefing=False):
-        self.path = directory / ("dot-briefing-subscription.bin" if briefing else "dot-subscription.bin")
+        self.path = directory / (
+            "dot-briefing-subscription.bin" if briefing else "dot-subscription.bin"
+        )
 
     def clear(self):
         self.path.unlink(missing_ok=True)
 
     def save(self, sub):
-        raw = json.dumps(
-            {
-                "id": sub.id,
-                "url": sub.url,
-                "expires": sub.expires,
-                "key": base64.b64encode(sub.key).decode(),
-            }
-        ).encode()
+        document = {
+            "id": sub.id,
+            "url": sub.url,
+            "expires": sub.expires,
+            "key": base64.b64encode(sub.key).decode(),
+        }
+        if sub.correlation_key is not None:
+            document["correlation_key"] = base64.b64encode(sub.correlation_key).decode()
+        raw = json.dumps(document).encode()
         if os.name == "nt":
             import win32crypt
 
@@ -51,4 +54,10 @@ class SubscriptionFile:
             self.clear()
             return None
         document["key"] = base64.b64decode(document["key"], validate=True)
+        if "correlation_key" in document:
+            document["correlation_key"] = base64.b64decode(
+                document["correlation_key"], validate=True
+            )
+            if len(document["correlation_key"]) != 32:
+                raise ValueError("unreadable_subscription")
         return document
