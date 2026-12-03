@@ -18,7 +18,7 @@ from marvin.updates import transaction as tx
 from marvin.updates.feed import digest
 
 
-def wait(description, ready, timeout=240):
+def wait(description, ready, timeout=420):
     print("Checking", description, flush=True)
     last = ""
     until = time.monotonic() + timeout
@@ -127,6 +127,9 @@ def main():
             control = lab / "panel-action"
             if candidate == versions[2]:
                 control.write_text("preview")
+            else:
+                control.write_text("autostart")
+                wait("per-user Windows startup", lambda: not control.exists() and tx.autostart())
             wait("signed offer " + candidate, lambda: status()["updates"]["target"] == candidate)
             # The Stable offer was found by the periodic check; exercise manual recheck too.
             control.write_text("check")
@@ -146,13 +149,17 @@ def main():
             def completed():
                 if tx.JOURNAL.exists() or not (tx.WORK / "result.json").exists():
                     return False
-                failed = tx.read(tx.WORK / "result.json")["failed"]
+                result = tx.read(tx.WORK / "result.json")
+                failed = result["failed"]
+                if candidate == versions[1] and failed:
+                    raise AssertionError(result)
                 return (bool(failed) == (candidate == versions[2]) and status()["updates"]["current"] == expected)
             wait("native update / recovery " + candidate, completed)
             assert digest(tx.PROFILE / "qa-history.bin") == digest(legacy / "qa-history.bin")
             dev_status = ipc.request(dev, "status")
             assert dev_status["pid"] == dev_pid and not dev_status["updates"]["enabled"]
             assert (dev / "keep").read_text() == "dev"
+            assert tx.autostart()
             assert (legacy / "backups/manual/keep").read_text() == "manual"
             assert values(tx.PROFILE) == before
             assert json.loads((tx.PROFILE / "access-policy.json").read_text())["allowed"] == ["read"]

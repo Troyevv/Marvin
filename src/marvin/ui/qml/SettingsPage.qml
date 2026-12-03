@@ -405,10 +405,12 @@ ColumnLayout {
                     SettingRow {
                         Layout.fillWidth: true
                         title: "Запускать вместе с Windows"
-                        description: "Будет доступно с Marvin.exe в R4.3"
+                        description: panel.state.updates?.enabled ? "Для текущего пользователя Windows" : "Доступно в установленном Marvin"
                         Switcher {
                             label: "Автозапуск"
-                            enabled: false
+                            enabled: !!panel.state.updates?.enabled
+                            checked: !!panel.state.updates?.autostart
+                            onClicked: panel.updateAction("autostart", checked ? "on" : "off")
                         }
                     }
                     SettingRow {

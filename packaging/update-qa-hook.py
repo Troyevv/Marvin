@@ -47,7 +47,10 @@ def attach():
             return
         action = command.read_text()
         self.window.go("settings", "", 4)
-        if action == "preview":
+        if action == "autostart":
+            command.unlink()
+            self.updateAction("autostart", "on")
+        elif action == "preview":
             command.unlink()
             self.updateAction("channel", "Preview")
         elif action == "check":
@@ -64,7 +67,8 @@ def attach():
             button = visible(self.window.contentItem())
             if button is not None and button.property("visible"):
                 command.unlink()
-                self.window.setMaximumSize(self.window.maximumSize().expandedTo(self.window.size() * 3))
+                self.window.setMaximumWidth(8192)
+                self.window.setMaximumHeight(8192)
                 self.window.resize(1920, 1080)
                 theme = "marvin" if update["target"] == "v0.1.0" else "covas"
                 self.preference("assistant", theme)

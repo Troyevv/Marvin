@@ -281,18 +281,20 @@ def prepare(release, port):
     with exclusive(WORK / "install.lock"):
         if JOURNAL.exists():
             raise UpdateError("Сначала завершите восстановление")
+        cleanup_retired()
         for other in WORK.iterdir():
             if (other.is_dir() and len(other.name) == 32 and not (other / "profile").exists()
                     and ((other / "preparing").exists() or (other / "rolled-back").exists())):
                 shutil.rmtree(other)
         previous, old = previous_package()
-        check_space(WORK, size(PROFILE, profile=True) * 2 + release.unpacked + previous.stat().st_size)
+        check_space(WORK, size(PROFILE, profile=True) * 2 + release.unpacked + size(CURRENT))
         txn = WORK / uuid.uuid4().hex
         txn.mkdir()
         (txn / "preparing").touch()
         try:
-            # Immutable program files can be hard-linked on the same NTFS volume.
-            shutil.copytree(CURRENT, txn / "runner", copy_function=os.link)
+            # Windows image locks follow a file across every hardlink. The running
+            # coordinator must never share DLL file identities with a rotating bundle.
+            shutil.copytree(CURRENT, txn / "runner", ignore=shutil.ignore_patterns("__pycache__"))
             os.link(previous, txn / "previous.nupkg")
             archive_updater(previous, txn / "old-update.exe")
             state = dict(id=txn.name, phase="waiting", old=old, new=release.model_dump(),
@@ -301,7 +303,7 @@ def prepare(release, port):
             recovery_shortcut(txn)
             return txn, state
         except BaseException:
-            shutil.rmtree(txn)
+            shutil.rmtree(txn, ignore_errors=True)
             raise
 
 
@@ -318,6 +320,29 @@ def begin(txn, state):
         (txn / "preparing").unlink(missing_ok=True)
 
 
+def autostart(enable=None):
+    """The installed user's opt-in, outside both the rotating bundle and dev profiles."""
+    import winreg
+    key_path = r"Software\Microsoft\Windows\CurrentVersion\Run"
+    name = "MarvinApp"
+    command = f'"{ROOT / "Update.exe"}" start'
+    with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, key_path, 0,
+                            winreg.KEY_QUERY_VALUE | (winreg.KEY_SET_VALUE if enable is not None else 0)) as key:
+        try:
+            current, _ = winreg.QueryValueEx(key, name)
+        except FileNotFoundError:
+            current = None
+        if enable is None:
+            return current == command
+        if current not in {None, command}:
+            raise UpdateError("Параметр запуска Marvin в Windows уже используется")
+        if enable:
+            winreg.SetValueEx(key, name, 0, winreg.REG_SZ, command)
+        elif current is not None:
+            winreg.DeleteValue(key, name)
+        return enable
+
+
 def recovery_shortcut(txn):
     import pythoncom
     from win32com.client import Dispatch
@@ -330,7 +355,9 @@ def recovery_shortcut(txn):
 
 def _shortcut(txn, Dispatch):
     shell = Dispatch("WScript.Shell")
-    link = shell.CreateShortcut(str(Path(shell.SpecialFolders("Programs")) / "Восстановление Marvin.lnk"))
+    from win32com.shell import shell as folders, shellcon
+    programs = Path(folders.SHGetFolderPath(0, shellcon.CSIDL_PROGRAMS, None, 0))
+    link = shell.CreateShortcut(str(programs / "Восстановление Marvin.lnk"))
     link.TargetPath = str(txn / "runner/python/pythonw.exe")
     link.Arguments = "-I -m marvin.updates.transaction"
     link.WorkingDirectory = str(WORK)
@@ -355,12 +382,33 @@ def apply(engine, package):
                    check=True, cwd=WORK, creationflags=CREATE_FLAGS)
 
 
+def cleanup_retired():
+    last = WORK / "last.json"
+    if not last.exists():
+        return
+    state = read(last)
+    retire = state.get("retire")
+    if not retire:
+        return
+    if uuid.UUID(hex=retire).hex != retire or retire == state["id"]:
+        raise UpdateError("Не удалось подтвердить каталог предыдущей автокопии")
+    directory = WORK / retire
+    if directory.exists():
+        shutil.rmtree(directory)
+    write(last, {"id": state["id"]})
+
+
 def rotate(txn):
     last = WORK / "last.json"
     previous = read(last)["id"] if last.exists() else None
-    write(last, {"id": txn.name})
-    if previous and previous != txn.name and uuid.UUID(hex=previous).hex == previous:
-        shutil.rmtree(WORK / previous, ignore_errors=True)
+    if previous != txn.name:
+        write(last, {"id": txn.name, "retire": previous})
+    # Locked old backups may be removed on the next preparation. Keep the
+    # obligation durable so repeated updates can never accumulate generations.
+    try:
+        cleanup_retired()
+    except OSError:
+        pass
 
 
 def current_version():
@@ -387,10 +435,11 @@ def rollback(txn, state):
     with locked_package(txn / "previous.nupkg"):
         if digest(txn / "previous.nupkg") != old["sha256"]:
             raise UpdateError("Пакет возврата изменился")
+        archive_updater(txn / "previous.nupkg", txn / "old-update.exe")
         if not (CURRENT / "sq.version").is_file() or not (CURRENT / "VERSION.txt").is_file():
             if CURRENT.exists():
                 CURRENT.rename(txn / "damaged-bundle")
-            shutil.copytree(txn / "runner", CURRENT, copy_function=os.link)
+            shutil.copytree(txn / "runner", CURRENT)
         if current_version() != old["version"] or read(JOURNAL)["phase"] in {"apply", "switch", "probe"}:
             apply(txn / "old-update.exe", txn / "previous.nupkg")
     # Restore the engine even if apply failed halfway before switching current.

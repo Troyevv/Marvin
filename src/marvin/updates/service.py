@@ -30,9 +30,10 @@ class Updates:
         self.timer = None
         self.cancel = threading.Event()
         self.view = dict(enabled=self.enabled, current=application_version(), phase="idle", channel="Stable",
-                         message="", received=0, total=0, changes=[], target="", consent="", checked="", notified="")
+                         autostart=False, message="", received=0, total=0, changes=[], target="", consent="", checked="", notified="")
         if self.enabled:
             prepare_profile(tx.WORK)
+            self.view["autostart"] = tx.autostart()
             self.path = tx.WORK / "preferences.json"
             self.preferences = {}
             try:
@@ -70,7 +71,7 @@ class Updates:
         try:
             await operation
         except Exception as exc:
-            logging.getLogger(__name__).warning("Update failed (%s): %s", type(exc).__name__, exc)
+            logging.getLogger(__name__).exception("Update failed (%s)", type(exc).__name__)
             if isinstance(exc, InvalidSignature):
                 message = "Подпись обновления не прошла проверку."
             elif isinstance(exc, (ValidationError, JSONDecodeError, EncodingError)):
@@ -120,6 +121,11 @@ class Updates:
     def action(self, operation, value):
         if not self.enabled:
             raise UpdateError("Обновление доступно в установленном Marvin")
+        if operation == "autostart":
+            if value not in {"on", "off"}:
+                raise UpdateError("Неизвестное значение автозапуска")
+            self.view["autostart"] = tx.autostart(value == "on")
+            return
         if operation == "cancel":
             self.cancel.set()
             return
@@ -153,9 +159,10 @@ class Updates:
                 path.unlink()
         self.view.update(phase="download", received=0, message="Скачивание пакета")
         def fetch():
-            tx.check_space(tx.WORK, release.size + release.unpacked + 2 * tx.size(tx.PROFILE, profile=True))
+            tx.check_space(tx.WORK, release.size + release.unpacked + tx.size(tx.CURRENT) + 2 * tx.size(tx.PROFILE, profile=True))
             with client() as http:
-                return download(http, release, tx.CACHE, lambda n: self.view.update(received=n), self.cancel)
+                package = download(http, release, tx.CACHE, lambda n: self.view.update(received=n), self.cancel)
+            tx.validate_package(package, release)
         await asyncio.to_thread(fetch)
         atomic_write(tx.CACHE / MANIFEST, raw)
         atomic_write(tx.CACHE / (MANIFEST + ".sig"), sig)

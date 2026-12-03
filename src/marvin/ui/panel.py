@@ -306,7 +306,7 @@ class RuntimePanel(QObject):
 
     @Slot(str, str)
     def updateAction(self, action, value):
-        self.request("update_action", dict(action=action, value=value), trusted=True)
+        self.request("update_action", dict(action=action, value=value), key="update-" + action, trusted=True)
 
     @Slot()
     def clearError(self):

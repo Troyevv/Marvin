@@ -14,7 +14,7 @@ import pysqlite3 as sql
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from marvin.core.storage import Store
+from marvin.core.storage import SCHEMAS, Store
 from marvin.updates import feed
 from marvin.updates.transaction import duplicate_profile, migrate
 
@@ -75,6 +75,30 @@ class SignedUpdates(unittest.TestCase):
 
 
 class ProfileSnapshot(unittest.TestCase):
+    def test_oldest_and_previous_owner_schemas_migrate_on_copies(self):
+        for previous in (False, True):
+            with self.subTest(previous=previous), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                profile, stage = root / "user", root / "stage"
+                profile.mkdir()
+                for name, (identity, migrations) in SCHEMAS.items():
+                    version = max(1, len(migrations) - 1) if previous else 1
+                    with closing(sql.connect(profile / f"{name}.sqlite")) as db, db:
+                        for statements in migrations[:version]:
+                            for statement in statements:
+                                db.execute(statement)
+                        db.execute(f"PRAGMA application_id={identity}")
+                        db.execute(f"PRAGMA user_version={version}")
+                duplicate_profile(profile, stage)
+                migrate(stage)
+                for name, (_, migrations) in SCHEMAS.items():
+                    with closing(sql.connect(stage / f"{name}.sqlite")) as db:
+                        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], len(migrations))
+                        self.assertEqual(db.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
+                    with closing(sql.connect(profile / f"{name}.sqlite")) as db:
+                        old_version = max(1, len(migrations) - 1) if previous else 1
+                        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], old_version)
+
     def test_wal_unknown_files_policy_identity_and_failed_last_migration(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -125,3 +149,26 @@ class CommitBoundary(unittest.TestCase):
                     tx.rollback(txn, state)
             self.assertEqual((live / "latest").read_text(), "new telemetry")
             self.assertTrue(original.is_dir())
+
+
+class BackupRetention(unittest.TestCase):
+    def test_locked_previous_backup_is_retried_before_next_update(self):
+        from marvin.updates import transaction as tx
+        from uuid import uuid4
+        with tempfile.TemporaryDirectory() as directory, patch.object(tx, "WORK", Path(directory)):
+            old, new = (tx.WORK / uuid4().hex for _ in range(2))
+            for backup in (old, new):
+                backup.mkdir()
+                (backup / "profile").mkdir()
+            manual = tx.WORK / "manual"
+            manual.mkdir()
+            tx.rotate(old)
+            with patch.object(tx.shutil, "rmtree", side_effect=PermissionError("in use")):
+                tx.rotate(new)
+                with self.assertRaises(PermissionError):
+                    tx.cleanup_retired()
+            self.assertTrue(old.exists())
+            tx.cleanup_retired()
+            self.assertFalse(old.exists())
+            self.assertTrue(new.is_dir() and manual.is_dir())
+            self.assertEqual(tx.read(tx.WORK / "last.json"), {"id": new.name})
