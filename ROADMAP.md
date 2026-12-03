@@ -38,6 +38,7 @@
 | [R4.2 · #14](https://github.com/Troyevv/Marvin/issues/14) | Ввод, управление и экстренная остановка | [R4.1](https://github.com/Troyevv/Marvin/issues/13), [R1.3](https://github.com/Troyevv/Marvin/issues/4), [R1.4](https://github.com/Troyevv/Marvin/issues/5) | Запланировано |
 | [R4.4 · #28](https://github.com/Troyevv/Marvin/issues/28) | Vision Provider и управляемая визуальная сессия | R4.1, R4.2, R1.5 | Запланировано, до R4.3 |
 | [R4.3 · #15](https://github.com/Troyevv/Marvin/issues/15) | Стабилизация, приёмка и Windows-релиз (Marvin.exe) | Обязательные задачи v1, включая #25, #28, #33 и #45 | Запланировано |
+| [R4.3.1 · Обновления Windows](docs/integration/Windows-Updates.md) | Однократная установка, Stable/Preview через GitHub Releases, безопасная остановка, миграции и возврат всей установки | Подзадача поставки R4.3 (#15), контракты R1.2/R1.8 и владельцев хранилищ | Архитектура согласована для личной установки, подпись Ed25519. Приёмка U01–U10 запланирована |
 
 К исходным задачам выпуска в трекере добавлены [R1.5 · Codex](https://github.com/Troyevv/Marvin/issues/25), [R1.7 · захват Windows](https://github.com/Troyevv/Marvin/issues/33) и [R4.4 · визуальное управление](https://github.com/Troyevv/Marvin/issues/28). При внешних ограничениях платформы выпуск v1 может состояться до завершения [R1.6 · Dot и Daily Briefing](https://github.com/Troyevv/Marvin/issues/29). Актуальный порядок и зависимости согласованы в [трекере проекта](https://github.com/Troyevv/Marvin/issues/1).
 
