@@ -29,11 +29,12 @@ ColumnLayout {
             Layout.fillWidth: true
             glyph: "magnifying-glass"; title: modelData.repo; summary: modelData.hypothesis
             source: "Исследование Dot"; timestamp: modelData.updated || modelData.created || 0
+            stateCode: modelData.state
             status: View.findingStates[modelData.state] || "Нет данных"
             actions: [
-                MarvinButton { text: "Отправить Codex"; variant: "primary"; visible: ["new","deferred","failed"].includes(row.modelData.state); onClicked: panel.discoveryDecision("send",row.modelData.id) },
+                MarvinButton { objectName: "sendFinding-" + row.modelData.state; text: "Отправить Codex"; variant: "primary"; visible: ["new","deferred","failed"].includes(row.modelData.state); onClicked: panel.discoveryDecision("send",row.modelData.id) },
                 MarvinButton { text: "Не сейчас"; visible: row.modelData.state === "new"; onClicked: panel.discoveryDecision("defer",row.modelData.id) },
-                MarvinButton { text: "Подробнее"; variant: "link"; onClicked: panel.dotAction("discovery_details",row.modelData.id,{}) },
+                MarvinButton { implicitHeight: 37; text: "Подробнее"; variant: "link"; onClicked: panel.dotAction("discovery_details",row.modelData.id,{}) },
                 MarvinButton {
                     visible: list.group !== "new" && !["analyzing","fixing"].includes(row.modelData.state)
                     text: list.confirmDelete === row.modelData.id ? "Подтвердить удаление" : "Удалить"
@@ -53,8 +54,15 @@ ColumnLayout {
         readonly property var f: list.selected?.finding || ({})
         id: detail
         Txt { Layout.fillWidth: true; text: detail.f.hypothesis || ""; strong: true }
-        Txt { Layout.fillWidth: true; text: [detail.f.repository,detail.f.branch,detail.f.sha].filter(Boolean).join(" · "); color: Theme.muted }
-        Txt { Layout.fillWidth: true; text: "Оценка Dot · риск " + (({low:"низкий",medium:"средний",high:"высокий"})[detail.f.risk] || "—") + " · уверенность " + Math.round(100*(detail.f.confidence || 0)) + "%" }
+        Pair { Layout.fillWidth: true; label: "Репозиторий"; value: detail.f.repository || "—" }
+        Pair { Layout.fillWidth: true; label: "Ветка"; value: detail.f.branch || "—" }
+        Pair { Layout.fillWidth: true; label: "Ревизия"; value: detail.f.sha || "—" }
+        Pair {
+            Layout.fillWidth: true; label: "Риск"
+            value: ({low:"Низкий",medium:"Средний",high:"Высокий"})[detail.f.risk] || "Нет оценки"
+            ink: detail.f.risk === "high" ? Theme.danger : detail.f.risk === "medium" ? Theme.amber : Theme.text
+        }
+        Pair { Layout.fillWidth: true; label: "Уверенность Dot"; value: detail.f.confidence == null ? "Нет оценки" : Math.round(100*detail.f.confidence) + "%" }
         Repeater {
             model: detail.f.evidence || []
             ColumnLayout {
@@ -65,12 +73,20 @@ ColumnLayout {
             }
         }
         Txt { text: "План исследования"; strong: true }
-        Txt { text: (detail.f.plan || []).join("\n"); Layout.fillWidth: true }
-        Txt {
-            Layout.fillWidth: true; color: Theme.muted
-            text: "По данным Dot · Issues: " + (list.checks[detail.f.open_issues] || "—") + " · PR: " + (list.checks[detail.f.open_prs] || "—")
-                  + " · задачи Codex: " + (list.checks[detail.f.active_tasks] || "—")
+        Repeater {
+            model: detail.f.plan || []
+            RowLayout {
+                required property string modelData
+                required property int index
+                Layout.fillWidth: true
+                Badge { text: String(index + 1); ink: Theme.blue }
+                Txt { Layout.fillWidth: true; text: modelData }
+            }
         }
+        SectionTitle { Layout.fillWidth: true; title: "Проверка совпадений" }
+        Pair { Layout.fillWidth: true; label: "Issues"; value: list.checks[detail.f.open_issues] || "—" }
+        Pair { Layout.fillWidth: true; label: "Pull requests"; value: list.checks[detail.f.open_prs] || "—" }
+        Pair { Layout.fillWidth: true; label: "Задачи Codex"; value: list.checks[detail.f.active_tasks] || "—" }
         Txt { visible: !!list.selected?.handoff; Layout.fillWidth: true; text: "Текстовый Codex Marvin не имеет доступа к репозиторию и созданию PR. Задание для ручного запуска сохранено." }
         MarvinButton { visible: !!list.selected?.handoff; text: "Скопировать задание"; onClicked: panel.copy(list.selected.handoff) }
         MarvinButton { text: "Свернуть подробности"; onClicked: list.selected = null }

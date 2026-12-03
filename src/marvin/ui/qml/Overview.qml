@@ -11,8 +11,8 @@ ColumnLayout {
     readonly property var latestProposal: {
         const f = initiative.discoveries?.items?.[0]
         const op = (panel.state.action_center?.items || [])[0]
-        if (op && (!f || op.observed > f.created)) return View.operationTitle(op)
-        return f?.hypothesis || ""
+        if (op && (!f || op.observed > f.created)) return {title: View.operationTitle(op), glyph: "shield-check"}
+        return f ? {title: f.hypothesis, glyph: "magnifying-glass"} : null
     }
     readonly property var activity: {
         let rows = View.rows(initiative,Theme)
@@ -20,7 +20,7 @@ ColumnLayout {
             if (r.kind === "message" && rows.some(i => i.message === r.object_id)) continue
             if (r.event?.startsWith("step.") || r.title === r.event) continue
             rows.push({kind:r.event?.startsWith("operation.") ? "operation" : "event",
-                       at:Date.parse(r.at)/1000, title:r.title, status:r.delivery ? Theme.status(r.delivery) : r.summary, audit:r})
+                       state:r.delivery, at:Date.parse(r.at)/1000, title:r.title, status:r.delivery ? Theme.status(r.delivery) : r.summary, audit:r})
         }
         return rows.sort((a,b) => b.at-a.at).slice(0,5)
     }
@@ -76,32 +76,28 @@ ColumnLayout {
                 Txt { Layout.fillWidth: true; text: "Состояние компьютера"; strong: true; size: 18 }
                 MarvinButton { variant: "link"; glyph: "caret-right"; hint: "Открыть System"; onClicked: shell.go("modules","system") }
             }
-            Repeater {
-                model: ["cpu","ram","gpu","disk"]
-                RowLayout {
-                    id: metric
-                    required property int index
-                    required property string modelData
-                    readonly property var value: index === 3 ? overview.disk?.percent : panel.hardware[modelData]
-                    Layout.fillWidth: true; spacing: 7
-                    Glyph { symbol: ["cpu","memory","graphics-card","hard-drives"][metric.index]; color: Theme.muted; Layout.preferredWidth: 18; Layout.preferredHeight: 18 }
-                    Txt { Layout.fillWidth: true; text: ["CPU","RAM","GPU","Системный диск"][metric.index]; size: 14 }
-                    Txt { text: metric.value == null ? "Нет данных" : metric.index === 3 ? Theme.diskSize(overview.disk.free) + " своб." : Theme.metric(metric.value) + "%"; size: 14 }
-                    Bar { visible: overview.width > 370; Layout.preferredWidth: 56; value: metric.value ?? 0; opacity: metric.value == null ? .35 : 1 }
+            HardwareReadings { Layout.fillWidth: true; hardware: panel.hardware; volume: overview.disk }
+            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.border }
+            Flow {
+                Layout.fillWidth: true; Layout.preferredHeight: childrenRect.height; spacing: 12
+                StatusLabel {
+                    glyph: "clock"
+                    label: panel.hardware.measuredAt ? "Измерено " + Theme.observationTime(panel.hardware.measuredAt*1000) : "Время измерения неизвестно"
+                }
+                StatusLabel {
+                    visible: !!overview.disk; glyph: "hard-drives"
+                    label: panel.hardware.disksMeasuredAt ? "Диск " + Theme.observationTime(panel.hardware.disksMeasuredAt*1000) : "Время измерения диска неизвестно"
                 }
             }
-            Txt { Layout.fillWidth: true; size: 13; color: Theme.muted
-                text: panel.hardware.measuredAt ? "Измерено " + Theme.observationTime(panel.hardware.measuredAt*1000) +
-                      (overview.disk && panel.hardware.disksMeasuredAt ? " · диск " + Theme.stamp(panel.hardware.disksMeasuredAt*1000) : "") : "Время измерения недоступно" }
-            Txt {
-                Layout.fillWidth: true; size: 13; color: Theme.muted
-                visible: !!panel.state.system_snapshot?.completed_at
-                text: visible ? "Сохранённый снимок · " + Theme.job("system_diagnostics",panel.state.system_snapshot.category) +
-                                " · " + Theme.observationTime(panel.state.system_snapshot.completed_at) : ""
+            Disclosure {
+                visible: !!panel.state.system_snapshot?.completed_at; Layout.fillWidth: true
+                title: "Сохранённая диагностика"
+                Pair { Layout.fillWidth: true; label: "Проверка"; value: Theme.job("system_diagnostics",panel.state.system_snapshot?.category) }
+                Pair { Layout.fillWidth: true; label: "Снимок получен"; value: Theme.observationTime(panel.state.system_snapshot?.completed_at) }
             }
             Repeater {
                 model: (overview.initiative.history || []).filter(e => e.category === "system" && ["waiting","delivered"].includes(e.state) && e.priority > 0 && e.expires > shell.eventClock/1000).slice(0,2)
-                Txt { required property var modelData; Layout.fillWidth: true; color: Theme.amber; text: "Предупреждение System · " + Theme.observationTime(modelData.observed*1000) }
+                StatusLabel { required property var modelData; Layout.fillWidth: true; glyph: "warning"; ink: Theme.amber; label: "Предупреждение System, " + Theme.observationTime(modelData.observed*1000) }
             }
         }
         Card {
@@ -113,14 +109,23 @@ ColumnLayout {
                 ColumnLayout {
                     Layout.fillWidth: true; spacing: 2
                     Txt { Layout.fillWidth: true; strong: true; text: View.modes.find(m => m[0] === overview.initiative.policy?.level)?.[1] || "Режим неизвестен" }
-                    Txt { Layout.fillWidth: true; size: 14; color: Theme.muted
-                        text: ({disabled:"Dot выключен",error:"Dot недоступен",pending:"Отправка запроса",running:"В работе",unread:"Новый брифинг",sent:"Ожидает ответа",answered:"Ответ получен",waiting:"Ожидает брифинг",idle:"Готов"})[shell.dotActivity] || "Нет данных" }
+                    StatusLabel { Layout.fillWidth: true; glyph: shell.dotActivity === "error" ? "warning" : "pulse"; ink: shell.dotActivity === "error" ? Theme.amber : Theme.muted
+                        label: ({disabled:"Dot выключен",error:"Dot недоступен",pending:"Отправка запроса",running:"В работе",unread:"Новый брифинг",sent:"Ожидает ответа",answered:"Ответ получен",waiting:"Ожидает брифинг",idle:"Готов"})[shell.dotActivity] || "Нет данных" }
                 }
             }
             InitiativeConnection { Layout.fillWidth: true }
-            Txt { Layout.fillWidth: true; size: 14; text: "Исследования за сутки  " + (overview.stats.research ?? "—") +
-                "    Новые  " + (overview.stats.new_findings ?? "—") + "    Отложены  " + (overview.stats.deferred_findings ?? "—") }
-            Txt { visible: !!overview.latestProposal; Layout.fillWidth: true; text: overview.latestProposal; maximumLineCount: 2; elide: Text.ElideRight }
+            MetricStrip {
+                Layout.fillWidth: true
+                metrics: [
+                    {label:"Исследования за сутки", icon:"magnifying-glass", value:overview.stats.research},
+                    {label:"Новые находки", icon:"flag", value:overview.stats.new_findings},
+                    {label:"Отложенные", icon:"archive", value:overview.stats.deferred_findings}
+                ]
+            }
+            StatusLabel {
+                visible: !!overview.latestProposal; Layout.fillWidth: true
+                glyph: overview.latestProposal?.glyph || "flag"; label: overview.latestProposal?.title || ""
+            }
             MarvinButton { text: "Открыть инициативу"; variant: "link"; glyph: "caret-right"; onClicked: overview.openDot(0,false) }
         }
     }

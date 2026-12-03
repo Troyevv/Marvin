@@ -11,6 +11,7 @@ Button {
     property string hint: ""
     property int typeSize: 15
     property bool selected: false
+    property var count: null
     property color ink: variant === "primary" ? "#111a32" : variant === "danger" ? Theme.danger : selected || variant
                                                                                    === "link" ? Theme.blue : Theme.text
     implicitHeight: variant === "link" ? 29 : 37
@@ -19,7 +20,7 @@ Button {
     hoverEnabled: true
     scale: down ? 0.975 : 1
     Behavior on scale { NumberAnimation { duration: Theme.motion(control); easing.type: Theme.easing } }
-    Accessible.name: text || hint
+    Accessible.name: (text || hint) + (count != null ? ", " + count : "")
     opacity: enabled ? 1 : 0.5
     contentItem: RowLayout {
         spacing: control.glyph && control.text ? 8 : 0
@@ -43,6 +44,12 @@ Button {
             size: control.typeSize
             color: control.ink
             wrapMode: Text.NoWrap
+        }
+        Loader {
+            active: control.count != null
+            visible: active
+            Layout.leftMargin: 5
+            sourceComponent: Badge { text: String(control.count ?? ""); ink: control.selected ? Theme.blue : Theme.muted }
         }
         Item {
             Layout.fillWidth: true

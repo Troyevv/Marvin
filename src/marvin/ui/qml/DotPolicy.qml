@@ -149,18 +149,35 @@ ColumnLayout {
                 DotNumber { label: "Повторные попытки"; from: 0; to: 2; value: page.prefs.generation_retries ?? 2
                     onValueModified: page.controller.save("generation_retries", value) }
             }
-            Txt { visible: !page.accessPage; Layout.fillWidth: true; strong: true; text: "Подписка на формирование брифинга" }
-            Txt { visible: !page.accessPage; Layout.fillWidth: true
-                text: panel.dot.briefing_subscription?.pending_url ? Categories.approvalText(panel.dot.briefing_subscription) + "\n" + panel.dot.briefing_subscription.pending_url : (panel.dot.briefing_subscription?.subscribed
-                      ? "Получатель · " + panel.dot.briefing_subscription.receiver_host
-                      : "В Dot выберите событие marvin.briefing.requested. Здесь появится адрес для подтверждения.") }
-            Txt { visible: !page.accessPage; Layout.fillWidth: true
-                text: (Categories.subscriptionStates[panel.dot.briefing_subscription?.state] || "") + (panel.dot.briefing_subscription?.missing_permission ? " · dot_events" : "") }
-            Txt { visible: !page.accessPage && !!panel.dot.generation?.state; Layout.fillWidth: true
-                text: "Последний запрос формирования · " + (panel.dot.generation?.state || "") }
-            Repeater { model: page.accessPage ? [] : (panel.dot.briefing_subscription?.registration || []).slice(0, 4)
-                Txt { required property var modelData; Layout.fillWidth: true; size: 13
-                    text: new Date(modelData.at).toLocaleTimeString() + " · " + (Categories.registration[modelData.stage] || modelData.stage) + " " + modelData.detail } }
+            SectionTitle { visible: !page.accessPage; Layout.fillWidth: true; title: "Доставка брифинга"; glyph: "book-open" }
+            StatusLabel {
+                visible: !page.accessPage; Layout.fillWidth: true; glyph: panel.dot.briefing_subscription?.subscribed ? "check-circle" : "plug"
+                label: Categories.subscriptionStates[panel.dot.briefing_subscription?.state] || "Нет сведений"
+                ink: Theme.stateInk(panel.dot.briefing_subscription?.state)
+            }
+            Txt {
+                visible: !page.accessPage && !!panel.dot.briefing_subscription?.pending_url; Layout.fillWidth: true
+                text: Categories.approvalText(panel.dot.briefing_subscription); color: Theme.amber
+            }
+            Pair {
+                visible: !page.accessPage && (!!panel.dot.briefing_subscription?.pending_url || !!panel.dot.briefing_subscription?.subscribed)
+                Layout.fillWidth: true; label: "Получатель"
+                value: panel.dot.briefing_subscription?.pending_url || panel.dot.briefing_subscription?.receiver_host || "—"
+            }
+            Disclosure {
+                visible: !page.accessPage; Layout.fillWidth: true; title: "Подробности подключения"
+                Pair { Layout.fillWidth: true; label: "Событие"; value: "marvin.briefing.requested" }
+                Pair { visible: !!panel.dot.briefing_subscription?.missing_permission; Layout.fillWidth: true; label: "Требуемое право"; value: panel.dot.briefing_subscription?.missing_permission || "—" }
+                Pair { visible: !!panel.dot.generation?.state; Layout.fillWidth: true; label: "Последний запрос"; value: Theme.status(panel.dot.generation?.state) }
+                Repeater {
+                    model: (panel.dot.briefing_subscription?.registration || []).slice(0,4)
+                    Pair {
+                        required property var modelData
+                        Layout.fillWidth: true; label: Qt.formatTime(new Date(modelData.at),"HH:mm:ss")
+                        value: [Categories.registration[modelData.stage] || modelData.stage, modelData.detail].filter(Boolean).join(" · ")
+                    }
+                }
+            }
             MarvinButton {
                 visible: !page.accessPage && !!panel.dot.briefing_subscription?.pending_url
                 text: "Разрешить получение запросов брифинга"; glyph: "shield-check"

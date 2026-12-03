@@ -37,18 +37,47 @@ ColumnLayout {
                  sub?.state === "delivery_error" || sub?.state === "external_error" ? "Получатель не ответил на проверку подключения." :
                  "Регистрация не завершена. Повторите запрос или передайте инструкцию в Dot."
     })
+    readonly property int step: ["permission","notify"].includes(stage) ? 0 :
+                                ["ask","manual","waiting","recover"].includes(stage) ? 1 : 2
+    readonly property bool configuring: !["ready","inactive"].includes(stage)
     spacing: 6
-    RowLayout {
-        Layout.fillWidth: true; spacing: 7
-        Rectangle { Layout.alignment: Qt.AlignTop; Layout.topMargin: 6; implicitWidth: 7; implicitHeight: 7; radius: 4
-            color: connection.stage === "ready" ? Theme.green : connection.stage === "approve" ? Theme.amber : Theme.muted }
-        Txt { Layout.fillWidth: true; size: 14; color: Theme.muted; text: connection.copyText[connection.stage] || "" }
+    StatusLabel {
+        Layout.fillWidth: true
+        glyph: connection.stage === "ready" ? "check-circle" : connection.stage === "recover" ? "warning" : "plug"
+        ink: connection.stage === "ready" ? Theme.green : connection.stage === "recover" ? Theme.amber : Theme.muted
+        label: connection.configuring ? "Подключение инициативы" : connection.copyText[connection.stage]
     }
+    RowLayout {
+        visible: connection.configuring; Layout.fillWidth: true; spacing: 5
+        Repeater {
+            model: ["Доступ","Запрос","Проверка"]
+            ColumnLayout {
+                id: milestone
+                required property int index
+                required property string modelData
+                Layout.fillWidth: true; Layout.preferredWidth: 1; spacing: 3
+                Rectangle {
+                    Layout.fillWidth: true; implicitHeight: 3; radius: 2
+                    color: milestone.index === connection.step ? Theme.blue : milestone.index < connection.step ? Theme.green : Theme.border
+                }
+                Txt {
+                    Layout.fillWidth: true; text: milestone.modelData; size: 13
+                    strong: milestone.index === connection.step
+                    color: strong ? Theme.text : Theme.muted
+                }
+            }
+        }
+    }
+    Txt { visible: connection.configuring; Layout.fillWidth: true; size: 14; text: connection.copyText[connection.stage] || "" }
     GrantRow {
         visible: ["permission","notify"].includes(connection.stage)
         Layout.fillWidth: true; grantName: connection.stage === "notify" ? "dot_notify" : "dot_proactive"
     }
-    Txt { visible: connection.stage === "approve"; Layout.fillWidth: true; text: connection.sub?.pending_url || ""; strong: true }
+    ColumnLayout {
+        visible: connection.stage === "approve"; Layout.fillWidth: true; spacing: 2
+        Txt { text: "Получатель"; size: 13; color: Theme.muted }
+        Txt { Layout.fillWidth: true; text: connection.sub?.pending_url || ""; size: 14; wrapMode: Text.WrapAnywhere }
+    }
     Flow {
         visible: ["ask","approve","recover","manual"].includes(connection.stage)
         Layout.fillWidth: true; Layout.preferredHeight: childrenRect.height; spacing: 5

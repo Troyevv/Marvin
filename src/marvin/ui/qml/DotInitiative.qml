@@ -50,23 +50,37 @@ ColumnLayout {
             readonly property int deferred: stats.deferred_findings ?? (hub.snapshot.discoveries?.items || []).filter(f => f.state === "deferred").length
             property bool showHistory: false
             GridLayout {
-                Layout.fillWidth: true; columns: hub.wide ? 2 : 1; rowSpacing: 6
+                Layout.fillWidth: true; columns: hub.wide ? 2 : 1; uniformCellWidths: true; columnSpacing: 18; rowSpacing: 10
                 ColumnLayout {
                     Layout.fillWidth: true; spacing: 3
                     Txt { Layout.fillWidth: true; strong: true; size: 19; text: hub.mode?.[1] || "Режим неизвестен" }
-                    Txt { visible: hub.p.paused_until > Date.now()/1000; text: "Инициатива на паузе"; color: Theme.amber }
+                    StatusLabel { visible: hub.p.paused_until > Date.now()/1000; label: "Инициатива на паузе"; glyph: "clock"; ink: Theme.amber }
                     InitiativeConnection { Layout.fillWidth: true }
                 }
-                Txt { Layout.fillWidth: true; color: Theme.muted; text: "За 24 часа   ·   Сообщения  " + (proposals.stats.messages ?? "—")
-                      + "   ·   Исследования  " + (proposals.stats.research ?? "—") + "   ·   Codex  " + (proposals.stats.delegations ?? "—") }
+                ColumnLayout {
+                    Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
+                    Txt { text: "За последние 24 часа"; strong: true }
+                    MetricStrip {
+                        Layout.fillWidth: true
+                        metrics: [
+                            {label:"Сообщения", icon:"chat-text", value:proposals.stats.messages},
+                            {label:"Исследования", icon:"magnifying-glass", value:proposals.stats.research},
+                            {label:"Задачи Codex", icon:"codex-branch", value:proposals.stats.delegations}
+                        ]
+                    }
+                }
             }
-            Txt { Layout.fillWidth: true; text: shell.initiativePendingOnly ? "Ожидают подтверждения  ·  " + proposals.pending : "Требуют решения  ·  " + (proposals.pending + proposals.fresh); strong: true; size: 21 }
+            SectionTitle {
+                Layout.fillWidth: true
+                title: shell.initiativePendingOnly ? "Ожидают подтверждения" : "Требуют решения"
+                count: proposals.pending + (shell.initiativePendingOnly ? 0 : proposals.fresh)
+            }
             Txt { visible: proposals.pending + (shell.initiativePendingOnly ? 0 : proposals.fresh) === 0; text: "Новых предложений нет"; color: Theme.muted }
             ActionCenter { Layout.fillWidth: true; queue: proposals.decisions }
             MarvinButton { visible: !!proposals.decisions.next_cursor; text: "Ещё ожидающие операции"; onClicked: { shell.initiativePendingOnly = true; panel.dotAction("initiative_page",String(proposals.decisions.next_cursor),{}) } }
             MarvinButton { visible: shell.initiativePendingOnly; text: "Все предложения"; variant: "link"; onClicked: { shell.initiativePendingOnly = false; panel.dotAction("read","",{}) } }
             DotDiscoveries { visible: !shell.initiativePendingOnly; objectName: "discoveryQueue"; Layout.fillWidth: true; initiative: hub.snapshot; group: "new" }
-            Txt { visible: !shell.initiativePendingOnly; Layout.fillWidth: true; text: "Отложенные  ·  " + proposals.deferred; strong: true; size: 18 }
+            SectionTitle { visible: !shell.initiativePendingOnly; Layout.fillWidth: true; title: "Отложенные"; count: proposals.deferred }
             DotDiscoveries { visible: !shell.initiativePendingOnly; Layout.fillWidth: true; initiative: hub.snapshot; group: "deferred" }
             MarvinButton { visible: !shell.initiativePendingOnly; text: proposals.showHistory ? "Свернуть историю" : "История предложений"; glyph: proposals.showHistory ? "caret-down" : "caret-right"; variant: "link"; onClicked: { proposals.showHistory = !proposals.showHistory; shell.initiativePendingOnly = false; panel.dotAction("read","",{}) } }
             ActionCenter { visible: proposals.showHistory; Layout.fillWidth: true; history: true; queue: proposals.queue }

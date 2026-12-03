@@ -134,6 +134,13 @@ QtObject {
                     PermissionError: "Недостаточно прав для этой операции."
                 })[s] || s || "";
     }
+    function stateInk(s) {
+        if (["failed","error","delivery_error","external_error"].includes(s)) return danger
+        if (["awaiting_approval","needs_review","awaiting_consent","interrupted"].includes(s)) return amber
+        if (["new","open","running","analyzing","fixing","sending"].includes(s)) return blue
+        if (["registered","succeeded","answered","delivered","saved","pr_created"].includes(s)) return green
+        return muted
+    }
     function tone(s) {
         return ["succeeded", "displayed", "running", "applied"].includes(s) ? green : ["failed", "needs_review"].includes(
                                                                                   s) ? danger : amber;

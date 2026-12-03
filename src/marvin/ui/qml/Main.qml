@@ -448,12 +448,15 @@ ApplicationWindow {
                         id: dotConsentNotice
                         readonly property int destinationTab: panel.dot.pending_url ? 3 : panel.dot.initiative?.subscription?.pending_url ? 4 : 1
                         visible: (!!panel.dot.pending_url || !!panel.dot.briefing_subscription?.pending_url || !!panel.dot.initiative?.subscription?.pending_url)
-                            && !(shell.page === "modules" && shell.moduleId === "dot" && shell.dotTab === destinationTab)
+                            && !(destinationTab === 4 && shell.page === "overview")
+                            && !(shell.page === "modules" && shell.moduleId === "dot" && shell.dotTab === destinationTab
+                                 && (destinationTab !== 4 || shell.initiativeSection === 0))
                         warning: true
-                        message: "Получатель событий запрашивает разрешение на обратное HTTPS-соединение."
+                        message: destinationTab === 4 ? "Dot подключает инициативу. Подтвердите получателя." :
+                                 destinationTab === 3 ? "Подтвердите получателя ваших запросов к Dot." : "Подтвердите получателя запросов на брифинг."
                         MarvinButton {
                             text: "Проверить адрес"
-                            onClicked: { shell.dotTab = dotConsentNotice.destinationTab; if (shell.dotTab === 4) shell.initiativeSection = 2; shell.go("modules", "dot"); }
+                            onClicked: { shell.dotTab = dotConsentNotice.destinationTab; if (shell.dotTab === 4) shell.initiativeSection = 0; shell.go("modules", "dot"); }
                         }
                     }
                     Notice {

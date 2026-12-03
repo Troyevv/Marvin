@@ -188,7 +188,7 @@ Rectangle {
             MarvinButton { visible: card.actionableFinding; enabled: card.interactive; text: "Отправить Codex"; variant: "primary"; onClicked: panel.discoveryDecision("send",card.message.discovery_id) }
             MarvinButton { visible: card.actionableFinding; enabled: card.interactive; text: "Не сейчас"; onClicked: panel.discoveryDecision("defer",card.message.discovery_id) }
             MarvinButton { visible: card.pendingPlan; enabled: card.interactive; text: "Рассмотреть план"; variant: "primary"; onClicked: panel.reviewPlan(card.message.operation_id) }
-            MarvinButton { enabled: card.interactive && !["rejected","unavailable"].includes(card.view.finding_state); text: "Подробнее"; variant: "link"; onClicked: panel.openInitiativeMessage() }
+            MarvinButton { implicitHeight: 37; enabled: card.interactive && !["rejected","unavailable"].includes(card.view.finding_state); text: "Подробнее"; variant: "link"; onClicked: panel.openInitiativeMessage() }
         }
         RowLayout {
             id: footer

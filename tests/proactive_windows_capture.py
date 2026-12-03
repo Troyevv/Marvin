@@ -309,9 +309,21 @@ def capture(dest):
                 QTest.qWait(240)
                 subtitle = visual_item(win,"assistantTaskDescription")
                 assert subtitle.property("visible") and subtitle.property("text") == "Анализ накопителей  ·  ещё 1"
+                for key, value in (("cpu",18), ("ram",46), ("gpu",None), ("disk",45)):
+                    meter = visual_item(win, "resource-" + key)
+                    if value is None:
+                        assert meter.property("display") == "Нет данных"
+                    else:
+                        assert meter.property("percent") == value
                 assert win.grabWindow().save(str(target / "dashboard-running.png"))
                 panel.dot_data["subscribed"] = True
                 connection = visual_item(win,"initiativeConnection")
+                # Exercise the displayed counters, including an unknown measurement.
+                for count, display in ((3, "3"), (0, "0"), (None, "—"), (1, "1")):
+                    initiative["stats"]["new_findings"] = count
+                    panel.dotChanged.emit()
+                    QTest.qWait(50)
+                    assert visual_item(win, "metricValue-flag").property("text") == display
                 for stage, status in (
                     ("permission",dict(subscribed=False,state="permission_error")),
                     ("ask",dict(subscribed=False,state="idle")),
@@ -323,6 +335,9 @@ def capture(dest):
                     panel.dotChanged.emit()
                     QTest.qWait(120)
                     assert connection.property("stage") == stage, (profile,stage,connection.property("stage"))
+                    assert connection.property("configuring") == (stage != "ready")
+                    if stage != "ready":
+                        assert connection.property("step") == {"permission":0,"ask":1,"approve":2,"verify":2}[stage]
                     if stage in ("ask","approve"):
                         assert win.grabWindow().save(str(target / ("connect-" + stage + ".png")))
                 win.showFullScreen()
@@ -336,6 +351,15 @@ def capture(dest):
                 for section, name in enumerate(("proposals","chronology","policy")):
                     win.setProperty("initiativeSection",section)
                     QTest.qWait(200)
+                    if section == 0:
+                        for width, height in ((470,350),(830,650),(1920,1080)):
+                            win.resize(width,height)
+                            QTest.qWait(120)
+                            starts = [
+                                visual_item(win,name).mapToItem(win.contentItem(),0,0).x()
+                                for name in ("reviewOperation","sendFinding-new","sendFinding-deferred")
+                            ]
+                            assert max(starts)-min(starts) <= 1, (width, starts)
                     scroll_to(win,"initiativeTabs")
                     assert win.grabWindow().save(str(target / (name + ".png")))
                 native_focus = sys.platform == "win32" and app.platformName() == "windows" and expected == 1

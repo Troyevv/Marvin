@@ -4,6 +4,7 @@ import QtQuick.Shapes
 Item {
     id: ring
     property var value
+    property string glyph: ""
     property color ink: Theme.blue
     readonly property real fraction: value == null ? 0 : Math.min(100, Math.max(0, value)) / 100
     implicitWidth: 64
@@ -14,7 +15,7 @@ Item {
         preferredRendererType: Shape.CurveRenderer
         anchors.fill: parent
         ShapePath {
-            strokeColor: "#363d4a"
+            strokeColor: Theme.border
             strokeWidth: 5
             fillColor: "transparent"
             PathAngleArc {
@@ -47,7 +48,15 @@ Item {
             }
         }
     }
+    Glyph {
+        visible: !!ring.glyph
+        anchors.centerIn: parent
+        width: 18; height: 18
+        symbol: ring.glyph
+        color: ring.value == null ? Theme.muted : ring.ink
+    }
     Txt {
+        visible: !ring.glyph
         anchors.centerIn: parent
         size: 14
         strong: true
