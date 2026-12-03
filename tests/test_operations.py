@@ -127,10 +127,14 @@ class OperationTest(unittest.TestCase):
                     op.error, "cancelled" if which == "stop" else "permission_denied"
                 )
 
+    def test_expiry_is_visible_on_first_list(self):
+        self.plan()
+        with patch("marvin.core.operations.time.time", return_value=time.time() + 301):
+            self.assertEqual(self.ops.page(0, 10)["items"][0].state, "expired")
+
     def test_expiry_and_tamper(self):
         p = self.plan()
         with patch("marvin.core.operations.time.time", return_value=time.time() + 301):
-            self.assertEqual(self.ops.page(0, 10)["items"][0].state, "expired")
             with self.assertRaisesRegex(ValueError, "expired_plan"):
                 self.approve(p)
             self.assertIsNone(self.ops.pending())

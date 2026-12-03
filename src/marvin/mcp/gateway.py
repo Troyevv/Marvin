@@ -110,10 +110,10 @@ class Gateway(FastMCP):
             epoch = self.probe.check(grant)
             if arguments and arguments.keys() - self.parameters[name]:
                 raise ValueError("invalid_argument")
-            async with asyncio.timeout(40):
-                token = call_id.set(request_id)
+            token = call_id.set(request_id)
             try:
-                reply = await super().call_tool(name, arguments)
+                async with asyncio.timeout(40):
+                    reply = await super().call_tool(name, arguments)
             finally:
                 call_id.reset(token)
             self.probe.check(grant, epoch)
