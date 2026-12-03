@@ -144,6 +144,47 @@ class Management:
             self.windows.access.restore_policy()
         self.connect()
 
+    async def dot_panel(self, cmd):
+        if cmd.action == "settings":
+            await asyncio.to_thread(self.dot.configure, cmd.changes)
+        elif cmd.action == "test":
+            await asyncio.to_thread(self.dot.test_event)
+        elif cmd.action == "seen":
+            await asyncio.to_thread(self.dot.seen, cmd.key)
+        elif cmd.action == "request":
+            if not 1 <= len(cmd.key.strip()) <= 500:
+                raise ValueError("invalid_argument")
+            await self.requests.submit(cmd.key)
+        elif cmd.action == "cancel":
+            await asyncio.to_thread(self.requests.cancel, cmd.key)
+        elif cmd.action == "approve_callback":
+            self.requests.approve(cmd.key)
+        data = await asyncio.to_thread(
+            self.dot.local_snapshot, cmd.key if cmd.action == "read" else None
+        )
+        ed = self.registry.modules["edgpt"]
+        data["sources"] = {
+            "system": self.registry.modules["system"].state,
+            "edgpt": ed.state
+            if ed.state != "running"
+            else "available"
+            if ed.available is True
+            else "unavailable"
+            if ed.available is False
+            else "unknown",
+        }
+        data["enabled"] = self.registry.modules["dot"].state == "running"
+        data["pending_url"] = self.requests.pending_url
+        try:
+            self.requests.authorize(self.requests.sub)
+            from urllib.parse import urlsplit
+
+            data["receiver_host"] = urlsplit(self.requests.sub.url).hostname
+            data["subscribed"] = True
+        except (ValueError, AttributeError):
+            data["subscribed"] = False
+        return data
+
     async def handle(self, cmd):
         if self.closing:
             raise ValueError("runtime_stopping")
@@ -159,6 +200,10 @@ class Management:
         ):
             raise ValueError("permission_denied")
         match cmd.op:
+            case "dot_panel":
+                if not self.dot:
+                    raise ValueError("source_unavailable")
+                return await self.dot_panel(cmd)
             case "open_ui":
                 await asyncio.to_thread(self.windows.open)
                 self.components.start()
@@ -228,10 +273,19 @@ class Management:
             case "journal_folder":
                 await self.registry.set_journal_folder(Path(cmd.path))
             case "panel_events":
+                categories = []
+                if getattr(self, "dot", None) and not cmd.watch_id:
+                    try:
+                        self.windows.access.require("dot_notify")
+                        categories = await asyncio.to_thread(
+                            self.dot.notification_categories
+                        )
+                    except ValueError:
+                        pass
                 return {
                     "pending": await asyncio.to_thread(self.jobs.operations.pending),
                     "message": await asyncio.to_thread(History(self.jobs.core).message, cmd.watch_id,
-                                                       cmd.revision if cmd.watch_id else None, cmd.state, cmd.resume),
+                                                       cmd.revision if cmd.watch_id else None, cmd.state, cmd.resume, categories),
                     "resumed": cmd.resume,
                 }
             case "task_list":
@@ -265,6 +319,8 @@ class Management:
             case "configure":
                 await self.configure(cmd.settings)
             case "disconnect":
+                if getattr(self, "requests", None):
+                    self.requests.reset()
                 try:
                     await asyncio.to_thread(self.windows.access.revoke_policy)
                 finally:
@@ -280,6 +336,12 @@ class Management:
                     self.jobs.operations.history, cmd.cursor, cmd.limit
                 )
             case "module":
+                if (
+                    cmd.name == "dot"
+                    and not cmd.running
+                    and getattr(self, "requests", None)
+                ):
+                    self.requests.reset()
                 return await self.registry.configure(cmd.name, cmd.running)
             case "operation_decide":
                 await asyncio.to_thread(
@@ -337,9 +399,48 @@ async def run(profile, headless, port):
             lambda epoch: probe.check("operations", epoch),
         )
         jobs.operations = operations
-        app = create_server(
-            probe, port, jobs=jobs, operations=operations, registry=registry
-        ).streamable_http_app()
+        from .dot.service import Service
+        from .dot.events import Requests
+        from .dot.monitor import monitor
+        from .mcp.dot_events import install_events
+
+        def source_state(category):
+            module = registry.modules[category]
+            if module.state != "running":
+                return "unavailable"
+            if category == "edgpt":
+                return (
+                    "unknown"
+                    if module.available is None
+                    else "available"
+                    if module.available
+                    else "unavailable"
+                )
+            return "available"
+
+        dot = (
+            Service(stores["dot"], stores["core"], source_state)
+            if "dot" in stores
+            else None
+        )
+        try:
+            requests = Requests(dot, probe.check) if dot else None
+        except (pysqlite3.Error, OSError, ValueError) as exc:
+            logger.error("Dot unavailable (%s)", type(exc).__name__)
+            dot = requests = None
+            registry.modules["dot"].store = None
+        gateway = create_server(
+            probe,
+            port,
+            jobs=jobs,
+            operations=operations,
+            registry=registry,
+            dot=dot,
+            requests=requests,
+        )
+        app = gateway.streamable_http_app()
+        if requests:
+            app = install_events(app,gateway,requests)
         server = uvicorn.Server(
             uvicorn.Config(
                 app, log_level="warning", access_log=False, timeout_graceful_shutdown=4
@@ -348,13 +449,23 @@ async def run(profile, headless, port):
         await asyncio.to_thread(registry.load_source)
         saved = await asyncio.to_thread(registry.settings)
         for name in registry.modules:
-            await registry.change(name, saved.get(name, True))
+            await registry.change(name, saved.get(name, name != "dot"))
             stack.push_async_callback(registry.change, name, False)
         await jobs.start()
         stack.push_async_callback(jobs.stop)
         tunnel = Tunnel(profile, port, os.environ.pop("CONTROL_PLANE_API_KEY", ""))
         windows.tunnel = tunnel
         management = Management(profile, server, windows, tunnel, registry, jobs)
+        management.dot, management.requests = dot, requests
+        if dot:
+            worker = asyncio.create_task(monitor(dot, registry))
+            stack.push_async_callback(requests.close)
+
+            async def stop_monitor():
+                worker.cancel()
+                await asyncio.gather(worker, return_exceptions=True)
+
+            stack.push_async_callback(stop_monitor)
         stack.push_async_callback(management.disconnect)
         ipc_server = ipc.Server(profile, management.handle)
         serving = asyncio.create_task(server.serve(sockets=[listener]))
@@ -414,8 +525,11 @@ def main():
         return
     if args.module:
         name, mode = args.module
-        if name not in {"edgpt", "system", "desktop"} or mode not in {"on", "off"}:
-            parser.error("--module edgpt|system|desktop on|off")
+        if name not in {"edgpt", "system", "desktop", "dot"} or mode not in {
+            "on",
+            "off",
+        }:
+            parser.error("--module edgpt|system|desktop|dot on|off")
         print(
             json.dumps(ipc.request(profile, "module", name=name, running=mode == "on"))
         )

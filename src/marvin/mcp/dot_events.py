@@ -1,0 +1,123 @@
+"""Extend only JSON-response POST /mcp. Forward all normal traffic to FastMCP."""
+
+import json
+from http.client import HTTPException
+
+from mcp.server.transport_security import (
+    RequestBodyLimitMiddleware,
+    TransportSecurityMiddleware,
+)
+from starlette.requests import Request
+from starlette.responses import JSONResponse
+
+
+def install_events(app, gateway, requests):
+    async def extension(scope, receive, send):
+        if (
+            scope["type"] != "http"
+            or scope["method"] != "POST"
+            or scope["path"] != gateway.settings.streamable_http_path
+        ):
+            return await app(scope, receive, send)
+        request = Request(scope, receive)
+        tunnel = getattr(gateway.probe.window, "tunnel", None)
+        if not tunnel or not tunnel.current_transport(
+            request.headers.get("x-marvin-transport")
+        ):
+            return await app(scope, receive, send)
+        security = TransportSecurityMiddleware(gateway.settings.transport_security)
+        denied = await security.validate_request(request, is_post=True)
+        if denied:
+            return await denied(scope, receive, send)
+        raw = await request.body()
+
+        async def replay():
+            nonlocal raw
+            if raw is None:
+                return await receive()
+            data, raw = raw, None
+            return {"type": "http.request", "body": data, "more_body": False}
+
+        try:
+            rpc = json.loads(raw)
+        except (ValueError, RecursionError):
+            rpc = None
+        if (
+            not isinstance(rpc, dict)
+            or rpc.get("jsonrpc") != "2.0"
+            or type(rpc.get("id")) not in (int, str)
+        ):
+            return await app(scope, replay, send)
+        method = rpc.get("method")
+        if method == "initialize":
+            try:
+                gateway.probe.check("dot_events")
+            except ValueError:
+                return await app(scope, replay, send)
+            parts = []
+            start = None
+
+            async def advertise(message):
+                nonlocal start
+                if message["type"] == "http.response.start":
+                    start = message
+                elif message["type"] == "http.response.body":
+                    parts.append(message.get("body", b""))
+                    if not message.get("more_body"):
+                        body = b"".join(parts)
+                        if start["status"] == 200:
+                            response = json.loads(body)
+                            if "result" in response:
+                                response["result"]["capabilities"]["events"] = {}
+                                body = json.dumps(response).encode()
+                        headers = [
+                            (k, v)
+                            for k, v in start["headers"]
+                            if k.lower() != b"content-length"
+                        ]
+                        await send(
+                            dict(
+                                start,
+                                headers=headers
+                                + [(b"content-length", str(len(body)).encode())],
+                            )
+                        )
+                        await send({"type": "http.response.body", "body": body})
+
+            return await app(scope, replay, advertise)
+        if method not in ("events/list", "events/subscribe", "events/unsubscribe"):
+            return await app(scope, replay, send)
+        response = {"jsonrpc": "2.0", "id": rpc["id"]}
+        try:
+            params = rpc.get("params", {})
+            if not isinstance(params, dict):
+                raise TypeError("invalid_argument")
+            gateway.admit_dot_call()
+            result = await requests.rpc(method, params)
+            response["result"] = result
+        except (
+            ValueError,
+            TypeError,
+            KeyError,
+            AttributeError,
+            OSError,
+            HTTPException,
+        ) as exc:
+            reason = "timeout" if isinstance(exc, TimeoutError) else str(exc)
+            if reason not in {
+                "busy",
+                "invalid_argument",
+                "approval_required",
+                "permission_denied",
+                "challenge_failed",
+                "timeout",
+            }:
+                reason = "challenge_failed"
+            response["error"] = {
+                "code": -32015 if reason in ("challenge_failed", "timeout") else -32602,
+                "message": reason,
+                "data": {"reason": reason},
+            }
+        return await JSONResponse(response)(scope, receive, send)
+
+    return RequestBodyLimitMiddleware(extension, gateway.settings.max_request_body_size)

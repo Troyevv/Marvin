@@ -160,7 +160,8 @@ Rectangle {
             objectName: "answerFooter"
             Layout.fillWidth: true
             Txt {
-                text: card.message.id ? (card.message.source || (card.pinned ? "Закреплено" : "Сохранено в истории")) : "Предпросмотр"
+                text: !card.message.id ? "Предпросмотр" : card.message.origin === "local_rule" ? "Локальное правило Marvin" :
+                      card.message.origin === "remote_notification" ? "Удалённое уведомление MCP" : "MCP · " + (card.message.source || "Ответ")
                 maximumLineCount: 1; elide: Text.ElideRight
                 size: 13
                 color: Theme.muted

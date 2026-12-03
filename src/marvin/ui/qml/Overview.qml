@@ -47,6 +47,12 @@ ColumnLayout {
             onClicked: shell.go("settings","",needsConnection ? 0 : 2)
         }
     }
+    SettingRow {
+        Layout.fillWidth: true
+        title: shell.lateAfter && panel.dot.history?.length && Date.parse(panel.dot.history[0].received) > Date.parse(shell.lateAfter)
+               ? "Поступил брифинг после ожидания" : "Ежедневный брифинг"
+        MarvinButton { text: "Открыть сводку"; glyph: "clock"; onClicked: shell.openBriefing() }
+    }
     AssistantSurface { Layout.fillWidth: true }
     GridLayout {
         Layout.fillWidth: true

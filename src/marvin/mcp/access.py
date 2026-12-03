@@ -8,8 +8,9 @@ from pydantic import Field
 
 from marvin.core.config import Model, atomic_write
 
-Grant = Literal["read", "image", "write", "message", "jobs", "operations", "edgpt_read"]
+Grant = Literal["read", "image", "write", "message", "jobs", "operations", "edgpt_read", "dot_read", "dot_publish", "dot_notify", "dot_events", "dot_image"]
 OWNERS = {
+    **dict.fromkeys(("dot_read","dot_publish","dot_notify","dot_events","dot_image"),"dot"),
     "read": "core",
     "image": "desktop",
     "write": "core",
@@ -19,7 +20,7 @@ OWNERS = {
     "edgpt_read": "edgpt",
 }
 GRANTS = tuple(OWNERS)
-MODULES = ("desktop", "system", "edgpt")
+MODULES = ("desktop", "system", "edgpt", "dot")
 
 
 class GrantPolicy(Model):

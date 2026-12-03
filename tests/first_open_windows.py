@@ -83,7 +83,7 @@ def open_from_notification_area(assistant, windows):
     return False
 
 
-def record(profile, target, assistant):
+def record(profile, target, assistant, on_open=None):
     bat = Path(__file__).resolve().parents[1] / "start_dev.bat"
     (profile / "appearance.json").write_text(
         json.dumps({"assistant": assistant, "startHidden": True})
@@ -165,7 +165,10 @@ def record(profile, target, assistant):
 
         hwnd = open_and_wait()
         start = time.monotonic()
-        time.sleep(9.6)
+        if on_open:
+            on_open(profile,port)
+        else:
+            time.sleep(9.6)
         boot_frames = [shot for tick, shot in zip(ticks, shots) if start + .1 < tick < start + 5.6]
         assert len({shot.resize((96,64)).tobytes() for shot in boot_frames}) > 10
         boot_frames[len(boot_frames)//2].save(target / (assistant + "-opening.png"))

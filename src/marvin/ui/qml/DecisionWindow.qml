@@ -170,7 +170,7 @@ Window {
                     Fact {
                         Layout.fillWidth: true
                         label: "Отправитель"
-                        value: "Неизвестен · через MCP"
+                        value: dialog.d.dot ? "Канал Dot Vision · личность клиента не установлена" : "Неизвестен · через MCP"
                         glyph: "shield-check"
                         ink: Theme.amber
                     }

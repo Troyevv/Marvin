@@ -16,6 +16,7 @@ from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from .config import Model, Settings, atomic_write
 
 LIMIT = 32768
+REPLY_LIMIT = 65536  # Bounded local briefing plus its history and source metadata.
 Id = Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
 
 
@@ -75,6 +76,15 @@ class PanelRead(RetryComponent):
     resume: bool = False
 
 
+class DotCommand(RetryComponent):
+    op: Literal["dot_panel"]
+    action: Literal[
+        "read", "settings", "test", "seen", "request", "cancel", "approve_callback"
+    ]
+    key: str = Field("", max_length=2048)
+    changes: dict = Field(default_factory=dict)
+
+
 class TaskList(RetryComponent):
     op: Literal["task_list"]
     before: Annotated[int, Field(ge=0, le=2**63 - 1)] = 0
@@ -91,7 +101,7 @@ class HistoryPage(RetryComponent):
 
 class MessageRequest(RetryComponent):
     op: Literal["message_get", "message_state"]
-    id: Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{1,80}$")]
+    id: Annotated[str, Field(max_length=80,pattern=r"^(?:[a-zA-Z0-9_-]{1,80}|notify:[a-f0-9]{64}|local:alert-[a-f0-9]{32})$")]
     state: Literal["displayed", "dismissed", "expired"] = "displayed"
 
 
@@ -118,6 +128,7 @@ Command = Annotated[
     | Retention
     | JournalFolder
     | PanelRead
+    | DotCommand
     | TaskList
     | HistoryPage
     | MessageRequest
@@ -159,7 +170,7 @@ class Reply(Model):
 
 def send(sock, obj):
     data = obj.model_dump_json().encode()
-    if len(data) > LIMIT:
+    if len(data) > (REPLY_LIMIT if isinstance(obj, Reply) else LIMIT):
         raise ValueError("ipc_size")
     frame = len(data).to_bytes(4, "big") + data
     if sock.write(frame) != len(frame):
@@ -183,7 +194,7 @@ def receive(sock, model, timeout):
         return data
 
     length = int.from_bytes(exact(4), "big")
-    if not 0 < length <= LIMIT:
+    if not 0 < length <= (REPLY_LIMIT if model is Reply else LIMIT):
         raise ValueError("ipc_size")
     return model.model_validate_json(bytes(exact(length)))
 
@@ -191,7 +202,7 @@ def receive(sock, model, timeout):
 def request(profile: Path, op, **fields):
     endpoint = Endpoint.model_validate_json((profile / "instance.json").read_bytes())
     sock = QLocalSocket()
-    sock.setReadBufferSize(LIMIT + 4)
+    sock.setReadBufferSize(REPLY_LIMIT + 4)
     try:
         sock.connectToServer(endpoint.name)
         if not sock.waitForConnected(1500):

@@ -1,0 +1,840 @@
+{
+  "dot_get_settings": {
+    "input": {
+      "properties": {},
+      "title": "dot_get_settingsArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "output": {
+      "additionalProperties": false,
+      "properties": {
+        "allowed": {
+          "items": {
+            "enum": [
+              "calendar",
+              "system",
+              "projects",
+              "edgpt",
+              "news",
+              "tasks",
+              "recommendations"
+            ],
+            "type": "string"
+          },
+          "title": "Allowed",
+          "type": "array"
+        },
+        "monitoring": {
+          "title": "Monitoring",
+          "type": "boolean"
+        },
+        "version": {
+          "const": 1,
+          "default": 1,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "allowed",
+        "monitoring"
+      ],
+      "title": "RemoteSettings",
+      "type": "object"
+    }
+  },
+  "dot_get_context": {
+    "input": {
+      "properties": {},
+      "title": "dot_get_contextArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "output": {
+      "$defs": {
+        "Event": {
+          "additionalProperties": false,
+          "properties": {
+            "event_id": {
+              "pattern": "^[A-Za-z0-9_-]{1,80}$",
+              "title": "Event Id",
+              "type": "string"
+            },
+            "source": {
+              "pattern": "^[A-Za-z0-9_-]{1,80}$",
+              "title": "Source",
+              "type": "string"
+            },
+            "kind": {
+              "pattern": "^[A-Za-z0-9_-]{1,80}$",
+              "title": "Kind",
+              "type": "string"
+            },
+            "category": {
+              "enum": [
+                "calendar",
+                "system",
+                "projects",
+                "edgpt",
+                "news",
+                "tasks",
+                "recommendations"
+              ],
+              "title": "Category",
+              "type": "string"
+            },
+            "severity": {
+              "enum": [
+                "info",
+                "warning",
+                "critical"
+              ],
+              "title": "Severity",
+              "type": "string"
+            },
+            "observed_at": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed At"
+            },
+            "received_at": {
+              "format": "date-time",
+              "title": "Received At",
+              "type": "string"
+            },
+            "freshness": {
+              "enum": [
+                "fresh",
+                "stale",
+                "unknown"
+              ],
+              "title": "Freshness",
+              "type": "string"
+            },
+            "revision": {
+              "title": "Revision",
+              "type": "integer"
+            },
+            "completeness": {
+              "enum": [
+                "complete",
+                "partial"
+              ],
+              "title": "Completeness",
+              "type": "string"
+            },
+            "source_state": {
+              "default": "unknown",
+              "enum": [
+                "available",
+                "unavailable",
+                "unknown"
+              ],
+              "title": "Source State",
+              "type": "string"
+            },
+            "summary": {
+              "title": "Summary",
+              "type": "string"
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Value"
+            }
+          },
+          "required": [
+            "event_id",
+            "source",
+            "kind",
+            "category",
+            "severity",
+            "observed_at",
+            "received_at",
+            "freshness",
+            "revision",
+            "completeness",
+            "summary",
+            "value"
+          ],
+          "title": "Event",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "categories": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Event"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "propertyNames": {
+            "enum": [
+              "calendar",
+              "system",
+              "projects",
+              "edgpt",
+              "news",
+              "tasks",
+              "recommendations"
+            ]
+          },
+          "title": "Categories",
+          "type": "object"
+        }
+      },
+      "required": [
+        "categories"
+      ],
+      "title": "Context",
+      "type": "object"
+    }
+  },
+  "dot_get_events": {
+    "input": {
+      "properties": {
+        "cursor": {
+          "default": 0,
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Cursor",
+          "type": "integer"
+        },
+        "limit": {
+          "default": 20,
+          "maximum": 50,
+          "minimum": 1,
+          "title": "Limit",
+          "type": "integer"
+        },
+        "category": {
+          "anyOf": [
+            {
+              "enum": [
+                "calendar",
+                "system",
+                "projects",
+                "edgpt",
+                "news",
+                "tasks",
+                "recommendations"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Category"
+        },
+        "severity": {
+          "anyOf": [
+            {
+              "enum": [
+                "info",
+                "warning",
+                "critical"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Severity"
+        }
+      },
+      "title": "dot_get_eventsArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "output": {
+      "$defs": {
+        "Event": {
+          "additionalProperties": false,
+          "properties": {
+            "event_id": {
+              "pattern": "^[A-Za-z0-9_-]{1,80}$",
+              "title": "Event Id",
+              "type": "string"
+            },
+            "source": {
+              "pattern": "^[A-Za-z0-9_-]{1,80}$",
+              "title": "Source",
+              "type": "string"
+            },
+            "kind": {
+              "pattern": "^[A-Za-z0-9_-]{1,80}$",
+              "title": "Kind",
+              "type": "string"
+            },
+            "category": {
+              "enum": [
+                "calendar",
+                "system",
+                "projects",
+                "edgpt",
+                "news",
+                "tasks",
+                "recommendations"
+              ],
+              "title": "Category",
+              "type": "string"
+            },
+            "severity": {
+              "enum": [
+                "info",
+                "warning",
+                "critical"
+              ],
+              "title": "Severity",
+              "type": "string"
+            },
+            "observed_at": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed At"
+            },
+            "received_at": {
+              "format": "date-time",
+              "title": "Received At",
+              "type": "string"
+            },
+            "freshness": {
+              "enum": [
+                "fresh",
+                "stale",
+                "unknown"
+              ],
+              "title": "Freshness",
+              "type": "string"
+            },
+            "revision": {
+              "title": "Revision",
+              "type": "integer"
+            },
+            "completeness": {
+              "enum": [
+                "complete",
+                "partial"
+              ],
+              "title": "Completeness",
+              "type": "string"
+            },
+            "source_state": {
+              "default": "unknown",
+              "enum": [
+                "available",
+                "unavailable",
+                "unknown"
+              ],
+              "title": "Source State",
+              "type": "string"
+            },
+            "summary": {
+              "title": "Summary",
+              "type": "string"
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Value"
+            }
+          },
+          "required": [
+            "event_id",
+            "source",
+            "kind",
+            "category",
+            "severity",
+            "observed_at",
+            "received_at",
+            "freshness",
+            "revision",
+            "completeness",
+            "summary",
+            "value"
+          ],
+          "title": "Event",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "events": {
+          "items": {
+            "$ref": "#/$defs/Event"
+          },
+          "title": "Events",
+          "type": "array"
+        },
+        "cursor": {
+          "title": "Cursor",
+          "type": "integer"
+        },
+        "history_gap": {
+          "title": "History Gap",
+          "type": "boolean"
+        },
+        "retained_after": {
+          "title": "Retained After",
+          "type": "integer"
+        },
+        "has_more": {
+          "title": "Has More",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "events",
+        "cursor",
+        "history_gap",
+        "retained_after",
+        "has_more"
+      ],
+      "title": "Page",
+      "type": "object"
+    }
+  },
+  "dot_get_briefing_status": {
+    "input": {
+      "properties": {},
+      "title": "dot_get_briefing_statusArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "output": {
+      "$defs": {
+        "Published": {
+          "additionalProperties": false,
+          "properties": {
+            "briefing_id": {
+              "pattern": "^[A-Za-z0-9_-]{1,80}$",
+              "title": "Briefing Id",
+              "type": "string"
+            },
+            "received_at": {
+              "format": "date-time",
+              "title": "Received At",
+              "type": "string"
+            }
+          },
+          "required": [
+            "briefing_id",
+            "received_at"
+          ],
+          "title": "Published",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "latest": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Published"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "freshness": {
+          "enum": [
+            "fresh",
+            "stale",
+            "unknown"
+          ],
+          "title": "Freshness",
+          "type": "string"
+        }
+      },
+      "required": [
+        "latest",
+        "freshness"
+      ],
+      "title": "BriefingStatus",
+      "type": "object"
+    }
+  },
+  "dot_publish_briefing": {
+    "input": {
+      "$defs": {
+        "Card": {
+          "additionalProperties": false,
+          "properties": {
+            "category": {
+              "enum": [
+                "calendar",
+                "system",
+                "projects",
+                "edgpt",
+                "news",
+                "tasks",
+                "recommendations"
+              ],
+              "title": "Category",
+              "type": "string"
+            },
+            "title": {
+              "maxLength": 100,
+              "minLength": 1,
+              "title": "Title",
+              "type": "string"
+            },
+            "text": {
+              "maxLength": 650,
+              "minLength": 1,
+              "title": "Text",
+              "type": "string"
+            },
+            "provenance": {
+              "maxLength": 100,
+              "minLength": 1,
+              "title": "Provenance",
+              "type": "string"
+            },
+            "observed_at": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed At"
+            },
+            "severity": {
+              "default": "info",
+              "enum": [
+                "info",
+                "warning",
+                "critical"
+              ],
+              "title": "Severity",
+              "type": "string"
+            },
+            "availability": {
+              "default": "available",
+              "enum": [
+                "available",
+                "last_known",
+                "unavailable"
+              ],
+              "title": "Availability",
+              "type": "string"
+            },
+            "fresh_for_seconds": {
+              "default": 3600,
+              "maximum": 86400,
+              "minimum": 1,
+              "title": "Fresh For Seconds",
+              "type": "integer"
+            },
+            "event_ids": {
+              "items": {
+                "pattern": "^[A-Za-z0-9_-]{1,80}$",
+                "type": "string"
+              },
+              "maxItems": 4,
+              "title": "Event Ids",
+              "type": "array"
+            }
+          },
+          "required": [
+            "category",
+            "title",
+            "text",
+            "provenance",
+            "observed_at"
+          ],
+          "title": "Card",
+          "type": "object"
+        },
+        "Report": {
+          "additionalProperties": false,
+          "properties": {
+            "version": {
+              "const": 1,
+              "title": "Version",
+              "type": "integer"
+            },
+            "briefing_id": {
+              "pattern": "^[A-Za-z0-9_-]{1,80}$",
+              "title": "Briefing Id",
+              "type": "string"
+            },
+            "generated_at": {
+              "format": "date-time",
+              "title": "Generated At",
+              "type": "string"
+            },
+            "valid_until": {
+              "format": "date-time",
+              "title": "Valid Until",
+              "type": "string"
+            },
+            "timezone": {
+              "maxLength": 64,
+              "title": "Timezone",
+              "type": "string"
+            },
+            "cards": {
+              "items": {
+                "$ref": "#/$defs/Card"
+              },
+              "maxItems": 7,
+              "minItems": 1,
+              "title": "Cards",
+              "type": "array"
+            }
+          },
+          "required": [
+            "version",
+            "briefing_id",
+            "generated_at",
+            "valid_until",
+            "timezone",
+            "cards"
+          ],
+          "title": "Report",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "report": {
+          "$ref": "#/$defs/Report"
+        }
+      },
+      "required": [
+        "report"
+      ],
+      "title": "dot_publish_briefingArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "output": {
+      "additionalProperties": false,
+      "properties": {
+        "briefing_id": {
+          "pattern": "^[A-Za-z0-9_-]{1,80}$",
+          "title": "Briefing Id",
+          "type": "string"
+        },
+        "received_at": {
+          "format": "date-time",
+          "title": "Received At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "briefing_id",
+        "received_at"
+      ],
+      "title": "Published",
+      "type": "object"
+    }
+  },
+  "dot_answer_request": {
+    "input": {
+      "properties": {
+        "request_id": {
+          "pattern": "^[A-Za-z0-9_-]{1,80}$",
+          "title": "Request Id",
+          "type": "string"
+        },
+        "device_id": {
+          "pattern": "^[A-Za-z0-9_-]{1,80}$",
+          "title": "Device Id",
+          "type": "string"
+        },
+        "reply_token": {
+          "pattern": "^[a-zA-Z0-9_-]{43}$",
+          "title": "Reply Token",
+          "type": "string"
+        },
+        "answer": {
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "Answer",
+          "type": "string"
+        }
+      },
+      "required": [
+        "request_id",
+        "device_id",
+        "reply_token",
+        "answer"
+      ],
+      "title": "dot_answer_requestArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "output": {
+      "additionalProperties": false,
+      "properties": {
+        "request_id": {
+          "pattern": "^[A-Za-z0-9_-]{1,80}$",
+          "title": "Request Id",
+          "type": "string"
+        },
+        "state": {
+          "title": "State",
+          "type": "string"
+        }
+      },
+      "required": [
+        "request_id",
+        "state"
+      ],
+      "title": "Response",
+      "type": "object"
+    }
+  },
+  "dot_get_vision_provider": {
+    "input": {
+      "properties": {},
+      "title": "dot_get_vision_providerArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "output": {
+      "additionalProperties": false,
+      "properties": {
+        "provider": {
+          "const": "dot_probe",
+          "default": "dot_probe",
+          "title": "Provider",
+          "type": "string"
+        },
+        "modes": {
+          "default": [
+            "single_image"
+          ],
+          "items": {
+            "const": "single_image",
+            "type": "string"
+          },
+          "title": "Modes",
+          "type": "array"
+        },
+        "readiness": {
+          "enum": [
+            "consent_required",
+            "permission_denied"
+          ],
+          "title": "Readiness",
+          "type": "string"
+        },
+        "source": {
+          "const": "marvin_probe_window",
+          "default": "marvin_probe_window",
+          "title": "Source",
+          "type": "string"
+        },
+        "timeout_seconds": {
+          "title": "Timeout Seconds",
+          "type": "integer"
+        },
+        "max_bytes": {
+          "title": "Max Bytes",
+          "type": "integer"
+        },
+        "max_concurrent": {
+          "const": 1,
+          "default": 1,
+          "title": "Max Concurrent",
+          "type": "integer"
+        },
+        "errors": {
+          "default": [
+            "permission_denied",
+            "busy",
+            "timeout",
+            "source_unavailable"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "title": "Errors",
+          "type": "array"
+        },
+        "media_type": {
+          "const": "image/png",
+          "default": "image/png",
+          "title": "Media Type",
+          "type": "string"
+        },
+        "cancellation": {
+          "const": "local_denial_or_grant_revocation",
+          "default": "local_denial_or_grant_revocation",
+          "title": "Cancellation",
+          "type": "string"
+        }
+      },
+      "required": [
+        "readiness",
+        "timeout_seconds",
+        "max_bytes"
+      ],
+      "title": "VisionInfo",
+      "type": "object"
+    }
+  },
+  "dot_get_probe_image": {
+    "input": {
+      "properties": {
+        "response_format": {
+          "default": "image",
+          "enum": [
+            "image",
+            "with_metadata"
+          ],
+          "title": "Response Format",
+          "type": "string"
+        }
+      },
+      "title": "dot_get_probe_imageArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "output": null
+  }
+}

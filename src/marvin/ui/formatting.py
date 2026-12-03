@@ -10,6 +10,7 @@ MARKDOWN.renderer.rules["table_open"] = lambda *args: (
 MARKDOWN.renderer.rules["th_open"] = lambda *args: '<th bgcolor="#303746">'
 
 MODULES = {
+    "dot": ("Dot","Мониторинг и брифинги","События, ежедневные сводки и локальные правила","DOT","clock"),
     "system": (
         "Система",
         "Диагностика Windows",
@@ -33,6 +34,11 @@ MODULES = {
     ),
 }
 GRANT_LABELS = {
+    "dot_read": "Читать разрешённые агрегаты",
+    "dot_publish": "Публиковать брифинги",
+    "dot_notify": "Доставлять фоновые уведомления",
+    "dot_events": "Подписка на локальные запросы и ответы",
+    "dot_image": "Передавать один тестовый PNG по согласию",
     "read": "Чтение тестового маркера и состояния ядра",
     "message": "Ответы ChatGPT и квитанции доставки",
     "jobs": "Проверка хранилищ и чтение результата",

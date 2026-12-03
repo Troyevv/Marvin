@@ -41,14 +41,71 @@ ApplicationWindow {
         landing = 0;
         booting = panel.preferences.animations && page === "overview";
         firstExposure = false;
+        if (!booting) afterStartup();
     }
     Shortcut {
         sequence: "Escape"; context: Qt.WindowShortcut
         enabled: shell.booting && shell.active
         onActivated: shell.finishStartup()
     }
-    // The entry route can be extended when the briefing provider ships.
-    function afterStartup() { go("overview"); }
+    property bool checkBriefing: false
+    property bool waitingBriefing: false
+    property string selectedBriefing: ""
+    property string lateAfter: ""
+    function afterStartup() {
+        if (!visible || visibility === Window.Minimized) return;
+        if (page === "briefing") go("overview");
+        checkBriefing = true;
+        selectedBriefing = "";
+        panel.dotAction("read", "", {});
+        startupDeadline.restart();
+    }
+    function finishWaiting() {
+        waitingBriefing = false;
+        waitDeadline.stop();
+        if (panel.dot.report) {
+            if (Date.parse(panel.dot.report.valid_until) < Date.now()) lateAfter = new Date().toISOString();
+            panel.dotAction("seen", panel.dot.report.briefing_id, {});
+        } else {
+            lateAfter = new Date().toISOString();
+            panel.dotAction("seen", "", {});
+            go("overview");
+        }
+    }
+    function openBriefing() {
+        go("briefing");
+        selectedBriefing = "";
+        lateAfter = "";
+        panel.dotAction("read", "", {});
+    }
+    Timer { id: startupDeadline; interval: 1800; onTriggered: shell.checkBriefing=false }
+    Timer { id: waitDeadline; onTriggered: shell.finishWaiting() }
+    Timer {
+        interval: shell.waitingBriefing ? 600 : 4000; repeat: true
+        running: shell.visible && (shell.page === "briefing" || shell.moduleId === "dot" || !!shell.lateAfter)
+        onTriggered: panel.dotAction("read", shell.selectedBriefing, {})
+    }
+    Connections {
+        target: panel
+        function onDotLoaded(action) {
+            if (action !== "read") return;
+            const d = panel.dot, p = d.preferences, r = d.report;
+            if (shell.checkBriefing) {
+                shell.checkBriefing = false;
+                startupDeadline.stop();
+                const currentDay = Qt.formatDate(new Date(),"yyyy-MM-dd");
+                if (!p.briefing || (!d.enabled && !r) ||
+                    (p.frequency === "daily" && d.shown.day === currentDay) ||
+                    (p.frequency === "new" && (!r || d.shown.id === r.briefing_id))) return;
+                shell.go("briefing");
+                shell.waitingBriefing = d.enabled && (!r || Date.parse(r.valid_until) < Date.now()) && p.wait_seconds > 0;
+                if (shell.waitingBriefing) {
+                    waitDeadline.interval = p.wait_seconds * 1000;
+                    waitDeadline.restart();
+                } else shell.finishWaiting();
+            } else if (shell.waitingBriefing && r && Date.parse(r.valid_until) >= Date.now()) shell.finishWaiting();
+        }
+    }
     function finishStartup() {
         if (!booting) return;
         dock.stop();
@@ -108,6 +165,10 @@ ApplicationWindow {
                                                        ? Theme.amber : Theme.muted
     property real zoom: panel.preferences.scale / 100
     function go(dest, module, tab) {
+        checkBriefing = false;
+        waitingBriefing = false;
+        waitDeadline.stop();
+        selectedBriefing = "";
         dock.stop();
         firstExposure = false;
         booting = false;
@@ -285,6 +346,11 @@ ApplicationWindow {
                     y: frame.width < 700 ? 23 : frame.width < 1150 ? 25 : 30
                     width: scroller.width - 2 * x
                     spacing: 18
+                    RowLayout {
+                        visible: shell.checkBriefing
+                        BusyIndicator { running: parent.visible && panel.preferences.animations; implicitWidth: 28; implicitHeight: 28 }
+                        Txt { text: "Чтение настроек и сохранённого брифинга…"; color: Theme.muted }
+                    }
                     Notice {
                         Layout.fillWidth: true
                         visible: !!panel.errorText
@@ -309,7 +375,8 @@ ApplicationWindow {
                         Layout.preferredHeight: item ? item.implicitHeight : 0
                         source: ({
                                      overview: "Overview.qml",
-                                     modules: shell.moduleId ? "ModuleDetail.qml" : "Catalog.qml",
+                                     briefing: "DailyBriefing.qml",
+                                     modules: shell.moduleId === "dot" ? "DotMonitor.qml" : shell.moduleId ? "ModuleDetail.qml" : "Catalog.qml",
                                      tasks: "Tasks.qml",
                                      history: "History.qml",
                                      settings: "SettingsPage.qml"

@@ -10,7 +10,7 @@ import pysqlite3
 from .models import now
 from .storage import audit
 
-DB_ORDER = ("edgpt", "system", "core")
+DB_ORDER = ("edgpt", "system", "core", "dot")
 KINDS = ("verify_storage", "backup")
 
 
@@ -79,7 +79,7 @@ class Jobs:
 
         def fetch(db):
             row = db.execute(
-                "SELECT id,kind,state,checkpoint,result,error,updated,CASE WHEN kind='operation' THEN (SELECT count(*) FROM operation_steps WHERE operation_id=jobs.params) ELSE 3 END AS total FROM jobs WHERE id=? AND owner=? AND (?=0 OR request_key LIKE 'mcp-%')",
+                "SELECT id,kind,state,checkpoint,result,error,updated,CASE WHEN kind='operation' THEN (SELECT count(*) FROM operation_steps WHERE operation_id=jobs.params) WHEN state='succeeded' THEN checkpoint ELSE 4 END AS total FROM jobs WHERE id=? AND owner=? AND (?=0 OR request_key LIKE 'mcp-%')",
                 (job_id, self.owner, remote),
             ).fetchone()
             if row is None:
@@ -125,7 +125,7 @@ class Jobs:
             rows = db.execute(
                 f"""SELECT rowid,id,kind,state,checkpoint,error,updated,
                 CASE WHEN kind='operation' THEN (SELECT count(*) FROM operation_steps WHERE operation_id=jobs.params)
-                ELSE 3 END AS total FROM jobs WHERE owner=? AND (?=0 OR rowid<?)
+                WHEN state='succeeded' THEN checkpoint ELSE 4 END AS total FROM jobs WHERE owner=? AND (?=0 OR rowid<?)
                 AND {filters[category]} ORDER BY rowid DESC LIMIT 21""",
                 (self.owner, before, before),
             ).fetchall()
@@ -141,7 +141,7 @@ class Jobs:
             lambda db: [
                 dict(r)
                 for r in db.execute(
-                    "SELECT id,kind,state,checkpoint,error,CASE WHEN kind='operation' THEN (SELECT count(*) FROM operation_steps WHERE operation_id=jobs.params) ELSE 3 END AS total FROM jobs WHERE owner=? ORDER BY created DESC LIMIT 12",
+                    "SELECT id,kind,state,checkpoint,error,CASE WHEN kind='operation' THEN (SELECT count(*) FROM operation_steps WHERE operation_id=jobs.params) WHEN state='succeeded' THEN checkpoint ELSE 4 END AS total FROM jobs WHERE owner=? ORDER BY created DESC LIMIT 12",
                     (self.owner,),
                 )
             ]
