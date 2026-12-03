@@ -329,10 +329,10 @@ class RuntimePanel(QObject):
             if self.opened is not None:
                 self.opened.set()
             self.window.firstOpen()
-        self.dispatch_capture()
         t = time.monotonic()
         if self.capture_request and t >= self.capture_request.deadline:
             self.resolveCapture(False)
+        self.dispatch_capture()
         if (
             self.current_plan
             and self.current_plan["plan"]["expires"] <= time.time()

@@ -56,6 +56,7 @@ def run(panel, out, spin, wait, call, remote, click):
     target = {"kind": "window", "window_id": wid}
     measurements = []
     codes = set()
+    presented_requests = set()
 
     def screenshot(selector, fmt="image", action="approve"):
         begin = time.monotonic()
@@ -64,12 +65,18 @@ def run(panel, out, spin, wait, call, remote, click):
         )
         wait(
             lambda: (
-                job.done() or panel.dialog.get("kind") == "capture" and panel.presented
+                job.done()
+                or (
+                    panel.dialog.get("kind") == "capture"
+                    and panel.presented == panel.dialog.get("requestId")
+                    and panel.presented not in presented_requests
+                )
             )
         )
         assert not job.done(), (
             job.result().get("structuredContent") if job.done() else None
         )
+        presented_requests.add(panel.presented)
         code = panel.fixture.property("code")
         assert code not in codes
         codes.add(code)
