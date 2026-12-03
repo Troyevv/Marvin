@@ -105,7 +105,7 @@ class RuntimePanel(QObject):
         self.current_plan, self.submitted, self.follow_id = None, None, None
         self.paint_candidate = self.presented = ""
         self.module_transition = {}
-        self.busy, self.problem, self.history_filter = "", "", {}
+        self.busy, self.problem, self.history_filter = "", access.policy_problem, {}
         self.period, self.monitoring, self.closed = 60, True, False
         self.last_status = self.last_events = self.last_metrics = self.last_recent = 0
         self.prefs_path = profile / "appearance.json"
@@ -500,7 +500,7 @@ class RuntimePanel(QObject):
     def stopAccess(self):
         try:
             self.access.revoke_policy()
-        except OSError:
+        except (OSError, ValueError):
             self.error(
                 "Доступ остановлен в этом сеансе. Не удалось записать отзыв в профиль."
             )

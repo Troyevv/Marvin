@@ -3,6 +3,23 @@ on: [pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
+  policy-compatibility:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    env:
+      PYTHONUTF8: '1'
+      MARVIN_NO_PAUSE: '1'
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync --locked --python 3.12
+      - name: Start legacy runtimes and R1.6 on the same disposable Windows profile
+        shell: pwsh
+        run: |
+          git fetch --no-tags --depth=1 origin 86702849e2fa6cf6606990ac0b7c522c2a7f66bb 67b3060d829f8c75b313ef47152591fdf4ab33dc 1aa887e33deaa2fd4543412ed98a2a2f8b369886 697bbaeba01d3e416023440d0fca3353195b7061
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          uv run --no-sync python tests/policy_branch_switch.py
+
   runtime:
     strategy:
       fail-fast: false

@@ -1,12 +1,14 @@
 """Local grant policy and session rights. A transition invalidates old tickets."""
 
+import logging
 import multiprocessing as mp
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field
+from pydantic import ValidationError
 
-from marvin.core.config import Model, atomic_write
+from .policy import GrantPolicy as GrantPolicy
+from .policy import PolicyFiles
 
 Grant = Literal["read", "image", "write", "message", "jobs", "operations", "edgpt_read", "dot_read", "dot_publish", "dot_notify", "dot_events", "dot_image"]
 OWNERS = {
@@ -23,11 +25,6 @@ GRANTS = tuple(OWNERS)
 MODULES = ("desktop", "system", "edgpt", "dot")
 
 
-class GrantPolicy(Model):
-    version: Literal[1] = 1
-    allowed: list[Grant] = Field(default_factory=list)
-
-
 class LocalAccess:
     def __init__(self, profile: Path | None = None):
         self.policy_file = profile / "access-policy.json" if profile else None
@@ -36,18 +33,26 @@ class LocalAccess:
             "q", [0] * (1 + len(GRANTS)) + [1] * len(MODULES)
         )
 
+        self.policy_problem = ""
         if self.policy_file:
             try:
-                policy = GrantPolicy.model_validate_json(self.policy_file.read_bytes())
-            except FileNotFoundError:
-                policy = GrantPolicy()
-            for index, grant in enumerate(GRANTS):
-                self.permanent[index] = grant in policy.allowed
+                disk = PolicyFiles(self.policy_file, GRANTS)
+                if disk.needs_migration:
+                    disk.save(disk.allowed)
+            except (OSError, ValidationError) as exc:
+                self.policy_problem = "Политика доступа недоступна или её формат не поддерживается. Удалённые разрешения закрыты."
+                logging.getLogger(__name__).warning("Access policy unavailable (%s)", type(exc).__name__)
+            else:
+                for index, grant in enumerate(GRANTS):
+                    self.permanent[index] = grant in disk.allowed
 
-    def write_policy(self, allowed):
+    def write_policy(self, allowed, reviewed=None):
         if self.policy_file:
-            document = GrantPolicy(allowed=[g for g in GRANTS if g in allowed])
-            atomic_write(self.policy_file, document.model_dump_json(indent=2).encode())
+            if self.policy_problem:
+                raise ValueError("policy_unavailable")
+            disk = PolicyFiles(self.policy_file, GRANTS)
+            # The only addition may come from this explicit local decision.
+            allowed = disk.save(allowed & (disk.allowed | {reviewed}), reviewed)
         for index, grant in enumerate(GRANTS):
             self.permanent[index] = grant in allowed
 
@@ -65,7 +70,7 @@ class LocalAccess:
                 self.set_grant(grant, False)
                 allowed.discard(grant)
                 self.permanent[GRANTS.index(grant)] = False
-            self.write_policy(allowed)
+            self.write_policy(allowed, grant if scope == "always" else None)
             self.set_grant(grant, scope != "denied")
 
     def revoke_policy(self, module=None):
@@ -99,6 +104,8 @@ class LocalAccess:
                     self.state[i] = 0
 
     def set_grant(self, grant: Grant, enabled: bool):
+        if grant not in OWNERS or (enabled and self.policy_problem):
+            raise ValueError("permission_denied")
         with self.state.get_lock():
             self.state[0] += 1
             self.state[1 + GRANTS.index(grant)] = int(
@@ -109,7 +116,7 @@ class LocalAccess:
         with self.state.get_lock():
             self.state[0] += 1
             for i, g in enumerate(GRANTS, 1):
-                self.state[i] = int(g in grants and self.enabled(OWNERS[g]))
+                self.state[i] = int(not self.policy_problem and g in grants and self.enabled(OWNERS[g]))
 
     def invalidate_tickets(self):
         """Invalidate outstanding calls after a local disclosure policy was narrowed."""
@@ -120,7 +127,8 @@ class LocalAccess:
         with self.state.get_lock():
             current = self.state[0]
             if (
-                not self.enabled(OWNERS[grant])
+                grant not in OWNERS
+                or not self.enabled(OWNERS[grant])
                 or not self.state[1 + GRANTS.index(grant)]
                 or (epoch is not None and current != epoch)
             ):
