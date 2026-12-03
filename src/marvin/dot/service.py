@@ -228,6 +228,11 @@ class Service:
             if updated.rule != old.rule or old.monitoring != updated.monitoring:
                 put(db, "rule_state", {})
                 db.execute("DELETE FROM alerts")
+            if (not updated.briefing or updated.frequency == "new") and (
+                old.briefing != updated.briefing or old.frequency != updated.frequency
+            ):
+                db.execute("""UPDATE briefing_requests SET state='cancelled' WHERE trigger='startup'
+                              AND state IN ('waiting','retry')""")
             put(db, "preferences", updated.model_dump())
             return bool(set(old.allowed) - set(updated.allowed)) or (
                 old.monitoring and not updated.monitoring
@@ -297,7 +302,7 @@ class Service:
             )
         )
 
-    def publish(self, report, check):
+    def publish(self, report, check, correlate=None):
         # Optional display fields must not consume legacy text reports' byte budget.
         unused = {
             i: {name for name in ("rich_response", "links") if not getattr(card, name)}
@@ -340,6 +345,8 @@ class Service:
                     ),
                 )
                 prune(db)
+            if correlate:
+                correlate(db, report.briefing_id, bool(old))
             return Published(briefing_id=report.briefing_id, received_at=received)
 
         receipt = self.store.run(save)

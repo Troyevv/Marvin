@@ -779,6 +779,33 @@
           "title": "Comparison",
           "type": "object"
         },
+        "Correlation": {
+          "additionalProperties": false,
+          "properties": {
+            "request_id": {
+              "pattern": "^[A-Za-z0-9_-]{1,80}$",
+              "title": "Request Id",
+              "type": "string"
+            },
+            "device_id": {
+              "pattern": "^[A-Za-z0-9_-]{1,80}$",
+              "title": "Device Id",
+              "type": "string"
+            },
+            "reply_token": {
+              "pattern": "^[a-f0-9]{64}$",
+              "title": "Reply Token",
+              "type": "string"
+            }
+          },
+          "required": [
+            "request_id",
+            "device_id",
+            "reply_token"
+          ],
+          "title": "Correlation",
+          "type": "object"
+        },
         "Divider": {
           "additionalProperties": false,
           "properties": {
@@ -1265,6 +1292,17 @@
       "properties": {
         "report": {
           "$ref": "#/$defs/Report"
+        },
+        "correlation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Correlation"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -1293,6 +1331,70 @@
         "received_at"
       ],
       "title": "Published",
+      "type": "object"
+    }
+  },
+  "dot_acknowledge_briefing": {
+    "input": {
+      "$defs": {
+        "Correlation": {
+          "additionalProperties": false,
+          "properties": {
+            "request_id": {
+              "pattern": "^[A-Za-z0-9_-]{1,80}$",
+              "title": "Request Id",
+              "type": "string"
+            },
+            "device_id": {
+              "pattern": "^[A-Za-z0-9_-]{1,80}$",
+              "title": "Device Id",
+              "type": "string"
+            },
+            "reply_token": {
+              "pattern": "^[a-f0-9]{64}$",
+              "title": "Reply Token",
+              "type": "string"
+            }
+          },
+          "required": [
+            "request_id",
+            "device_id",
+            "reply_token"
+          ],
+          "title": "Correlation",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "correlation": {
+          "$ref": "#/$defs/Correlation"
+        }
+      },
+      "required": [
+        "correlation"
+      ],
+      "title": "dot_acknowledge_briefingArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "output": {
+      "additionalProperties": false,
+      "properties": {
+        "request_id": {
+          "pattern": "^[A-Za-z0-9_-]{1,80}$",
+          "title": "Request Id",
+          "type": "string"
+        },
+        "state": {
+          "title": "State",
+          "type": "string"
+        }
+      },
+      "required": [
+        "request_id",
+        "state"
+      ],
+      "title": "Response",
       "type": "object"
     }
   },

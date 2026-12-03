@@ -103,6 +103,7 @@ class RuntimePanel(QObject):
         self.dot_read_failed = False
         self.dot_saving = False
         self.dot_sending = False
+        self.last_briefing_notice = ""
         self.snapshot, self.metrics, self.recent = {}, {}, []
         self.dialog, self.message, self.capture_request = {}, {}, None
         self.resume_stream = True
@@ -707,6 +708,16 @@ class RuntimePanel(QObject):
             )
 
     def events(self, data):
+        receipt = data.get("briefing_ready")
+        if receipt and not self.prefs.dnd:
+            if self.last_briefing_notice != receipt["id"]:
+                self.last_briefing_notice = receipt["id"]
+                reading = (self.window.isVisible() and not self.window.windowState() & Qt.WindowMinimized
+                           and self.window.property("page") == "briefing" and not self.window.property("selectedBriefing"))
+                if not reading:
+                    self.info.emit("Dot · Брифинг готов. Его можно открыть с обзора системы.")
+            self.request("dot_panel", {"action":"briefing_noticed","key":receipt["id"]},
+                         key="briefing-noticed", trusted=True)
         if self.follow_id and self.dialog.get("kind") == "result":
             oid = self.follow_id
 

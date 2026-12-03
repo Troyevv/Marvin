@@ -23,5 +23,14 @@ SCHEMA = (
             "ALTER TABLE requests ADD COLUMN notice TEXT",
             "UPDATE requests SET notice='history' WHERE state='answered'",
         ),
+        (
+            """CREATE TABLE briefing_requests (
+               id TEXT PRIMARY KEY, created REAL NOT NULL, expires REAL NOT NULL, state TEXT NOT NULL,
+               day TEXT NOT NULL, trigger TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
+               max_attempts INTEGER NOT NULL, retry_at REAL NOT NULL, receiver TEXT, token_hash TEXT,
+               published_id TEXT, notify INTEGER NOT NULL DEFAULT 0)""",
+            """CREATE UNIQUE INDEX one_briefing_request ON briefing_requests ((1))
+               WHERE state IN ('waiting','sending','retry','delivered','running')""",
+        ),
     ),
 )

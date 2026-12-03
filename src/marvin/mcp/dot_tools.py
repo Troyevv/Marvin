@@ -22,6 +22,7 @@ from marvin.dot.contracts import (
     VisionInfo,
 )
 from marvin.dot.events import Response
+from marvin.dot.generation import Correlation
 from marvin.dot.vision import DotVisionProvider
 
 from .probe import READ, WRITE
@@ -62,9 +63,18 @@ def register(mcp, service, requests, probe):
         return await asyncio.to_thread(service.status)
 
     @mcp.guarded("dot_publish", annotations=WRITE)
-    async def dot_publish_briefing(report: Report) -> Published:
+    async def dot_publish_briefing(report: Report, correlation: Correlation | None = None) -> Published:
         """Publish one versioned report using its stable briefing_id. Provide only approved categories."""
-        return await asyncio.to_thread(service.publish, report, guard("dot_publish"))
+        correlate = None
+        if correlation is not None:
+            def correlate(db, briefing_id, already_published):
+                requests.briefings.complete(db, correlation, briefing_id, already_published)
+        return await asyncio.to_thread(service.publish, report, guard("dot_publish"), correlate)
+
+    @mcp.guarded("dot_events", annotations=WRITE)
+    async def dot_acknowledge_briefing(correlation: Correlation) -> Response:
+        """Optionally confirm actual start of work on a marvin.briefing.requested event."""
+        return await asyncio.to_thread(requests.briefings.acknowledge, correlation)
 
     @mcp.guarded("dot_events", annotations=WRITE)
     async def dot_acknowledge_request(

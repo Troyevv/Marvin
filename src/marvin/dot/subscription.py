@@ -9,8 +9,8 @@ from marvin.core.config import atomic_write
 
 
 class SubscriptionFile:
-    def __init__(self, directory):
-        self.path = directory / "dot-subscription.bin"
+    def __init__(self, directory, *, briefing=False):
+        self.path = directory / ("dot-briefing-subscription.bin" if briefing else "dot-subscription.bin")
 
     def clear(self):
         self.path.unlink(missing_ok=True)
@@ -32,7 +32,7 @@ class SubscriptionFile:
             )
         atomic_write(self.path, raw)
 
-    def load(self):
+    def load(self, *, keep_expired=False):
         if not self.path.exists():
             return None
         if self.path.stat().st_size > 16384:
@@ -47,7 +47,7 @@ class SubscriptionFile:
             except pywintypes.error as exc:
                 raise ValueError("unreadable_subscription") from exc
         document = json.loads(raw)
-        if document["expires"] <= time.time():
+        if not keep_expired and document["expires"] <= time.time():
             self.clear()
             return None
         document["key"] = base64.b64decode(document["key"], validate=True)

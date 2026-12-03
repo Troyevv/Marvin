@@ -16,6 +16,7 @@ import tempfile
 import threading
 import time
 from contextlib import closing
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -28,6 +29,7 @@ from marvin.core.config import prepare_profile
 from marvin.core.history import History
 from marvin.core.storage import Store
 from marvin.dot.events import NAME
+from marvin.dot.generation import BRIEFING
 from marvin.mcp.access import LocalAccess
 
 EDITOR_TITLE = "Marvin acceptance editor"
@@ -61,7 +63,9 @@ async def exercise(profile, name, out):
     prepare_profile(profile)
     with closing(Store(profile, "core")) as core:
         core.run(lambda db: db.execute("INSERT INTO module_policy VALUES ('dot',1)"))
-    LocalAccess(profile).set_policy("dot_events", "always")
+    access = LocalAccess(profile)
+    for scope in ("dot_events", "dot_publish"):
+        access.set_policy(scope, "always")
     (profile / "appearance.json").write_text(
         json.dumps(
             {
@@ -157,10 +161,9 @@ async def exercise(profile, name, out):
                     matches = []
 
                     def collect(hwnd, _):
-                        if (
-                            gui.IsWindowVisible(hwnd)
-                            and gui.GetWindowText(hwnd).startswith(title)
-                        ):
+                        if gui.IsWindowVisible(hwnd) and gui.GetWindowText(
+                            hwnd
+                        ).startswith(title):
                             matches.append(hwnd)
 
                     gui.EnumWindows(collect, None)
@@ -298,9 +301,102 @@ async def exercise(profile, name, out):
                 <= entry["answered_at"]
             )
             assert history.page(kind="message")["counts"]["message"] == 1
+            # The second automation uses its own recipient. The boot-time request
+            # was persisted before registration; there is no manual request or schedule.
+            await panel("settings", allowed=["system"])
+            generation = requests.briefings
+            received = {}
+
+            def briefing_recipient(sub, event, key, check):
+                check()
+                if "challenge" in event:
+                    return 200, json.dumps({"challenge": event["challenge"]}).encode()
+                assert event["name"] == BRIEFING
+                received.update(event["data"])
+                return 202, b""
+
+            generation.sender = briefing_recipient
+            briefing_url = "https://example.org/briefing-acceptance"
+            registration = asyncio.create_task(
+                requests.rpc(
+                    "events/subscribe",
+                    {
+                        "name": BRIEFING,
+                        "delivery": {
+                            "mode": "webhook",
+                            "url": briefing_url,
+                            "secret": "whsec_"
+                            + base64.b64encode(os.urandom(32)).decode(),
+                        },
+                    },
+                )
+            )
+            await until(
+                lambda: generation.pending_url == briefing_url, "briefing consent"
+            )
+            await panel("approve_briefing", briefing_url)
+            await registration
+            await until(lambda: received, "automatic startup event")
+            received.pop("expires_at")
+            now = datetime.now(UTC)
+            report = {
+                "version": 1,
+                "briefing_id": "desktop-acceptance",
+                "generated_at": now.isoformat(),
+                "valid_until": (now + timedelta(hours=1)).isoformat(),
+                "timezone": "UTC",
+                "cards": [
+                    {
+                        "category": "system",
+                        "title": "Проверка доставки",
+                        "text": "Сводка получена после ухода с экрана ожидания.",
+                        "provenance": "local_test",
+                        "observed_at": now.isoformat(),
+                        "event_ids": [],
+                    }
+                ],
+            }
+            async with httpx.AsyncClient(
+                base_url=f"http://127.0.0.1:{port}",
+                trust_env=False,
+                headers={"Accept": "application/json, text/event-stream"},
+            ) as client:
+                for tool, fields in (
+                    ("dot_acknowledge_briefing", {}),
+                    ("dot_publish_briefing", {"report": report}),
+                ):
+                    result = await client.post(
+                        "/mcp",
+                        json={
+                            "jsonrpc": "2.0",
+                            "id": 3,
+                            "method": "tools/call",
+                            "params": {
+                                "name": tool,
+                                "arguments": {"correlation": received, **fields},
+                            },
+                        },
+                    )
+                    result.raise_for_status()
+                    assert not result.json()["result"].get("isError"), tool
+            await until(
+                lambda: not generation.notice(), "panel handled the ready notification"
+            )
+            assert generation.snapshot()["state"] == "published"
+            assert (await panel("read"))["report"]["briefing_id"] == report[
+                "briefing_id"
+            ]
+            if NATIVE:
+                # The ready toast must not restore the main window or activate Marvin.
+                assert (
+                    all(focus_samples)
+                    and gui.IsIconic(center)
+                    and gui.GetForegroundWindow() == edit
+                )
             evidence = dict(
                 profile=name,
                 real_http_reply=True,
+                automatic_briefing_received=True,
                 submission_returned_before_webhook=True,
                 paint=saved["delivery"],
                 history_messages=1,

@@ -11,7 +11,7 @@ ColumnLayout {
     readonly property var chosen: prefs[key] || []
     readonly property var catalog: Object.keys(Categories.labels)
     readonly property var modes: ["daily", "always", "new"]
-    readonly property var frequencies: ["Раз в день", "Каждое открытие", "Только новый брифинг"]
+    readonly property var frequencies: ["Раз в день", "Каждый полный запуск", "Только новый брифинг"]
     spacing: 16
     DotHeader {
         Layout.fillWidth: true
@@ -128,7 +128,7 @@ ColumnLayout {
             SettingRow {
                 visible: !page.accessPage
                 Layout.fillWidth: true
-                title: "Ожидание публикации, с"
+                title: "Ожидание на экране запуска, с"
                 DotNumber {
                     label: "Ожидание публикации в секундах"
                     from: 0
@@ -136,6 +136,33 @@ ColumnLayout {
                     value: page.prefs.wait_seconds ?? 3
                     onValueModified: page.controller.save("wait_seconds", value)
                 }
+            }
+            SettingRow {
+                visible: !page.accessPage; Layout.fillWidth: true
+                title: "Срок запроса брифинга, с"
+                DotNumber { label: "Срок запроса"; from: 30; to: 900; value: page.prefs.generation_timeout ?? 180
+                    onValueModified: page.controller.save("generation_timeout", value) }
+            }
+            SettingRow {
+                visible: !page.accessPage; Layout.fillWidth: true
+                title: "Повторные попытки доставки"
+                DotNumber { label: "Повторные попытки"; from: 0; to: 2; value: page.prefs.generation_retries ?? 2
+                    onValueModified: page.controller.save("generation_retries", value) }
+            }
+            Txt { visible: !page.accessPage; Layout.fillWidth: true; strong: true; text: "Подписка на формирование брифинга" }
+            Txt { visible: !page.accessPage; Layout.fillWidth: true
+                text: panel.dot.briefing_subscription?.pending_url || (panel.dot.briefing_subscription?.subscribed
+                      ? "Получатель · " + panel.dot.briefing_subscription.receiver_host
+                      : "В Dot выберите событие marvin.briefing.requested. Здесь появится адрес для подтверждения.") }
+            MarvinButton {
+                visible: !page.accessPage && !!panel.dot.briefing_subscription?.pending_url
+                text: "Разрешить получение запросов брифинга"; glyph: "shield-check"
+                onClicked: panel.dotAction("approve_briefing", panel.dot.briefing_subscription.pending_url, {})
+            }
+            MarvinButton {
+                visible: !page.accessPage && !!panel.dot.briefing_subscription?.approved
+                text: "Отозвать подписку на брифинги"
+                onClicked: panel.dotAction("forget_briefing", "", {})
             }
             MarvinButton {
                 visible: !page.accessPage

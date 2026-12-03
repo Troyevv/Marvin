@@ -79,7 +79,8 @@ class PanelRead(RetryComponent):
 class DotCommand(RetryComponent):
     op: Literal["dot_panel"]
     action: Literal[
-        "read", "settings", "test", "seen", "request", "cancel", "approve_callback", "request_history"
+        "read", "settings", "test", "seen", "request", "cancel", "approve_callback", "request_history",
+        "refresh_briefing", "approve_briefing", "forget_briefing", "briefing_noticed"
     ]
     key: str = Field("", max_length=2048)
     changes: dict = Field(default_factory=dict)

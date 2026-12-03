@@ -66,6 +66,7 @@ ApplicationWindow {
         startupDeadline.restart();
     }
     function finishWaiting() {
+        if (page !== "briefing") return;
         waitingBriefing = false;
         waitDeadline.stop();
         if (panel.dot.report) {

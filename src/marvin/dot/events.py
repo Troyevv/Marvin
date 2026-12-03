@@ -127,8 +127,9 @@ def post(sub, body, event_id, check, route=None):
         return response.status, response.read(4097)
 
 
-class Requests:
-    def __init__(self, service, check, sender=None):
+class EventSubscription:
+    def __init__(self, service, check, name, sender=None):
+        self.name = name
         self.service, self.check = service, check
         self.route = Route
         self.sender = sender or self.send_callback
@@ -143,28 +144,35 @@ class Requests:
         self.approved_url = ""
         self.pending_url = ""
         self.candidate_epoch = None
-        self.file = SubscriptionFile(service.store.path.parent)
+        self.file = SubscriptionFile(service.store.path.parent, briefing=name != NAME)
         # Restore the leased identity, but require local consent to resume on this device.
         try:
-            self.parked = self.file.load()
+            self.parked = self.file.load(keep_expired=name != NAME)
         except (OSError, ValueError, TypeError, KeyError):
             self.parked = None
             service.record("subscription.unreadable", "local")
-        if self.parked:
+        if self.parked and name == NAME:
             self.pending_url = self.parked["url"]
 
-        # In-flight questions are never resent on a new runtime session.
-        def startup(db):
-            db.execute(
-                """UPDATE requests SET notice='popup',state=CASE WHEN expires<=? THEN 'expired' ELSE 'interrupted' END
-                       WHERE state IN ('pending','sent','running')""",
-                (time.time(),),
-            )
+        def identity(db):
             device = get(db, "device") or uuid4().hex
             put(db, "device", device)
             return device
 
-        self.device = service.store.run(startup)
+        self.device = service.store.run(identity)
+
+    def resume_briefing_consent(self):
+        # Only the independently approved briefing recipient can resume automatically.
+        if self.name == NAME or not self.parked:
+            return
+        saved = self.parked
+        epoch = self.check("dot_events")
+        self.approved_url = saved["url"]
+        self.candidate_epoch = epoch
+        self.pending_url = ""
+        if saved["expires"] > time.time():
+            self.sub = Subscription(**saved, epoch=epoch)
+        self.parked = None
 
     def send_callback(self, sub, body, event_id, check):
         return post(sub, body, event_id, check, self.route())
@@ -174,7 +182,7 @@ class Requests:
         self.diagnostics.appendleft(
             {"at": datetime.now(UTC).isoformat(), "stage": stage, "detail": detail}
         )
-        logging.getLogger(__name__).info("Dot MCP Events %s %s", stage, detail)
+        logging.getLogger(__name__).info("Dot MCP Events %s %s %s", self.name, stage, detail)
 
     def approve(self, url):
         if not url or url != self.pending_url:
@@ -206,7 +214,8 @@ class Requests:
         if method == "events/list":
             self.trace("catalog.returned")
             return {"events": [DEFINITION]}
-        if params.get("name") != NAME or params.get("arguments", {}) != {}:
+        self.resume_briefing_consent()
+        if params.get("name") != self.name or params.get("arguments", {}) != {}:
             self.trace("invalid.event_or_arguments")
             raise ValueError("invalid_argument")
         delivery = params.get("delivery")
@@ -226,7 +235,7 @@ class Requests:
             self.approval_changed.set()
         async with self.lock:
             if method == "events/unsubscribe":
-                if (self.sub and self.sub.url == url) or (
+                if self.approved_url == url or (self.sub and self.sub.url == url) or (
                     self.parked and self.parked["url"] == url
                 ):
                     self.reset()
@@ -269,7 +278,7 @@ class Requests:
             expires = time.time() + min(3_600_000, ttl or 3_600_000) / 1000
             sid = (
                 "sub_"
-                + hashlib.sha256((self.device + NAME + url).encode()).hexdigest()[:32]
+                + hashlib.sha256((self.device + self.name + url).encode()).hexdigest()[:32]
             )
             sub = Subscription(sid, url, key, epoch, expires)
             old = self.sub
@@ -371,6 +380,43 @@ class Requests:
             self.file.clear()
         self.approved_url = self.pending_url = ""
         self.tokens.clear()
+
+    def describe(self):
+        status = {"pending_url": self.pending_url, "subscribed": False, "approved": bool(self.approved_url or self.parked)}
+        try:
+            self.authorize(self.sub)
+        except ValueError:
+            pass
+        else:
+            status.update(subscribed=True, receiver_host=urlsplit(self.sub.url).hostname)
+        return status
+
+
+class Requests(EventSubscription):
+    def __init__(self, service, check, sender=None):
+        super().__init__(service, check, NAME, sender)
+        from .generation import BriefingRequests
+        self.briefings = BriefingRequests(service, check, sender)
+        # In-flight questions are never resent on a new runtime session.
+        def startup(db):
+            db.execute(
+                """UPDATE requests SET notice='popup',state=CASE WHEN expires<=? THEN 'expired' ELSE 'interrupted' END
+                       WHERE state IN ('pending','sent','running')""",
+                (time.time(),),
+            )
+
+        service.store.run(startup)
+
+    async def rpc(self, method, params):
+        from .generation import BRIEFING, BRIEFING_EVENT
+        if method == "events/list":
+            result = await super().rpc(method, params)
+            result["events"].append(BRIEFING_EVENT)
+            return result
+        if params.get("name") == BRIEFING:
+            self.briefings.trace(method)
+            return await self.briefings.rpc(method, params)
+        return await super().rpc(method, params)
 
     async def submit(self, question):
         sub = self.sub
@@ -533,6 +579,7 @@ class Requests:
         return Response(request_id=key, state=state)
 
     async def close(self):
+        self.briefings.reset(forget=False)
         self.reset(forget=False)
         if self.jobs:
             await asyncio.gather(*self.jobs, return_exceptions=True)
