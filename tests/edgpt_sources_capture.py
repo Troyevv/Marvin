@@ -14,6 +14,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+from PySide6.QtGui import QFont, QRawFont
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 from control_center_capture import visual_item
@@ -164,6 +165,12 @@ def main():
     args = parser.parse_args()
     args.out.mkdir(exist_ok=True, parents=True)
     app = QApplication([])
+    family = "Segoe UI" if sys.platform == "win32" else "Liberation Sans"
+    face = QRawFont.fromFont(QFont(family, 15))
+    if not face.isValid() or not all(
+        face.supportsCharacter(ord(c)) for c in "ЖурналEDGPT0123456789"
+    ):
+        raise RuntimeError(f"Недоступны глифы {family} в Qt {app.platformName()}")
     with tempfile.TemporaryDirectory(prefix="Marvin-EDGPT-") as tmp:
         root = Path(tmp)
         states_by_phase = states(root)
