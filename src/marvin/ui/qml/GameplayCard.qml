@@ -14,6 +14,7 @@ Rectangle {
                                  hud.tone === "success" ? (Theme.warm ? "#aed394" : "#80d9ba") : (Theme.warm ? "#ffab55" : "#7bc9fc")
     readonly property color dim: Theme.warm ? "#aa9e8e" : "#a1b5c5"
     readonly property string digits: Qt.platform.os === "windows" ? "Bahnschrift" : Theme.family
+    FontMetrics { id: heroMetrics; font: hero.font }
     implicitHeight: body.implicitHeight + 22
     radius: Theme.warm ? 5 : 10
     border.color: Qt.tint(Theme.border, Qt.rgba(ink.r, ink.g, ink.b, .28))
@@ -44,8 +45,9 @@ Rectangle {
                     maximumLineCount: 2; elide: Text.ElideRight }
                 RowLayout {
                     visible: !!card.hud.value; Layout.fillWidth: true; spacing: 5
-                    Txt { objectName: "gameplayHeroValue"; text: card.hud.value || ""; size: card.hud.kind==="rank" ? 25 : text.length>10 ? 25 : 36; strong:true
-                        Layout.maximumWidth: Math.max(90,body.width*.53); fontSizeMode:Text.Fit; minimumPixelSize:15; maximumLineCount:1
+                    Txt { id: hero; objectName: "gameplayHeroValue"; text: card.hud.value || ""; size: card.hud.kind==="rank" ? 25 : text.length>10 ? 25 : 36; strong:true
+                        Layout.preferredWidth: Math.min(Math.ceil(heroMetrics.advanceWidth(text))+2, body.width*.58)
+                        wrapMode:Text.NoWrap; fontSizeMode:Text.HorizontalFit; minimumPixelSize:15; maximumLineCount:1
                         font.family: card.digits; color: card.ink; font.letterSpacing: -.8 }
                     Txt { text: card.hud.unit || ""; size: 16; color: card.dim; Layout.alignment: Qt.AlignBaseline }
                     Txt { Layout.fillWidth:true; horizontalAlignment: Text.AlignRight; text: card.hud.caption || ""; size: 10

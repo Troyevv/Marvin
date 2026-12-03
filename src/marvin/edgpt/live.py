@@ -197,7 +197,7 @@ class Cockpit:
                 site = json.loads(visit[0]) if visit else {}
                 if site.get("Docked") and site.get("StationName"):
                     data["observed_handover"] = site["StationName"]
-            card = mission_card(c["object"], data, action, d.get("previous_progress"))
+            card = mission_card(data, action, d.get("previous_progress"))
         elif section == "routes":
             # Replacement and clearing record an end for the old revision as well.
             status = d.get("status")
@@ -232,8 +232,8 @@ class Cockpit:
                 (*base, c["session"], c["ordering"]),
             ).fetchone()
             (credits,) = db.execute(
-                "SELECT sum(amount) FROM ledger WHERE edition=? AND scope=? AND session=? AND seq<=?",
-                (*base, c["session"], c["revision"]),
+                "SELECT sum(amount) FROM ledger l JOIN journal_order j ON j.seq=l.seq WHERE edition=? AND scope=? AND session=? AND j.ordering<=?",
+                (*base, c["session"], c["ordering"]),
             ).fetchone()
             card = Card(
                 "commander",
@@ -335,7 +335,7 @@ class Cockpit:
             source = self.module.game.provenance(db, seq)
             if not source:
                 continue
-            mission = mission_card(key, data)
+            mission = mission_card(data)
             mission.detail = "Указанный срок истёк · исход миссии пока неизвестен"
             mission.instrument.state = "Срок истёк · исход неизвестен"
             mission.instrument.tone = "caution"
@@ -434,7 +434,7 @@ class Cockpit:
         missions = []
         for key, raw in rows[:6]:
             data = json.loads(raw)
-            card = mission_card(key, data)
+            card = mission_card(data)
             try:
                 if (
                     data.get("status") == "active"

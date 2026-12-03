@@ -29,6 +29,9 @@ class Gameplay:
             m.get("name") == "edgpt" and m.get("collecting")
             for m in p.snapshot.get("modules", ())
         )
+        if not p.snapshot:
+            # During startup the first status reply can trail panel IPC readiness.
+            running = True
         if not running:
             self.clear()
             self.revision = -1

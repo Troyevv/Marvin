@@ -127,7 +127,7 @@ ROUTE = {
 }
 
 
-def mission_card(key, data, action="", previous=None):
+def mission_card(data, action="", previous=None):
     progress = data.get("objective_progress") or {}
     title = mission_name(data) or (
         "Боевое задание" if data.get("KillCount") is not None else "Задание командира"

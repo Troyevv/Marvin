@@ -83,6 +83,7 @@ def capture(profile, output):
                 "target": "Epsilon Eridani",
             }
             p.gameplayChanged.emit()
+            p.window.resize(1920, 1080)
             p.window.go("modules", "edgpt", 7)
             QTest.qWait(250)
             detail = visual_item(p.window, "moduleDetail")
@@ -102,6 +103,11 @@ def capture(profile, output):
                 image = window.grabWindow()
                 assert not image.isNull()
                 assert image.save(str(output / f"{profile}-{name}.png"))
+            p.window.resize(860, 700)
+            QTest.qWait(180)
+            assert p.window.grabWindow().save(
+                str(output / f"{profile}-tracker-narrow.png")
+            )
             flight = Flight("runTest")
             try:
                 flight.setUp()
@@ -186,6 +192,12 @@ def capture(profile, output):
                     )
                     notice.presentGame(sample, 5000)
                     QTest.qWait(120)
+                    if sample["instrument"]["value"]:
+                        hero = visual_item(notice, "gameplayHeroValue")
+                        assert (
+                            not hero.property("truncated")
+                            and hero.width() >= hero.property("contentWidth") - 2
+                        ), (slug, hero.width(), hero.property("contentWidth"))
                     assert 85 < notice.height() <= 360, (slug, notice.height())
                     assert notice.grabWindow().save(
                         str(output / f"{profile}-{slug}.png")

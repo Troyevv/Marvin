@@ -74,7 +74,13 @@ def mission_name(d):
 def mission_goal(d):
     target_type = name(d.get("TargetType_Localised"))
     raw_type = str(d.get("TargetType") or "").strip("$;").casefold()
-    pirates = raw_type in {"pirate", "pirates", "missionutil_factiontag_pirate"}
+    pirates = raw_type in {
+        "pirate",
+        "pirates",
+        "пират",
+        "пираты",
+        "missionutil_factiontag_pirate",
+    }
     count = d.get("KillCount")
     if type(count) is int and count >= 0:
         goal = "Уничтожить пиратов" if pirates else "Уничтожить цели"

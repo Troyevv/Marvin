@@ -293,6 +293,50 @@ class Flight(unittest.TestCase):
             self.page()["cards"][0]["instrument"]["value"], "Название пока неизвестно"
         )
 
+    def test_unknown_game_tokens_and_ids_stay_out_of_player_fields(self):
+        self.append(
+            (
+                "MissionAccepted",
+                {
+                    "MissionID": 997117,
+                    "Name": "$Mission_Unknown_Internal;",
+                    "KillCount": 3,
+                    "TargetType": "$unknown_enum;",
+                    "Target": "$target_internal;",
+                    "DestinationStation": 91000,
+                },
+            ),
+            ("MaterialCollected", {"Name": "future_material_enum", "Count": 1}),
+            ("CodexEntry", {"Name": "$Codex_Entry_Internal;", "EntryID": 999179}),
+            (
+                "ScanOrganic",
+                {
+                    "Species": "$future_species;",
+                    "ScanType": "PrivateEnum",
+                    "Body": 1,
+                    "SystemAddress": 1,
+                },
+            ),
+        )
+        page = self.page()
+        self.assertEqual(page["dashboard"]["commander"], "Pilot")
+        self.assertEqual(page["dashboard"]["missions"][0]["instrument"]["value"], "?")
+        for card in page["cards"]:
+            visible = json.dumps(
+                [card[k] for k in ("title", "detail", "facts", "instrument")],
+                ensure_ascii=False,
+            )
+            for internal in [
+                "997117",
+                "91000",
+                "999179",
+                "$",
+                "future_material_enum",
+                "PrivateEnum",
+                "target_internal",
+            ]:
+                self.assertNotIn(internal, visible)
+
     def test_published_deadline_crossing_is_separate_from_failure(self):
         expiry = (self.clock + timedelta(seconds=5)).isoformat()
         self.append(("MissionAccepted", {"MissionID": 10, "Expiry": expiry}))

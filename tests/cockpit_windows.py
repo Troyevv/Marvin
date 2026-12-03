@@ -55,6 +55,38 @@ def until(check, timeout=30):
     raise AssertionError(f"Timed out: {check}")
 
 
+def observed_runtime():
+    """Observe the subscription handshake without substituting a producer or consumer."""
+    from unittest.mock import patch
+
+    from marvin import runtime
+
+    profile = Path(sys.argv[sys.argv.index("--profile") + 1])
+    dispatch = runtime.Management.dispatch
+
+    async def observe(manager, cmd):
+        value = await dispatch(manager, cmd)
+        if cmd.op == "edgpt_cockpit":
+            with (profile / "flight-trace.jsonl").open("a", encoding="utf-8") as file:
+                print(
+                    json.dumps(
+                        {
+                            "after": cmd.after,
+                            "revision": value["revision"],
+                            "cards": len(value["cards"]),
+                        }
+                    ),
+                    file=file,
+                )
+            if value.get("context") and cmd.after == value["revision"]:
+                (profile / "flight-ready").touch()
+        return value
+
+    del sys.argv[1]
+    with patch.object(runtime.Management, "dispatch", observe):
+        runtime.main()
+
+
 def exercise(root, profile_name, mode, output):
     import win32api
     import win32con
@@ -109,8 +141,8 @@ def exercise(root, profile_name, mode, output):
         proc = subprocess.Popen(
             [
                 sys.executable,
-                "-m",
-                "marvin",
+                __file__,
+                "runtime",
                 "--profile",
                 str(profile),
                 "--port",
@@ -135,8 +167,7 @@ def exercise(root, profile_name, mode, output):
                 )
 
             until(ready, 45)
-            # Let the UI subscribe to the initial revision, as in an already running game.
-            time.sleep(3)
+            until((profile / "flight-ready").exists, 45)
             marker = root / "clicked"
             peer = subprocess.Popen(
                 [sys.executable, __file__, "target", mode, str(marker)]
@@ -187,6 +218,21 @@ def exercise(root, profile_name, mode, output):
                 f"{profile_name} {mode}: Journal → local IPC → overlay; focus and click-through passed"
             )
         except Exception:
+            trace = profile / "flight-trace.jsonl"
+            if trace.exists():
+                print(trace.read_text(encoding="utf-8")[-900:])
+            import pysqlite3
+
+            db_path = profile / "edgpt.sqlite"
+            if db_path.exists():
+                with closing(pysqlite3.connect(str(db_path))) as db:
+                    print(
+                        "Observation and publication counts:",
+                        db.execute("SELECT count(*) FROM observations").fetchone(),
+                        db.execute(
+                            "SELECT count(*) FROM live_observations WHERE published=1"
+                        ).fetchone(),
+                    )
             log.flush()
             print(
                 (root / "runtime.log").read_text(encoding="utf-8", errors="replace")[
@@ -208,7 +254,9 @@ def exercise(root, profile_name, mode, output):
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "target":
+    if sys.argv[1] == "runtime":
+        observed_runtime()
+    elif sys.argv[1] == "target":
         target(sys.argv[2], Path(sys.argv[3]))
     else:
         dest = Path(sys.argv[1])
