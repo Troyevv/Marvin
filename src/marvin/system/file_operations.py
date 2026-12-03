@@ -139,6 +139,8 @@ class FileOperations:
 
     def inspect(self, plan):
         self.check("system_file_changes")
+        if plan.steps[0].method == "cleanup_batch":
+            self.check("system_file_metadata")
         root, token = self.scope.current()
         if token != plan.selection or str(root) != plan.scope:
             raise ValueError("permission_denied")
@@ -147,6 +149,8 @@ class FileOperations:
 
     def authorize(self, plan, epoch):
         self.check("system_file_changes", epoch)
+        if plan.steps[0].method == "cleanup_batch":
+            self.check("system_file_metadata", epoch)
         if self.scope.selection != plan.selection or str(self.scope.root) != plan.scope:
             raise ValueError("stale_target")
 

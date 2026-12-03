@@ -139,10 +139,9 @@ def register(gateway, ops, registry, probe, jobs):
     async def operations_cancel(operation_id: Id) -> Result[Operation]:
         """Stop future steps. Already applied effects remain visible."""
         epoch = probe.check("operations")
-        await anyio.to_thread.run_sync(ops.get, operation_id, True)
         return result(
             await anyio.to_thread.run_sync(
-                ops.cancel, operation_id, lambda: probe.check("operations", epoch)
+                ops.cancel, operation_id, lambda: probe.check("operations", epoch), True
             ),
             "operations",
         )

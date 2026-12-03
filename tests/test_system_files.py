@@ -4,6 +4,7 @@ import asyncio
 import base64
 from contextlib import ExitStack
 import json
+import multiprocessing
 import os
 from pathlib import Path
 import tempfile
@@ -21,14 +22,38 @@ from marvin.system.file_service import Files
 from marvin.system.file_scope import open_file
 
 
+def stop_writer_at_publication(root, profile, name, after, connection):
+    from marvin.system import atomic_text
+
+    fixture = FileTests()
+    fixture.bind_files(root, profile)
+    op = fixture.plan(Change(method="replace_text", path=name, text="after"), key=name)
+    fixture.ops.decide(op.plan.operation_id, op.digest, True)
+    connection.send(op.plan.operation_id)
+    connection.close()
+    publish = atomic_text.publish
+
+    def stop(*args):
+        if after:
+            publish(*args)
+        os._exit(91)
+
+    with patch.object(atomic_text, "publish", side_effect=stop):
+        fixture.ops.execute(fixture.ops.get(op.plan.operation_id).task_id)
+
+
 class FileTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         stack = self.enterContext(ExitStack())
         self.root = Path(stack.enter_context(tempfile.TemporaryDirectory())).resolve()
         profile = Path(stack.enter_context(tempfile.TemporaryDirectory())).resolve()
+        self.bind_files(self.root, profile)
+
+    def bind_files(self, root, profile):
+        self.root = root
         self.stores = {n: Store(profile, n) for n in ("core", "system")}
         for store in self.stores.values():
-            stack.callback(store.close)
+            self.addCleanup(store.close)
         access = self.access = LocalAccess()
         self.grants = {
             "operations",
@@ -172,33 +197,39 @@ class FileTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(path.read_bytes(), b"safe")
 
     def test_replace_recovery_on_both_sides_of_publication(self):
-        from marvin.system import atomic_text
-
+        context = multiprocessing.get_context("spawn")
         for after in (False, True):
             name = f"crash-{after}.txt"
             path = self.root / name
             path.write_bytes(b"before")
             if os.name != "nt":
                 path.chmod(0o640)
-            op = self.plan(
-                Change(method="replace_text", path=name, text="after"), key=name
+            reader, writer = context.Pipe(duplex=False)
+            child = context.Process(
+                target=stop_writer_at_publication,
+                args=(
+                    self.root,
+                    self.stores["system"].path.parent,
+                    name,
+                    after,
+                    writer,
+                ),
             )
-            self.ops.decide(op.plan.operation_id, op.digest, True)
-            publish = atomic_text.publish
-
-            def interrupt(*args):
-                if after:
-                    publish(*args)
-                raise SystemExit(90)
-
-            task = self.ops.get(op.plan.operation_id).task_id
-            with (
-                patch.object(atomic_text, "publish", side_effect=interrupt),
-                self.assertRaises(SystemExit),
-            ):
-                self.ops.execute(task)
+            child.start()
+            writer.close()
+            try:
+                child.join(30)
+                self.assertEqual(child.exitcode, 91)
+                oid = reader.recv()
+            finally:
+                reader.close()
+                if child.is_alive():
+                    child.kill()
+                    child.join()
+                child.close()
+            task = self.ops.get(oid).task_id
             self.ops.recover()
-            recovered = self.ops.get(op.plan.operation_id)
+            recovered = self.ops.get(oid)
             self.assertEqual(
                 recovered.steps, ["observed_after" if after else "observed_before"]
             )
@@ -207,7 +238,7 @@ class FileTests(unittest.IsolatedAsyncioTestCase):
             self.ops.execute(task)
             if after:
                 rollback = self.ops.rollback(
-                    op.plan.operation_id, "restore", self.access.require("operations")
+                    oid, "restore", self.access.require("operations")
                 )
                 self.assertEqual(self.run_plan(rollback).state, "succeeded")
                 self.assertEqual(path.read_bytes(), b"before")
@@ -294,19 +325,31 @@ class FileTests(unittest.IsolatedAsyncioTestCase):
     def test_native_short_name_boundary(self):
         import win32api
 
-        protected = self.root / "Protected fixture directory"
-        protected.mkdir()
-        target = protected / "original.txt"
-        target.write_bytes(b"fixture")
-        self.files.scope.protected.add(protected)
-        alias = Path(win32api.GetShortPathName(str(protected))).name
-        if alias.casefold() == protected.name.casefold():
-            self.skipTest("volume did not allocate an 8.3 alias")
-        with self.assertRaises(ValueError):
-            self.plan(Change(method="delete", path=str(Path(alias) / target.name)))
-        with self.assertRaises(ValueError):
-            self.files.scope.select(str(self.root / alias))
-        self.assertEqual(target.read_bytes(), b"fixture")
+        roots = [self.root]
+        local = os.environ.get("LOCALAPPDATA")
+        if local and Path(local).drive != self.root.drive:
+            roots.append(
+                Path(
+                    self.enterContext(tempfile.TemporaryDirectory(dir=local))
+                ).resolve()
+            )
+        for root in roots:
+            protected = root / "Protected fixture directory"
+            protected.mkdir()
+            target = protected / "original.txt"
+            target.write_bytes(b"fixture")
+            self.files.scope.protected.add(protected)
+            alias = Path(win32api.GetShortPathName(str(protected))).name
+            if alias.casefold() == protected.name.casefold():
+                continue
+            self.files.scope.select(str(root))
+            with self.assertRaises(ValueError):
+                self.plan(Change(method="delete", path=str(Path(alias) / target.name)))
+            with self.assertRaises(ValueError):
+                self.files.scope.select(str(root / alias))
+            self.assertEqual(target.read_bytes(), b"fixture")
+            return
+        self.skipTest("tested volumes did not allocate an 8.3 alias")
 
     @unittest.skipIf(
         os.name == "nt", "physical high-entry-count regression runs in Linux CI"

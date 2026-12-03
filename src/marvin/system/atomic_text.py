@@ -30,6 +30,48 @@ def same_object(a, b):
     return (a.device, a.inode) == (b.device, b.inode)
 
 
+def windows_security(stream):
+    import msvcrt
+    import win32security as security
+
+    flags = (
+        security.DACL_SECURITY_INFORMATION
+        | security.OWNER_SECURITY_INFORMATION
+        | security.GROUP_SECURITY_INFORMATION
+    )
+    return security.GetKernelObjectSecurity(
+        msvcrt.get_osfhandle(stream.fileno()), flags
+    )
+
+
+def copy_windows_security(target, original):
+    import msvcrt
+    import win32security as security
+
+    current = windows_security(target)
+    if (
+        str(current.GetSecurityDescriptorOwner()),
+        str(current.GetSecurityDescriptorGroup()),
+    ) != (
+        str(original.GetSecurityDescriptorOwner()),
+        str(original.GetSecurityDescriptorGroup()),
+    ):
+        raise ValueError("metadata_unavailable")
+    flags = security.DACL_SECURITY_INFORMATION
+
+    def dacl(descriptor):
+        return security.ConvertSecurityDescriptorToStringSecurityDescriptor(
+            descriptor, 1, flags
+        )
+
+    if dacl(current) != dacl(original):
+        security.SetKernelObjectSecurity(
+            msvcrt.get_osfhandle(target.fileno()), flags, original
+        )
+        if dacl(windows_security(target)) != dacl(original):
+            raise ValueError("metadata_unavailable")
+
+
 def replace(store, plan, index, path, source, data, authorize):
     step = plan.steps[index]
     original = source.read(65537)
@@ -42,15 +84,13 @@ def replace(store, plan, index, path, source, data, authorize):
     staged = None
     prepared = False
     try:
-        with open_file(stage, create=True, write=True) as target:
+        original_security = windows_security(source) if os.name == "nt" else None
+        with open_file(
+            stage, create=True, write=True, security_access=os.name == "nt"
+        ) as target:
             staged = stream_identity(target)
             if os.name == "nt":
-                import win32security as security
-
-                flags = security.DACL_SECURITY_INFORMATION
-                security.SetFileSecurity(
-                    str(stage), flags, security.GetFileSecurity(str(path), flags)
-                )
+                copy_windows_security(target, original_security)
             else:
                 st = os.fstat(source.fileno())
                 os.fchown(target.fileno(), st.st_uid, st.st_gid)
@@ -97,10 +137,15 @@ def replace(store, plan, index, path, source, data, authorize):
             with open_file(backup) as old:
                 if old.read(65537) != original:
                     raise ValueError("needs_review")
-        actual = file_info(path)
-        if not same_object(actual, staged):
-            raise ValueError("needs_review")
-        return actual
+        with open_file(path, security_access=os.name == "nt") as saved:
+            if (
+                not same_object(stream_identity(saved), staged)
+                or saved.read(65537) != data
+            ):
+                raise ValueError("needs_review")
+            if os.name == "nt":
+                copy_windows_security(saved, original_security)
+            return stream_identity(saved)
     finally:
         if (
             not prepared

@@ -190,12 +190,12 @@ class Jobs:
     def remote_page(self, cursor, limit, include_operations):
         def select(db):
             rows = db.execute(
-                "SELECT rowid,id,kind,state,checkpoint,updated FROM jobs WHERE owner=? AND rowid>? AND (request_key LIKE 'mcp-%' OR (? AND EXISTS (SELECT 1 FROM operations o WHERE o.task_id=jobs.id AND o.owner=?))) ORDER BY rowid LIMIT ?",
+                "SELECT j.rowid,j.id,j.kind,j.state,j.checkpoint,j.updated,o.id AS operation_id FROM jobs j LEFT JOIN operations o ON o.task_id=j.id AND o.owner=? WHERE j.owner=? AND j.rowid>? AND (j.request_key LIKE 'mcp-%' OR (? AND o.id IS NOT NULL)) ORDER BY j.rowid LIMIT ?",
                 (
+                    self.operations.profile,
                     self.owner,
                     cursor,
                     include_operations,
-                    self.operations.profile,
                     limit + 1,
                 ),
             ).fetchall()
@@ -203,8 +203,10 @@ class Jobs:
                 "items": [
                     {k: r[k] for k in ("id", "kind", "state", "checkpoint", "updated")}
                     for r in rows[:limit]
-                    if r["kind"] != "operation" or self.operations.can_inspect(
-                        self.operations._view(db, self.linked_operation(r["id"])[0]))
+                    if r["kind"] != "operation" or (
+                        r["operation_id"] and include_operations
+                        and self.operations.can_inspect(self.operations._view(db, r["operation_id"]))
+                    )
                 ],
                 "next_cursor": rows[limit - 1][0] if len(rows) > limit else None,
             }
@@ -257,9 +259,7 @@ class Jobs:
                         raise ValueError("permission_denied")
                     operation_access()
 
-            if remote:
-                self.operations.get(linked[0], remote=True)
-            self.operations.cancel(linked[0], check)
+            self.operations.cancel(linked[0], check, remote=remote)
             return self.get(job_id, remote, operation_access)
 
         def update(db):

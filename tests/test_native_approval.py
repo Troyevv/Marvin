@@ -36,14 +36,29 @@ def operate_panel(channel, access, profile, focus, shutdown, token, opened=None)
             result.extend(text_tree(child))
         return result
 
+    grant_stage = "navigate"
+
     def tick():
+        nonlocal grant_stage
         if not panel.snapshot or panel.busy:
             return
         if not any(g["name"] == "operations" and g["enabled"] for g in panel.flags):
-            panel.window.go("settings", "", 1)
-            click(panel.window, "grant-operations")
-            click(panel.window, "grant-operations-option-1")
+            # Navigation, popup layout and the access snapshot settle on separate Qt turns.
+            if grant_stage == "navigate":
+                panel.window.showNormal()
+                panel.window.resize(1200, 820)
+                panel.window.go("settings", "", 1)
+                grant_stage = "open"
+            elif grant_stage == "open":
+                click(panel.window, "grant-operations")
+                grant_stage = "select"
+            elif grant_stage == "select":
+                click(panel.window, "grant-operations-option-1")
+                grant_stage = "confirmed"
+            return
+        if grant_stage == "confirmed":
             panel.window.showMinimized()
+            grant_stage = "done"
         selection = profile / "file-fixture"
         if selection.is_file():
             for grant in ["system_file_changes", "system_file_read"]:

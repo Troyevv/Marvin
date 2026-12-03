@@ -431,11 +431,13 @@ class Operations:
 
         self.core.run(decide)
 
-    def cancel(self, oid, authorize=None):
+    def cancel(self, oid, authorize=None, remote=False):
         def stop(db):
             if authorize:
                 authorize()
             op = self._view(db, oid)
+            if remote and not self.can_inspect(op):
+                raise ValueError("permission_denied")
             if op.state == "running":
                 db.execute(
                     "UPDATE jobs SET cancel_requested=1 WHERE id=?", (op.task_id,)
@@ -497,10 +499,6 @@ class Operations:
             ).fetchone()
             if row is None or row["state"] != "approved":
                 return None
-            approved = self._view(db, row["id"])
-            if approved.plan.expires <= time.time():
-                self._finish(db, row["id"], "expired", "expired_plan")
-                return None
             db.execute("UPDATE operations SET state='running' WHERE id=?", (row["id"],))
             audit(db, "operation.running", row["id"])
             return row["id"]
@@ -509,7 +507,7 @@ class Operations:
         if not oid:
             return
 
-        def check(db):
+        def check(db, starting=False):
             op = self._view(db, oid)
             row = db.execute(
                 "SELECT o.epoch,o.decision_hash,j.cancel_requested FROM operations o JOIN jobs j ON j.id=o.task_id WHERE o.id=?",
@@ -519,6 +517,8 @@ class Operations:
                 raise ValueError("cancelled")
             if row[1] != op.digest:
                 raise ValueError("conflict")
+            if starting and op.plan.expires <= time.time():
+                raise ValueError("expired_plan")
             self._authorize(op, row[0])
             return op
 
@@ -533,7 +533,7 @@ class Operations:
         completed = 0
         partial = False
         try:
-            op = self.core.run(check)
+            op = self.core.run(check, True)
             for i, s in enumerate(op.plan.steps):
 
                 def intent(db, i=i):
