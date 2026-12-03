@@ -7,12 +7,12 @@ Copy-Item tests/test_system_diagnostics.py $work
 $log = Join-Path $work 'native.log'
 $script = Join-Path $work 'smoke.ps1'
 @"
-\`$env:MARVIN_REQUIRE_STANDARD_DIAGNOSTICS = '1'
-\`$env:PYTHONUTF8 = '1'
-\`$env:TEMP = '$work'
-\`$env:TMP = '$work'
+`$env:MARVIN_REQUIRE_STANDARD_DIAGNOSTICS = '1'
+`$env:PYTHONUTF8 = '1'
+`$env:TEMP = '$work'
+`$env:TMP = '$work'
 & '$Python' -I -m unittest discover -s '$work' -p test_system_diagnostics.py -v *> '$log'
-exit \`$LASTEXITCODE
+exit `$LASTEXITCODE
 "@ | Set-Content $script -Encoding utf8BOM
 $user = 'mrv' + [guid]::NewGuid().ToString('N').Substring(0,12)
 $secret = ConvertTo-SecureString ([guid]::NewGuid().ToString('N') + 'aA1!') -AsPlainText -Force
