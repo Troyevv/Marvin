@@ -112,8 +112,12 @@ class Capture(AdapterTests):
                 try:
                     p.display({"modules": [health, *other_modules], "pid": os.getpid()})
                     win = p.window
-                    win.setMaximumWidth(8192)
-                    win.setMaximumHeight(8192)
+                    width = round(1920 / win.devicePixelRatio())
+                    height = round(1080 / win.devicePixelRatio())
+                    win.setMinimumWidth(width)
+                    win.setMaximumWidth(width)
+                    win.setMinimumHeight(height)
+                    win.setMaximumHeight(height)
                     for profile in ("marvin", "covas"):
                         p.preference("assistant", profile)
                         win.resize(

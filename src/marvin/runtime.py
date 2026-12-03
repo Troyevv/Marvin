@@ -144,7 +144,8 @@ class Management:
         await asyncio.to_thread(save, self.profile, settings)
         route_changed = self.settings.route != settings.route
         self.settings = settings
-        if route_changed and (codex := self.registry.modules.get("codex")):
+        codex = self.registry.modules.get("codex")
+        if route_changed and hasattr(codex, "configure_route"):
             await codex.configure_route(settings.route, inherited=True)
         if settings.connect_at_start:
             self.windows.access.restore_policy()
@@ -219,6 +220,10 @@ class Management:
             or not secrets.compare_digest(cmd.panel_token, self.windows.panel_token)
         ):
             raise ValueError("permission_denied")
+        if cmd.op.startswith("codex_"):
+            codex = self.registry.modules.get("codex")
+            if not hasattr(codex, "connection_view"):
+                raise ValueError("source_unavailable")
         match cmd.op:
             case "dot_panel":
                 if not self.dot:
@@ -386,20 +391,19 @@ class Management:
             case "job_get":
                 return await asyncio.to_thread(self.jobs.get, cmd.id)
             case "codex_page":
-                return await self.registry.modules["codex"].page(cmd.before, cmd.model_offset)
+                return await codex.page(cmd.before, cmd.model_offset)
             case "codex_task":
-                return await self.registry.modules["codex"].status(cmd.id, local=True)
+                return await codex.status(cmd.id, local=True)
             case "codex_refresh":
-                codex = self.registry.modules["codex"]
                 codex.refresh()
                 return codex.connection_view()
             case "codex_route":
-                await self.registry.modules["codex"].configure_route(cmd.route)
+                await codex.configure_route(cmd.route)
             case "codex_selection":
-                await self.registry.modules["codex"].configure_selection(cmd.model, cmd.effort)
+                await codex.configure_selection(cmd.model, cmd.effort)
             case "job_cancel":
                 codex = self.registry.modules.get("codex")
-                if codex and codex.active and codex.active.id == cmd.id:
+                if getattr(codex, "active", None) and codex.active.id == cmd.id:
                     return await codex.cancel(cmd.id, local=True)
                 return await asyncio.to_thread(self.jobs.cancel, cmd.id)
             case "shutdown":

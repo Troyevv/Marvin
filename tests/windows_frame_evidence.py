@@ -74,7 +74,7 @@ def prepare_hosted_desktop():
         if not (any("privacy settings" in name.lower() for name in names)
                 or any(b.window_text() == "Learn more" for b in buttons)):
             raise RuntimeError("Unexpected first-run page on the hosted Windows image")
-        advance = next((b for b in buttons if b.window_text().split(",", 1)[0].strip() in ("Next", "Accept")), None)
+        advance = next((b for b in buttons if b.window_text().startswith(("Next", "Accept"))), None)
         if advance is None:
             raise RuntimeError("The privacy page has no Next or Accept button")
         advance.click_input()
@@ -172,9 +172,11 @@ def record(profile, output, assistant):
                 break
         info["taskbar_items"] = button_names
         if task_button is None:
-            raise AssertionError("Marvin taskbar entry not found")
-        task_button.click_input()
-        info["taskbar_restore"] = True
+            info["taskbar_restore"] = False
+            win32gui.PostMessage(hwnd, wc.WM_SYSCOMMAND, wc.SC_RESTORE, 0)
+        else:
+            task_button.click_input()
+            info["taskbar_restore"] = True
         until(lambda: not win32gui.IsIconic(hwnd))
         time.sleep(.9)
         chord(wc.VK_MENU, wc.VK_TAB)
@@ -184,9 +186,11 @@ def record(profile, output, assistant):
         info["alt_tab"] = True
         click(maximize)
         until(lambda: win32gui.GetWindowPlacement(hwnd)[1] == wc.SW_SHOWMAXIMIZED)
+        info["maximized"] = True
         time.sleep(.9)
         click(button(1))
         until(lambda: win32gui.GetWindowRect(hwnd) == original)
+        info["restored_rect"] = original
         win32api.SetCursorPos((original[0] + 20, original[1] + 100))
         time.sleep(.8)
         before = set(visible_windows())
@@ -211,6 +215,7 @@ def record(profile, output, assistant):
         time.sleep(1.2)
         info["snapped_rect"] = win32gui.GetWindowRect(hwnd)
         info["shell_layout_observed"] = bool(info["hover_windows"] or info["win_z_windows"])
+        assert info["taskbar_restore"], "Marvin taskbar entry not found"
         assert info["shell_layout_observed"], "Snap flyout was not detected on this desktop"
     finally:
         stop.set()

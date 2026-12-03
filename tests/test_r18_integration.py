@@ -109,6 +109,21 @@ class IntegratedProfile(unittest.TestCase):
         with self.running():
             self.assertEqual(json.loads(policy.read_text())["allowed"], ["read"])
 
+    def test_broken_provider_cannot_disable_core_or_sibling_services(self):
+        reduced = self.root / "damaged"
+        shutil.copytree(self.source / "marvin", reduced / "marvin",
+                        ignore=shutil.ignore_patterns("__pycache__"))
+        (reduced / "marvin/codex/module.py").write_text("raise ImportError('missing component')")
+        with self.running(reduced) as (_, tools):
+            result = ipc.request(self.profile, "module", name="codex", running=True)
+            self.assertEqual(result["state"], "degraded")
+            self.assertNotIn("codex_get_availability", tools())
+            ipc.request(self.profile, "module", name="dot", running=True)
+            self.assertTrue({"dot_get_events", "desktop_get_screenshot",
+                             "edgpt_get_source_health"} <= tools())
+            task = ipc.request(self.profile, "job_start", kind="verify_storage", key="a" * 32)
+            ipc.request(self.profile, "job_cancel", id=task["task_id"])
+
     def test_historical_application_id_backup_restore_and_wrong_store(self):
         with closing(Store(self.profile, "codex")) as store:
             store.run(lambda db: db.execute("INSERT INTO preferences VALUES ('model','kept')"))
