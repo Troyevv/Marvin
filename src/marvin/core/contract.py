@@ -6,6 +6,8 @@ import re
 from functools import cached_property
 from dataclasses import asdict, dataclass
 
+from .observations import EventKind, EventRegistry
+
 
 @dataclass(frozen=True)
 class Permission:
@@ -29,6 +31,7 @@ class Manifest:
     provider: str | None = None
     builtin: bool = False
     default_enabled: bool = True
+    event_kinds: tuple[EventKind, ...] = ()
 
 
 class Catalog:
@@ -63,6 +66,10 @@ class Catalog:
                 self.owners[permission.id] = module.name
                 self.permissions[permission.id] = permission
                 self.bindings[permission.id] = f"{module.name}/{permission.revision}/{permission.risk}"
+        self.events = EventRegistry(self.modules.values())
+        for _, kind in self.events.kinds.values():
+            if kind.read_permission not in self.permissions:
+                raise ValueError("unknown_event_permission")
         complete = set()
         def visit(name, path):
             if name in complete:
@@ -79,5 +86,11 @@ class Catalog:
 
     @cached_property
     def fingerprint(self):
-        contracts = [asdict(self.modules[name]) for name in sorted(self.modules)]
+        contracts = []
+        for name in sorted(self.modules):
+            item = asdict(self.modules[name])
+            kinds = item.pop("event_kinds")
+            if kinds:
+                item["event_kinds"] = [dict(k, facts=k["facts"].model_json_schema()) for k in kinds]
+            contracts.append(item)
         return hashlib.sha256(json.dumps(contracts, sort_keys=True).encode()).hexdigest()
