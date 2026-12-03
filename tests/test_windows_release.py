@@ -48,7 +48,7 @@ class PlanTests(unittest.TestCase):
         self.git("commit", "--allow-empty", "-m", message)
         return self.git("rev-parse", "HEAD").strip()
 
-    def plan(self, revision, pages, *, reported_count=None, event_sha=""):
+    def plan(self, revision, pages, *, reported_count=None, event_sha="", automatic=False, associated=None):
         pr = {
             "number": 23, "merged": True, "base": {"ref": "main"},
             "merge_commit_sha": revision,
@@ -59,12 +59,54 @@ class PlanTests(unittest.TestCase):
             if executable == "git":
                 return self.git(*args)
             self.assertEqual((executable, *args[2:]), ("gh", "--paginate", "--jq", ".[]"))
+            if "/commits/" in args[1]:
+                self.assertEqual(args[1], f"repos/{REPO}/commits/{event_sha}/pulls?per_page=100")
+                return "\n".join(json.dumps(row) for row in associated or [])
             return "\n".join(json.dumps(file) for page in pages for file in page)
 
         with patch.object(release, "api", return_value=pr), patch.object(
             release, "command", side_effect=command,
         ):
-            return release.prepare(REPO, "23", event_sha, self.notes)
+            return release.prepare(REPO, "" if automatic else "23", event_sha, self.notes)
+
+    def association(self, revision, *, number=23, branch="main", merged=True, repo=REPO):
+        return {
+            "number": number, "merge_commit_sha": revision,
+            "merged_at": "2026-12-03T15:00:00Z" if merged else None,
+            "base": {"ref": branch, "repo": {"full_name": repo}},
+        }
+
+    def test_main_push_resolves_exact_merged_pull_request(self):
+        files = [[{"filename": "src/marvin/runtime.py"}]]
+        associated = [
+            self.association(self.second, number=24),
+            self.association(self.first, number=25, branch="other"),
+            self.association(self.first, number=26, merged=False),
+            self.association(self.first, number=27, repo="someone/Marvin"),
+            self.association(self.first),
+        ]
+        plan = self.plan(self.first, files, event_sha=self.first, automatic=True,
+                         associated=associated)
+        self.assertEqual(plan["revision"], self.first)
+        self.assertIn("/pull/23", self.notes.read_text(encoding="utf-8"))
+
+    def test_main_push_without_exact_match_skips_release(self):
+        files = [[{"filename": "src/marvin/runtime.py"}]]
+        associated = [self.association(self.second)]
+        self.assertEqual(self.plan(self.first, files, event_sha=self.first, automatic=True,
+                                   associated=associated), {"eligible": "false"})
+        self.assertFalse(self.notes.exists())
+
+    def test_ambiguous_main_push_does_not_publish(self):
+        associated = [self.association(self.first), self.association(self.first, number=24)]
+        with self.assertRaisesRegex(ValueError, "More than one merged main PR"):
+            self.plan(self.first, [], event_sha=self.first, automatic=True, associated=associated)
+
+    def test_docs_only_main_push_skips_release(self):
+        files = [[{"filename": "docs/guide.md"}]]
+        self.assertEqual(self.plan(self.first, files, event_sha=self.first, automatic=True,
+                                   associated=[self.association(self.first)]), {"eligible": "false"})
+        self.assertFalse(self.notes.exists())
 
     def test_docs_tests_and_ci_skip(self):
         files = ["docs/setup.md", "docs/mockup.svg", "tests/test_example.py",
