@@ -9,7 +9,7 @@ import secrets
 import socket
 import sys
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from uuid import uuid4
 
@@ -33,6 +33,7 @@ from PySide6.QtCore import (
     QByteArray,
     QIODevice,
     QTextBoundaryFinder,
+    QThreadPool,
 )
 from PySide6.QtGui import QDesktopServices, QIcon, QTextDocument
 from shiboken6 import delete
@@ -84,9 +85,10 @@ class RuntimePanel(QObject):
         self.focus_event, self.shutdown_event, self.token = focus, shutdown, panel_token
         self.app = QApplication.instance()
         self.app.setQuitOnLastWindowClosed(False)
-        self.executor = ThreadPoolExecutor(
-            max_workers=1, thread_name_prefix="panel-ipc"
-        )
+        # QLocalSocket needs a Qt-owned worker thread, including on UI relaunch.
+        self.ipc_pool = QThreadPool(self)
+        self.ipc_pool.setMaxThreadCount(1)
+        self.ipc_pool.setExpiryTimeout(-1)
         self.sensor_worker = ThreadPoolExecutor(
             max_workers=1, thread_name_prefix="panel-counters"
         )
@@ -275,12 +277,21 @@ class RuntimePanel(QObject):
     def schedule(self, key, fn, callback=None, sensor=False):
         if key in self.pending or self.closed:
             return
-        worker = self.sensor_worker if sensor else self.executor
-        if key == "export":
-            worker = self.export_worker
         self.pending[key] = callback
+        if not sensor and key != "export":
+            self.ipc_pool.start(lambda: self.run_ipc(key, fn))
+            return
+        worker = self.sensor_worker if sensor else self.export_worker
         job = worker.submit(fn)
         job.add_done_callback(lambda done: self.completed.emit(key, done, None))
+
+    def run_ipc(self, key, fn):
+        result = Future()
+        try:
+            result.set_result(fn())
+        except Exception as exc:
+            result.set_exception(exc)
+        self.completed.emit(key, result, None)
 
     def request(self, op, fields=None, callback=None, key=None, trusted=False):
         args = dict(fields or {})
@@ -1462,7 +1473,7 @@ class RuntimePanel(QObject):
         self.sensor_worker.submit(self.sensors.close)
         self.sensor_worker.shutdown(wait=True)
         self.export_worker.shutdown(wait=True)
-        self.executor.shutdown(wait=True)
+        self.ipc_pool.waitForDone()
         self.channel.close()
         delete(self.engine)
 
