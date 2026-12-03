@@ -87,6 +87,8 @@ def drive_panel(channel, access, profile, focus, shutdown, token, opened=None):
             )
             w.go("settings", "", 2)
             QTest.qWait(100)
+            click(w, "overlayDetails-toggle")
+            QTest.qWait(240)
             assert (
                 round(visual_item(w, "overlay-maxHeightPercent").property("value"))
                 == expected["maxHeightPercent"]
