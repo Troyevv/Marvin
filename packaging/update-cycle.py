@@ -236,7 +236,14 @@ def main():
                 failed = result["failed"]
                 if not should_fail and failed == checksum:
                     raise AssertionError(result)
-                return (failed == (checksum if should_fail else "") and status(allow_error=should_fail)["updates"]["current"] == expected)
+                if failed != (checksum if should_fail else ""):
+                    return False
+                panel = status(allow_error=should_fail)["updates"]
+                if panel["current"] != expected:
+                    return False
+                if panel["phase"] == "idle":
+                    assert panel["message"] == result["message"], (panel, result)
+                return True
             wait("native update / recovery " + candidate, completed)
             assert digest(tx.PROFILE / history) == digest(legacy / history)
             dev_status = ipc.request(dev, "status")

@@ -600,8 +600,6 @@ async def run(profile, headless, port):
         management = Management(profile, server, windows, tunnel, registry, jobs)
         management.probe_nonce = candidate
         management.maintenance = bool(candidate)
-        management.updates = Updates(management, port)
-        stack.push_async_callback(management.updates.close)
         management.dot, management.requests = dot, requests
         if requests:
             requests.route = requests.briefings.route = lambda: management.settings.route
@@ -624,6 +622,10 @@ async def run(profile, headless, port):
                 await start_modules()
                 management.probe_nonce = None
                 management.maintenance = False
+            # A trial runtime starts before commit and can still see the result
+            # of an earlier rollback. Read the coordinator's durable result now.
+            management.updates = Updates(management, port)
+            stack.push_async_callback(management.updates.close)
             management.updates.start()
             management.connect()
             if not candidate:
