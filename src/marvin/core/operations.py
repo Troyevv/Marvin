@@ -133,10 +133,12 @@ class Operations:
 
         return self.core.run(fetch)
 
-    def _prepare(self, kind, key, payload, build, epoch):
+    def _prepare(self, kind, key, payload, build, epoch, proposal=None, authorize=None):
         def insert(db):
             self.expire_waiting(db)
             self.check(epoch)
+            if authorize:
+                authorize()
             old = db.execute(
                 "SELECT id,payload FROM operations WHERE owner=? AND kind=? AND request_key=?",
                 (self.profile, kind, key),
@@ -160,7 +162,7 @@ class Operations:
                 profile=self.profile,
                 scope=scope,
                 steps=tuple(steps),
-                expires=int(time.time()) + 300,
+                expires=min(int(time.time()) + 300, int(proposal["expires"])) if proposal else int(time.time()) + 300,
                 rollback_of=parent,
                 idempotency_key=key,
                 risk="machine_registry" if scope == "machine" else "user_registry",
@@ -185,12 +187,16 @@ class Operations:
                 "INSERT INTO operation_steps VALUES (?,?,'pending')",
                 [(plan.operation_id, i) for i in range(len(steps))],
             )
+            if proposal:
+                authorize()
+                db.execute("INSERT INTO operation_proposals VALUES (?,?,?,?,?,?)",
+                    (plan.operation_id,sha(raw),proposal["id"],proposal["provider"],proposal["observed"],proposal["reason"]))
             audit(db, "operation.prepared", plan.operation_id)
             return self._view(db, plan.operation_id)
 
         return self.core.run(insert)
 
-    def prepare(self, key, scope: Scope, slots: list[Slot], value: Value, epoch):
+    def prepare(self, key, scope: Scope, slots: list[Slot], value: Value, epoch, *, proposal=None, authorize=None):
         if len(set(slots)) != len(slots) or (scope == "machine" and len(slots) != 1):
             raise ValueError("invalid_argument")
 
@@ -202,7 +208,7 @@ class Operations:
                     steps.append(Step(slot=slot, before=before, after=value))
             return scope, steps, None
 
-        return self._prepare("set", key, [scope, sorted(slots), value], build, epoch)
+        return self._prepare("set", key, [scope, sorted(slots), value], build, epoch, proposal, authorize)
 
     def rollback(self, oid, key, epoch):
         def build(db):
@@ -239,6 +245,24 @@ class Operations:
             (task_state, error, now(), oid),
         )
         audit(db, "operation." + state, oid)
+
+    def center(self, compact=False, before=0):
+        def read(db):
+            self.expire_waiting(db)
+            pending = db.execute("SELECT count(*) FROM operations WHERE owner=? AND state='awaiting_approval'",
+                                 (self.profile,)).fetchone()[0]
+            limit = 3 if compact else 20
+            rows = db.execute("""SELECT o.id,o.rowid AS sequence,p.source,p.observed,p.reason,p.event_id
+                FROM operations o LEFT JOIN operation_proposals p ON o.id=p.operation_id AND o.digest=p.digest
+                WHERE o.owner=? AND (?=0 OR o.state='awaiting_approval') AND (?=0 OR o.rowid<?)
+                ORDER BY o.rowid DESC LIMIT ?""",(self.profile,int(compact),before,before,limit+1)).fetchall()
+            items = []
+            for row in rows[:limit]:
+                op = self._view(db,row["id"])
+                items.append(dict(op.model_dump(mode="json"), source=row["source"], observed=row["observed"],
+                                  reason=row["reason"], event_id=row["event_id"]))
+            return dict(pending=pending,items=items,next_cursor=rows[limit-1]["sequence"] if len(rows)>limit else None)
+        return self.core.run(read)
 
     def activity(self):
         def fetch(db):
@@ -278,10 +302,12 @@ class Operations:
 
         return self.core.run(fetch)
 
-    def pending(self):
+    def pending(self, review_id=None):
         def fetch(db):
             for row in db.execute(
-                "SELECT id,epoch FROM operations WHERE state='awaiting_approval' ORDER BY rowid"
+                """SELECT id,epoch FROM operations WHERE state='awaiting_approval' AND
+                   (id=? OR NOT EXISTS (SELECT 1 FROM operation_proposals WHERE operation_id=operations.id))
+                   ORDER BY (id=?) DESC,rowid""",(review_id,review_id)
             ).fetchall():
                 try:
                     op = self._view(db, row[0])

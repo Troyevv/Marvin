@@ -97,6 +97,7 @@ ColumnLayout {
         onClicked: shell.go("settings", "", panel.state.settings?.tunnel_id ? 2 : 0)
     }
     AssistantSurface { Layout.fillWidth: true }
+    ActionCenter { Layout.fillWidth: true; compact: true; visible: queue.pending > 0; queue: panel.state.action_center || ({}) }
     GridLayout {
         Layout.fillWidth: true
         columns: overview.width < 975 ? 2 : 4

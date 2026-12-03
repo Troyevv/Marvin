@@ -429,9 +429,12 @@ class Codex(Module):
         image=False,
         frame=None,
         target=None,
+        authorize=None,
     ):
         if not 0 < len(prompt) <= 4096 or not re.fullmatch(r"[a-zA-Z0-9_-]{1,80}", key):
             raise ValueError("invalid_argument")
+        if authorize:
+            authorize()
         epoch = self.probe.check("codex")
         if target is not None:
             epoch = (epoch, self.probe.check("desktop_capture"))
@@ -463,12 +466,12 @@ class Codex(Module):
         # while SQLite was committing. Finish attaching the in-memory worker.
         return await asyncio.shield(
             self.enqueue(
-                epoch, key, digest, prompt, model, effort, session, image, frame, target
+                epoch, key, digest, prompt, model, effort, session, image, frame, target, authorize
             )
         )
 
     async def enqueue(
-        self, epoch, key, digest, prompt, model, effort, session, image, frame, target
+        self, epoch, key, digest, prompt, model, effort, session, image, frame, target, authorize
     ):
         async with self.lock:
             self.check(epoch, image)
@@ -489,7 +492,7 @@ class Codex(Module):
             run = Run(ticket["task_id"], ticket["session_id"], asyncio.Event(), image=image)
             self.active = run
             run.task = asyncio.create_task(
-                self.execute(run, epoch, prompt, model, effort, session, image, frame, target)
+                self.execute(run, epoch, prompt, model, effort, session, image, frame, target, authorize)
             )
             return ticket
 
@@ -508,7 +511,7 @@ class Codex(Module):
             raise ValueError("source_unavailable")
         return row
 
-    async def execute(self, run, epoch, prompt, model, effort, session, image, frame, target):
+    async def execute(self, run, epoch, prompt, model, effort, session, image, frame, target, authorize=None):
         client = self.new_client()
         stage = "starting"
 
@@ -519,6 +522,8 @@ class Codex(Module):
         client.report = report
 
         def check():
+            if authorize:
+                authorize()
             self.check(epoch, image)
             if run.stop.is_set():
                 raise ValueError(run.reason)
@@ -843,6 +848,19 @@ def build(context):
     if context.probe is None:
         return None
     module = Codex(context.stores.get("codex"), context.jobs, context.probe)
+    if context.jobs:
+        from marvin.core.observations import Observation, enqueue
+        from datetime import UTC, datetime, timedelta
+
+        def completed(db, identifier):
+            row = db.execute("SELECT request_key FROM jobs WHERE id=?", (identifier,)).fetchone()
+            if row and row[0].startswith("codex-dot-delegate-"):
+                return
+            observed = datetime.now(UTC)
+            enqueue(db, Observation(schema_version=1,source_event_id=identifier,kind="codex.task_completed",
+                subject_id=identifier,position=1,observed_at=observed,expires_at=observed+timedelta(minutes=15),
+                transition="point",historical=False,facts={}))
+        context.jobs.codex_completed = completed
     module.inherited_route = context.route
     module.providers = context.registry.vision_providers
     module.providers.register(module)

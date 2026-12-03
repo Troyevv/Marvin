@@ -23,6 +23,8 @@ class Jobs:
         self.stopping = False
         self.worker = None
         self.operations = None
+        self.codex_completed = None
+        self.observation_committed = None
 
     def submit(self, kind, key, authorize=None):
         if kind not in KINDS:
@@ -115,11 +117,15 @@ class Jobs:
 
     def finish_codex(self, identifier, state, error, context=None):
         def finish(db):
-            db.execute("UPDATE jobs SET state=?,error=?,checkpoint=?,result=?,updated=? WHERE id=? AND "
+            changed = db.execute("UPDATE jobs SET state=?,error=?,checkpoint=?,result=?,updated=? WHERE id=? AND "
                        "owner=? AND kind='codex' AND state='running'", (state, error, int(state == "succeeded"),
                        json.dumps(context) if context else None, now(), identifier, self.owner))
+            if changed.rowcount and state == "succeeded" and self.codex_completed:
+                self.codex_completed(db, identifier)
             audit(db, "job." + state, identifier)
         self.core.run(finish)
+        if self.observation_committed:
+            self.observation_committed()
 
     def linked_operation(self, job_id):
         return (

@@ -1,3 +1,4 @@
+from marvin.core.observations import EventKind, Facts
 from marvin.core.contract import Manifest, Permission
 
 SCHEMA = (
@@ -10,6 +11,8 @@ SCHEMA = (
     )
 
 DESCRIPTOR = Manifest("codex", 1, ("delegate", "single_image"), schema=SCHEMA, provider="marvin.codex.module",
-    default_enabled=False, permissions=(
+    default_enabled=False, event_kinds=(
+        EventKind("codex.task_completed", "development", "codex", ("point",), Facts),
+    ), permissions=(
         Permission("codex", "Передавать задачи внешней модели OpenAI Codex", "delegate"),
     ), ui=("Codex", "Codex", "Делегирование задач и анализ изображений", "OPENAI", "codex-branch"))

@@ -207,7 +207,9 @@ class RuntimeJobWireTest(WireHarness):
             }
             self.access.configure({"read", "operations", "jobs"})
             caps = (await session.call_tool("marvin_get_capabilities", {})).structuredContent["data"]
-            rule, = caps["conditional_permissions"]["marvin_show_message"]
+            rules = caps["conditional_permissions"]["marvin_show_message"]
+            rule, = [r for r in rules if r["when"] == "notification supplied"]
+            self.assertIn(("initiative supplied", "dot_proactive"), {(r["when"],r["grant"]) for r in rules})
             self.assertEqual((rule["grant"], rule["mode"]), ("dot_notify", "instead_of_primary"))
             schemas = {tool.name: tool for tool in (await session.list_tools()).tools}
             self.assertEqual({item["required"][0] for item in schemas["marvin_show_message"].inputSchema["anyOf"]},

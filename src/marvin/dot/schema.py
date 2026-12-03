@@ -1,3 +1,5 @@
+from marvin.core.observations import WATERMARK_SCHEMA
+
 SCHEMA = (
     0x4D5604,
     (
@@ -31,6 +33,22 @@ SCHEMA = (
                published_id TEXT, notify INTEGER NOT NULL DEFAULT 0)""",
             """CREATE UNIQUE INDEX one_briefing_request ON briefing_requests ((1))
                WHERE state IN ('waiting','sending','retry','delivered','running')""",
+        ),
+        (
+            WATERMARK_SCHEMA,
+            """CREATE TABLE significant_events (
+                id TEXT PRIMARY KEY, provider TEXT NOT NULL, source_id TEXT NOT NULL, digest TEXT NOT NULL,
+                kind TEXT NOT NULL, category TEXT NOT NULL, subject TEXT NOT NULL, observed REAL NOT NULL,
+                expires REAL NOT NULL, body TEXT NOT NULL, created REAL NOT NULL, transition TEXT NOT NULL,
+                priority INTEGER NOT NULL, state TEXT NOT NULL, due REAL NOT NULL, deliver_by REAL NOT NULL,
+                attempts INTEGER DEFAULT 0, first_sent REAL, reply_by REAL, receiver TEXT, grant_id TEXT,
+                source_grant TEXT, message_id TEXT, operation_id TEXT, plan_digest TEXT, UNIQUE(provider,source_id))""",
+            "CREATE INDEX significant_due ON significant_events(state,due,priority)",
+            "CREATE TABLE episodes (provider TEXT,kind TEXT,subject TEXT,active INTEGER,since REAL,PRIMARY KEY(provider,kind,subject))",
+            """CREATE TABLE delegations (id TEXT PRIMARY KEY,event_id TEXT NOT NULL UNIQUE,task_id TEXT,
+                reason TEXT NOT NULL, model TEXT,effort TEXT,state TEXT NOT NULL,created REAL NOT NULL,
+                deadline REAL NOT NULL,finished REAL,result TEXT,error TEXT)""",
+            "ALTER TABLE requests ADD COLUMN parent_event_id TEXT",
         ),
     ),
 )

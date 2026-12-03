@@ -53,7 +53,10 @@ def install_events(app, gateway, requests):
             try:
                 gateway.probe.check("dot_events")
             except ValueError:
-                return await app(scope, replay, send)
+                try:
+                    gateway.probe.check("dot_proactive")
+                except ValueError:
+                    return await app(scope, replay, send)
             parts = []
             start = None
 

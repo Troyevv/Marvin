@@ -3,6 +3,8 @@ from .schema import SCHEMA
 
 DESCRIPTOR = Manifest("dot", 1, ("events", "briefings", "vision_probe"), schema=SCHEMA, provider="marvin.dot.module",
     default_enabled=False, permissions=(
+        Permission("dot_proactive", "Передавать выбранные значимые события в Dot", "disclose"),
+        Permission("dot_delegate", "Передавать разрешённые факты событий из Dot в Codex", "delegate"),
         Permission("dot_read", "Читать разрешённые агрегаты", "read"),
         Permission("dot_publish", "Публиковать брифинги", "write"),
         Permission("dot_notify", "Доставлять фоновые уведомления", "notify"),

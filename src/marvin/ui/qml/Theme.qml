@@ -74,6 +74,8 @@ QtObject {
                     running: "Выполняется",
                     queued: "В очереди",
                     approved: "Подтверждено",
+                    delivered: "Доставлено", answered: "Ответ получен", preparing: "Подготовка",
+                    rate_limited: "Лимит доставки", revoked: "Доступ отозван", superseded: "Состояние изменилось",
                     awaiting_approval: "Ожидает решения",
                     succeeded: "Завершено",
                     failed: "Ошибка",

@@ -1073,6 +1073,50 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
                     confirmed = await asyncio.to_thread(replies.get, True, 15)
                     self.assertNotEqual(confirmed["resp_json"]["result"]["id"], sid)
                     self.assertEqual(self.requests.sub.id, sid)
+                    from marvin.dot.proactive import NAME as SIGNIFICANT
+                    from marvin.core.catalog import CATALOG
+                    from marvin.core.observations import Observation
+                    self.access.module("codex",True)
+                    self.access.configure({"dot_read","dot_notify","dot_proactive","dot_events","codex"})
+                    engine = self.requests.proactive
+                    engine.registry = CATALOG.events
+                    listed = await wire("events/list",{})
+                    self.assertEqual([e["name"] for e in listed["events"]],[NAME,BRIEFING,SIGNIFICANT])
+                    delivered = []
+                    def significant_peer(sub, body, key, check):
+                        check()
+                        if body.get("type") == "verification":
+                            return 200,json.dumps({"challenge":body["challenge"]}).encode()
+                        delivered.append(body["data"])
+                        return 202,b""
+                    engine.sender = significant_peer
+                    queues[0].put(command_for("events/subscribe",params | {"name":SIGNIFICANT}))
+                    async with asyncio.timeout(8):
+                        while engine.pending_url != url:
+                            await asyncio.sleep(.02)
+                    engine.approve(url)
+                    subscribed = (await asyncio.to_thread(replies.get,True,15))["resp_json"]["result"]["id"]
+                    self.assertNotIn(subscribed,{sid,confirmed["resp_json"]["result"]["id"]})
+                    engine.configure(dict(level="active",categories=["development"],quiet_start=0,quiet_end=0,debounce=0))
+                    now = datetime.now(UTC)
+                    CATALOG.events.bind("codex",engine.receive)(Observation(schema_version=1,kind="codex.task_completed",
+                        source_event_id="acceptance",subject_id="acceptance",position=1,historical=False,
+                        observed_at=now,expires_at=now+timedelta(minutes=2),transition="point",facts={}))
+                    stop = asyncio.Event()
+                    worker = asyncio.create_task(engine.run(stop,None))
+                    try:
+                        async with asyncio.timeout(8):
+                            while not delivered:
+                                await asyncio.sleep(.02)
+                        correlation = {k:delivered[0][k] for k in ("event_id","device_id","reply_token")}
+                        response = await wire("tools/call",{"name":"marvin_show_message","arguments":dict(
+                            message_id="significant",source="Dot",title="Результат проверки",initiative=correlation,
+                            rich_response=rich)})
+                        self.assertFalse(response.get("isError"),response)
+                    finally:
+                        stop.set()
+                        engine.wake.set()
+                        await worker
                     self.access.module("dot", False)
                     off = await wire("tools/list", {})
                     self.assertNotIn("dot_answer_request", {tool["name"] for tool in off["tools"]})

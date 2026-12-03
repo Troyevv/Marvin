@@ -138,7 +138,7 @@ class Gateway(FastMCP):
             if (
                 name == "marvin_show_message"
                 and arguments
-                and arguments.get("notification") is not None
+                and (arguments.get("notification") is not None or arguments.get("initiative") is not None)
             ):
                 grant = "dot_notify"
             if (

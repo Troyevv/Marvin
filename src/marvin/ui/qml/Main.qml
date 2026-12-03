@@ -441,8 +441,8 @@ ApplicationWindow {
                     Notice {
                         Layout.fillWidth: true
                         id: dotConsentNotice
-                        readonly property int destinationTab: panel.dot.pending_url ? 3 : 1
-                        visible: (!!panel.dot.pending_url || !!panel.dot.briefing_subscription?.pending_url)
+                        readonly property int destinationTab: panel.dot.pending_url ? 3 : panel.dot.initiative?.subscription?.pending_url ? 4 : 1
+                        visible: (!!panel.dot.pending_url || !!panel.dot.briefing_subscription?.pending_url || !!panel.dot.initiative?.subscription?.pending_url)
                             && !(shell.page === "modules" && shell.moduleId === "dot" && shell.dotTab === destinationTab)
                         warning: true
                         message: "Получатель событий запрашивает разрешение на обратное HTTPS-соединение."

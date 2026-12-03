@@ -2189,5 +2189,986 @@
       "additionalProperties": false
     },
     "output": null
+  },
+  "dot_investigate_event": {
+    "input": {
+      "$defs": {
+        "InitiativeCorrelation": {
+          "additionalProperties": false,
+          "description": "Copy only from data in the signed significant-event webhook on this device.",
+          "properties": {
+            "event_id": {
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Event Id",
+              "type": "string"
+            },
+            "device_id": {
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Device Id",
+              "type": "string"
+            },
+            "reply_token": {
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Reply Token",
+              "type": "string"
+            }
+          },
+          "required": [
+            "event_id",
+            "device_id",
+            "reply_token"
+          ],
+          "title": "InitiativeCorrelation",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "correlation": {
+          "$ref": "#/$defs/InitiativeCorrelation"
+        }
+      },
+      "required": [
+        "correlation"
+      ],
+      "title": "dot_investigate_eventArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "output": {
+      "$defs": {
+        "Fact": {
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Value"
+            }
+          },
+          "required": [
+            "name",
+            "value"
+          ],
+          "title": "Fact",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "provider": {
+          "title": "Provider",
+          "type": "string"
+        },
+        "kind": {
+          "title": "Kind",
+          "type": "string"
+        },
+        "observed_at": {
+          "format": "date-time",
+          "title": "Observed At",
+          "type": "string"
+        },
+        "expires_at": {
+          "format": "date-time",
+          "title": "Expires At",
+          "type": "string"
+        },
+        "facts": {
+          "items": {
+            "$ref": "#/$defs/Fact"
+          },
+          "title": "Facts",
+          "type": "array"
+        }
+      },
+      "required": [
+        "provider",
+        "kind",
+        "observed_at",
+        "expires_at",
+        "facts"
+      ],
+      "title": "Evidence",
+      "type": "object"
+    }
+  },
+  "dot_propose_probe_operation": {
+    "input": {
+      "$defs": {
+        "InitiativeCorrelation": {
+          "additionalProperties": false,
+          "description": "Copy only from data in the signed significant-event webhook on this device.",
+          "properties": {
+            "event_id": {
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Event Id",
+              "type": "string"
+            },
+            "device_id": {
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Device Id",
+              "type": "string"
+            },
+            "reply_token": {
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Reply Token",
+              "type": "string"
+            }
+          },
+          "required": [
+            "event_id",
+            "device_id",
+            "reply_token"
+          ],
+          "title": "InitiativeCorrelation",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "correlation": {
+          "$ref": "#/$defs/InitiativeCorrelation"
+        },
+        "reason": {
+          "maxLength": 240,
+          "minLength": 1,
+          "title": "Reason",
+          "type": "string"
+        },
+        "scope": {
+          "enum": [
+            "user",
+            "machine"
+          ],
+          "title": "Scope",
+          "type": "string"
+        },
+        "slots": {
+          "items": {
+            "enum": [
+              "A",
+              "B"
+            ],
+            "type": "string"
+          },
+          "maxItems": 2,
+          "minItems": 1,
+          "title": "Slots",
+          "type": "array"
+        },
+        "value": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Value",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "correlation",
+        "reason",
+        "scope",
+        "slots",
+        "value"
+      ],
+      "title": "dot_propose_probe_operationArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "output": {
+      "$defs": {
+        "Plan": {
+          "additionalProperties": false,
+          "properties": {
+            "version": {
+              "const": 1,
+              "default": 1,
+              "title": "Version",
+              "type": "integer"
+            },
+            "operation_id": {
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Operation Id",
+              "type": "string"
+            },
+            "profile": {
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Profile",
+              "type": "string"
+            },
+            "action": {
+              "const": "set_probe_dword",
+              "default": "set_probe_dword",
+              "title": "Action",
+              "type": "string"
+            },
+            "scope": {
+              "enum": [
+                "user",
+                "machine"
+              ],
+              "title": "Scope",
+              "type": "string"
+            },
+            "steps": {
+              "items": {
+                "$ref": "#/$defs/Step"
+              },
+              "maxItems": 2,
+              "minItems": 1,
+              "title": "Steps",
+              "type": "array"
+            },
+            "expires": {
+              "title": "Expires",
+              "type": "integer"
+            },
+            "rollback_of": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9a-f]{32}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Rollback Of"
+            },
+            "idempotency_key": {
+              "title": "Idempotency Key",
+              "type": "string"
+            },
+            "risk": {
+              "enum": [
+                "user_registry",
+                "machine_registry"
+              ],
+              "title": "Risk",
+              "type": "string"
+            },
+            "elevation": {
+              "title": "Elevation",
+              "type": "boolean"
+            },
+            "reversible": {
+              "const": true,
+              "default": true,
+              "title": "Reversible",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "operation_id",
+            "profile",
+            "scope",
+            "steps",
+            "expires",
+            "idempotency_key",
+            "risk",
+            "elevation"
+          ],
+          "title": "Plan",
+          "type": "object"
+        },
+        "Step": {
+          "additionalProperties": false,
+          "properties": {
+            "slot": {
+              "enum": [
+                "A",
+                "B"
+              ],
+              "title": "Slot",
+              "type": "string"
+            },
+            "before": {
+              "anyOf": [
+                {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            },
+            "after": {
+              "anyOf": [
+                {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "After"
+            }
+          },
+          "required": [
+            "slot",
+            "before",
+            "after"
+          ],
+          "title": "Step",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "plan": {
+          "$ref": "#/$defs/Plan"
+        },
+        "digest": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Digest",
+          "type": "string"
+        },
+        "state": {
+          "title": "State",
+          "type": "string"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Error"
+        },
+        "task_id": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{32}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Task Id"
+        },
+        "steps": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Steps",
+          "type": "array"
+        }
+      },
+      "required": [
+        "plan",
+        "digest",
+        "state",
+        "error",
+        "task_id",
+        "steps"
+      ],
+      "title": "Operation",
+      "type": "object"
+    }
+  },
+  "dot_get_delegation_availability": {
+    "input": {
+      "$defs": {
+        "InitiativeCorrelation": {
+          "additionalProperties": false,
+          "description": "Copy only from data in the signed significant-event webhook on this device.",
+          "properties": {
+            "event_id": {
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Event Id",
+              "type": "string"
+            },
+            "device_id": {
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Device Id",
+              "type": "string"
+            },
+            "reply_token": {
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Reply Token",
+              "type": "string"
+            }
+          },
+          "required": [
+            "event_id",
+            "device_id",
+            "reply_token"
+          ],
+          "title": "InitiativeCorrelation",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "correlation": {
+          "$ref": "#/$defs/InitiativeCorrelation"
+        }
+      },
+      "required": [
+        "correlation"
+      ],
+      "title": "dot_get_delegation_availabilityArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "output": {
+      "additionalProperties": false,
+      "properties": {
+        "ready": {
+          "title": "Ready",
+          "type": "boolean"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "maximum_reasoning": {
+          "anyOf": [
+            {
+              "enum": [
+                "low",
+                "medium",
+                "high",
+                "xhigh"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Maximum Reasoning"
+        }
+      },
+      "required": [
+        "ready",
+        "reason",
+        "maximum_reasoning"
+      ],
+      "title": "DelegationAvailability",
+      "type": "object"
+    }
+  },
+  "dot_delegate_event": {
+    "input": {
+      "$defs": {
+        "InitiativeCorrelation": {
+          "additionalProperties": false,
+          "description": "Copy only from data in the signed significant-event webhook on this device.",
+          "properties": {
+            "event_id": {
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Event Id",
+              "type": "string"
+            },
+            "device_id": {
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Device Id",
+              "type": "string"
+            },
+            "reply_token": {
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Reply Token",
+              "type": "string"
+            }
+          },
+          "required": [
+            "event_id",
+            "device_id",
+            "reply_token"
+          ],
+          "title": "InitiativeCorrelation",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "correlation": {
+          "$ref": "#/$defs/InitiativeCorrelation"
+        },
+        "reason": {
+          "enum": [
+            "explain_measurements",
+            "analyze_technical_event",
+            "compare_observations"
+          ],
+          "title": "Reason",
+          "type": "string"
+        },
+        "effort": {
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            "xhigh"
+          ],
+          "title": "Effort",
+          "type": "string"
+        }
+      },
+      "required": [
+        "correlation",
+        "reason",
+        "effort"
+      ],
+      "title": "dot_delegate_eventArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "output": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "event_id": {
+          "title": "Event Id",
+          "type": "string"
+        },
+        "task_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Task Id"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Model"
+        },
+        "effort": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Effort"
+        },
+        "state": {
+          "title": "State",
+          "type": "string"
+        },
+        "created": {
+          "title": "Created",
+          "type": "number"
+        },
+        "deadline": {
+          "title": "Deadline",
+          "type": "number"
+        },
+        "finished": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Finished"
+        },
+        "result": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Result"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Error"
+        }
+      },
+      "required": [
+        "id",
+        "event_id",
+        "task_id",
+        "reason",
+        "model",
+        "effort",
+        "state",
+        "created",
+        "deadline",
+        "finished",
+        "result",
+        "error"
+      ],
+      "title": "Task",
+      "type": "object"
+    }
+  },
+  "dot_get_delegation": {
+    "input": {
+      "$defs": {
+        "InitiativeCorrelation": {
+          "additionalProperties": false,
+          "description": "Copy only from data in the signed significant-event webhook on this device.",
+          "properties": {
+            "event_id": {
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Event Id",
+              "type": "string"
+            },
+            "device_id": {
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Device Id",
+              "type": "string"
+            },
+            "reply_token": {
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Reply Token",
+              "type": "string"
+            }
+          },
+          "required": [
+            "event_id",
+            "device_id",
+            "reply_token"
+          ],
+          "title": "InitiativeCorrelation",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "correlation": {
+          "$ref": "#/$defs/InitiativeCorrelation"
+        }
+      },
+      "required": [
+        "correlation"
+      ],
+      "title": "dot_get_delegationArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "output": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "event_id": {
+          "title": "Event Id",
+          "type": "string"
+        },
+        "task_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Task Id"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Model"
+        },
+        "effort": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Effort"
+        },
+        "state": {
+          "title": "State",
+          "type": "string"
+        },
+        "created": {
+          "title": "Created",
+          "type": "number"
+        },
+        "deadline": {
+          "title": "Deadline",
+          "type": "number"
+        },
+        "finished": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Finished"
+        },
+        "result": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Result"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Error"
+        }
+      },
+      "required": [
+        "id",
+        "event_id",
+        "task_id",
+        "reason",
+        "model",
+        "effort",
+        "state",
+        "created",
+        "deadline",
+        "finished",
+        "result",
+        "error"
+      ],
+      "title": "Task",
+      "type": "object"
+    }
+  },
+  "dot_cancel_delegation": {
+    "input": {
+      "$defs": {
+        "InitiativeCorrelation": {
+          "additionalProperties": false,
+          "description": "Copy only from data in the signed significant-event webhook on this device.",
+          "properties": {
+            "event_id": {
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Event Id",
+              "type": "string"
+            },
+            "device_id": {
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Device Id",
+              "type": "string"
+            },
+            "reply_token": {
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Reply Token",
+              "type": "string"
+            }
+          },
+          "required": [
+            "event_id",
+            "device_id",
+            "reply_token"
+          ],
+          "title": "InitiativeCorrelation",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "correlation": {
+          "$ref": "#/$defs/InitiativeCorrelation"
+        }
+      },
+      "required": [
+        "correlation"
+      ],
+      "title": "dot_cancel_delegationArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "output": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "event_id": {
+          "title": "Event Id",
+          "type": "string"
+        },
+        "task_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Task Id"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Model"
+        },
+        "effort": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Effort"
+        },
+        "state": {
+          "title": "State",
+          "type": "string"
+        },
+        "created": {
+          "title": "Created",
+          "type": "number"
+        },
+        "deadline": {
+          "title": "Deadline",
+          "type": "number"
+        },
+        "finished": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Finished"
+        },
+        "result": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Result"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Error"
+        }
+      },
+      "required": [
+        "id",
+        "event_id",
+        "task_id",
+        "reason",
+        "model",
+        "effort",
+        "state",
+        "created",
+        "deadline",
+        "finished",
+        "result",
+        "error"
+      ],
+      "title": "Task",
+      "type": "object"
+    }
   }
 }

@@ -113,6 +113,7 @@ class RuntimePanel(QObject):
         self.snapshot, self.metrics, self.recent = {}, {}, []
         self.dialog, self.message, self.capture_request = {}, {}, None
         self.resume_stream = True
+        self.review_id = None
         self.current_plan, self.submitted, self.follow_id = None, None, None
         self.paint_candidate = self.presented = ""
         self.module_transition = {}
@@ -431,7 +432,7 @@ class RuntimePanel(QObject):
             self.last_events = t
             watch = self.message.get("id", "")
             self.request(
-                "panel_events", dict(watch_id=watch, revision=stream.get("revision", 0), state=stream.get("state", ""), resume=self.resume_stream and not self.prefs.dnd), callback=self.events, key="events", trusted=True
+                "panel_events", dict(watch_id=watch, review_id=self.review_id, revision=stream.get("revision", 0), state=stream.get("state", ""), resume=self.resume_stream and not self.prefs.dnd), callback=self.events, key="events", trusted=True
             )
         if t - self.last_status >= (
             3 if self.window.isVisible() or self.follow_id else 12
@@ -740,6 +741,11 @@ class RuntimePanel(QObject):
         )
 
     @Slot(str)
+    def reviewPlan(self, oid):
+        self.review_id = oid
+        self.last_events = 0
+
+    @Slot(str)
     def operationDetails(self, oid):
         self.request("operation_get", {"id": oid}, self.show_result, trusted=True)
 
@@ -880,6 +886,7 @@ class RuntimePanel(QObject):
             or (allow and self.presented != digest)
         ):
             return
+        self.review_id = None
         self.submitted = digest
         self.set_dialog({})
         self.request(

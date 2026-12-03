@@ -139,6 +139,7 @@ class Management:
             if getattr(self, "requests", None):
                 self.requests.reset()
                 self.requests.briefings.reset()
+                self.requests.proactive.reset()
             await asyncio.to_thread(self.windows.access.revoke_policy)
         self.windows.access.configure(set())
         await self.disconnect()
@@ -154,6 +155,17 @@ class Management:
 
     async def dot_panel(self, cmd):
         briefings = self.requests.briefings
+        engine = self.requests.proactive
+        if cmd.action == "initiative_settings":
+            await asyncio.to_thread(engine.configure, cmd.changes)
+        elif cmd.action == "approve_initiative":
+            engine.approve(cmd.key)
+        elif cmd.action == "forget_initiative":
+            engine.reset()
+        elif cmd.action == "follow_initiative":
+            await self.requests.submit(cmd.changes.get("question",""), parent_event_id=cmd.key)
+        elif cmd.action == "cancel_delegation":
+            await engine.delegation.cancel(cmd.key)
         if cmd.action == "briefing_noticed":
             await asyncio.to_thread(briefings.noticed, cmd.key)
             return {}
@@ -209,6 +221,12 @@ class Management:
         }
         data["enabled"] = self.registry.modules["dot"].state == "running"
         data["briefing_subscription"] = briefings.describe()
+        data["initiative"] = await asyncio.to_thread(engine.snapshot)
+        data["initiative"]["subscription"] = engine.describe()
+        before = int(cmd.key) if cmd.action == "initiative_page" else 0
+        if not 0 <= before < 2**63:
+            raise ValueError("invalid_argument")
+        data["initiative"]["operations"] = await asyncio.to_thread(self.jobs.operations.center, False, before)
         data["generation"] = await asyncio.to_thread(briefings.snapshot)
         data["registration"] = list(self.requests.diagnostics)
         data["tunnel_version"] = (self.observed or {}).get("client_version")
@@ -319,6 +337,7 @@ class Management:
                     "jobs": await asyncio.to_thread(self.jobs.recent),
                     "helper": self.components.status(),
                     "policy_problem": self.windows.access.policy_problem,
+                    "action_center": await asyncio.to_thread(self.jobs.operations.center, True),
                     "operation_activity": await asyncio.to_thread(
                         self.jobs.operations.activity
                     ),
@@ -340,10 +359,12 @@ class Management:
                         categories = await asyncio.to_thread(
                             self.dot.notification_categories
                         )
+                        self.windows.access.require("dot_proactive")
+                        categories.extend(await asyncio.to_thread(self.requests.proactive.visible_categories))
                     except ValueError:
                         pass
                 return {
-                    "pending": await asyncio.to_thread(self.jobs.operations.pending),
+                    "pending": await asyncio.to_thread(self.jobs.operations.pending, cmd.review_id),
                     "message": await asyncio.to_thread(History(self.jobs.core).message, cmd.watch_id,
                                                        cmd.revision if cmd.watch_id else None, cmd.state, cmd.resume, categories),
                     "resumed": cmd.resume,
@@ -354,7 +375,7 @@ class Management:
                                     for entry in list(self.windows.desktop.recent)[:8]],
                     },
                     "dot_proposals": {channel.name: channel.proposal_until for channel in
-                        (self.requests, self.requests.briefings) if channel.pending_url and channel.proposal_until > time.monotonic()}
+                        (self.requests, self.requests.briefings, self.requests.proactive) if channel.pending_url and channel.proposal_until > time.monotonic()}
                         if getattr(self, "requests", None) else {},
                     "briefing_ready": await asyncio.to_thread(self.requests.briefings.notice)
                         if getattr(self, "requests", None) and self.registry.modules["dot"].state == "running" else {},
@@ -393,6 +414,7 @@ class Management:
                 if getattr(self, "requests", None):
                     self.requests.reset()
                     self.requests.briefings.reset()
+                    self.requests.proactive.reset()
                 try:
                     await asyncio.to_thread(self.windows.access.revoke_policy)
                 finally:
@@ -423,6 +445,7 @@ class Management:
                 ):
                     self.requests.reset()
                     self.requests.briefings.reset()
+                    self.requests.proactive.reset()
                 if not getattr(cmd, "wait", True):
                     if not cmd.running:
                         self.windows.access.module(cmd.name, False)
@@ -541,7 +564,9 @@ async def run(profile, headless, port):
         management = Management(profile, server, windows, tunnel, registry, jobs)
         management.dot, management.requests = dot, requests
         if requests:
-            requests.route = requests.briefings.route = lambda: management.settings.route
+            requests.proactive.operations = jobs.operations
+            requests.proactive.codex = registry.modules.get("codex")
+            requests.route = requests.briefings.route = requests.proactive.route = lambda: management.settings.route
         stack.push_async_callback(management.disconnect)
         ipc_server = ipc.Server(profile, management.handle)
         serving = asyncio.create_task(server.serve(sockets=[listener]))

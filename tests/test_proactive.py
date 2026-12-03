@@ -1,0 +1,246 @@
+import asyncio
+import base64
+import json
+import secrets
+import tempfile
+import time
+import unittest
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
+from uuid import uuid4
+
+from marvin.core.catalog import CATALOG
+from marvin.core.observations import Observation
+from marvin.core.operations import Operations
+from marvin.core.storage import Store, Outbox
+from marvin.dot.events import Requests
+from marvin.dot.proactive import Correlation, DEFINITION, NAME
+from marvin.dot.service import Service
+from marvin.mcp.access import LocalAccess
+from marvin.mcp.probe import Probe, create_server
+
+
+class ProactiveTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.core, self.store = (Store(directory, name) for name in ("core", "dot"))
+        self.addCleanup(self.core.close)
+        self.addCleanup(self.store.close)
+        self.access = LocalAccess()
+        for module in ("codex", "dot", "system"):
+            self.access.module(module, True)
+        self.grants = {
+            "codex",
+            "dot_proactive",
+            "dot_events",
+            "dot_notify",
+            "dot_read",
+            "operations",
+            "dot_delegate",
+        }
+        self.access.configure(self.grants)
+        window = Mock(durable_messages=True)
+        window.process.is_alive.return_value = True
+        self.probe = Probe(None, window, self.access, Outbox(self.core))
+        self.service = Service(self.store, self.core)
+        self.requests = Requests(
+            self.service, self.probe.check, authority=self.access.grant_identity
+        )
+        self.engine = self.requests.proactive
+        self.engine.registry = CATALOG.events
+        self.ops = self.engine.operations = Operations(
+            self.core,
+            None,
+            lambda epoch: self.probe.check("operations", epoch),
+            backend=Mock(read=Mock(return_value=0)),
+        )
+        self.server = create_server(
+            self.probe, dot=self.service, requests=self.requests
+        )
+        self.sink = CATALOG.events.bind("codex", self.engine.receive)
+        self.addAsyncCleanup(self.requests.close)
+
+    async def subscribe(self):
+        def sender(sub, event, key, check):
+            check()
+            if event.get("type") == "verification":
+                return 200, json.dumps({"challenge": event["challenge"]}).encode()
+            self.delivered.append(event)
+            return 202, b""
+
+        self.delivered = []
+        self.engine.sender = sender
+        url = "https://receiver.example/dot"
+        subscription = asyncio.create_task(
+            self.requests.rpc(
+                "events/subscribe",
+                dict(
+                    name=NAME,
+                    delivery=dict(
+                        mode="webhook",
+                        url=url,
+                        secret="whsec_"
+                        + base64.b64encode(secrets.token_bytes(32)).decode(),
+                    ),
+                ),
+            )
+        )
+        await asyncio.sleep(0)
+        self.engine.approve(url)
+        await subscription
+        self.engine.configure(
+            dict(
+                level="active",
+                categories=["development"],
+                quiet_start=0,
+                quiet_end=0,
+                debounce=0,
+                interval=1,
+            )
+        )
+
+    def observation(self, **changes):
+        now = datetime.now(UTC)
+        data = dict(
+            schema_version=1,
+            source_event_id=uuid4().hex,
+            subject_id="subject",
+            kind="codex.task_completed",
+            transition="point",
+            historical=False,
+            position=1,
+            observed_at=now,
+            expires_at=now + timedelta(minutes=2),
+            facts={},
+        )
+        return Observation(**(data | changes))
+
+    async def event(self):
+        await self.subscribe()
+        observation = self.observation()
+        receipt = await asyncio.to_thread(self.sink, observation)
+        stop = asyncio.Event()
+        task = asyncio.create_task(self.engine.run(stop, None))
+        try:
+            async with asyncio.timeout(3):
+                while not self.delivered:
+                    await asyncio.sleep(0.01)
+        finally:
+            stop.set()
+            self.engine.wake.set()
+            await task
+        (event,) = self.delivered
+        self.assertEqual(event["eventId"], receipt.event_id)
+        self.assertNotIn("facts", event["data"])
+        self.assertEqual(self.sink(observation).status, "duplicate")
+        return Correlation(**{k: event["data"][k] for k in Correlation.model_fields})
+
+    async def test_subscription_reply_retry_and_real_outbox(self):
+        c = await self.event()
+        names = [
+            e["name"] for e in (await self.requests.rpc("events/list", {}))["events"]
+        ]
+        self.assertEqual(
+            names, ["marvin.request.created", "marvin.briefing.requested", NAME]
+        )
+        self.assertEqual(
+            len(
+                {
+                    x.file.path
+                    for x in (self.requests, self.requests.briefings, self.engine)
+                }
+            ),
+            3,
+        )
+        self.assertEqual(self.engine.investigate(c)["kind"], "codex.task_completed")
+        args = dict(
+            message_id="dot-message",
+            title="Анализ завершён",
+            source="Dot",
+            initiative=c.model_dump(),
+            rich_response={
+                "version": 1,
+                "blocks": [{"type": "markdown", "text": "Готов результат анализа."}],
+            },
+        )
+        for _ in range(2):
+            response = await self.server.call_tool("marvin_show_message", args)
+            self.assertFalse(getattr(response, "isError", False), response)
+        self.assertEqual(
+            self.core.run(
+                lambda db: db.execute("SELECT count(*) FROM messages").fetchone()[0]
+            ),
+            1,
+        )
+        self.assertEqual(self.engine.snapshot()["history"][0]["state"], "answered")
+        self.engine.configure({"categories": []})
+        self.assertRaises(ValueError, self.engine.investigate, c)
+        self.assertFalse(self.engine.visible_categories())
+
+    async def test_action_requires_local_immutable_decision(self):
+        c = await self.event()
+        op = self.engine.propose_probe(c, "Контрольный тест", "user", ["A"], 1)
+        again = self.engine.propose_probe(c, "Контрольный тест", "user", ["A"], 1)
+        self.assertEqual(again.digest, op.digest)
+        self.assertEqual(self.ops.center(True)["pending"], 1)
+        self.assertIsNone(self.ops.pending())
+        self.assertEqual(self.ops.pending(op.plan.operation_id)["digest"], op.digest)
+        self.assertRaises(
+            ValueError, self.ops.decide, op.plan.operation_id, "0" * 64, True
+        )
+        self.assertEqual(
+            self.core.run(
+                lambda db: db.execute("SELECT count(*) FROM jobs").fetchone()[0]
+            ),
+            0,
+        )
+        self.ops.decide(op.plan.operation_id, op.digest, False)
+        self.assertRaises(
+            ValueError, self.ops.decide, op.plan.operation_id, op.digest, True
+        )
+        self.assertEqual(self.ops.center(True)["pending"], 0)
+
+    async def test_delegation_unknown_quota_and_no_grant(self):
+        c = await self.event()
+        self.engine.configure(
+            {"delegate": True, "delegate_categories": ["development"]}
+        )
+        codex = self.engine.codex = Mock()
+        codex.availability.return_value = dict(ready=True, limits=None)
+        with self.assertRaisesRegex(ValueError, "quota_unknown"):
+            await self.engine.delegation.start(c, "analyze_technical_event", "low")
+        codex.availability.return_value = dict(
+            ready=True, limits={"primary": {"usedPercent": 80}}
+        )
+        with self.assertRaisesRegex(ValueError, "codex_limits"):
+            await self.engine.delegation.start(c, "analyze_technical_event", "low")
+        self.access.configure(self.grants - {"dot_delegate"})
+        with self.assertRaises(ValueError):
+            await self.engine.delegation.start(c, "analyze_technical_event", "low")
+        codex.submit.assert_not_called()
+
+    async def test_published_schema_and_denied_legacy_rights(self):
+        self.access.configure({"dot_proactive"})
+        self.assertEqual(
+            (await self.requests.rpc("events/list", {}))["events"], [DEFINITION]
+        )
+        docs = Path(__file__).resolve().parents[1] / "docs/integration"
+        self.assertEqual(
+            json.loads((docs / "significant-event.schema.json").read_text()), DEFINITION
+        )
+        tools = {t.name: t for t in await self.server.list_tools()}
+        schemas = json.loads((docs / "dot-tools.schema.json").read_text())
+        for name in (
+            "dot_investigate_event",
+            "dot_propose_probe_operation",
+            "dot_get_delegation_availability",
+            "dot_delegate_event",
+            "dot_get_delegation",
+            "dot_cancel_delegation",
+        ):
+            self.assertEqual(
+                schemas[name],
+                dict(input=tools[name].inputSchema, output=tools[name].outputSchema),
+            )

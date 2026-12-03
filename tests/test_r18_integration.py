@@ -83,7 +83,10 @@ class IntegratedProfile(unittest.TestCase):
             self.assertTrue(set(represented.values()) <= tools())
             catalogue = tools(with_schemas=True)
             self.assertIn("codex_analyze_screenshot", catalogue)
-            self.assertEqual(len(catalogue), 41)
+            initiative = {"dot_investigate_event","dot_propose_probe_operation","dot_get_delegation_availability",
+                          "dot_delegate_event","dot_get_delegation","dot_cancel_delegation"}
+            self.assertTrue(initiative <= catalogue.keys())
+            self.assertEqual(len(catalogue.keys() - initiative), 41)
             transition = ipc.request(self.profile, "module", name="codex", running=False, wait=False)
             self.assertEqual(transition["state"], "stopping")
             self.assertNotIn("codex_analyze_screenshot", tools())
