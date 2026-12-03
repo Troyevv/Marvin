@@ -51,10 +51,22 @@ from .identity import ASSETS, contours
 from .hotkey import EmergencyKey
 from .placement import anchor_point, display_keys, foreground_screen, notification_point
 from .preferences import Preferences
+from .gameplay import Gameplay
 from .telemetry import Telemetry
 from .vision_probe import render_challenge
 
 QML = Path(__file__).with_name("qml")
+
+
+def file_decision_view(value):
+    """Keep exact large integers displayable across the Qt QVariant/JavaScript boundary."""
+    if isinstance(value, dict):
+        return {key: file_decision_view(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [file_decision_view(item) for item in value]
+    if type(value) is int and abs(value) >= 2**53:
+        return str(value)
+    return value
 
 
 class RuntimePanel(QObject):
@@ -65,6 +77,7 @@ class RuntimePanel(QObject):
     changed = Signal()
     metricsChanged = Signal()
     desktopChanged = Signal()
+    gameplayChanged = Signal()
     preferencesChanged = Signal()
     overlayGeometryChanged = Signal()
     accessChanged = Signal()
@@ -73,6 +86,7 @@ class RuntimePanel(QObject):
     dialogChanged = Signal()
     consentPainted = Signal()
     messageChanged = Signal()
+    notebookPage = Signal(str, "QVariantMap")
     taskPage = Signal("QVariantMap")
     historyReady = Signal("QVariantMap")
     answerWillUpdate = Signal(str)
@@ -113,6 +127,7 @@ class RuntimePanel(QObject):
         self.dot_saving = False
         self.dot_sending = False
         self.last_briefing_notice = ""
+        self.gameplay = Gameplay(self)
         self.snapshot, self.metrics, self.recent = {}, {}, []
         self.dialog, self.message, self.capture_request = {}, {}, None
         self.resume_stream = True
@@ -204,7 +219,7 @@ class RuntimePanel(QObject):
             self.menu.addAction("Завершить приложение", self.quitRuntime)
             self.tray.setContextMenu(self.menu)
             self.tray.activated.connect(self.tray_activated)
-            self.tray.messageClicked.connect(self.reveal)
+            self.tray.messageClicked.connect(self.open_tray_message)
         self.apply_identity()
         if self.tray:
             self.tray.show()
@@ -265,6 +280,10 @@ class RuntimePanel(QObject):
 
         def display(data):
             self.dot_read_failed = False
+            initiative = data.get("initiative", {})
+            for field in ("operations", "pending_operations"):
+                if field in initiative:
+                    initiative[field] = file_decision_view(initiative[field])
             self.dot_data = data
             self.dotChanged.emit()
             self.dotLoaded.emit(action)
@@ -316,6 +335,10 @@ class RuntimePanel(QObject):
     def error(self, text):
         self.problem = text
         self.errorChanged.emit()
+
+    @Slot(str, str)
+    def updateAction(self, action, value):
+        self.request("update_action", dict(action=action, value=value), key="update-" + action, trusted=True)
 
     @Slot()
     def clearError(self):
@@ -372,7 +395,7 @@ class RuntimePanel(QObject):
                 return
             if key == "codex_refresh":
                 self.codexCheckReady.emit({})
-            if key in {"status", "events"} and str(exc) == "runtime_busy":
+            if key in {"status", "events", "gameplay"} and str(exc) == "runtime_busy":
                 return
             if key in {"status", "events"}:
                 if self.snapshot:
@@ -381,6 +404,11 @@ class RuntimePanel(QObject):
                 if self.dialog.get("kind") == "plan":
                     self.set_dialog({})
                 self.error("Нет связи с локальным runtime · " + str(exc))
+            elif key == "gameplay":
+                self.gameplay.clear()
+                self.gameplay.revision = -1
+                self.gameplay.dashboard = {}
+                self.gameplayChanged.emit()
             elif key == "dot-read":
                 self.dot_read_failed = True
                 self.dotChanged.emit()
@@ -445,6 +473,7 @@ class RuntimePanel(QObject):
             and self.dialog.get("kind") == "plan"
         ):
             self.set_dialog({})
+        self.gameplay.poll(t)
         stream = self.message.get("stream", {})
         if t - self.last_events >= (0.22 if stream.get("state") == "open" else 0.8):
             self.last_events = t
@@ -493,6 +522,16 @@ class RuntimePanel(QObject):
         )
 
     def display(self, data):
+        update = data.get("updates", {})
+        if (self.tray and not self.prefs.dnd and update.get("phase") == "available" and update.get("target")
+                and update["target"] not in {update.get("notified"), getattr(self, "notified_version", "")}):
+            self.notified_version = update["target"]
+            self.tray_update = True
+            self.tray.showMessage("Обновление Marvin", "Версия " + update["target"] + " доступна в настройках.")
+            self.updateAction("notified", "")
+        for field in ("action_center", "pending_operation"):
+            if data.get(field):
+                data[field] = file_decision_view(data[field])
         data["modules"] = module_rows(data["modules"])
         if data != self.snapshot:
             self.snapshot = data
@@ -508,6 +547,12 @@ class RuntimePanel(QObject):
             self.schedule("stop_metrics", self.sensors.close, sensor=True)
         if self.problem.startswith("Нет связи с локальным runtime"):
             self.error("")
+
+    def open_tray_message(self):
+        self.reveal()
+        if getattr(self, "tray_update", False):
+            self.window.go("settings", "", 4)
+            self.tray_update = False
 
     def update_metrics(self, data):
         self.metrics = data if self.system_on() else {}
@@ -688,6 +733,30 @@ class RuntimePanel(QObject):
 
         self.schedule("test-route", check, self.info.emit)
 
+    @Slot(int)
+    def cleanupPage(self, offset):
+        plan=self.dialog.get("plan",{})
+        digest=self.dialog.get("digest")
+        if not digest or plan.get("action")!="file_changes":
+            return
+        def display(page):
+            if self.dialog.get("digest")==digest:
+                self.set_dialog(dict(self.dialog, cleanup_targets=page, cleanup_offset=offset))
+        self.request("cleanup_targets",{"id":plan["operation_id"],"digest":digest,"offset":offset},
+                     display,key="cleanup-page",trusted=True)
+
+    @Slot()
+    def chooseFiles(self):
+        path = QFileDialog.getExistingDirectory(None, "Папка или диск для файловых операций")
+        if path:
+            self.request("file_folder", {"path": path}, lambda r: self.info.emit("Область файлов: " + r["folder"]),
+                         key="files-folder", trusted=True)
+
+    @Slot()
+    def revokeFiles(self):
+        self.request("file_folder", {"path": ""}, lambda _: self.info.emit("Область файлов отозвана"),
+                     key="files-folder", trusted=True)
+
     @Slot()
     def chooseJournal(self):
         path = QFileDialog.getExistingDirectory(None, "Папка журналов Elite Dangerous")
@@ -819,6 +888,7 @@ class RuntimePanel(QObject):
             self.dot_proposals = proposals
             self.dotAction("read", self.window.property("selectedBriefing") or "", {})
             if proposals and self.tray and not self.prefs.dnd and not self.window.isActive():
+                self.tray_update = False
                 self.tray.showMessage("Marvin · Dot", "Требуется подтверждение адреса получателя в панели Marvin.")
         if "desktop" in data and self.desktop_info != data["desktop"]:
             self.desktop_info = data["desktop"]
@@ -917,6 +987,9 @@ class RuntimePanel(QObject):
             self.consentPainted.emit()
 
     def set_dialog(self, data):
+        if data.get("plan", {}).get("action") == "file_changes":
+            # Core retains the typed, hashed plan used by decide().
+            data = file_decision_view(data)
         if self.consent_id() and data and data.get("kind") not in {"plan", "capture"}:
             return
         fresh = data.get("kind") in {"plan", "capture"} and data != self.dialog
@@ -989,16 +1062,19 @@ class RuntimePanel(QObject):
             req = PanelRequest.model_validate_json(self.channel.recv_bytes(16384))
             try:
                 self.access.require(req.grant, req.epoch)
-                if (
-                    req.grant not in {"dot_image", "image", "desktop_capture"}
-                    or not self.access.enabled("desktop")
-                    or req.deadline <= time.monotonic()
-                ):
+                if req.deadline <= time.monotonic():
                     raise ValueError("timeout")
-                if self.dialog.get("kind") in {"plan", "capture"}:
+                if self.consent_id() or self.capture_request:
                     raise ValueError("busy")
-                details = {}
-                if req.grant == "desktop_capture":
+                if req.grant == "edgpt_knowledge":
+                    details = dict(archive=req.payload)
+                elif req.grant == "system_file_read":
+                    details = req.payload or {}
+                    if not details.get("file") or not details.get("byte_range"):
+                        raise ValueError("invalid_argument")
+                elif req.grant not in {"dot_image", "image", "desktop_capture"} or not self.access.enabled("desktop"):
+                    raise ValueError("timeout")
+                elif req.grant == "desktop_capture":
                     from marvin.desktop.windows import protect_consent
 
                     self.fixture.setProperty("code", secrets.token_hex(4).upper())
@@ -1040,6 +1116,9 @@ class RuntimePanel(QObject):
                 raise ValueError("timeout")
             if not allow or self.presented != req.id:
                 raise ValueError("permission_denied")
+            if req.grant in {"edgpt_knowledge", "system_file_read"}:
+                self.reply_capture(req)
+                return
             if req.grant == "desktop_capture":
                 if self.desktop_filter and self.desktop_filter != req.payload["source_id"]:
                     raise ValueError("permission_denied")
@@ -1104,11 +1183,17 @@ class RuntimePanel(QObject):
         except ValueError as exc:
             self.reply_capture(req, error=str(exc))
         finally:
-            if req.grant != "desktop_capture":
+            if req.grant in {"image", "dot_image"}:
                 self.fixture.hide()
                 self.fixture.setProperty("challengeImage", "")
                 self.challenge = None
             self.set_dialog({})
+
+    @Slot(str, bool, str, str)
+    def readNotebook(self, request_id, archived, text, cursor):
+        self.request("edgpt_notebook", dict(archived=archived, text=text[:256], cursor=cursor or None),
+                     lambda page: self.notebookPage.emit(request_id,page),
+                     key="notebook-"+request_id,trusted=True)
 
     @Slot(int, str)
     def tasks(self, before, category):
@@ -1287,11 +1372,38 @@ class RuntimePanel(QObject):
             return
         self.apply_preferences(updated)
 
+    gameplayView = Property("QVariantMap", lambda s: s.gameplay.dashboard, notify=gameplayChanged)
+
+    @Slot(bool)
+    def watchGameplay(self, active):
+        self.gameplay.open = active
+        self.gameplay.last = self.gameplay.last_dashboard = 0
+
+    @Slot(str)
+    def toggleGameplayCategory(self, name):
+        categories = self.prefs.gameplayCategories
+        self.preference("gameplayCategories", [c for c in categories if c != name]
+                        if name in categories else [*categories, name])
+
+    @Slot(int, int)
+    def gameplayPage(self, missions, history):
+        view = self.gameplay
+        view.offsets[0] = max(0, view.offsets[0] + missions)
+        if history > 0 and view.dashboard.get("more_history") and view.offsets[1] == view.dashboard.get("history_offset"):
+            view.previous_history.append(view.offsets[1])
+            view.offsets[1] = view.dashboard["next_history"]
+        if history < 0 and view.previous_history:
+            view.offsets[1] = view.previous_history.pop()
+        view.last = view.last_dashboard = 0
+
     def apply_preferences(self, updated):
         old = self.prefs
         if old == updated:
             return
         self.prefs = updated
+        if updated.dnd or any(getattr(old, k) != getattr(updated, k)
+                              for k in type(old).model_fields if k.startswith("gameplay")):
+            self.gameplay.clear()
         if old.assistant != updated.assistant:
             self.apply_identity()
         if old.hotkey != updated.hotkey:
@@ -1472,7 +1584,8 @@ class RuntimePanel(QObject):
         if self.notice_area is None:
             return
         occupied = self.overlay.geometry() if self.overlay.isVisible() and self.overlay.screen() == self.notification.screen() else None
-        point = notification_point(self.notice_area, self.notification.size(), self.prefs.anchor, occupied)
+        anchor = self.prefs.gameplayAnchor if self.notification.property("isGame") else self.prefs.anchor
+        point = notification_point(self.notice_area, self.notification.size(), anchor, occupied)
         if self.notification.position() != point:
             self.notification.setPosition(point)
 
@@ -1746,6 +1859,23 @@ def run_panel(channel, access, profile, focus, shutdown, panel_token, opened=Non
     app.setApplicationName("Marvin")
     app.setApplicationVersion(application_version())
     panel = RuntimePanel(channel, access, profile, focus, shutdown, panel_token, opened)
+    if os.environ.get("MARVIN_UPDATE_PROBE"):
+        from marvin.updates import transaction as tx
+        state = tx.read(tx.JOURNAL)
+        if state["nonce"] != os.environ["MARVIN_UPDATE_PROBE"]:
+            raise ValueError("Неверный сеанс обновления")
+        panel.window.contentItem().setEnabled(False)
+        panel.timer.stop()
+        (tx.WORK / state["id"] / "panel-ready").touch()
+        def await_commit():
+            if not tx.JOURNAL.exists():
+                panel.window.contentItem().setEnabled(True)
+                panel.timer.start()
+            elif (tx.WORK / state["id"] / "abort").exists() or not multiprocessing.parent_process().is_alive():
+                app.quit()
+            else:
+                QTimer.singleShot(150, await_commit)
+        QTimer.singleShot(150, await_commit)
     try:
         app.exec()
     finally:

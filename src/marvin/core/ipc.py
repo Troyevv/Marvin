@@ -59,6 +59,12 @@ class RetryComponent(Model):
     panel_token: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
 
 
+class UpdateAction(RetryComponent):
+    op: Literal["update_action"]
+    action: Literal["check", "channel", "later", "notified", "install", "cancel", "autostart", "history"]
+    value: Annotated[str, Field(max_length=192)] = ""
+
+
 class CodexPage(RetryComponent):
     op: Literal["codex_page", "codex_refresh"]
     before: Annotated[int, Field(ge=0, le=2**63-1)] = 0
@@ -79,6 +85,30 @@ class CodexSelection(RetryComponent):
 class CodexConnection(RetryComponent):
     op: Literal["codex_route"]
     route: CodexRoute
+
+
+class CockpitRead(RetryComponent):
+    op: Literal["edgpt_cockpit"]
+    after: Annotated[int, Field(ge=-1, le=2**63 - 1)] = -1
+    context: Annotated[str, Field(max_length=64)] = ""
+    checked_ms: Annotated[int, Field(ge=0, le=2**53 - 1)] = 0
+    dashboard: bool = False
+    mission_offset: Annotated[int, Field(ge=0, le=2**31 - 1)] = 0
+    history_offset: Annotated[int, Field(ge=0, le=2**31 - 1)] = 0
+    fuel: Annotated[int, Field(ge=1, le=10)] = 2
+    hull: Annotated[int, Field(ge=10, le=90)] = 40
+
+
+class CleanupTargets(RetryComponent):
+    op: Literal["cleanup_targets"]
+    id: Id
+    digest: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+    offset: Annotated[int, Field(ge=0,le=2**63-1)]
+
+
+class FileFolder(RetryComponent):
+    op: Literal["file_folder"]
+    path: Annotated[str, Field(max_length=2048)]
 
 
 class JournalFolder(RetryComponent):
@@ -110,6 +140,13 @@ class DotCommand(RetryComponent):
     ]
     key: str = Field("", max_length=2048)
     changes: dict = Field(default_factory=dict)
+
+
+class NotebookPage(RetryComponent):
+    op: Literal["edgpt_notebook"]
+    archived: bool = False
+    text: Annotated[str, Field(max_length=256)] = ""
+    cursor: Annotated[str, Field(max_length=180)] | None = None
 
 
 class TaskList(RetryComponent):
@@ -148,6 +185,7 @@ class Decision(Model):
 Command = Annotated[
     Basic
     | Configure
+    | UpdateAction
     | Submit
     | JobRequest
     | ModuleRequest
@@ -157,9 +195,13 @@ Command = Annotated[
     | CodexTask
     | CodexConnection
     | CodexSelection
+    | CockpitRead
+    | CleanupTargets
+    | FileFolder
     | JournalFolder
     | PanelRead
     | DotCommand
+    | NotebookPage
     | TaskList
     | HistoryPage
     | MessageRequest

@@ -1,0 +1,240 @@
+import base64
+import hashlib
+import json
+import os
+import tempfile
+import threading
+import unittest
+from contextlib import closing
+from pathlib import Path
+from unittest.mock import patch
+
+import httpx
+import pysqlite3 as sql
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from marvin.core.storage import SCHEMAS, Store
+from marvin.updates import feed
+from marvin.updates.transaction import duplicate_profile, migrate
+
+
+class SignedUpdates(unittest.TestCase):
+    def setUp(self):
+        self.body = b"Windows update" * 23000
+        private = Ed25519PrivateKey.generate()
+        self.key = base64.b64encode(private.public_key().public_bytes_raw())
+        self.releases = []
+        self.assets = {}
+        for tag in ("v0.1.0-preview.10", "v0.1.0-preview.9", "v0.0.9"):
+            name = f"MarvinApp-{tag[1:]}-full.nupkg"
+            metadata = dict(protocol=1, product="MarvinApp", platform="windows-x64", version=tag,
+                            revision="1"*40, channel="Preview" if "-" in tag else "Stable", filename=name,
+                            size=len(self.body), unpacked=len(self.body), sha256=hashlib.sha256(self.body).hexdigest(),
+                            changes=["Проверка обновления"])
+            raw = json.dumps(metadata).encode()
+            files = {feed.MANIFEST: raw, feed.MANIFEST + ".sig": base64.b64encode(private.sign(raw)), name: self.body}
+            self.releases.append(dict(tag_name=tag, draft=False, prerelease="-" in tag, assets=[dict(name=n) for n in files]))
+            self.assets.update({feed.asset_url(tag, n): data for n, data in files.items()})
+
+    def http(self):
+        def reply(request):
+            if request.url.host == "api.github.com":
+                if request.headers.get("If-None-Match") == '"1"':
+                    return httpx.Response(304)
+                return httpx.Response(200, json=self.releases, headers={"etag": '"1"'})
+            return httpx.Response(200, content=self.assets[str(request.url)])
+        return httpx.Client(transport=httpx.MockTransport(reply))
+
+    def test_channels_order_cache_integrity_and_progress(self):
+        with self.http() as http, tempfile.TemporaryDirectory() as tmp:
+            cache = {}
+            stable = feed.discover(http, "v0.0.8", "Stable", self.key, cache)[0]
+            self.assertEqual(stable.version, "v0.0.9")
+            release = feed.discover(http, stable.version, "Preview", self.key, cache)[0]
+            self.assertEqual(release.version, "v0.1.0-preview.10")
+            self.assertIsNone(feed.discover(http, release.version, "Stable", self.key))
+            progress = []
+            target = feed.download(http, release, Path(tmp), progress.append, threading.Event())
+            self.assertEqual(target.read_bytes(), self.body)
+            self.assertEqual(progress, sorted(progress))
+            self.assertEqual(progress[-1], len(self.body))
+            self.assets[feed.asset_url(release.version, release.filename)] = b"x" * len(self.body)
+            with self.assertRaises(ValueError):
+                feed.download(http, release, Path(tmp), progress.append, threading.Event())
+            self.assertFalse(target.with_suffix(".part").exists())
+            self.assets[feed.asset_url(release.version, feed.MANIFEST)] += b" "
+            with self.assertRaises(InvalidSignature):
+                feed.discover(http, "v0.0.9", "Preview", self.key)
+
+    def test_space_before_transfer(self):
+        with patch.object(feed.shutil, "disk_usage") as usage:
+            usage.return_value.free = feed.MARGIN + 30
+            with self.assertRaisesRegex(ValueError, "Недостаточно места"):
+                feed.check_space(Path("."), 31)
+
+
+class ProfileSnapshot(unittest.TestCase):
+    def test_trial_cannot_recreate_a_missing_module_database(self):
+        from marvin.updates import transaction as tx
+        with tempfile.TemporaryDirectory() as directory:
+            profile = Path(directory)
+            with closing(Store(profile, "edgpt")):
+                pass
+            existing = tx.database_files(profile)
+            path = profile / "edgpt.sqlite"
+            path.rename(profile / "original")
+            with self.assertRaisesRegex(ValueError, "edgpt.sqlite"):
+                tx.require_databases(profile, existing)
+            with closing(Store(profile, "edgpt")):
+                pass
+            with self.assertRaisesRegex(ValueError, "заменена"):
+                tx.require_databases(profile, existing)
+
+    def test_oldest_and_previous_owner_schemas_migrate_on_copies(self):
+        for previous in (False, True):
+            with self.subTest(previous=previous), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                profile, stage = root / "user", root / "stage"
+                profile.mkdir()
+                for name, (identity, migrations) in SCHEMAS.items():
+                    version = max(1, len(migrations) - 1) if previous else 1
+                    with closing(sql.connect(profile / f"{name}.sqlite")) as db, db:
+                        for statements in migrations[:version]:
+                            for statement in statements:
+                                db.execute(statement)
+                        db.execute(f"PRAGMA application_id={identity}")
+                        db.execute(f"PRAGMA user_version={version}")
+                duplicate_profile(profile, stage)
+                migrate(stage)
+                for name, (_, migrations) in SCHEMAS.items():
+                    with closing(sql.connect(stage / f"{name}.sqlite")) as db:
+                        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], len(migrations))
+                        self.assertEqual(db.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
+                    with closing(sql.connect(profile / f"{name}.sqlite")) as db:
+                        old_version = max(1, len(migrations) - 1) if previous else 1
+                        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], old_version)
+
+    def test_wal_unknown_files_policy_identity_and_failed_last_migration(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            profile, stage = root / "user", root / "stage"
+            profile.mkdir()
+            (profile / "backups/manual").mkdir(parents=True)
+            (profile / "backups/manual/game").write_bytes(b"archive")
+            (profile / "access-policy.json").write_text('{"version":1,"allowed":["read"]}')
+            (profile / "history.dat").write_bytes(os.urandom(256))
+            with closing(Store(profile, "core")) as core:
+                core.run(lambda db: db.execute("INSERT INTO audit VALUES (1,1,'example','one')"))
+                with closing(sql.connect(profile / "system.sqlite")) as incompatible:
+                    incompatible.execute("PRAGMA user_version=2147483647")
+                duplicate_profile(profile, stage)
+                with self.assertRaises(ValueError):
+                    migrate(stage)
+                self.assertEqual(core.run(lambda db: db.execute("SELECT event FROM audit").fetchone()[0]), "example")
+            self.assertTrue((profile / "backups/manual/game").is_file())
+            self.assertFalse((stage / "backups").exists())
+            self.assertTrue((profile / "access-policy.json").samefile(stage / "access-policy.json"))
+            self.assertEqual((profile / "history.dat").read_bytes(), (stage / "history.dat").read_bytes())
+            with closing(sql.connect(stage / "core.sqlite")) as db:
+                self.assertEqual(db.execute("SELECT event FROM audit").fetchone()[0], "example")
+
+
+class CommitBoundary(unittest.TestCase):
+    def test_committed_or_corrupt_profile_is_never_replaced(self):
+        from marvin.updates import transaction as tx
+        with tempfile.TemporaryDirectory() as directory:
+            txn = Path(directory)
+            live = txn / "live"
+            live.mkdir()
+            (live / "latest").write_text("new telemetry")
+            original = txn / "profile"
+            original.mkdir()
+            (original / "old").write_text("prior history")
+            tx.write(txn / "profile-inventory.json", tx.inventory(original))
+            package = txn / "previous.nupkg"
+            package.write_bytes(b"previous package")
+            state = dict(old=dict(sha256=feed.digest(package)))
+            with patch.object(tx, "JOURNAL", txn / "journal"), patch.object(tx, "PROFILE", live):
+                tx.write(tx.JOURNAL, dict(phase="commit"))
+                with self.assertRaisesRegex(ValueError, "принимает данные"):
+                    tx.rollback(txn, state)
+                tx.write(tx.JOURNAL, dict(phase="probe"))
+                (original / "old").write_text("damaged")
+                with self.assertRaisesRegex(ValueError, "целостность"):
+                    tx.rollback(txn, state)
+            self.assertEqual((live / "latest").read_text(), "new telemetry")
+            self.assertTrue(original.is_dir())
+
+
+class BackupRetention(unittest.TestCase):
+    def test_locked_previous_backup_is_retried_before_next_update(self):
+        from marvin.updates import transaction as tx
+        from uuid import uuid4
+        with tempfile.TemporaryDirectory() as directory, patch.object(tx, "WORK", Path(directory)):
+            old, new = (tx.WORK / uuid4().hex for _ in range(2))
+            for backup in (old, new):
+                backup.mkdir()
+                (backup / "profile").mkdir()
+            manual = tx.WORK / "manual"
+            manual.mkdir()
+            tx.rotate(old)
+            with patch.object(tx.shutil, "rmtree", side_effect=PermissionError("in use")):
+                tx.rotate(new)
+                with self.assertRaises(PermissionError):
+                    tx.cleanup_retired()
+            self.assertTrue(old.exists())
+            tx.cleanup_retired()
+            self.assertFalse(old.exists())
+            self.assertTrue(new.is_dir() and manual.is_dir())
+            self.assertEqual(tx.read(tx.WORK / "last.json"), {"id": new.name})
+
+
+class InterruptedProfileSwitch(unittest.TestCase):
+    def test_replay_after_each_directory_move(self):
+        from contextlib import nullcontext
+        from zipfile import ZipFile
+        from marvin.updates import transaction as tx
+
+        for boundary in ("before_switch", "saved_original", "candidate_live", "backups_moved", "rejected", "restored"):
+            with self.subTest(boundary=boundary), tempfile.TemporaryDirectory() as temporary:
+                base = Path(temporary)
+                current, live, txn = base / "current", base / "user", base / "transaction"
+                for path in (current, live, txn, base / "packages"):
+                    path.mkdir()
+                (current / "VERSION.txt").write_text("v2.0.0")
+                (current / "sq.version").write_text("candidate")
+                (live / "history").write_text("previous records")
+                (live / "backups").mkdir()
+                (live / "backups/manual").write_text("large archive")
+                tx.write(txn / "profile-inventory.json", tx.inventory(live))
+                package = txn / "previous.nupkg"
+                with ZipFile(package, "w") as archive:
+                    archive.writestr("lib/app/Squirrel.exe", b"old updater")
+                    archive.writestr("MarvinApp.nuspec", b"<package/>")
+                old = dict(version="v1.0.0", filename="previous.nupkg", sha256=feed.digest(package))
+                state = dict(old=old, new={"sha256": "failed hash"}, phase="switch")
+                journal = base / "journal.json"
+                tx.write(journal, state)
+                if boundary != "before_switch":
+                    live.rename(txn / "profile")
+                if boundary in {"candidate_live", "backups_moved", "rejected", "restored"}:
+                    live.mkdir()
+                    (live / "history").write_text("candidate records")
+                if boundary == "backups_moved":
+                    (txn / "profile/backups").rename(live / "backups")
+                if boundary in {"rejected", "restored"}:
+                    live.rename(txn / "rejected-profile")
+                if boundary == "restored":
+                    (txn / "profile").rename(live)
+                def apply(engine, previous):
+                    self.assertEqual(engine.read_bytes(), b"old updater")
+                    self.assertEqual(feed.digest(previous), old["sha256"])
+                    (current / "VERSION.txt").write_text(old["version"])
+                with (patch.multiple(tx, JOURNAL=journal, PROFILE=live, WORK=base, ROOT=base, CURRENT=current),
+                      patch.object(tx, "locked_package", return_value=nullcontext()), patch.object(tx, "apply", apply)):
+                    tx.rollback(txn, state)
+                self.assertEqual((live / "history").read_text(), "previous records")
+                self.assertEqual((live / "backups/manual").read_text(), "large archive")
+                self.assertEqual((base / "Update.exe").read_bytes(), b"old updater")
+                self.assertFalse(journal.exists())

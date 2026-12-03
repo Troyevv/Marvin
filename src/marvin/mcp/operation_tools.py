@@ -121,7 +121,7 @@ def register(gateway, ops, registry, probe, jobs):
     async def operations_get(operation_id: Id) -> Result[Operation]:
         """Read the plan, step outcomes and linked task within this profile."""
         return result(
-            await anyio.to_thread.run_sync(ops.get, operation_id), "operations"
+            await anyio.to_thread.run_sync(ops.get, operation_id, True), "operations"
         )
 
     @gateway.guarded("operations", annotations=READ)
@@ -131,7 +131,7 @@ def register(gateway, ops, registry, probe, jobs):
     ) -> Result[Page]:
         """Read a bounded page of operations. Continue using next_cursor."""
         return result(
-            Page(**await anyio.to_thread.run_sync(ops.page, cursor, limit)),
+            Page(**await anyio.to_thread.run_sync(ops.page, cursor, limit, True)),
             "operations",
         )
 
@@ -141,7 +141,7 @@ def register(gateway, ops, registry, probe, jobs):
         epoch = probe.check("operations")
         return result(
             await anyio.to_thread.run_sync(
-                ops.cancel, operation_id, lambda: probe.check("operations", epoch)
+                ops.cancel, operation_id, lambda: probe.check("operations", epoch), True
             ),
             "operations",
         )
@@ -152,6 +152,7 @@ def register(gateway, ops, registry, probe, jobs):
     ) -> Result[Operation]:
         """Prepare a separate compensating plan for applied steps. Requires new local approval."""
         epoch = probe.check("operations")
+        await anyio.to_thread.run_sync(ops.get, operation_id, True)
         return result(
             await anyio.to_thread.run_sync(
                 ops.rollback, operation_id, idempotency_key, epoch

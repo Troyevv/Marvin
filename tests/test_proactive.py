@@ -275,6 +275,54 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(self.ops.center(True)["pending"], 0)
 
+    async def test_file_plan_and_dot_proposal_share_the_local_queue(self):
+        from types import SimpleNamespace
+        from marvin.system.file_operations import Change
+        from marvin.core.jobs import Jobs
+        from marvin.system.module import SystemDiagnostics
+
+        self.access.configure(self.grants | {"system_file_changes"})
+        store = Store(self.core.path.parent, "system")
+        self.addCleanup(store.close)
+        stores = {"core": self.core, "system": store}
+        jobs = Jobs(stores, self.core.path.parent)
+        jobs.operations = self.ops
+        system = SystemDiagnostics(SimpleNamespace(stores=stores, jobs=jobs, bus=None, probe=self.probe))
+        system.state = "running"
+        system.bind_operations(self.ops)
+        files = system.files
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        files.scope.select(str(folder))
+        event = await self.event()
+        proposal = self.engine.propose_probe(event, "Контрольный тест", "user", ["A"], 1)
+        change = files.operations.prepare(
+            self.ops, "shared-queue", [Change(method="create_text", path="note.txt", text="local")],
+            self.access.require("operations"),
+        )
+        self.assertEqual(self.ops.center(pending_only=True)["pending"], 2)
+        center = {row["digest"]: row for row in self.ops.center()["items"]}
+        result = await self.server.call_tool("dot_propose_probe_operation", {
+            "correlation": event.model_dump(mode="json"), "reason": "Контрольный тест",
+            "scope": "user", "slots": ["A"], "value": 1,
+        })
+        self.assertEqual(result[1]["digest"], proposal.digest)
+        self.assertEqual(result[1]["plan"]["action"], "set_probe_dword")
+        self.assertEqual(center[proposal.digest]["event_id"], event.event_id)
+        self.assertIsNone(center[change.digest]["event_id"])
+        self.assertNotIn("file_preview", self.ops.pending())
+        self.assertEqual(self.ops.pending(local_details=True)["file_preview"], ["local"])
+        review = self.ops.pending(proposal.plan.operation_id, local_details=True)
+        self.assertEqual(review["digest"], proposal.digest)
+        self.assertNotIn("file_preview", review)
+        self.assertFalse((folder / "note.txt").exists())
+        self.ops.decide(proposal.plan.operation_id, proposal.digest, False)
+        self.ops.decide(change.plan.operation_id, change.digest, True)
+        self.ops.execute(self.ops.get(change.plan.operation_id).task_id)
+        self.assertEqual((folder / "note.txt").read_text(), "local")
+        self.assertEqual(self.ops.get(proposal.plan.operation_id).state, "cancelled")
+        self.assertEqual(self.ops.get(change.plan.operation_id).state, "succeeded")
+        self.assertEqual(self.ops.center(pending_only=True)["pending"], 0)
+
     async def test_delegation_unknown_quota_and_no_grant(self):
         c = await self.event()
         self.engine.configure(

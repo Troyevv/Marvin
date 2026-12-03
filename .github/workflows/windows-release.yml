@@ -9,6 +9,11 @@ on:
         description: 'Номер PR, уже слитого в main'
         required: true
         type: string
+      channel:
+        description: Канал выпуска
+        type: choice
+        options: [Preview, Stable]
+        default: Preview
       publish:
         description: 'Опубликовать после проверки (иначе только артефакт Actions)'
         required: true
@@ -30,7 +35,7 @@ jobs:
       eligible: ${{ steps.plan.outputs.eligible }}
       revision: ${{ steps.plan.outputs.revision }}
       version: ${{ steps.plan.outputs.version }}
-      notes: ${{ steps.plan.outputs.notes }}
+      number: ${{ steps.plan.outputs.number }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -44,17 +49,10 @@ jobs:
         id: plan
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_CHANNEL: ${{ inputs.channel || 'Preview' }}
           PR_NUMBER: ${{ inputs.pr_number }}
           EVENT_MERGE_SHA: ${{ github.event_name == 'push' && github.event.after || '' }}
-        run: |
-          python packaging/windows-release.py prepare --notes release-notes.md
-          echo "notes=release-notes-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v4
-        if: steps.plan.outputs.eligible == 'true'
-        with:
-          name: ${{ steps.plan.outputs.notes }}
-          path: release-notes.md
-          if-no-files-found: error
+        run: python packaging/windows-release.py prepare
 
   build:
     needs: prepare
@@ -82,19 +80,34 @@ jobs:
       - uses: actions/checkout@v6
         with:
           ref: ${{ github.sha }}
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - uses: actions/download-artifact@v4
         with:
-          name: ${{ needs.prepare.outputs.notes }}
-          path: release
-      - uses: actions/download-artifact@v4
-        with:
           name: ${{ needs.build.outputs.artifact }}
           path: release
-      - name: Verify assets and publish the prerelease
+      - name: Resolve fragment ownership against published releases under the publication lock
+        id: history
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ needs.prepare.outputs.number }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          REVISION: ${{ needs.prepare.outputs.revision }}
+        run: python packaging/windows-release.py compose --notes release/release-notes.md
+      - name: Sign update manifest for the trusted build
+        if: steps.history.outputs.ready == 'true' && vars.MARVIN_UPDATE_PUBLIC_KEY != '' && hashFiles('release/*-full.nupkg') != ''
+        env:
+          MARVIN_SIGNING_KEY: ${{ secrets.MARVIN_UPDATE_SIGNING_KEY }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          REVISION: ${{ needs.prepare.outputs.revision }}
+        run: |
+          python -m pip install 'cryptography==51.0.0'
+          python packaging/update-manifest.py release "$VERSION" "$REVISION" release/release-notes-v1.json
+      - name: Verify assets and publish the release
+        if: steps.history.outputs.ready == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.prepare.outputs.version }}
