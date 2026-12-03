@@ -35,7 +35,7 @@ SYSTEM_SCHEMA = (
             "CREATE TABLE file_material(operation_id TEXT NOT NULL,ordinal INTEGER NOT NULL,content BLOB,original BLOB,after_identity TEXT,outcome TEXT,reason TEXT,estimated INTEGER,free_delta INTEGER,PRIMARY KEY(operation_id,ordinal)) WITHOUT ROWID",
         ),
         (
-            "CREATE TABLE file_replace_intent(operation_id TEXT NOT NULL,ordinal INTEGER NOT NULL,staged TEXT NOT NULL,original_hash TEXT NOT NULL,stage_name TEXT NOT NULL,backup_name TEXT NOT NULL,PRIMARY KEY(operation_id,ordinal)) WITHOUT ROWID",
+            "CREATE TABLE file_replace_intent(operation_id TEXT NOT NULL,ordinal INTEGER NOT NULL,staged TEXT NOT NULL,original_hash TEXT NOT NULL,stage_name TEXT,PRIMARY KEY(operation_id,ordinal)) WITHOUT ROWID",
             "CREATE TABLE cleanup_targets(operation_id TEXT NOT NULL,ordinal INTEGER NOT NULL,path TEXT NOT NULL,bytes INTEGER NOT NULL,provider TEXT NOT NULL,identity TEXT NOT NULL,parent TEXT NOT NULL,outcome TEXT,reason TEXT,PRIMARY KEY(operation_id,ordinal)) WITHOUT ROWID",
             "CREATE INDEX cleanup_outcome ON cleanup_targets(operation_id,outcome)",
         ),

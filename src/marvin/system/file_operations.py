@@ -431,20 +431,32 @@ class FileOperations:
                     if create:
                         absent(path)
                         effect()
-                    stream = stack.enter_context(
-                        open_file(
-                            path,
-                            create=create,
-                            write=create,
-                            shell=shell or step.method == "replace_text",
-                            delete_access=step.method in ("delete", "move"),
+                    if step.method == "replace_text":
+                        stream, transaction = stack.enter_context(
+                            atomic_text.source_file(path)
                         )
-                    )
+                    else:
+                        stream = stack.enter_context(
+                            open_file(
+                                path,
+                                create=create,
+                                write=create,
+                                shell=shell,
+                                delete_access=step.method in ("delete", "move"),
+                            )
+                        )
                     if not create and stream_identity(stream) != step.before:
                         raise ValueError("stale_target")
                     if step.method == "replace_text":
                         after = atomic_text.replace(
-                            self.store, plan, index, path, stream, data, effect
+                            self.store,
+                            plan,
+                            index,
+                            path,
+                            stream,
+                            transaction,
+                            data,
+                            effect,
                         )
                     elif create:
                         effect()
@@ -558,7 +570,9 @@ class FileOperations:
                     raise
                 outcome, detail = (
                     "skipped",
-                    reason if reason in ("stale_target", "conflict") else "unavailable",
+                    reason
+                    if reason in ("stale_target", "conflict", "unsupported")
+                    else "unavailable",
                 )
             else:
                 outcome = "error"

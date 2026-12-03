@@ -317,7 +317,6 @@ def open_file(
     create=False,
     delete_access=False,
     shell=False,
-    security_access=False,
 ):
     """Acquire one leaf handle, exclude writers and inspect the opened object."""
     if os.name == "nt":
@@ -329,7 +328,6 @@ def open_file(
             wc.GENERIC_READ
             | (wc.GENERIC_WRITE if write else 0)
             | (0x10000 if delete_access else 0)
-            | (wc.WRITE_DAC if security_access else 0)
         )
         handle = win32file.CreateFile(
             str(path),

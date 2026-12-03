@@ -313,9 +313,27 @@ class FileTests(unittest.IsolatedAsyncioTestCase):
                 descriptor, 1, flags
             )
 
+        from marvin.system import atomic_text
+        import win32file
+
         original = dacl()
+        original_id = path.stat().st_ino
         op = self.plan(Change(method="replace_text", path=path.name, text="after"))
-        self.assertEqual(self.run_plan(op).state, "succeeded")
+        commit = atomic_text.publish
+
+        def verify_isolation(*args):
+            # An independent reader sees all old bytes up to the commit boundary.
+            with win32file.CreateFile(
+                str(path), 0x80000000, 7, None, 3, 0, None
+            ) as reader:
+                self.assertEqual(win32file.ReadFile(reader, 100)[1], b"before")
+            with self.assertRaises(OSError):
+                path.rename(self.root / "other.txt")
+            commit(*args)
+
+        with patch.object(atomic_text, "publish", side_effect=verify_isolation):
+            self.assertEqual(self.run_plan(op).state, "succeeded")
+        self.assertEqual(original_id, path.stat().st_ino)
         self.assertEqual(
             (path.read_bytes(), stream.read_bytes(), dacl()),
             (b"after", b"metadata", original),
