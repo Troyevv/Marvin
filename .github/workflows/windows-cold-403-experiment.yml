@@ -1,4 +1,4 @@
-name: PR 104 cold Windows first window on package 402 with timeout-only probe
+name: PR 104 cold Windows first window on package 403 with controlled per-panel CPU quota
 on:
   push:
     branches: [diagnostics/pr104-cold-403]
@@ -10,19 +10,24 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sample: [1, 2, 3, 4]
+        include:
+          - {core_percent: 14, replica: 1, search: 0}
+          - {core_percent: 14, replica: 2, search: 0}
+          - {core_percent: 28, replica: 1, search: 0}
+          - {core_percent: 28, replica: 2, search: 0}
+          - {core_percent: 0, replica: 1, search: 1}
     runs-on: windows-11-arm
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: 4e0fa3ad55382118f7a747412a54cff0527b511e
+          ref: a9b2b2f8ecc1b94c95b0abd24d8facd75c410899
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 47411876344
-          artifact-ids: 15882008954
+          run-id: 47421397774
+          artifact-ids: 15890151192
           merge-multiple: true
       - name: Prepare the hosted Windows 11 desktop for interactive shell tests
         timeout-minutes: 5
@@ -44,120 +49,157 @@ jobs:
               if ($setup.ExitCode -notin @(0, 3010)) { throw "WSL setup exited with $($setup.ExitCode)" }
           }
           & "$env:SystemRoot/System32/wsl.exe" --version
-      - name: Fetch pinned x64 stack reader outside the application
+      - name: Run the same first-window deadline at a verified worker CPU quota
         shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $wheel = Join-Path $env:RUNNER_TEMP 'py_spy-0.4.1-py2.py3-none-win_amd64.whl'
-          Invoke-WebRequest 'https://github.com/benfred/py-spy/releases/download/v0.4.1/py_spy-0.4.1-py2.py3-none-win_amd64.whl' -OutFile $wheel
-          if ((Get-FileHash -LiteralPath $wheel -Algorithm SHA256).Hash -cne 'D92E522BD40E9BF7D87C204033CE5BB5C828FCA45FA28D970F58D71128069FDC') { throw 'Stack reader digest mismatch' }
-          $spy = Join-Path $env:RUNNER_TEMP 'marvin-observer-py-spy.exe'
-          $file = [IO.Compression.ZipFile]::OpenRead($wheel)
-          try {
-            $entries = @($file.Entries | Where-Object { $_.Name -eq 'py-spy.exe' })
-            if ($entries.Count -ne 1) { throw 'Expected exactly one stack reader' }
-            [IO.Compression.ZipFileExtensions]::ExtractToFile($entries[0], $spy, $false)
-          } finally { $file.Dispose() }
-          "MARVIN_OBSERVER_PYSPY=$spy" | Out-File -Append -Encoding utf8 -FilePath $env:GITHUB_ENV
-      - name: Run shipped package with passive stack observation only after original failure
-        shell: pwsh
+        env:
+          MARVIN_QA_SEARCH_CONTROL: ${{ matrix.search }}
+          MARVIN_QA_ONE_CORE_PERCENT: ${{ matrix.core_percent }}
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
           $app = Join-Path $env:RUNNER_TEMP 'acceptance-x64'
           New-Item -ItemType Directory -Path $app
-          if ((Get-FileHash Marvin-R1.8-Windows-x64.zip -Algorithm SHA256).Hash -cne '1075384E3D4CE5C3E79AC05E62B1004BBBAF1EADE2E75E3AEB0DF33CEC3EBAF4') { throw 'Package digest mismatch' }
+          if ((Get-FileHash Marvin-R1.8-Windows-x64.zip -Algorithm SHA256).Hash -cne '708287F3A0F95002EC23CDF982BBF973F36A3241EEB956EB6B3677038588870A') { throw 'Package digest mismatch' }
           tar.exe -xf Marvin-R1.8-Windows-x64.zip -C $app
-          if ((Get-Content "$app/REVISION.txt" -Raw).Trim() -cne '4e0fa3ad55382118f7a747412a54cff0527b511e' -or (git rev-parse HEAD) -cne '4e0fa3ad55382118f7a747412a54cff0527b511e') { throw 'Build revision mismatch' }
+          if ((Get-Content "$app/REVISION.txt" -Raw).Trim() -cne 'a9b2b2f8ecc1b94c95b0abd24d8facd75c410899' -or (git rev-parse HEAD) -cne 'a9b2b2f8ecc1b94c95b0abd24d8facd75c410899') { throw 'Build revision mismatch' }
           $original = Join-Path $app 'recording/windows_frame_evidence.py'
           $hash = (Get-FileHash -LiteralPath $original -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($hash -notin @('621de4eaf60f594ed078fbc9867141994cd6dd687301186be64d628af1c06fd0','fa7e2f12f42cd83afd82ee04d8f76b634855448c17e3eb7144997776a30b7343')) { throw 'Original recorder mismatch' }
+          if ($hash -notin @('12ddf528798396f91f754c2488f1c2f1de120f185ee238ab84c52aba5bead6eb','9680684bbbbe5502868e91338215b769ae27310701d99219466f1c7cc41cb8f3')) { throw 'Original recorder mismatch' }
           $encoding = [Text.UTF8Encoding]::new($false)
           $observer = @'
-          import json
+          import ctypes
+          from ctypes import wintypes as w
+          from contextlib import contextmanager
           import os
           from pathlib import Path
-          import subprocess
+          import shutil
           import time
 
           import psutil
-          import win32gui
-          import win32process
 
 
-          def sample(pid, supervisor, bundle):
-              result = {}
-              executable = Path(bundle, "python", "pythonw.exe").resolve()
-              if pid not in {p.pid for p in psutil.Process(supervisor).children(recursive=True)}:
-                  return {"error": "panel no longer belongs to this launcher"}
+          @contextmanager
+          def quota(pid, supervisor, bundle, trace_dir, observation):
               process = psutil.Process(pid)
-              if Path(process.exe()).resolve() != executable:
-                  return {"error": "panel executable mismatch"}
-
-              def snapshot():
-                  cpu, io = process.cpu_times(), process.io_counters()
-                  windows = []
-                  def record(hwnd, _):
-                      if win32process.GetWindowThreadProcessId(hwnd)[1] == pid:
-                          windows.append({"class": win32gui.GetClassName(hwnd),
-                                          "visible": bool(win32gui.IsWindowVisible(hwnd))})
-                      return True
-                  win32gui.EnumWindows(record, None)
-                  return {"monotonic_s": round(time.monotonic(), 3), "cpu_user_s": cpu.user,
-                          "cpu_kernel_s": cpu.system, "read_bytes": io.read_bytes,
-                          "write_bytes": io.write_bytes, "read_ops": io.read_count,
-                          "threads": process.num_threads(), "own_hwnds": windows}
-
-              result["before"] = snapshot()
-              def stacks():
-                  p = subprocess.run([os.environ["MARVIN_OBSERVER_PYSPY"], "dump", "--pid", str(pid),
-                                      "--nonblocking", "--json"], capture_output=True, timeout=12)
-                  if p.returncode:
-                      return {"error": "stack reader exit", "code": p.returncode}
-                  return [{"id": row.get("os_thread_id"), "active": row.get("active"),
-                           "gil": row.get("owns_gil"), "frames": [
-                               [Path(frame["filename"]).name, frame["name"], frame.get("line")]
-                               for frame in row["frames"][:32]]}
-                          for row in json.loads(p.stdout) if row.get("pid") == pid][:64]
-              for stage in ("stack_a", "stack_b"):
-                  try:
-                      result[stage] = stacks()
-                  except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
-                      result[stage] = {"error": type(exc).__name__}
-                  if stage == "stack_a":
-                      time.sleep(1)
+              if (pid not in {p.pid for p in psutil.Process(supervisor).children(recursive=True)}
+                      or Path(process.exe()).resolve() != (Path(bundle) / "python/pythonw.exe").resolve()):
+                  raise RuntimeError("Cannot verify the packaged panel process")
+              k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+              def function(name, result, *args):
+                  fn = getattr(k32, name)
+                  fn.restype, fn.argtypes = result, list(args)
+                  return fn
+              create = function("CreateJobObjectW", w.HANDLE, w.LPVOID, w.LPCWSTR)
+              change = function("SetInformationJobObject", w.BOOL, w.HANDLE, ctypes.c_int, w.LPVOID, w.DWORD)
+              query = function("QueryInformationJobObject", w.BOOL, w.HANDLE, ctypes.c_int, w.LPVOID, w.DWORD, ctypes.POINTER(w.DWORD))
+              assign = function("AssignProcessToJobObject", w.BOOL, w.HANDLE, w.HANDLE)
+              belongs = function("IsProcessInJob", w.BOOL, w.HANDLE, w.HANDLE, ctypes.POINTER(w.BOOL))
+              open_proc = function("OpenProcess", w.HANDLE, w.DWORD, w.BOOL, w.DWORD)
+              close = function("CloseHandle", w.BOOL, w.HANDLE)
+              def check(result):
+                  if not result:
+                      raise ctypes.WinError(ctypes.get_last_error())
+                  return result
+              class Rate(ctypes.Structure):
+                  _fields_ = [("flags", w.DWORD), ("rate", w.DWORD)]
+              def set_rate(job, value):
+                  # JobObjectCpuRateControlInformation; ENABLE | HARD_CAP in 1/100% of host CPU.
+                  item = Rate(0x1 | 0x4, value)
+                  check(change(job, 15, ctypes.byref(item), ctypes.sizeof(item)))
+                  verified = Rate()
+                  size = w.DWORD()
+                  check(query(job, 15, ctypes.byref(verified), ctypes.sizeof(verified), ctypes.byref(size)))
+                  if (verified.flags, verified.rate) != (item.flags, item.rate):
+                      raise RuntimeError("Windows did not apply the requested CPU rate")
+              def cpu():
+                  val = process.cpu_times()
+                  return round(val.user + val.system, 3)
+              count = os.cpu_count()
+              percent = int(os.environ["MARVIN_QA_ONE_CORE_PERCENT"])
+              if not count or percent not in (14,28):
+                  raise ValueError("Invalid CPU experiment parameters")
+              rate = max(1, round(percent * 100 / count))
+              observation.update(logical_cpus=count, one_core_percent=percent, hard_cap_per_10000=rate,
+                                 pid=pid, phase="assigning")
+              j = check(create(None,None))
+              h = None
+              assigned = False
               try:
-                  command = ("$p=Get-Process -Id " + str(pid)
-                             + "; $rows=@(foreach($t in $p.Threads){$w=$null;"
-                               "if($t.ThreadState -eq 'Wait'){try{$w=$t.WaitReason.ToString()}catch{}};"
-                               "[pscustomobject]@{id=$t.Id;state=$t.ThreadState.ToString();wait=$w}});"
-                               "ConvertTo-Json -InputObject $rows -Compress")
-                  raw = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command],
-                                       capture_output=True, timeout=8)
-                  result["windows_threads"] = json.loads(raw.stdout) if raw.returncode == 0 else {"error": raw.returncode}
-              except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
-                  result["windows_threads"] = {"error": type(exc).__name__}
-              result["after"] = snapshot()
-              return result
+                  h = check(open_proc(0x1000 | 0x0100 | 0x0001, False, pid))
+                  set_rate(j,rate)
+                  check(assign(j,h))
+                  assigned = True
+                  member = w.BOOL()
+                  check(belongs(h,j,ctypes.byref(member)))
+                  if not member.value:
+                      raise RuntimeError("Panel is outside the CPU quota job")
+                  observation.update(phase="verified", start_monotonic_ns=time.monotonic_ns(), cpu_start_s=cpu())
+                  try:
+                      yield
+                  except TimeoutError:
+                      observation["deadline_monotonic_ns"] = time.monotonic_ns()
+                      for ext in ("jsonl","stack.txt"):
+                          path = trace_dir / f"{pid}.{ext}"
+                          if path.is_file():
+                              shutil.copyfile(path,trace_dir / f"deadline-{pid}.{ext}")
+                      raise
+              finally:
+                  try:
+                      if assigned:
+                          observation["cpu_end_s"] = cpu()
+                          set_rate(j,10000)
+                          observation.update(released_monotonic_ns=time.monotonic_ns(), released_per_10000=10000)
+                  finally:
+                      if h:
+                          close(h)
+                      close(j)
           '@
-          [IO.File]::WriteAllText((Join-Path $app 'recording/cold402_observer.py'), $observer, $encoding)
+          [IO.File]::WriteAllText((Join-Path $app 'recording/cold_panel_quota.py'), $observer, $encoding)
           $script = [IO.File]::ReadAllText($original)
-          $anchor = '            info["expected_ui_pid"] = pid'
-          if ([regex]::Matches($script, [regex]::Escape($anchor)).Count -ne 1) { throw 'Missing unique timeout-only injection site' }
-          $additional = @'
-                      try:
+          $anchor = '            hwnd = until(main_window, 45)'
+          if ([regex]::Matches($script, [regex]::Escape($anchor)).Count -ne 1) { throw 'Missing exact original deadline' }
+          $replacement = @'
+                      if search_control:
+                          info["search_control"] = {"before_launch": True, "at_pid": foreground_search() == search_hwnd}
+                          hwnd = until(main_window, 45)
+                          info["search_control"]["at_visible_hwnd"] = foreground_search() == search_hwnd
+                          if foreground_search() == search_hwnd:
+                              win32api.keybd_event(wc.VK_ESCAPE, 0, 0, 0)
+                              win32api.keybd_event(wc.VK_ESCAPE, 0, wc.KEYEVENTF_KEYUP, 0)
+                              until(lambda: foreground_search() != search_hwnd, 8)
+                      elif assistant == "marvin":
                           import runpy
-                          observer = runpy.run_path(str(Path(__file__).with_name("cold402_observer.py")))
-                          info["timeout_observer"] = observer["sample"](pid, process.pid, Path(__file__).resolve().parent.parent)
-                      except Exception as exc:
-                          info["timeout_observer"] = {"error": type(exc).__name__}
+                          observer = runpy.run_path(str(Path(__file__).with_name("cold_panel_quota.py")))
+                          info["cpu_quota"] = {}
+                          with observer["quota"](pid, process.pid, fixture.parent, trace_dir, info["cpu_quota"]):
+                              hwnd = until(main_window, 45)
+                      else:
+                          hwnd = until(main_window, 45)
           '@
-          $copy = Join-Path $app 'recording/windows_frame_cold402.py'
-          [IO.File]::WriteAllText($copy, $script.Replace($anchor, $additional + "`n" + $anchor), $encoding)
+          $searchSetup = @'
+              search_control = assistant == "marvin" and os.environ["MARVIN_QA_SEARCH_CONTROL"] == "1"
+              def foreground_search():
+                  h = win32gui.GetForegroundWindow()
+                  if h and win32gui.GetClassName(h) == "Windows.UI.Core.CoreWindow" and win32gui.GetWindowText(h) == "Search":
+                      return h
+                  return None
+              if search_control:
+                  if not foreground_search():
+                      chord(wc.VK_LWIN, ord("S"))
+                  search_hwnd = until(foreground_search, 12)
+                  print("Verified Search control before launching MARVIN:", search_hwnd, flush=True)
+              started = time.monotonic()
+          '@
+          $startAnchor = "    started = time.monotonic()" + "`n    # The acceptance ZIP"
+          $script = $script.Replace("`r`n", "`n")
+          if ([regex]::Matches($script, [regex]::Escape($startAnchor)).Count -ne 1) { throw 'Missing exact launch anchor' }
+          $script = $script.Replace($startAnchor, $searchSetup + "`n    # The acceptance ZIP")
+          $copy = Join-Path $app 'recording/windows_frame_cold_quota.py'
+          [IO.File]::WriteAllText($copy, $script.Replace($anchor, $replacement), $encoding)
           & "$app/python/python.exe" -I $copy "$env:RUNNER_TEMP/window-evidence"
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Windows-11-cold-402-probe-${{ matrix.sample }}
+          name: Windows-11-cold-quota-${{ matrix.core_percent }}-${{ matrix.replica }}
           path: ${{ runner.temp }}/window-evidence
           retention-days: 3
