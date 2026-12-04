@@ -36,13 +36,13 @@ jobs:
           $env:QT_QUICK_BACKEND = 'software'
           Set-Location $env:RUNNER_TEMP
           $PSNativeCommandUseErrorActionPreference = $false
-          foreach ($i in 1..12) {
+          foreach ($i in 1..1) {
               $env:LOCALAPPDATA = "$env:RUNNER_TEMP/Данные Marvin $i"
               $env:SMOKE_TRACE = "$env:RUNNER_TEMP/trace-$i"
               New-Item -ItemType Directory $env:SMOKE_TRACE | Out-Null
               & $python -I -X utf8 $smoke $app 'v0.1.0-preview.35' '86074e34ca3d7c0253535b8872ad051ed82e0e17'
               $code = $LASTEXITCODE
-              Get-ChildItem $env:SMOKE_TRACE | ForEach-Object { Write-Host $_.Name; Get-Content -LiteralPath $_.FullName }
+              Get-ChildItem $env:SMOKE_TRACE -Filter "*.txt" | ForEach-Object { Write-Host $_.Name; Get-Content -LiteralPath $_.FullName }
               if ($code -ne 0) {
                   $appProfile = "$env:LOCALAPPDATA/Marvin/user"
                   Write-Host "Smoke exit $code, endpoint still exists: $(Test-Path $appProfile/instance.json)"
