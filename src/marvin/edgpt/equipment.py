@@ -61,6 +61,12 @@ def ships(e, d):
             )
             if a == "Loadout":
                 previous_ship = e.get("ships", key=e.ship)
+                # LoadGame reports the main tank even when Loadout omits its capacity.
+                # Discard that reading when the fitted main tank changes.
+                previous_tank = e.get("modules", e.ship, "FuelTank").get("Item")
+                current_tank = next((m.get("Item") for m in records(d, "Modules") if m.get("Slot") == "FuelTank"), None)
+                if "FuelCapacity" not in info and (not previous_tank or previous_tank == current_tank):
+                    info.update(select(previous_ship, "FuelCapacity"))
                 for field in ("Ship", "ShipName", "ShipIdent"):
                     if field not in info and field in previous_ship:
                         info[field] = previous_ship[field]
@@ -167,6 +173,10 @@ def ships(e, d):
         "MassModuleStore",
     }:
         slot = identifier(d.get("Slot"))
+        if "FuelTank" in (slot, d.get("FromSlot"), d.get("ToSlot")) or any(
+            m.get("Slot") == "FuelTank" for m in records(d, "Items")
+        ):
+            e.put("ships", {"FuelCapacity": None}, key=target, merge=True)
         if a == "ModuleSwap":
             first, second = identifier(d.get("FromSlot")), identifier(d.get("ToSlot"))
             if first and second:

@@ -360,9 +360,23 @@ Card {
                 Layout.minimumHeight: 78
                 pad: 12
                 color: Theme.bg
-                Txt { Layout.fillWidth: true; text: record.label; size: 14; color: Theme.muted }
-                Txt { Layout.fillWidth: true; text: record.detail || "—"; size: 16; strong: true }
-                Badge { text: record.foot || section.unavailable }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 12
+                    Glyph {
+                        visible: !!record.glyph; symbol: record.glyph || ""; color: Theme.amber
+                        Layout.preferredWidth: 46; Layout.preferredHeight: 42
+                        Accessible.role: Accessible.Graphic
+                        Accessible.name: "Знак ступени Федерации пилотов"
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 3
+                        Txt { Layout.fillWidth: true; text: record.label; size: 14; color: Theme.muted }
+                        Txt { Layout.fillWidth: true; text: record.detail || "—"; size: 16; strong: true }
+                        Badge { text: record.foot || section.unavailable }
+                    }
+                }
             }
         }
     }

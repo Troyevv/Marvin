@@ -134,6 +134,13 @@ RANKS = {
 }
 
 
+def rank_badge(career, code):
+    """Shared Pilots Federation grade insignia in the original nine-grade ladder."""
+    if career in {"Combat", "Trade", "Explore", "CQC"} and type(code) is int and 0 <= code <= 8:
+        return f"pilot-rank-{code + 1}"
+    return ""
+
+
 def rank_name(career, code):
     names = RANKS.get(career, ())
     if type(code) is int and 0 <= code < len(names):

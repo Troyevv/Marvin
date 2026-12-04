@@ -8,7 +8,7 @@ from .live_cards import number
 from .player_labels import material, mission_goal, mission_name, utc_time
 from .queries import latest_scope
 from .outfitting import catalogue, display_module, GROUPS
-from .ranks import rank_name
+from .ranks import rank_badge, rank_name
 
 SHIPS = json.loads(files("marvin.edgpt").joinpath("locales/ships.json").read_text(encoding="utf-8"))
 SIZE = 20
@@ -180,10 +180,10 @@ def project(game, tab, offset=0, period=7, query="", material_type=""):
             ranks = first(pilot, "commander", "Rank")
             progress = first(pilot, "commander", "Progress")
             coverage = [
-                {"label": label, "detail": rank_name(key, ranks[key]),
+                {"label": label, "detail": rank_name(key, ranks[key]), "glyph": rank_badge(key, ranks[key]),
                  "foot": number(progress[key], " %") if key in progress else "Звание"}
                 for key, label in (("Combat","Бой"),("Trade","Торговля"),("Explore","Исследования"),
-                                   ("Exobiologist","Экзобиология"),("Empire","Империя"),("Federation","Федерация"))
+                                   ("CQC","CQC"),("Soldier","Наёмник"),("Exobiologist","Экзобиология"),("Empire","Империя"),("Federation","Федерация"))
                 if key in ranks
             ]
             for group, field, caption, unit in (

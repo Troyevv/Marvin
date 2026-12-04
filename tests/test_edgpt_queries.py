@@ -139,6 +139,27 @@ class PublicQueries(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(card()["silhouette"], "unknown")
         self.assertIsNone(card()["fuel"])
 
+    async def test_observed_tank_and_rank_badges_in_cockpit(self):
+        from marvin.edgpt.panel import project
+
+        def loadout(tank):
+            return ("Loadout", {"ShipID": 42, "Ship": "Anaconda",
+                                "Modules": [{"Slot": "FuelTank", "Item": tank}]})
+
+        self.append_events([
+            ("LoadGame", {"FID": "F-TEST", "Commander": "Pilot", "ShipID": 42,
+                          "Ship": "Anaconda", "FuelLevel": 25, "FuelCapacity": 32}),
+            loadout("int_fueltank_size5_class3"), loadout("int_fueltank_size5_class3"),
+            ("Rank", {"Combat": 0, "Trade": 8, "Explore": 11, "Empire": 6, "Soldier": 2}),
+        ], 30)
+        self.assertEqual(project(self.module.game, 1)["sections"]["loadout"]["fuel_capacity"], 32)
+        cards = {row["label"]: row["glyph"] for row in
+                 project(self.module.game, 0)["sections"]["commander"]["cards"] if "glyph" in row}
+        self.assertEqual(cards, {"Бой": "pilot-rank-1", "Торговля": "pilot-rank-9", "Исследования": "",
+                                 "Империя": "", "Наёмник": ""})
+        self.append_events([loadout("int_fueltank_size3_class3")], 90)
+        self.assertIsNone(project(self.module.game, 1)["sections"]["loadout"]["fuel_capacity"])
+
     async def test_cockpit_matches_ship_loadout_inventory_and_localised_equipment(self):
         from marvin.edgpt.panel import project
         self.append_events([

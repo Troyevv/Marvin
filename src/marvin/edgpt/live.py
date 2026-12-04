@@ -16,7 +16,7 @@ from .live_cards import (
     route_card,
 )
 from .player_labels import mission_goal, mission_name, name
-from .ranks import rank_name
+from .ranks import rank_badge, rank_name
 
 # Narrow the chronological scan to actions with cockpit semantics.
 ACTIONS = (
@@ -288,14 +288,15 @@ class Cockpit:
                         "Federation": "Федерация",
                         "CQC": "CQC",
                     }
-                    steps = [
-                        fact(names[k], rank_name(k, values[k]))
-                        for k, seq in json.loads(rank["field_sources"]).items()
+                    promoted = [
+                        k for k, seq in json.loads(rank["field_sources"]).items()
                         if k in names
                         and seq == c["revision"]
                         and type(values.get(k)) is int
                     ]
-                    if steps:
+                    if promoted:
+                        steps = [fact(names[k], rank_name(k, values[k])) for k in promoted]
+                        card.instrument.glyph = rank_badge(promoted[0], values[promoted[0]]) or card.instrument.glyph
                         card.instrument.value = steps[0]["value"]
                         card.instrument.caption = "РАНГ"
                         card.instrument.state = steps[0]["label"]
