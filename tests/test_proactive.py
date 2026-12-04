@@ -123,7 +123,7 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
             )
         )
         await asyncio.sleep(0)
-        self.engine.approve(url)
+        self.engine.approve(url, self.engine.describe().get("proposal_token"))
         await subscription
         self.engine.configure(
             dict(
@@ -239,7 +239,7 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
         async with asyncio.timeout(2):
             while self.requests.pending_url != url:
                 await asyncio.sleep(.01)
-        self.requests.approve(url)
+        self.requests.approve(url, self.requests.describe().get("proposal_token"))
         await registering
         first, retry = await asyncio.gather(
             *(self.requests.submit(CONNECTION_PROMPT,initiative_setup=True) for _ in range(2))
@@ -313,6 +313,39 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
         self.engine.configure({"categories": []})
         self.assertRaises(ValueError, self.engine.investigate, c)
         self.assertFalse(self.engine.visible_categories())
+
+    async def test_initiative_receipts_preserve_message_before_http_confirmation(self):
+        from dot_receipt_peer import DelayedReceiver
+
+        await self.subscribe()
+        receiver = DelayedReceiver()
+        self.engine.sender = receiver
+        receipt = self.sink(self.observation())
+        stop = asyncio.Event()
+        worker = asyncio.create_task(self.engine.run(stop, None))
+        try:
+            data = await asyncio.wait_for(receiver.event, 3)
+            correlation = {k: data[k] for k in Correlation.model_fields}
+            evidence = await self.server.call_tool("dot_investigate_event", {"correlation": correlation})
+            self.assertFalse(getattr(evidence, "isError", False), evidence)
+            result = await self.server.call_tool("marvin_show_message", dict(message_id="delayed-notice",
+                title="Проверка", source="ChatGPT", initiative=correlation,
+                rich_response={"version": 1, "blocks": [{"type": "markdown", "text": "Получено"}]}))
+            self.assertFalse(getattr(result, "isError", False), result)
+            before = self.engine.snapshot()["history"][0]
+            self.assertEqual(before["state"], "answered")
+            self.assertIsNone(before["delivered_at"])
+        finally:
+            receiver.release.set()
+            stop.set()
+            self.engine.wake.set()
+            await worker
+        snapshot = self.engine.snapshot()
+        row = snapshot["history"][0]
+        self.assertEqual((row["id"], row["state"]), (receipt.event_id, "answered"))
+        self.assertLessEqual(row["first_attempt_at"], row["investigated_at"])
+        self.assertLessEqual(row["investigated_at"], row["delivered_at"])
+        self.assertEqual(snapshot["messages"][0]["delivery"], "queued")
 
     async def test_source_names_do_not_establish_dot_research(self):
         for source in ("ChatGPT","Dot"):
@@ -696,7 +729,7 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
         from marvin.dot.schema import SCHEMA
 
         directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        before = len(SCHEMA[1]) - 1
+        before = 10  # Published schema with significant-event investigation and no delivery receipts.
         db = pysqlite3.connect(str(directory / "dot.sqlite"))
         t = datetime.now(UTC)
         legacy = dict(version=1, briefing_id="existing", generated_at=t.isoformat(),
@@ -709,15 +742,26 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
                     db.execute(statement)
             db.execute(f"pragma application_id={SCHEMA[0]}")
             db.execute(f"pragma user_version={before}")
-            db.execute("INSERT INTO briefings VALUES (?,?,?,?,?)",
+            db.execute("INSERT INTO briefings(id,generated,received,report,observation_limits) VALUES (?,?,?,?,?)",
                        ("existing",t.timestamp(),t.isoformat(),json.dumps(legacy),None))
             db.execute("INSERT INTO settings VALUES ('preferences',?)", (json.dumps({"allowed":["projects"]}),))
+            db.execute("""INSERT INTO briefing_requests(id,created,expires,state,day,trigger,max_attempts,retry_at,published_id)
+                          VALUES ('old-briefing',0,10,'published','today','manual',1,0,'existing')""")
+            db.execute("""INSERT INTO significant_events(id,provider,source_id,digest,kind,category,subject,observed,
+                          expires,body,created,transition,priority,state,due,deliver_by,first_sent,investigated_at)
+                          VALUES ('old-event','provider','source','digest','kind','projects','subject',0,100,'{}',
+                                  0,'point',2,'answered',0,100,1,2)""")
         db.close()
         store = Store(directory, "dot")
         self.addCleanup(store.close)
         migrated = briefing_editions.latest(Service(store, self.core), lambda: None)
         self.assertEqual(migrated.report.cards[0].observed_at, t-timedelta(minutes=2))
         self.assertEqual(migrated.report.briefing_id, "existing")
+        # Old terminal states alone establish neither a transport receipt nor an ACK time.
+        self.assertEqual(tuple(store.db.execute(
+            "SELECT first_attempt_at,delivered_at,started_at FROM briefing_requests").fetchone()), (None,None,None))
+        self.assertEqual(tuple(store.db.execute(
+            "SELECT first_attempt_at,delivered_at,first_sent,investigated_at FROM significant_events").fetchone()), (None,None,1,2))
         self.assertTrue((directory / "backups" / f"before-v{before}" / "dot.sqlite").is_file())
 
     async def test_published_schema_and_denied_legacy_rights(self):

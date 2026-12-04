@@ -173,14 +173,25 @@ ColumnLayout {
             }
             EventConnectionDetails { visible: !page.accessPage; Layout.fillWidth: true; lease: panel.dot.briefing_subscription }
             Pair { visible: !page.accessPage && !!panel.dot.generation?.state; Layout.fillWidth: true; label: "Последний запрос"; value: Theme.status(panel.dot.generation?.state) }
-            Pair {
-                visible: !page.accessPage && !!panel.dot.generation?.published_id; Layout.fillWidth: true
-                label: "Показ выпуска"; value: panel.dot.generation?.displayed_at ? Categories.stamp(panel.dot.generation.displayed_at * 1000) : "Показ пока не подтверждён"
+            Disclosure {
+                visible: !page.accessPage && !!panel.dot.generation?.id; Layout.fillWidth: true
+                title: "Ход последнего запроса брифинга"
+                Repeater {
+                    model: [["Запрос создан", "created"], ["Первая попытка отправки", "first_attempt_at"],
+                            ["Webhook подтвердил доставку", "delivered_at"], ["Dot взял в работу", "started_at"],
+                            ["Выпуск получен", "published_at"], ["Выпуск показан", "displayed_at"]]
+                    Pair {
+                        required property var modelData
+                        Layout.fillWidth: true; label: modelData[0]
+                        readonly property var stamp: panel.dot.generation?.[modelData[1]]
+                        value: stamp ? Categories.stamp(typeof stamp === "string" ? Date.parse(stamp) : stamp*1000) : "Нет отметки"
+                    }
+                }
             }
-            MarvinButton {
+            EventApprovalButton {
                 visible: !page.accessPage && !!panel.dot.briefing_subscription?.pending_url
                 text: "Разрешить получение запросов брифинга"; glyph: "shield-check"
-                onClicked: panel.dotAction("approve_briefing", panel.dot.briefing_subscription.pending_url, {})
+                approvalAction: "approve_briefing"; lease: panel.dot.briefing_subscription
             }
             MarvinButton {
                 visible: !page.accessPage && !!panel.dot.briefing_subscription?.approved

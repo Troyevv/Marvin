@@ -508,7 +508,7 @@ class Service:
                 dict(r)
                 for r in db.execute(
                     """SELECT id,state,question,substr(answer,1,200) AS answer,expires,created,
-                          delivered_at,started_at,answered_at,rich IS NOT NULL AS has_rich,
+                          first_attempt_at,delivered_at,started_at,answered_at,rich IS NOT NULL AS has_rich,
                           CASE WHEN answered_at>=started_at THEN answered_at-started_at END AS processing_seconds,
                           CASE WHEN answered_at>=created THEN answered_at-created END AS elapsed_seconds
                    FROM requests WHERE ?='' OR (created,id)<(SELECT created,id FROM requests WHERE id=?)

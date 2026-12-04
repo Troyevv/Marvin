@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import "InitiativeView.js" as View
+import "DotCategories.js" as Categories
 
 ColumnLayout {
     id: feed
@@ -42,9 +43,29 @@ ColumnLayout {
         ColumnLayout {
             id: selected
             readonly property var dataRow: feed.selection || ({})
+            readonly property var eventRow: (feed.scope.snapshot.history || []).find(e => e.id === (dataRow.event || dataRow.key))
+            readonly property var messageRow: (feed.scope.snapshot.messages || []).find(m => m.id === eventRow?.message_id)
             spacing: 7
             Txt { text: [View.titles[selected.dataRow.kind], selected.dataRow.at && Theme.observationTime(selected.dataRow.at*1000)].filter(Boolean).join(" · "); size: 14; color: Theme.muted }
             Txt { visible: !!text; text: selected.dataRow.detail || ""; Layout.fillWidth: true }
+            Repeater {
+                model: selected.eventRow ? [
+                    ["Первая попытка отправки", selected.eventRow.first_attempt_at],
+                    ["Webhook подтвердил доставку", selected.eventRow.delivered_at],
+                    ["Dot запросил исследование", selected.eventRow.investigated_at],
+                    ["Сообщение получено", selected.messageRow?.at], ["Дополнение брифинга получено", selected.eventRow.briefing_received]
+                ] : []
+                Pair {
+                    required property var modelData
+                    Layout.fillWidth: true; label: modelData[0]
+                    readonly property var stamp: modelData[1]
+                    value: stamp ? Categories.stamp(typeof stamp === "string" ? Date.parse(stamp) : stamp*1000) : "Нет отметки"
+                }
+            }
+            Pair {
+                visible: !!selected.messageRow; Layout.fillWidth: true; label: "Показ сообщения"
+                value: Theme.status(selected.messageRow?.delivery)
+            }
             Flow {
                 Layout.fillWidth: true; Layout.preferredHeight: childrenRect.height; spacing: 4
                 MarvinButton { visible: !!selected.dataRow.discovery; text: "Открыть находку"; onClicked: panel.openDiscovery(selected.dataRow.discovery) }

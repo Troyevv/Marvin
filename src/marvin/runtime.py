@@ -298,7 +298,7 @@ class Management:
         if cmd.action == "initiative_settings":
             await asyncio.to_thread(engine.configure, cmd.changes)
         elif cmd.action == "approve_initiative":
-            engine.approve(cmd.key)
+            engine.approve(cmd.key, cmd.changes.get("proposal_token"))
         elif cmd.action == "forget_initiative":
             engine.reset()
         elif cmd.action == "follow_initiative":
@@ -342,9 +342,9 @@ class Management:
             except ValueError:
                 raise ValueError("Требуется разрешение dot_events") from None
             if cmd.action == "approve_callback":
-                self.requests.approve(cmd.key)
+                self.requests.approve(cmd.key, cmd.changes.get("proposal_token"))
             else:
-                briefings.approve(cmd.key)
+                briefings.approve(cmd.key, cmd.changes.get("proposal_token"))
                 briefings.wake.set()
         elif cmd.action == "forget_callback":
             self.requests.reset()
@@ -367,7 +367,9 @@ class Management:
         data["enabled"] = self.registry.modules["dot"].state == "running"
         monitor = getattr(self.registry.modules["dot"], "local_monitor", None)
         data["local_monitor"] = (monitor.snapshot(data["preferences"]["monitoring"]) if monitor else
-                                 {"state": "stopped", "last_sample_at": None})
+                                 {"state": "stopped", "last_sample_at": None, "failed_sources": []})
+        for source in data["local_monitor"]["failed_sources"]:
+            data["sources"][source] = "degraded"
         data["briefing_subscription"] = briefings.describe()
         data["initiative"] = await asyncio.to_thread(engine.snapshot)
         data["initiative"]["github_project_revision"] = catalog_revision(self.registry.modules)

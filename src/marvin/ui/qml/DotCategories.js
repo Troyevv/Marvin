@@ -28,6 +28,7 @@ var observations = {absent:"Нет сведений", unavailable:"Источн�
 
 function approvalText(lease) {
     const reasons = {new_receiver: "Новый получатель", receiver_changed: "Адрес получателя изменился",
+        identity_changed: "Сохранённая подписка относится к другой идентичности устройства или канала",
         grant_changed: "Права изменились или сохранённое согласие требует обновления", expired: "Срок подписки истёк"}
     return (reasons[lease?.approval_reason] || "Подтвердите адрес") +
         (lease?.proposal_expires_at ? " · Подтверждение до " + new Date(lease.proposal_expires_at * 1000).toLocaleTimeString(Qt.locale("ru_RU"), "HH:mm:ss") : "")

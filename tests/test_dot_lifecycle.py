@@ -77,7 +77,13 @@ class DotSubscriptionLifecycle(unittest.IsolatedAsyncioTestCase):
             while channel.pending_url != uri and not operation.done():
                 await asyncio.sleep(.01)
         if channel.pending_url:
-            channel.approve(uri)
+            actions = {self.channels[0]: "approve_callback", self.channels[1]: "approve_briefing",
+                       self.channels[2]: "approve_initiative"}
+            await self.runtime.handle(ipc.DotCommand(
+                op="dot_panel", action=actions[channel], key=uri,
+                changes={"proposal_token": channel.describe().get("proposal_token")},
+                panel_token=self.runtime.windows.panel_token,
+            ))
         return await operation
 
     async def test_catalog_off_restart_and_two_restores_keep_identity_and_leases(self):
@@ -160,6 +166,61 @@ class DotSubscriptionLifecycle(unittest.IsolatedAsyncioTestCase):
         await self.toggle(True)
         self.assertEqual([c.describe()["subscribed"] for c in self.channels], [False, False, True])
 
+    async def test_live_lease_expiry_retires_accepted_request_without_open_panel(self):
+        channel = self.channels[0]
+        now = time.time()
+        # Use a fixed wall clock during registration and the real event loop for
+        # its one-shot deadline. A slow CI runner cannot expire setup itself.
+        with patch("marvin.dot.events.time", wraps=time) as clock:
+            clock.time.side_effect = lambda: now
+            await self.subscribe(channel, ttl=250)
+            await channel.submit("manual request before live lease expiration")
+            await asyncio.gather(*channel.jobs)
+            history = self.module.service.request_history
+            self.assertEqual(history()["items"][0]["state"], "sent")
+            now = channel.sub.expires + .01
+            # No describe(), new registration, panel read or webhook arrives.
+            async with asyncio.timeout(3):
+                while history()["items"][0]["state"] != "lease_expired":
+                    await asyncio.sleep(.025)
+            self.assertEqual([c.describe()["subscribed"] for c in self.channels], [False, True, True])
+            self.assertEqual(channel.describe()["state"], "expired")
+            self.assertEqual(sum(r["stage"] == "subscription.expired" for r in channel.diagnostics), 1)
+            self.assertFalse(channel.tokens)
+            await self.subscribe(channel)
+            self.assertTrue(channel.describe()["subscribed"])
+            self.assertEqual(history()["items"][0]["state"], "lease_expired")
+
+    async def test_expiring_receiver_keeps_other_receivers_pending_approval(self):
+        channel = self.channels[0]
+        url = "https://test.invalid/next"
+        params = {"name": channel.name, "delivery": {"mode": "webhook", "url": url,
+                  "secret": "whsec_" + base64.b64encode(b"N" * 32).decode()}}
+        now = time.time()
+        with patch("marvin.dot.events.time", wraps=time) as clock:
+            clock.time.side_effect = lambda: now
+            await self.subscribe(channel, ttl=250)
+            proposal = asyncio.create_task(self.module.requests.rpc("events/subscribe", params))
+            try:
+                async with asyncio.timeout(3):
+                    while channel.pending_url != url:
+                        await asyncio.sleep(.01)
+                token = channel.describe()["proposal_token"]
+                now = channel.sub.expires + .01
+                async with asyncio.timeout(3):
+                    while channel.sub:
+                        await asyncio.sleep(.025)
+                pending = channel.describe()
+                self.assertFalse(pending["subscribed"])
+                self.assertEqual((pending["state"], pending["proposal_token"]), ("waiting_approval", token))
+                await self.runtime.handle(ipc.DotCommand(op="dot_panel", action="approve_callback",
+                    key=url, changes={"proposal_token": token}, panel_token=self.runtime.windows.panel_token))
+                result = await proposal
+                self.assertEqual((channel.sub.url, result["id"]), (url, channel.receiver_id(url)))
+            finally:
+                proposal.cancel()
+                await asyncio.gather(proposal, return_exceptions=True)
+
     async def test_expiry_while_off_requires_new_consent_and_proof_of_receiver(self):
         channel = self.channels[1]
         await self.subscribe(channel, ttl=100)
@@ -196,6 +257,44 @@ class DotSubscriptionLifecycle(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.module.requests.describe()["subscribed"])
 
 
+    async def test_panel_decision_is_bound_to_the_presented_registration_attempt(self):
+        channel = self.module.requests
+        url = "https://test.invalid/replacement"
+        params = {"name": channel.name, "delivery": {"mode": "webhook", "url": url,
+                  "secret": "whsec_" + base64.b64encode(b"N" * 32).decode()}}
+        def view_command(action, **fields):
+            return ipc.DotCommand(op="dot_panel", panel_token=self.runtime.windows.panel_token,
+                                  action=action, **fields)
+
+        async def proposal():
+            previous = sum(item["stage"] == "approval.requested" for item in channel.diagnostics)
+            job = asyncio.create_task(channel.rpc("events/subscribe", params))
+            async with asyncio.timeout(3):
+                while sum(item["stage"] == "approval.requested" for item in channel.diagnostics) == previous:
+                    await asyncio.sleep(.01)
+            snapshot = await self.runtime.handle(view_command("read"))
+            return job, view_command("approve_callback", key=snapshot["pending_url"],
+                                     changes={"proposal_token": snapshot.get("proposal_token")})
+
+        first, old_click = await proposal()
+        first.cancel()
+        await asyncio.gather(first, return_exceptions=True)
+        second, current_click = await proposal()
+        try:
+            with self.assertRaisesRegex(ValueError, "stale_target"):
+                await self.runtime.handle(old_click)
+            self.assertFalse(second.done())
+            with self.assertRaisesRegex(ValueError, "stale_target"):
+                await self.runtime.handle(view_command("approve_callback", key=url))
+            await self.runtime.handle(current_click)
+            self.assertEqual((await second)["id"], channel.sub.id)
+            self.assertEqual(channel.sub.url, url)
+            self.assertNotIn(current_click.changes["proposal_token"], json.dumps(channel.describe()["registration"]))
+        finally:
+            if not second.done():
+                second.cancel()
+                await asyncio.gather(second, return_exceptions=True)
+
     async def test_failed_replacement_challenge_never_restores_displaced_consent(self):
         channel = self.module.requests
         key = await channel.submit("old receiver")
@@ -211,7 +310,8 @@ class DotSubscriptionLifecycle(unittest.IsolatedAsyncioTestCase):
                 await asyncio.sleep(.01)
         self.assertEqual(channel.started(key, channel.device, token).state, "running")
         await self.runtime.handle(ipc.DotCommand(op="dot_panel", action="approve_callback",
-            key=replacement, panel_token=self.runtime.windows.panel_token))
+            key=replacement, changes={"proposal_token": channel.describe()["proposal_token"]},
+            panel_token=self.runtime.windows.panel_token))
         with self.assertRaisesRegex(ValueError, "challenge_failed"):
             await request
         with self.assertRaisesRegex(ValueError, "permission_denied"):
@@ -222,3 +322,104 @@ class DotSubscriptionLifecycle(unittest.IsolatedAsyncioTestCase):
         await self.registry.change("dot", self.registry.settings()["dot"])
         self.access.restore_policy()
         self.assertEqual([c.describe()["subscribed"] for c in self.channels], [False, True, True])
+
+    async def test_pr_testing_restores_three_leases_and_keeps_profile_decisions_isolated(self):
+        from marvin.pr_testing.session import copy_profile
+
+        def leases():
+            return [(c.sub.id, c.sub.grant_id, c.sub.expires)
+                    if c.describe()["subscribed"] else None for c in self.channels]
+
+        original = self.profile, self.stores
+        registered = leases()
+        device = self.module.requests.device
+        self.module.service.configure({"frequency": "always"})
+        self.module.requests.proactive.configure({"level": "active"})
+        await self.module.stop()
+
+        self.profile = Path(self.enterContext(tempfile.TemporaryDirectory())) / "candidate"
+        await asyncio.to_thread(copy_profile, original[0], self.profile)
+        self.stores = {n: Store(self.profile, n) for n in ("core", "dot")}
+        for store in self.stores.values():
+            self.addCleanup(store.close)
+        self.open_runtime()
+        await self.registry.change("dot", self.registry.settings()["dot"])
+        self.access.restore_policy()
+        self.assertEqual(leases(), registered)
+        self.assertEqual(self.module.requests.device, device)
+        self.assertEqual(self.module.service.local_snapshot()["preferences"]["frequency"], "new")
+        self.assertEqual(self.module.requests.proactive.snapshot()["policy"]["level"], "off")
+        await self.runtime.handle(ipc.DotCommand(op="dot_panel", action="forget_callback",
+                                                 panel_token=self.runtime.windows.panel_token))
+        self.assertEqual(leases(), [None, *registered[1:]])
+        await self.toggle(False)
+
+        self.profile, self.stores = original
+        self.open_runtime()
+        await self.registry.change("dot", self.registry.settings()["dot"])
+        self.access.restore_policy()
+        self.assertEqual(self.module.state, "running")
+        self.assertEqual(leases(), registered)
+        self.assertEqual(self.module.requests.device, device)
+        self.assertEqual(self.module.service.local_snapshot()["preferences"]["frequency"], "always")
+        self.assertEqual(self.module.requests.proactive.snapshot()["policy"]["level"], "active")
+
+    async def test_late_http_acceptance_cannot_restore_revoked_channel_status(self):
+        from dot_receipt_peer import DelayedReceiver
+
+        channel = self.module.requests
+        receiver = DelayedReceiver()
+        channel.sender = receiver
+        rid = await channel.submit("Подтверждение транспорта после отзыва")
+        try:
+            await asyncio.wait_for(receiver.event, 3)
+            await self.runtime.handle(ipc.DotCommand(op="dot_panel", action="forget_callback",
+                                                     panel_token=self.runtime.windows.panel_token))
+            self.assertEqual(channel.describe()["state"], "revoked")
+        finally:
+            receiver.release.set()
+            await asyncio.gather(*channel.jobs)
+        row = self.module.service.request_history()["items"][0]
+        self.assertEqual((row["id"], row["state"]), (rid, "revoked"))
+        self.assertIsNotNone(row["delivered_at"])
+        self.assertIsNone(row["answered_at"])
+        self.assertFalse(channel.describe()["subscribed"])
+        self.assertEqual(channel.describe()["state"], "revoked")
+
+    async def test_recreated_dot_store_requires_new_registration_for_each_old_device_lease(self):
+        old_device = self.module.requests.device
+        old_ids = [c.sub.id for c in self.channels]
+        grants = [c.sub.grant_id for c in self.channels]
+        self.module.service.configure({"auto_show_answers": False})
+        key = await self.module.requests.submit("stored in the retired device history")
+        await asyncio.gather(*self.module.requests.jobs)
+        token = self.delivered[-1]["data"]["reply_token"]
+        await self.module.stop()
+        # Only retire the disposable profile's closed module DB. Core, the policy files
+        # and all three encrypted subscription records remain exactly as the user had them.
+        old = self.stores["dot"]
+        old.close()
+        old.path.rename(self.profile / "retired-dot.sqlite")
+        self.stores["dot"] = Store(self.profile, "dot")
+        self.addCleanup(self.stores["dot"].close)
+        for restart in range(2):
+            self.open_runtime()
+            await self.registry.change("dot", self.registry.settings()["dot"])
+            self.access.restore_policy()
+            snapshots = [c.describe() for c in self.channels]
+            self.assertTrue(all(s["catalog_available"] for s in snapshots))
+            self.assertFalse(any(s["subscribed"] for s in snapshots))
+            self.assertEqual([s["state"] for s in snapshots], ["restore_required"] * 3)
+            self.assertEqual([s["approval_reason"] for s in snapshots], ["identity_changed"] * 3)
+            self.assertTrue(all(not c.file.path.is_file() for c in self.channels))
+            self.assertNotEqual(self.module.requests.device, old_device)
+            self.assertEqual(self.module.service.request_history()["items"], [])
+            self.assertTrue(self.module.service.local_snapshot()["preferences"]["auto_show_answers"])
+            self.assertEqual([self.access.grant_identity(c.permission) for c in self.channels], grants)
+            if restart == 0:
+                await self.module.stop()
+        with self.assertRaisesRegex(ValueError, "permission_denied"):
+            self.module.requests.complete(key, old_device, token, answer="old device")
+        await asyncio.gather(*(self.subscribe(c) for c in self.channels))
+        self.assertTrue(all(c.describe()["subscribed"] for c in self.channels))
+        self.assertTrue(all(c.sub.id != old_id for c, old_id in zip(self.channels, old_ids, strict=True)))

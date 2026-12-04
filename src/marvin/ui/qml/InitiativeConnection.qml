@@ -112,10 +112,10 @@ ColumnLayout {
             glyph: "plug"; variant: "primary"; text: "Подключить через Dot"
             onClicked: panel.dotAction("connect_initiative","",{})
         }
-        MarvinButton {
+        EventApprovalButton {
             objectName: "approveDotReceiver"
             visible: connection.stage === "approve"; glyph: "shield-check"; variant: "primary"; text: "Подтвердить адрес"
-            onClicked: panel.dotAction("approve_initiative",connection.sub.pending_url,{})
+            approvalAction: "approve_initiative"; lease: connection.sub
         }
         MarvinButton {
             visible: connection.stage === "recover" && connection.setup?.state === "answered" && !!connection.setup?.id

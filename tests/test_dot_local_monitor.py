@@ -1,8 +1,10 @@
 """Boot a disposable runtime and exercise the panel's local monitoring controls."""
 import asyncio
+import os
 from contextlib import closing
 from pathlib import Path
 import tempfile
+import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
@@ -22,6 +24,12 @@ class LocalMonitorLifecycle(unittest.IsolatedAsyncioTestCase):
             Service(dot, core).configure({"monitoring": True, "rule": {
                 "threshold": 85, "duration": 1, "cooldown": 30, "hysteresis": 5}})
         memory = Mock(return_value=SimpleNamespace(percent=40))
+        game = profile / "journal"
+        game.mkdir()
+        self.enterContext(patch.dict(os.environ, ELITE_JOURNAL_DIR=str(game)))
+        ed_observed = time.time() - 45
+        ed_source = self.enterContext(patch("marvin.edgpt.module.EDGPT.source_observation",
+                                            return_value=(7, True, ed_observed)))
         self.enterContext(patch("marvin.dot.monitor.psutil", virtual_memory=memory, Error=OSError))
         self.enterContext(patch("marvin.dot.monitor.SAMPLE_INTERVAL", .05, create=True))
         self.enterContext(patch.object(runtime.Updates, "start"))
@@ -64,6 +72,15 @@ class LocalMonitorLifecycle(unittest.IsolatedAsyncioTestCase):
                 while not check():
                     await asyncio.sleep(.025)
 
+        async def worker_state(expected, failed):
+            async with asyncio.timeout(4):
+                while True:
+                    view = await panel()
+                    if (view["local_monitor"]["state"] == expected
+                            and view["local_monitor"]["failed_sources"] == failed):
+                        return view
+                    await asyncio.sleep(.025)
+
         async def alerts():
             return sum(row["kind"] == "rule" for row in (await panel())["events"])
 
@@ -75,6 +92,8 @@ class LocalMonitorLifecycle(unittest.IsolatedAsyncioTestCase):
                 await asyncio.wait_for(ready.wait(), 10)
                 if not boot:
                     await until(lambda: memory.called)
+                    ed_source.side_effect = OSError("journal unavailable")
+                    await command("module", name="edgpt", running=True)
                     await command("module", name="dot", running=False)
                     memory.return_value = SimpleNamespace(percent=98)
                 self.assertFalse((await panel())["enabled"])
@@ -88,20 +107,22 @@ class LocalMonitorLifecycle(unittest.IsolatedAsyncioTestCase):
                 before = memory.call_count
                 await until(lambda: memory.call_count > before + 1)
                 self.assertEqual(await alerts(), 1)
-                view = await panel()
-                self.assertEqual(view["local_monitor"]["state"], "observing")
+                view = await worker_state("partial", ["edgpt"])
+                self.assertEqual(view["sources"]["edgpt"], "degraded")
                 self.assertIsNotNone(view["local_monitor"]["last_sample_at"])
                 if boot:
-                    # Persisted observations remain visible while the live
-                    # source fails. Its status must follow the actual worker.
+                    # A current RAM alert survives a broken journal. Conversely,
+                    # an old EDGPT source revision must retain its original time
+                    # when the System counter fails.
                     memory.side_effect = OSError("sensor offline")
-                    async with asyncio.timeout(3):
-                        while (await panel())["local_monitor"]["state"] != "unavailable":
-                            await asyncio.sleep(.025)
+                    await worker_state("unavailable", ["system", "edgpt"])
+                    ed_source.side_effect = None
+                    view = await worker_state("partial", ["system"])
+                    self.assertEqual(view["sources"]["system"], "degraded")
+                    self.assertEqual(view["local_monitor"]["last_sample_at"], ed_observed)
+                    self.assertTrue(any(row["kind"] == "source_health" for row in view["events"]))
                     memory.side_effect = None
-                    async with asyncio.timeout(3):
-                        while (await panel())["local_monitor"]["state"] != "observing":
-                            await asyncio.sleep(.025)
+                    await worker_state("observing", [])
                     view = await panel("settings", monitoring=False)
                     self.assertEqual(view["local_monitor"]["state"], "paused")
                     before = memory.call_count

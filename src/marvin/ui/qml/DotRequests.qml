@@ -147,10 +147,11 @@ ColumnLayout {
                     text: page.snapshot.pending_url || ""
                     Layout.fillWidth: true
                 }
-                MarvinButton {
+                EventApprovalButton {
+                    objectName: "approveManualReceiver"
                     text: "Разрешить этот адрес"
                     glyph: "shield-check"
-                    onClicked: panel.dotAction("approve_callback", page.snapshot.pending_url, {})
+                    approvalAction: "approve_callback"; lease: page.snapshot
                 }
             }
             MarvinButton {
@@ -258,7 +259,7 @@ ColumnLayout {
                     Disclosure {
                         Layout.fillWidth: true; title: "Ход доставки"
                         Repeater {
-                            model: [["Отправлен","created"],["Доставлен","delivered_at"],["Взят в работу","started_at"],["Ответ получен","answered_at"]]
+                            model: [["Создан","created"],["Первая попытка отправки","first_attempt_at"],["Webhook подтвердил доставку","delivered_at"],["Взят в работу","started_at"],["Ответ получен","answered_at"]]
                             Pair {
                                 required property var modelData
                                 Layout.fillWidth: true; label: modelData[0]
@@ -316,7 +317,7 @@ ColumnLayout {
             Glyph { symbol: "plugs-connected"; color: Theme.blue }
             Txt { text: "Регистрация подписки"; size: 20; strong: true; Layout.fillWidth: true }
             MarvinButton {
-                text: registration.expanded ? "Свернуть" : "Все этапы"
+                text: registration.expanded ? "Свернуть" : "Маршрут и клиент"
                 variant: "link"; onClicked: registration.expanded = !registration.expanded
             }
         }

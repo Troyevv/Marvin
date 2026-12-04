@@ -71,8 +71,9 @@ def operate(channel, access, profile, focus, shutdown, token, opened=None):
         )
         panel.grantPolicy("dot_events", "session")
         win.go("overview", "", 0)
-        wait("локальное одобрение", lambda: panel.dot_data.get("pending_url") == URL)
-        panel.dotAction("approve_callback", URL, {})
+        wait("локальное одобрение", lambda: panel.dot_data.get("pending_url") == URL
+             and panel.dot_data.get("proposal_token"))
+        panel.dotAction("approve_callback", URL, {"proposal_token": panel.dot_data["proposal_token"]})
         wait("подписка", lambda: panel.dot_data.get("subscribed"))
         wait(
             "начальный счётчик",

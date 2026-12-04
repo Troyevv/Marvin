@@ -24,8 +24,8 @@ class ChannelRegistrationTests(unittest.IsolatedAsyncioTestCase):
             transport=httpx.ASGITransport(app=install_events(app, self.mcp, self.requests)),
             base_url="http://127.0.0.1:8765", headers=headers
         ) as client:
-            async def rpc(method, params):
-                response = await client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
+            async def rpc(method, params, tag="test-forwarder"):
+                response = await client.post("/mcp", headers={"x-marvin-transport": tag}, json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
                 response.raise_for_status()
                 return response.json()
             yield rpc
@@ -50,7 +50,7 @@ class ChannelRegistrationTests(unittest.IsolatedAsyncioTestCase):
             while not all(c.pending_url for c in self.channels()):
                 await asyncio.sleep(.01)
         for channel in reversed(self.channels()):
-            channel.approve(channel.pending_url)
+            channel.approve(channel.pending_url, channel.describe().get("proposal_token"))
         results = await asyncio.gather(*tasks)
         self.assertEqual(len({row["result"]["id"] for row in results}), 3)
         return params
@@ -109,3 +109,61 @@ class ChannelRegistrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((channel.sub.old_key, channel.sub.rotate_until), (old_key, until))
             self.assertEqual(channel.sub.reply_key, correlation)
             self.assertEqual((view["registered_at"], view["last_renewed_at"]), (registered, refreshed))
+
+    async def test_reconnected_transport_keeps_leases_and_retries_only_live_delivery(self):
+        async with self.transport() as rpc:
+            params = await self.register(rpc)
+            ids = [c.sub.id for c in self.channels()]
+            self.window.tunnel.current_transport.side_effect = lambda tag: tag == "replacement-forwarder"
+            for args in params:
+                with self.assertNoLogs(level="WARNING"):
+                    self.assertIn("error", await rpc("events/unsubscribe", args))
+            catalog = await rpc("events/list", {}, tag="replacement-forwarder")
+            self.assertEqual({d["name"] for d in catalog["result"]["events"]}, {c.name for c in self.channels()})
+            for args, sid in zip(params, ids, strict=True):
+                response = await rpc("events/subscribe", args, tag="replacement-forwarder")
+                self.assertEqual(response["result"]["id"], sid)
+
+        delivered = []
+
+        def receiver(sub, body, event_id, check):
+            check()
+            delivered.append((event_id, body["data"]))
+            if len(delivered) == 1:
+                raise ConnectionError("fixture interruption")
+            return 202, b""
+
+        self.requests.sender = receiver
+        key = await self.requests.submit("network recovery fixture")
+        await asyncio.gather(*self.requests.jobs)
+        self.assertEqual(len(delivered), 2)
+        self.assertEqual(delivered[0], delivered[1])
+        self.assertEqual(delivered[0][0], key)
+        entry = self.dot.request_history()["items"][0]
+        self.assertIsNotNone(entry["delivered_at"])
+        self.assertIsNone(entry["started_at"])
+        self.assertIsNone(entry["answered_at"])
+        self.assertEqual([c.sub.id for c in self.channels()], ids)
+
+    async def test_tunnel_replaced_during_challenge_preserves_verified_lease(self):
+        async with self.transport() as rpc:
+            args = (await self.register(rpc))[0]
+            channel = self.requests
+            previous = channel.sub
+            deadline, key = previous.expires, previous.key
+            args["delivery"]["secret"] = "whsec_" + base64.b64encode(b"x" * 32).decode()
+
+            def disconnected_receiver(sub, body, event_id, check):
+                self.window.tunnel.current_transport.side_effect = lambda tag: tag == "new-forwarder"
+                check()
+                return 200, json.dumps({"challenge": body["challenge"]}).encode()
+
+            channel.sender = disconnected_receiver
+            failed = await rpc("events/subscribe", args)
+            self.assertEqual(failed["error"]["message"], "permission_denied")
+            self.assertIs(channel.sub, previous)
+            self.assertEqual((channel.sub.expires, channel.sub.key), (deadline, key))
+            self.assertEqual(channel.describe()["state"], "registered")
+            channel.sender = lambda sub, body, event_id, check: (200, json.dumps({"challenge": body["challenge"]}).encode())
+            ok = await rpc("events/subscribe", args, tag="new-forwarder")
+            self.assertEqual(ok["result"]["id"], previous.id)

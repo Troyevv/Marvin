@@ -119,6 +119,7 @@ def permitted(settings, category, priority, now):
 
 
 class SignificantEvents(EventSubscription):
+    event_table = "significant_events"
     permission = "dot_proactive"
 
     def __init__(self, service, check, sender=None, *, authority, generation):
@@ -140,8 +141,8 @@ class SignificantEvents(EventSubscription):
         if self.loop and not self.loop.is_closed():
             self.loop.call_soon_threadsafe(self.wake.set)
 
-    async def rpc(self, method, params):
-        result = await super().rpc(method, params)
+    async def rpc(self, method, params, *, check_transport=None):
+        result = await super().rpc(method, params, check_transport=check_transport)
         self.signal()
         return result
 
@@ -545,7 +546,7 @@ class SignificantEvents(EventSubscription):
                 history=[
                     self.delivery_status(row, now)
                     for row in db.execute(
-                        """SELECT id,provider,kind,category,observed,expires,priority,state,first_sent,reply_by,message_id,operation_id,plan_digest,investigated_at,executor_source,briefing_id,briefing_received,due,deliver_by,attempts
+                        """SELECT id,provider,kind,category,observed,expires,priority,state,first_sent,first_attempt_at,delivered_at,reply_by,message_id,operation_id,plan_digest,investigated_at,executor_source,briefing_id,briefing_received,due,deliver_by,attempts
                 FROM significant_events WHERE state!='suppressed' ORDER BY created DESC LIMIT 100"""
                     )
                 ],
@@ -718,11 +719,11 @@ class SignificantEvents(EventSubscription):
                         self.service.store.run(check)
 
                     try:
-                        verify()
                         status, _ = await asyncio.to_thread(
-                            self.sender, sub, event, eid, verify
+                            self.send_event, sub, event, eid, verify
                         )
                         self.trace("delivery.http_status", str(status))
+                        self.delivery_phase(sub, "registered" if 200 <= status < 300 else "external_error")
                         state = (
                             "delivered"
                             if 200 <= status < 300
@@ -731,6 +732,8 @@ class SignificantEvents(EventSubscription):
                             else "failed"
                         )
                     except (OSError, HTTPException):
+                        self.trace("delivery.connection_error")
+                        self.delivery_phase(sub, "delivery_error")
                         state = "sending"
                     except ValueError as exc:
                         state = "expired" if str(exc) == "expired" else "revoked"

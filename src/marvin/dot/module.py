@@ -53,8 +53,6 @@ class DotModule(Module):
         if self.local_monitor:
             self.local_monitor.wake.set()
 
-
-
     async def suspend(self):
         try:
             if self.requests:

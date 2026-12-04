@@ -89,11 +89,14 @@ def exercise():
         try:
             # Keep actual QML slots and signals; replace only the management IPC.
             painted_briefings = []
+            approval_decisions = []
             def reply(op, fields, callback=None, **kwargs):
                 if op == "dot_panel":
                     if fields["action"] == "briefing_displayed":
                         painted_briefings.append(fields["key"])
                         return
+                    if fields["action"] == "approve_callback":
+                        approval_decisions.append((fields["key"], fields["changes"]["proposal_token"]))
                     if fields["action"] == "settings":
                         panel.dot_data["preferences"].update(fields["changes"])
                         panel.dot_saving = False
@@ -135,6 +138,24 @@ def exercise():
                 assert panel.dot_data["preferences"]["allowed"] == []
                 assert "system" in panel.dot_data["preferences"]["categories"]
                 click(window, "dotTab3")
+                uri = "https://example.invalid/fixture"
+                panel.dot_data.update(pending_url=uri, proposal_token="first")
+                panel.dotChanged.emit()
+                QTest.qWait(35)
+                approval = visual_item(window, "approveManualReceiver")
+                approval.forceActiveFocus()
+                QTest.keyPress(window, Qt.Key.Key_Space)
+                # A fresh registration for exactly the same address appears mid-click.
+                panel.dot_data["proposal_token"] = "second"
+                panel.dotChanged.emit()
+                QTest.qWait(35)
+                QTest.keyRelease(window, Qt.Key.Key_Space)
+                assert approval_decisions.pop() == (uri, "first")
+                approval.forceActiveFocus()
+                QTest.keyClick(window, Qt.Key.Key_Space)
+                assert approval_decisions.pop() == (uri, "second")
+                panel.dot_data.update(pending_url="", proposal_token=None)
+                panel.dotChanged.emit()
                 field = visual_item(window, "dotQuestion")
                 field.forceActiveFocus()
                 QTest.keyClick(window, Qt.Key.Key_A)

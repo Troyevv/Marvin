@@ -23,6 +23,7 @@ from unittest.mock import patch
 import httpx
 from PySide6.QtCore import QCoreApplication
 
+from dot_http_evidence import ColdRequest
 from marvin import runtime
 from marvin.core import ipc
 from marvin.core.config import prepare_profile
@@ -92,7 +93,8 @@ async def exercise(profile, name, out):
         manager = original(*args)
         return manager
 
-    with patch.object(runtime, "Management", observe):
+    cold = ColdRequest(out / (name + "-first-http.json"))
+    with patch.object(runtime, "Management", observe), cold.gateway():
         task = asyncio.create_task(runtime.run(profile, False, port))
         external = watcher = None
         release = threading.Event()
@@ -145,7 +147,7 @@ async def exercise(profile, name, out):
                 )
             )
             await until(lambda: requests.pending_url, "pending recipient")
-            await panel("approve_callback", url)
+            await panel("approve_callback", url, proposal_token=(await panel("read"))["proposal_token"])
             await registration
             question = "Какие этапы проверки уже завершены?"
             await panel("request", question)
@@ -210,6 +212,7 @@ async def exercise(profile, name, out):
                 async def call(tool, **fields):
                     r = await client.post(
                         "/mcp",
+                        extensions={"trace": cold.transport},
                         json={
                             "jsonrpc": "2.0",
                             "id": 1,
@@ -222,7 +225,7 @@ async def exercise(profile, name, out):
                     assert not result.get("isError"), tool
                     return result["structuredContent"]
 
-                assert (await call("dot_acknowledge_request"))["state"] == "running"
+                assert (await cold.acknowledge(call, requests, rid))["state"] == "running"
                 answer = "Доставка события и подтверждение начала обработки получены."
                 fields = dict(
                     answer=answer,
@@ -339,7 +342,7 @@ async def exercise(profile, name, out):
             await until(
                 lambda: generation.pending_url == briefing_url, "briefing consent"
             )
-            await panel("approve_briefing", briefing_url)
+            await panel("approve_briefing", briefing_url, proposal_token=(await panel("read"))["briefing_subscription"]["proposal_token"])
             await registration
             await until(lambda: received, "automatic startup event")
             received.pop("expires_at")

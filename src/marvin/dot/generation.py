@@ -55,6 +55,8 @@ def expire_requests(db, now):
 
 
 class BriefingRequests(EventSubscription):
+    event_table = "briefing_requests"
+
     def __init__(self, service, check, sender=None, *, authority, generation):
         super().__init__(service, check, BRIEFING, sender, authority=authority, generation=generation)
         self.wake = asyncio.Event()
@@ -112,7 +114,8 @@ class BriefingRequests(EventSubscription):
     def snapshot(self):
         def read(db):
             row = db.execute("""SELECT r.id,r.created,r.expires,r.state,r.attempts,r.max_attempts,
-                                       r.published_id,b.displayed_at
+                                       r.first_attempt_at,r.delivered_at,r.started_at,
+                                       r.published_id,b.received AS published_at,b.displayed_at
                                 FROM briefing_requests r LEFT JOIN briefings b ON b.id=r.published_id
                                 ORDER BY r.created DESC LIMIT 1""").fetchone()
             return dict(row) if row else {}
@@ -132,8 +135,8 @@ class BriefingRequests(EventSubscription):
                     row["state"] = "waiting_registration"
         return row
 
-    async def rpc(self, method, params):
-        result = await super().rpc(method, params)
+    async def rpc(self, method, params, *, check_transport=None):
+        result = await super().rpc(method, params, check_transport=check_transport)
         if method == "events/subscribe":
             # Deliver an existing, still-current request as soon as registration commits.
             self.wake.set()
@@ -201,7 +204,8 @@ class BriefingRequests(EventSubscription):
             ):
                 raise ValueError("cancelled")
             db.execute(
-                "UPDATE briefing_requests SET state='running' WHERE id=?", (row["id"],)
+                "UPDATE briefing_requests SET state='running',started_at=coalesce(started_at,?) WHERE id=?",
+                (time.time(), row["id"]),
             )
 
         self.service.store.run(update)
@@ -297,12 +301,12 @@ class BriefingRequests(EventSubscription):
                 raise ValueError("timeout")
 
         try:
-            status, _ = await asyncio.to_thread(self.sender, sub, event, rid, permitted)
+            status, _ = await asyncio.to_thread(self.send_event, sub, event, rid, permitted)
             self.trace("delivery.http_status", str(status))
-            self.phase = "registered" if 200 <= status < 300 else "external_error"
+            self.delivery_phase(sub, "registered" if 200 <= status < 300 else "external_error")
         except (OSError, HTTPException):
             self.trace("delivery.connection_error")
-            self.phase = "delivery_error"
+            self.delivery_phase(sub, "delivery_error")
             status = 503
         except ValueError:
             status = 403
