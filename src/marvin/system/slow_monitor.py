@@ -80,10 +80,14 @@ async def run(monitor):
 
     def permission(category, epoch=None):
         access = module.probe.access
-        if category == "applications":
-            return access.require("system_app_inventory", epoch)
-        epoch = access.require("system_inventory", epoch)
-        return access.require(grant_for(category), epoch)
+        grants = ("system_app_inventory",) if category == "applications" else (
+            "system_inventory", grant_for(category)
+        )
+        if epoch is None:
+            return access.generation(*grants)
+        for grant in grants:
+            access.require(grant, epoch)
+        return epoch
 
     deadlines = {}
     previous_space = {}

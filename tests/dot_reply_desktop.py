@@ -197,6 +197,9 @@ async def exercise(profile, name, out):
                 watcher = asyncio.create_task(watch_foreground())
             release.set()
             await asyncio.gather(*requests.jobs)
+            # The webhook has accepted this exact request. Change an independent
+            # Core right before the receiver acknowledges it through HTTP.
+            manager.windows.access.set_policy("read", "always")
             history = History(manager.dot.core)
             async with httpx.AsyncClient(
                 base_url=f"http://127.0.0.1:{port}",

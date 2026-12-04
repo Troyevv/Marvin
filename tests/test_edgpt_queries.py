@@ -408,6 +408,7 @@ class PublicQueries(unittest.IsolatedAsyncioTestCase):
         state = await self.call("edgpt_get_state", limit=1)
         history = await self.call("edgpt_get_history", scope=scope, limit=1)
         raw = await self.call("edgpt_get_observations", generation=1, limit=1)
+        self.access.set_policy("desktop_metadata", "session")
         rebuild(self.module.store)
         continued = await self.call(
             "edgpt_get_state", cursor=state["next_cursor"], limit=50

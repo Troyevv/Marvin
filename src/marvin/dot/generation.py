@@ -54,8 +54,8 @@ def expire_requests(db, now):
 
 
 class BriefingRequests(EventSubscription):
-    def __init__(self, service, check, sender=None, *, authority):
-        super().__init__(service, check, BRIEFING, sender, authority=authority)
+    def __init__(self, service, check, sender=None, *, authority, generation):
+        super().__init__(service, check, BRIEFING, sender, authority=authority, generation=generation)
         self.wake = asyncio.Event()
         self.boot_checked = False
 
@@ -146,6 +146,10 @@ class BriefingRequests(EventSubscription):
 
         self.service.store.run(revoke)
 
+    @staticmethod
+    def token(sub, request_id):
+        return hmac.new(sub.reply_key, ("briefing:" + request_id).encode(), hashlib.sha256).hexdigest()
+
     def credentials(self, db, correlation):
         sub = self.sub
         self.authorize(sub)
@@ -159,6 +163,7 @@ class BriefingRequests(EventSubscription):
             or row["receiver"] != sub.id
             or not row["token_hash"]
             or not hmac.compare_digest(row["token_hash"], digest)
+            or not hmac.compare_digest(self.token(sub, correlation.request_id), correlation.reply_token)
         ):
             raise ValueError("permission_denied")
         return row
@@ -214,11 +219,7 @@ class BriefingRequests(EventSubscription):
                 return
             self.authorize(sub)
             key = row["id"]
-            token = hmac.new(
-                sub.correlation_key or sub.key,
-                ("briefing:" + key).encode(),
-                hashlib.sha256,
-            ).hexdigest()
+            token = self.token(sub, key)
             digest = hashlib.sha256(token.encode()).hexdigest()
             if row["receiver"] and (
                 sub.id != row["receiver"] or digest != row["token_hash"]

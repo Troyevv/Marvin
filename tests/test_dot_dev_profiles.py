@@ -26,7 +26,10 @@ class DotDevProfiles(unittest.TestCase):
         access.module("dot", True)
         access.restore_policy()
         service = Service(dot, core)
-        requests = Requests(service, access.require, authority=access.grant_identity)
+        requests = Requests(
+            service, access.require,
+            authority=access.grant_identity, generation=access.generation,
+        )
         return service, access, (requests, requests.briefings, requests.proactive)
 
     def test_original_briefing_and_receivers_survive_an_isolated_seed(self):

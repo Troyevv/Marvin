@@ -63,7 +63,10 @@ class FileIndex:
         if self.stopping.is_set() or self.module.state != "running":
             raise ValueError("source_unavailable")
         self.scope.current(token)
-        return self.module.probe.access.require("system_file_metadata", epoch)
+        access = self.module.probe.access
+        if epoch is None:
+            return access.generation("system_file_metadata")
+        return access.require("system_file_metadata", epoch)
 
     def report(self, token, hours):
         epoch = self.permit(token)

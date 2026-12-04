@@ -84,7 +84,7 @@ def register(gateway, module):
             scope,
             cursor,
             limit,
-            grant_epoch=gateway.probe.check(GAME),
+            grant_epoch=gateway.probe.access.generation(GAME),
             **opts,
         )
         response = result(

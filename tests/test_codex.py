@@ -89,7 +89,10 @@ class AdapterTests(unittest.IsolatedAsyncioTestCase):
         self.access.configure({"dot_proactive","dot_delegate","dot_read","codex_observations","codex"})
         store=Store(self.root,"dot")
         self.addCleanup(store.close)
-        engine=Requests(Service(store,self.jobs.core),self.probe.check,authority=self.access.grant_identity).proactive
+        engine = Requests(
+            Service(store, self.jobs.core), self.probe.check,
+            authority=self.access.grant_identity, generation=self.access.generation,
+        ).proactive
         engine.registry,engine.codex=CATALOG.events,self.module
         engine.configure(dict(level="active",categories=["development"],delegate=True,delegate_categories=["development"],
                               debounce=0,quiet_start=0,quiet_end=0))

@@ -121,8 +121,8 @@ def permitted(settings, category, priority, now):
 class SignificantEvents(EventSubscription):
     permission = "dot_proactive"
 
-    def __init__(self, service, check, sender=None, *, authority):
-        super().__init__(service, check, NAME, sender, authority=authority)
+    def __init__(self, service, check, sender=None, *, authority, generation):
+        super().__init__(service, check, NAME, sender, authority=authority, generation=generation)
         self.wake = asyncio.Event()
         self.loop = None
         self.registry = None

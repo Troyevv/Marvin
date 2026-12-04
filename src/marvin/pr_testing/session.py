@@ -77,7 +77,11 @@ def copy_profile(source, target):
         if sidecar.exists():
             data = tx.read(sidecar)
             if data.get("base_revision") == previous_revision:
-                data["base_revision"] = read_base(base)[1]
+                revision = read_base(base)[1]
+                data["base_revision"] = revision
+                portable = data.get("portable_identities")
+                if isinstance(portable, dict) and portable.get("base_revision") == previous_revision:
+                    portable["base_revision"] = revision
                 tx.write(sidecar, data)
     (target / "helper-install-declined").write_text(MSI_SHA256, encoding="ascii")
     with closing(sql.connect(target / "core.sqlite")) as db, db:

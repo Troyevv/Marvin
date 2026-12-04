@@ -6,6 +6,12 @@ SettingRow {
     readonly property var permission: panel.grants.find(item => item.name === grantName) || ({})
     title: permission.title || grantName
     description: permission.available ? "" : "Модуль выключен"
+    MarvinButton {
+        visible: !permission.available && permission.scope === "always"
+        text: "Отозвать"
+        variant: "danger"
+        onClicked: panel.grantPolicy(grantName, "denied")
+    }
     Choice {
         id: policy
         objectName: "grant-" + grantName

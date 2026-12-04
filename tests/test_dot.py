@@ -1,5 +1,7 @@
 import asyncio
 import base64
+import hashlib
+import hmac
 import json
 import os
 import socket
@@ -14,9 +16,11 @@ from unittest.mock import Mock, patch
 import httpx
 
 from marvin.core.history import History
+from marvin.core.modules import ModuleContext
 from marvin.core.storage import Outbox, Store
 from marvin.dot.contracts import Report
-from marvin.dot.events import NAME, Requests, post
+from marvin.dot.events import NAME, Requests, Subscription, post
+from marvin.dot.module import build
 from marvin.dot.service import Service, append
 from marvin.mcp.access import LocalAccess
 from marvin.mcp.dot_events import install_events
@@ -30,17 +34,21 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(self.core.close)
         self.store = Store(self.profile, "dot")
         self.addCleanup(lambda: self.store.close())
-        self.dot = Service(self.store, self.core)
-        self.access = LocalAccess()
+        self.access = LocalAccess(self.profile)
         self.access.module("dot", True)
         self.window = Mock(durable_messages=True)
         self.window.process.is_alive.return_value = True
         self.window.tunnel.current_transport.side_effect = lambda tag: (
             tag == "test-forwarder"
         )
+        self.open_dot()
+
+    def open_dot(self):
         self.probe = Probe(None, self.window, self.access, Outbox(self.core))
-        self.requests = Requests(self.dot, self.probe.check, authority=self.access.grant_identity)
-        self.requests.approval_seconds = 0.03
+        registry = Mock(modules={"system": Mock(state="running")})
+        module = build(ModuleContext(stores={"dot": self.store, "core": self.core}, bus=None,
+                                     jobs=None, probe=self.probe, route=None, registry=registry))
+        self.dot, self.requests = module.service, module.requests
         self.addAsyncCleanup(self.requests.close)
         self.mcp = create_server(self.probe, dot=self.dot, requests=self.requests)
 
@@ -374,7 +382,10 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
             delivered.append(body["name"])
             return 202, b""
         def open_subscriptions():
-            instance = Requests(self.dot, self.probe.check, receiver, authority=self.probe.access.grant_identity)
+            instance = Requests(
+                self.dot, self.probe.check, receiver,
+                authority=self.probe.access.grant_identity, generation=self.probe.access.generation,
+            )
             self.addAsyncCleanup(instance.close)
             return instance
         saved = open_subscriptions()
@@ -423,7 +434,10 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
             "delivery": {"url": url, "mode": "webhook", "secret": secret},
         }
         with self.assertLogs("marvin.dot.events", level="INFO") as logs:
-            with self.assertRaisesRegex(ValueError, "approval_required"):
+            with (
+                patch.object(self.requests, "approval_seconds", 0.03),
+                self.assertRaisesRegex(ValueError, "approval_required"),
+            ):
                 await self.requests.rpc("events/subscribe", params)
             await self.requests.rpc("events/unsubscribe", params)
             self.assertEqual(self.requests.describe()["state"], "waiting_approval")
@@ -519,7 +533,10 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((event["eventId"], event["name"]), (rid, BRIEFING))
         auth = {k: v for k, v in event["data"].items() if k != "expires_at"}
         # A new runtime resumes the approved leased receiver; an accepted event is never resent.
-        resumed = Requests(self.dot, self.probe.check, authority=self.access.grant_identity)
+        resumed = Requests(
+            self.dot, self.probe.check,
+            authority=self.access.grant_identity, generation=self.access.generation,
+        )
         self.addAsyncCleanup(resumed.close)
         resumed.briefings.sender = lambda *_: self.fail("unexpected webhook replay")
         self.assertEqual(resumed.briefings.request(), rid)
@@ -789,8 +806,206 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(history.message()["id"], "dot:" + key)
         self.assertEqual(history.page(kind="message")["counts"]["message"], 1)
 
+    async def subscribe_after_approval(self, requests, channel, url):
+        params = {"name": channel.name, "ttlMs": 60_000, "delivery": {
+            "url": url, "mode": "webhook",
+            "secret": "whsec_" + base64.b64encode(bytes(range(32))).decode(),
+        }}
+        pending = asyncio.create_task(requests.rpc("events/subscribe", params))
+        async with asyncio.timeout(2):
+            while channel.pending_url != url:
+                await asyncio.sleep(0.001)
+        channel.approve(url)
+        return (await pending)["id"]
+
+    async def test_refresh_rechecks_consent_and_expiry_before_persisting(self):
+        self.access.set_policy("dot_events", "always")
+        channel = self.requests
+        url = "https://example.org/lease"
+
+        def challenge(sub, body, event_id, check):
+            check()
+            return 200, json.dumps({"challenge": body["challenge"]}).encode()
+
+        channel.sender = challenge
+        for transition, error in (("pause", "permission_denied"), ("expire", "approval_required")):
+            with self.subTest(transition=transition):
+                channel.reset()
+                await self.subscribe_after_approval(self.requests, channel, url)
+                previous = channel.file.path.read_bytes()
+                clock = [time.time()]
+                save = channel.file.save
+
+                def change_during_write(sub, **kwargs):
+                    save(sub, **kwargs)
+                    if transition == "pause":
+                        self.access.module("dot", False)
+                    else:
+                        clock[0] = channel.sub.expires + 1
+
+                refresh = {"name": channel.name, "delivery": {
+                    "url": url, "mode": "webhook",
+                    "secret": "whsec_" + base64.b64encode(b"n" * 32).decode(),
+                }}
+                with patch("time.time", side_effect=lambda: clock[0]), patch.object(
+                    channel.file, "save", side_effect=change_during_write
+                ), self.assertRaisesRegex(ValueError, error):
+                    await channel.rpc("events/subscribe", refresh)
+                self.assertEqual(channel.file.path.read_bytes(), previous)
+                self.access.module("dot", True)
+
+    async def test_upgrade_preserves_only_current_legacy_briefing_correlation(self):
+        self.access.set_policy("dot_events", "always")
+        identity = self.access.grant_identity("dot_events")
+        channel = self.requests.briefings
+        url = "https://example.org/legacy"
+        signing_key = bytes(range(32))
+        receiver = channel.receiver_id(url)
+        # A legacy profile has no separate correlation key on disk. Its delivered
+        # request was signed with the original key, before upgrading the runtime.
+        channel.file.save(Subscription(receiver, url, signing_key, self.access.require("dot_events"),
+                                       time.time() + 600, grant_id=identity))
+        rid = channel.request(True)
+        token = hmac.new(signing_key, ("briefing:" + rid).encode(), hashlib.sha256).hexdigest()
+        self.store.run(lambda db: db.execute(
+            "UPDATE briefing_requests SET state='delivered', receiver=?, token_hash=?, attempts=1 WHERE id=?",
+            (receiver, hashlib.sha256(token.encode()).hexdigest(), rid),
+        ))
+        correlation = {"request_id": rid, "device_id": channel.device, "reply_token": token}
+
+        async def restart():
+            await self.requests.close()
+            self.access = LocalAccess(self.profile)
+            self.access.module("dot", True)
+            self.access.restore_policy()
+            self.open_dot()
+            return self.requests.briefings
+
+        def challenge(sub, body, event_id, check):
+            check()
+            return 200, json.dumps({"challenge": body["challenge"]}).encode()
+
+        channel = await restart()
+        self.assertTrue(channel.describe()["subscribed"])
+        self.assertEqual(channel.sub.grant_id, identity)
+        self.assertEqual((await self.call("dot_acknowledge_briefing", correlation=correlation))["state"], "running")
+        channel.sender = challenge
+        await channel.rpc("events/subscribe", {"name": channel.name, "delivery": {
+            "url": url, "mode": "webhook", "secret": "whsec_" + base64.b64encode(b"r" * 32).decode(),
+        }})
+        channel = await restart()
+        self.assertTrue(channel.describe()["subscribed"])
+        self.assertEqual((await self.call("dot_acknowledge_briefing", correlation=correlation))["state"], "running")
+        self.access.set_policy("dot_events", "denied")
+        self.access.set_policy("dot_events", "always")
+        channel.sender = challenge
+        await self.subscribe_after_approval(self.requests, channel, url)
+        self.assertEqual((await self.call("dot_acknowledge_briefing", correlation=correlation))["code"],
+                         "permission_denied")
+
+    async def test_temporary_dot_pause_resumes_only_the_current_persistent_receiver(self):
+        from marvin.core import ipc
+        from marvin.core.modules import EventBus, Registry
+        from marvin.runtime import Management
+
+        registry = Registry({"core": self.core, "dot": self.store}, EventBus(),
+                            self.access, probe=self.probe)
+        module = registry.modules["dot"]
+        self.addAsyncCleanup(module.stop)
+        self.window.access = self.access
+        self.window.panel_token = "d" * 64
+        runtime = Management(self.profile, None, self.window, None, registry, None)
+        runtime.requests = channel = module.requests
+
+        def receiver(sub, body, event_id, check):
+            check()
+            return 200, json.dumps({"challenge": body["challenge"]}).encode()
+
+        channel.sender = receiver
+        await runtime.handle(ipc.ModuleRequest(op="module", name="dot", running=True))
+        self.access.set_policy("dot_events", "always")
+        identity = self.access.grant_identity("dot_events")
+        receiver_id = await self.subscribe_after_approval(channel, channel, "https://example.org/original")
+
+        async def pause(paused):
+            await runtime.handle(ipc.ModulePause(op="module_pause", name="dot", running=not paused,
+                                                 panel_token=self.window.panel_token))
+
+        await pause(True)
+        self.assertFalse(channel.describe()["subscribed"])
+        await pause(False)
+        self.assertTrue(channel.describe()["subscribed"])
+        self.assertEqual((channel.sub.id, channel.sub.grant_id), (receiver_id, identity))
+        await pause(True)
+        self.access.set_policy("dot_events", "denied")
+        await pause(False)
+        self.access.set_policy("dot_events", "always")
+        self.assertFalse(channel.describe()["subscribed"])
+        self.assertNotEqual(self.access.grant_identity("dot_events"), identity)
+
+    async def test_dot_image_consent_includes_desktop_provider_lifecycle(self):
+        self.access.module("desktop", True)
+        self.access.set_policy("dot_image", "session")
+
+        def decide(grant, epoch):
+            if restart_desktop:
+                self.access.module("desktop", False)
+                self.access.module("desktop", True)
+            else:
+                self.access.set_policy("read", "always")
+            return b"synthetic", {}
+
+        self.window.call.side_effect = decide
+        for restart_desktop in (True, False):
+            response = await self.mcp.call_tool("dot_get_probe_image", {"response_format": "image"})
+            if restart_desktop:
+                self.assertEqual(response.structuredContent["code"], "permission_denied")
+            else:
+                self.assertFalse(response.isError)
+                self.assertEqual([part.type for part in response.content], ["image"])
+
+    async def test_reply_requires_continuous_approval_of_the_receiver(self):
+        self.access.set_policy("dot_events", "always")
+        for channel in (self.requests, self.requests.briefings):
+            for change in ("replace", "expire"):
+                with self.subTest(channel=channel.name, change=change):
+                    channel.reset()
+                    received = []
+
+                    def receiver(sub, body, event_id, check):
+                        check()
+                        if "challenge" in body:
+                            return 200, json.dumps({"challenge": body["challenge"]}).encode()
+                        received.append(body["data"])
+                        return 202, b""
+
+                    channel.sender = receiver
+                    url = "https://example.org/original"
+                    original = await self.subscribe_after_approval(self.requests, channel, url)
+                    if channel is self.requests:
+                        await channel.submit("Вопрос")
+                        await asyncio.gather(*channel.jobs)
+                    else:
+                        channel.request(True)
+                        await channel.tick()
+                    (data,) = received
+                    auth = {k: data[k] for k in ("device_id", "request_id", "reply_token")}
+                    # Keep the request itself live while the recipient's lease changes.
+                    clock = time.time() + (65 if change == "expire" else 0)
+                    with patch("time.time", return_value=clock):
+                        if change == "replace":
+                            await self.subscribe_after_approval(self.requests, channel, "https://example.org/replacement")
+                        self.assertEqual(await self.subscribe_after_approval(self.requests, channel, url), original)
+                        if channel is self.requests:
+                            receipt = await self.call("dot_acknowledge_request", **auth)
+                        else:
+                            receipt = await self.call("dot_acknowledge_briefing", correlation=auth)
+                        self.assertEqual(receipt.get("code"), "permission_denied", receipt)
+                    self.assertEqual(len(received), 1)
+
     async def test_protocol_to_local_answer_cancel_and_revocation(self):
         self.authorize()
+        self.access.set_policy("dot_events", "always")
         received = []
 
         def echo(sub, body, event_id, check):
@@ -849,10 +1064,11 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(
                 (await rpc("events/list", {}))["result"]["events"][0]["name"], NAME
             )
-            self.assertEqual(
-                (await rpc("events/subscribe", params))["error"]["message"],
-                "approval_required",
-            )
+            with patch.object(self.requests, "approval_seconds", 0.03):
+                self.assertEqual(
+                    (await rpc("events/subscribe", params))["error"]["message"],
+                    "approval_required",
+                )
             self.requests.approve(self.requests.pending_url)
             sub = (await rpc("events/subscribe", params))["result"]["id"]
             self.assertEqual(
@@ -861,6 +1077,13 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
             rid = await self.requests.submit("Test")
             await asyncio.gather(*self.requests.jobs)
             self.assertEqual(received[0]["eventId"], rid)
+            # A confirmed delivery still belongs to the original right and receiver
+            # when the user changes a different grant or re-saves the current one.
+            identity = self.access.grant_identity("dot_events")
+            self.access.set_policy("read", "always")
+            self.access.set_policy("dot_events", "always")
+            self.assertEqual(self.access.grant_identity("dot_events"), identity)
+            self.assertTrue(self.requests.describe()["subscribed"])
             d = received[0]["data"].copy()
             d.pop("text")
             wrong_device = d | {"device_id": "other-device"}
@@ -875,10 +1098,8 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
                 "permission_denied",
             )
             for _ in range(2):
-                self.assertEqual(
-                    (await self.call("dot_acknowledge_request", **d))["state"],
-                    "running",
-                )
+                receipt = await self.call("dot_acknowledge_request", **d)
+                self.assertEqual(receipt, {"request_id": rid, "state": "running"})
             self.requests.state(
                 rid, "sent"
             )  # Late delivery receipt cannot undo receiver progress.
@@ -898,6 +1119,8 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
                 "conflict",
             )
             self.assertEqual(self.dot.local_snapshot()["requests"][0]["answer"], "Read")
+            self.assertEqual(History(self.core).page(kind="message")["counts"]["message"], 1)
+            self.assertEqual(len(received), 1)
             rid2 = await self.requests.submit("Another")
             self.requests.cancel(rid2)
             await asyncio.gather(*self.requests.jobs)
@@ -921,7 +1144,10 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(
                 self.dot.local_snapshot()["requests"][0]["state"], "expired"
             )
-            recovered = Requests(self.dot, self.probe.check, echo, authority=self.access.grant_identity)
+            recovered = Requests(
+                self.dot, self.probe.check, echo,
+                authority=self.access.grant_identity, generation=self.access.generation,
+            )
             self.assertIsNone(recovered.sub)
             self.assertTrue(recovered.describe()["subscribed"])
             self.assertEqual(recovered.sub.id, sub)

@@ -49,7 +49,7 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
         self.probe = Probe(None, window, self.access, Outbox(self.core))
         self.service = Service(self.store, self.core)
         self.requests = Requests(
-            self.service, self.probe.check, authority=self.access.grant_identity
+            self.service, self.probe.check, authority=self.access.grant_identity, generation=self.access.generation
         )
         self.engine = self.requests.proactive
         self.engine.registry = CATALOG.events
@@ -81,7 +81,10 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
         self.engine.configure({}, add_repositories=["owner/engine","MANUAL/project","owner/engine"])
         github.state = "stopped"
         self.assertEqual(await project_page(modules,query), {"state":"unavailable"})
-        restored = Requests(self.service, self.probe.check, authority=self.access.grant_identity)
+        restored = Requests(
+            self.service, self.probe.check,
+            authority=self.access.grant_identity, generation=self.access.generation,
+        )
         self.assertEqual(restored.proactive.snapshot()["policy"]["repositories"], ["manual/project","owner/engine"])
         self.assertEqual(self.engine.snapshot()["policy"]["delegate"], False)
 
@@ -578,7 +581,10 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
         self.store = Store(directory, "dot")
         self.addCleanup(self.store.close)
         self.service = Service(self.store, self.core)
-        self.requests = Requests(self.service, self.probe.check, authority=self.access.grant_identity)
+        self.requests = Requests(
+            self.service, self.probe.check,
+            authority=self.access.grant_identity, generation=self.access.generation,
+        )
         self.addAsyncCleanup(self.requests.close)
         self.engine = self.requests.proactive
         self.engine.registry = CATALOG.events

@@ -80,7 +80,10 @@ def build(context):
     module.service = None
     if module.store and context.probe:
         module.service = Service(module.store, context.stores["core"], source_state)
-        module.requests = Requests(module.service, context.probe.check, authority=context.probe.access.grant_identity)
+        module.requests = Requests(
+            module.service, context.probe.check,
+            authority=context.probe.access.grant_identity, generation=context.probe.access.generation,
+        )
         catalog = context.probe.access.catalog
         engine = module.requests.proactive
         engine.registry = catalog.events

@@ -1,5 +1,9 @@
 """Native Qt Quick client. Runtime-owned data only crosses authenticated local IPC."""
 
+from . import startup_trace
+
+startup_trace.mark("panel.import.begin")
+
 import base64
 import json
 import multiprocessing
@@ -54,6 +58,7 @@ from .preferences import Preferences
 from .gameplay import Gameplay
 from .vision_probe import render_challenge
 
+startup_trace.mark("panel.import.end")
 QML = Path(__file__).with_name("qml")
 
 
@@ -161,29 +166,30 @@ class RuntimePanel(QObject):
         self.flags = self.read_grants()
         self.placement = {}
         self.display_keys = {}
+        startup_trace.mark("qml.engine.begin")
         self.engine = QQmlApplicationEngine()
         self.engine.rootContext().setContextProperty("panel", self)
         self.engine.rootContext().setContextProperty("marvinVersion", application_version())
+        startup_trace.mark("qml.load.begin")
         self.engine.load(QUrl.fromLocalFile(str(QML / "Main.qml")))
+        startup_trace.mark("qml.load.end")
         if not self.engine.rootObjects():
             raise RuntimeError("Не удалось загрузить центр управления QML")
         self.window = self.engine.rootObjects()[0]
+        startup_trace.observe_window(self.window)
         self.native_frame = None
         if os.name == "nt" and self.app.platformName() == "windows":
             from .windows_frame import WindowsFrame
+            startup_trace.mark("native_frame.begin")
             self.native_frame = WindowsFrame(self.app, self.window)
+            startup_trace.mark("native_frame.end")
         self.opened = opened
         if opened is not None and opened.is_set():
             self.window.setProperty("firstExposure", False)
         self.overlay = self.window.findChild(QQuickWindow, "answerWindow")
         self.notification = self.window.findChild(QQuickWindow, "notificationWindow")
         self.fixture = self.window.findChild(QQuickWindow, "probeFixture")
-        self.consent = self.window.findChild(QQuickWindow, "decisionWindow")
-        self.consent.screenChanged.connect(self.request_dialog_fit)
-        self.consent.afterAnimating.connect(self.before_consent_frame)
-        self.consent.frameSwapped.connect(
-            self.after_consent_frame, Qt.ConnectionType.QueuedConnection
-        )
+        self._consent = None
         self.fixture.setProperty("code", secrets.token_hex(3).upper())
         self.fixture_id = uuid4().hex
         self.challenge = None
@@ -205,8 +211,10 @@ class RuntimePanel(QObject):
         self.app.primaryScreenChanged.connect(self.screen_changed)
         self.app.screenAdded.connect(self.screen_changed)
         self.app.screenRemoved.connect(self.screen_changed)
+        startup_trace.mark("screens.begin")
         self.screen_changed()
         self.tray = None
+        startup_trace.mark("tray.check")
         if QSystemTrayIcon.isSystemTrayAvailable():
             self.tray = QSystemTrayIcon(self)
             self.menu = QMenu()
@@ -219,18 +227,25 @@ class RuntimePanel(QObject):
             self.tray.setContextMenu(self.menu)
             self.tray.activated.connect(self.tray_activated)
             self.tray.messageClicked.connect(self.open_tray_message)
+        startup_trace.mark("identity.begin")
         self.apply_identity()
         if self.tray:
+            startup_trace.mark("tray.show.begin")
             self.tray.show()
+            startup_trace.mark("tray.show.end")
         updating = bool(os.environ.get("MARVIN_UPDATE_PROBE"))
         self.return_after_update = updating or os.environ.get("MARVIN_UPDATE_RETURN") in {"recovered", "committed"}
         self.return_state = None
         if self.return_after_update:
             self.window.setProperty("_q_showWithoutActivating", True)
         if not self.return_after_update and not (self.tray and self.prefs.startHidden):
+            startup_trace.mark("window.show.begin")
             self.window.show()
+            startup_trace.mark("window.show.end")
             if opened is not None and opened.is_set():
                 QTimer.singleShot(0,self.window.afterStartup)
+        else:
+            startup_trace.mark("window.show.deferred")
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.tick)
         self.timer.start(140)
@@ -305,8 +320,10 @@ class RuntimePanel(QObject):
         icon = QIcon(str(QML.parent / "art" / (name + ".ico")))
         self.app.setWindowIcon(icon)
         self.app.setApplicationDisplayName(name.upper())
-        for window in (self.window, self.overlay, self.notification, self.consent):
+        for window in (self.window, self.overlay, self.notification):
             window.setIcon(icon)
+        if self._consent is not None:
+            self._consent.setIcon(icon)
         if self.tray:
             self.tray.setIcon(icon)
             self.tray.setToolTip(name.upper() + " · " + self.window.property("connectionLabel"))
@@ -480,13 +497,7 @@ class RuntimePanel(QObject):
                 self.opened.set()
             self.window.firstOpen()
         t = time.monotonic()
-        if self.capture_request:
-            try:
-                self.access.require(self.capture_request.grant, self.capture_request.epoch)
-                if t >= self.capture_request.deadline:
-                    self.resolveCapture(False)
-            except ValueError:
-                self.resolveCapture(False)
+        self.check_pending_consent()
         self.dispatch_capture()
         if (
             self.current_plan
@@ -632,8 +643,7 @@ class RuntimePanel(QObject):
         if self.flags != flags:
             self.flags = flags
             self.accessChanged.emit()
-            if self.capture_request:
-                self.resolveCapture(False)
+            self.check_pending_consent()
 
     @Slot(str, bool)
     def grant(self, name, value):
@@ -685,6 +695,11 @@ class RuntimePanel(QObject):
             }
             self.busyChanged.emit()
             self.request("module", dict(name=name, running=running, wait=False), key="module")
+
+    @Slot(str, bool)
+    def pauseModule(self, name, running):
+        if self.start_action("module"):
+            self.request("module_pause", dict(name=name, running=running, wait=False), key="module", trusted=True)
 
     @Slot("QVariantMap", str)
     @Slot("QVariantMap", str, str)
@@ -1090,6 +1105,23 @@ class RuntimePanel(QObject):
         ):
             self.show_message(msg)
 
+    @property
+    def consent(self):
+        if self._consent is None:
+            loader = self.window.findChild(QObject, "decisionLoader")
+            loader.setProperty("active", True)
+            window = loader.property("item")
+            if not isinstance(window, QQuickWindow):
+                loader.setProperty("active", False)
+                self.error("Не удалось открыть окно локального решения.")
+                raise ValueError("source_unavailable")
+            window.setIcon(self.window.icon())
+            window.screenChanged.connect(self.request_dialog_fit)
+            window.afterAnimating.connect(self.before_consent_frame)
+            window.frameSwapped.connect(self.after_consent_frame, Qt.ConnectionType.QueuedConnection)
+            self._consent = window
+        return self._consent
+
     def consent_id(self):
         return (
             self.dialog.get("digest", "")
@@ -1119,19 +1151,34 @@ class RuntimePanel(QObject):
             data = file_decision_view(data)
         if self.consent_id() and data and data.get("kind") not in {"plan", "capture"}:
             return
+        if data:
+            try:
+                window = self.consent
+                # Loading a first decision can take time. Its original permit
+                # and deadline must still be valid before its data is published.
+                if self.capture_request:
+                    self.check_consent(self.capture_request)
+            except ValueError as exc:
+                if self.capture_request:
+                    req, self.capture_request = self.capture_request, None
+                    self.reply_capture(req, error=str(exc))
+                    self.clear_capture_view(req)
+                return
+        else:
+            window = self._consent
         fresh = data.get("kind") in {"plan", "capture"} and data != self.dialog
         if fresh or not data:
             self.presented = self.paint_candidate = ""
             self.consentPainted.emit()
         self.dialog = data
         self.dialogChanged.emit()
-        if data and (fresh or not self.consent.isVisible()):
-            self.consent.show()
-            self.consent.raise_()
-            self.consent.requestActivate()
-            self.consent.alert(0)
-        elif not data:
-            self.consent.hide()
+        if data and (fresh or not window.isVisible()):
+            window.show()
+            window.raise_()
+            window.requestActivate()
+            window.alert(0)
+        elif not data and window is not None:
+            window.hide()
 
     @Slot(str, str, bool)
     def decide(self, oid, digest, allow):
@@ -1182,15 +1229,29 @@ class RuntimePanel(QObject):
         reply = PanelReply(version=1, id=req.id, **fields)
         self.channel.send_bytes(reply.model_dump_json().encode())
 
+    def check_consent(self, req):
+        self.access.require(req.grant, req.epoch)
+        if (req.payload or {}).get("recipient") == "codex":
+            self.access.require("codex", req.epoch)
+        if req.grant == "dot_image":
+            self.access.require_module("desktop", req.epoch)
+        if req.deadline <= time.monotonic():
+            raise ValueError("timeout")
+
+    def check_pending_consent(self):
+        if self.capture_request:
+            try:
+                self.check_consent(self.capture_request)
+            except ValueError:
+                self.resolveCapture(False)
+
     def dispatch_capture(self):
         try:
             if not self.channel.poll():
                 return
             req = PanelRequest.model_validate_json(self.channel.recv_bytes(16384))
             try:
-                self.access.require(req.grant, req.epoch)
-                if req.deadline <= time.monotonic():
-                    raise ValueError("timeout")
+                self.check_consent(req)
                 if self.consent_id() or self.capture_request:
                     raise ValueError("busy")
                 if req.grant == "edgpt_knowledge":
@@ -1213,8 +1274,6 @@ class RuntimePanel(QObject):
                 else:
                     self.fixture.setProperty("desktopMode", False)
                     recipient = (req.payload or {}).get("recipient")
-                    if recipient == "codex":
-                        self.access.require("codex", req.epoch)
                     code = secrets.token_hex(3 if recipient == "codex" else 6).upper()
                     self.fixture.setProperty("code", code)
                     if req.grant == "dot_image":
@@ -1238,9 +1297,7 @@ class RuntimePanel(QObject):
         if not req:
             return
         try:
-            self.access.require(req.grant, req.epoch)
-            if time.monotonic() >= req.deadline:
-                raise ValueError("timeout")
+            self.check_consent(req)
             if not allow or self.presented != req.id:
                 raise ValueError("permission_denied")
             if req.grant in {"edgpt_knowledge", "system_file_read"}:
@@ -1291,7 +1348,7 @@ class RuntimePanel(QObject):
                     "marvin_probe_window",
                 )
                 captured = now()
-            self.access.require(req.grant, req.epoch)
+            self.check_consent(req)
             self.reply_capture(
                 req,
                 png=pixels,
@@ -1310,11 +1367,14 @@ class RuntimePanel(QObject):
         except ValueError as exc:
             self.reply_capture(req, error=str(exc))
         finally:
-            if req.grant in {"image", "dot_image"}:
-                self.fixture.hide()
-                self.fixture.setProperty("challengeImage", "")
-                self.challenge = None
-            self.set_dialog({})
+            self.clear_capture_view(req)
+
+    def clear_capture_view(self, req):
+        if req.grant in {"image", "dot_image"}:
+            self.fixture.hide()
+            self.fixture.setProperty("challengeImage", "")
+            self.challenge = None
+        self.set_dialog({})
 
     @Slot(str, bool, str, str)
     def readNotebook(self, request_id, archived, text, cursor):
@@ -1646,8 +1706,8 @@ class RuntimePanel(QObject):
         self.access.invalidate_capture()
 
     def request_dialog_fit(self, *_):
-        if self.consent.isVisible():
-            QTimer.singleShot(0, self.consent.fitContent)
+        if self._consent is not None and self._consent.isVisible():
+            QTimer.singleShot(0, self._consent.fitContent)
 
     @Slot(int, int)
     def fitDecision(self, preferred_width, natural_height):
@@ -1986,13 +2046,16 @@ class RuntimePanel(QObject):
 
 
 def run_panel(channel, access, profile, focus, shutdown, panel_token, opened=None):
+    startup_trace.mark("panel.target")
     if os.name == "nt":
         import ctypes
 
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
             "Troyevv.Marvin.ControlCenter"
         )
+    startup_trace.mark("qapplication.begin")
     app = QApplication([])
+    startup_trace.mark("qapplication.end")
     app.setApplicationName("Marvin")
     app.setApplicationVersion(application_version())
     panel = RuntimePanel(channel, access, profile, focus, shutdown, panel_token, opened)
@@ -2014,6 +2077,7 @@ def run_panel(channel, access, profile, focus, shutdown, panel_token, opened=Non
                 QTimer.singleShot(150, await_commit)
         QTimer.singleShot(150, await_commit)
     try:
+        startup_trace.mark("panel.event_loop")
         app.exec()
     finally:
         panel.close()

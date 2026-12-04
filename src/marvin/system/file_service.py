@@ -45,7 +45,8 @@ class Files:
 
     async def submit(self, directory, key, scope_id=None):
         root, token = self.scope.current(scope_id)
-        epoch = self.check("system_file_metadata")
+        epoch = self.module.probe.access.generation("system_file_metadata", "jobs")
+        self.check("system_file_metadata", epoch)
 
         def authorize():
             self.scope.current(token)

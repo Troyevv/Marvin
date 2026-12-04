@@ -8,6 +8,12 @@ import traceback
 from pathlib import Path
 
 
+if __name__ == "__mp_main__" and os.environ.get("MARVIN_QA_PANEL_TRACE"):
+    from .ui.startup_trace import begin
+
+    begin(os.environ["MARVIN_QA_PANEL_TRACE"])
+
+
 def launch():
     log_dir = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Marvin"
     log_dir.mkdir(parents=True, exist_ok=True)

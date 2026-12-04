@@ -217,9 +217,9 @@ class Monitor:
         self.minute = self.process_epoch = None
         self.last_process = 0.0
 
-    def permission(self, grant):
+    def permission(self, grant, *others):
         try:
-            return self.module.probe.access.require(grant)
+            return self.module.probe.access.generation(grant, *others)
         except ValueError:
             return None
 
@@ -295,14 +295,14 @@ class Monitor:
                 elif self.hardware:
                     self.hardware = {}
                     await self.work(self.sampler.close)
-                network_epoch = self.permission("system_network")
+                network_epoch = self.permission("system_inventory", "system_network")
                 if os.name == "nt" and allowed and network_epoch is not None and self.settings.get("network", True):
                     focused = self.inspecting == "connections" and now < self.focus_until
                     delay = (5 if (self.hardware.get("cpu") or 0) > 85 else 3) if focused else 45
                     if not self.connections or self.connections[0] != network_epoch or now - self.connections[1] >= delay:
                         from .live_connections import sample
                         page = await self.work(sample)
-                        if self.permission("system_network") == network_epoch and self.permission("system_inventory") == network_epoch:
+                        if self.permission("system_inventory", "system_network") == network_epoch:
                             self.connections = network_epoch, now, page
                 else:
                     self.connections = None

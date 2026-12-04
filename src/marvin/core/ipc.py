@@ -50,6 +50,11 @@ class ModuleRequest(Model):
     wait: bool = True
 
 
+class ModulePause(ModuleRequest):
+    op: Literal["module_pause"]
+    panel_token: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+
+
 class AuditPage(Model):
     op: Literal["audit"]
     cursor: Annotated[int, Field(ge=0, le=2**63 - 1)] = 0
@@ -305,6 +310,7 @@ Command = Annotated[
     | Submit
     | JobRequest
     | ModuleRequest
+    | ModulePause
     | Decision
     | Retention
     | SetupStep

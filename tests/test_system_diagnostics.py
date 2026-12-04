@@ -84,9 +84,11 @@ class Diagnostics(unittest.IsolatedAsyncioTestCase):
         from marvin.system.panel import inspect
 
         cmd = SystemInspection(op="system_inspection", panel_token="0"*64, key="2"*32, category="connections")
-        epoch = self.system.check("connections")
+        epoch = self.system.generation("connections")
         self.system.monitor.connections = (epoch, time.monotonic(), dict(snapshot_id="a"*32,
             items=[dict(name="TCP", pid=42, local_port=3080)]))
+        self.assertEqual((await inspect(self.system, cmd))["items"][0]["local_port"], 3080)
+        self.access.set_policy("read", "session")
         self.assertEqual((await inspect(self.system, cmd))["items"][0]["local_port"], 3080)
         self.access.set_grant("system_network", False)
         with self.assertRaisesRegex(ValueError, "permission_denied"):
@@ -121,6 +123,7 @@ class Diagnostics(unittest.IsolatedAsyncioTestCase):
             arguments = {"category": "gpu", "idempotency_key": "screen"}
             first = await self.gateway.call_tool("system_collect_snapshot", arguments)
             task = first[1]["data"]["task_id"]
+            self.access.set_policy("read", "session")
             self.assertEqual(
                 (await self.gateway.call_tool("system_collect_snapshot", arguments))[1][
                     "data"

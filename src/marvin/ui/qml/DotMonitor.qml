@@ -21,6 +21,7 @@ ColumnLayout {
     readonly property var snapshot: panel.dot
     readonly property var p: snapshot.preferences || ({})
     readonly property bool wide: width >= 850
+    readonly property bool paused: shell.modules.some(m => m.name === "dot" && m.paused)
     readonly property bool dotOn: shell.modules.some(m => m.name === "dot" && m.state === "running")
     function save(key, value) {
         let patch = {};
@@ -52,14 +53,14 @@ ColumnLayout {
         }
         Badge {
             visible: monitor.width > 550
-            text: monitor.dotOn ? "Модуль включён" : "Модуль выключен"
+            text: monitor.paused ? "Модуль приостановлен" : monitor.dotOn ? "Модуль включён" : "Модуль выключен"
             ink: monitor.dotOn ? Theme.blue : Theme.muted
         }
         Switcher {
-            label: "Включить модуль Dot"
-            checked: monitor.dotOn
+            label: checked ? "Выключить Dot и отозвать его права" : "Включить модуль Dot"
+            checked: monitor.dotOn || monitor.paused
             enabled: !panel.action
-            onClicked: panel.module("dot", !monitor.dotOn)
+            onClicked: panel.module("dot", !(monitor.dotOn || monitor.paused))
         }
     }
     Notice {

@@ -7,7 +7,7 @@ Card {
     property bool catalog: false
     readonly property bool on: module.state === "running"
     readonly property color ink: Theme.moduleStyle(module.name).ink
-    readonly property string stateLabel: panel.transition[module.name] || (module.error ? "Ошибка" : on ? (module.name === "dot" ? "Модуль включён" : "Работает") : "Выключен")
+    readonly property string stateLabel: panel.transition[module.name] || (module.error ? "Ошибка" : module.paused ? "Приостановлен до перезапуска" : on ? (module.name === "dot" ? "Модуль включён" : "Работает") : "Выключен")
     readonly property var indicators: module.name === "system" ?
         [["CPU",Theme.metric(panel.hardware.cpu)+(panel.hardware.cpu == null ? "" : "%")],["RAM",panel.hardware.ramUsed == null ? "—" : Theme.gb(panel.hardware.ramUsed)+" ГБ"],["Диски",panel.hardware.disks?.length ?? "—"]]
         : module.name === "edgpt" ?
@@ -26,7 +26,7 @@ Card {
             Txt { text:card.module.title;strong:true;size:card.catalog ? 22 : 17;Layout.fillWidth:true }
             Txt { text:card.stateLabel;size:13;color:card.module.error ? Theme.danger : card.on ? Theme.green : Theme.muted }
         }
-        Switcher { label:(card.module.builtin ? "Подсистема " : "Модуль ")+card.module.title;checked:card.on;enabled:!panel.action;onClicked:panel.module(card.module.name,!card.on) }
+        Switcher { label:checked ? "Выключить и отозвать права: "+card.module.title : "Включить "+card.module.title;checked:card.on || !!card.module.paused;enabled:!panel.action;onClicked:panel.module(card.module.name,!(card.on || card.module.paused)) }
     }
     Txt { visible:card.catalog;Layout.fillWidth:true;text:card.module.error || card.module.description;color:Theme.muted;size:15 }
     Rectangle { visible:card.catalog;Layout.fillWidth:true;implicitHeight:1;color:Theme.border }
@@ -46,6 +46,13 @@ Card {
                 Txt { text:String(modelData[1]);strong:true;size:16;Layout.fillWidth:true }
             }
         }
+    }
+    MarvinButton {
+        visible: card.catalog && (card.on || !!card.module.paused)
+        enabled: !panel.action && !["starting","stopping"].includes(card.module.state)
+        text: card.module.paused ? "Возобновить" : "Пауза до перезапуска"
+        variant: "link"
+        onClicked: panel.pauseModule(card.module.name, !!card.module.paused)
     }
     MarvinButton {
         text: "Открыть "+card.module.title

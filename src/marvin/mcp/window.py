@@ -106,7 +106,7 @@ class LocalPanel(QWidget):
         box = self.sender()
         grant = next(g for g, control in self.boxes.items() if control is box)
         self.access.set_grant(grant, box.isChecked())
-        if self.prompt:
+        if self.prompt and grant == "image" and not box.isChecked():
             self.prompt.reject()
 
     def disable(self):

@@ -9,6 +9,7 @@ import os
 import socket
 import struct
 import tempfile
+import threading
 import unittest
 from contextlib import ExitStack, asynccontextmanager
 from functools import partial
@@ -257,6 +258,28 @@ class RuntimeJobWireTest(WireHarness):
                 "marvin_get_task", {"task_id": op["task_id"]}
             )
             self.assertEqual(task.structuredContent["data"]["total"], 2)
+
+            # Pause the worker after the real conditional "operations" check and
+            # before the result returns through MCP. Regranting cannot revive it.
+            inspected, release = threading.Event(), threading.Event()
+            get_job = self.jobs.get
+
+            def delay_reply(*args):
+                data = get_job(*args)
+                inspected.set()
+                if not release.wait(5):
+                    raise TimeoutError
+                return data
+
+            with patch.object(self.jobs, "get", side_effect=delay_reply):
+                pending = asyncio.create_task(session.call_tool("marvin_get_task", {"task_id": op["task_id"]}))
+                try:
+                    self.assertTrue(await asyncio.to_thread(inspected.wait, 5))
+                    self.access.set_policy("operations", "denied")
+                    self.access.set_policy("operations", "session")
+                finally:
+                    release.set()
+                self.assertEqual((await pending).structuredContent["code"], "permission_denied")
             await self.registry.configure("system", False)
             self.assertFalse(self.registry.settings()["system"])
             self.assertNotIn(
@@ -393,6 +416,18 @@ class WireTest(WireHarness):
         self.assertEqual(await self.ui("capture_count"), count + 1)
         self.assertIn(reply.structuredContent["data"]["snapshot_id"], prompt)
         return reply
+
+    async def test_unrelated_grant_preserves_pending_local_consent(self):
+        async with self.connect() as session:
+            await self.ui("grants", ["image"])
+            task = asyncio.create_task(session.call_tool("probe_get_image"))
+            prompt = await self.pending()
+            await self.ui("grants", ["image", "read"])
+            self.assertEqual(await self.ui("prompt"), prompt)
+            await self.ui("allow")
+            reply = await task
+            self.assertFalse(reply.isError)
+            self.assertEqual(await self.ui("capture_count"), 1)
 
     async def test_image_only_requires_consent(self):
         args = {"response_format": "image"}

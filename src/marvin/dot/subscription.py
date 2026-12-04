@@ -19,7 +19,7 @@ class SubscriptionFile:
     def clear(self):
         self.path.unlink(missing_ok=True)
 
-    def save(self, sub):
+    def save(self, sub, *, target=None):
         document = {
             "id": sub.id,
             "url": sub.url,
@@ -36,7 +36,7 @@ class SubscriptionFile:
             raw = win32crypt.CryptProtectData(
                 raw, "Marvin MCP Events", None, None, None, 1
             )
-        atomic_write(self.path, raw)
+        atomic_write(self.path if target is None else target, raw)
 
     def load(self, *, keep_expired=False):
         if not self.path.exists():
