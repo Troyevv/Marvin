@@ -25,7 +25,7 @@ jobs:
           New-Item -ItemType Directory $app | Out-Null
           [IO.Compression.ZipFile]::ExtractToDirectory((Get-Item downloads/*.zip).FullName, $app)
           $python = "$app/python/python.exe"
-          $site = & $python -I -c "import sysconfig; print(sysconfig.get_path('purelib'))"
+          $site = Join-Path $app "python/Lib/site-packages"
           Copy-Item trace_smoke_endpoint.py $site
           Set-Content -LiteralPath "$site/smoke-trace.pth" -Value 'import trace_smoke_endpoint'
           $smoke = Join-Path $env:RUNNER_TEMP 'windows-package-smoke.py'
@@ -44,9 +44,9 @@ jobs:
               $code = $LASTEXITCODE
               Get-ChildItem $env:SMOKE_TRACE | ForEach-Object { Write-Host $_.Name; Get-Content -LiteralPath $_.FullName }
               if ($code -ne 0) {
-                  $profile = "$env:LOCALAPPDATA/Marvin/user"
-                  Write-Host "Smoke exit $code, endpoint still exists: $(Test-Path $profile/instance.json)"
-                  Get-Content "$profile/runtime.log" -Tail 25
+                  $appProfile = "$env:LOCALAPPDATA/Marvin/user"
+                  Write-Host "Smoke exit $code, endpoint still exists: $(Test-Path $appProfile/instance.json)"
+                  Get-Content "$appProfile/runtime.log" -Tail 25
                   exit $code
               }
           }
