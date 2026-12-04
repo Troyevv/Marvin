@@ -15,6 +15,10 @@ from pydantic import Field, PositiveInt
 from marvin.core.config import Model
 from marvin.updates.feed import REPO, check_space, digest
 
+CI_STATUS = {"queued": "в очереди", "in_progress": "выполняется", "waiting": "ожидает",
+             "failure": "ошибка", "cancelled": "отменена", "timed_out": "истекло время",
+             "skipped": "пропущена", "action_required": "требуется действие"}
+
 SHA = r"^[0-9a-f]{40}$"
 PACKAGE = ".github/workflows/windows-package.yml"
 GATE = ".github/workflows/runtime.yml"
@@ -73,12 +77,12 @@ def selection(pr):
         path = run["path"]
         if path not in (PACKAGE, GATE) or path in runs:
             continue
-        if (run["head_sha"] == head and run["head_repository"]["full_name"] == REPO
+        if (run["head_sha"] == head and (run.get("head_repository") or {}).get("full_name") == REPO
                 and any(p["number"] == number and p["head"]["sha"] == head for p in run["pull_requests"])):
             runs[path] = run
     for run in runs.values():
         if run["conclusion"] != "success":
-            return None, f'{run["name"]} · {run["conclusion"] or run["status"]}'
+            return None, f'{run["name"]} · {CI_STATUS.get(run["conclusion"] or run["status"], "не пройдена")}'
     # Main packages the PR head. The consolidated PR gate packages github.sha (merge).
     run = runs.get(PACKAGE) or runs.get(GATE)
     if GATE not in runs:
@@ -120,7 +124,7 @@ def safe_members(archive):
         raise ValueError("Превышен размер распакованного Portable ZIP")
     names = set()
     for entry in entries:
-        parts = entry.filename.rstrip("/").split("/")
+        parts = entry.orig_filename.rstrip("/").split("/")
         if (any(p in ("", ".", "..") or re.search(r'[<>:"\\|?*\x00-\x1f]', p)
                 or p.endswith((" ", ".")) or PureWindowsPath(p).is_reserved() for p in parts)
                 or stat.S_ISLNK(entry.external_attr >> 16) or entry.filename.casefold() in names):

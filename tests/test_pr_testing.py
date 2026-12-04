@@ -38,6 +38,9 @@ class AcceptanceTest(unittest.TestCase):
         package = self.root / 'artifact.zip'
         with ZipFile(package, 'w') as outer:
             raw = archive.getvalue()
+            # zipfile normally canonicalizes backslashes in names on Windows.
+            if extra == 'bad\\child':
+                raw = raw.replace(b'bad/child', b'bad\\child')
             outer.writestr(filename + '.zip', raw)
             outer.writestr('REVISION.txt', rev)
             outer.writestr('SHA256SUMS.txt', f'{hashlib.sha256(raw).hexdigest()}  {filename}.zip\r\n'
@@ -135,3 +138,11 @@ class AcceptanceTest(unittest.TestCase):
             launch.assert_called_once_with(12345)
             self.assertFalse(session.ACTIVE.exists())
             self.assertEqual(tx.read(session.REPORT)['result'], 'snapshot failed')
+
+    def test_profile_handoff_across_runtime_processes(self):
+        import subprocess
+        import sys
+        script = Path(__file__).with_name('pr_session_cycle.py')
+        for scenario in ([], ['--crash']):
+            with self.subTest(scenario=scenario):
+                subprocess.run([sys.executable, str(script), *scenario], check=True, timeout=180)

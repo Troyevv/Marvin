@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "id": "core.pr-acceptance",
+  "id": "core.pr-testing",
   "component": "core",
   "category": "new",
   "title": "Приёмка сборок из pull request",

@@ -9,8 +9,12 @@ ApplicationWindow {
     property bool expanded: false
     readonly property bool compact: !!panel.current && !expanded
     flags: Qt.Window | (compact ? Qt.WindowStaysOnTopHint : 0)
-    width: compact ? 440 : 740
-    height: compact ? 124 : 550
+    width: 740
+    height: 550
+    onCompactChanged: Qt.callLater(function() {
+        win.width = win.compact ? 440 : 740
+        win.height = win.compact ? 142 : 550
+    })
     minimumWidth: compact ? 400 : 540
     minimumHeight: compact ? 120 : 450
     color: Theme.bg
@@ -33,6 +37,7 @@ ApplicationWindow {
             visible: !win.compact
             Layout.fillWidth: true
             Choice {
+                objectName: "prChoice"
                 id: choice
                 Layout.fillWidth: true
                 Accessible.name: "Открытый pull request"
@@ -76,6 +81,7 @@ ApplicationWindow {
             Layout.preferredHeight: childrenRect.height
             spacing: 8
             MarvinButton {
+                objectName: "confirmPr"
                 visible: !panel.complete && !win.compact
                 enabled: !!win.selected?.build && !panel.busy
                 variant: "primary"
@@ -88,6 +94,7 @@ ApplicationWindow {
                 }
             }
             MarvinButton {
+                objectName: "returnProduct"
                 visible: panel.active
                 text: "Вернуться к рабочей версии"
                 onClicked: panel.restore()

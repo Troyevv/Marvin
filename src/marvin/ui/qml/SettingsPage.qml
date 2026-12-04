@@ -410,6 +410,7 @@ ColumnLayout {
                 spacing: 18
                 MarvinButton {
                     visible: !!panel.state.updates?.enabled
+                    objectName: "openPrTesting"
                     text: "Приёмка pull request…"
                     glyph: "arrow-square-out"
                     onClicked: panel.openPrTesting()

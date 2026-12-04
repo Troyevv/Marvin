@@ -18,7 +18,6 @@ from marvin.core.component import MSI_SHA256
 from marvin.core.config import atomic_write, prepare_profile
 from marvin.core.storage import invalidate_restored_jobs
 from marvin.core.tunnel import WindowsChild
-from marvin.dot.service import get, put
 from marvin.mcp.policy import read_base
 from marvin.updates import transaction as tx
 from marvin.updates.feed import check_space
@@ -39,7 +38,11 @@ def installed_entry():
         RETURN.touch()
         return True
     try:
-        # The Windows job closes with its coordinator (also across a reboot).
+        # Closing the job terminates the complete tree asynchronously. Wait for
+        # its writers before opening the working profile, including after reboot.
+        for profile in ROOT.glob("session-*/profile"):
+            with tx.exclusive(profile / "runtime.lock", 30000):
+                pass
         ACTIVE.unlink(missing_ok=True)
         RETURN.unlink(missing_ok=True)
     finally:
@@ -81,6 +84,8 @@ def copy_profile(source, target):
         invalidate_restored_jobs(db)
         db.execute("UPDATE messages SET delivery='expired' WHERE delivery='queued'")
     if (target / "dot.sqlite").exists():
+        from marvin.dot.service import get, put
+
         with closing(sql.connect(target / "dot.sqlite")) as db, db:
             db.execute("UPDATE requests SET state='cancelled' WHERE state IN ('pending','sent','running')")
             db.execute("UPDATE briefing_requests SET state='cancelled',token_hash=NULL "
@@ -171,7 +176,6 @@ def run_session(first, incoming, token, notify):
     with tx.exclusive(tx.WORK / "entry.lock", 5000):
         if tx.JOURNAL.exists() or ACTIVE.exists():
             raise ValueError("Уже идёт переключение или обновление")
-        RETURN.unlink(missing_ok=True)
         tx.write(ACTIVE, {"id": session_id})
     port = 8765
     stopped = ROOT / (session_id + ".stopped")

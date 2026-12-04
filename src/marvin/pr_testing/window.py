@@ -1,10 +1,12 @@
 """Local acceptance window, launched from the installed panel."""
 from pathlib import Path
+import os
 import queue
 import sys
 import tempfile
 import threading
 
+import psutil
 from PySide6.QtCore import QObject, Property, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtQml import QQmlApplicationEngine
@@ -141,6 +143,7 @@ def main():
         raise SystemExit("Требуется установленный Marvin")
     token = sys.stdin.buffer.read(64).decode("ascii")
     with tx.exclusive(session.ROOT / "session.lock"):
+        session.RETURN.unlink(missing_ok=True)
         # A live supervisor owns the job until all candidates have stopped.
         # The last interrupted workspace contains only disposable files.
         import shutil
@@ -154,6 +157,12 @@ def main():
             engine.load(QUrl.fromLocalFile(str(Path(__file__).resolve().parents[1] / "ui/qml/PrTesting.qml")))
             if not engine.rootObjects():
                 raise RuntimeError("Не удалось открыть окно приёмки")
+            # Release the installed interpreter when its panel closes for an
+            # ordinary update. During handoff the supervisor must outlive it.
+            parent = psutil.Process(os.getppid())
+            lifetime = QTimer(app)
+            lifetime.timeout.connect(lambda: app.quit() if not panel.running and not parent.is_running() else None)
+            lifetime.start(4000)
             QTimer.singleShot(0, panel.refresh)
             try:
                 app.exec()
