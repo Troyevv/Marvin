@@ -107,7 +107,38 @@ class LifecycleScenarios(unittest.IsolatedAsyncioTestCase):
             self.access.set_grant("system_app_inventory", True)
             with self.assertRaisesRegex(ValueError, "stale_target"):
                 await service.page("processes", snapshot=pending["collecting"])
-            inventory.assert_awaited_once()
+            self.assertEqual([call.args[0] for call in inventory.await_args_list],["processes"])
+
+    async def test_process_history_retains_busy_child_after_exit_with_panel_closed(self):
+        import time
+        monitor=self.module.monitor
+        async def until(predicate):
+            async with asyncio.timeout(30):
+                while not predicate():
+                    await asyncio.sleep(.2)
+        await until(lambda: monitor.last_process)
+        child=await asyncio.create_subprocess_exec(sys.executable,"-I","-c",
+              "import time; block = bytearray(32 * 1024 * 1024)\nwhile True: sum(range(5000))",
+              stdout=asyncio.subprocess.DEVNULL,stderr=asyncio.subprocess.DEVNULL)
+        try:
+            await until(lambda: any(pid==child.pid and row["cpu"] is not None
+                                    for (pid,_),row in monitor.rows.items()))
+            live=next(row for (pid,_),row in monitor.rows.items() if pid==child.pid)
+        finally:
+            if child.returncode is None:
+                child.terminate()
+            await child.wait()
+        await until(lambda: not any(pid==child.pid for pid,_ in monitor.rows))
+        await self.module.stop()
+        await self.module.start()
+        report=await monitor.history(3600,live["name"])
+        instance = [r for r in report["peaks"] if (r["pid"],r["born"]) == (child.pid,live["born"])]
+        self.assertTrue(instance)
+        self.assertGreater(instance[0]["ram"],16*1024**2)
+        self.assertTrue(any(r["pid"]==child.pid and r["kind"]=="ended" for r in report["events"]))
+        self.access.set_grant("system_app_inventory",False)
+        with self.assertRaisesRegex(ValueError,"permission_denied"):
+            await monitor.history(3600,live["name"])
 
     async def test_decline_repeat_and_launch_parameter_smuggling(self):
         row = self.simulate()

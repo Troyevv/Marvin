@@ -4,6 +4,7 @@ import QtQuick.Layouts
 ColumnLayout {
     id: connection
     property bool compact: false
+    signal openSettings()
     objectName: "initiativeConnection"
     readonly property var snapshot: panel.dot.initiative || ({})
     readonly property var sub: snapshot.subscription
@@ -42,7 +43,29 @@ ColumnLayout {
                                 ["ask","manual","waiting","recover"].includes(stage) ? 1 : 2
     readonly property bool configuring: !["ready","inactive"].includes(stage)
     spacing: 6
+    RowLayout {
+        visible: connection.compact
+        Layout.fillWidth: true
+        spacing: 7
+        StatusLabel {
+            Layout.fillWidth: true
+            glyph: connection.stage === "ready" ? "plugs-connected" : "plug"
+            ink: connection.stage === "ready" ? Theme.green : ["recover","approve","verify"].includes(connection.stage) ? Theme.amber : Theme.muted
+            label: ({ready:"Доставка инициативы подключена", inactive:"Доставка инициативы выключена",
+                permission:"Доступ к инициативе закрыт", notify:"Уведомления отключены",
+                approve:"Ожидает подтверждения", approved:"Ожидает регистрации Dot",
+                verify:"Проверяется подключение", waiting:"Ожидает ответа Dot",
+                recover:"Требуется подключение"})[connection.stage] || "Доставка инициативы не подключена"
+        }
+        MarvinButton {
+            objectName: "overviewInitiativeSettings"
+            glyph: "gear-six"; variant: "link"; text: connection.width >= 360 ? "Настройки" : ""
+            hint: "Открыть настройки инициативы Dot"; typeSize: 13
+            onClicked: connection.openSettings()
+        }
+    }
     StatusLabel {
+        visible: !connection.compact
         Layout.fillWidth: true
         glyph: connection.stage === "ready" ? "check-circle" : connection.stage === "recover" ? "warning" : "plug"
         ink: connection.stage === "ready" ? Theme.green : connection.stage === "recover" ? Theme.amber : Theme.muted
@@ -71,16 +94,16 @@ ColumnLayout {
     }
     Txt { visible: connection.configuring && !connection.compact; Layout.fillWidth: true; size: 14; text: connection.copyText[connection.stage] || "" }
     GrantRow {
-        visible: ["permission","notify"].includes(connection.stage)
+        visible: !connection.compact && ["permission","notify"].includes(connection.stage)
         Layout.fillWidth: true; grantName: connection.stage === "notify" ? "dot_notify" : "dot_proactive"
     }
     ColumnLayout {
-        visible: connection.stage === "approve"; Layout.fillWidth: true; spacing: 2
+        visible: !connection.compact && connection.stage === "approve"; Layout.fillWidth: true; spacing: 2
         Txt { text: "Получатель"; size: 13; color: Theme.muted }
         Txt { Layout.fillWidth: true; text: connection.sub?.pending_url || ""; size: 14; wrapMode: Text.WrapAnywhere }
     }
     Flow {
-        visible: ["ask","approve","recover","manual"].includes(connection.stage)
+        visible: !connection.compact && ["ask","approve","recover","manual"].includes(connection.stage)
         Layout.fillWidth: true; Layout.preferredHeight: childrenRect.height; spacing: 5
         MarvinButton {
             objectName: "askDotToConnect"

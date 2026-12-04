@@ -110,6 +110,8 @@ async def run(monitor):
                 next_apps = now + (60 if busy else 30)
                 stamp = (epoch, await asyncio.to_thread(application_stamp))
                 snap = module.lifecycle.snapshots.get("applications")
+                if monitor.stopped or not monitor.settings.get("applications", True) or monitor.permission("system_app_inventory") != epoch:
+                    continue
                 if stamp != last_apps or not snap or now - snap.collected > 240:
                     await module.lifecycle.refresh("applications")
                     last_apps = stamp

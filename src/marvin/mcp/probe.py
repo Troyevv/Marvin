@@ -26,7 +26,7 @@ from marvin.core.rich_response import RichResponse, StreamReceipt, Update, updat
 from marvin.core.config import Settings
 from marvin.core.tunnel import init_client_profile, launch_spec
 
-from marvin.core.notification import Notification, InitiativeCorrelation
+from marvin.core.notification import Notification, InitiativeCorrelation, DotRequestCorrelation
 from .access import Grant, LocalAccess
 from .fixture import Fixture, FixtureState, Marker, Receipt, now
 from .gateway import Gateway, call_id
@@ -243,7 +243,7 @@ def create_server(
         probe.check("image", epoch)
         return reply
 
-    @mcp.guarded("message", annotations=WRITE, conditions=(('notification supplied', 'dot_notify', 'instead_of_primary'), ('initiative supplied','dot_notify','instead_of_primary'), ('initiative supplied','dot_proactive','additional'),))
+    @mcp.guarded("message", annotations=WRITE, conditions=(('notification supplied', 'dot_notify', 'instead_of_primary'), ('initiative supplied','dot_notify','instead_of_primary'), ('initiative supplied','dot_proactive','additional'),('dot_request supplied','dot_events','instead_of_primary'),))
     async def marvin_show_message(
         message_id: Key,
         title: Annotated[str, Field(min_length=1, max_length=80)],
@@ -254,10 +254,19 @@ def create_server(
         rich_response: RichResponse | None = None,
         notification: Notification | None = None,
         initiative: InitiativeCorrelation | None = None,
+        dot_request: DotRequestCorrelation | None = None,
     ) -> Result[Receipt]:
-        """Supply message_id, title, source and at least one of content_markdown or rich_response (version 1). Use notification for proactive delivery to an approved category with an expiry. For a significant event, pass initiative copied from event data plus rich_response. Requires dot_proactive, dot_notify and source access. Only one message per event; an identical retry returns its receipt. Never include reply_token in display content."""
+        """Supply message_id, title, source and at least one of content_markdown or rich_response (version 1). Use notification for proactive delivery to an approved category with an expiry. For a significant event, pass initiative copied from event data plus rich_response. Requires dot_proactive, dot_notify and source access. Only one message per event; an identical retry returns its receipt. For a marvin.request.created answer, supply dot_request from its webhook and return the normal reply through the user's popup/history preference. Do not mix delivery modes. Never include reply_token in display content."""
         if content_markdown is None and rich_response is None:
             raise ValueError("invalid_argument")
+        if dot_request is not None:
+            if requests is None or notification or initiative or related_task_id or persistent:
+                raise ValueError("invalid_argument")
+            epoch = probe.check("dot_events")
+            await asyncio.to_thread(requests.complete, dot_request.request_id, dot_request.device_id,
+                dot_request.reply_token, content_markdown, rich_response,
+                presentation={"source":source,"title":title})
+            return await asyncio.to_thread(probe.status,epoch,"dot:"+dot_request.request_id,"dot_events")
         payload = {
             "title": title,
             "content_markdown": content_markdown,
@@ -281,8 +290,14 @@ def create_server(
                            priority=("info","warning","critical")[row["priority"]],expires_at=row["reply_by"],
                            operation_id=row["operation_id"], plan_digest=row["plan_digest"])
             def check(db):
-                engine.service.store.run(engine.correlated, initiative)
                 engine.notification_budget(db)
+                def bind_executor(dot_db):
+                    event = engine.correlated(dot_db, initiative)
+                    # Runs under the serialized Core insert. A failed insert may retry
+                    # with another executor. Only a committed receipt makes it a report.
+                    dot_db.execute("UPDATE significant_events SET executor_source=? WHERE id=?",
+                                   (source, event["id"]))
+                engine.service.store.run(bind_executor)
         if notification is not None:
             if dot is None:
                 raise ValueError("unsupported")
@@ -305,10 +320,10 @@ def create_server(
                     (message_id,initiative.event_id)))
             return response
 
-    @mcp.guarded("message", annotations=READ, conditions=(('message_id starts with notify:', 'dot_notify', 'instead_of_primary'),))
-    async def marvin_get_message_status(message_id: Annotated[str,Field(pattern=r"^(?:[a-zA-Z0-9_-]{1,80}|notify:[a-f0-9]{64})$")]) -> Result[Receipt]:
+    @mcp.guarded("message", annotations=READ, conditions=(('message_id starts with notify:', 'dot_notify', 'instead_of_primary'),('message_id starts with dot:', 'dot_events', 'instead_of_primary')))
+    async def marvin_get_message_status(message_id: Annotated[str,Field(pattern=r"^(?:[a-zA-Z0-9_-]{1,80}|notify:[a-f0-9]{64}|dot:[a-f0-9]{32})$")]) -> Result[Receipt]:
         """Read the local paint acknowledgement for a previously accepted message."""
-        grant = "dot_notify" if message_id.startswith("notify:") else "message"
+        grant = "dot_notify" if message_id.startswith("notify:") else "dot_events" if message_id.startswith("dot:") else "message"
         return await anyio.to_thread.run_sync(
             probe.status, probe.check(grant), message_id, grant
         )

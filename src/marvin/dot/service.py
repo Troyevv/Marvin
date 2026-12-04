@@ -523,7 +523,7 @@ class Service:
                 (time.time(),),
             )
             return db.execute(
-                """SELECT id,question,answer,rich,state,created,started_at,answered_at,notice
+                """SELECT id,question,answer,rich,state,created,started_at,answered_at,notice,presentation
                    FROM requests WHERE notice IS NOT NULL ORDER BY created LIMIT 16"""
             ).fetchall()
 
@@ -555,6 +555,9 @@ class Service:
                     "answered_at": row["answered_at"],
                 },
             }
+            if row["presentation"]:
+                display = json.loads(row["presentation"])
+                payload.update(title=display["title"], executor_source=display["source"])
             if row["rich"]:
                 payload["rich_response"] = json.loads(row["rich"])
             Outbox(self.core).accept(

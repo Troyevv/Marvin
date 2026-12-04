@@ -5,6 +5,7 @@ import "InitiativeView.js" as View
 
 ColumnLayout {
     id: overview
+    objectName: "systemOverview"
     property alias dotBerth: companionSlot
     readonly property var initiative: panel.dot.initiative || ({})
     readonly property var stats: initiative.stats || ({})
@@ -94,6 +95,7 @@ ColumnLayout {
             }
         }
         Card {
+            objectName: "overviewDotCard"
             Layout.fillWidth: true; Layout.alignment: Qt.AlignTop; pad: 14; spacing: 8
             AbstractButton {
                 id: dotHeading
@@ -133,9 +135,16 @@ ColumnLayout {
                 Item { id: companionSlot; objectName: "overviewDotBerth"; Layout.preferredWidth: 62; Layout.preferredHeight: 62 }
                 ColumnLayout {
                     Layout.fillWidth: true; spacing: 2
-                    Txt { Layout.fillWidth: true; strong: true; text: ({off:"Только ответы", important:"Важные уведомления", active:"Активный режим", companion:"Расширенная инициатива"})[overview.initiative.policy?.level] || "Режим неизвестен" }
+                    RowLayout {
+                        spacing: 8
+                        Txt { strong: true; size: 19; text: "Dot" }
+                        Badge {
+                            text: ({off:"Только ответы", important:"Важные уведомления", active:"Активный режим", companion:"Расширенная инициатива"})[overview.initiative.policy?.level] || "Режим неизвестен"
+                            ink: Theme.blue
+                        }
+                    }
                     StatusLabel { Layout.fillWidth: true; glyph: shell.dotActivity === "error" ? "warning" : "pulse"; ink: shell.dotActivity === "error" ? Theme.amber : Theme.muted
-                        label: overview.working ? overview.working.title + " · " + Math.floor(Math.max(0,shell.eventClock/1000-overview.working.since)/60) + " мин" : ({disabled:"Dot выключен",error:"Dot недоступен",pending:"Отправка запроса",running:"В работе",unread:"Новый брифинг",sent:"Ожидает ответа",answered:"Ответ получен",waiting:"Ожидает брифинг",idle:"Готов"})[shell.dotActivity] || "Нет данных" }
+                        label: overview.working ? overview.working.title + " · " + View.elapsed(shell.eventClock/1000-overview.working.since) : ({disabled:"Dot выключен",error:"Dot недоступен",pending:"Отправка запроса",running:"В работе",unread:"Новый брифинг",sent:"Ожидает ответа",answered:"Ответ получен",waiting:"Ожидает брифинг",idle:"Готов"})[shell.dotActivity] || "Нет данных" }
                 }
             }
             GridLayout {
@@ -164,31 +173,25 @@ ColumnLayout {
             Txt { visible:overview.reports.length>0; text:"Последняя активность"; size:15; strong:true }
             Repeater {
                 model:overview.reports
-                AbstractButton {
-                    id: report
-                    required property var modelData
-                    Layout.fillWidth:true; hoverEnabled:true; focusPolicy:Qt.StrongFocus
-                    horizontalPadding:6; verticalPadding:5
-                    Accessible.name:modelData.title + ", " + modelData.status
-                    onClicked: modelData.message ? panel.messageDetails(modelData.message) : panel.openDiscovery(modelData.discovery)
-                    Keys.onReturnPressed:click()
-                    background: Rectangle { radius:5; color: report.hovered ? Theme.hover : "transparent"
-                        border.color:report.visualFocus ? Theme.blue : "transparent" }
-                    contentItem: ColumnLayout {
-                        spacing:2
-                        RowLayout {
-                            Layout.fillWidth:true
-                            Txt { Layout.fillWidth:true; text:report.modelData.title; strong:true; maximumLineCount:2; elide:Text.ElideRight }
-                            Glyph { symbol:"caret-right"; color:Theme.muted; Layout.preferredHeight:15; Layout.preferredWidth:15 }
+                DotActivityReport {
+                    Layout.fillWidth: true
+                    onClicked: {
+                        if (modelData.message) panel.messageDetails(modelData.message)
+                        else if (modelData.discovery) panel.openDiscovery(modelData.discovery)
+                        else if (modelData.briefing) {
+                            shell.go("briefing")
+                            shell.selectedBriefing = modelData.briefing
+                            panel.dotAction("read",modelData.briefing,{})
                         }
-                        Txt { visible:!!text; Layout.fillWidth:true; text:report.modelData.detail; size:13; color:Theme.muted; maximumLineCount:2; elide:Text.ElideRight }
-                        Txt { Layout.fillWidth:true; size:13; color:Theme.blue; text:[report.modelData.source,
-                            Theme.observationTime(report.modelData.at*1000),report.modelData.status].filter(Boolean).join(" · ") }
                     }
                 }
             }
             Txt { visible:overview.reports.length===0; Layout.fillWidth:true; text:"Отчётов и находок пока нет"; color:Theme.muted; size:14 }
-            InitiativeConnection { Layout.fillWidth:true; compact:true }
+            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.border }
+            InitiativeConnection {
+                Layout.fillWidth: true; compact: true
+                onOpenSettings: overview.openDot(2, false)
+            }
 
         }
     }

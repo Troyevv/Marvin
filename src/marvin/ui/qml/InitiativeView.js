@@ -54,17 +54,29 @@ function latestReports(s, requests, theme) {
         const finding = findings.find(f => f.id === m.discovery_id)
         if (finding) linked.add(finding.id)
         const request = (requests || []).find(r => "dot:"+r.id === m.id)
-        reports.push({key:m.id, message:m.id, at:Date.parse(m.at)/1000, title:m.title,
+        reports.push({key:m.id, message:m.id, category:event?.category || finding?.category, at:Date.parse(m.at)/1000, title:m.title,
             detail:m.detail || request?.question || finding?.hypothesis || "",
-            source:event?.provider || finding?.repo || (request ? "Запрос пользователя" : "Dot"),
+            source:[event?.provider || finding?.repo || (request ? "Запрос Dot" : "Dot"),
+                    (event?.executor_source || m.executor_source || "Dot") !== "Dot" ? (event?.executor_source || m.executor_source) : ""].filter(Boolean).join(" · "),
             status:theme.status(m.delivery), state:m.delivery})
+    }
+    for (const event of s.history || []) {
+        if (event.briefing_id && !reports.some(r => r.message && r.message === event.message_id)) {
+            reports.push({key:event.id, briefing:event.briefing_id, category:event.category, title:"Дополнение к брифингу",
+                detail:labels[event.category] || event.kind, source:event.provider,
+                at:Date.parse(event.briefing_received)/1000 || event.observed, status:"Сохранено в брифинге",state:"stored"})
+        }
     }
     for (const f of findings) {
         if (!linked.has(f.id))
-            reports.push({key:f.id, discovery:f.id, title:f.hypothesis, detail:f.repo,
+            reports.push({key:f.id, discovery:f.id, category:f.category, title:f.hypothesis, detail:f.repo,
                 source:labels[f.category] || f.category, status:findingStates[f.state], state:f.state, at:f.updated || f.created})
     }
     return reports.sort((a,b) => b.at-a.at || a.key.localeCompare(b.key)).slice(0,3)
+}
+function elapsed(seconds) {
+    const total = Math.max(0, Math.floor(seconds))
+    return total < 60 ? total + " с" : Math.floor(total/60) + " мин " + total%60 + " с"
 }
 function runningResearch(s,requests,now) {
     let running = []

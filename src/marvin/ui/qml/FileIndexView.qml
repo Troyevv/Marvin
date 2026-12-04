@@ -41,6 +41,8 @@ Card {
             : "Пропущено недоступных каталогов: "+(view.result.skipped || 0) }
     Txt { Layout.fillWidth:true; visible:!!view.result.rebuilt_after_damage; color:Theme.amber
         text:"Повреждённая копия индекса сохранена. System восстанавливает данные из разрешённых каталогов." }
+    Txt { Layout.fillWidth:true; size:13; color:Theme.muted
+        text:"Размеры относятся к выбранной области. Защищённые каталоги и точки повторной обработки исключены." }
     Flow { Layout.fillWidth:true; Layout.preferredHeight:childrenRect.height; spacing:8
         MarvinButton { text:view.paused?"Продолжить":"Пауза"; enabled:!view.ticket; onClicked:view.fetch(view.paused?"resume":"pause") }
         MarvinButton { text:"Сверить"; glyph:"arrows-clockwise"; enabled:!view.ticket; onClicked:view.fetch("reconcile") }

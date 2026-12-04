@@ -637,6 +637,42 @@
           }
         ],
         "default": null
+      },
+      "dot_request": {
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "description": "Credentials copied from the original marvin.request.created webhook.",
+            "properties": {
+              "request_id": {
+                "pattern": "^[0-9a-f]{32}$",
+                "title": "Request Id",
+                "type": "string"
+              },
+              "device_id": {
+                "pattern": "^[0-9a-f]{32}$",
+                "title": "Device Id",
+                "type": "string"
+              },
+              "reply_token": {
+                "pattern": "^[a-zA-Z0-9_-]{43}$",
+                "title": "Reply Token",
+                "type": "string"
+              }
+            },
+            "required": [
+              "request_id",
+              "device_id",
+              "reply_token"
+            ],
+            "title": "DotRequestCorrelation",
+            "type": "object"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
       }
     },
     "required": [
@@ -651,7 +687,7 @@
   "marvin_get_message_status": {
     "properties": {
       "message_id": {
-        "pattern": "^(?:[a-zA-Z0-9_-]{1,80}|notify:[a-f0-9]{64})$",
+        "pattern": "^(?:[a-zA-Z0-9_-]{1,80}|notify:[a-f0-9]{64}|dot:[a-f0-9]{32})$",
         "title": "Message Id",
         "type": "string"
       }

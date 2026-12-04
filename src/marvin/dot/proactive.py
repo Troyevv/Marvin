@@ -16,6 +16,7 @@ from pydantic import Field, model_validator
 from marvin.core.discoveries import RepositoryName
 from marvin.core.notification import InitiativeCorrelation as Correlation
 from marvin.core.observations import Observation, Receipt, advance
+from .activity import dot_reports, initiative_messages
 from .contracts import Contract
 from .events import EventSubscription
 from .service import get, put
@@ -535,7 +536,7 @@ class SignificantEvents(EventSubscription):
                 history=[
                     dict(row)
                     for row in db.execute(
-                        """SELECT id,provider,kind,category,observed,expires,priority,state,first_sent,reply_by,message_id,operation_id,plan_digest,investigated_at
+                        """SELECT id,provider,kind,category,observed,expires,priority,state,first_sent,reply_by,message_id,operation_id,plan_digest,investigated_at,executor_source,briefing_id,briefing_received
                 FROM significant_events WHERE state!='suppressed' ORDER BY created DESC LIMIT 100"""
                     )
                 ],
@@ -568,12 +569,10 @@ class SignificantEvents(EventSubscription):
                 ],
             )
 
-        from marvin.core.storage import Outbox
-
         since = time.time() - 86400
         result = self.service.store.run(read)
-        result["stats"]["messages"], result["messages"] = Outbox(self.service.core).initiative_messages()
-        result["reports"] = Outbox(self.service.core).dot_reports()
+        result["stats"]["messages"], result["messages"] = initiative_messages(self.service.core)
+        result["reports"] = dot_reports(self.service.core)
         return result
 
     def claim(self, db, sub):

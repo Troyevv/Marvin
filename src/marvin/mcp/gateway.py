@@ -163,6 +163,9 @@ class Gateway(FastMCP):
                 and arguments["message_id"].startswith("notify:")
             ):
                 grant = "dot_notify"
+            if arguments and ((name == "marvin_show_message" and arguments.get("dot_request") is not None) or
+                (name == "marvin_get_message_status" and isinstance(arguments.get("message_id"),str) and arguments["message_id"].startswith("dot:"))):
+                grant = "dot_events"
             if grant and grant.startswith("dot_"):
                 self.admit_dot_call()
             if grant is None:

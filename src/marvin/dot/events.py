@@ -630,14 +630,14 @@ class Requests(EventSubscription):
     def started(self, key, device, token):
         return self._receipt(key, device, token, None, None, starting=True)
 
-    def complete(self, key, device, token, answer=None, rich=None):
+    def complete(self, key, device, token, answer=None, rich=None, *, presentation=None):
         if not answer and not (rich and rich.blocks):
             raise ValueError("invalid_argument")
         return self._receipt(
-            key, device, token, answer, rich.model_dump_json() if rich else None
+            key, device, token, answer, rich.model_dump_json() if rich else None, presentation=presentation
         )
 
-    def _receipt(self, key, device, token, answer, rich, *, starting=False):
+    def _receipt(self, key, device, token, answer, rich, *, starting=False, presentation=None):
         sub = self.sub
         self.authorize(sub)
         credential = self.tokens.get(key)
@@ -655,7 +655,7 @@ class Requests(EventSubscription):
             if self.tokens.get(key) != credential:
                 raise ValueError("cancelled")
             row = db.execute(
-                "SELECT state,expires,answer,rich FROM requests WHERE id=? AND device=?",
+                "SELECT state,expires,answer,rich,presentation FROM requests WHERE id=? AND device=?",
                 (key, device),
             ).fetchone()
             if (
@@ -666,6 +666,8 @@ class Requests(EventSubscription):
                 raise ValueError("cancelled")
             if row["state"] == "answered":
                 if not starting and (row["answer"] != answer or row["rich"] != rich):
+                    raise ValueError("conflict")
+                if presentation and row["presentation"] and json.loads(row["presentation"]) != presentation:
                     raise ValueError("conflict")
                 return "answered", False
             state = "running" if starting else "answered"
@@ -679,8 +681,8 @@ class Requests(EventSubscription):
             else:
                 notice = "popup" if prefs(db).auto_show_answers else "history"
                 db.execute(
-                    """UPDATE requests SET state=?,answer=?,rich=?,answered_at=?,notice=? WHERE id=?""",
-                    (state, answer, rich, time.time(), notice, key),
+                    """UPDATE requests SET state=?,answer=?,rich=?,answered_at=?,notice=?,presentation=? WHERE id=?""",
+                    (state, answer, rich, time.time(), notice, json.dumps(presentation) if presentation else None, key),
                 )
             return state, True
 

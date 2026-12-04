@@ -227,7 +227,7 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
         args = dict(
             message_id="dot-message",
             title="Анализ завершён",
-            source="Dot",
+            source="ChatGPT",
             initiative=c.model_dump(),
             rich_response={
                 "version": 1,
@@ -248,13 +248,30 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(snapshot["stats"]["messages"], 1)
         self.assertEqual(snapshot["messages"][0]["title"], "Анализ завершён")
         self.assertEqual(snapshot["stats"]["research"], 1)
-        report, = snapshot["reports"]
+        self.assertEqual(snapshot["history"][0]["executor_source"],"ChatGPT")
+        # Simulate a stop after Core committed but before the Dot state transition.
+        self.engine.service.store.run(lambda db: db.execute(
+            "UPDATE significant_events SET state='delivered',message_id=NULL WHERE id=?", (c.event_id,)))
+        self.engine.reconcile_messages()
+        recovered = self.engine.snapshot()
+        self.assertEqual(recovered["history"][0]["executor_source"], "ChatGPT")
+        self.assertEqual(recovered["stats"]["research"], 1)
+        report, = recovered["reports"]
         self.assertEqual((report["event_id"],report["detail"]),(c.event_id,"Готов результат анализа."))
         Outbox(self.core).acknowledge(report["id"])
         self.assertEqual(self.engine.snapshot()["reports"][0]["delivery"],"displayed")
         self.engine.configure({"categories": []})
         self.assertRaises(ValueError, self.engine.investigate, c)
         self.assertFalse(self.engine.visible_categories())
+
+    async def test_source_names_do_not_establish_dot_research(self):
+        for source in ("ChatGPT","Dot"):
+            payload = dict(source=source,title="Отдельный запрос",content_markdown="Ответ пользователю")
+            from marvin.core.storage import Outbox
+            Outbox(self.core).accept("local-"+source,json.dumps(payload),lambda:None)
+        snapshot = self.engine.snapshot()
+        self.assertEqual(snapshot["stats"]["research"],0)
+        self.assertFalse(snapshot["reports"])
 
     async def test_action_requires_local_immutable_decision(self):
         c = await self.event()

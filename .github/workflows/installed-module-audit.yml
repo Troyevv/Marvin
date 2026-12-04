@@ -1,4 +1,4 @@
-name: Проверка установленной панели на обезличенном журнале
+name: Проверка установленной панели Marvin
 on:
   workflow_dispatch:
   pull_request:
@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   installed:
-    if: github.event_name == 'workflow_dispatch' || (github.event.label.name == 'verify-installed-journal' && github.event.pull_request.head.repo.full_name == github.repository)
+    if: github.event_name == 'workflow_dispatch' || (contains(fromJSON('["verify-installed-journal","verify-installed-overview"]'), github.event.label.name) && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: windows-2022
     timeout-minutes: 40
     env:
@@ -24,8 +24,10 @@ jobs:
       - uses: astral-sh/setup-uv@v7
       - run: uv sync --locked --python 3.12
       - name: Generate this runner's disposable public key
+        if: github.event.label.name != 'verify-installed-overview'
         run: uv run --no-sync python tests/runner_journal.py key
       - uses: actions/upload-artifact@v4
+        if: github.event.label.name != 'verify-installed-overview'
         with:
           name: journal-public-key
           path: ${{ runner.temp }}/journal-public.pem
@@ -46,7 +48,20 @@ jobs:
           $setup = Get-Item "$release/*-Setup.exe"
           $p = Start-Process $setup.FullName '--silent' -Wait -PassThru
           if ($p.ExitCode) { throw "Setup failed: $($p.ExitCode)" }
+      - name: Exercise the installed Dot overview using this runner's measured resources
+        if: github.event.label.name == 'verify-installed-overview'
+        shell: pwsh
+        run: |
+          $python = Join-Path $env:LOCALAPPDATA 'MarvinApp/current/python/python.exe'
+          & $python -I tests/dot_activity_capture.py "$env:RUNNER_TEMP/overview"
+      - uses: actions/upload-artifact@v4
+        if: always() && github.event.label.name == 'verify-installed-overview'
+        with:
+          name: installed-overview
+          path: ${{ runner.temp }}/overview
+          if-no-files-found: warn
       - name: Read the one-time encrypted sample and operate the installed Qt panel
+        if: github.event.label.name != 'verify-installed-overview'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
