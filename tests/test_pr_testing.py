@@ -50,6 +50,21 @@ class AcceptanceTest(unittest.TestCase):
                                 name=filename+'-attempt-1', date='2026-12-01')
         return build, package
 
+    def test_partial_gate_rerun_uses_artifact_of_tested_merge(self):
+        head, built, newer = 'a'*40, 'b'*40, 'c'*40
+        pr = dict(number=85, title='QA', head={'sha': head}, merge_commit_sha=newer)
+        gate = dict(path=artifacts.GATE, id=10, name='PR CI', status='completed', conclusion='success',
+                    run_attempt=2, run_number=7, head_sha=head, head_repository={'full_name': artifacts.REPO},
+                    pull_requests=[dict(number=85, head={'sha': head})],
+                    referenced_workflows=[dict(path=f'{artifacts.REPO}/{artifacts.PACKAGE}@{built}',
+                                               ref='refs/pull/85/merge', sha=built)])
+        item = dict(id=100, name='Marvin-v0.1.0-acceptance.7-Windows-x64-attempt-1', expired=False,
+                    digest='sha256:' + 'd'*64, size_in_bytes=42, created_at='2026-12-04')
+        with patch.object(artifacts, 'pages', side_effect=[[gate], [item]]):
+            selected, reason = artifacts.selection(pr)
+        self.assertEqual(reason, '')
+        self.assertEqual((selected.head, selected.merge, selected.revision, selected.artifact), (head, built, built, 100))
+
     def test_offline_cache_and_revision(self):
         build, package = self.package()
         def download(path, out):

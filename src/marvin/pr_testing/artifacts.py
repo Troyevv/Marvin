@@ -80,30 +80,43 @@ def selection(pr):
         if (run["head_sha"] == head and (run.get("head_repository") or {}).get("full_name") == REPO
                 and any(p["number"] == number and p["head"]["sha"] == head for p in run["pull_requests"])):
             runs[path] = run
-    for run in runs.values():
-        if run["conclusion"] != "success":
-            return None, f'{run["name"]} · {CI_STATUS.get(run["conclusion"] or run["status"], "не пройдена")}'
-    # Main packages the PR head. The consolidated PR gate packages github.sha (merge).
-    run = runs.get(PACKAGE) or runs.get(GATE)
-    if GATE not in runs:
+    gate = runs.get(GATE)
+    if not gate:
         return None, "Нет запуска PR с подтверждённой ревизией"
-    if PACKAGE not in runs:
-        merge = next((wf.get("sha") for wf in run.get("referenced_workflows", [])
-                      if wf["path"].startswith(f"{REPO}/{PACKAGE}@")
-                      and wf.get("ref") == f"refs/pull/{number}/merge"), None)
-    revision = head if PACKAGE in runs else merge
-    if not revision or not re.fullmatch(SHA, revision):
-        return None, "GitHub ещё не определил merge SHA"
-    ending = f'-acceptance.{run["run_number"]}-Windows-x64-attempt-{run["run_attempt"]}'
+    # The consolidated gate builds github.sha. Use the merge actually tested,
+    # even if GitHub has since regenerated refs/pull/N/merge against a new base.
+    built_merge = next((wf.get("sha") for wf in gate.get("referenced_workflows", [])
+                        if wf["path"].startswith(f"{REPO}/{PACKAGE}@")
+                        and wf.get("ref") == f"refs/pull/{number}/merge"), None)
+    run = gate if built_merge else runs.get(PACKAGE)
+    for check in (gate, run):
+        if check and check["conclusion"] != "success":
+            state = CI_STATUS.get(check["conclusion"] or check["status"], "не пройдена")
+            return None, f'{check["name"]} · {state}'
+    if not run:
+        return None, "Эта проверка не собирала Portable ZIP"
+    revision = built_merge or head
+    if not re.fullmatch(SHA, revision):
+        return None, "Не удалось определить проверенную ревизию"
+    pattern = re.compile(rf"^Marvin-v[0-9.]+-acceptance\.{run['run_number']}-Windows-x64-attempt-([1-9][0-9]*)$")
+    # A successful partial rerun inherits artifacts from unchanged jobs of
+    # the same run. The digest and embedded revision are checked before use.
+    available = {}
+    expired = False
     for item in pages(f'actions/runs/{run["id"]}/artifacts', "artifacts"):
-        if not item["name"].endswith(ending):
-            continue
-        if item["expired"] or not item.get("digest"):
-            return None, "Истёк срок хранения или отсутствует SHA-256"
-        return Build(pr=number, title=pr["title"], head=head, merge=merge, revision=revision,
-                     run=run["id"], artifact=item["id"], checksum=item["digest"], size=item["size_in_bytes"],
-                     name=item["name"], date=item["created_at"]), ""
-    return None, "Эта проверка не опубликовала Portable ZIP"
+        match = pattern.fullmatch(item["name"])
+        if match and (attempt := int(match[1])) <= run["run_attempt"]:
+            if item["expired"] or not item.get("digest"):
+                expired = True
+            else:
+                available[attempt] = item
+    if not available:
+        return None, ("Истёк срок хранения или отсутствует SHA-256" if expired
+                      else "Эта проверка не опубликовала Portable ZIP")
+    item = available[max(available)]
+    return Build(pr=number, title=pr["title"], head=head, merge=built_merge or merge, revision=revision,
+                 run=run["id"], artifact=item["id"], checksum=item["digest"], size=item["size_in_bytes"],
+                 name=item["name"], date=item["created_at"]), ""
 
 
 def cached_builds(root):
