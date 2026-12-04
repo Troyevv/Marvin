@@ -37,13 +37,18 @@ def wait(label, predicate, timeout=120):
 def main():
     if os.name!='nt' or os.environ.get('RUNNER_ENVIRONMENT')!='github-hosted' or tx.ROOT.exists() or tx.DATA.exists():
         raise RuntimeError('Disposable clean Windows runner required')
+    from marvin.dot.events import NAME, Subscription
+    from marvin.dot.subscription import SubscriptionFile
+    from hashlib import sha256
+    import pysqlite3 as sql
     app=QCoreApplication([])
     here=Path(__file__).resolve().parent
     lab=Path(os.environ['RUNNER_TEMP'])/'native-84'
     lab.mkdir()
     os.environ.update(RUNNER_TEMP=str(lab), MARVIN_84_LAB=str(lab), QT_QPA_PLATFORM='windows',
                       QT_QUICK_BACKEND='software', ELITE_JOURNAL_DIR=str(lab/'journals'), CODEX_HOME=str(lab/'codex-home'))
-    head=subprocess.check_output(['git','rev-parse','HEAD^'],text=True).strip()
+    head='40ebbe00e62e3a873be80de89aa55187bbe9004f'
+    subprocess.run(['git','fetch','--depth=1','origin',head],check=True)
     # The checkout is shallow. The proof-only commit records the actual PR source to exercise.
     repo=lab/'source'
     subprocess.run(['git','worktree','add','--detach',str(repo),head],check=True)
@@ -69,7 +74,27 @@ def main():
     # Only the network CLI is replaced. Run normal product/candidate executables, DPAPI, IPC, Qt buttons and recovery.
     fake=lab/'tools'
     fake.mkdir()
-    (fake/'gh.cmd').write_text('@echo off\r\n@"'+sys.executable+'" "'+str(here/'fixture_gh.py')+'" %*\r\n')
+    # Native argv semantics, also for URLs containing & and for paths with spaces.
+    code = r'''using System;
+using System.Diagnostics;
+class FixtureGitHub {
+    static int Main(string[] args) {
+        var info = new ProcessStartInfo(Environment.GetEnvironmentVariable("QA84_PYTHON"));
+        info.Arguments = "\"" + Environment.GetEnvironmentVariable("QA84_GH_SCRIPT") + "\" \"" + args[args.Length-1] + "\"";
+        info.UseShellExecute = false;
+        info.RedirectStandardOutput = true;
+        using (var p = Process.Start(info)) {
+            p.StandardOutput.BaseStream.CopyTo(Console.OpenStandardOutput());
+            p.WaitForExit();
+            return p.ExitCode;
+        }
+    }
+}'''
+    (fake/'fixture.cs').write_text(code)
+    os.environ['QA84_PYTHON']=sys.executable
+    os.environ['QA84_GH_SCRIPT']=str(here/'fixture_gh.py')
+    csc=Path(os.environ['WINDIR'])/'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+    subprocess.run([str(csc),'/nologo','/out:'+str(fake/'gh.exe'),str(fake/'fixture.cs')],check=True)
     os.environ['PATH']=str(fake)+os.pathsep+os.environ['PATH']
     legacy=tx.DATA/'user'
     legacy.mkdir(parents=True)
@@ -80,6 +105,16 @@ def main():
     secret=os.urandom(20).hex()
     remember_key(legacy,'tunnel_fixture',secret)
     PolicyFiles(legacy/'access-policy.json',CATALOG.bindings).save({'read','dot_events'})
+    grant = PolicyFiles(legacy/'access-policy.json', CATALOG.bindings).saved.grant_ids['dot_events']
+    device='a'*32
+    url='https://receiver.example.invalid/qa'
+    subid='sub_'+sha256((device+NAME+url).encode()).hexdigest()[:32]
+    subkey=os.urandom(32)
+    SubscriptionFile(legacy).save(Subscription(subid,url,subkey,0,time.time()+7200,grant_id=grant))
+    with closing(sql.connect(legacy/'dot.sqlite')) as db, db:
+        db.execute("INSERT OR REPLACE INTO settings VALUES ('device',?)",(json.dumps(device),))
+    with closing(sql.connect(legacy/'codex.sqlite')) as db, db:
+        db.execute("INSERT OR REPLACE INTO preferences VALUES ('qa-history','keep')")
     tx.WORK.mkdir(exist_ok=True)
     tx.write(tx.WORK/'preferences.json',{'channel':'Preview'})
     with socket.socket() as s:
@@ -92,19 +127,23 @@ def main():
     def capture_controls():
         print('Files:',[p.name for p in lab.iterdir()],flush=True)
         print('Session:',tx.read(session.REPORT) if session.REPORT.exists() else None,flush=True)
-        for p in (lab/'driver-error',tx.DATA/'launcher.log',tx.PROFILE/'runtime.log'):
+        for p in (lab/'driver-error',lab/'test-status.txt',tx.DATA/'launcher.log',tx.PROFILE/'runtime.log'):
             if p.exists():
                 # This is a synthetic offline runner. Do not write credentials in evidence.
                 print(p.name,p.read_text(encoding='utf8',errors='replace')[-2400:].replace(secret,'<fixture>'),flush=True)
     subprocess.Popen([exe,'--port',str(port)])
     try:
-        for variant in ['button','crash','shortcut','supervisor']:
+        for variant in ['button','crash','shortcut','supervisor','migration']:
             product_status=wait('working Preview',lambda:status(tx.PROFILE))
             assert product_status['updates']['channel']=='Preview'
             assert read_key(tx.PROFILE,'tunnel_fixture','')==secret
             assert not (tx.PROFILE/'test-only').exists()
             # Let a completed prior acceptance window exit before opening the next one.
             time.sleep(5)
+            if variant=='crash':
+                (lab/'offline').touch()
+            if variant=='migration':
+                (lab/'migration').touch()
             (lab/'product-action').write_text('open')
             wait('open from settings',lambda:not (lab/'product-action').exists())
             (lab/'test-action').write_text('accept')
@@ -114,12 +153,23 @@ def main():
                 p=next(session.ROOT.glob('session-*/profile/instance.json')).parent
                 s=status(p)
                 return (p,s) if s else None
+            if variant=='migration':
+                wait('migration on disposable candidate',lambda:(lab/'migration-injected').exists())
+                restored=wait('restore after newer schema',lambda:status(tx.PROFILE),165)
+                assert restored['pid'] != product_status['pid'] and restored['updates']['current']==ver
+                assert read_key(tx.PROFILE,'tunnel_fixture','')==secret
+                print('ACCEPTED incompatible schema',flush=True)
+                continue
             p,selected=wait('native Portable window and runtime',ready,160)
             assert Path(psutil.Process(selected['pid']).exe()).is_relative_to(session.ROOT)
             assert selected['settings']==product_status['settings'] and not selected['updates']['enabled']
             assert set(SCHEMAS)=={i['name'] for i in selected['storage']}
             assert PolicyFiles(p/'access-policy.json',CATALOG.bindings).allowed=={'read','dot_events'}
             assert read_key(p,'tunnel_fixture','')==secret
+            subscription=SubscriptionFile(p).load()
+            assert subscription['id']==subid and subscription['grant_id']==grant and subscription['key']==subkey
+            with closing(sql.connect((p/'codex.sqlite').as_uri()+'?mode=ro',uri=True)) as db:
+                assert db.execute("SELECT value FROM preferences WHERE name='qa-history'").fetchone()==('keep',)
             (p/'test-only').touch()
             if variant=='button':
                 (lab/'test-action').write_text('return')

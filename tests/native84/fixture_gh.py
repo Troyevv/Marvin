@@ -5,6 +5,8 @@ from pathlib import Path
 import shutil
 import sys
 lab = Path(os.environ['MARVIN_84_LAB'])
+if (lab/'offline').exists():
+    raise SystemExit(1)
 b = json.loads((lab/'artifact.json').read_text())
 head = b['head']
 repo = {"full_name":"Troyevv/Marvin"}

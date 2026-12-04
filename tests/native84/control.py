@@ -7,6 +7,19 @@ def attach():
     from PySide6.QtQuick import QQuickItem
     from PySide6.QtQml import QQmlApplicationEngine
     lab = Path(os.environ['MARVIN_84_LAB'])
+    from marvin.pr_testing import session
+    from marvin.updates import transaction as tx
+    original_copy=session.copy_profile
+    def copy(source, target):
+        size=original_copy(source,target)
+        if (lab/'migration').is_file():
+            import pysqlite3 as sql
+            from contextlib import closing
+            with closing(sql.connect(target/'core.sqlite')) as db, db:
+                db.execute('PRAGMA user_version=100000')
+            (lab/'migration-injected').touch()
+        return size
+    session.copy_profile=copy
     original = QQmlApplicationEngine.load
 
     def find(item, name):
@@ -27,6 +40,8 @@ def attach():
         timer = QTimer(window)
         def poll():
             cmd = lab / ('product-action' if name == 'Main.qml' else 'test-action')
+            if name=='PrTesting.qml':
+                (lab/'test-status.txt').write_text(panel.status,encoding='utf8')
             if not cmd.exists():
                 return
             try:
