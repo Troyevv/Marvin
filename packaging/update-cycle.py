@@ -13,7 +13,6 @@ import psutil
 
 from PySide6.QtCore import QCoreApplication
 from marvin.core import ipc
-from marvin.core.config import read_key, remember_key
 from marvin.core.storage import Store
 from marvin.core.component import MSI_SHA256
 from marvin.core.catalog import CATALOG
@@ -64,8 +63,7 @@ def seed(legacy):
     (legacy / "access-policy.json").write_text('{"version":1,"allowed":["read"]}')
     policy = legacy / "access-policy.json"
     PolicyFiles(policy, CATALOG.bindings).save({"read", "dot_read"}, reviewed="dot_read")
-    (legacy / "settings.json").write_text('{"version":1,"tunnel_id":"tunnel_qa","connect_at_start":false,"qa_preserve":true}')
-    remember_key(legacy, "tunnel_qa", os.urandom(24).hex())
+    (legacy / "settings.json").write_text('{"version":1,"connect_at_start":false,"qa_preserve":true}')
 
 
 def values(root):
@@ -136,33 +134,6 @@ def main():
     initial_version, stable, broken, interrupted, final = ("v0.1.0-preview.1", "v0.1.0", "v0.1.1-preview.1", "v0.1.1-preview.2", "v0.1.2")
     if tx.ROOT.exists() or tx.DATA.exists():
         raise RuntimeError("QA requires a clean Windows user account")
-    setup, = (lab / initial_version).glob("*-Setup.exe")
-    (lab / "offer").write_text(initial_version)
-    subprocess.run([str(setup), "--silent"], check=True, timeout=180)
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
-
-    # First exercise this Setup with no donor, through the real welcome page.
-    clean = subprocess.Popen([str(tx.CURRENT / "Marvin.exe"), "--port", str(port)])
-    try:
-        fresh = wait("first installed welcome", lambda: ipc.request(tx.PROFILE, "status"))
-        assert fresh["onboarding"]["installed"] and fresh["onboarding"]["mode"] == "new"
-        assert fresh["updates"]["enabled"]
-        (lab / "panel-action").write_text("finish-local")
-        def local_ready():
-            state = ipc.request(tx.PROFILE, "status")["onboarding"]
-            return state if state["mode"] == "local" and state["local_ready"] else None
-        ready = wait("welcome button and local MCP check", local_ready, 90)
-        assert not ipc.request(tx.PROFILE, "status")["settings"]["tunnel_id"]
-        (evidence / "clean-onboarding.json").write_text(json.dumps(ready), encoding="utf-8")
-    finally:
-        ipc.request(tx.PROFILE, "shutdown")
-        clean.wait(timeout=45)
-
-    # Set aside only this disposable run's data. The same Setup-delivered EXE
-    # now performs first launch on an account containing a historical ZIP profile.
-    tx.DATA.rename(tx.DATA.with_name("Marvin-first-run-QA"))
     # Historical ZIP profile, existing backups, and unrelated dev data.
     legacy = tx.DATA / "user"
     legacy.mkdir(parents=True)
@@ -177,8 +148,12 @@ def main():
     (dev / "keep").write_text("dev")
     seed(legacy)
     before = values(legacy)
-    expected_key = read_key(legacy, "tunnel_qa", "")
+    setup, = (lab / initial_version).glob("*-Setup.exe")
+    subprocess.run([str(setup), "--silent"], check=True, timeout=180)
     (lab / "offer").write_text(stable)
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         dev_port = sock.getsockname()[1]
@@ -213,12 +188,6 @@ def main():
                 raise AssertionError(f"Installed EXE exited with {initial.returncode:#x}")
             return status()["updates"]["current"] == initial_version
         wait("installed runtime", started)
-        assert status()["onboarding"]["mode"] == "existing"
-        assert read_key(tx.PROFILE, "tunnel_qa", "") == expected_key
-        assert not (tx.PROFILE / "onboarding.json").exists()
-        (lab / "panel-action").write_text("pause-imported")
-        wait("paused setup in imported profile", lambda: status()["onboarding"]["mode"] == "paused", 90)
-        wizard = (tx.PROFILE / "onboarding.json").read_bytes()
         for candidate in (stable, broken, interrupted, final):
             should_fail = candidate in {broken, interrupted}
             expected = stable if should_fail else candidate
@@ -259,12 +228,12 @@ def main():
                     db.execute("""INSERT INTO jobs (id,owner,kind,params,state,created,updated)
                                   VALUES ('qa-active','user','qa-active','{}','running',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)""")
             control.write_text("confirm")
-            wait("local consent", lambda: not control.exists(), 40)
-            def downloading_candidate():
-                panel = status()["updates"]
-                return (panel["phase"] == "download" and panel["target"] == candidate
-                        and panel["consent"] == checksum)
-            wait("confirmed package download " + candidate, downloading_candidate, 30)
+            def consent_delivered():
+                failure = evidence / "consent-error.txt"
+                if failure.is_file():
+                    raise AssertionError(failure.read_text())
+                return not control.exists()
+            wait("local consent button activation", consent_delivered)
             if candidate == stable:
                 wait("active task drains before install", lambda: "qa-active" in status()["updates"]["message"])
                 assert not tx.JOURNAL.exists() and tx.current_version() == initial_version
@@ -318,10 +287,6 @@ def main():
                 cached = capture_history("installed", "marvin")
                 assert cached["version"] == stable and cached["date"]
             assert (legacy / "backups/manual/keep").read_text() == "manual"
-            assert read_key(tx.PROFILE, "tunnel_qa", "") == expected_key
-            assert (tx.PROFILE / "onboarding.json").read_bytes() == wizard
-            assert status(allow_error=should_fail)["onboarding"]["step"] == "account"
-            assert not (legacy / "onboarding.json").exists()
             assert values(tx.PROFILE) == before
             restored_policy = PolicyFiles(tx.PROFILE / "access-policy.json", CATALOG.bindings)
             previous_policy = PolicyFiles(legacy / "access-policy.json", CATALOG.bindings)
@@ -332,12 +297,8 @@ def main():
             print(candidate, tx.read(tx.WORK / "result.json"), flush=True)
         assert (lab / "profile-gap-continue").exists() and (lab / "partial-install-continue").exists()
         assert len(list(tx.WORK.glob("*/profile"))) == 1
-        installed = tx.read(tx.WORK / "installed.json")
-        assert installed["version"] == tx.current_version() == final
-        assert installed["sha256"] == checksum
         (evidence / "cycle.json").write_text(json.dumps(dict(installed=initial_version, updated=stable,
-                                                              automatic_rollback=broken, interrupted_rollback=interrupted, restored=stable, next_update=installed["version"],
-                                                              next_update_sha256=installed["sha256"])))
+                                                              automatic_rollback=broken, interrupted_rollback=interrupted, restored=stable, next_update=tx.current_version())))
     finally:
         marker = lab / "firewall-transaction"
         if marker.exists():

@@ -43,6 +43,12 @@ jobs:
         with:
           ref: ${{ inputs.revision || github.sha }}
           fetch-depth: 2
+          sparse-checkout: |
+            ci
+            changes
+            packaging
+            .github/workflows
+            src/marvin
           persist-credentials: false
       - name: Load the CI harness for historical release recovery
         if: inputs.revision && inputs.revision != github.sha
@@ -67,7 +73,7 @@ jobs:
           for commit in "$BASE_SHA" "$DIFF_HEAD"; do
             if [[ -z "$commit" ]]; then continue; fi
             [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
-            if ! git cat-file -e "$commit^{commit}"; then git fetch --no-tags --depth=1 origin "$commit"; fi
+            if ! git cat-file -e "$commit^{commit}"; then git fetch --no-tags --depth=1 --filter=blob:none origin "$commit"; fi
           done
           python3 -m unittest discover -s "${{ inputs.revision && inputs.revision != github.sha && '.ci-harness/ci' || 'ci' }}" -v
           python3 "${{ inputs.revision && inputs.revision != github.sha && '.ci-harness/ci/pr_scope.py' || 'ci/pr_scope.py' }}"

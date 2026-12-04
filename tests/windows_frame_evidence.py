@@ -20,6 +20,7 @@ if recorder_lib.is_dir():
 
 import imageio_ffmpeg
 import psutil
+import pywintypes
 import win32process
 from PIL import ImageGrab
 import win32api
@@ -308,18 +309,31 @@ def record(profile, output, assistant, peer_hwnd):
         layout_point = (maximize[0] - round(86 * scale), maximize[1] + round(60 * scale))
         def shell_at(point):
             handle = win32gui.WindowFromPoint(point)
-            pid = win32process.GetWindowThreadProcessId(handle)[1]
-            exe = psutil.Process(pid).name().casefold()
-            return {"process": exe, "class": win32gui.GetClassName(handle)} if exe in {
+            if not handle:
+                return None
+            try:
+                pid = win32process.GetWindowThreadProcessId(handle)[1]
+                exe = psutil.Process(pid).name().casefold()
+                window_class = win32gui.GetClassName(handle)
+                if win32gui.WindowFromPoint(point) != handle or win32process.GetWindowThreadProcessId(handle)[1] != pid:
+                    return None
+            except psutil.NoSuchProcess:
+                return None
+            except pywintypes.error as exc:
+                if exc.winerror not in (6, 1400):  # Invalid or destroyed window handle.
+                    raise
+                return None
+            return {"process": exe, "class": window_class} if exe in {
                 "explorer.exe", "shellexperiencehost.exe", "shellhost.exe",
                 "shellexperiencehostbridge.exe"} else {}
-        assert not shell_at(layout_point)
+        # Only a stable observation of a non-shell window confirms the popup is absent.
+        until(lambda: shell_at(layout_point) == {})
         win32api.SetCursorPos(maximize)
         info["hover_layout"] = until(lambda: shell_at(layout_point))
         time.sleep(1.1)
         win32api.SetCursorPos((original[0] + 25, original[1] + 90))
         click((original[0] + 150, original[1] + 25))
-        until(lambda: not shell_at(layout_point))
+        until(lambda: shell_at(layout_point) == {})
         chord(wc.VK_LWIN, ord("Z"))
         info["keyboard_layout"] = until(lambda: shell_at(layout_point))
         time.sleep(1.1)

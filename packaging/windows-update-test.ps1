@@ -24,6 +24,11 @@ try {
     Wait-Job $fixtures | Out-Null
     Receive-Job $fixtures -ErrorAction Stop
     if ($fixtures.State -ne 'Completed') { throw "Fixture producer ended with $($fixtures.State)" }
+    # Native QA processes have shut down. Staging files can now be removed,
+    # including .pyd files that Windows locks while an installed client runs.
+    foreach ($n in 1..5) {
+        Remove-Item -LiteralPath (Join-Path $lab "bundle-$n") -Recurse -Force
+    }
     # Supplement the native desktop captures on hosted VMs with a 1024px monitor.
     $env:QT_QPA_PLATFORM = 'offscreen'
     & $python packaging/update-layout.py

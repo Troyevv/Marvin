@@ -1,6 +1,9 @@
 # Prepare five independently versioned, signed QA releases in order.
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
+# An installed client may have a uv-cache hard link to a mapped native DLL.
+# Use private wheel files in the disposable package staging directories.
+$env:UV_LINK_MODE = 'copy'
 $revision = git rev-parse HEAD
 $lab = $env:MARVIN_QA_RELEASES
 $proof = $env:MARVIN_QA_EVIDENCE
@@ -27,7 +30,6 @@ try {
         & ./packaging/windows-installer.ps1 -Bundle $bundle -Version $version -Destination $release -PublicKey $key -VelopackVersion $engineVersion
         & $python tests/release_history_fixture.py $lab $version $revision
         & $python packaging/update-manifest.py $release $version $revision "$release/release-notes-v1.json"
-        Remove-Item -Recurse -Force $bundle
         New-Item -ItemType File -Path (Join-Path $lab "$version.ready") | Out-Null
     }
 } catch {

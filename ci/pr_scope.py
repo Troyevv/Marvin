@@ -1,6 +1,7 @@
 """Plan required jobs from the complete Git diff. Unknown inputs get full acceptance."""
 import json
 import os
+import posixpath
 from pathlib import Path, PurePosixPath
 import re
 import subprocess
@@ -136,16 +137,29 @@ def changed(base, head):
         protected.update(targets.get("wheel", {}).get("force-include", {}))
     return paths, protected
 
-def check_documents(paths):
+def check_documents(paths, revision):
+    # The tree contains even files omitted by sparse checkout. Compare blob IDs
+    # for empty media without downloading the reference videos and design ZIPs.
+    tree = subprocess.check_output(["git", "ls-tree", "-rtz", "--full-tree", revision])
+    objects = {}
+    symlinks = set()
+    for entry in tree.split(b"\0")[:-1]:
+        meta, name = entry.split(b"\t", 1)
+        mode, _, oid = meta.split()
+        name = os.fsdecode(name)
+        objects[name] = oid
+        if mode == b"120000":
+            symlinks.add(name)
+    empty = subprocess.check_output(["git", "hash-object", "--stdin"], input=b"").strip()
     for name in paths:
         path = Path(name)
-        if not document(name) or not path.is_file():
+        if not document(name) or name not in objects:
             continue
         if path.suffix.lower() != ".md":
-            if not path.stat().st_size:
+            if objects[name] == empty:
                 raise ValueError(f"{name}: empty documentation asset")
             continue
-        content = path.read_text(encoding="utf-8-sig")
+        content = subprocess.check_output(["git", "cat-file", "blob", objects[name]]).decode("utf-8-sig")
         if not content.strip():
             raise ValueError(f"{name}: empty document")
         # Markdown destinations outside code fences, including relative source links.
@@ -165,12 +179,21 @@ def check_documents(paths):
                 url = urlsplit(target.strip("<>"))
                 if url.scheme or url.netloc or not url.path or url.path.startswith("/"):
                     continue
-                if not (path.parent / unquote(url.path)).exists():
+                destination = posixpath.normpath(posixpath.join(path.parent.as_posix(), unquote(url.path)))
+                if any(destination == link or destination.startswith(link + "/") for link in symlinks):
+                    resolved = subprocess.check_output(
+                        ["git", "cat-file", "--batch-check=%(objecttype)", "--follow-symlinks"],
+                        input=os.fsencode(f"{revision}:{destination}\n"))
+                    if resolved.strip() in {b"blob", b"tree", b"commit"}:
+                        continue
+                    raise ValueError(f"{name}: broken local link {target}")
+                if destination != "." and destination not in objects:
                     raise ValueError(f"{name}: missing local link {target}")
 
 if __name__ == "__main__":
     base = os.environ.get("BASE_SHA")
-    paths, protected = changed(base, os.environ.get("DIFF_HEAD") or "HEAD") if base else ([], set())
+    revision = os.environ.get("DIFF_HEAD") or "HEAD"
+    paths, protected = changed(base, revision) if base else ([], set())
     result = plan(paths, protected)
     if os.getenv("LEGACY_REVISION", "").lower() == "true":
         result["updater"] = Path("packaging/windows-update-test.ps1").is_file()
@@ -178,7 +201,7 @@ if __name__ == "__main__":
         for key, workflow in (("cockpit", "edgpt-cockpit"), ("system", "system-diagnostics")):
             result[key] = Path(f".github/workflows/{workflow}.yml").is_file()
     if not result["code"]:
-        check_documents(paths)
+        check_documents(paths, revision)
     print(json.dumps(result))
     with open(os.environ["GITHUB_OUTPUT"], "a") as out:
         print("plan=" + json.dumps(result, separators=(",", ":")), file=out)

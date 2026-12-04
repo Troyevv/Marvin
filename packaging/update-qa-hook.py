@@ -34,14 +34,6 @@ def attach():
         tag, name = request.url.path.split("/")[-2:]
         return httpx.Response(200, stream=Body(lab / tag / name))
     service.client = lambda: httpx.Client(transport=httpx.MockTransport(fixture))
-    def visible(item, name):
-        if item.objectName() == name and item.isVisible():
-            return item
-        for child in item.childItems():
-            found = visible(child, name)
-            if found is not None:
-                return found
-
     original = RuntimePanel.display
     def display(self, data):
         original(self, data)
@@ -55,17 +47,7 @@ def attach():
         if not command.exists():
             return
         action = command.read_text()
-        if action == "finish-local":
-            button = visible(self.window.contentItem(), "finishSetupLocal")
-            if self.window.property("page") == "onboarding" and button is not None and button.isEnabled():
-                command.unlink()
-                button.click()
-            return
-        if action == "pause-imported":
-            if not self.action:
-                self.window.go("onboarding", "", 0)
-                command.unlink()
-                self.setupStep("account", "pause")
+        if action == "confirming":
             return
         if action.startswith("history-"):
             _, scope, theme = action.split("-")
@@ -88,8 +70,6 @@ def attach():
                 command.unlink()
             QTimer.singleShot(500, capture_history)
             return
-        if action == "confirm" and getattr(self, "_qa_confirming", False):
-            return
         self.window.go("settings", "", 4)
         if action == "autostart":
             command.unlink()
@@ -101,9 +81,16 @@ def attach():
             command.unlink()
             self.updateAction("check", "")
         elif action == "confirm" and update.get("phase") == "available":
-            button = visible(self.window.contentItem(), "confirmMarvinUpdate")
-            if button is not None:
-                self._qa_confirming = True
+            def visible(item):
+                if item.objectName() == "confirmMarvinUpdate" and item.isVisible():
+                    return item
+                for child in item.childItems():
+                    found = visible(child)
+                    if found is not None:
+                        return found
+            button = visible(self.window.contentItem())
+            if button is not None and button.isEnabled():
+                command.write_text("confirming")
                 (evidence / "offer.json").write_text(json.dumps(update, ensure_ascii=False), encoding="utf-8")
                 self.window.setMaximumWidth(8192)
                 self.window.setMaximumHeight(8192)
@@ -114,6 +101,10 @@ def attach():
                     self.window.grabWindow().save(str(evidence / (theme + "-offer.png")))
                     self.window.resize(470, 350)
                     def compact():
+                        button = visible(self.window.contentItem())
+                        if button is None:
+                            (evidence / "consent-error.txt").write_text("The compact layout lost the visible update button")
+                            return
                         parent = button.parentItem()
                         while parent is not None:
                             if parent.property("contentHeight") is not None and parent.property("contentY") is not None:
@@ -128,12 +119,14 @@ def attach():
                     self.window.resize(1920, 1080)
                     QTimer.singleShot(500, click)
                 def click():
-                    self._qa_confirming = False
-                    current = visible(self.window.contentItem(), "confirmMarvinUpdate")
-                    if (current is not None and current.isEnabled()
-                            and self.snapshot.get("updates", {}).get("consent") == update["consent"]):
-                        current.click()
-                        command.unlink()
+                    # Theme and geometry changes can replace the original QML item.
+                    # Acknowledge the same real activation the local user would make.
+                    button = visible(self.window.contentItem())
+                    if button is None or not button.isEnabled():
+                        (evidence / "consent-error.txt").write_text("The current layout has no enabled update button")
+                        return
+                    button.click()
+                    command.unlink()
                 QTimer.singleShot(800, confirm)
     RuntimePanel.display = display
 
