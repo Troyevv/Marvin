@@ -1,6 +1,17 @@
 name: Windows x64 package
 run-name: PR 80 · trace shutdown in the released portable bundle
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        type: string
+        required: true
+      version:
+        type: string
+        required: true
+      revision:
+        type: string
+        required: true
 permissions:
   contents: read
   actions: read
@@ -15,10 +26,13 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 47237539703
-          name: Marvin-v0.1.0-preview.35-Windows-x64-attempt-1
+          run-id: ${{ inputs.run_id }}
+          name: Marvin-${{ inputs.version }}-Windows-x64-attempt-1
           path: downloads
       - name: Record endpoint ownership and shutdown in isolated profiles
+        env:
+          VERSION: ${{ inputs.version }}
+          REVISION: ${{ inputs.revision }}
         shell: pwsh
         run: |
           $app = Join-Path $env:RUNNER_TEMP 'Распакованный Marvin x64'
@@ -40,9 +54,15 @@ jobs:
               $env:LOCALAPPDATA = "$env:RUNNER_TEMP/Данные Marvin $i"
               $env:SMOKE_TRACE = "$env:RUNNER_TEMP/trace-$i"
               New-Item -ItemType Directory $env:SMOKE_TRACE | Out-Null
-              & $python -I -X utf8 $smoke $app 'v0.1.0-preview.35' '86074e34ca3d7c0253535b8872ad051ed82e0e17'
+              & $python -I -X utf8 $smoke $app $env:VERSION $env:REVISION
               $code = $LASTEXITCODE
               Get-ChildItem $env:SMOKE_TRACE -Filter "*.txt" | ForEach-Object { Write-Host $_.Name; Get-Content -LiteralPath $_.FullName }
+              if ($code -eq 0) {
+                  $traces = (Get-ChildItem $env:SMOKE_TRACE -Filter '*.txt' | Get-Content) -join "`n"
+                  if ($traces -notmatch 'endpoint reader acquired' -or $traces -notmatch 'winerror=32' -or $traces -notmatch 'unlink succeeded') {
+                      throw 'Expected a real sharing violation followed by a successful deletion'
+                  }
+              }
               if ($code -ne 0) {
                   $appProfile = "$env:LOCALAPPDATA/Marvin/user"
                   Write-Host "Smoke exit $code, endpoint still exists: $(Test-Path $appProfile/instance.json)"
