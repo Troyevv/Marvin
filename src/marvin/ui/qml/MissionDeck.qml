@@ -4,6 +4,14 @@ import QtQuick.Layouts
 ColumnLayout {
     id: deck
     required property var missions
+    required property double displayTime
+    function remaining(mission) {
+        if (mission.historical) return mission.remaining ? "На момент наблюдения · " + mission.remaining : mission.deadline || ""
+        const minutes = Math.ceil((Date.parse(mission.expiry) - displayTime)/60000)
+        if (!Number.isFinite(minutes)) return ""
+        if (minutes <= 0) return "Срок истёк"
+        return "Осталось " + (minutes >= 60 ? Math.floor(minutes/60) + " ч " : "") + (minutes % 60) + " мин"
+    }
     SectionTitle { title: "Активные миссии"; glyph: "flag"; Layout.fillWidth: true }
     Txt { visible: !deck.missions.length; color: Theme.muted; text: "В доступном журнале нет наблюдаемых активных миссий" }
     GridLayout {
@@ -37,9 +45,7 @@ ColumnLayout {
                 RowLayout { visible: !!(contract.modelData.deadline || contract.modelData.reward); Layout.fillWidth: true
                     Glyph { visible: !!contract.modelData.deadline; symbol: "timer"; implicitWidth: 16; implicitHeight: 16 }
                     Txt { Layout.fillWidth: true; size: 13; color: Theme.muted
-                        text: contract.modelData.remaining ?
-                            (contract.modelData.historical ? "На момент наблюдения · " : "Осталось ") + contract.modelData.remaining :
-                            contract.modelData.deadline || "" }
+                        text: deck.remaining(contract.modelData) }
                     Glyph { visible: !!contract.modelData.reward; symbol: "coins"; color: Theme.amber; implicitWidth: 16; implicitHeight: 16 }
                     Txt { text: contract.modelData.reward || ""; color: Theme.amber; strong: true; size: 14 }
                 }

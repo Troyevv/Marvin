@@ -67,6 +67,17 @@ def limit_value(limit):
 class GameData:
     def __init__(self, store, collector_health=None):
         self.store, self.collector_health = store, collector_health
+        self.game_started = None
+
+    def session_live(self, ctx, collector):
+        if ctx["session_status"] != "open_observed" or collector.get("game_running") is not True:
+            return False
+        if self.game_started is None:
+            return True
+        try:
+            return datetime.fromisoformat(ctx["source_time"]).timestamp() + 1 >= self.game_started
+        except (TypeError, ValueError, OverflowError, OSError):
+            return False
 
     @contextmanager
     def read(self):
@@ -421,7 +432,7 @@ class GameData:
         first = self.provenance(db, ctx["first_seq"])
         last = self.provenance(db, ctx["last_seq"])
         env = self.envelope(db, c)
-        active = ctx["session_status"] == "open_observed" and env["collector"].get("game_running") is True
+        active = self.session_live(ctx, env["collector"])
         duration = None
         if (ctx["closed"] == 1 or active) and first["event"] in {
             "NewCommander",

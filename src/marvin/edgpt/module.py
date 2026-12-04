@@ -56,13 +56,12 @@ class EDGPT(Module):
         if os.name == "nt" and time.monotonic() - self.game_checked > 30:
             self.game_checked = time.monotonic()
             try:
-                self.game_running = any(
-                    (p.info["name"] or "").casefold()
-                    in {"elitedangerous64.exe", "elitedangerous.exe"}
-                    for p in psutil.process_iter(["name"])
-                )
+                games = [p for p in psutil.process_iter(["name"])
+                         if (p.info["name"] or "").casefold() in {"elitedangerous64.exe", "elitedangerous.exe"}]
+                self.game.game_started = min((p.create_time() for p in games), default=None)
+                self.game_running = bool(games)
             except psutil.Error:
-                self.game_running = None
+                self.game.game_started = self.game_running = None
         if self.collector is None:
             from marvin.edgpt.collector import Collector
             self.collector = Collector(self.store, self.source.parent)

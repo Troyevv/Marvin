@@ -7,7 +7,7 @@ Rectangle {
     readonly property string kind: Theme.moduleStyle(module.name).instrument
     readonly property bool running: module.state === "running"
     readonly property color ink: Theme.moduleStyle(module.name).ink
-    implicitHeight: 72
+    implicitHeight: kind === "navigation" ? 60 : 72
     color: Qt.tint(Theme.bg, Qt.rgba(ink.r,ink.g,ink.b,.065))
     border.color: Qt.tint(Theme.border, Qt.rgba(ink.r,ink.g,ink.b,.18))
     radius: 8

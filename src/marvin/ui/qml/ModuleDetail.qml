@@ -5,7 +5,7 @@ import "ModulePages.js" as Pages
 ColumnLayout {
     id: detail
     objectName: "moduleDetail"
-    spacing: 24
+    spacing: ed ? 12 : 24
     readonly property var m: shell.modules.find(item => item.name === shell.moduleId) || ({})
     readonly property bool system: shell.moduleId === "system"
     readonly property bool ed: shell.moduleId === "edgpt"
@@ -25,10 +25,15 @@ ColumnLayout {
     readonly property var disks: panel.hardware.disks || []
     readonly property string drive: disks.some(d => d.path === selectedDisk) ? selectedDisk : (disks[0]?.path || "")
     readonly property bool canReadGame: ed && m.state === "running" && panel.grants.some(g=>g.name==="edgpt_game" && g.enabled)
-    readonly property var gameRevision: m.collector?.projection_revision
+    readonly property string gameRevision: ed ? JSON.stringify([m.collector?.projection_revision, m.game_running]) : ""
     readonly property bool canReadTab: tab === 5 ? ed : canReadGame
     readonly property string sourceStamp: tab === 5 ? JSON.stringify([m.state,m.collector?.revision,m.collector?.done,m.collector?.total,m.collector?.scan_time,m.collector?.error,m.collector?.directory_error]) : ""
     onSourceStampChanged: if(visible && ed && tab===5 && !projectionTicket) updateProjection.restart()
+    property double displayTime: Date.now()
+    Timer {
+        interval: 15000; repeat: true; running: detail.visible && detail.ed && detail.projection.state === "ready" && !detail.projection.last_known
+        onTriggered: detail.displayTime = Date.now()
+    }
     property int gameOffset: 0
     property int period: 7
     property string materialQuery: ""
@@ -86,7 +91,7 @@ ColumnLayout {
             onClicked: panel.module(shell.moduleId, detail.ed ? !m.collecting : m.state !== "running")
         }
     }
-    ModuleInstrument { visible: !detail.desktop && shell.moduleId !== "codex"; module:detail.m;  Layout.fillWidth:true }
+    ModuleInstrument { visible: !detail.desktop && shell.moduleId !== "codex"; module:detail.m; Layout.fillWidth:true }
     Notice {
         visible: m.state !== "running" && shell.moduleId !== "codex"
         Layout.fillWidth: true
@@ -164,7 +169,7 @@ ColumnLayout {
     }
     Loader {
         Layout.fillWidth: true; active: detail.ed && detail.tab === 3 && detail.canReadGame; visible: active
-        sourceComponent: MissionDeck { missions: detail.observation("missions").missions || [] }
+        sourceComponent: MissionDeck { missions: detail.observation("missions").missions || []; displayTime: detail.displayTime }
     }
     RowLayout {visible:detail.ed && detail.tab===4;Layout.fillWidth:true
         Txt {text:"Период";color:Theme.muted}

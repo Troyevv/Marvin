@@ -31,8 +31,8 @@ Card {
     }
     pad: 0
     spacing: 0
-    Layout.minimumHeight: kind === "kpi" ? (detail.width < 820 ? 139 : 150)
-        : kind === "hero" ? (spec.stats ? (width < 820 ? 363 : 283) : (width < 820 ? 181 : 143))
+    Layout.minimumHeight: kind === "kpi" ? (detail.ed ? 94 : detail.width < 820 ? 139 : 150)
+        : kind === "hero" ? (spec.stats ? (width < 820 ? 363 : 283) : (detail.ed ? 92 : width < 820 ? 181 : 143))
         : spec.id === "storage" ? (width < 820 ? 468 : 447) : 0
     color: hero ? "#202128" : Theme.surface
     objectName: "section-" + spec.id
@@ -191,7 +191,13 @@ Card {
                     Layout.fillWidth: true
                 }
                 Txt {
-                    text: (section.observed.stats || [])[index] || "—"
+                    text: {
+                        if (!index && section.spec.id === "lastSession" && section.observed.active_since) {
+                            const elapsed = Math.max(0, Math.floor((detail.displayTime-Date.parse(section.observed.active_since))/60000))
+                            if (Number.isFinite(elapsed)) return (elapsed >= 60 ? Math.floor(elapsed/60)+" ч " : "") + elapsed%60 + " мин"
+                        }
+                        return (section.observed.stats || [])[index] || "—"
+                    }
                     size: 22
                     strong: true
                     Layout.fillWidth: true
@@ -256,11 +262,9 @@ Card {
         Rectangle {
             Layout.preferredWidth: Math.min(125, section.width*.22); Layout.preferredHeight: 115
             color: Theme.bg; radius: 6; border.color: Theme.border
-            Image {
-                anchors.fill: parent; anchors.margins: 6; fillMode: Image.PreserveAspectFit
-                source: section.kind === "vitals" ? "ships/" + (section.observed.silhouette || "unknown") + ".svg" : ""
-                sourceSize.width: 240; sourceSize.height: 250
-                Accessible.name: section.observed.model || ""
+            Loader {
+                anchors.fill: parent; anchors.margins: 5; active: section.kind === "vitals"
+                sourceComponent: ShipHologram { symbol: section.observed.silhouette || "unknown"; model: section.observed.model || "" }
             }
         }
         GridLayout {
@@ -344,17 +348,19 @@ Card {
         Layout.margins: 20
         rowSpacing: 14
         columnSpacing: 15
+        Txt { visible: section.kind === "coverage" && !section.observed.cards?.length
+            Layout.fillWidth: true; Layout.columnSpan: parent.columns; size: 13; color: Theme.muted
+            text: "Архив пока не содержит званий и статистики пилота" }
         Repeater {
-            model: section.kind === "coverage" ? section.spec.labels : []
+            model: section.kind === "coverage" ? section.observed.cards || [] : []
             Card {
-                required property int index
-                required property string modelData
-                readonly property var record: section.observed.cards?.[index] || ({})
+                required property var modelData
+                readonly property var record: modelData
                 Layout.fillWidth: true
                 Layout.minimumHeight: 78
                 pad: 12
                 color: Theme.bg
-                Txt { Layout.fillWidth: true; text: modelData; size: 14; color: Theme.muted }
+                Txt { Layout.fillWidth: true; text: record.label; size: 14; color: Theme.muted }
                 Txt { Layout.fillWidth: true; text: record.detail || "—"; size: 16; strong: true }
                 Badge { text: record.foot || section.unavailable }
             }

@@ -25,7 +25,7 @@ COSMETIC = {
     "shipid": "Бортовая маркировка", "vesselvoice": "Голос бортового компьютера",
 }
 CORE = {"armour", "powerplant", "mainengines", "frameshiftdrive", "lifesupport", "powerdistributor",
-        "radar", "fueltank", "cargohatch"}
+        "radar", "fueltank", "cargohatch", "shipcockpit"}
 MOUNT = {"Gimballed": "Карданный подвес", "Fixed": "Фиксированное", "Turreted": "Турель"}
 
 
@@ -50,7 +50,7 @@ def display_module(row):
     names = catalogue("engineering")
     health = row.get("Health")
     return {
-        "group": group, "title": name(row.get("Item_Localised")) or (known[0] if known else cosmetic or "Неизвестный модуль"),
+        "group": group, "title": name(row.get("Item_Localised")) or (known[0] if known else cosmetic or ("Фонарь кабины" if slot == "shipcockpit" else "Неизвестный модуль")),
         "rating": str(known[1]) + known[2] if known else None, "mount": MOUNT.get(known[3]) if known else None,
         "blueprint": names.get(blueprint.replace("_", "").lower(), "Модификация без перевода") if blueprint else None,
         "level": engineering.get("Level"), "effect": name(engineering.get("ExperimentalEffect_Localised"))

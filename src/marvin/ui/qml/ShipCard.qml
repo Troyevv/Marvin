@@ -69,14 +69,9 @@ Rectangle {
                     c.arc(width/2, height/2, height * 0.39, 0, Math.PI * 2); c.stroke()
                 }
             }
-            Image {
-                anchors.fill: parent
-                anchors.margins: 16
-                source: "ships/" + (card.ship.silhouette || "unknown") + ".svg"
-                sourceSize.width: 500; sourceSize.height: 400
-                fillMode: Image.PreserveAspectFit
-                Accessible.role: Accessible.Graphic
-                Accessible.name: card.ship.model || "Неизвестный корабль"
+            ShipHologram {
+                anchors.fill: parent; anchors.margins: 10
+                symbol: card.ship.silhouette || "unknown"; model: card.ship.model || "Неизвестный корабль"
             }
         }
         ColumnLayout {
@@ -96,7 +91,7 @@ Rectangle {
                 columns: 2; columnSpacing: 18; rowSpacing: 10
                 uniformCellWidths: true; Layout.fillWidth: true
                 Gauge { label: "Корпус"; glyph: "shield"; tone: card.ship.hull != null && card.ship.hull < 40 ? Theme.danger : Theme.green; reading: card.measurement(card.ship.hull, " %", 0); percent: card.ship.hull }
-                Gauge { label: "Щиты"; glyph: "shield-check"; tone: card.ship.shields === "Подняты" ? Theme.green : card.ship.shields === "Опущены" ? Theme.amber : Theme.muted; reading: card.ship.shields || "Нет показания" }
+                Gauge { label: "Щиты"; glyph: "shield-check"; tone: card.ship.shields === "Подняты" ? Theme.green : card.ship.shields === "Опущены" ? Theme.amber : Theme.muted; reading: card.ship.shields || "Состояние не наблюдалось" }
                 Gauge { label: "Основной бак"; glyph: "gas-pump"; reading: card.capacity(card.ship.fuel, card.ship.fuel_capacity)
                     percent: typeof card.ship.fuel === "number" && card.ship.fuel_capacity > 0 ? 100*card.ship.fuel/card.ship.fuel_capacity : null }
                 Gauge { label: "Грузовой отсек"; glyph: "package"; reading: card.capacity(card.ship.cargo, card.ship.cargo_capacity)

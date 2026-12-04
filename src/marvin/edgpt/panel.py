@@ -149,7 +149,8 @@ def project(game, tab, offset=0, period=7, query="", material_type=""):
                     "detail": "Активные в журнале",
                 },
                 lastSession={
-                    "title": "Текущая сессия" if ctx["session_status"] == "open_observed" and env["collector"].get("game_running") is True else "Последняя сессия",
+                    "active_since": session["first"]["source_time"] if session_time is not None and game.session_live(ctx, env["collector"]) else None,
+                    "title": "Текущая сессия" if game.session_live(ctx, env["collector"]) else "Последняя сессия",
                     "stats": [
                         shown_time,
                         number(session["known_net_credits"], " CR"),
@@ -178,9 +179,24 @@ def project(game, tab, offset=0, period=7, query="", material_type=""):
                 sections["condition"]["fields"][0]["percent"] = hull * 100
             ranks = first(pilot, "commander", "Rank")
             progress = first(pilot, "commander", "Progress")
-            coverage = [{"detail": rank_name(career, ranks[career]) if career in ranks else "Нет наблюдения",
-                         "foot": number(progress[career], " %") if career in progress else "Звание"}
-                        for career in ("Combat", "Trade", "Explore", "Exobiologist", "Empire", "Federation")]
+            coverage = [
+                {"label": label, "detail": rank_name(key, ranks[key]),
+                 "foot": number(progress[key], " %") if key in progress else "Звание"}
+                for key, label in (("Combat","Бой"),("Trade","Торговля"),("Explore","Исследования"),
+                                   ("Exobiologist","Экзобиология"),("Empire","Империя"),("Federation","Федерация"))
+                if key in ranks
+            ]
+            for group, field, caption, unit in (
+                ("Exploration","Total_Hyperspace_Distance","Расстояние полётов"," св. л."),
+                ("Exploration","Systems_Visited","Посещено систем",""),
+                ("Exploration","Greatest_Distance_From_Start","Дальше всего от старта"," св. л."),
+                ("Trading","Goods_Sold","Продано товаров"," т"),
+                ("Combat","Bounties_Claimed","Получено наград за голову",""),
+                ("Mining","Mining_Profits","Доход от добычи"," CR"),
+            ):
+                value = first(pilot, "statistics", group).get(field)
+                if type(value) in (int, float):
+                    coverage.append({"label": caption, "detail": number(value, unit), "foot": "Статистика пилота"})
             sections["commander"] = {
                 "cards": coverage,
                 "title": commander.get("Commander")
@@ -274,7 +290,7 @@ def project(game, tab, offset=0, period=7, query="", material_type=""):
                 combat = "massacre" in symbol or "assassin" in symbol or m.get("KillCount") is not None
                 delivery = "delivery" in symbol or "collect" in symbol or bool(m.get("Commodity"))
                 expiry = m.get("Expiry")
-                reference = datetime.now(UTC).isoformat() if env["collector"].get("game_running") is True and ctx["session_status"] == "open_observed" else ctx["source_time"]
+                reference = datetime.now(UTC).isoformat() if game.session_live(ctx, env["collector"]) else ctx["source_time"]
                 interval = observed_interval(reference, expiry)
                 cards.append(dict(
                     title=title, icon="crosshair" if combat else "package" if delivery else "flag",
@@ -286,7 +302,7 @@ def project(game, tab, offset=0, period=7, query="", material_type=""):
                     progress=f"{have} / {total}" if known else None,
                     reward=number(m["Reward"], " CR") if m.get("Reward") is not None else None,
                     remaining=duration((interval[1] - interval[0]).total_seconds()) if interval else None,
-                    deadline=local_time(expiry), historical=reference == ctx["source_time"],
+                    expiry=expiry, deadline=local_time(expiry), historical=reference == ctx["source_time"],
                 ))
             sections["missions"] = {"missions": cards}
         elif tab == 4:
@@ -296,8 +312,7 @@ def project(game, tab, offset=0, period=7, query="", material_type=""):
             sections=sections,
             revision=c["revision"],
             observed_at=ctx["source_time"],
-            last_known=env["collector"].get("game_running") is not True
-            or ctx["session_status"] != "open_observed",
+            last_known=not game.session_live(ctx, env["collector"]),
             next_offset=offset + SIZE if more else None,
         )
 
@@ -320,7 +335,7 @@ def session_page(game, db, c, scope, ctx, env, offset, period):
                           " ORDER BY julianday(f.source_time) DESC,s.id", period_args).fetchall()
     count = len(observed)
     seconds, partial_time = observed_playtime(observed, start, end,
-        ctx["id"] if ctx["session_status"] == "open_observed" and env["collector"].get("game_running") is True else None)
+        ctx["id"] if game.session_live(ctx, env["collector"]) else None)
     sessions = observed[offset:offset+SIZE]
     more = offset + len(sessions) < count
     within = predicate + " AND julianday(o.source_time)>=julianday(?) AND julianday(o.source_time)<julianday(?)"

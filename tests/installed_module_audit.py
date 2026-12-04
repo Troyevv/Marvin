@@ -96,7 +96,7 @@ def operate(channel, access, profile, focus, shutdown, token, opened=None):
                             if tab == 1:
                                 # Use the drive that actually contains the selected Start menu.
                                 detail.setProperty("selectedDisk", folder.anchor)
-                            if theme == "marvin":
+                            if theme == "marvin" and tab == 1:
                                 wait("доступность сбора " + category, lambda: visual_item(w, "collect-" + category).isEnabled())
                                 click(w, "collect-" + category)
                             wait("результат " + category, lambda: data(browser,"result").get("state") == "ready", 120)
