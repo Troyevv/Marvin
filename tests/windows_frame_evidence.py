@@ -93,6 +93,32 @@ def prepare_hosted_desktop():
         time.sleep(1.5)
 
 
+def wait_for_hosted_wsl_prompt():
+    """Let an existing Windows Terminal provisioning prompt expire before launching the app."""
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        return
+    title = str(Path(os.environ["SystemRoot"]) / "System32" / "wsl.exe").casefold()
+
+    def prompts():
+        result = []
+        for handle in visible_windows():
+            try:
+                if (win32gui.GetWindowText(handle).casefold() == title
+                        and win32gui.GetClassName(handle) == "CASCADIA_HOSTING_WINDOW_CLASS"):
+                    result.append(handle)
+            except pywintypes.error as exc:
+                if exc.winerror not in (6, 1400):
+                    raise
+        return result
+
+    existing = prompts()
+    if existing:
+        print("Waiting for pre-existing WSL provisioning windows:", existing, flush=True)
+        # The hosted image's prompt advertises a 60-second timeout. Leave it
+        # and the foreground untouched, and require a clear desktop to proceed.
+        until(lambda: not prompts(), 75)
+
+
 def film(path, stop, ready):
     image = ImageGrab.grab().convert("RGB")
     size = tuple(value // 2 * 2 for value in image.size)
@@ -337,6 +363,8 @@ def record(profile, output, assistant, peer_hwnd):
         chord(wc.VK_LWIN, ord("Z"))
         info["keyboard_layout"] = until(lambda: shell_at(layout_point))
         time.sleep(1.1)
+        win32api.SetCursorPos(layout_point)
+        info["shell_at_selection"] = until(lambda: shell_at(layout_point))
         click(layout_point)
         until(lambda: win32gui.GetWindowRect(hwnd) != original)
         time.sleep(1)
@@ -460,6 +488,7 @@ if __name__ == "__main__":
     for assistant in ("marvin", "covas"):
         with tempfile.TemporaryDirectory() as tmp:
             try:
+                wait_for_hosted_wsl_prompt()
                 record(Path(tmp), output, assistant, peer_hwnd)
             except Exception as error:
                 import traceback

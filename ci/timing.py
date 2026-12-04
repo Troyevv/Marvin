@@ -29,6 +29,7 @@ def measure(repo, run_id, push=None):
     rows = []
     finished = {}
     seen = set()
+    executions = set()
     for attempt in range(1, run["run_attempt"] + 1):
         for j in pages(repo, f"actions/runs/{run_id}/attempts/{attempt}/jobs", "jobs"):
             if j["id"] in seen or j["conclusion"] == "skipped":
@@ -36,6 +37,12 @@ def measure(repo, run_id, push=None):
             seen.add(j["id"])
             if not j["completed_at"]:
                 raise ValueError(f"{j['name']} is still {j['status']}")
+            # Partial reruns can give an inherited result a new job ID while
+            # keeping its original runner and full execution interval.
+            interval = (j["name"], j["started_at"], j["completed_at"])
+            if interval in executions and j["created_at"] > j["completed_at"]:
+                continue
+            executions.add(interval)
             finished[j["name"]] = j["completed_at"]
             rows.append((attempt, j))
     # Older timing replays used the same name as PRs. New replays publish a
