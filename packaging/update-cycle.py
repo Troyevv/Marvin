@@ -252,7 +252,8 @@ def main():
                     db.execute("""INSERT INTO jobs (id,owner,kind,params,state,created,updated)
                                   VALUES ('qa-active','user','qa-active','{}','running',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)""")
             control.write_text("confirm")
-            wait("local consent", lambda: not control.exists())
+            wait("local consent", lambda: not control.exists(), 40)
+            wait("confirmed package download", lambda: status()["updates"]["phase"] == "download", 30)
             if candidate == stable:
                 wait("active task drains before install", lambda: "qa-active" in status()["updates"]["message"])
                 assert not tx.JOURNAL.exists() and tx.current_version() == initial_version

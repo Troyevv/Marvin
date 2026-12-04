@@ -88,6 +88,8 @@ def attach():
                 command.unlink()
             QTimer.singleShot(500, capture_history)
             return
+        if action == "confirm" and getattr(self, "_qa_confirming", False):
+            return
         self.window.go("settings", "", 4)
         if action == "autostart":
             command.unlink()
@@ -100,8 +102,8 @@ def attach():
             self.updateAction("check", "")
         elif action == "confirm" and update.get("phase") == "available":
             button = visible(self.window.contentItem(), "confirmMarvinUpdate")
-            if button is not None and button.property("visible"):
-                command.unlink()
+            if button is not None:
+                self._qa_confirming = True
                 (evidence / "offer.json").write_text(json.dumps(update, ensure_ascii=False), encoding="utf-8")
                 self.window.setMaximumWidth(8192)
                 self.window.setMaximumHeight(8192)
@@ -126,7 +128,12 @@ def attach():
                     self.window.resize(1920, 1080)
                     QTimer.singleShot(500, click)
                 def click():
-                    button.click()  # Normal Qt button activation, also on headless RDP desktops.
+                    self._qa_confirming = False
+                    current = visible(self.window.contentItem(), "confirmMarvinUpdate")
+                    if (current is not None and current.isEnabled()
+                            and self.snapshot.get("updates", {}).get("consent") == update["consent"]):
+                        current.click()
+                        command.unlink()
                 QTimer.singleShot(800, confirm)
     RuntimePanel.display = display
 

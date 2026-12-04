@@ -32,6 +32,7 @@ class Updates:
         self.metadata = {}
         self.task = None
         self.timer = None
+        self.last_check = None
         self.cancel = threading.Event()
         self.view = dict(enabled=self.enabled, current=application_version(), phase="idle", channel="Stable",
                          autostart=False, message="", received=0, total=0, changes=[], target="", consent="", checked="", notified="")
@@ -64,10 +65,14 @@ class Updates:
         await self.restore_history()
         await asyncio.sleep(random.uniform(5, 25))
         while True:
+            if self.last_check is not None:
+                remaining = self.last_check + getattr(self, "retry", 12 * 3600) - time.monotonic()
+                if remaining > 0:
+                    await asyncio.sleep(remaining)
+                    continue
             if not self.task or self.task.done():
                 self.launch(self.check())
-                await asyncio.shield(self.task)
-            await asyncio.sleep(getattr(self, "retry", 12 * 3600))
+            await asyncio.shield(self.task)
 
     def launch(self, coroutine):
         self.task = asyncio.create_task(self.guard(coroutine))
@@ -149,6 +154,7 @@ class Updates:
             tx.write(self.path, self.preferences)
 
     async def check(self):
+        self.last_check = time.monotonic()
         self.view.update(phase="checking", message="Проверяем GitHub Releases", target="", consent="", changes=[])
         self.offer = None
         def fetch():
@@ -216,6 +222,8 @@ class Updates:
                 self.view.update(phase="deferred", message="Установка отложена")
             return
         if self.task and not self.task.done():
+            if operation == "install" and self.view["phase"] not in {"download", "prepare", "waiting"}:
+                raise UpdateError("Дождитесь проверки выпуска и подтвердите обновление ещё раз.")
             return
         if operation == "channel":
             if value not in {"Stable", "Preview"}:
