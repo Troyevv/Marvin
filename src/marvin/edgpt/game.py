@@ -420,15 +420,17 @@ class GameData:
         )
         first = self.provenance(db, ctx["first_seq"])
         last = self.provenance(db, ctx["last_seq"])
+        env = self.envelope(db, c)
+        active = ctx["session_status"] == "open_observed" and env["collector"].get("game_running") is True
         duration = None
-        if ctx["closed"] == 1 and first["event"] in {
+        if (ctx["closed"] == 1 or active) and first["event"] in {
             "NewCommander",
             "LoadGame",
             "Commander",
         }:
             try:
                 seconds = (
-                    datetime.fromisoformat(last["source_time"])
+                    (datetime.now(UTC) if active else datetime.fromisoformat(last["source_time"]))
                     - datetime.fromisoformat(first["source_time"])
                 ).total_seconds()
                 duration = seconds if seconds >= 0 else None
@@ -442,8 +444,14 @@ class GameData:
                 (ctx["source"], last["source_time"], first["source_time"]),
             )
         ]
+        anchors = db.execute(
+            """SELECT l.balance FROM ledger l JOIN journal_order j ON j.seq=l.seq
+               WHERE l.edition=? AND l.scope=? AND l.session=? AND l.kind IN ('LoadGame','CarrierBankTransfer')
+               AND l.balance IS NOT NULL ORDER BY j.ordering""", args
+        ).fetchall()
         return {
-            **self.envelope(db, c),
+            **env,
+            "observed_balance_change": anchors[-1][0] - anchors[0][0] if len(anchors) >= 2 else None,
             "scope": scope,
             "session": session,
             "session_status": ctx["session_status"],

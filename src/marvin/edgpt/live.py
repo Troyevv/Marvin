@@ -17,7 +17,6 @@ from .live_cards import (
 )
 from .player_labels import mission_goal, mission_name, name
 from .ranks import rank_name
-from .tracking import observation_id
 
 # Narrow the chronological scan to actions with cockpit semantics.
 ACTIONS = (
@@ -31,6 +30,8 @@ ACTIONS = (
     "FSDJump",
     "NavRoute",
     "NavRouteClear",
+    "SupercruiseEntry",
+    "SupercruiseExit",
     "CarrierJump",
     "Location",
     "Loadout",
@@ -201,9 +202,7 @@ class Cockpit:
         elif section == "routes":
             # Replacement and clearing record an end for the old revision as well.
             status = d.get("status")
-            if status != "replaced" and (
-                status != "cleared" or c["object"] == observation_id(change)
-            ):
+            if status != "replaced":
                 card = route_card(d)
         elif section == "jumps":
             if d.get("revision_id") and d.get("status") in {"en_route", "arrived"}:
@@ -213,15 +212,16 @@ class Cockpit:
                        AND json_type(details,'$.stops')='array' AND ordering<=? ORDER BY ordering DESC LIMIT 1""",
                     (*base, d["revision_id"], c["ordering"]),
                 ).fetchone()
-                if live and plan and stale_plan(db, plan[2]):
+                if live and plan and d.get("status") != "arrived" and stale_plan(db, plan[2]):
                     d = {
                         k: d[k]
                         for k in ("JumpDist", "StarSystem", "FuelLevel")
                         if k in d
                     } | {"status": "stale_plan"}
                 elif plan:
+                    if plan[0]:
+                        d["destination"] = json.loads(plan[0])
                     d.update(
-                        destination=json.loads(plan[0]) if plan[0] else None,
                         route_length_ly=plan[1],
                         stops=json.loads(plan[3]),
                     )
@@ -460,7 +460,7 @@ class Cockpit:
             )
         }
         route = route_card(nav["route"]) if "route" in nav else None
-        if route and stale_plan(db, nav["route"].get("route_source_seq")):
+        if route and nav["route"].get("status") not in {"arrived", "clear_pending"} and stale_plan(db, nav["route"].get("route_source_seq")):
             route = route_card({"status": "stale_plan"})
         history = []
         rows = db.execute(

@@ -172,13 +172,14 @@ class Flight(unittest.TestCase):
         second = self.page()
         self.assertFalse(any(c["category"] == "warnings" for c in second["cards"]))
         arrival = next(c for c in second["cards"] if c["source"]["event"] == "FSDJump")
-        self.assertIn("Прибытие", arrival["detail"])
+        self.assertEqual(arrival["title"], "Конечная точка достигнута")
+        self.assertEqual(arrival["detail"], "C")
         self.assertEqual((arrival["current"], arrival["total"]), (1, 1))
         self.append(("NavRouteClear", {}), jump(0, 5, 4))
         cleared = self.page()
         self.assertFalse(cleared["dashboard"]["route"])
         self.assertEqual(
-            sum(c["title"] == "Маршрут отменён" for c in cleared["cards"]), 1
+            sum(c["title"] == "Маршрут отменён" for c in cleared["cards"]), 0
         )
         self.assertIsNone(
             next(c for c in cleared["cards"] if c["source"]["event"] == "FSDJump")[
@@ -190,6 +191,43 @@ class Flight(unittest.TestCase):
         self.assertFalse(off["dashboard"]["route"])
         self.assertTrue(any("Отклонение" in c["detail"] for c in off["cards"]))
         self.assertTrue(any(c["category"] == "warnings" for c in off["cards"]))
+
+    def test_journal_only_final_target_survives_clear_and_replay(self):
+        def stop(i):
+            return {"Name": chr(64 + i), "StarSystem": chr(64 + i), "SystemAddress": i}
+        self.append(("NavRoute", {}), ("FSDTarget", stop(2) | {"RemainingJumpsInRoute": 2}),
+                    ("StartJump", stop(2) | {"JumpType": "Hyperspace"}),
+                    ("FSDTarget", stop(3) | {"RemainingJumpsInRoute": 1}),
+                    ("FSDJump", stop(2) | {"JumpDist": 4}))
+        self.page()
+        self.append(("StartJump", stop(3) | {"JumpType": "Hyperspace"}), ("NavRouteClear", {}))
+        pending = self.page()
+        self.assertFalse(any(c["category"] == "navigation" for c in pending["cards"]))
+        self.append(("FSDJump", stop(3) | {"JumpDist": 7, "FuelLevel": 10}),
+                    ("NavRouteClear", {}), ("FSDJump", stop(3)))
+        result = self.page()
+        arrivals = [c for c in result["cards"] if c["category"] == "navigation"]
+        self.assertEqual(len(arrivals), 1)
+        card = arrivals[0]
+        self.assertEqual((card["title"], card["detail"], card["current"], card["total"]),
+                         ("Конечная точка достигнута", "C", 2, 2))
+        self.assertEqual(card["instrument"]["tone"], "success")
+        self.assertIn({"label":"Пройдено","value":"11 св. л."}, card["facts"])
+        self.assertEqual(result["dashboard"]["route"]["instrument"]["tone"], "success")
+        self.assertFalse(self.page()["cards"])
+
+    def test_interrupted_leg_manual_clear_and_replot(self):
+        stops = [{"StarSystem":"A","SystemAddress":1},{"StarSystem":"B","SystemAddress":2}]
+        plot = ("NavRoute", {"Route": stops})
+        self.append(plot, ("NavRouteClear", {}), plot)
+        self.assertFalse(any(c["title"] == "Маршрут отменён" for c in self.page()["cards"]))
+        self.append(("NavRouteClear", {}), ("Docked", stops[0]))
+        self.assertEqual(sum(c["title"] == "Маршрут отменён" for c in self.page()["cards"]), 1)
+        self.append(plot, ("StartJump", stops[1] | {"JumpType": "Hyperspace"}),
+                    ("NavRouteClear", {}), ("SupercruiseEntry", {}))
+        cards = self.page()["cards"]
+        self.assertTrue(any(c["title"] == "Прыжок прерван" for c in cards))
+        self.assertFalse(any(c["title"] == "Конечная точка достигнута" for c in cards))
 
     def test_cold_restart_replay_late_import_and_scope(self):
         self.assertFalse(self.initial["cards"])

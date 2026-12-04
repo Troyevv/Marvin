@@ -86,7 +86,7 @@ ColumnLayout {
             onClicked: panel.module(shell.moduleId, detail.ed ? !m.collecting : m.state !== "running")
         }
     }
-    ModuleInstrument { visible: !detail.desktop && shell.moduleId !== "codex"; module:detail.m; location:detail.projection.sections?.location?.value || ""; Layout.fillWidth:true }
+    ModuleInstrument { visible: !detail.desktop && shell.moduleId !== "codex"; module:detail.m;  Layout.fillWidth:true }
     Notice {
         visible: m.state !== "running" && shell.moduleId !== "codex"
         Layout.fillWidth: true
@@ -158,9 +158,17 @@ ColumnLayout {
         visible: active
         sourceComponent: ShipCard { ship: detail.observation("loadout") }
     }
+    Loader {
+        Layout.fillWidth: true; active: detail.ed && detail.tab === 1 && detail.canReadGame; visible: active
+        sourceComponent: ShipEquipment { groups: detail.observation("modules").groups || [] }
+    }
+    Loader {
+        Layout.fillWidth: true; active: detail.ed && detail.tab === 3 && detail.canReadGame; visible: active
+        sourceComponent: MissionDeck { missions: detail.observation("missions").missions || [] }
+    }
     RowLayout {visible:detail.ed && detail.tab===4;Layout.fillWidth:true
         Txt {text:"Период";color:Theme.muted}
-        Choice {model:["7 дней","30 дней"];onActivated:index=>{detail.period=index===0?7:30;detail.gameOffset=0;detail.readGame()}}
+        Choice {model:["7 дней","30 дней","Вся история"];currentIndex:[7,30,0].indexOf(detail.period);onActivated:index=>{detail.period=[7,30,0][index];detail.gameOffset=0;detail.readGame()}}
     }
     Repeater {
         model: (ed && tab<5) ? Pages.groups(shell.moduleId, detail.tab) : []
@@ -176,7 +184,7 @@ ColumnLayout {
                 ProviderSection {
                     required property var modelData
                     Layout.fillWidth: true
-                    Layout.fillHeight: true
+                    Layout.alignment: Qt.AlignTop
                     spec: modelData
                     observation: detail.observation(spec.id)
                     moduleEnabled: detail.ed ? !!detail.m.collecting : detail.m.state === "running"
@@ -191,6 +199,10 @@ ColumnLayout {
                 }
             }
         }
+    }
+    Loader {
+        Layout.fillWidth: true; active: detail.ed && detail.tab === 4 && detail.canReadGame; visible: active
+        sourceComponent: FlightSessions { rows: detail.observation("sessions").chart || []; activity: detail.observation("sessions").activity || [] }
     }
     RowLayout {visible:detail.ed && detail.tab<5 && (detail.gameOffset>0 || detail.projection.next_offset!=null)
         MarvinButton {text:"Назад";enabled:detail.gameOffset>0;onClicked:{detail.gameOffset=Math.max(0,detail.gameOffset-20);detail.readGame()}}

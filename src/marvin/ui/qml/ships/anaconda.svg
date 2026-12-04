@@ -1,7 +1,24 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 100">
-  <title>Anaconda</title>
-  <polygon points="64,3 67,3 74,14 81,36 87,45 91,62 88,69 94,78 86,85 80,82 76,95 64,95 52,95 48,82 42,85 34,78 40,69 37,62 41,45 47,36 54,14 61,3" fill="#28424a" stroke="#a9dad6" stroke-width="1.25" stroke-linejoin="round"/>
-  <path d="M64 6 L59 23 L61 81 L64 91 L67 81 L69 23 Z" fill="#46646c" stroke="#8eb9bc" stroke-width=".75"/>
-  <path d="M59 23 L36 78 L61 81 M69 23 L92 78 L67 81" fill="none" stroke="#719699" stroke-width=".85"/>
-  <path d="M64 12 l-3 9 3 3 3 -3z" fill="#f3c28b"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 270">
+  <title>Anaconda — надстройка, продольный корпус и кормовые гондолы</title>
+  <g stroke-linejoin="round" stroke-linecap="round">
+    <path d="M113 9 126 6 144 28 151 59 160 90 169 111 174 144 187 165 186 181 200 204 195 228 179 225 167 244 157 244 152 256 99 261 90 248 75 251 62 235 43 234 39 213 51 187 50 175 61 148 67 112 79 85 85 55 96 29Z" fill="#162d39" stroke="#99e5df" stroke-width="2.2"/>
+    <path d="M113 9 125 9 132 31 146 58 152 91 163 121 158 153 149 182 91 189 78 160 73 131 82 96 91 60 106 30Z" fill="#2e5260" stroke="#84bdc1"/>
+    <path d="m107 28 7-16 11-2 5 20-4 54-10 20-11-21Z" fill="#395e6a" stroke="#8bc3c6"/>
+    <path d="m95 48 10-14-3 48-12 21-9 7 8-35Zm39-14 10 23 8 39 8 17-11-9-14-22Z" fill="#456c77" stroke="#719aa8"/>
+    <path d="m85 107 18-19 10 18-4 42-10 19-16-15-7-21Zm49-22 20 21 10 20-5 21-15 17-13-18-6-41Z" fill="#213b4a" stroke="#81adb7"/>
+    <path d="m91 103 7-8-3 46-12-3Zm48-7 11 12 7 27-12 5Z" fill="#142d38" stroke="#79a7ae"/>
+    <path d="m103 157 11-31 12-1 15 29 3 21-12 13-29 2-7-17Z" fill="#52747d" stroke="#b6e2df" stroke-width="1.6"/>
+    <path d="m106 158 8-15 14-2 9 15-5 9-22 3Z" fill="#e9b981" stroke="#ffdca3"/>
+    <path d="m112 145 3 21m9-24 4 23" stroke="#405766" stroke-width="2"/>
+    <path d="m71 144 12 16 6 25-11 23-14 8-6-23 5-29Zm96-6 12 21 4 23-7 22-15-10-9-20Z" fill="#375966" stroke="#7eb1bc"/>
+    <path d="m58 180 7 27-6 22-13 1-4-16Zm124-7 13 28-2 20-13 1-5-16Z" fill="#142d39" stroke="#90b6bd"/>
+    <path d="m91 186 16 8 31-4 13-11 14 28-6 21-17 14-40 3-17-11-8-21Z" fill="#294653" stroke="#97c9cd"/>
+    <path d="m98 199 47-7 6 9-55 8Zm-1 15 55-8-1 9-51 8Zm6 15 44-8-4 10-37 6Z" fill="#142e39" stroke="#7399a4"/>
+    <g fill="#172e3c" stroke="#80aeba">
+      <path d="m65 219 11-14 9 16-6 25-10-6Zm97-5 10-17 9 14-4 24-10 5Z"/>
+      <path d="m99 243 18-3 2 14-17 3Zm26-4 19-3 4 13-20 4Z"/>
+    </g>
+    <path d="m47 225 10-2m15 14 5 3m26 12 11-2m16-2 13-2m23-14 7-4m8-12 9-1" fill="none" stroke="#a6f5e5" stroke-width="3"/>
+    <path d="m91 74 10-7m36-4 9 6m-63 50 10-4m51-6 11 5m-70 25 9 4m51-8 9-6m-91 40 11 13m90-20-6 16" fill="none" stroke="#7da6ab" stroke-width="1.5"/>
+  </g>
 </svg>

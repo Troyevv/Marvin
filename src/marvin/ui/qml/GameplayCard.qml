@@ -54,9 +54,9 @@ Rectangle {
                         font.letterSpacing: .7; color: card.dim; elide: Text.ElideRight; maximumLineCount: 1 }
                 }
                 RowLayout {
-                    visible: !!(card.hud.state || card.record.detail); Layout.fillWidth: true; spacing: 5
+                    visible: !!stateLabel.text; Layout.fillWidth: true; spacing: 5
                     Rectangle { width: 5; height: 5; rotation: card.hud.tone==="caution" ? 45 : 0; radius: card.hud.tone==="success" ? 3 : 0; color: card.ink }
-                    Txt { Layout.fillWidth:true; text: card.hud.state || card.record.detail || ""; color: Theme.text; size: 13; maximumLineCount: 2; elide: Text.ElideRight }
+                    Txt { id: stateLabel; Layout.fillWidth:true; text: card.hud.state !== card.record.title ? card.hud.state || card.record.detail || "" : card.record.detail !== card.hud.destination ? card.record.detail || "" : ""; color: Theme.text; size: 13; maximumLineCount: 2; elide: Text.ElideRight }
                 }
             }
         }

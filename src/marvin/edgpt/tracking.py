@@ -46,11 +46,16 @@ def invalidate_route(e, reason):
 
 
 def plot(e, d):
-    invalidate_route(e, "replaced" if e.action == "NavRoute" else "cleared")
+    previous = e.get("navigation", e.session, "route")
     revision = observation_id(e.row)
     if e.action == "NavRouteClear":
-        e.record("routes", {"revision_id": revision, "status": "cleared"}, revision)
+        if previous and previous["status"] not in {"arrived", "clear_pending"}:
+            e.put("navigation", {"status": "clear_pending"}, e.session, "route", merge=True)
         return
+    if previous:
+        invalidate_route(e, "replaced")
+    else:
+        e.remove("navigation", e.session, "target")
     stops = [
         select(stop, "StarSystem SystemAddress StarClass StarPos")
         for stop in records(d, "Route")
@@ -85,6 +90,33 @@ def plot(e, d):
     e.record("routes", route, revision)
 
 
+def address(stop):
+    return identifier(stop.get("SystemAddress")) if stop else None
+
+
+def route_signal(e, d):
+    route = e.get("navigation", e.session, "route")
+    if not route or route["status"] == "arrived":
+        return
+    if e.action == "FSDTarget":
+        left = d.get("RemainingJumpsInRoute")
+        if not route["stops"] and type(left) is int and left > 0 and address(d):
+            target = {"SystemAddress": address(d), "StarSystem": d.get("Name")}
+            update = {"target_leg": target}
+            if left == 1:
+                update["destination"] = target
+            if route.get("total_jumps") is None:
+                update.update(total_jumps=left, jump_index=0, remaining_jumps=left, flown_ly=0)
+            e.put("navigation", update, e.session, "route", merge=True)
+    elif e.action == "StartJump" and d.get("JumpType") == "Hyperspace" and address(d):
+        e.put("navigation", {"jump_target": address(d)}, e.session, "route", merge=True)
+    elif e.action in {"Docked", "SupercruiseEntry", "Shutdown", "SupercruiseExit"}:
+        if route["status"] == "clear_pending":
+            invalidate_route(e, "jump_interrupted" if route.get("jump_target") else "cleared")
+        elif route.get("jump_target"):
+            e.put("navigation", {"jump_target": None}, e.session, "route", merge=True)
+
+
 def travel(e, d, previous_system):
     route = e.get("navigation", e.session, "route")
     revision = route.get("revision_id")
@@ -100,19 +132,31 @@ def travel(e, d, previous_system):
             and isinstance(d.get("FuelLevel"), (int, float))):
         e.put("instruments", {"FuelLevel": d["FuelLevel"]}, key=e.ship, merge=True)
     jump.update(from_system=previous_system, ship_id=e.ship, revision_id=revision)
-    e.remove("navigation", e.session, "target")
+    target = e.get("navigation", e.session, "target")
+    if not target or address(target) == e.system:
+        e.remove("navigation", e.session, "target")
     index = route.get("jump_index")
+    if route.get("status") == "arrived":
+        if previous_system == e.system:
+            return
+        e.remove("navigation", e.session, "route")
+        jump["revision_id"] = None
+        revision = None
     if revision and type(index) is int:
         stops = route["stops"]
         step = index + 1
-        follows = (
-            step < len(stops)
-            and identifier(stops[index].get("SystemAddress")) == previous_system
-            and identifier(stops[step].get("SystemAddress")) == e.system
-            and e.ship == route["ship_id"]
-            and not d.get("Taxi")
-            and not d.get("Multicrew")
-        )
+        target = route.get("target_leg") or {}
+        planned = (step < len(stops) and address(stops[index]) == previous_system
+                   and address(stops[step]) == e.system)
+        # Journal-only archives often lack NavRoute.json. FSDTarget can advance
+        # to the *next* leg while the preceding hyperspace jump is in progress.
+        observed = not stops and e.system and e.system == (route.get("jump_target") or address(target))
+        follows = ((planned or observed) and previous_system != e.system
+                   and e.ship == route["ship_id"] and not d.get("Taxi") and not d.get("Multicrew"))
+        if previous_system == e.system:
+            return
+        if route.get("status") == "clear_pending" and e.system != address(route.get("destination")):
+            follows = False
         if follows:
             dist = d.get("JumpDist")
             flown = route.get("flown_ly")
@@ -122,21 +166,27 @@ def travel(e, d, previous_system):
                 else None
             )
             remaining = stops[step:]
+            arrived = e.system == address(route.get("destination"))
+            total = route["total_jumps"]
             result = {
                 "jump_index": step,
-                "total_jumps": len(stops) - 1,
-                "remaining_jumps": len(remaining) - 1,
-                "remaining_route_ly": length(remaining),
+                "total_jumps": total,
+                "remaining_jumps": 0 if arrived else max(0, total - step),
+                "remaining_route_ly": 0 if arrived else length(remaining),
                 "flown_ly": flown,
-                "status": "arrived" if len(remaining) == 1 else "en_route",
+                "status": "arrived" if arrived else "en_route",
+                "jump_target": None,
             }
-            a, b = coordinate(remaining[0]), coordinate(remaining[-1])
+            if type(d.get("FuelLevel")) in (int, float):
+                result["FuelLevel"] = d["FuelLevel"]
+            a, b = (coordinate(remaining[0]), coordinate(remaining[-1])) if remaining else (None, None)
             result["direct_to_destination_ly"] = math.dist(a, b) if a and b else None
             e.put("navigation", result, e.session, "route", merge=True)
-            jump.update(result)
+            jump.update(result, destination=route.get("destination"))
         else:
             jump["status"] = "off_route"
-            invalidate_route(e, "off_route")
+            reason = "cleared" if route.get("status") == "clear_pending" else "off_route"
+            invalidate_route(e, reason)
     e.record("jumps", jump, revision or "")
 
 

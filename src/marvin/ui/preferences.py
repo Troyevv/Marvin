@@ -1,7 +1,7 @@
 """Local, versioned presentation preferences. Never stores session grants or secrets."""
 
 from typing import Literal
-from pydantic import Field
+from pydantic import Field, model_validator
 from marvin.core.config import Model
 
 
@@ -10,6 +10,15 @@ class Preferences(Model):
     gameplayEnabled: bool = True
     gameplayQuiet: bool = False
     gameplaySeconds: Literal[3, 5, 10] = 5
+    gameplayInherit: bool = True
+
+    @model_validator(mode="before")
+    @classmethod
+    def preserve_old_hud_position(cls, values):
+        if isinstance(values, dict) and "gameplayInherit" not in values and values.get("gameplayAnchor", 2) != 2:
+            return dict(values, gameplayInherit=False)
+        return values
+
     gameplayAnchor: int = Field(2, ge=0, le=8)
     gameplayFuel: int = Field(2, ge=1, le=10)
     gameplayHull: int = Field(40, ge=10, le=90)

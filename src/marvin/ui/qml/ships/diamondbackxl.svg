@@ -1,7 +1,32 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 100">
   <title>Diamondback Explorer</title>
-  <polygon points="64,6 69,6 80,22 82,38 97,44 102,65 95,77 90,66 85,70 78,93 64,93 50,93 43,70 38,66 33,77 26,65 31,44 46,38 48,22 59,6" fill="#28424a" stroke="#a9dad6" stroke-width="1.25" stroke-linejoin="round"/>
-  <path d="M64 9 L59 26 L61 79 L64 89 L67 79 L69 26 Z" fill="#46646c" stroke="#8eb9bc" stroke-width=".75"/>
-  <path d="M59 26 L28 65 L61 79 M69 26 L100 65 L67 79" fill="none" stroke="#719699" stroke-width=".85"/>
-  <path d="M64 15 l-3 9 3 3 3 -3z" fill="#f3c28b"/>
+  <defs><clipPath id="hull"><polygon points="64,6 69,6 80,22 82,38 97,44 102,65 95,77 90,66 85,70 78,93 64,93 50,93 43,70 38,66 33,77 26,65 31,44 46,38 48,22 59,6"/></clipPath></defs>
+  <polygon points="64,6 69,6 80,22 82,38 97,44 102,65 95,77 90,66 85,70 78,93 64,93 50,93 43,70 38,66 33,77 26,65 31,44 46,38 48,22 59,6" fill="#203a47" stroke="#a3d9d4" stroke-width="1.15" stroke-linejoin="round"/>
+  <g clip-path="url(#hull)" stroke-linejoin="round">
+    <polygon points="61.4,13.8 54.9,16.9 49.0,27.7 49.2,31.2 57.0,28.2" fill="#294854" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="59.7,33.0 51.0,36.0 33.3,48.6 34.0,52.1 49.6,49.1" fill="#294854" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="55.2,53.9 37.7,56.9 30.8,66.9 34.0,70.4 48.6,67.3" fill="#294854" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="55.5,72.1 40.6,75.2 48.1,80.8 49.7,84.3 56.6,81.3" fill="#294854" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="50.0,45.1 39.5,46.4 38.5,48.2 49.5,47.4" fill="#142e39" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="49.4,51.6 38.4,52.8 37.4,54.6 48.8,53.9" fill="#142e39" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="48.7,58.0 37.3,59.2 36.2,61.1 48.1,60.3" fill="#142e39" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="48.1,64.5 36.6,65.7 36.6,67.5 48.1,66.7" fill="#142e39" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="59.9,77.3 50.5,73.9 56.9,86.9 60.5,88.6" fill="#172e39" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="60.0,86.1 57.3,85.3 57.5,86.9 60.1,87.9" fill="#94d5d0" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="52.7,77.3 38.1,73.9 50.8,86.9 54.7,88.6" fill="#172e39" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="53.9,86.1 51.1,85.3 51.5,86.9 54.2,87.9" fill="#94d5d0" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="66.6,13.8 73.1,16.9 79.0,27.7 78.8,31.2 71.0,28.2" fill="#385969" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="68.3,33.0 77.0,36.0 94.7,48.6 94.0,52.1 78.4,49.1" fill="#385969" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="72.8,53.9 90.3,56.9 97.2,66.9 94.0,70.4 79.4,67.3" fill="#385969" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="72.5,72.1 87.4,75.2 79.9,80.8 78.3,84.3 71.4,81.3" fill="#385969" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="78.0,45.1 88.5,46.4 89.5,48.2 78.5,47.4" fill="#142e39" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="78.6,51.6 89.6,52.8 90.6,54.6 79.2,53.9" fill="#142e39" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="79.3,58.0 90.7,59.2 91.8,61.1 79.9,60.3" fill="#142e39" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="79.9,64.5 91.4,65.7 91.4,67.5 79.9,66.7" fill="#142e39" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="68.1,77.3 77.5,73.9 71.1,86.9 67.5,88.6" fill="#172e39" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="68.0,86.1 70.7,85.3 70.5,86.9 67.9,87.9" fill="#94d5d0" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="75.3,77.3 89.9,73.9 77.2,86.9 73.3,88.6" fill="#172e39" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="74.1,86.1 76.9,85.3 76.5,86.9 73.8,87.9" fill="#94d5d0" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="59.9,30.4 61.6,23.4 66.3,23.4 68.1,30.4 64.0,33.4" fill="#b79c74" stroke="#f2d29f" stroke-width="0.48"/>
+  </g>
 </svg>

@@ -1,10 +1,11 @@
 """EDGPT domain reducers. Values in the archive always retain their original JSON."""
 
 import json
+from datetime import datetime, timedelta
 
 from .domains import combat_exploration, economy_navigation, special_mechanics
 from .equipment import engineering, inventory, ships
-from .tracking import progress
+from .tracking import progress, route_signal
 from .values import dump, identifier, records, select
 
 
@@ -196,9 +197,17 @@ def missions(e, d):
                             },
                             key,
                         )
+                    observed = select(entry, "Name Expires PassengerMission")
+                    remaining = entry.get("Expires")
+                    if type(remaining) is int and remaining > 0 and e.row["source_time"]:
+                        try:
+                            observed["Expiry"] = (datetime.fromisoformat(e.row["source_time"]) +
+                                                  timedelta(seconds=remaining)).isoformat()
+                        except (ValueError, OverflowError):
+                            pass
                     e.put(
                         "missions",
-                        select(entry, "Name Expires PassengerMission")
+                        observed
                         | {"status": status},
                         key=key,
                         merge=True,
@@ -289,6 +298,7 @@ def reduce_event(e, d):
             if isinstance(values, dict):
                 e.put("statistics", values, key=identifier(name))
     elif a in {"Shutdown", "ClearSavedGame"}:
+        route_signal(e, d)
         e.record("sessions", {"closed": True}, significant=True)
         e.end_session()
         return

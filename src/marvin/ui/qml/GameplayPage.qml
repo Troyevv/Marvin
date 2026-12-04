@@ -73,12 +73,28 @@ ColumnLayout {
         Txt { text: "Длительность показа"; strong: true }
         RowLayout { Repeater { model: [3,5,10]; MarvinButton { required property int modelData; text: modelData + " с"
             selected: panel.preferences.gameplaySeconds === modelData; onClicked: panel.preference("gameplaySeconds", modelData) } } }
-        Txt { text: "Положение на экране"; strong: true }
-        GridLayout { columns: 3; columnSpacing: 4; rowSpacing: 4
-            Repeater { model: ["↖","↑","↗","←","●","→","↙","↓","↘"]
-                MarvinButton { required property int index; required property string modelData; text: modelData
-                    Accessible.name: ["Слева сверху","Сверху","Справа сверху","Слева","В центре","Справа","Слева снизу","Снизу","Справа снизу"][index]
-                    selected: panel.preferences.gameplayAnchor === index; onClicked: panel.preference("gameplayAnchor", index) }
+        Card {
+            Layout.fillWidth: true; pad: 14
+            SectionTitle { title: "Положение игрового HUD"; glyph: "desktop" }
+            RowLayout {
+                Layout.fillWidth: true; spacing: 14
+                Rectangle {
+                    id: preview; implicitWidth: 126; implicitHeight: 72; radius: 5
+                    color: Theme.bg; border.color: Theme.border
+                    readonly property int corner: panel.preferences.gameplayInherit ? panel.preferences.anchor : panel.preferences.gameplayAnchor
+                    Tile { anchors.centerIn: parent; glyph: "rocket-launch"; implicitHeight: 28; implicitWidth: 28; opacity: .45 }
+                    Rectangle { width: 32; height: 12; radius: 2; color: Theme.blue
+                        x: 5 + (preview.width - width - 10)*(preview.corner % 3)/2
+                        y: 5 + (preview.height - height - 10)*Math.floor(preview.corner/3)/2 }
+                }
+                Choice {
+                    id: cornerChoice; Layout.fillWidth: true; objectName: "gameplayCorner"
+                    readonly property var anchorsList: [-1,0,2,6,8]
+                    model: ["Как у уведомлений Marvin","Слева сверху","Справа сверху","Слева снизу","Справа снизу"]
+                    currentIndex: panel.preferences.gameplayInherit ? 0 : anchorsList.indexOf(panel.preferences.gameplayAnchor)
+                    displayText: currentIndex < 0 ? "Сохранённая позиция" : model[Math.max(0,currentIndex)]
+                    onActivated: index => panel.preference("gameplayCorner", anchorsList[index])
+                }
             }
         }
         Txt { text: "Пороги предупреждений"; strong: true }

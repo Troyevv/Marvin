@@ -49,7 +49,7 @@ from marvin.version import application_version
 from .formatting import display_number, dot_response_blocks, response_blocks, response_text, GRANT_LABELS, markdown_blocks, history_rows, module_rows
 from .identity import ASSETS, contours
 from .hotkey import EmergencyKey
-from .placement import defer_update_panel, anchor_point, display_keys, foreground_screen, notification_point
+from .placement import defer_update_panel, anchor_point, display_keys, foreground_screen, game_client_area, notification_point
 from .preferences import Preferences
 from .gameplay import Gameplay
 from .vision_probe import render_challenge
@@ -1493,7 +1493,12 @@ class RuntimePanel(QObject):
     @Slot(str, "QVariant")
     def preference(self, key, value):
         try:
-            updated = Preferences.model_validate(self.prefs.model_dump() | {key: value})
+            changes = {key: value}
+            if key == "gameplayCorner":
+                changes = {"gameplayInherit": value == -1}
+                if value != -1:
+                    changes["gameplayAnchor"] = value
+            updated = Preferences.model_validate(self.prefs.model_dump() | changes)
         except ValueError:
             self.error("Проверьте значение параметра оформления.")
             return
@@ -1711,7 +1716,7 @@ class RuntimePanel(QObject):
         if self.notice_area is None:
             return
         occupied = self.overlay.geometry() if self.overlay.isVisible() and self.overlay.screen() == self.notification.screen() else None
-        anchor = self.prefs.gameplayAnchor if self.notification.property("isGame") else self.prefs.anchor
+        anchor = self.prefs.gameplayAnchor if self.notification.property("isGame") and not self.prefs.gameplayInherit else self.prefs.anchor
         point = notification_point(self.notice_area, self.notification.size(), anchor, occupied)
         if self.notification.position() != point:
             self.notification.setPosition(point)
@@ -1748,7 +1753,14 @@ class RuntimePanel(QObject):
         available_width = max(1, area.width() - 2 * margin)
         width = self.widthForAnswer(self.message, self.prefs.widthMode, self.prefs.width, self.prefs.font, available_width)
         notice_screen = self.popup_screen(self.notice_display)
-        self.notice_area = self.work_rect(notice_screen)
+        game_area = game_client_area(self.app) if self.notification.property("isGame") else None
+        if game_area:
+            notice_screen, bounds = game_area
+            self.notice_area = bounds.intersected(self.work_rect(notice_screen))
+            inset = min(self.prefs.offset, self.notice_area.width() // 8, self.notice_area.height() // 8)
+            self.notice_area = bounds.adjusted(inset, inset, -inset, -inset).intersected(self.work_rect(notice_screen))
+        else:
+            self.notice_area = self.work_rect(notice_screen)
         self.notification.setProperty("availableWidth", self.notice_area.width())
         self.overlay.setProperty("availableHeight", cap)
         self.overlay.setProperty("targetWidth", width)

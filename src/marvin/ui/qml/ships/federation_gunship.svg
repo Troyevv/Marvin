@@ -1,7 +1,26 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 100">
   <title>Federal Gunship</title>
-  <polygon points="64,8 73,8 85,23 87,41 98,47 100,66 95,74 90,72 89,89 77,92 64,92 51,92 39,89 38,72 33,74 28,66 30,47 41,41 43,23 55,8" fill="#28424a" stroke="#a9dad6" stroke-width="1.25" stroke-linejoin="round"/>
-  <path d="M64 11 L59 28 L61 78 L64 88 L67 78 L69 28 Z" fill="#46646c" stroke="#8eb9bc" stroke-width=".75"/>
-  <path d="M59 28 L30 66 L61 78 M69 28 L98 66 L67 78" fill="none" stroke="#719699" stroke-width=".85"/>
-  <path d="M64 17 l-3 9 3 3 3 -3z" fill="#f3c28b"/>
+  <defs><clipPath id="hull"><polygon points="64,8 73,8 85,23 87,41 98,47 100,66 95,74 90,72 89,89 77,92 64,92 51,92 39,89 38,72 33,74 28,66 30,47 41,41 43,23 55,8"/></clipPath></defs>
+  <polygon points="64,8 73,8 85,23 87,41 98,47 100,66 95,74 90,72 89,89 77,92 64,92 51,92 39,89 38,72 33,74 28,66 30,47 41,41 43,23 55,8" fill="#203a47" stroke="#a3d9d4" stroke-width="1.15" stroke-linejoin="round"/>
+  <g clip-path="url(#hull)" stroke-linejoin="round">
+    <polygon points="60.2,15.6 51.3,18.5 44.5,29.0 45.0,32.4 54.9,29.4" fill="#294854" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="58.4,34.0 47.5,37.0 33.2,49.2 34.3,52.5 49.6,49.6" fill="#294854" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="55.3,54.2 38.4,57.1 32.0,66.8 35.3,70.2 49.2,67.2" fill="#294854" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="55.9,71.8 45.1,74.8 41.0,80.2 42.2,83.6 53.3,80.7" fill="#294854" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="53.9,41.6 37.4,56.7 34.3,70.2 42.4,66.0" fill="#172f3b" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="58.3,76.9 51.2,73.5 52.7,86.1 58.2,87.8" fill="#172e39" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="57.7,85.4 53.6,84.5 53.7,86.1 57.7,87.0" fill="#94d5d0" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="48.6,76.9 39.3,73.5 43.1,86.1 48.7,87.8" fill="#172e39" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="48.1,85.4 44.0,84.5 44.1,86.1 48.2,87.0" fill="#94d5d0" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="67.8,15.6 76.7,18.5 83.5,29.0 83.0,32.4 73.1,29.4" fill="#385969" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="69.6,34.0 80.5,37.0 94.8,49.2 93.7,52.5 78.4,49.6" fill="#385969" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="72.7,54.2 89.6,57.1 96.0,66.8 92.7,70.2 78.8,67.2" fill="#385969" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="72.1,71.8 82.9,74.8 87.0,80.2 85.8,83.6 74.7,80.7" fill="#385969" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="74.1,41.6 90.6,56.7 93.7,70.2 85.6,66.0" fill="#172f3b" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="69.7,76.9 76.8,73.5 75.3,86.1 69.8,87.8" fill="#172e39" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="70.3,85.4 74.4,84.5 74.3,86.1 70.3,87.0" fill="#94d5d0" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="79.4,76.9 88.7,73.5 84.9,86.1 79.3,87.8" fill="#172e39" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="79.9,85.4 84.0,84.5 83.9,86.1 79.8,87.0" fill="#94d5d0" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="58.7,31.5 60.8,24.8 67.0,24.8 69.3,31.5 64.0,34.5" fill="#b79c74" stroke="#f2d29f" stroke-width="0.48"/>
+  </g>
 </svg>

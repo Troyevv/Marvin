@@ -68,6 +68,10 @@ def mission_name(d):
     if local:
         return local
     tokens = str(d.get("Name") or "").strip("$;").casefold().split("_")
+    if "massacrewing" in tokens:
+        return "Боевое задание крыла"
+    if "conflict" in tokens and "war" in tokens:
+        return "Бой в зоне конфликта"
     return next((MISSION_KINDS[t] for t in tokens if t in MISSION_KINDS), "")
 
 

@@ -73,7 +73,7 @@ def operate(channel, access, profile, focus, shutdown, token, opened=None):
             # The Start menu contains real installed application shortcuts and is outside Marvin's profile.
             folder = Path(os.environ["APPDATA"]) / "Microsoft/Windows/Start Menu"
             panel.request("file_folder", {"path":str(folder)}, trusted=True)
-            wait("область меню Пуск", lambda: any(m.get("file_scopes") for m in panel.snapshot["modules"]))
+            wait("область меню Пуск", lambda: any(m.get("file_scopes") for m in panel.snapshot.get("modules",[])))
             wait("телеметрия дисков", lambda: panel.hardware.get("disks"))
         for theme in ("marvin", "covas"):
             panel.preference("assistant", theme)
@@ -106,6 +106,10 @@ def operate(channel, access, profile, focus, shutdown, token, opened=None):
                                 assert result["items"][0]["path"] in labels(browser)
                             proof[category] = len(result["items"])
                     if module == "edgpt" and journal and tab <= 5:
+                        if tab == 4:
+                            # The preserved archive may predate both short period presets.
+                            detail.setProperty("period", 0)
+                            detail.readGame()
                         wait("проекция " + str(tab), lambda: bool(data(detail,"projection").get("stats"))
                              if tab == 5 else data(detail,"projection").get("state") == "ready")
                         projection = data(detail,"projection")
@@ -122,6 +126,25 @@ def operate(channel, access, profile, focus, shutdown, token, opened=None):
                             assert actual and actual in labels(detail), ("projection not painted", tab)
                             proof["game_tab_" + str(tab)] = projection["revision"]
                     capture(f"{theme}-{module}-{tab}")
+                    if module == "edgpt" and journal:
+                        scroll = visual_item(w, "pageScroll")
+                        for width, height in ((1090, 780), (1440, 1000)):
+                            w.resize(width, height)
+                            spin(.15)
+                            if tab == 7:
+                                flight = visual_item(w, "gameplayPage")
+                                for section in (0, 1, 2):
+                                    flight.setProperty("section", section)
+                                    spin(.2)
+                                    scroll.setProperty("contentY", min(max(0, scroll.property("contentHeight")-scroll.height()),
+                                        max(0, scroll.property("contentY")+flight.mapToScene(QPointF(0,0)).y()-88)))
+                                    capture(f"{theme}-flight-{section}-{width}")
+                            else:
+                                capture(f"{theme}-page-{tab}-{width}")
+                                if tab in (0, 1, 2, 4):
+                                    scroll.setProperty("contentY", min(max(0,scroll.property("contentHeight")-scroll.height()),scroll.property("contentY")+height*.65))
+                                    capture(f"{theme}-details-{tab}-{width}")
+                            scroll.setProperty("contentY",0)
             w.go("settings", "", 1)
             spin(.2)
             heading = visual_item(w, "fileScopeHeading")

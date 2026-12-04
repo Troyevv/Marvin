@@ -25,15 +25,20 @@ Rectangle {
         required property string label
         required property string reading
         property var percent
+        property color tone: card.ink
+        property string glyph: ""
         Layout.fillWidth: true
         spacing: 3
-        Txt { Layout.fillWidth: true; text: parent.label; size: 12; color: Theme.muted }
+        RowLayout { Layout.fillWidth: true
+            Glyph { symbol: parent.parent.glyph; visible: !!symbol; color: parent.parent.tone; implicitWidth: 15; implicitHeight: 15 }
+            Txt { Layout.fillWidth: true; text: parent.parent.label; size: 12; color: Theme.muted }
+        }
         Txt { Layout.fillWidth: true; text: parent.reading; size: 17; strong: true }
         Bar {
             Layout.fillWidth: true
             visible: typeof parent.percent === "number"
             value: visible ? parent.percent : 0
-            ink: card.ink
+            ink: parent.tone
             implicitHeight: 3
         }
     }
@@ -90,11 +95,11 @@ Rectangle {
             GridLayout {
                 columns: 2; columnSpacing: 18; rowSpacing: 10
                 uniformCellWidths: true; Layout.fillWidth: true
-                Gauge { label: "Корпус"; reading: card.measurement(card.ship.hull, " %", 0); percent: card.ship.hull }
-                Gauge { label: "Щиты"; reading: card.ship.shields || "Нет показания" }
-                Gauge { label: "Основной бак"; reading: card.capacity(card.ship.fuel, card.ship.fuel_capacity)
+                Gauge { label: "Корпус"; glyph: "shield"; tone: card.ship.hull != null && card.ship.hull < 40 ? Theme.danger : Theme.green; reading: card.measurement(card.ship.hull, " %", 0); percent: card.ship.hull }
+                Gauge { label: "Щиты"; glyph: "shield-check"; tone: card.ship.shields === "Подняты" ? Theme.green : card.ship.shields === "Опущены" ? Theme.amber : Theme.muted; reading: card.ship.shields || "Нет показания" }
+                Gauge { label: "Основной бак"; glyph: "gas-pump"; reading: card.capacity(card.ship.fuel, card.ship.fuel_capacity)
                     percent: typeof card.ship.fuel === "number" && card.ship.fuel_capacity > 0 ? 100*card.ship.fuel/card.ship.fuel_capacity : null }
-                Gauge { label: "Грузовой отсек"; reading: card.capacity(card.ship.cargo, card.ship.cargo_capacity)
+                Gauge { label: "Грузовой отсек"; glyph: "package"; reading: card.capacity(card.ship.cargo, card.ship.cargo_capacity)
                     percent: typeof card.ship.cargo === "number" && card.ship.cargo_capacity > 0 ? 100*card.ship.cargo/card.ship.cargo_capacity : null }
                 Gauge { label: "Макс. дальность прыжка"; reading: card.measurement(card.ship.jump, " св. л.", 2) }
                 Gauge { label: "Масса без груза"; reading: card.measurement(card.ship.mass, " т", 1) }

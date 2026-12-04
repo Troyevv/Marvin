@@ -1,0 +1,49 @@
+import QtQuick
+import QtQuick.Layouts
+
+ColumnLayout {
+    id: deck
+    required property var missions
+    SectionTitle { title: "Активные миссии"; glyph: "flag"; Layout.fillWidth: true }
+    Txt { visible: !deck.missions.length; color: Theme.muted; text: "В доступном журнале нет наблюдаемых активных миссий" }
+    GridLayout {
+        Layout.fillWidth: true; columns: deck.width > 750 ? 2 : 1; uniformCellWidths: true; columnSpacing: 10; rowSpacing: 10
+        Repeater {
+            model: deck.missions
+            Card {
+                id: contract
+                required property var modelData
+                readonly property color accent: modelData.status === "Готова к сдаче" ? Theme.green :
+                    modelData.icon === "crosshair" ? Theme.amber : Theme.blue
+                Layout.fillWidth: true; Layout.alignment: Qt.AlignTop; pad: 14; spacing: 8
+                border.color: Qt.tint(Theme.border, Qt.rgba(accent.r,accent.g,accent.b,.25))
+                RowLayout {
+                    Layout.fillWidth: true
+                    Tile { glyph: contract.modelData.icon; ink: contract.accent; implicitWidth: 38; implicitHeight: 38 }
+                    ColumnLayout {
+                        Layout.fillWidth: true; spacing: 2
+                        Txt { text: contract.modelData.category.toUpperCase(); font.letterSpacing: .8; size: 11; color: contract.accent }
+                        Txt { text: contract.modelData.title; strong: true; size: 17; Layout.fillWidth: true }
+                    }
+                    Badge { text: contract.modelData.status; ink: contract.accent }
+                }
+                Txt { text: contract.modelData.goal || ""; visible: !!text; Layout.fillWidth: true; color: Theme.muted }
+                RowLayout { visible: !!(contract.modelData.system || contract.modelData.station)
+                    Glyph { symbol: "planet"; color: Theme.blue; implicitWidth: 15; implicitHeight: 15 }
+                    Txt { Layout.fillWidth: true; text: [contract.modelData.system, contract.modelData.station].filter(Boolean).join(" · ") } }
+                RowLayout { visible: contract.modelData.percent != null; Layout.fillWidth: true
+                    Bar { Layout.fillWidth: true; value: contract.modelData.percent || 0; ink: contract.accent }
+                    Txt { text: contract.modelData.progress || ""; size: 13; strong: true } }
+                RowLayout { visible: !!(contract.modelData.deadline || contract.modelData.reward); Layout.fillWidth: true
+                    Glyph { visible: !!contract.modelData.deadline; symbol: "timer"; implicitWidth: 16; implicitHeight: 16 }
+                    Txt { Layout.fillWidth: true; size: 13; color: Theme.muted
+                        text: contract.modelData.remaining ?
+                            (contract.modelData.historical ? "На момент наблюдения · " : "Осталось ") + contract.modelData.remaining :
+                            contract.modelData.deadline || "" }
+                    Glyph { visible: !!contract.modelData.reward; symbol: "coins"; color: Theme.amber; implicitWidth: 16; implicitHeight: 16 }
+                    Txt { text: contract.modelData.reward || ""; color: Theme.amber; strong: true; size: 14 }
+                }
+            }
+        }
+    }
+}

@@ -5,7 +5,7 @@ from collections import Counter
 from .tracking import invalidate_route
 from .values import identifier, records, select
 
-MODULE_FIELDS = "Slot Item On Priority Health Value AmmoInClip AmmoInHopper Engineering"
+MODULE_FIELDS = "Slot Item Item_Localised On Priority Health Value AmmoInClip AmmoInHopper Engineering"
 MICRO = ("Items", "Components", "Consumables", "Data")
 MATERIALS = ("Raw", "Manufactured", "Encoded")
 
@@ -59,6 +59,11 @@ def ships(e, d):
                 "Ship ShipType ShipName ShipIdent HullValue ModulesValue HullHealth UnladenMass "
                 "FuelCapacity MaxJumpRange Rebuy CargoCapacity",
             )
+            if a == "Loadout":
+                previous_ship = e.get("ships", key=e.ship)
+                for field in ("Ship", "ShipName", "ShipIdent"):
+                    if field not in info and field in previous_ship:
+                        info[field] = previous_ship[field]
             e.put("ships", info, key=e.ship, merge=a != "Loadout")
             if a == "LoadGame" and isinstance(d.get("FuelLevel"), (int, float)):
                 e.put("instruments", {"FuelLevel": d["FuelLevel"]}, key=e.ship, merge=True)
@@ -137,11 +142,9 @@ def ships(e, d):
     elif a == "SetUserShipName":
         ship = identifier(d.get("ShipID"))
         if ship:
-            e.put(
-                "ships",
-                e.get("ships", key=ship) | select(d, "UserShipName UserShipId"),
-                key=ship,
-            )
+            names = {key: d[src] for src, key in (("UserShipName", "ShipName"), ("UserShipId", "ShipIdent"))
+                     if src in d}
+            e.put("ships", names, key=ship, merge=True)
     target = identifier(d.get("ShipID", e.ship))
     if target is None:
         return
@@ -270,7 +273,9 @@ def snapshot(e, container, items):
             "INSERT INTO stock VALUES(?,?,?,?,?,0,?)",
             (*e.base, container, name, count, e.seq),
         )
-    e.put("stock_snapshot", {"items": len(counts)}, key=container)
+    labels = {i["Name"].casefold(): i["Name_Localised"] for i in items
+              if isinstance(i.get("Name"), str) and isinstance(i.get("Name_Localised"), str)}
+    e.put("stock_snapshot", {"items": len(counts), "localised": labels}, key=container)
     e.record("inventory", {"counts": dict(counts), "snapshot_seq": e.seq}, container)
 
 

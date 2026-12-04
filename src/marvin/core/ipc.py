@@ -188,7 +188,7 @@ class GameProjection(RetryComponent):
     material_type: Literal["", "Raw", "Manufactured", "Encoded"] = ""
     tab: int = Field(ge=0, le=5)
     offset: int = Field(0, ge=0, le=100000)
-    period: Literal[7,30] = 7
+    period: Literal[0,7,30] = 7
 
 
 class CleanupTargets(RetryComponent):

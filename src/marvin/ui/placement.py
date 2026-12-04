@@ -63,6 +63,39 @@ def foreground_screen(app):
     return focus.screen() if focus else None
 
 
+def game_client_area(app):
+    if sys.platform != "win32" or app.platformName() != "windows":
+        return None
+    import psutil
+    import pywintypes
+    import win32api
+    import win32gui
+    import win32process
+
+    try:
+        window = win32gui.GetForegroundWindow()
+        if not window or win32gui.IsIconic(window):
+            return None
+        process = psutil.Process(win32process.GetWindowThreadProcessId(window)[1])
+        if process.name().casefold() not in {"elitedangerous64.exe", "elitedangerous.exe"}:
+            return None
+        monitor = win32api.GetMonitorInfo(win32api.MonitorFromWindow(window, 2))
+        screen = screen_for_monitor(app.screens(), monitor)
+        if screen:
+            left, top = win32gui.ClientToScreen(window, (0, 0))
+            _, _, width, height = win32gui.GetClientRect(window)
+            ratio = screen.devicePixelRatio()
+            origin = screen.geometry().topLeft()
+            bounds = QRect(origin.x() + round((left-monitor["Monitor"][0])/ratio),
+                           origin.y() + round((top-monitor["Monitor"][1])/ratio),
+                           round(width/ratio), round(height/ratio)).intersected(screen.availableGeometry())
+            if not bounds.isEmpty():
+                return screen, bounds
+    except (pywintypes.error, psutil.Error):
+        pass
+    return None
+
+
 def anchor_point(area, size, anchor):
     row, col = divmod(anchor, 3)
     return area.topLeft() + QPoint(max(0, area.width() - size.width()) * col // 2,

@@ -7,6 +7,8 @@ from datetime import UTC, datetime, timedelta
 from .live_cards import number
 from .player_labels import material, mission_goal, mission_name, utc_time
 from .queries import latest_scope
+from .outfitting import catalogue, display_module, GROUPS
+from .ranks import rank_name
 
 SHIPS = json.loads(files("marvin.edgpt").joinpath("locales/ships.json").read_text(encoding="utf-8"))
 SIZE = 20
@@ -15,6 +17,55 @@ CATEGORIES = {
     "Manufactured": "Промышленные",
     "Encoded": "Закодированные",
 }
+
+
+def local_time(stamp):
+    try:
+        return datetime.fromisoformat(stamp).astimezone().strftime("%d.%m.%Y · %H:%M")
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def duration(seconds):
+    if seconds is None:
+        return "Длительность неизвестна"
+    minutes = int(seconds) // 60
+    if not minutes:
+        return "< 1 мин" if seconds else "0 мин"
+    return f"{minutes // 60} ч {minutes % 60} мин" if minutes >= 60 else f"{minutes} мин"
+
+
+def observed_interval(begin, finish):
+    try:
+        first, last = datetime.fromisoformat(begin), datetime.fromisoformat(finish)
+        if first.tzinfo and last.tzinfo and last >= first:
+            return first, last
+    except (ValueError, TypeError, OverflowError):
+        pass
+    return None
+
+
+def observed_playtime(rows, start, end, active_session):
+    # Multiple imports can describe overlapping play. Count the union inside the selected period.
+    intervals = []
+    partial = False
+    for row in rows:
+        live = row["id"] == active_session and not row["closed"]
+        pair = observed_interval(row["begin"], end.isoformat() if live else row["finish"])
+        if not pair:
+            partial = True
+            continue
+        begin, finish = max(start, pair[0]), min(end, pair[1])
+        if finish >= begin:
+            intervals.append((begin, finish))
+        partial |= not (row["closed"] == 1 or live) or row["boundary"] not in ("Commander", "LoadGame", "NewCommander")
+    if not intervals:
+        return None, partial
+    seconds, until = 0, start
+    for begin, finish in sorted(intervals):
+        seconds += max(0, (finish - max(begin, until)).total_seconds())
+        until = max(until, finish)
+    return seconds, partial
 
 
 def project(game, tab, offset=0, period=7, query="", material_type=""):
@@ -72,24 +123,25 @@ def project(game, tab, offset=0, period=7, query="", material_type=""):
         if tab == 0:
             pilot = items("commander")
             location = first(pilot, "navigation", "location")
-            commander = first(pilot, "commander", "identity") or first(
-                pilot, "commander"
-            )
+            commander = first(pilot, "commander", "LoadGame") or first(pilot, "commander", "Commander")
             amounts = [r["value"] for r in pilot if r["kind"] == "balance"]
             missions = [
                 r
                 for r in items("missions")
-                if r["kind"] == "missions" and r["value"].get("status") == "active"
+                if r["kind"] == "missions" and r["value"].get("status") in {"active", "complete"}
             ]
             session = game.read_session_summary(db, c, scope, ctx["id"])
+            session_time = session["duration_seconds"]
+            boundaries = observed_interval(session["first"]["source_time"], session["last"]["source_time"])
+            shown_time = duration(session_time) if session_time is not None or not boundaries else (
+                "≥ " + duration((boundaries[1]-boundaries[0]).total_seconds()))
             sections.update(
                 location={
                     "value": location.get("StarSystem"),
-                    "subtitle": location.get("StationName")
-                    or location.get("Body")
-                    or "Последнее наблюдение журнала",
+                    "subtitle": next((v for v in (location.get("StationName"), location.get("Body"))
+                                      if v and v != location.get("StarSystem")), "Межзвёздная навигация"),
                 },
-                ship={"value": ship_name, "detail": ship.get("ShipIdent")},
+                ship={"value": model, "detail": " · ".join(dict.fromkeys(v for v in (callsign, ident) if v and v != model))},
                 credits={"value": number(amounts[0] if amounts else None, " CR")},
                 fuel={"value": number(fuel, " т")},
                 missionsCount={
@@ -97,50 +149,38 @@ def project(game, tab, offset=0, period=7, query="", material_type=""):
                     "detail": "Активные в журнале",
                 },
                 lastSession={
+                    "title": "Текущая сессия" if ctx["session_status"] == "open_observed" and env["collector"].get("game_running") is True else "Последняя сессия",
                     "stats": [
-                        number(session["duration_seconds"] / 60, " мин")
-                        if session["duration_seconds"] is not None
-                        else "—",
+                        shown_time,
                         number(session["known_net_credits"], " CR"),
                         str(session["changes"].get("jumps", 0)),
                     ],
                     "fields": fields(
-                        utc_time(session["first"]["source_time"]),
-                        str(session["observed_events"]),
-                        str(session["known_transactions"]),
-                        session["last"]["filename"],
+                        local_time(session["first"]["source_time"]),
+                        local_time(session["last"]["source_time"]),
                     ),
                 },
                 condition={
+                    "silhouette": symbol if symbol in SHIPS else "unknown", "model": model,
                     "fields": fields(
-                        hull_text, shield_text, number(fuel, " т")
+                        hull_text, shield_text, number(fuel, " т"), number(instruments.get("Cargo"), " т")
                     )
                 },
             )
+            capacity = ship.get("FuelCapacity")
+            capacity = capacity.get("Main") if isinstance(capacity, dict) else capacity
+            if type(fuel) in (float, int) and type(capacity) in (int, float) and capacity > 0:
+                sections["condition"]["fields"][2].update(text=number(fuel) + " / " + number(capacity, " т"), percent=100 * fuel / capacity)
+            cargo_used, cargo_max = instruments.get("Cargo"), ship.get("CargoCapacity")
+            if type(cargo_used) in (int, float) and type(cargo_max) in (int, float) and cargo_max > 0:
+                sections["condition"]["fields"][3].update(text=number(cargo_used) + " / " + number(cargo_max, " т"), percent=100*cargo_used/cargo_max)
             if type(hull) in (float, int):
                 sections["condition"]["fields"][0]["percent"] = hull * 100
-            counts = dict(
-                db.execute(
-                    "SELECT section, count(*) FROM entities WHERE edition=? AND scope=? GROUP BY section",
-                    (c["active"], scope),
-                )
-            )
-            coverage = []
-            for group in (
-                ("fleet",),
-                ("engineers",),
-                ("surveys", "codex"),
-                ("biology",),
-                ("carrier",),
-                ("powerplay",),
-            ):
-                count = sum(counts.get(kind, 0) for kind in group)
-                coverage.append(
-                    {
-                        "detail": number(count),
-                        "foot": "Записи журнала" if count else "Нет наблюдений",
-                    }
-                )
+            ranks = first(pilot, "commander", "Rank")
+            progress = first(pilot, "commander", "Progress")
+            coverage = [{"detail": rank_name(career, ranks[career]) if career in ranks else "Нет наблюдения",
+                         "foot": number(progress[career], " %") if career in progress else "Звание"}
+                        for career in ("Combat", "Trade", "Explore", "Exobiologist", "Empire", "Federation")]
             sections["commander"] = {
                 "cards": coverage,
                 "title": commander.get("Commander")
@@ -160,24 +200,20 @@ def project(game, tab, offset=0, period=7, query="", material_type=""):
                 "cargo_capacity": ship.get("CargoCapacity"), "mass": ship.get("UnladenMass"),
             }
             modules = [r["value"] for r in ship_rows if r["kind"] == "modules"]
-            sections["modules"] = {
-                "rows": [
-                    [
-                        m.get("Item_Localised") or m.get("Item") or "Модуль",
-                        m.get("Slot") or "—",
-                        (m.get("Engineering") or {}).get("BlueprintName") or "—",
-                        number(m["Health"] * 100, " %")
-                        if isinstance(m.get("Health"), (int, float))
-                        else "—",
-                    ]
-                    for m in page(modules)
-                ]
-            }
-            fleet = [r["value"] for r in items("fleet") if r["kind"] == "fleet"]
+            fitted = [display_module(m) for m in modules]
+            sections["modules"] = {"groups": [
+                {"title": title, "icon": glyph, "items": [m for m in fitted if m["group"] == key]}
+                for key, (title, glyph) in GROUPS.items() if any(m["group"] == key for m in fitted)
+            ]}
+            fleet_rows = items("fleet")
+            fleet = [r["value"] for r in fleet_rows if r["kind"] == "fleet"]
+            snapshot = first(fleet_rows, "fleet_snapshot")
             sections["fleet"] = {
+                "subtitle": ("Кораблей на хранении нет" if not fleet else "По сведениям верфи")
+                    if snapshot else "История флота неполна" if fleet else "Игра ещё не передала список кораблей",
                 "rows": [
                     [
-                        v.get("Name") or v.get("ShipType") or "Корабль",
+                        v.get("Name") or SHIPS.get(str(v.get("ShipType") or "").casefold(), ("Неизвестная модель",))[0],
                         v.get("StarSystem") or "—",
                         "Хранение",
                     ]
@@ -189,9 +225,12 @@ def project(game, tab, offset=0, period=7, query="", material_type=""):
                 for r in stock
                 if r["kind"] == "stock" and r["container"].startswith("cargo/")
             ]
+            cargo_names = next((r["value"].get("localised", {}) for r in stock
+                               if r["kind"] == "stock_snapshot" and r["key"].startswith("cargo/")), {})
             sections["cargo"] = {
+                "subtitle": "Отсек пуст" if instruments.get("Cargo") == 0 else None,
                 "rows": [
-                    [r["item"], number(r["value"], " т"), "Груз"] for r in page(cargo)
+                    [cargo_names.get(r["item"]) or catalogue("commodities").get(r["item"].lower(), "Товар без перевода"), number(r["value"], " т"), "Груз"] for r in page(cargo)
                 ]
             }
         elif tab == 2:
@@ -212,7 +251,7 @@ def project(game, tab, offset=0, period=7, query="", material_type=""):
             sections["materials"] = {
                 "rows": [
                     [
-                        material(r["item"]) or r["item"],
+                        material(r["item"]) or "Материал без перевода",
                         categories.get(r["item"], "—"),
                         number(r["value"], " ед."),
                     ]
@@ -223,69 +262,35 @@ def project(game, tab, offset=0, period=7, query="", material_type=""):
             missions = [
                 r["value"]
                 for r in items("missions")
-                if r["kind"] == "missions" and r["value"].get("status") == "active"
+                if r["kind"] == "missions" and r["value"].get("status") in {"active", "complete"}
             ]
             cards = []
             for m in page(missions):
                 p = m.get("objective_progress") or {}
                 have, total = p.get("confirmed"), p.get("required")
                 known = isinstance(have, int) and isinstance(total, int) and total > 0
-                cards.append(
-                    dict(
-                        title=mission_name(m) or "Задание командира",
-                        detail=" · ".join(
-                            filter(
-                                None,
-                                [
-                                    mission_goal(m),
-                                    m.get("DestinationSystem"),
-                                    m.get("DestinationStation"),
-                                ],
-                            )
-                        ),
-                        percent=min(100, 100 * have / total) if known else None,
-                        progress=f"{have} / {total}"
-                        if known
-                        else "Прогресс неизвестен",
-                        reward=number(m.get("Reward"), " CR"),
-                        deadline=utc_time(m.get("Expiry") or m.get("Expires")),
-                    )
-                )
+                title = mission_name(m) or "Задание командира"
+                symbol = str(m.get("Name") or "").casefold()
+                combat = "massacre" in symbol or "assassin" in symbol or m.get("KillCount") is not None
+                delivery = "delivery" in symbol or "collect" in symbol or bool(m.get("Commodity"))
+                expiry = m.get("Expiry")
+                reference = datetime.now(UTC).isoformat() if env["collector"].get("game_running") is True and ctx["session_status"] == "open_observed" else ctx["source_time"]
+                interval = observed_interval(reference, expiry)
+                cards.append(dict(
+                    title=title, icon="crosshair" if combat else "package" if delivery else "flag",
+                    category="Боевые операции" if combat else "Снабжение" if delivery else "Задание",
+                    status="Готова к сдаче" if m.get("status") == "complete" else "В работе",
+                    goal=mission_goal(m), system=m.get("NewDestinationSystem") or m.get("DestinationSystem"),
+                    station=m.get("NewDestinationStation") or m.get("DestinationStation") or m.get("DestinationSettlement"),
+                    percent=min(100, 100 * have / total) if known else None,
+                    progress=f"{have} / {total}" if known else None,
+                    reward=number(m["Reward"], " CR") if m.get("Reward") is not None else None,
+                    remaining=duration((interval[1] - interval[0]).total_seconds()) if interval else None,
+                    deadline=local_time(expiry), historical=reference == ctx["source_time"],
+                ))
             sections["missions"] = {"missions": cards}
         elif tab == 4:
-            end = datetime.now(UTC)
-            stats = game.read_period_summary(
-                db,
-                c,
-                scope,
-                (end - timedelta(days=period)).isoformat(),
-                end.isoformat(),
-            )
-            sessions = db.execute(
-                """SELECT s.id FROM sessions s JOIN journal_order j ON j.seq=s.last_seq
-                WHERE edition=? AND scope=? ORDER BY j.ordering DESC LIMIT ? OFFSET ?""",
-                (c["active"], scope, SIZE + 1, offset),
-            ).fetchall()
-            more = len(sessions) > SIZE
-            rows = []
-            for row in sessions[:SIZE]:
-                report = game.read_session_summary(db, c, scope, row[0])
-                rows.append(
-                    [
-                        utc_time(report["first"]["source_time"]),
-                        number(report["duration_seconds"] / 60, " мин")
-                        if report["duration_seconds"] is not None
-                        else "—",
-                        number(report["known_net_credits"], " CR"),
-                        number(report["observed_events"]),
-                    ]
-                )
-            sections.update(
-                sessions={"rows": rows},
-                balance={"value": number(stats["known_net_credits"], " CR")},
-                visited={"value": str(stats["changes"].get("jumps", 0))},
-                playtime={"value": number(len(stats["sessions_with_changes"]))},
-            )
+            sections, more = session_page(game, db, c, scope, ctx, env, offset, period)
         return dict(
             state="ready",
             sections=sections,
@@ -295,3 +300,84 @@ def project(game, tab, offset=0, period=7, query="", material_type=""):
             or ctx["session_status"] != "open_observed",
             next_offset=offset + SIZE if more else None,
         )
+
+
+def session_page(game, db, c, scope, ctx, env, offset, period):
+    end = datetime.now(UTC)
+    start = end - timedelta(days=period) if period else datetime(2014, 1, 1, tzinfo=UTC)
+    # Unconfirmed save epochs are intentionally isolated by session in projections.
+    # The session browser lists each observed session under its original scope.
+    world, pilot, epoch = json.loads(scope)
+    predicate = """s.edition=? AND json_extract(s.scope,'$[0]')=? AND json_extract(s.scope,'$[1]')=?
+        AND (s.scope=? OR (? AND json_extract(s.scope,'$[2]') LIKE 'unconfirmed/%'))"""
+    args = (c["active"], world, pilot, scope, epoch.startswith("unconfirmed/"))
+    period_args = (*args, start.isoformat(), end.isoformat())
+    select_sessions = """ FROM sessions s JOIN observations f ON f.seq=s.first_seq
+        JOIN observations l ON l.seq=s.last_seq WHERE """ + predicate + """
+        AND julianday(l.source_time)>=julianday(?) AND julianday(f.source_time)<julianday(?)"""
+    observed = db.execute("SELECT s.scope,s.id,s.closed,f.event AS boundary,"
+                          "f.source_time AS begin,l.source_time AS finish" + select_sessions +
+                          " ORDER BY julianday(f.source_time) DESC,s.id", period_args).fetchall()
+    count = len(observed)
+    seconds, partial_time = observed_playtime(observed, start, end,
+        ctx["id"] if ctx["session_status"] == "open_observed" and env["collector"].get("game_running") is True else None)
+    sessions = observed[offset:offset+SIZE]
+    more = offset + len(sessions) < count
+    within = predicate + " AND julianday(o.source_time)>=julianday(?) AND julianday(o.source_time)<julianday(?)"
+    def aggregate(select, table, condition):
+        return db.execute("SELECT " + select + " FROM " + table + """ h JOIN observations o ON o.seq=h.seq
+            JOIN sessions s ON s.edition=h.edition AND s.scope=h.scope AND s.id=h.session WHERE """
+            + within + " AND " + condition, period_args).fetchone()[0]
+    rows, chart = [], []
+    for entry in sessions:
+        report = game.read_session_summary(db, c, entry["scope"], entry["id"])
+        delta = report["observed_balance_change"]
+        earned = number(delta, " CR") if delta is not None else number(report["known_net_credits"], " CR")
+        jumps = report["changes"].get("jumps", 0)
+        seconds_seen = report["duration_seconds"]
+        bounds = observed_interval(entry["begin"], entry["finish"])
+        lower_bound = seconds_seen is None and bounds is not None
+        if lower_bound:
+            seconds_seen = (bounds[1] - bounds[0]).total_seconds()
+        shown_duration = ("≥ " if lower_bound else "") + duration(seconds_seen)
+        rows.append([local_time(report["first"]["source_time"]), shown_duration,
+                     earned, str(jumps)])
+        chart.append({"seconds": seconds_seen, "start": rows[-1][0], "jumps": jumps,
+                      "income": earned, "duration": rows[-1][1],
+                      "credit_basis": "Между остатками" if delta is not None else "По учтённым операциям"})
+    distance = aggregate("sum(json_extract(h.details,'$.JumpDist'))", "game_history",
+                         "h.section='jumps' AND json_type(h.details,'$.JumpDist') IN ('real','integer')")
+    jump_count = aggregate("count(*)", "game_history", "h.section='jumps'")
+    credits = aggregate("sum(h.amount)", "ledger", "h.amount IS NOT NULL")
+    # Absolute balances can confirm a change even if the individual operations are missing.
+    anchors = db.execute("""SELECT h.session,h.balance FROM ledger h JOIN journal_order j ON j.seq=h.seq
+        JOIN sessions s ON s.edition=h.edition AND s.scope=h.scope AND s.id=h.session
+        JOIN observations o ON o.seq=h.seq WHERE """ + within + """
+        AND h.kind IN ('LoadGame','CarrierBankTransfer') AND h.balance IS NOT NULL ORDER BY j.ordering""",
+        period_args)
+    balances = {}
+    for session_id, value in anchors:
+        bounds = balances.setdefault(session_id, [value, value, 0])
+        bounds[1] = value
+        bounds[2] += 1
+    expenses = [last - first for first, last, seen in balances.values() if seen >= 2]
+    period_bins = []
+    bin_format = "%Y-%m-%d %H:00" if count == 1 else "%Y-%m-%d"
+    buckets = db.execute("""SELECT strftime(?,o.source_time,'localtime') AS bucket,count(*) FROM game_history h
+        JOIN sessions s ON s.edition=h.edition AND s.scope=h.scope AND s.id=h.session
+        JOIN observations o ON o.seq=h.seq WHERE """ + within + """
+        AND h.section='jumps' GROUP BY bucket ORDER BY bucket DESC LIMIT 24""", (bin_format, *period_args))
+    for stamp, jumps in reversed(buckets.fetchall()):
+        period_bins.append({"label": stamp, "jumps": jumps})
+    sections = dict(
+        sessions={"rows": rows, "chart": chart, "activity": period_bins,
+                  "subtitle": "Наблюдаемые сессии · местное время"},
+        timePlayed={"value": ("≥ " if partial_time and seconds is not None else "") + duration(seconds)
+                    if seconds is not None else "—", "detail": "В пределах выбранного периода"},
+        balance={"value": number(sum(expenses) if expenses else credits, " CR"),
+                 "detail": "Между наблюдениями баланса" if expenses else "По учтённым операциям"},
+        distance={"value": number(distance, " св. л."), "detail": "По измеренным прыжкам"},
+        visited={"value": str(jump_count) if count else "—"},
+        playtime={"value": str(count), "detail": "В доступной истории"},
+    )
+    return sections, more

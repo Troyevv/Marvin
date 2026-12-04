@@ -139,6 +139,48 @@ class PublicQueries(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(card()["silhouette"], "unknown")
         self.assertIsNone(card()["fuel"])
 
+    async def test_cockpit_matches_ship_loadout_inventory_and_localised_equipment(self):
+        from marvin.edgpt.panel import project
+        self.append_events([
+            ("Loadout", {"ShipID": 42, "Ship": "Anaconda", "ShipIdent": "QA-01", "ShipName": "Argo",
+                         "Modules": [{"Slot": "MediumHardpoint1", "Item":"hpt_beamlaser_gimbal_medium",
+                                      "Engineering": {"BlueprintName":"Weapon_Efficient", "Level": 5},
+                                      "Health": 0.78},
+                                     {"Slot":"Decal1","Item":"unknown_livery"}]}),
+            ("ShieldState", {"ShieldsUp": False}),
+            ("Cargo", {"Vessel":"Ship","Count":2,"Inventory":[{"Name":"drones","Name_Localised":"Дроны","Count":2}]}),
+            ("StoredShips", {"ShipsHere": [], "ShipsRemote":[]}),
+        ], 30)
+        ship = project(self.module.game, 1)["sections"]
+        summary = project(self.module.game, 0)["sections"]
+        self.assertEqual(summary["ship"], {"value":"Anaconda","detail":"Argo · QA-01"})
+        self.assertEqual(ship["loadout"]["shields"], "Опущены")
+        weapon, finish = ship["modules"]["groups"]
+        laser = weapon["items"][0]
+        self.assertEqual((laser["rating"],laser["mount"],laser["level"],laser["health"]), ("2D","Карданный подвес",5,78))
+        self.assertIn("лазер", laser["title"].lower())
+        self.assertIn("эффектив",laser["blueprint"].lower())
+        self.assertEqual(finish["title"],"Косметические элементы")
+        self.assertEqual(ship["cargo"]["rows"][0][0],"Дроны")
+        self.assertEqual(ship["fleet"]["subtitle"],"Кораблей на хранении нет")
+
+    async def test_session_period_excludes_old_sessions_and_bounds_totals(self):
+        from marvin.edgpt.panel import project
+        self.append_events([("FSDJump", {"SystemAddress":3,"JumpDist":12}),
+                            ("CarrierBankTransfer",{"PlayerBalance":1300}),
+                            ("Shutdown", {})], 40)
+        self.assertEqual(project(self.module.game, 4, period=0)["sections"]["distance"]["value"], "12 св. л.")
+        from datetime import UTC, datetime
+        class AfterArchive(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return datetime(2030,1,1,tzinfo=UTC)
+        with patch("marvin.edgpt.panel.datetime", AfterArchive):
+            recent = project(self.module.game, 4, period=7)["sections"]
+            self.assertFalse(recent["sessions"]["rows"])
+            self.assertEqual(recent["timePlayed"]["value"], "—")
+            self.assertEqual(recent["playtime"]["value"], "0")
+
     async def test_legacy_location_follows_journal_order_across_types(self):
         for kind, name in [
             ("FSDJump", "A"),

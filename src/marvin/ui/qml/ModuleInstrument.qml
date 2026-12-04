@@ -4,7 +4,6 @@ import QtQuick.Layouts
 Rectangle {
     id: instrument
     required property var module
-    property string location: ""
     readonly property string kind: Theme.moduleStyle(module.name).instrument
     readonly property bool running: module.state === "running"
     readonly property color ink: Theme.moduleStyle(module.name).ink
@@ -34,7 +33,6 @@ Rectangle {
             id: deck
             readonly property bool wide: width >= 725
             readonly property var latest: instrument.module.collector?.last_event
-            readonly property var snapshots: instrument.module.collector?.sidecars || []
             readonly property string game: instrument.module.game_running === true ? "Игра запущена" :
                 instrument.module.game_running === false ? "Игра закрыта" : "Состояние игры неизвестно"
             spacing: wide ? 18 : 9
@@ -50,8 +48,7 @@ Rectangle {
             ColumnLayout {
                 Layout.fillWidth: true; spacing: 3
                 Txt {
-                    text: instrument.location || (deck.wide ? "Бортовой регистратор" :
-                        deck.latest?.event || "Ожидание событий")
+                    text: "Бортовой регистратор"
                     size: deck.wide ? 19 : 16; strong: true; Layout.fillWidth: true
                     maximumLineCount: 1; elide: Text.ElideRight
                 }
@@ -59,19 +56,9 @@ Rectangle {
             }
             Rectangle { visible: deck.wide; implicitWidth: 1; Layout.fillHeight: true; color: Theme.border }
             ColumnLayout {
-                visible: deck.wide; Layout.fillWidth: true; spacing: 3
-                Txt { text: "Последняя запись"; color: Theme.muted; size: 13 }
-                Txt { text: deck.latest?.event || "Ожидание событий"; strong: true; Layout.fillWidth: true; maximumLineCount: 1; elide: Text.ElideRight }
-            }
-            ColumnLayout {
                 visible: deck.wide; Layout.preferredWidth: 176; spacing: 3
-                Txt { text: "Время приёма"; color: Theme.muted; size: 13 }
-                Txt { text: Theme.observationTime(deck.latest?.observed_at); strong: true }
-            }
-            ColumnLayout {
-                visible: deck.width > 1040; Layout.preferredWidth: 175; spacing: 3
-                Txt { text: instrument.module.collecting ? "Доступно снимков" : "Снимки при остановке"; color: Theme.muted; size: 13 }
-                Txt { text: deck.snapshots.length ? deck.snapshots.filter(s => s.status === "ok").length + " / " + deck.snapshots.length : "—"; strong: true; color: instrument.ink }
+                Txt { text: "Время наблюдения"; color: Theme.muted; size: 13 }
+                Txt { text: Theme.observationTime(deck.latest?.source_time || deck.latest?.observed_at); strong: true }
             }
         }
     }

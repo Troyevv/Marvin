@@ -1,7 +1,26 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 100">
   <title>Viper Mk III</title>
-  <polygon points="64,6 67,6 83,37 95,60 96,81 83,87 78,80 72,88 64,88 56,88 50,80 45,87 32,81 33,60 45,37 61,6" fill="#28424a" stroke="#a9dad6" stroke-width="1.25" stroke-linejoin="round"/>
-  <path d="M64 9 L59 26 L61 74 L64 84 L67 74 L69 26 Z" fill="#46646c" stroke="#8eb9bc" stroke-width=".75"/>
-  <path d="M59 26 L34 81 L61 74 M69 26 L94 81 L67 74" fill="none" stroke="#719699" stroke-width=".85"/>
-  <path d="M64 15 l-3 9 3 3 3 -3z" fill="#f3c28b"/>
+  <defs><clipPath id="hull"><polygon points="64,6 67,6 83,37 95,60 96,81 83,87 78,80 72,88 64,88 56,88 50,80 45,87 32,81 33,60 45,37 61,6"/></clipPath></defs>
+  <polygon points="64,6 67,6 83,37 95,60 96,81 83,87 78,80 72,88 64,88 56,88 50,80 45,87 32,81 33,60 45,37 61,6" fill="#203a47" stroke="#a3d9d4" stroke-width="1.15" stroke-linejoin="round"/>
+  <g clip-path="url(#hull)" stroke-linejoin="round">
+    <polygon points="62.3,13.4 57.9,16.2 51.8,26.5 50.9,29.8 58.2,26.9" fill="#294854" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="60.0,31.4 51.2,34.3 42.6,46.2 42.1,49.5 53.9,46.6" fill="#294854" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="57.4,51.1 43.7,54.0 36.0,63.4 37.1,66.7 50.9,63.8" fill="#294854" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="56.2,68.3 41.0,71.2 35.4,76.5 36.5,79.8 50.6,76.9" fill="#294854" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="55.6,38.8 43.0,53.6 36.1,66.7 45.3,62.6" fill="#172f3b" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="57.0,73.2 51.1,70.0 50.8,82.3 58.1,83.9" fill="#172e39" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="56.3,81.5 50.9,80.7 52.0,82.3 57.2,83.2" fill="#94d5d0" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="45.0,73.2 39.1,70.0 39.7,82.3 48.3,83.9" fill="#172e39" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="44.6,81.5 38.7,80.7 40.9,82.3 46.8,83.2" fill="#94d5d0" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="65.7,13.4 70.1,16.2 76.2,26.5 77.1,29.8 69.8,26.9" fill="#385969" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="68.0,31.4 76.8,34.3 85.4,46.2 85.9,49.5 74.1,46.6" fill="#385969" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="70.6,51.1 84.3,54.0 92.0,63.4 90.9,66.7 77.1,63.8" fill="#385969" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="71.8,68.3 87.0,71.2 92.6,76.5 91.5,79.8 77.4,76.9" fill="#385969" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="72.4,38.8 85.0,53.6 91.9,66.7 82.7,62.6" fill="#172f3b" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="71.0,73.2 76.9,70.0 77.2,82.3 69.9,83.9" fill="#172e39" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="71.7,81.5 77.1,80.7 76.0,82.3 70.8,83.2" fill="#94d5d0" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="83.0,73.2 88.9,70.0 88.3,82.3 79.7,83.9" fill="#172e39" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="83.4,81.5 89.3,80.7 87.1,82.3 81.2,83.2" fill="#94d5d0" stroke="#79aeb4" stroke-width="0.48"/>
+    <polygon points="59.0,40.4 61.4,33.9 66.4,33.9 69.0,40.4 64.0,43.3" fill="#b79c74" stroke="#f2d29f" stroke-width="0.48"/>
+  </g>
 </svg>
