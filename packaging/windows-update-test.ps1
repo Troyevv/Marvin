@@ -11,7 +11,12 @@ $env:PYTHONUTF8 = '1'
 # The separate process owns its disposable private key. The installed runtime
 # sees a release only after its packages, signed history and manifest are ready.
 $env:MARVIN_QA_PREPARING_FIXTURES = '1'
-$fixtures = Start-Job -WorkingDirectory (Get-Location).Path -FilePath "$PSScriptRoot/windows-update-fixtures.ps1"
+# Capture native tools' progress inside the producer. Receive-Job otherwise
+# replays ordinary stderr as a terminating error even when the tool exited 0.
+$fixtures = Start-Job -WorkingDirectory (Get-Location).Path -ArgumentList "$PSScriptRoot/windows-update-fixtures.ps1" -ScriptBlock {
+    param($fixtureScript)
+    & $fixtureScript 2>&1
+}
 try {
     while (!(Test-Path -LiteralPath (Join-Path $lab 'v0.1.0.ready'))) {
         if ($fixtures.State -in @('Completed', 'Failed', 'Stopped')) {
