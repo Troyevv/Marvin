@@ -327,7 +327,11 @@ def main():
                 if (lab / "partial-install").exists() and not (lab / "partial-install-continue").exists():
                     interrupt_and_recover(lab)
                 if tx.JOURNAL.exists():
-                    phase = tx.read(tx.JOURNAL)["phase"]
+                    try:
+                        phase = tx.read(tx.JOURNAL)["phase"]
+                    except PermissionError as error:
+                        # MoveFileEx can briefly exclude readers during a durable phase change.
+                        raise RuntimeError(f"Cannot yet read update journal: {error}") from error
                     if phase != last_phase:
                         print("Transaction:", phase, flush=True)
                         last_phase = phase
