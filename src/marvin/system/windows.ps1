@@ -31,7 +31,7 @@ function Applications($hive, $view) {
                     $app = $root.OpenSubKey($key)
                     if (!$app) { Issue 'source_unavailable'; continue }
                     $name = $app.GetValue('DisplayName')
-                    if ($name) { Emit @{kind='application';name=$name;version=$app.GetValue('DisplayVersion');publisher=$app.GetValue('Publisher')} }
+                    if ($name) { Emit @{kind='application';name=$name;registry_key=$key;version=$app.GetValue('DisplayVersion');publisher=$app.GetValue('Publisher')} }
                 } catch { Issue (Failure $_) }
                 finally { if ($app) { $app.Dispose() } }
             }

@@ -86,6 +86,7 @@ class RuntimePanel(QObject):
     dialogChanged = Signal()
     consentPainted = Signal()
     messageChanged = Signal()
+    systemTargetsReady = Signal(str, "QVariantMap")
     notebookPage = Signal(str, "QVariantMap")
     taskPage = Signal("QVariantMap")
     historyReady = Signal("QVariantMap")
@@ -391,6 +392,9 @@ class RuntimePanel(QObject):
         try:
             value = future.result()
         except Exception as exc:
+            if key.startswith("system-targets-"):
+                self.systemTargetsReady.emit(key, {"error": str(exc)})
+                return
             if key.startswith("github-projects-"):
                 self.githubProjectsLoaded.emit(key.removeprefix("github-projects-"), {"state":"unavailable"})
                 return
@@ -756,6 +760,20 @@ class RuntimePanel(QObject):
                 return "TCP-порт прокси доступен. Авторизацию проверяет tunnel-client при подключении."
 
         self.schedule("test-route", check, self.info.emit)
+
+    @Slot(str, str, int, str, result=str)
+    def systemTargets(self, kind, query, offset, snapshot):
+        key = "system-targets-" + uuid4().hex
+        fields = dict(kind=kind, query=query, offset=offset, snapshot=snapshot or None)
+        self.request("system_control_targets", fields,
+                     lambda page: self.systemTargetsReady.emit(key, page), key=key, trusted=True)
+        return key
+
+    @Slot(str, str)
+    def systemPlan(self, target, method):
+        if "system-plan" not in self.pending:
+            self.request("system_lifecycle_plan", dict(target_id=target, method=method, key=uuid4().hex),
+                         lambda _: self.tick(), key="system-plan", trusted=True)
 
     @Slot(int)
     def cleanupPage(self, offset):

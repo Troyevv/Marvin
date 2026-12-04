@@ -93,8 +93,15 @@ ColumnLayout {
         volume: detail.volume
         observation: detail.m.sections?.analyses?.[detail.drive] || ({})
     }
+    readonly property bool lifecycleTab: system && (tab === 2 || tab === 5)
+    Loader {
+        active: detail.lifecycleTab
+        visible: active
+        Layout.fillWidth: true
+        sourceComponent: LifecyclePage { processes: detail.tab === 2; running: detail.m.state === "running" }
+    }
     Repeater {
-        model: (system || ed) && !(ed && tab >= 5) ? Pages.groups(shell.moduleId, detail.tab) : []
+        model: !detail.lifecycleTab && (system || ed) && !(ed && tab >= 5) ? Pages.groups(shell.moduleId, detail.tab) : []
         GridLayout {
             required property var modelData
             Layout.fillWidth: true

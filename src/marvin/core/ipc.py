@@ -13,6 +13,8 @@ from uuid import uuid4
 from pydantic import Field
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 
+from .file_plan import Hash, Identifier
+from .lifecycle_plan import Kind, Method
 from .catalog import CATALOG
 from .config import CodexRoute, Model, Settings, atomic_write
 
@@ -126,6 +128,21 @@ class CleanupTargets(RetryComponent):
     offset: Annotated[int, Field(ge=0,le=2**63-1)]
 
 
+class LifecycleInventory(RetryComponent):
+    op: Literal["system_control_targets"]
+    kind: Kind
+    query: Annotated[str, Field(max_length=128)] = ""
+    snapshot: Identifier | None = None
+    offset: Annotated[int, Field(ge=0, le=100000)] = 0
+
+
+class LifecycleRequest(RetryComponent):
+    op: Literal["system_lifecycle_plan"]
+    target_id: Hash
+    method: Method
+    key: Id
+
+
 class FileFolder(RetryComponent):
     op: Literal["file_folder"]
     path: Annotated[str, Field(max_length=2048)]
@@ -219,6 +236,8 @@ Command = Annotated[
     | CodexConnection
     | CodexSelection
     | CockpitRead
+    | LifecycleInventory
+    | LifecycleRequest
     | CleanupTargets
     | FileFolder
     | JournalFolder

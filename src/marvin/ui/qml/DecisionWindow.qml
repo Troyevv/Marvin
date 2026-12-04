@@ -139,8 +139,14 @@ Window {
                     value: dialog.d.archive?.title || ""
                     glyph: "archive"
                 }
+                Loader {
+                    active: dialog.operation && dialog.plan.action === "application_lifecycle"
+                    visible: active
+                    Layout.fillWidth: true
+                    sourceComponent: LifecycleDecision { operation: dialog.d }
+                }
                 OperationView {
-                    visible: dialog.operation && dialog.plan.action !== "file_changes"
+                    visible: dialog.operation && dialog.plan.action === "set_probe_dword"
                     operation: visible ? dialog.d : ({})
                     Layout.fillWidth: true
                 }

@@ -519,6 +519,15 @@ class Management:
                 if not hasattr(module, "read_cockpit"):
                     return {"version": 1, "revision": 0, "context": "", "cards": [], "reset": True}
                 return await asyncio.to_thread(module.read_cockpit, cmd)
+            case "system_control_targets" | "system_lifecycle_plan":
+                service = getattr(self.registry.modules.get("system"), "lifecycle", None)
+                if service is None:
+                    raise ValueError("source_unavailable")
+                if cmd.op == "system_control_targets":
+                    page = await service.page(cmd.kind, cmd.query, cmd.offset, cmd.snapshot)
+                    return page.model_dump(mode="json")
+                plan = await asyncio.to_thread(service.prepare, cmd.key, cmd.method, cmd.target_id)
+                return {"id": plan.plan.operation_id}
             case "cleanup_targets":
                 def read_targets():
                     op=self.jobs.operations.get(cmd.id,remote=True)

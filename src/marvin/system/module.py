@@ -34,7 +34,9 @@ class SystemDiagnostics(System):
         self.jobs, self.bus, self.probe = context.jobs, context.bus, context.probe
         if self.jobs and self.probe:
             from .file_service import Files
+            from .lifecycle import Lifecycle
             self.files = Files(self)
+            self.lifecycle = Lifecycle(self)
             self.jobs.register_handler(KIND, self.execute)
 
     def health(self):
@@ -101,8 +103,11 @@ class SystemDiagnostics(System):
             from .file_tools import register as register_files
             register(gateway, self)
             register_files(gateway, self.files)
+            from .lifecycle_tools import register as register_lifecycle
+            register_lifecycle(gateway, self.lifecycle)
 
     def bind_operations(self, ops):
+        ops.register_provider("application_lifecycle", self.lifecycle)
         ops.register_provider("file_changes", self.files.operations)
 
     def check(self, category, epoch=None):

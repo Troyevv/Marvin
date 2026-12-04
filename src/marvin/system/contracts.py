@@ -144,6 +144,7 @@ class Process(Observation):
 
 
 class Application(Observation):
+    registry_key: Name | None = None
     kind: Literal["application"]
     version: Name | None
     publisher: Name | None

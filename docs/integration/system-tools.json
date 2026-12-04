@@ -334,6 +334,19 @@
                 "title": "Metrics",
                 "type": "array"
               },
+              "registry_key": {
+                "anyOf": [
+                  {
+                    "maxLength": 512,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Registry Key"
+              },
               "kind": {
                 "const": "application",
                 "title": "Kind",

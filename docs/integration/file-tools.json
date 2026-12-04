@@ -1088,6 +1088,210 @@
             "title": "FileStep",
             "type": "object"
           },
+          "LifecyclePlan": {
+            "additionalProperties": false,
+            "properties": {
+              "version": {
+                "const": 3,
+                "default": 3,
+                "title": "Version",
+                "type": "integer"
+              },
+              "action": {
+                "const": "application_lifecycle",
+                "default": "application_lifecycle",
+                "title": "Action",
+                "type": "string"
+              },
+              "operation_id": {
+                "pattern": "^[0-9a-f]{32}$",
+                "title": "Operation Id",
+                "type": "string"
+              },
+              "profile": {
+                "pattern": "^[0-9a-f]{64}$",
+                "title": "Profile",
+                "type": "string"
+              },
+              "steps": {
+                "maxItems": 1,
+                "minItems": 1,
+                "prefixItems": [
+                  {
+                    "$ref": "#/$defs/LifecycleStep"
+                  }
+                ],
+                "title": "Steps",
+                "type": "array"
+              },
+              "expires": {
+                "title": "Expires",
+                "type": "integer"
+              },
+              "idempotency_key": {
+                "title": "Idempotency Key",
+                "type": "string"
+              },
+              "reversible": {
+                "const": false,
+                "default": false,
+                "title": "Reversible",
+                "type": "boolean"
+              },
+              "rollback_of": {
+                "default": null,
+                "title": "Rollback Of",
+                "type": "null"
+              },
+              "elevation": {
+                "const": false,
+                "default": false,
+                "title": "Elevation",
+                "type": "boolean"
+              },
+              "risk": {
+                "enum": [
+                  "start_program",
+                  "request_close",
+                  "unsaved_data_loss",
+                  "remove_program"
+                ],
+                "title": "Risk",
+                "type": "string"
+              }
+            },
+            "required": [
+              "operation_id",
+              "profile",
+              "steps",
+              "expires",
+              "idempotency_key",
+              "risk"
+            ],
+            "title": "LifecyclePlan",
+            "type": "object"
+          },
+          "LifecycleStep": {
+            "additionalProperties": false,
+            "properties": {
+              "method": {
+                "enum": [
+                  "launch",
+                  "close",
+                  "terminate",
+                  "uninstall"
+                ],
+                "title": "Method",
+                "type": "string"
+              },
+              "target_id": {
+                "pattern": "^[0-9a-f]{64}$",
+                "title": "Target Id",
+                "type": "string"
+              },
+              "name": {
+                "maxLength": 2048,
+                "minLength": 1,
+                "title": "Name",
+                "type": "string"
+              },
+              "source": {
+                "maxLength": 2048,
+                "minLength": 1,
+                "title": "Source",
+                "type": "string"
+              },
+              "identity": {
+                "maxLength": 2048,
+                "minLength": 1,
+                "title": "Identity",
+                "type": "string"
+              },
+              "executable": {
+                "anyOf": [
+                  {
+                    "maxLength": 2048,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Executable"
+              },
+              "pid": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Pid"
+              },
+              "created_ticks": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Created Ticks"
+              },
+              "version": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Version"
+              },
+              "publisher": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Publisher"
+              },
+              "package_code": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Package Code"
+              }
+            },
+            "required": [
+              "method",
+              "target_id",
+              "name",
+              "source",
+              "identity"
+            ],
+            "title": "LifecycleStep",
+            "type": "object"
+          },
           "Metadata": {
             "properties": {
               "source": {
@@ -1169,6 +1373,9 @@
                   },
                   {
                     "$ref": "#/$defs/FilePlan"
+                  },
+                  {
+                    "$ref": "#/$defs/LifecyclePlan"
                   }
                 ],
                 "title": "Plan"
@@ -1761,6 +1968,210 @@
             "title": "FileStep",
             "type": "object"
           },
+          "LifecyclePlan": {
+            "additionalProperties": false,
+            "properties": {
+              "version": {
+                "const": 3,
+                "default": 3,
+                "title": "Version",
+                "type": "integer"
+              },
+              "action": {
+                "const": "application_lifecycle",
+                "default": "application_lifecycle",
+                "title": "Action",
+                "type": "string"
+              },
+              "operation_id": {
+                "pattern": "^[0-9a-f]{32}$",
+                "title": "Operation Id",
+                "type": "string"
+              },
+              "profile": {
+                "pattern": "^[0-9a-f]{64}$",
+                "title": "Profile",
+                "type": "string"
+              },
+              "steps": {
+                "maxItems": 1,
+                "minItems": 1,
+                "prefixItems": [
+                  {
+                    "$ref": "#/$defs/LifecycleStep"
+                  }
+                ],
+                "title": "Steps",
+                "type": "array"
+              },
+              "expires": {
+                "title": "Expires",
+                "type": "integer"
+              },
+              "idempotency_key": {
+                "title": "Idempotency Key",
+                "type": "string"
+              },
+              "reversible": {
+                "const": false,
+                "default": false,
+                "title": "Reversible",
+                "type": "boolean"
+              },
+              "rollback_of": {
+                "default": null,
+                "title": "Rollback Of",
+                "type": "null"
+              },
+              "elevation": {
+                "const": false,
+                "default": false,
+                "title": "Elevation",
+                "type": "boolean"
+              },
+              "risk": {
+                "enum": [
+                  "start_program",
+                  "request_close",
+                  "unsaved_data_loss",
+                  "remove_program"
+                ],
+                "title": "Risk",
+                "type": "string"
+              }
+            },
+            "required": [
+              "operation_id",
+              "profile",
+              "steps",
+              "expires",
+              "idempotency_key",
+              "risk"
+            ],
+            "title": "LifecyclePlan",
+            "type": "object"
+          },
+          "LifecycleStep": {
+            "additionalProperties": false,
+            "properties": {
+              "method": {
+                "enum": [
+                  "launch",
+                  "close",
+                  "terminate",
+                  "uninstall"
+                ],
+                "title": "Method",
+                "type": "string"
+              },
+              "target_id": {
+                "pattern": "^[0-9a-f]{64}$",
+                "title": "Target Id",
+                "type": "string"
+              },
+              "name": {
+                "maxLength": 2048,
+                "minLength": 1,
+                "title": "Name",
+                "type": "string"
+              },
+              "source": {
+                "maxLength": 2048,
+                "minLength": 1,
+                "title": "Source",
+                "type": "string"
+              },
+              "identity": {
+                "maxLength": 2048,
+                "minLength": 1,
+                "title": "Identity",
+                "type": "string"
+              },
+              "executable": {
+                "anyOf": [
+                  {
+                    "maxLength": 2048,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Executable"
+              },
+              "pid": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Pid"
+              },
+              "created_ticks": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Created Ticks"
+              },
+              "version": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Version"
+              },
+              "publisher": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Publisher"
+              },
+              "package_code": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Package Code"
+              }
+            },
+            "required": [
+              "method",
+              "target_id",
+              "name",
+              "source",
+              "identity"
+            ],
+            "title": "LifecycleStep",
+            "type": "object"
+          },
           "Metadata": {
             "properties": {
               "source": {
@@ -1842,6 +2253,9 @@
                   },
                   {
                     "$ref": "#/$defs/FilePlan"
+                  },
+                  {
+                    "$ref": "#/$defs/LifecyclePlan"
                   }
                 ],
                 "title": "Plan"
@@ -2866,6 +3280,210 @@
             "title": "FileStep",
             "type": "object"
           },
+          "LifecyclePlan": {
+            "additionalProperties": false,
+            "properties": {
+              "version": {
+                "const": 3,
+                "default": 3,
+                "title": "Version",
+                "type": "integer"
+              },
+              "action": {
+                "const": "application_lifecycle",
+                "default": "application_lifecycle",
+                "title": "Action",
+                "type": "string"
+              },
+              "operation_id": {
+                "pattern": "^[0-9a-f]{32}$",
+                "title": "Operation Id",
+                "type": "string"
+              },
+              "profile": {
+                "pattern": "^[0-9a-f]{64}$",
+                "title": "Profile",
+                "type": "string"
+              },
+              "steps": {
+                "maxItems": 1,
+                "minItems": 1,
+                "prefixItems": [
+                  {
+                    "$ref": "#/$defs/LifecycleStep"
+                  }
+                ],
+                "title": "Steps",
+                "type": "array"
+              },
+              "expires": {
+                "title": "Expires",
+                "type": "integer"
+              },
+              "idempotency_key": {
+                "title": "Idempotency Key",
+                "type": "string"
+              },
+              "reversible": {
+                "const": false,
+                "default": false,
+                "title": "Reversible",
+                "type": "boolean"
+              },
+              "rollback_of": {
+                "default": null,
+                "title": "Rollback Of",
+                "type": "null"
+              },
+              "elevation": {
+                "const": false,
+                "default": false,
+                "title": "Elevation",
+                "type": "boolean"
+              },
+              "risk": {
+                "enum": [
+                  "start_program",
+                  "request_close",
+                  "unsaved_data_loss",
+                  "remove_program"
+                ],
+                "title": "Risk",
+                "type": "string"
+              }
+            },
+            "required": [
+              "operation_id",
+              "profile",
+              "steps",
+              "expires",
+              "idempotency_key",
+              "risk"
+            ],
+            "title": "LifecyclePlan",
+            "type": "object"
+          },
+          "LifecycleStep": {
+            "additionalProperties": false,
+            "properties": {
+              "method": {
+                "enum": [
+                  "launch",
+                  "close",
+                  "terminate",
+                  "uninstall"
+                ],
+                "title": "Method",
+                "type": "string"
+              },
+              "target_id": {
+                "pattern": "^[0-9a-f]{64}$",
+                "title": "Target Id",
+                "type": "string"
+              },
+              "name": {
+                "maxLength": 2048,
+                "minLength": 1,
+                "title": "Name",
+                "type": "string"
+              },
+              "source": {
+                "maxLength": 2048,
+                "minLength": 1,
+                "title": "Source",
+                "type": "string"
+              },
+              "identity": {
+                "maxLength": 2048,
+                "minLength": 1,
+                "title": "Identity",
+                "type": "string"
+              },
+              "executable": {
+                "anyOf": [
+                  {
+                    "maxLength": 2048,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Executable"
+              },
+              "pid": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Pid"
+              },
+              "created_ticks": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Created Ticks"
+              },
+              "version": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Version"
+              },
+              "publisher": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Publisher"
+              },
+              "package_code": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Package Code"
+              }
+            },
+            "required": [
+              "method",
+              "target_id",
+              "name",
+              "source",
+              "identity"
+            ],
+            "title": "LifecycleStep",
+            "type": "object"
+          },
           "Metadata": {
             "properties": {
               "source": {
@@ -2947,6 +3565,9 @@
                   },
                   {
                     "$ref": "#/$defs/FilePlan"
+                  },
+                  {
+                    "$ref": "#/$defs/LifecyclePlan"
                   }
                 ],
                 "title": "Plan"
@@ -3509,6 +4130,210 @@
             "title": "FileStep",
             "type": "object"
           },
+          "LifecyclePlan": {
+            "additionalProperties": false,
+            "properties": {
+              "version": {
+                "const": 3,
+                "default": 3,
+                "title": "Version",
+                "type": "integer"
+              },
+              "action": {
+                "const": "application_lifecycle",
+                "default": "application_lifecycle",
+                "title": "Action",
+                "type": "string"
+              },
+              "operation_id": {
+                "pattern": "^[0-9a-f]{32}$",
+                "title": "Operation Id",
+                "type": "string"
+              },
+              "profile": {
+                "pattern": "^[0-9a-f]{64}$",
+                "title": "Profile",
+                "type": "string"
+              },
+              "steps": {
+                "maxItems": 1,
+                "minItems": 1,
+                "prefixItems": [
+                  {
+                    "$ref": "#/$defs/LifecycleStep"
+                  }
+                ],
+                "title": "Steps",
+                "type": "array"
+              },
+              "expires": {
+                "title": "Expires",
+                "type": "integer"
+              },
+              "idempotency_key": {
+                "title": "Idempotency Key",
+                "type": "string"
+              },
+              "reversible": {
+                "const": false,
+                "default": false,
+                "title": "Reversible",
+                "type": "boolean"
+              },
+              "rollback_of": {
+                "default": null,
+                "title": "Rollback Of",
+                "type": "null"
+              },
+              "elevation": {
+                "const": false,
+                "default": false,
+                "title": "Elevation",
+                "type": "boolean"
+              },
+              "risk": {
+                "enum": [
+                  "start_program",
+                  "request_close",
+                  "unsaved_data_loss",
+                  "remove_program"
+                ],
+                "title": "Risk",
+                "type": "string"
+              }
+            },
+            "required": [
+              "operation_id",
+              "profile",
+              "steps",
+              "expires",
+              "idempotency_key",
+              "risk"
+            ],
+            "title": "LifecyclePlan",
+            "type": "object"
+          },
+          "LifecycleStep": {
+            "additionalProperties": false,
+            "properties": {
+              "method": {
+                "enum": [
+                  "launch",
+                  "close",
+                  "terminate",
+                  "uninstall"
+                ],
+                "title": "Method",
+                "type": "string"
+              },
+              "target_id": {
+                "pattern": "^[0-9a-f]{64}$",
+                "title": "Target Id",
+                "type": "string"
+              },
+              "name": {
+                "maxLength": 2048,
+                "minLength": 1,
+                "title": "Name",
+                "type": "string"
+              },
+              "source": {
+                "maxLength": 2048,
+                "minLength": 1,
+                "title": "Source",
+                "type": "string"
+              },
+              "identity": {
+                "maxLength": 2048,
+                "minLength": 1,
+                "title": "Identity",
+                "type": "string"
+              },
+              "executable": {
+                "anyOf": [
+                  {
+                    "maxLength": 2048,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Executable"
+              },
+              "pid": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Pid"
+              },
+              "created_ticks": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Created Ticks"
+              },
+              "version": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Version"
+              },
+              "publisher": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Publisher"
+              },
+              "package_code": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Package Code"
+              }
+            },
+            "required": [
+              "method",
+              "target_id",
+              "name",
+              "source",
+              "identity"
+            ],
+            "title": "LifecycleStep",
+            "type": "object"
+          },
           "Metadata": {
             "properties": {
               "source": {
@@ -3590,6 +4415,9 @@
                   },
                   {
                     "$ref": "#/$defs/FilePlan"
+                  },
+                  {
+                    "$ref": "#/$defs/LifecyclePlan"
                   }
                 ],
                 "title": "Plan"
@@ -4181,6 +5009,210 @@
             "title": "FileStep",
             "type": "object"
           },
+          "LifecyclePlan": {
+            "additionalProperties": false,
+            "properties": {
+              "version": {
+                "const": 3,
+                "default": 3,
+                "title": "Version",
+                "type": "integer"
+              },
+              "action": {
+                "const": "application_lifecycle",
+                "default": "application_lifecycle",
+                "title": "Action",
+                "type": "string"
+              },
+              "operation_id": {
+                "pattern": "^[0-9a-f]{32}$",
+                "title": "Operation Id",
+                "type": "string"
+              },
+              "profile": {
+                "pattern": "^[0-9a-f]{64}$",
+                "title": "Profile",
+                "type": "string"
+              },
+              "steps": {
+                "maxItems": 1,
+                "minItems": 1,
+                "prefixItems": [
+                  {
+                    "$ref": "#/$defs/LifecycleStep"
+                  }
+                ],
+                "title": "Steps",
+                "type": "array"
+              },
+              "expires": {
+                "title": "Expires",
+                "type": "integer"
+              },
+              "idempotency_key": {
+                "title": "Idempotency Key",
+                "type": "string"
+              },
+              "reversible": {
+                "const": false,
+                "default": false,
+                "title": "Reversible",
+                "type": "boolean"
+              },
+              "rollback_of": {
+                "default": null,
+                "title": "Rollback Of",
+                "type": "null"
+              },
+              "elevation": {
+                "const": false,
+                "default": false,
+                "title": "Elevation",
+                "type": "boolean"
+              },
+              "risk": {
+                "enum": [
+                  "start_program",
+                  "request_close",
+                  "unsaved_data_loss",
+                  "remove_program"
+                ],
+                "title": "Risk",
+                "type": "string"
+              }
+            },
+            "required": [
+              "operation_id",
+              "profile",
+              "steps",
+              "expires",
+              "idempotency_key",
+              "risk"
+            ],
+            "title": "LifecyclePlan",
+            "type": "object"
+          },
+          "LifecycleStep": {
+            "additionalProperties": false,
+            "properties": {
+              "method": {
+                "enum": [
+                  "launch",
+                  "close",
+                  "terminate",
+                  "uninstall"
+                ],
+                "title": "Method",
+                "type": "string"
+              },
+              "target_id": {
+                "pattern": "^[0-9a-f]{64}$",
+                "title": "Target Id",
+                "type": "string"
+              },
+              "name": {
+                "maxLength": 2048,
+                "minLength": 1,
+                "title": "Name",
+                "type": "string"
+              },
+              "source": {
+                "maxLength": 2048,
+                "minLength": 1,
+                "title": "Source",
+                "type": "string"
+              },
+              "identity": {
+                "maxLength": 2048,
+                "minLength": 1,
+                "title": "Identity",
+                "type": "string"
+              },
+              "executable": {
+                "anyOf": [
+                  {
+                    "maxLength": 2048,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Executable"
+              },
+              "pid": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Pid"
+              },
+              "created_ticks": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Created Ticks"
+              },
+              "version": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Version"
+              },
+              "publisher": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Publisher"
+              },
+              "package_code": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Package Code"
+              }
+            },
+            "required": [
+              "method",
+              "target_id",
+              "name",
+              "source",
+              "identity"
+            ],
+            "title": "LifecycleStep",
+            "type": "object"
+          },
           "Metadata": {
             "properties": {
               "source": {
@@ -4262,6 +5294,9 @@
                   },
                   {
                     "$ref": "#/$defs/FilePlan"
+                  },
+                  {
+                    "$ref": "#/$defs/LifecyclePlan"
                   }
                 ],
                 "title": "Plan"
@@ -4820,6 +5855,210 @@
             "title": "FileStep",
             "type": "object"
           },
+          "LifecyclePlan": {
+            "additionalProperties": false,
+            "properties": {
+              "version": {
+                "const": 3,
+                "default": 3,
+                "title": "Version",
+                "type": "integer"
+              },
+              "action": {
+                "const": "application_lifecycle",
+                "default": "application_lifecycle",
+                "title": "Action",
+                "type": "string"
+              },
+              "operation_id": {
+                "pattern": "^[0-9a-f]{32}$",
+                "title": "Operation Id",
+                "type": "string"
+              },
+              "profile": {
+                "pattern": "^[0-9a-f]{64}$",
+                "title": "Profile",
+                "type": "string"
+              },
+              "steps": {
+                "maxItems": 1,
+                "minItems": 1,
+                "prefixItems": [
+                  {
+                    "$ref": "#/$defs/LifecycleStep"
+                  }
+                ],
+                "title": "Steps",
+                "type": "array"
+              },
+              "expires": {
+                "title": "Expires",
+                "type": "integer"
+              },
+              "idempotency_key": {
+                "title": "Idempotency Key",
+                "type": "string"
+              },
+              "reversible": {
+                "const": false,
+                "default": false,
+                "title": "Reversible",
+                "type": "boolean"
+              },
+              "rollback_of": {
+                "default": null,
+                "title": "Rollback Of",
+                "type": "null"
+              },
+              "elevation": {
+                "const": false,
+                "default": false,
+                "title": "Elevation",
+                "type": "boolean"
+              },
+              "risk": {
+                "enum": [
+                  "start_program",
+                  "request_close",
+                  "unsaved_data_loss",
+                  "remove_program"
+                ],
+                "title": "Risk",
+                "type": "string"
+              }
+            },
+            "required": [
+              "operation_id",
+              "profile",
+              "steps",
+              "expires",
+              "idempotency_key",
+              "risk"
+            ],
+            "title": "LifecyclePlan",
+            "type": "object"
+          },
+          "LifecycleStep": {
+            "additionalProperties": false,
+            "properties": {
+              "method": {
+                "enum": [
+                  "launch",
+                  "close",
+                  "terminate",
+                  "uninstall"
+                ],
+                "title": "Method",
+                "type": "string"
+              },
+              "target_id": {
+                "pattern": "^[0-9a-f]{64}$",
+                "title": "Target Id",
+                "type": "string"
+              },
+              "name": {
+                "maxLength": 2048,
+                "minLength": 1,
+                "title": "Name",
+                "type": "string"
+              },
+              "source": {
+                "maxLength": 2048,
+                "minLength": 1,
+                "title": "Source",
+                "type": "string"
+              },
+              "identity": {
+                "maxLength": 2048,
+                "minLength": 1,
+                "title": "Identity",
+                "type": "string"
+              },
+              "executable": {
+                "anyOf": [
+                  {
+                    "maxLength": 2048,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Executable"
+              },
+              "pid": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Pid"
+              },
+              "created_ticks": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Created Ticks"
+              },
+              "version": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Version"
+              },
+              "publisher": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Publisher"
+              },
+              "package_code": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Package Code"
+              }
+            },
+            "required": [
+              "method",
+              "target_id",
+              "name",
+              "source",
+              "identity"
+            ],
+            "title": "LifecycleStep",
+            "type": "object"
+          },
           "Metadata": {
             "properties": {
               "source": {
@@ -4901,6 +6140,9 @@
                   },
                   {
                     "$ref": "#/$defs/FilePlan"
+                  },
+                  {
+                    "$ref": "#/$defs/LifecyclePlan"
                   }
                 ],
                 "title": "Plan"
@@ -5489,6 +6731,210 @@
             "title": "FileStep",
             "type": "object"
           },
+          "LifecyclePlan": {
+            "additionalProperties": false,
+            "properties": {
+              "version": {
+                "const": 3,
+                "default": 3,
+                "title": "Version",
+                "type": "integer"
+              },
+              "action": {
+                "const": "application_lifecycle",
+                "default": "application_lifecycle",
+                "title": "Action",
+                "type": "string"
+              },
+              "operation_id": {
+                "pattern": "^[0-9a-f]{32}$",
+                "title": "Operation Id",
+                "type": "string"
+              },
+              "profile": {
+                "pattern": "^[0-9a-f]{64}$",
+                "title": "Profile",
+                "type": "string"
+              },
+              "steps": {
+                "maxItems": 1,
+                "minItems": 1,
+                "prefixItems": [
+                  {
+                    "$ref": "#/$defs/LifecycleStep"
+                  }
+                ],
+                "title": "Steps",
+                "type": "array"
+              },
+              "expires": {
+                "title": "Expires",
+                "type": "integer"
+              },
+              "idempotency_key": {
+                "title": "Idempotency Key",
+                "type": "string"
+              },
+              "reversible": {
+                "const": false,
+                "default": false,
+                "title": "Reversible",
+                "type": "boolean"
+              },
+              "rollback_of": {
+                "default": null,
+                "title": "Rollback Of",
+                "type": "null"
+              },
+              "elevation": {
+                "const": false,
+                "default": false,
+                "title": "Elevation",
+                "type": "boolean"
+              },
+              "risk": {
+                "enum": [
+                  "start_program",
+                  "request_close",
+                  "unsaved_data_loss",
+                  "remove_program"
+                ],
+                "title": "Risk",
+                "type": "string"
+              }
+            },
+            "required": [
+              "operation_id",
+              "profile",
+              "steps",
+              "expires",
+              "idempotency_key",
+              "risk"
+            ],
+            "title": "LifecyclePlan",
+            "type": "object"
+          },
+          "LifecycleStep": {
+            "additionalProperties": false,
+            "properties": {
+              "method": {
+                "enum": [
+                  "launch",
+                  "close",
+                  "terminate",
+                  "uninstall"
+                ],
+                "title": "Method",
+                "type": "string"
+              },
+              "target_id": {
+                "pattern": "^[0-9a-f]{64}$",
+                "title": "Target Id",
+                "type": "string"
+              },
+              "name": {
+                "maxLength": 2048,
+                "minLength": 1,
+                "title": "Name",
+                "type": "string"
+              },
+              "source": {
+                "maxLength": 2048,
+                "minLength": 1,
+                "title": "Source",
+                "type": "string"
+              },
+              "identity": {
+                "maxLength": 2048,
+                "minLength": 1,
+                "title": "Identity",
+                "type": "string"
+              },
+              "executable": {
+                "anyOf": [
+                  {
+                    "maxLength": 2048,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Executable"
+              },
+              "pid": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Pid"
+              },
+              "created_ticks": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Created Ticks"
+              },
+              "version": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Version"
+              },
+              "publisher": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Publisher"
+              },
+              "package_code": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Package Code"
+              }
+            },
+            "required": [
+              "method",
+              "target_id",
+              "name",
+              "source",
+              "identity"
+            ],
+            "title": "LifecycleStep",
+            "type": "object"
+          },
           "Metadata": {
             "properties": {
               "source": {
@@ -5570,6 +7016,9 @@
                   },
                   {
                     "$ref": "#/$defs/FilePlan"
+                  },
+                  {
+                    "$ref": "#/$defs/LifecyclePlan"
                   }
                 ],
                 "title": "Plan"
