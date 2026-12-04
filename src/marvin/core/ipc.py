@@ -67,6 +67,11 @@ class UpdateAction(RetryComponent):
     value: Annotated[str, Field(max_length=192)] = ""
 
 
+class PrHandoff(RetryComponent):
+    op: Literal["pr_handoff"]
+    session: Id
+
+
 class CodexPage(RetryComponent):
     op: Literal["codex_page", "codex_refresh"]
     before: Annotated[int, Field(ge=0, le=2**63-1)] = 0
@@ -290,6 +295,7 @@ Command = Annotated[
     Basic
     | Configure
     | UpdateAction
+    | PrHandoff
     | Submit
     | JobRequest
     | ModuleRequest
