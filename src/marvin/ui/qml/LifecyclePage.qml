@@ -21,7 +21,7 @@ ColumnLayout {
     property int offset: 0
     property string chosen: ""
     readonly property int selected: (page.items || []).findIndex(r => r.target_id === chosen)
-    readonly property string order: processes ? ["cpu","ram","io","name"][sort.currentIndex] || "cpu" : ""
+    readonly property string order: processes ? ["cpu","ram","io","gpu","name"][sort.currentIndex] || "cpu" : ""
     ListModel { id: targets }
     function syncTargets(rows) {
         const y = list.contentY
@@ -117,7 +117,7 @@ ColumnLayout {
                     Accessible.name: placeholderText
                     onAccepted: view.loadPage(0, !view.page.snapshot)
                 }
-                Choice { id: sort; visible:view.processes; model:["CPU","Память","Ввод-вывод","Имя"]; Accessible.name:"Сортировка процессов"
+                Choice { id: sort; visible:view.processes; model:["CPU","Память","Ввод-вывод","GPU","Имя"]; Accessible.name:"Сортировка процессов"
                     onActivated: { view.offset=0; view.loadPage(0,true) } }
                 MarvinButton { glyph: "magnifying-glass"; hint: "Найти"; enabled: !view.ticket; onClicked: view.loadPage(0, !view.page.snapshot) }
             }
@@ -194,6 +194,8 @@ ColumnLayout {
             Txt { Layout.fillWidth: true; visible: !!text; text: view.row.executable || view.row.publisher || ""; wrapMode: Text.WrapAnywhere; size: 14 }
             Txt { Layout.fillWidth:true; visible:view.processes; color:Theme.muted
                 text:"Ввод-вывод: " + (view.row.io == null ? "Нет измерения" : (view.row.io/1048576).toFixed(2)+" МиБ/с") }
+            Txt { Layout.fillWidth:true; visible:view.processes; color:Theme.muted
+                text:view.row.gpu == null ? "GPU процесса: нет показания драйвера" : "GPU процесса: "+view.row.gpu+" %" }
             Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.border }
             Txt {
                 visible: !(view.row.actions || []).length || !view.controls

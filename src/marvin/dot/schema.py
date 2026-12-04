@@ -70,5 +70,8 @@ SCHEMA = (
             "ALTER TABLE significant_events ADD COLUMN briefing_id TEXT",
             "ALTER TABLE significant_events ADD COLUMN briefing_received TEXT",
         ),
+        (
+            "ALTER TABLE significant_events ADD COLUMN investigated_at REAL",
+        ),
     ),
 )

@@ -70,7 +70,36 @@ def save_interval(db, minute, peaks, events, authorize):
             for r in peaks
         ),
     )
+    db.executemany(
+        """INSERT INTO process_hours VALUES(?,?,?,?,?,?,?,?)
+        ON CONFLICT(hour,pid,born) DO UPDATE SET
+          cpu=max(coalesce(cpu,excluded.cpu),coalesce(excluded.cpu,cpu)),
+          ram=max(ram,excluded.ram),io=max(coalesce(io,excluded.io),coalesce(excluded.io,io)),
+          observed=max(observed,excluded.observed)""",
+        (
+            (
+                minute // 60,
+                r["pid"],
+                r["born"],
+                r["name"],
+                r["cpu"],
+                r["ram"],
+                r["io"],
+                minute * 60,
+            )
+            for r in peaks
+        ),
+    )
+    db.execute("DELETE FROM process_hours WHERE hour < ?", (minute // 60 - 168,))
     db.executemany("INSERT INTO process_events VALUES(?,?,?,?,?)", events)
+    db.executemany(
+        "DELETE FROM monitor_episodes WHERE kind='system.process_growth' AND subject=?",
+        (
+            (sha256(f"memory_growth_mib_s{pid}:{born}".encode()).hexdigest(),)
+            for _, pid, born, _, kind in events
+            if kind == "ended"
+        ),
+    )
     db.execute("DELETE FROM process_minutes WHERE minute < ?", (minute - 1440,))
     db.execute(
         "DELETE FROM process_events WHERE rowid <= (SELECT rowid FROM process_events ORDER BY rowid DESC LIMIT 1 OFFSET 5000) OR observed < ?",
@@ -148,6 +177,7 @@ class Monitor:
         self.task = asyncio.create_task(self.run())
         if os.name == "nt":
             from .slow_monitor import run
+
             self.inventory_task = asyncio.create_task(run(self))
 
     async def work(self, fn, *args):
@@ -335,7 +365,19 @@ class Monitor:
         counters, rows = await self.work(
             process_sample, self.counters, now - self.last_process
         )
+        gpu = {}
+        if (
+            self.settings.get("gpu", True)
+            and self.permission("system_inventory") is not None
+            and self.sampler
+        ):
+            gpu = await self.work(self.sampler.process_gpu, now - self.last_process)
         self.module.probe.access.require("system_app_inventory", epoch)
+        for (pid, born), row in rows.items():
+            observation = gpu.get(pid)
+            row["gpu"] = (
+                observation[1] if observation and observation[0] >= born else None
+            )
         if self.last_process:
             for keys, source, kind in (
                 (rows.keys() - self.rows.keys(), rows, "started"),
@@ -392,7 +434,16 @@ class Monitor:
             (pid, int(ticks) / 10000000 - 11644473600)
         )
         return (
-            dict(cpu=row["cpu"], io=row["io"], memory_bytes=row["ram"]) if row else {}
+            dict(
+                cpu=row["cpu"],
+                io=row["io"],
+                gpu=row.get("gpu")
+                if self.permission("system_inventory") is not None
+                else None,
+                memory_bytes=row["ram"],
+            )
+            if row
+            else {}
         )
 
     async def history(self, period, query):
@@ -400,12 +451,19 @@ class Monitor:
         cutoff = time.time() - period
 
         def read(db):
+            hourly = period > 86400
+            source, observed = (
+                ("process_hours", "observed")
+                if hourly
+                else ("process_minutes", "minute*60")
+            )
+            bounds, bucket = ("hour", 3600) if hourly else ("minute", 60)
             peaks = db.execute(
-                """SELECT name,pid,born,max(cpu) AS cpu,max(ram) AS ram,
-                       max(io) AS io,max(minute)*60 AS observed FROM process_minutes
-                       WHERE minute>=? AND instr(lower(name),lower(?))>0 GROUP BY name,pid,born
+                f"""SELECT name,pid,born,max(cpu) AS cpu,max(ram) AS ram,
+                       max(io) AS io,max({observed}) AS observed FROM {source}
+                       WHERE {bounds}>=? AND instr(lower(name),lower(?))>0 GROUP BY name,pid,born
                        ORDER BY cpu DESC,ram DESC LIMIT 20""",
-                (int(cutoff // 60), query),
+                (int(cutoff // bucket), query),
             )
             events = db.execute(
                 """SELECT * FROM process_events WHERE observed>=? AND
@@ -418,6 +476,37 @@ class Monitor:
 
         result = await self.work(self.module.store.run, read)
         self.module.probe.access.require("system_app_inventory", epoch)
+        if self.process_epoch == epoch and self.minute is not None:
+            combined = {(r["pid"], r["born"]): r for r in result["peaks"]}
+            for key, peak in self.peaks.items():
+                if query.casefold() not in peak["name"].casefold():
+                    continue
+                old = combined.setdefault(
+                    key,
+                    dict(
+                        pid=key[0],
+                        born=key[1],
+                        name=peak["name"],
+                        cpu=None,
+                        ram=0,
+                        io=None,
+                    ),
+                )
+                old["observed"] = self.minute * 60
+                for metric in ("cpu", "ram", "io"):
+                    if peak[metric] is not None and (
+                        old[metric] is None or peak[metric] > old[metric]
+                    ):
+                        old[metric] = peak[metric]
+            result["peaks"] = sorted(
+                combined.values(), key=lambda r: (r["cpu"] or 0, r["ram"]), reverse=True
+            )[:20]
+            recent = [
+                dict(observed=at, pid=pid, born=born, name=name, kind=kind)
+                for at, pid, born, name, kind in reversed(self.events)
+                if at >= cutoff and query.casefold() in name.casefold()
+            ]
+            result["events"] = (recent + result["events"])[:20]
         return result
 
     def configure(self, category, enabled):

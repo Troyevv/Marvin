@@ -257,6 +257,24 @@ class Outbox:
 
         return self.core.run(read)
 
+    def dot_reports(self):
+        """Actual accepted reports, also covering replies and earlier uncorrelated Dot messages."""
+        def read(db):
+            rows = db.execute("""SELECT m.id,m.delivery,a.at,
+                json_extract(m.payload,'$.title') AS title,
+                substr(coalesce(nullif(json_extract(m.payload,'$.content_markdown'),json_extract(m.payload,'$.title')),
+                    (SELECT json_extract(value,'$.text') FROM json_each(m.payload,'$.rich_response.blocks')
+                      WHERE json_extract(value,'$.type')='markdown' LIMIT 1),''),1,180) AS detail,
+                json_extract(m.payload,'$.event_id') AS event_id,
+                json_extract(m.payload,'$.discovery_id') AS discovery_id,
+                json_extract(m.payload,'$.origin') AS origin
+                FROM audit a JOIN messages m ON m.id=a.object_id
+                WHERE a.event='message.accept' AND (
+                json_extract(m.payload,'$.source')='Dot' COLLATE NOCASE OR json_extract(m.payload,'$.origin')='dot_reply')
+                ORDER BY a.id DESC LIMIT 10""")
+            return [dict(row) for row in rows]
+        return self.core.run(read)
+
     def acknowledge(self, message_id):
         self.core.run(
             lambda db: db.execute(

@@ -268,11 +268,19 @@ class FileScope:
             and not any(part.startswith(".") for part in path.parts)
         )
 
+    reserved_names = frozenset({"$recycle.bin", "system volume information", "startup", "winsxs"})
+
+    def blocked_child(self, folder, name):
+        # Caller holds the entire already-authorized parent chain. This name was
+        # returned by directory enumeration, never by an IPC or MCP request.
+        return (name.startswith(".") or name.casefold() in self.reserved_names
+                or folder / name in self.protected)
+
     def blocked(self, path):
         return any(path.is_relative_to(p) for p in self.protected) or any(
             part.startswith(".")
             or part.casefold()
-            in {"$recycle.bin", "system volume information", "startup", "winsxs"}
+            in self.reserved_names
             for part in path.parts
         )
 

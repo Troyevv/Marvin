@@ -442,7 +442,12 @@ class SignificantEvents(EventSubscription):
 
     def investigate(self, correlation):
         self.check("dot_read")
-        row = self.service.store.run(self.correlated, correlation)
+        def begin(db):
+            row = self.correlated(db, correlation)
+            db.execute("UPDATE significant_events SET investigated_at=? WHERE id=? AND investigated_at IS NULL",
+                       (time.time(),row["id"]))
+            return row
+        row = self.service.store.run(begin)
         obs = Observation.model_validate_json(row["body"])
         # Facts are restricted by the registered provider schema and consent.
         return {
@@ -530,7 +535,7 @@ class SignificantEvents(EventSubscription):
                 history=[
                     dict(row)
                     for row in db.execute(
-                        """SELECT id,provider,kind,category,observed,expires,priority,state,first_sent,reply_by,message_id,operation_id,plan_digest
+                        """SELECT id,provider,kind,category,observed,expires,priority,state,first_sent,reply_by,message_id,operation_id,plan_digest,investigated_at
                 FROM significant_events WHERE state!='suppressed' ORDER BY created DESC LIMIT 100"""
                     )
                 ],
@@ -541,7 +546,15 @@ class SignificantEvents(EventSubscription):
                     )
                 ],
                 stats=dict(db.execute(
-                    """SELECT (SELECT count(*) FROM discovery_research WHERE created>=?) AS research,
+                    """WITH investigations(key,started) AS (
+                        SELECT 'research.'||id,created FROM discovery_research
+                        UNION ALL SELECT 'event.'||id,coalesce(investigated_at,first_sent)
+                            FROM significant_events WHERE investigated_at IS NOT NULL OR message_id IS NOT NULL OR briefing_id IS NOT NULL
+                        UNION ALL SELECT 'event.'||event_id,created FROM delegations
+                        UNION ALL SELECT coalesce('event.'||parent_event_id,'request.'||id),coalesce(started_at,answered_at)
+                            FROM requests WHERE (started_at IS NOT NULL OR answered_at IS NOT NULL)
+                            AND id!=coalesce((SELECT json_extract(value,'$') FROM settings WHERE name='initiative_setup_request'),'')
+                       ) SELECT (SELECT count(DISTINCT key) FROM investigations WHERE started>=?) AS research,
                               (SELECT count(*) FROM delegations WHERE created>=?) AS delegations,
                               (SELECT count(*) FROM discovery_queue WHERE state='new') AS new_findings,
                               (SELECT count(*) FROM discovery_queue WHERE state='deferred') AS deferred_findings""",
@@ -560,6 +573,7 @@ class SignificantEvents(EventSubscription):
         since = time.time() - 86400
         result = self.service.store.run(read)
         result["stats"]["messages"], result["messages"] = Outbox(self.service.core).initiative_messages()
+        result["reports"] = Outbox(self.service.core).dot_reports()
         return result
 
     def claim(self, db, sub):

@@ -218,7 +218,12 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
             ),
             3,
         )
+        self.assertEqual(self.engine.snapshot()["stats"]["research"],0)
         self.assertEqual(self.engine.investigate(c)["kind"], "codex.task_completed")
+        self.engine.investigate(c)
+        running = self.engine.snapshot()
+        self.assertEqual(running["stats"]["research"],1)
+        self.assertIsNotNone(running["history"][0]["investigated_at"])
         args = dict(
             message_id="dot-message",
             title="Анализ завершён",
@@ -242,6 +247,11 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(snapshot["history"][0]["state"], "answered")
         self.assertEqual(snapshot["stats"]["messages"], 1)
         self.assertEqual(snapshot["messages"][0]["title"], "Анализ завершён")
+        self.assertEqual(snapshot["stats"]["research"], 1)
+        report, = snapshot["reports"]
+        self.assertEqual((report["event_id"],report["detail"]),(c.event_id,"Готов результат анализа."))
+        Outbox(self.core).acknowledge(report["id"])
+        self.assertEqual(self.engine.snapshot()["reports"][0]["delivery"],"displayed")
         self.engine.configure({"categories": []})
         self.assertRaises(ValueError, self.engine.investigate, c)
         self.assertFalse(self.engine.visible_categories())

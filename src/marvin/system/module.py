@@ -118,6 +118,8 @@ class SystemDiagnostics(System):
             register_files(gateway, self.files)
             from .lifecycle_tools import register as register_lifecycle
             register_lifecycle(gateway, self.lifecycle)
+            from .monitor_tools import register as register_monitor
+            register_monitor(gateway,self)
 
     def bind_operations(self, ops):
         ops.register_provider("application_lifecycle", self.lifecycle)

@@ -13,7 +13,7 @@ import socket
 import sys
 import threading
 import time
-from contextlib import AsyncExitStack, closing, nullcontext
+from contextlib import AsyncExitStack, closing, nullcontext, suppress
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -759,7 +759,13 @@ class Management:
                         self.tunnel.begin_check()
                 return self.setup.view()
             case "job_get":
-                return await asyncio.to_thread(self.jobs.get, cmd.id)
+                job = await asyncio.to_thread(self.jobs.get, cmd.id)
+                if job["kind"] == "system_disk_scan":
+                    system = self.registry.modules.get("system")
+                    if system and system.state == "running":
+                        with suppress(OSError,ValueError):
+                            job["scan_progress"] = await asyncio.to_thread(system.files.measurements, cmd.id)
+                return job
             case "codex_setup":
                 if codex.state != "running":
                     raise ValueError("Включите модуль Codex.")

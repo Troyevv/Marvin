@@ -93,6 +93,59 @@ class FileIndexScenario(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "permission_denied"):
             self.index.report(self.token, 24)
 
+    @unittest.skipUnless(os.name == "nt", "Real Windows notification API required")
+    async def test_notifications_and_offline_reconciliation_without_journal_access(
+        self,
+    ):
+        from unittest.mock import patch
+        from marvin.system import ntfs_journal
+
+        with patch.object(ntfs_journal, "tail", side_effect=PermissionError()):
+            leaf = self.root / "data.bin"
+            leaf.write_bytes(b"abc")
+            self.index.start()
+            ready = await self.wait(lambda r: r["state"] == "ready")
+            self.assertEqual(ready["mechanism"], "directory_changes")
+            leaf.write_bytes(b"123456789")
+            await self.wait(
+                lambda r: r["state"] == "ready" and r["files"][0]["bytes"] == 9
+            )
+            await self.index.stop()
+            leaf.write_bytes(b"off")
+            self.index.start()
+            await self.wait(
+                lambda r: r["state"] == "ready" and r["files"][0]["bytes"] == 3
+            )
+            await self.index.stop()
+
+    async def test_recover_lost_journal_position_and_corrupt_index(self):
+        import pysqlite3 as sql
+
+        leaf = self.root / "counter.txt"
+        leaf.write_bytes(b"before")
+        self.index.start()
+        report = await self.wait(lambda r: r["state"] == "ready")
+        await self.index.stop()
+        if report["mechanism"] == "usn":
+            from contextlib import closing
+
+            with closing(sql.connect(self.index.path)) as db, db:
+                db.execute("UPDATE roots SET position=-1")
+            leaf.write_bytes(b"current")
+            self.index.start()
+            await self.wait(
+                lambda r: r["state"] == "ready" and r["files"][0]["bytes"] == 7
+            )
+            await self.index.stop()
+        self.index.path.write_bytes(b"deliberately damaged disposable index")
+        leaf.write_bytes(b"restored!")
+        self.index.start()
+        recovered = await self.wait(
+            lambda r: r["state"] == "ready" and r["files"][0]["bytes"] == 9
+        )
+        self.assertTrue(recovered["rebuilt_after_damage"])
+        self.assertTrue(list(self.profile.glob("damaged-file-index-*")))
+
     async def test_real_ntfs_incremental_burst(self):
         if not os.environ.get("MARVIN_TEST_NTFS_ROOT"):
             self.skipTest("Disposable NTFS benchmark volume required")

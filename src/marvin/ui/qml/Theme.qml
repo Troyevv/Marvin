@@ -118,6 +118,7 @@ QtObject {
         return ({
                     codex: "Анализ Codex",
                     backup: "Резервная копия",
+                    system_disk_scan: "Сканирование файловой области",
                     edgpt_import: "Импорт журналов Elite Dangerous",
                     verify_storage: "Проверка хранилищ",
                     operation: "Системная операция"

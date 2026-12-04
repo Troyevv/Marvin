@@ -1,5 +1,6 @@
 import asyncio
 import base64
+import json
 from contextlib import suppress
 from threading import Event
 import time
@@ -82,28 +83,75 @@ class Files:
             self.check("jobs", req["epoch"])
 
         def run():
-            last = 0
+            timings = dict(
+                directories=0,
+                pin_seconds=0.0,
+                metadata_samples=0,
+                sampled_metadata_seconds=0.0,
+                batches=0,
+                rows=0,
+                store_wait_seconds=0.0,
+                store_write_seconds=0.0,
+            )
+            started = time.monotonic()
+            last = started
+            previous = 0
 
-            def report(count):
-                nonlocal last
-                if time.monotonic() - last > 0.25:
-                    self.store.run(
-                        lambda db: db.execute(
-                            "INSERT OR REPLACE INTO file_scan_progress VALUES(?,?,?)",
-                            (identifier, req["selection"], count),
-                        )
+            def report(count, *, final=False):
+                nonlocal last, previous
+                stamp = time.monotonic()
+                if stamp <= last or (not final and stamp - last < 0.5):
+                    return
+
+                def save(db):
+                    authorize()
+                    db.execute(
+                        "INSERT OR REPLACE INTO file_scan_progress VALUES(?,?,?)",
+                        (identifier, req["selection"], count),
                     )
-                    last = time.monotonic()
+                    db.execute(
+                        "INSERT OR REPLACE INTO scan_measurements VALUES(?,?,?,?,?,?,?)",
+                        (
+                            identifier,
+                            req["selection"],
+                            count,
+                            stamp - started,
+                            (count - previous) / (stamp - last),
+                            time.time(),
+                            json.dumps(timings),
+                        ),
+                    )
+                    authorize()
 
+                self.store.run(save)
+                last, previous = stamp, count
+
+            self.store.run(
+                lambda db: db.execute(
+                    "DELETE FROM scan_measurements WHERE job IN (SELECT job FROM scan_measurements ORDER BY observed DESC LIMIT -1 OFFSET 31)"
+                )
+            )
             published = False
 
             def flush(rows):
                 authorize()
-                self.store.run(
-                    lambda db: db.executemany(
+                waiting = time.perf_counter()
+
+                def write(db):
+                    timings["store_wait_seconds"] += time.perf_counter() - waiting
+                    db.executemany(
                         "INSERT INTO file_entries VALUES(?,?,?,?,?)",
                         ((identifier, *row) for row in rows),
                     )
+
+                before = timings["store_wait_seconds"]
+                self.store.run(write)
+                timings["batches"] += 1
+                timings["rows"] += len(rows)
+                timings["store_write_seconds"] += (
+                    time.perf_counter()
+                    - waiting
+                    - (timings["store_wait_seconds"] - before)
                 )
 
             try:
@@ -114,7 +162,9 @@ class Files:
                     authorize,
                     report,
                     flush=flush,
+                    timings=timings,
                 )
+                report(summary["observed_entries"], final=True)
                 self.store.run(
                     disk_scan.save_scan,
                     identifier,
@@ -147,6 +197,21 @@ class Files:
             raise
         await progress(1)
         return {"scan_id": identifier}
+
+    def measurements(self, identifier):
+        epoch = self.check("system_file_metadata")
+        row = self.store.run(
+            lambda db: db.execute(
+                "SELECT scope,entries,elapsed,rate,observed,phases FROM scan_measurements WHERE job=?",
+                (identifier,),
+            ).fetchone()
+        )
+        if row:
+            with self.scope.pinned(".", row["scope"], directory=True):
+                self.check("system_file_metadata", epoch)
+                return {
+                    k: row[k] for k in ("entries", "elapsed", "rate", "observed")
+                } | {"phases": json.loads(row["phases"])}
 
     def find(self, identifier, *filters, scope_id=None):
         epoch = self.check("system_file_metadata")

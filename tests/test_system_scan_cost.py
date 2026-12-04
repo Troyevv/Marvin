@@ -48,6 +48,7 @@ def counters():
 class ScanCost(unittest.IsolatedAsyncioTestCase):
     async def test_same_files_per_eight_thousand_entries(self):
         fixture = test_system_files.FileTests()
+        fixture.addCleanup = self.addCleanup
         root = Path(
             self.enterContext(
                 tempfile.TemporaryDirectory(dir=os.getenv("MARVIN_TEST_NTFS_ROOT"))
@@ -55,7 +56,6 @@ class ScanCost(unittest.IsolatedAsyncioTestCase):
         )
         profile = Path(self.enterContext(tempfile.TemporaryDirectory()))
         fixture.bind_files(root, profile)
-        self.addCleanup(fixture.doCleanups)
         module = SimpleNamespace(
             files=fixture.files,
             jobs=fixture.files.jobs,

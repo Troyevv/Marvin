@@ -12,7 +12,7 @@ import time
 from .file_scope import file_info, is_link, temp_provider
 
 
-def scan(scope, selection, start, authorize, progress, *, flush=None):
+def scan(scope, selection, start, authorize, progress, *, flush=None, timings=None):
     """Use a disk-backed traversal queue; publish bounded batches through the store owner."""
     root, _ = scope.current(selection)
     volume_identity = scope.identity_for(selection)
@@ -40,9 +40,13 @@ def scan(scope, selection, start, authorize, progress, *, flush=None):
             rel = row[1]
             queue.execute("DELETE FROM dirs WHERE rowid=?", (row[0],))
             try:
+                pin_start = time.perf_counter() if timings is not None else 0
                 with scope.pinned(
                     rel, selection, directory=True, inventory=True
                 ) as folder:
+                    if timings is not None:
+                        timings["directories"] += 1
+                        timings["pin_seconds"] += time.perf_counter() - pin_start
                     st = folder.stat()
                     key = f"{st.st_dev}:{st.st_ino}"
                     if not queue.execute(
@@ -65,7 +69,15 @@ def scan(scope, selection, start, authorize, progress, *, flush=None):
                                 if protected and not scope.aggregate_only(item):
                                     skip("protected", name.split(os.sep)[0])
                                     continue
-                                info = item.lstat()
+                                if timings is not None and visited % 128 == 0:
+                                    sampled_at = time.perf_counter()
+                                    try:
+                                        info = item.lstat()
+                                    finally:
+                                        timings["metadata_samples"] += 1
+                                        timings["sampled_metadata_seconds"] += time.perf_counter()-sampled_at
+                                else:
+                                    info = item.lstat()
                                 if (
                                     os.name == "nt"
                                     and info.st_dev == 0

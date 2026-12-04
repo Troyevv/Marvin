@@ -177,7 +177,7 @@ def records(scope, token, rel, authorize):
             if k % 128 == 0:
                 authorize()
             path = folder / name
-            if not fid or scope.blocked(path):
+            if not fid or scope.blocked_child(folder,name):
                 continue
             if special and not directory:
                 allocated = allocated_special(path, fid)

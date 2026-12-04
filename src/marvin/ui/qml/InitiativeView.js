@@ -44,3 +44,36 @@ function rows(s, theme) {
     }
     return out.sort((a,b) => b.at-a.at || a.key.localeCompare(b.key))
 }
+
+function latestReports(s, requests, theme) {
+    const reports = []
+    const linked = new Set()
+    const findings = s.discoveries?.items || []
+    for (const m of s.reports || []) {
+        const event = (s.history || []).find(e => e.id === m.event_id || e.message_id === m.id)
+        const finding = findings.find(f => f.id === m.discovery_id)
+        if (finding) linked.add(finding.id)
+        const request = (requests || []).find(r => "dot:"+r.id === m.id)
+        reports.push({key:m.id, message:m.id, at:Date.parse(m.at)/1000, title:m.title,
+            detail:m.detail || request?.question || finding?.hypothesis || "",
+            source:event?.provider || finding?.repo || (request ? "Запрос пользователя" : "Dot"),
+            status:theme.status(m.delivery), state:m.delivery})
+    }
+    for (const f of findings) {
+        if (!linked.has(f.id))
+            reports.push({key:f.id, discovery:f.id, title:f.hypothesis, detail:f.repo,
+                source:labels[f.category] || f.category, status:findingStates[f.state], state:f.state, at:f.updated || f.created})
+    }
+    return reports.sort((a,b) => b.at-a.at || a.key.localeCompare(b.key)).slice(0,3)
+}
+function runningResearch(s,requests,now) {
+    let running = []
+    for (const r of s.research || [])
+        if (r.state === "open" && r.expires > now) running.push({title:r.repo, since:r.created})
+    for (const e of s.history || [])
+        if (e.investigated_at && !e.message_id && ["sending","delivered"].includes(e.state) && e.reply_by > now)
+            running.push({title:"Изучение события · " + (labels[e.category] || e.provider), since:e.investigated_at})
+    for (const r of requests || [])
+        if (r.state === "running" && r.started_at && r.expires > now) running.push({title:r.question,since:r.started_at})
+    return running.sort((a,b)=>b.since-a.since)[0] || null
+}

@@ -7,7 +7,7 @@ Card {
     property var report: ({})
     property bool allowed: panel.grants.some(g=>g.name==="system_app_inventory" && g.enabled)
     function refresh() {
-        if (allowed && visible) ticket=panel.inspectPage("system_monitor",{page:"history",period:[900,3600,86400][period.currentIndex],query:search.text})
+        if (allowed && visible) ticket=panel.inspectPage("system_monitor",{page:"history",period:[900,3600,86400,604800][period.currentIndex],query:search.text})
     }
     onAllowedChanged: { report=({}); Qt.callLater(refresh) }
     Component.onCompleted: Qt.callLater(refresh)
@@ -16,10 +16,10 @@ Card {
         function onInspectionReady(id, value) { if (id===view.ticket && view.allowed) view.report=value }
     }
     Timer { interval: 30000; repeat:true; running:view.visible && view.allowed && view.Window.window?.active === true; onTriggered:view.refresh() }
-    SectionTitle { Layout.fillWidth:true; title:"История нагрузки"; subtitle:"Пиковые значения по минутам, включая завершившиеся процессы" }
+    SectionTitle { Layout.fillWidth:true; title:"История нагрузки"; subtitle:"Пики нагрузки завершившихся и работающих процессов" }
     Flow {
         Layout.fillWidth:true; Layout.preferredHeight:childrenRect.height; spacing:8
-        Choice { id:period; model:["15 минут","1 час","24 часа"]; onActivated:view.refresh() }
+        Choice { id:period; model:["15 минут","1 час","24 часа","7 дней"]; onActivated:view.refresh() }
         Entry { id:search; maximumLength:128; placeholderText:"Название процесса"; onAccepted:view.refresh() }
         MarvinButton { glyph:"arrows-clockwise"; text:"Обновить"; onClicked:view.refresh() }
     }

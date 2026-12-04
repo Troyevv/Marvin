@@ -30,8 +30,8 @@ class VolumeBenchmark(unittest.IsolatedAsyncioTestCase):
     async def test_complete_system_volume(self):
         self.assertEqual(os.environ.get("MARVIN_REQUIRE_STANDARD_DIAGNOSTICS"), "1")
         fixture = test_system_files.FileTests()
+        fixture.addCleanup = self.addCleanup
         fixture.setUp()
-        self.addCleanup(fixture.doCleanups)
         fixture.files.scope.select(Path(os.environ["SystemRoot"]).anchor)
         start = perf_counter()
         baseline = resources()

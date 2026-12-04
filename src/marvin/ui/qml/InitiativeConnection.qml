@@ -3,6 +3,7 @@ import QtQuick.Layouts
 
 ColumnLayout {
     id: connection
+    property bool compact: false
     objectName: "initiativeConnection"
     readonly property var snapshot: panel.dot.initiative || ({})
     readonly property var sub: snapshot.subscription
@@ -48,7 +49,7 @@ ColumnLayout {
         label: connection.configuring ? "Подключение инициативы" : connection.copyText[connection.stage]
     }
     RowLayout {
-        visible: connection.configuring; Layout.fillWidth: true; spacing: 5
+        visible: connection.configuring && !connection.compact; Layout.fillWidth: true; spacing: 5
         Repeater {
             model: ["Доступ","Запрос","Проверка"]
             ColumnLayout {
@@ -68,7 +69,7 @@ ColumnLayout {
             }
         }
     }
-    Txt { visible: connection.configuring; Layout.fillWidth: true; size: 14; text: connection.copyText[connection.stage] || "" }
+    Txt { visible: connection.configuring && !connection.compact; Layout.fillWidth: true; size: 14; text: connection.copyText[connection.stage] || "" }
     GrantRow {
         visible: ["permission","notify"].includes(connection.stage)
         Layout.fillWidth: true; grantName: connection.stage === "notify" ? "dot_notify" : "dot_proactive"

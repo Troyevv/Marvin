@@ -2359,6 +2359,898 @@
         "readOnlyHint": true,
         "openWorldHint": false
       }
+    },
+    "system_get_current_load": {
+      "name": "system_get_current_load",
+      "description": "Read the latest locally sampled CPU, RAM and supported GPU utilization in percent,\n        temperatures in Celsius, memory in bytes and disk throughput in bytes/s. measuredAt is\n        Unix time in seconds. Null means no measurement. Requires system_inventory. Does not\n        launch a diagnostic, wake sensors or include process names or network addresses.",
+      "inputSchema": {
+        "properties": {},
+        "title": "system_get_current_loadArguments",
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$defs": {
+          "CounterReading": {
+            "additionalProperties": false,
+            "properties": {
+              "measuredAt": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Measuredat"
+              },
+              "cpu": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Cpu"
+              },
+              "ram": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Ram"
+              },
+              "ramUsed": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Ramused"
+              },
+              "ramTotal": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Ramtotal"
+              },
+              "gpu": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Gpu"
+              },
+              "gpuTemp": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Gputemp"
+              },
+              "cpuTemp": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Cputemp"
+              },
+              "vramUsed": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Vramused"
+              },
+              "vramTotal": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Vramtotal"
+              },
+              "diskRead": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Diskread"
+              },
+              "diskWrite": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Diskwrite"
+              }
+            },
+            "title": "CounterReading",
+            "type": "object"
+          },
+          "Metadata": {
+            "properties": {
+              "source": {
+                "title": "Source",
+                "type": "string"
+              },
+              "source_time": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Source Time"
+              },
+              "observed_at": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Observed At"
+              },
+              "generated_at": {
+                "title": "Generated At",
+                "type": "string"
+              },
+              "revision": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Revision"
+              },
+              "completeness": {
+                "enum": [
+                  "complete",
+                  "partial"
+                ],
+                "title": "Completeness",
+                "type": "string"
+              },
+              "limitations": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Limitations",
+                "type": "array"
+              }
+            },
+            "required": [
+              "source",
+              "source_time",
+              "observed_at",
+              "generated_at",
+              "revision",
+              "completeness",
+              "limitations"
+            ],
+            "title": "Metadata",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "schema_version": {
+            "const": "1",
+            "default": "1",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "status": {
+            "const": "ok",
+            "default": "ok",
+            "title": "Status",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/$defs/CounterReading"
+          },
+          "meta": {
+            "$ref": "#/$defs/Metadata"
+          },
+          "error": {
+            "default": null,
+            "title": "Error",
+            "type": "null"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Result[CounterReading]",
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    "system_get_process_history": {
+      "name": "system_get_process_history",
+      "description": "Read retained CPU (% of computer), resident RAM (bytes) and I/O peaks\n        (bytes/s), retained per minute for 24 hours and per hour for seven days, including exited processes, plus their observed start/end transitions.\n        Unix timestamps are seconds. Top 20 instances and up to 20 changes, newest first for\n        changes. Requires system_app_inventory. No process control or fresh collection.",
+      "inputSchema": {
+        "properties": {
+          "period_seconds": {
+            "default": 3600,
+            "maximum": 604800,
+            "minimum": 60,
+            "title": "Period Seconds",
+            "type": "integer"
+          },
+          "name_contains": {
+            "default": "",
+            "maxLength": 128,
+            "title": "Name Contains",
+            "type": "string"
+          }
+        },
+        "title": "system_get_process_historyArguments",
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$defs": {
+          "Metadata": {
+            "properties": {
+              "source": {
+                "title": "Source",
+                "type": "string"
+              },
+              "source_time": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Source Time"
+              },
+              "observed_at": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Observed At"
+              },
+              "generated_at": {
+                "title": "Generated At",
+                "type": "string"
+              },
+              "revision": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Revision"
+              },
+              "completeness": {
+                "enum": [
+                  "complete",
+                  "partial"
+                ],
+                "title": "Completeness",
+                "type": "string"
+              },
+              "limitations": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Limitations",
+                "type": "array"
+              }
+            },
+            "required": [
+              "source",
+              "source_time",
+              "observed_at",
+              "generated_at",
+              "revision",
+              "completeness",
+              "limitations"
+            ],
+            "title": "Metadata",
+            "type": "object"
+          },
+          "Peak": {
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "title": "Name",
+                "type": "string"
+              },
+              "pid": {
+                "title": "Pid",
+                "type": "integer"
+              },
+              "born": {
+                "title": "Born",
+                "type": "number"
+              },
+              "cpu": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Cpu"
+              },
+              "ram": {
+                "title": "Ram",
+                "type": "integer"
+              },
+              "io": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Io"
+              },
+              "observed": {
+                "title": "Observed",
+                "type": "number"
+              }
+            },
+            "required": [
+              "name",
+              "pid",
+              "born",
+              "cpu",
+              "ram",
+              "io",
+              "observed"
+            ],
+            "title": "Peak",
+            "type": "object"
+          },
+          "ProcessChange": {
+            "additionalProperties": false,
+            "properties": {
+              "observed": {
+                "title": "Observed",
+                "type": "number"
+              },
+              "pid": {
+                "title": "Pid",
+                "type": "integer"
+              },
+              "born": {
+                "title": "Born",
+                "type": "number"
+              },
+              "name": {
+                "title": "Name",
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "started",
+                  "ended"
+                ],
+                "title": "Kind",
+                "type": "string"
+              }
+            },
+            "required": [
+              "observed",
+              "pid",
+              "born",
+              "name",
+              "kind"
+            ],
+            "title": "ProcessChange",
+            "type": "object"
+          },
+          "ProcessHistory": {
+            "additionalProperties": false,
+            "properties": {
+              "peaks": {
+                "items": {
+                  "$ref": "#/$defs/Peak"
+                },
+                "title": "Peaks",
+                "type": "array"
+              },
+              "events": {
+                "items": {
+                  "$ref": "#/$defs/ProcessChange"
+                },
+                "title": "Events",
+                "type": "array"
+              }
+            },
+            "required": [
+              "peaks",
+              "events"
+            ],
+            "title": "ProcessHistory",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "schema_version": {
+            "const": "1",
+            "default": "1",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "status": {
+            "const": "ok",
+            "default": "ok",
+            "title": "Status",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/$defs/ProcessHistory"
+          },
+          "meta": {
+            "$ref": "#/$defs/Metadata"
+          },
+          "error": {
+            "default": null,
+            "title": "Error",
+            "type": "null"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Result[ProcessHistory]",
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    "system_get_file_index": {
+      "name": "system_get_file_index",
+      "description": "Read cached aggregates for exactly one ID from system_list_file_scopes, without initiating a scan.\n        Logical bytes are counted per name, physical bytes once per known identity in this scope;\n        unknown is the number without an allocation reading. Hours are Unix hours, updated is Unix seconds.\n        Returns up to 10 largest files, directories and growing directories. Only ready indicates a\n        completed pass. skipped indicates incomplete directory coverage. Revoked scope: permission_denied.\n        Requires system_file_metadata. No contents, cleanup authorization or changes to the index.",
+      "inputSchema": {
+        "properties": {
+          "scope_id": {
+            "pattern": "^[0-9a-f]{32}$",
+            "title": "Scope Id",
+            "type": "string"
+          },
+          "hours": {
+            "default": 24,
+            "maximum": 720,
+            "minimum": 1,
+            "title": "Hours",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "scope_id"
+        ],
+        "title": "system_get_file_indexArguments",
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$defs": {
+          "Category": {
+            "additionalProperties": false,
+            "properties": {
+              "category": {
+                "title": "Category",
+                "type": "string"
+              },
+              "bytes": {
+                "title": "Bytes",
+                "type": "integer"
+              },
+              "count": {
+                "title": "Count",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "category",
+              "bytes",
+              "count"
+            ],
+            "title": "Category",
+            "type": "object"
+          },
+          "Hour": {
+            "additionalProperties": false,
+            "properties": {
+              "hour": {
+                "title": "Hour",
+                "type": "integer"
+              },
+              "used": {
+                "title": "Used",
+                "type": "integer"
+              },
+              "free": {
+                "title": "Free",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "hour",
+              "used",
+              "free"
+            ],
+            "title": "Hour",
+            "type": "object"
+          },
+          "IndexAnalytics": {
+            "additionalProperties": false,
+            "properties": {
+              "state": {
+                "title": "State",
+                "type": "string"
+              },
+              "mechanism": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Mechanism"
+              },
+              "updated": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Updated"
+              },
+              "error": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Error"
+              },
+              "processed": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Processed"
+              },
+              "skipped": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Skipped"
+              },
+              "physical": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Space"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "categories": {
+                "items": {
+                  "$ref": "#/$defs/Category"
+                },
+                "title": "Categories",
+                "type": "array"
+              },
+              "folders": {
+                "items": {
+                  "$ref": "#/$defs/RankedPath"
+                },
+                "title": "Folders",
+                "type": "array"
+              },
+              "files": {
+                "items": {
+                  "$ref": "#/$defs/RankedPath"
+                },
+                "title": "Files",
+                "type": "array"
+              },
+              "growth": {
+                "items": {
+                  "$ref": "#/$defs/RankedPath"
+                },
+                "title": "Growth",
+                "type": "array"
+              },
+              "history": {
+                "items": {
+                  "$ref": "#/$defs/Hour"
+                },
+                "title": "History",
+                "type": "array"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "title": "IndexAnalytics",
+            "type": "object"
+          },
+          "Metadata": {
+            "properties": {
+              "source": {
+                "title": "Source",
+                "type": "string"
+              },
+              "source_time": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Source Time"
+              },
+              "observed_at": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Observed At"
+              },
+              "generated_at": {
+                "title": "Generated At",
+                "type": "string"
+              },
+              "revision": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Revision"
+              },
+              "completeness": {
+                "enum": [
+                  "complete",
+                  "partial"
+                ],
+                "title": "Completeness",
+                "type": "string"
+              },
+              "limitations": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Limitations",
+                "type": "array"
+              }
+            },
+            "required": [
+              "source",
+              "source_time",
+              "observed_at",
+              "generated_at",
+              "revision",
+              "completeness",
+              "limitations"
+            ],
+            "title": "Metadata",
+            "type": "object"
+          },
+          "RankedPath": {
+            "additionalProperties": false,
+            "properties": {
+              "path": {
+                "title": "Path",
+                "type": "string"
+              },
+              "bytes": {
+                "title": "Bytes",
+                "type": "integer"
+              },
+              "allocated": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Allocated"
+              }
+            },
+            "required": [
+              "path",
+              "bytes"
+            ],
+            "title": "RankedPath",
+            "type": "object"
+          },
+          "Space": {
+            "additionalProperties": false,
+            "properties": {
+              "bytes": {
+                "title": "Bytes",
+                "type": "integer"
+              },
+              "unknown": {
+                "title": "Unknown",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "bytes",
+              "unknown"
+            ],
+            "title": "Space",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "schema_version": {
+            "const": "1",
+            "default": "1",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "status": {
+            "const": "ok",
+            "default": "ok",
+            "title": "Status",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/$defs/IndexAnalytics"
+          },
+          "meta": {
+            "$ref": "#/$defs/Metadata"
+          },
+          "error": {
+            "default": null,
+            "title": "Error",
+            "type": "null"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Result[IndexAnalytics]",
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
     }
   },
   "examples": {
@@ -2381,6 +3273,15 @@
     "system_get_observations": {
       "category": "storage",
       "snapshot_id": "00000000000000000000000000000000"
+    },
+    "system_get_current_load": {},
+    "system_get_process_history": {
+      "name_contains": "Marvin",
+      "period_seconds": 3600
+    },
+    "system_get_file_index": {
+      "scope_id": "11111111111111111111111111111111",
+      "hours": 24
     }
   }
 }

@@ -66,6 +66,24 @@ class Telemetry:
         self.inventory.clear()
         self.cpu_temperature = None
 
+    def process_gpu(self, elapsed):
+        """Driver samples are timestamped. No attribution across PID reuse or a gap."""
+        if self.gpu is None or elapsed <= 0 or elapsed > 30:
+            return {}
+        end = time.time()
+        since = int((end-elapsed)*1_000_000)
+        try:
+            samples = nv.nvmlDeviceGetProcessUtilization(self.gpu,since)
+        except (nv.NVMLError,AttributeError):
+            return {}
+        result = {}
+        for point in samples:
+            stamp = point.timeStamp/1_000_000
+            if end-elapsed <= stamp <= end and 0 <= point.smUtil <= 100:
+                if point.pid not in result or stamp > result[point.pid][0]:
+                    result[point.pid] = stamp,point.smUtil
+        return result
+
     def disks(self):
         rows = []
         for volume in psutil.disk_partitions():

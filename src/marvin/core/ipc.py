@@ -131,7 +131,7 @@ class FileIndexView(RetryComponent):
 class MonitorRead(RetryComponent):
     op: Literal["system_monitor"]
     page: Literal["dashboard", "history", "settings"] = "dashboard"
-    period: int = Field(60, ge=1, le=86400)
+    period: int = Field(60, ge=1, le=604800)
     query: str = Field("", max_length=128)
 
 
@@ -189,7 +189,7 @@ class CleanupTargets(RetryComponent):
 
 class LifecycleInventory(RetryComponent):
     op: Literal["system_control_targets"]
-    order: Literal["cpu","ram","io","name"] = "name"
+    order: Literal["cpu","ram","io","gpu","name"] = "name"
     live: bool = False
     kind: Kind
     query: Annotated[str, Field(max_length=128)] = ""

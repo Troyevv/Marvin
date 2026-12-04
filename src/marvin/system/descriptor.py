@@ -46,6 +46,11 @@ SYSTEM_SCHEMA = (
             "CREATE INDEX process_history ON process_minutes(name COLLATE NOCASE,minute)",
             "CREATE TABLE process_events(observed REAL,pid INTEGER,born REAL,name TEXT,kind TEXT)",
         ),
+        (
+            "CREATE TABLE scan_measurements(job TEXT PRIMARY KEY,scope TEXT NOT NULL,entries INTEGER NOT NULL,elapsed REAL NOT NULL,rate REAL,observed REAL NOT NULL,phases TEXT NOT NULL)",
+            "CREATE INDEX scan_measured ON scan_measurements(observed)",
+            "CREATE TABLE process_hours(hour INTEGER,pid INTEGER,born REAL,name TEXT,cpu REAL,ram INTEGER,io REAL,observed INTEGER,PRIMARY KEY(hour,pid,born)) WITHOUT ROWID",
+        ),
     ),
 )
 

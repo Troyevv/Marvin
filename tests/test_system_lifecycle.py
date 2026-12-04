@@ -79,6 +79,9 @@ class LifecycleScenarios(unittest.IsolatedAsyncioTestCase):
 
     async def test_legacy_inventory_grant_and_revoked_inflight_snapshot(self):
         started, release = asyncio.Event(), asyncio.Event()
+        # This scenario explicitly exercises foreground enumeration. An independent
+        # background application inventory must not consume its controlled latch.
+        self.module.monitor.configure("applications", False)
 
         async def collect(kind, roots):
             started.set()
