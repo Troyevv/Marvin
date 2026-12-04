@@ -527,6 +527,8 @@ class Management:
                 return await (inspect(system, cmd) if cmd.op == "system_inspection" else file_action(system, cmd))
             case "game_projection":
                 module = self.registry.modules.get("edgpt")
+                if cmd.tab == 5 and module:
+                    return module.read_sources()
                 if not module or module.state != "running":
                     raise ValueError("source_unavailable")
                 epoch = self.windows.access.require("edgpt_game")

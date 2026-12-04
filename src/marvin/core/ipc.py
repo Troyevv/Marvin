@@ -153,7 +153,7 @@ class LocalFileAction(RetryComponent):
 
 class GameProjection(RetryComponent):
     op: Literal["game_projection"]
-    tab: int = Field(ge=0, le=4)
+    tab: int = Field(ge=0, le=5)
     offset: int = Field(0, ge=0, le=100000)
     period: Literal[7,30] = 7
 

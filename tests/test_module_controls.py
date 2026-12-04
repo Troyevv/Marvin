@@ -91,6 +91,9 @@ def check():
                     rows = [r for r in rows if (not level or r["level"] == level)
                             and args["query"].lower() in r["name"].lower()]
                     QTimer.singleShot(0, lambda: callback(dict(state="ready", items=rows, snapshot_id="test")))
+                elif op == "game_projection" and args["tab"] == 5:
+                    source = next(m for m in p.snapshot["modules"] if m["name"] == "edgpt")
+                    QTimer.singleShot(0, lambda: callback({"stats": source["collector"]}))
                 else:
                     return original_request(op, args, callback, **options)
             p.request = request
@@ -179,7 +182,7 @@ def check():
             assert visual_item(w, "section-location").isVisible()
             assert not any(item == "Beta" for item in visible_text(w.contentItem()))
             click(w, "tab-5")
-            QTest.qWait(70)
+            QTest.qWait(320)
 
             def facts():
                 return set(visible_text(visual_item(w, "section-collection")))
@@ -209,7 +212,7 @@ def check():
             click(w, "tab-6")
             click(w, "tab-5")
             w.resize(768, 650)
-            QTest.qWait(100)
+            QTest.qWait(300)
             section = visual_item(w, "section-collection")
             assert not section.property("wide") and 0 < section.width() < 768
             assert "UnknownSyntheticEvent" in facts()
@@ -229,7 +232,7 @@ def check():
                     ]
                 )
             )
-            QTest.qWait(60)
+            QTest.qWait(300)
             assert {
                 "Ошибка чтения",
                 "Каталог недоступен",
@@ -249,7 +252,7 @@ def check():
                     ]
                 )
             )
-            QTest.qWait(60)
+            QTest.qWait(300)
             assert {
                 "Остановлен",
                 "Последние замеры",

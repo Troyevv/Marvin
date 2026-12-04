@@ -24,7 +24,9 @@ ColumnLayout {
     readonly property bool pendingJob: ["queued","running","cancelling"].includes(result.state)
     readonly property bool scoped: folder.length && drive.length && folder.replace(/\\/g,"/").toLowerCase().split("/")[0] === drive.replace(/\\/g,"/").toLowerCase().split("/")[0]
     function allowed(name) { return panel.grants.some(g=>g.name===name && g.enabled) }
-    readonly property bool readable: running && allowed(files ? "system_file_metadata" : category==="events" ? "system_event_metadata" : ["adapters","connections","reachability"].includes(category) ? "system_network" : "system_inventory")
+    readonly property bool readable: running && allowed(files?"system_file_metadata":"system_inventory")
+        && (!["adapters","connections","reachability"].includes(category) || allowed("system_network"))
+        && (category!=="events" || allowed("system_event_metadata"))
     readonly property bool canStart: readable && allowed("jobs") && (!files || scoped)
     function fetch(action) {
         if (!visible || !readable || !category) return

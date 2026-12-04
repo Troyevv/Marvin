@@ -42,6 +42,10 @@ class EDGPT(Module):
         self.last_report = 0
         self.next_scan = 0
 
+    def read_sources(self):
+        # The collector publishes a new immutable metrics snapshot after each completed read.
+        return {"stats": self.metrics, "revision": self.metrics.get("revision")}
+
     def read_notebook(self, text, archived, cursor):
         from .knowledge import Notebook
         if self.store is None or self.state == "stopped":

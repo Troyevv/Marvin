@@ -26,12 +26,15 @@ ColumnLayout {
     readonly property string drive: disks.some(d => d.path === selectedDisk) ? selectedDisk : (disks[0]?.path || "")
     readonly property bool canReadGame: ed && m.state === "running" && panel.grants.some(g=>g.name==="edgpt_game" && g.enabled)
     readonly property var gameRevision: m.collector?.projection_revision
+    readonly property bool canReadTab: tab === 5 ? ed : canReadGame
+    readonly property var sourceStamp: tab === 5 ? m.collector : null
+    onSourceStampChanged: if(visible && ed && tab===5 && !projectionTicket) updateProjection.restart()
     property int gameOffset: 0
     property int period: 7
     property var projection: ({})
     property string projectionTicket: ""
     function readGame() {
-        if (!canReadGame || !visible || tab>4) return
+        if (!canReadTab || !visible || tab>5) return
         projectionTicket=panel.inspectPage("game_projection",{tab:tab,offset:gameOffset,period:period})
     }
     function resetGame() { projectionTicket="";projection=({});gameOffset=0;updateProjection.restart() }
@@ -41,7 +44,7 @@ ColumnLayout {
     onVisibleChanged: if(visible) updateProjection.restart()
     Timer {id:updateProjection;interval:120;onTriggered:detail.readGame()}
     Connections {target:panel; function onInspectionReady(id,result){
-        if(id===detail.projectionTicket && detail.canReadGame){detail.projectionTicket="";detail.projection=result}
+        if(id===detail.projectionTicket && detail.canReadTab){detail.projectionTicket="";detail.projection=result}
     }}
     function observation(key) {
         if(ed) return projection.sections?.[key] || ({})
@@ -168,7 +171,7 @@ ColumnLayout {
         active: detail.ed && detail.tab === 5
         visible: active
         Layout.fillWidth: true
-        sourceComponent: EdSources { module: detail.m }
+        sourceComponent: EdSources { module: detail.m; stats:detail.projection.stats || ({}) }
     }
     Loader {
         active: detail.ed && detail.tab === 7
