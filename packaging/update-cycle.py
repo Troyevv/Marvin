@@ -259,17 +259,12 @@ def main():
                     db.execute("""INSERT INTO jobs (id,owner,kind,params,state,created,updated)
                                   VALUES ('qa-active','user','qa-active','{}','running',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)""")
             control.write_text("confirm")
-            def button_activated():
-                failure = evidence / "consent-error.txt"
-                if failure.is_file():
-                    raise AssertionError(failure.read_text())
-                return not control.exists()
-            wait("local consent button activation", button_activated, 40)
-            def accepted_download():
+            wait("local consent", lambda: not control.exists(), 40)
+            def downloading_candidate():
                 panel = status()["updates"]
-                return (panel["target"] == candidate and panel["consent"] == checksum
-                        and panel["phase"] == "download")
-            wait("runtime accepted and started downloading the signed package " + candidate, accepted_download, 30)
+                return (panel["phase"] == "download" and panel["target"] == candidate
+                        and panel["consent"] == checksum)
+            wait("confirmed package download " + candidate, downloading_candidate, 30)
             if candidate == stable:
                 wait("active task drains before install", lambda: "qa-active" in status()["updates"]["message"])
                 assert not tx.JOURNAL.exists() and tx.current_version() == initial_version
@@ -336,11 +331,13 @@ def main():
             assert not (tx.PROFILE / "backups/manual/keep").exists()
             print(candidate, tx.read(tx.WORK / "result.json"), flush=True)
         assert (lab / "profile-gap-continue").exists() and (lab / "partial-install-continue").exists()
-        assert tx.current_version() == final
-        assert tx.read(tx.WORK / "installed.json")["sha256"] == checksum
         assert len(list(tx.WORK.glob("*/profile"))) == 1
+        installed = tx.read(tx.WORK / "installed.json")
+        assert installed["version"] == tx.current_version() == final
+        assert installed["sha256"] == checksum
         (evidence / "cycle.json").write_text(json.dumps(dict(installed=initial_version, updated=stable,
-                                                              automatic_rollback=broken, interrupted_rollback=interrupted, restored=stable, next_update=tx.current_version())))
+                                                              automatic_rollback=broken, interrupted_rollback=interrupted, restored=stable, next_update=installed["version"],
+                                                              next_update_sha256=installed["sha256"])))
     finally:
         marker = lab / "firewall-transaction"
         if marker.exists():
