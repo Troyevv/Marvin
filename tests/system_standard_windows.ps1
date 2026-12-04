@@ -13,6 +13,24 @@ if ($VolumeScan) {
     $pattern = 'system_volume_acceptance.py'
     $waitMs = 7200000
 }
+# The scratch NTFS image has an active journal, irrespective of how the hosted D: is configured.
+# Formatting is restricted to the disk returned for this newly created VHDX.
+$image = Join-Path $env:RUNNER_TEMP ('journal-' + [guid]::NewGuid().ToString('N') + '.vhdx')
+$diskpart = Join-Path $work 'attach.txt'
+@("create vdisk file=`"$image`" maximum=320 type=expandable", "attach vdisk") | Set-Content $diskpart -Encoding ascii
+& diskpart.exe /s $diskpart | Out-Null
+if ($LASTEXITCODE) { throw 'Isolated VHDX attach failed' }
+$disk = Get-DiskImage -ImagePath $image | Get-Disk
+if (!$disk -or $disk.IsBoot -or $disk.IsSystem -or $disk.PartitionStyle -ne 'RAW' -or
+    $disk.Size -gt 340MB -or $disk.Size -lt 310MB) { throw 'Unexpected scratch disk' }
+Initialize-Disk -InputObject $disk -PartitionStyle GPT
+$part = New-Partition -DiskNumber $disk.Number -UseMaximumSize -AssignDriveLetter
+$volume = Format-Volume -Partition $part -FileSystem NTFS -NewFileSystemLabel 'Marvin journal QA' -Confirm:$false
+$drive = [string]$volume.DriveLetter + ':'
+if ($drive -eq $env:SystemDrive -or !(Get-Volume -DriveLetter $volume.DriveLetter).FileSystemLabel.Equals('Marvin journal QA')) { throw 'Scratch volume identity mismatch' }
+& fsutil usn createjournal m=16777216 a=4194304 $drive | Out-Null
+if ($LASTEXITCODE) { throw 'Scratch journal setup failed' }
+$journalRoot = New-Item -ItemType Directory -Path (Join-Path ($drive + '\') 'permitted')
 $log = Join-Path $work 'native.log'
 $script = Join-Path $work 'smoke.ps1'
 @"
@@ -21,6 +39,7 @@ $script = Join-Path $work 'smoke.ps1'
 `$env:PYTHONUTF8 = '1'
 `$env:TEMP = '$work'
 `$env:TMP = '$work'
+`$env:MARVIN_TEST_NTFS_ROOT = '$journalRoot'
 `$env:MARVIN_SHORTNAME_FIXTURE_PARENT = '$aliasRoot'
 & '$Python' -I -m unittest discover -s '$work' -p '$pattern' -v *> '$log'
 exit `$LASTEXITCODE
@@ -32,6 +51,8 @@ try {
     $sid = '*' + $account.SID.Value
     icacls (Split-Path -Parent $Python) /grant ("${sid}:(OI)(CI)RX") | Out-Null
     if ($LASTEXITCODE) { throw 'Package ACL failed' }
+    icacls $journalRoot /grant ("${sid}:(OI)(CI)M") | Out-Null
+    if ($LASTEXITCODE) { throw 'Scratch volume ACL failed' }
     icacls $aliasRoot /grant ("${sid}:(OI)(CI)M") | Out-Null
     if ($LASTEXITCODE) { throw 'Fixture ACL failed' }
     icacls $work /grant ("${sid}:(OI)(CI)M") | Out-Null
@@ -43,6 +64,7 @@ try {
     if (Test-Path $log) { Get-Content $log }
     if ($child.ExitCode -ne 0) { throw 'Standard-token smoke failed' }
 } finally {
+    Dismount-DiskImage -ImagePath $image
     Remove-LocalUser -Name $user
     Remove-Item -LiteralPath $aliasRoot -Recurse -Force
 }

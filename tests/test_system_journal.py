@@ -11,6 +11,38 @@ from pathlib import Path
 @unittest.skipUnless(os.environ.get("MARVIN_REQUIRE_STANDARD_DIAGNOSTICS") == "1"
                      and os.name == "nt", "Disposable standard Windows account required")
 class JournalCapabilities(unittest.TestCase):
+    def test_scoped_walk_cost_and_directory_timestamps(self):
+        import time
+        from marvin.system.disk_scan import scan
+        from marvin.system.file_scope import FileScope
+
+        with tempfile.TemporaryDirectory(dir=os.environ["MARVIN_TEST_NTFS_ROOT"]) as temp:
+            root = Path(temp)
+            dirs = [root / f"d{index}" for index in range(32)]
+            for folder in dirs:
+                folder.mkdir()
+                for n in range(64):
+                    (folder / f"{n}.bin").write_bytes(b"0123456789")
+            scope = FileScope(Path(tempfile.gettempdir()) / "isolated-profile")
+            scope.select(root)
+            started = time.perf_counter()
+            result = scan(scope, scope.selection, ".", lambda: None, lambda n: None)
+            legacy = time.perf_counter() - started
+            started = time.perf_counter()
+            total = 0
+            for folder in dirs:
+                with scope.pinned(folder.name, scope.selection, directory=True), os.scandir(folder) as listing:
+                    for entry in listing:
+                        total += entry.stat(follow_symlinks=False).st_size
+            scoped_walk = time.perf_counter()-started
+            self.assertEqual(total, result["logical_bytes"])
+            self.assertEqual(result["entries"], 2048)
+            before = dirs[0].stat().st_mtime_ns
+            (dirs[0] / "0.bin").write_bytes(b"expanded file with the same name")
+            print("STANDARD_WALK " + json.dumps(dict(entries=2048, directories=32,
+                legacy_seconds=legacy, scoped_metadata_seconds=scoped_walk,
+                parent_mtime_changed=before != dirs[0].stat().st_mtime_ns)), flush=True)
+
     def test_scoped_standard_account(self):
         import ctypes
         import pywintypes
@@ -20,7 +52,7 @@ class JournalCapabilities(unittest.TestCase):
         share = 7  # Permit concurrent reads, writes and renames.
         backup_semantics = 0x02000000  # Directory handle; no backup privilege is requested.
         query, read_unprivileged, enumerate_mft = 0x900F4, 590763, 0x900B3
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(dir=os.environ.get("MARVIN_TEST_NTFS_ROOT")) as tmp:
             directory = Path(tmp)
             volume = directory.drive
             marker = directory / "capability-test.txt"
