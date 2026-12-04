@@ -1158,6 +1158,19 @@
                 "title": "Metrics",
                 "type": "array"
               },
+              "display_name": {
+                "anyOf": [
+                  {
+                    "maxLength": 512,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Display Name"
+              },
               "kind": {
                 "enum": [
                   "service",

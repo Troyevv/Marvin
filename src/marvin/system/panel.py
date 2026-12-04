@@ -40,7 +40,15 @@ async def inspect(module, cmd):
             ).fetchone()
             return entry[0] if entry else None
         page = history.history(db, cmd.category, None, 1)
-        return page.items[0] if page.items else None
+        if not page.items:
+            return None, None
+        newest = page.items[0]
+        if newest.status == "unavailable":
+            older = history.history(db, cmd.category, page.before, history.RETAIN_PER_CATEGORY) if page.before else None
+            prior = next((s for s in older.items if s.rows and s.status != "unavailable"), None) if older else None
+            if prior:
+                return prior, newest
+        return newest, None
 
     from .slow_monitor import INTERVALS, SETTINGS
     enabled = disk or module.monitor.settings.get(SETTINGS.get(cmd.category, cmd.category), True)
@@ -84,8 +92,11 @@ async def inspect(module, cmd):
             )
         identifier = task["result"]["scan_id" if disk else "snapshot_id"]
     stale = False
+    failure = None
     if not identifier:
         current = await asyncio.to_thread(module.store.run, latest)
+        if not disk:
+            current, failure = current
         if not disk and current:
             from datetime import UTC, datetime
             age = (datetime.now(UTC) - current.completed_at).total_seconds()
@@ -98,8 +109,9 @@ async def inspect(module, cmd):
         files.scope.current(selection)
     else:
         module.check(cmd.category, epoch)
-    if not disk and cmd.known and identifier == cmd.known:
-        return {"unchanged": True, "monitoring": enabled, "stale": stale}
+    revision = failure.snapshot_id if failure else identifier
+    if not disk and cmd.known and revision == cmd.known:
+        return {"unchanged": True, "monitoring": enabled, "stale": stale or bool(failure)}
     if not identifier:
         return {"state": "empty", "items": [], "monitoring": True if disk else enabled}
     if disk:
@@ -133,7 +145,8 @@ async def inspect(module, cmd):
         cmd.query,
         cmd.events.get("level") if cmd.events else None,
     )
-    return dict(result.model_dump(mode="json"), state="ready", snapshot_id=identifier, monitoring=enabled, stale=stale)
+    return dict(result.model_dump(mode="json"), state="ready", snapshot_id=revision, monitoring=enabled,
+                stale=stale or bool(failure), failed_attempt=failure.model_dump(mode="json") if failure else None)
 
 
 async def file_action(module, cmd):

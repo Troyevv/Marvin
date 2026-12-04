@@ -100,6 +100,7 @@ ColumnLayout {
             : view.pendingJob ? Theme.status(view.result.state)+" · "+(view.result.progress_entries!=null ? "проверено имён: "+view.result.progress_entries : "источники: "+(view.result.current||0)+" / "+(view.result.total||"—"))
             : view.files && !view.allowed("jobs") ? "Для нового сбора включите разрешение на задачи."
             : view.result.monitoring === false ? "Фоновый сбор этой категории выключен."
+            : view.result.failed_attempt ? "Сбор "+Theme.observationTime(view.result.failed_attempt.completed_at)+" завершился ошибкой. Показано последнее доступное наблюдение."
             : view.result.stale ? "Последнее наблюдение устарело. Показаны сохранённые данные."
             : view.result.state==="empty" ? (view.files ? "Ручной отчёт ещё не создан." : view.extended ? "" : "Ожидаем первое наблюдение Windows.")
             : view.ticket && !view.snapshot ? "Чтение данных…"

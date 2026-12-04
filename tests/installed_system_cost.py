@@ -34,6 +34,39 @@ def until(check, description, timeout=90):
     raise AssertionError(description)
 
 
+class ProcessFamily:
+    """Count native collector processes, including ones that exit between samples."""
+    def __init__(self, processes):
+        import win32api
+        import win32con
+        import win32job
+
+        self.handle = win32job.CreateJobObject(None, None)
+        for process in processes:
+            rights = win32con.PROCESS_SET_QUOTA | win32con.PROCESS_TERMINATE | win32con.PROCESS_QUERY_INFORMATION
+            handle = win32api.OpenProcess(rights, False, process.pid)
+            try:
+                win32job.AssignProcessToJobObject(self.handle, handle)
+            finally:
+                handle.Close()
+
+    def counters(self):
+        import ctypes
+        from ctypes import wintypes
+
+        class Accounting(ctypes.Structure):
+            _fields_ = [(k, ctypes.c_int64) for k in ("user", "kernel", "period_user", "period_kernel")] + [
+                (k, wintypes.DWORD) for k in ("faults", "processes", "active", "terminated")] + [
+                (k, ctypes.c_uint64) for k in ("reads", "writes", "other", "read_bytes", "write_bytes", "other_bytes")]
+
+        result = Accounting()
+        query = ctypes.WinDLL("kernel32", use_last_error=True).QueryInformationJobObject
+        if not query(wintypes.HANDLE(int(self.handle)), 8, ctypes.byref(result), ctypes.sizeof(result), None):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return dict(cpu_seconds=(result.user + result.kernel)/10_000_000, read_bytes=result.read_bytes,
+                    write_bytes=result.write_bytes, processes=result.processes)
+
+
 def snapshot(processes, profile):
     cpu = reads = writes = rss = 0
     for process in processes:
@@ -69,7 +102,10 @@ def operate(channel, access, profile, focus, shutdown, token, opened=None):
         until(lambda: system().get("state") == "running", "startup")
         processes = [psutil.Process(panel.snapshot["pid"]), psutil.Process()]
 
+        family = ProcessFamily(processes)
+
         def phase(name, action):
+            family_before = family.counters()
             before = snapshot(processes, profile)
             start = time.perf_counter()
             result = action()
@@ -85,6 +121,7 @@ def operate(channel, access, profile, focus, shutdown, token, opened=None):
                 db_before=before["database"],
                 db_after=after["database"],
             )
+            proof[name]["process_family"] = {key: value - family_before[key] for key, value in family.counters().items()}
             (out / "measurements.json").write_text(json.dumps(proof, indent=2))
             return result
 
@@ -196,10 +233,15 @@ def operate(channel, access, profile, focus, shutdown, token, opened=None):
                     if category == "resources":
                         until(lambda: panel.hardware.get("ramTotal"), category)
                     else:
-                        until(lambda: variant(inspection,"result").get("snapshot",{}).get("completed_at"), category, 150)
+                        try:
+                            until(lambda: variant(inspection,"result").get("snapshot",{}).get("completed_at"), category, 150)
+                        except AssertionError:
+                            state = variant(inspection, "result")
+                            assert w.grabWindow().save(str(out/f"failure-{category}.png"))
+                            raise AssertionError((category, state.get("state"), state.get("error"), inspection.property("ticket")))
                         result = variant(inspection,"result")
                         proof["automatic"][category] = [len(result["items"]), result["snapshot"]["status"]]
-                        if category in {"hardware", "services", "adapters", "storage", "connections", "reachability"}:
+                        if category in {"hardware", "services", "scheduler", "adapters", "storage", "connections", "reachability"}:
                             assert result["items"], category
                         if category == "connections" and theme == "marvin":
                             revision = result["snapshot_id"]
@@ -208,7 +250,7 @@ def operate(channel, access, profile, focus, shutdown, token, opened=None):
                     w.resize(width,height)
                     wait_ms(250)
                     scroll = visual_item(w, "pageScroll")
-                    pos = scroll.property("contentY") + view.mapToScene(QPointF()).y() - 64
+                    pos = scroll.property("contentY") + view.mapToScene(QPointF()).y() - scroll.mapToScene(QPointF()).y() - 10
                     scroll.setProperty("contentY",max(0,min(pos,scroll.property("contentHeight")-scroll.height())))
                     wait_ms(250)
                     assert w.grabWindow().save(str(out/f"{theme}-{category}{suffix}.png"))

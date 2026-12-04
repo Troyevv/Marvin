@@ -162,6 +162,7 @@ class Application(Observation):
 
 
 class Service(Observation):
+    display_name: Name | None = None
     kind: Literal["service", "scheduled_task", "startup"]
     location: Name | None = None
     state: Name | None

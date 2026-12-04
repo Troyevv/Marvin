@@ -131,6 +131,11 @@ class Telemetry:
             )
         return rows
 
+    def reset_network(self):
+        for key in list(self.previous_io):
+            if isinstance(key, tuple):
+                del self.previous_io[key]
+
     def rate(self, key, read, stamp):
         try:
             counter = read()
@@ -186,10 +191,9 @@ class Telemetry:
             for key in list(self.previous_io):
                 if isinstance(key, tuple) and key[1] not in interfaces:
                     del self.previous_io[key]
-            net = psutil.net_io_counters()
-            if net:
-                data["netRx"] = self.rate("rx", lambda: net.bytes_recv, timestamp)
-                data["netTx"] = self.rate("tx", lambda: net.bytes_sent, timestamp)
+            for field, direction in (("netRx", "rx"), ("netTx", "tx")):
+                rates = [r[direction] for r in data["interfaces"].values()]
+                data[field] = sum(rates) if rates and None not in rates else None
         if thermal and timestamp-self.temperature_at >= 4 and hasattr(psutil, "sensors_temperatures"):
             self.temperature_at = timestamp
             temps = psutil.sensors_temperatures()

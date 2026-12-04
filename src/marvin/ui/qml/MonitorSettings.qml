@@ -12,7 +12,7 @@ Disclosure {
         function onInspectionReady(id,value) { if (id===settings.ticket && value.settings) settings.choices=value.settings }
     }
     Repeater {
-        model:[["resources","Ресурсы компьютера"],["gpu","Загрузка GPU и видеопамять"],["temperatures","Температуры"],["processes","Процессы и история нагрузки"],["network","Скорость сети"],["services","Службы Windows"],["applications","Установленные приложения"],["disks","События о свободном месте"]]
+        model:[["resources","Ресурсы компьютера"],["gpu","Загрузка GPU и видеопамять"],["temperatures","Температуры"],["processes","Процессы и история нагрузки"],["network","Адаптеры, соединения и трафик"],["services","Службы Windows"],["applications","Установленные приложения"],["disks","Накопители и свободное место"]]
         RowLayout {
             required property var modelData
             Layout.fillWidth:true

@@ -131,6 +131,10 @@ async def run(monitor):
             deadlines[category] = epoch, now + interval * (2 if busy else 1)
             if category == "applications":
                 stamp = (epoch, await asyncio.to_thread(application_stamp))
+                # Grants and the background toggle may change during the registry read.
+                if monitor.stopped or not monitor.settings.get("applications", True):
+                    continue
+                permission(category, epoch)
                 snap = module.lifecycle.snapshots.get(category)
                 if stamp != last_apps or not snap or now - snap.collected >= 240:
                     await module.lifecycle.refresh(category)
@@ -152,8 +156,19 @@ async def run(monitor):
                 reports.append(report)
                 rows.extend(batch)
             authorize()
-            if category == "temperatures" and any(r.source == "lhm" for r in rows):
-                interval = 5 if focus == "temperatures" else 15
+            if category == "temperatures":
+                monitor.cpu_sensor = None
+                for row in rows:
+                    if row.source != "lhm":
+                        continue
+                    interval = 5 if focus == "temperatures" else 15
+                    location = (row.sensor_group or "").casefold()
+                    name = row.name.casefold()
+                    if "cpu" in location and any(label in name for label in ("package", "tctl", "tdie", "core average")):
+                        reading = next((m.value for m in row.metrics if m.name == "temperature" and m.value is not None), None)
+                        if reading is not None:
+                            monitor.cpu_sensor = epoch, time.monotonic(), reading
+                            break
             if category == "adapters":
                 rows.sort(key=lambda r: (r.state != "Up", bool(r.virtual), r.name.casefold()))
             if category == "storage":
@@ -163,11 +178,11 @@ async def run(monitor):
                     item = history.evidence(row)
                     if not item:
                         continue
-                    key, free = item.subject_id, item.facts["free_bytes"]
+                    key, free = item.subject_id, item.facts.free_bytes
                     previous = previous_space.get(key)
                     if previous and previous[0] == epoch and 0 < now - previous[1] <= 180:
                         loss = previous[2] - free
-                        if loss >= max(2 * 1024**3, int(.05 * item.facts["capacity_bytes"])):
+                        if loss >= max(2 * 1024**3, int(.05 * item.facts.capacity_bytes)):
                             await asyncio.to_thread(module.store.run, publish_loss, item, loss, now - previous[1], authorize)
                     previous_space[key] = epoch, now, free
             seq = await asyncio.to_thread(module.store.run, history.save, uuid4().hex, category, reports, rows, authorize)
@@ -176,6 +191,8 @@ async def run(monitor):
             deadlines[category] = epoch, time.monotonic() + interval * (2 if busy else 1)
         except Exception as exc:
             logging.getLogger(__name__).warning("System inventory %s: %s", selected, type(exc).__name__)
+            if selected is None:
+                await asyncio.sleep(2)
 
 
 def publish_loss(db, item, lost, elapsed, authorize):

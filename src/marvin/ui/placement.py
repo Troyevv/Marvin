@@ -40,7 +40,9 @@ def defer_update_panel():
 
     state = ctypes.c_int()
     result = ctypes.windll.shell32.SHQueryUserNotificationState(ctypes.byref(state))
-    return result != 0 or state.value not in {5, 6}  # Quiet time alone does not indicate a fullscreen app.
+    # Unknown shell state is possible on an unattended desktop. Showing a
+    # nonactivating window is safe unless Windows reports an actual conflict.
+    return result == 0 and state.value in {1, 2, 3, 4, 7}
 
 
 def foreground_screen(app):

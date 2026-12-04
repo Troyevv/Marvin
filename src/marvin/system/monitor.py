@@ -150,6 +150,8 @@ class Monitor:
         self.inventory_wake = asyncio.Event()
         self.inspecting = None
         self.focus_until = 0.0
+        self.network_epoch = None
+        self.cpu_sensor = None
         self.connections = None
         self.worker = self.task = self.inventory_task = None
         self.wake = asyncio.Event()
@@ -205,6 +207,7 @@ class Monitor:
             self.worker = None
         self.hardware = {}
         self.connections = None
+        self.cpu_sensor = None
         self.reset_processes()
 
     def reset_processes(self):
@@ -236,7 +239,7 @@ class Monitor:
         apps = self.module.lifecycle.snapshots.get("applications")
         if apps and self.permission("system_app_inventory") == apps.epoch:
             result["applicationRevision"] = apps.identifier
-        if self.permission("system_network") is None:
+        if self.network_epoch is None or self.network_epoch != self.permission("system_network") or not self.settings.get("network", True):
             result.pop("interfaces", None)
             result.pop("netRx", None)
             result.pop("netTx", None)
@@ -252,14 +255,21 @@ class Monitor:
                 foreground = now < self.want_dashboard
                 if self.settings.get("resources", True) and (allowed or foreground):
                     if now - self.sampled >= 1.5:
+                        net_epoch = self.permission("system_network") if self.settings.get("network", True) else None
+                        if net_epoch != self.network_epoch:
+                            await self.work(self.sampler.reset_network)
+                        self.network_epoch = net_epoch
                         self.hardware = await self.work(
                             self.sampler.sample,
                             self.period,
                             self.settings.get("gpu", True),
                             self.settings.get("temperatures", True),
-                            self.settings.get("network", True)
-                            and self.permission("system_network") is not None,
+                            net_epoch is not None,
                         )
+                        sensor = self.cpu_sensor
+                        if (sensor and now - sensor[1] < 45 and self.settings.get("temperatures", True)
+                                and self.permission("system_inventory") == sensor[0]):
+                            self.hardware["cpuTemp"] = sensor[2]
                         self.sampled = now
                         if allowed:
                             for key, name, high, low in (

@@ -102,7 +102,7 @@ def save(db, identifier, category, reports, rows, authorize):
     db.executemany(
         "INSERT INTO diagnostic_rows VALUES(?,?,?,?)",
         (
-            (identifier, i, row.name.casefold(), row.model_dump_json())
+            (identifier, i, " ".join(filter(None, (row.name, getattr(row, "display_name", None)))).casefold(), row.model_dump_json())
             for i, row in enumerate(rows)
         ),
     )

@@ -47,10 +47,6 @@ def attach():
         original(self, data)
         update = data.get("updates", {})
         phase = update.get("phase")
-        if self.window.property("returnedFromUpdate") and self.window.isVisible() and update.get("current"):
-            receipt = evidence / ("resumed-" + str(os.getpid()) + ".json")
-            if not receipt.exists():
-                receipt.write_text(json.dumps(dict(version=update["current"], visible=True)), encoding="utf-8")
         if phase in {"download", "verify", "prepare", "waiting", "error"} and self.window.property("page") == "settings":
             path = evidence / (self.prefs.assistant + "-" + phase + "-" + update["current"] + ".png")
             if not path.exists() and (phase != "download" or update.get("received")):

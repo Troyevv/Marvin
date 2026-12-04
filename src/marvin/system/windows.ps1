@@ -126,7 +126,12 @@ try {
                         (Metric power_on $counter.PowerOnHours hours)
                         (Metric read_uncorrected $counter.ReadErrorsUncorrected count)
                         (Metric write_uncorrected $counter.WriteErrorsUncorrected count))}
-                } catch { ReportFailure $_ }
+                } catch {
+                    ReportFailure $_
+                    $reason = Failure $_
+                    Emit @{kind='disk';name=$disk.FriendlyName;device_id=$disk.UniqueId;metrics=@(
+                        @{name='wear';value=$null;unit='percent';reason=$reason})}
+                }
             }
         }
         '^volumes$' {
@@ -176,8 +181,8 @@ try {
             }
         }
         '^service$' {
-            Get-CimInstance Win32_Service -Property Name,State,StartMode | ForEach-Object {
-                Emit @{kind='service';name=$_.Name;state=$_.State;start_mode=$_.StartMode}
+            Get-CimInstance Win32_Service -Property Name,DisplayName,State,StartMode | ForEach-Object {
+                Emit @{kind='service';name=$_.Name;display_name=$_.DisplayName;state=$_.State;start_mode=$_.StartMode}
             }
         }
         '^scheduled$' {

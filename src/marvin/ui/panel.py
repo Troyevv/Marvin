@@ -224,6 +224,7 @@ class RuntimePanel(QObject):
             self.tray.show()
         updating = bool(os.environ.get("MARVIN_UPDATE_PROBE"))
         self.return_after_update = updating or os.environ.get("MARVIN_UPDATE_RETURN") in {"recovered", "committed"}
+        self.return_state = None
         if self.return_after_update:
             self.window.setProperty("_q_showWithoutActivating", True)
         if not self.return_after_update and not (self.tray and self.prefs.startHidden):
@@ -543,14 +544,20 @@ class RuntimePanel(QObject):
         if "nonce" in data and "modules" not in data:
             return
         update = data.get("updates", {})
-        if self.window and self.return_after_update and "modules" in data:
+        if getattr(self, "return_after_update", False) and self.window and "modules" in data:
             playing = any(m.get("game_running") for m in data["modules"] if m.get("name") == "edgpt")
-            if self.window.isVisible() or not (self.prefs.dnd or playing or defer_update_panel()):
-                self.return_after_update = False
+            blocked = self.prefs.dnd or playing or defer_update_panel()
+            if self.window.isVisible() or not blocked:
                 self.window.show()
-                self.window.setProperty("returnedFromUpdate", True)
-                import logging
-                logging.getLogger(__name__).info("Update panel resumed in original profile, visible=%s", self.window.isVisible())
+                self.return_after_update = not self.window.isVisible()
+                self.window.setProperty("returnedFromUpdate", not self.return_after_update)
+            state = "deferred" if self.return_after_update else "visible"
+            if self.return_state != state:
+                from marvin.updates import transaction as tx
+                self.return_state = state
+                if tx.installed() and self.profile == tx.PROFILE:
+                    self.export_worker.submit(tx.write, tx.WORK / "panel-return.json", dict(
+                        pid=os.getpid(), version=application_version(), observed=time.time(), state=state))
         if (self.tray and not self.prefs.dnd and update.get("phase") == "available" and update.get("target")
                 and update["target"] not in {update.get("notified"), getattr(self, "notified_version", "")}):
             self.notified_version = update["target"]

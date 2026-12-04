@@ -7,7 +7,7 @@ ColumnLayout {
     readonly property string category: inspection.category
     readonly property var snapshot: inspection.result.snapshot || ({})
     readonly property var rows: inspection.result.items || []
-    readonly property var sources: snapshot.sources || []
+    readonly property var sources: inspection.result.failed_attempt?.sources || snapshot.sources || []
     readonly property var h: panel.hardware
     readonly property var labels: ({physical:"Физические накопители", reliability:"Показатели надёжности", volumes:"Логические разделы",
         lhm:"LibreHardwareMonitor", nvtemp:"Датчик NVIDIA", iphelper:"Таблица подключений Windows", adapter:"Сетевые адаптеры",
@@ -36,6 +36,12 @@ ColumnLayout {
         if (reason==="access_denied") return "Windows запретила чтение датчиков LibreHardwareMonitor."
         if (reason==="no_sensor") return "Издатель WMI доступен, но не сообщил температуру CPU."
         return reason ? "Температура CPU недоступна. Подробности проверки WMI приведены ниже." : "Температура CPU пока не получена."
+    }
+    function startupOrigin(location) {
+        const s = String(location||"").toLowerCase()
+        if (s.startsWith("hklm") || s.includes("common startup")) return "Все пользователи"
+        if (s.startsWith("hkcu") || s.startsWith("hku") || s.includes("startup")) return "Пользователь Windows"
+        return "При входе в Windows"
     }
     function role(r) { return ({system:"Windows",user:"Пользовательский",recovery:"Восстановление",service:"Служебный"})[r.volume_role] || "Назначение неизвестно" }
     function inkRole(r) { return ({system:Theme.blue,user:Theme.green,recovery:Theme.amber})[r.volume_role] || Theme.muted }
@@ -104,9 +110,12 @@ ColumnLayout {
             StatusLabel { label:"Состояние по Windows · "+({Healthy:"Исправен",Warning:"Предупреждение",Unhealthy:"Неисправен"})[device.modelData.health]
                 visible:!!device.modelData.health && device.modelData.health!=="Unknown";ink:device.modelData.health==="Healthy"?Theme.green:Theme.amber;glyph:"shield-check" }
             Txt { visible:!device.modelData.health || device.modelData.health==="Unknown"; text:"Windows не сообщила состояние";color:Theme.muted }
-            Txt { Layout.fillWidth:true; visible:!device.extended;text:page.sources.some(s=>s.source==="reliability" && s.issues.includes("access_denied")) ?
-                "Windows запретила чтение счётчиков надёжности в этом сеансе." : "Расширенные показатели надёжности не получены.";color:Theme.amber }
-            Repeater { model:device.extended?.metrics||[]; Txt { required property var modelData; Layout.fillWidth:true;text:inspection.measurement(modelData) } }
+            readonly property bool hasCounters: (extended?.metrics||[]).some(m=>m.value!=null)
+            Txt { Layout.fillWidth:true; visible:!device.hasCounters
+                text:(device.extended?.metrics||[]).some(m=>m.reason==="access_denied") ?
+                    "Windows запретила чтение счётчиков надёжности этого накопителя." : "Расширенные показатели надёжности не получены."
+                color:Theme.amber }
+            Repeater { model:device.hasCounters ? device.extended.metrics : []; Txt { required property var modelData; Layout.fillWidth:true;text:inspection.measurement(modelData) } }
             Repeater { model:page.volumes.filter(r=>r.disk_number!=null && r.disk_number===device.modelData.disk_number)
                 Partition { required property var modelData;volume:modelData } }
         }
@@ -136,11 +145,12 @@ ColumnLayout {
                     : ({os:"desktop",computer:"monitor",cpu:"cpu",graphics:"graphics-card",memory:"memory",tcp:"link",udp:"link",ping:"pulse",service:"gear-six",scheduled_task:"clock",event:"flag",startup:"power",application:"package",process:"cpu"})[entry.r.kind]||"info";ink:entry.ink }
                 ColumnLayout {
                     Layout.fillWidth:true;spacing:2
-                    Txt { Layout.fillWidth:true;strong:true;wrapMode:Text.WrapAnywhere;text:entry.conn?page.endpoint(entry.r.local_address,entry.r.local_port):entry.r.name }
+                    Txt { Layout.fillWidth:true;strong:true;wrapMode:Text.WrapAnywhere;text:entry.conn?page.endpoint(entry.r.local_address,entry.r.local_port):
+                        entry.r.kind==="scheduled_task"?entry.r.name.split("\\").pop():entry.r.display_name||entry.r.name }
                     Txt { Layout.fillWidth:true;visible:!!text;color:Theme.muted;size:13;wrapMode:Text.WrapAnywhere
                         text:entry.adapter?entry.kindName:entry.conn ? entry.r.name+"   ·   PID "+(entry.r.pid??"—") :
                             entry.event?"Событие "+entry.r.event_id+"   ·   "+Theme.observationTime(entry.r.event_time):
-                            entry.r.kind==="startup"?(entry.r.location||""):entry.r.kind==="ping"?(entry.r.name==="127.0.0.1"?"Локальный компьютер":"Шлюз по умолчанию"):
+                            entry.r.kind==="startup"?page.startupOrigin(entry.r.location):entry.r.kind==="ping"?(entry.r.name==="127.0.0.1"?"Локальный компьютер":"Шлюз по умолчанию"):
                             [entry.r.manufacturer,entry.r.version,entry.r.publisher,page.status(entry.r.start_mode)].filter(Boolean).join(" · ") }
                 }
                 Badge {visible:!!entry.badge && page.width>450;text:entry.badge;ink:entry.ink}
@@ -152,8 +162,8 @@ ColumnLayout {
             Repeater {model:entry.adapter?[]:entry.r.metrics||[]; Txt { required property var modelData; Layout.fillWidth:true;text:inspection.measurement(modelData);color:Theme.muted } }
         }
     }
-    Txt { visible:!!page.snapshot.completed_at && !page.rows.length;Layout.fillWidth:true;color:Theme.muted
-        text:page.snapshot.status==="unavailable"?"Не удалось получить показания. Причина указана в диагностике.":"По выбранным условиям записей нет." }
+    Txt { visible:!!page.snapshot.completed_at && !page.rows.length && !page.thermal;Layout.fillWidth:true;color:Theme.muted
+        text:page.snapshot.status==="unavailable"?"Не удалось получить показания. Причина указана в диагностике.":inspection.query?"По выбранным условиям записей нет.":"Источник не вернул записей." }
     Disclosure {
         Layout.fillWidth:true;visible:page.sources.length>0;title:"Диагностика источников"
         Repeater { model:page.sources; Txt {required property var modelData;Layout.fillWidth:true;wrapMode:Text.WrapAnywhere

@@ -68,6 +68,13 @@ class Diagnostics(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((page["snapshot_id"], page["items"][0]["name"]), (identifier, "CPU"))
         same = cmd.model_copy(update={"known": identifier})
         self.assertTrue((await inspect(self.system, same))["unchanged"])
+        failed = SourceReport(source="processor", coverage="Windows", observed_at=datetime.now(UTC),
+                              rows=0, issues=["timeout"])
+        self.system.store.run(history.save, "b"*32, "hardware", [failed], [], lambda: None)
+        latest = await inspect(self.system, same)
+        self.assertTrue(latest["stale"])
+        self.assertEqual(latest["items"][0]["name"], "CPU")
+        self.assertEqual(latest["failed_attempt"]["sources"][0]["issues"], ["timeout"])
         self.access.set_grant("system_inventory", False)
         with self.assertRaisesRegex(ValueError, "permission_denied"):
             await inspect(self.system, same)
