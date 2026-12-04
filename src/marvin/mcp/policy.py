@@ -30,9 +30,16 @@ class GrantPolicy(Model):
     allowed: list[str] = Field(default_factory=list)
 
 
+class PortableIdentities(Model):
+    # Earlier v3 writers preserve unknown fields but cannot update this binding.
+    base_revision: str
+    grant_ids: dict[str, str]
+
+
 class ModulePolicy(Model):
     model_config = ConfigDict(extra="allow")
     grant_ids: dict[str, str] = Field(default_factory=dict)
+    portable_identities: PortableIdentities | None = None
     bindings: dict[str, str] = Field(default_factory=dict)
     version: int = Field(strict=True, ge=2, le=3)
     base_revision: str | None
@@ -98,7 +105,12 @@ class PolicyFiles:
             else {}
         )
 
-    def save(self, allowed, reviewed=None, *, materialize_identity=False):
+        if self.saved and (portable := self.saved.portable_identities):
+            if self.saved.base_revision == self.revision == portable.base_revision:
+                self.grant_ids.update({g: key for g, key in portable.grant_ids.items()
+                                       if key and g in self.allowed and g in PORTABLE and g in self.legacy})
+
+    def save(self, allowed, reviewed=None, *, materialize_identity=None):
         allowed = set(allowed)
         if not allowed <= self.known or (
             reviewed is not None and reviewed not in self.known
@@ -139,12 +151,20 @@ class PolicyFiles:
                 )
             atomic_write(self.path, portable_bytes)
             _, self.revision = read_base(self.path)
-        if self.saved is not None or extensions or inactive or materialize_identity:
+        # The v3 field grant_ids belongs exclusively to extension grants. Old
+        # runtimes reconstruct it on ANY policy edit, including a session grant.
+        # Keep portable UUIDs in an optional independently revision-bound field.
+        portable_ids = {g: self.grant_ids[g] for g in base if g in self.grant_ids}
+        if materialize_identity in base and materialize_identity not in portable_ids:
+            portable_ids[materialize_identity] = uuid4().hex
+        if self.saved is not None or extensions or inactive or portable_ids:
             final = ModulePolicy(
                 version=3,
                     **(self.saved.model_extra or {} if self.saved else {}),
                 base_revision=self.revision,
-                grant_ids={g: self.grant_ids.get(g) or uuid4().hex for g in allowed},
+                grant_ids={g: self.grant_ids.get(g) or uuid4().hex for g in extensions},
+                portable_identities=(PortableIdentities(base_revision=self.revision, grant_ids=portable_ids)
+                                     if portable_ids else None),
                 allowed=sorted(extensions),
                 bindings={g: self.bindings[g] for g in extensions},
                 inactive=sorted(inactive),

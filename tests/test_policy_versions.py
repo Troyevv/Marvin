@@ -303,3 +303,18 @@ class InFlightPermissions(unittest.TestCase):
             self.access.require_module("desktop", admitted)
         self.access.require("dot_image", admitted)
         self.access.require_module("desktop", self.access.require("dot_image"))
+
+    def test_legacy_v3_writer_cannot_rebind_an_opaque_portable_identity(self):
+        self.access.set_policy("read", "always")
+        before = self.access.grant_identity("read")
+        path = self.profile / "access-policy.json"
+        sidecar = self.profile / "access-policy.modules.json"
+        # v3 binds its known extension IDs to the replacement base. It also
+        # preserves opaque fields unchanged, including our older portable binding.
+        atomic_write(path, path.read_bytes())
+        saved = json.loads(sidecar.read_bytes())
+        saved["base_revision"] = codec.read_base(path)[1]
+        atomic_write(sidecar, json.dumps(saved).encode())
+        reopened = access.LocalAccess(self.profile)
+        reopened.restore_policy()
+        self.assertNotEqual(reopened.grant_identity("read"), before)

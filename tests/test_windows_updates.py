@@ -149,6 +149,40 @@ class SignedUpdates(unittest.TestCase):
 
 
 class ProfileSnapshot(unittest.TestCase):
+    def test_preview31_policy_ids_survive_unrelated_session_grant_and_rollback_snapshot(self):
+        from marvin.core.catalog import CATALOG
+        from marvin.mcp.access import LocalAccess
+        from marvin.mcp.policy import PolicyFiles, read_base
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            donor, installed, snapshot = root / "zip-profile", root / "installed", root / "rollback"
+            donor.mkdir()
+            name = "access-policy.json"
+            (donor / name).write_text('{"version":1,"allowed":["read"]}', encoding="utf-8")
+            # Wire format written by the packaged preview.31 interpreter in update-cycle.py.
+            extension_ids = {"dot_read": "f" * 32}
+            (donor / "access-policy.modules.json").write_text(json.dumps(dict(
+                version=3, base_revision=read_base(donor / name)[1], allowed=["dot_read"],
+                inactive=[], bindings={"dot_read": CATALOG.bindings["dot_read"]}, grant_ids=extension_ids,
+            )), encoding="utf-8")
+            duplicate_profile(donor, installed)
+            local = LocalAccess(installed)
+            local.restore_policy()
+            read_identity = local.grant_identity("read")
+            local.set_policy("system_file_metadata", "session")
+            duplicate_profile(installed, snapshot)
+            restored = PolicyFiles(snapshot / name, CATALOG.bindings)
+            self.assertEqual(restored.allowed, {"read", "dot_read"})
+            self.assertEqual(restored.saved.grant_ids, extension_ids)
+            self.assertEqual(PolicyFiles(donor / name, CATALOG.bindings).saved.grant_ids, extension_ids)
+            reopened = LocalAccess(snapshot)
+            reopened.restore_policy()
+            self.assertEqual(reopened.grant_identity("read"), read_identity)
+            with self.assertRaisesRegex(ValueError, "permission_denied"):
+                reopened.require("system_file_metadata")
+
+
     def test_module_owned_index_survives_update_with_committed_wal(self):
         from marvin.system import index_store
         with tempfile.TemporaryDirectory() as tmp:

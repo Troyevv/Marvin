@@ -60,7 +60,7 @@ class LocalAccess:
                     raise ValueError("permission_denied")
                 if grant not in policy.grant_ids:
                     # Materialize identities only for approvals already present on disk.
-                    policy.save(policy.allowed, materialize_identity=True)
+                    policy.save(policy.allowed, materialize_identity=grant)
                     policy = PolicyFiles(self.policy_file, self.catalog.bindings)
                 return policy.grant_ids[grant]
             return f"{self.session_id}:{grant}:{generation}"

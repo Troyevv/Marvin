@@ -110,6 +110,10 @@ class AcceptanceTest(unittest.TestCase):
         path = source/'access-policy.json'
         rights = {'dot_events', 'codex', 'read'}
         PolicyFiles(path, CATALOG.bindings).save(rights)
+        from marvin.mcp.access import LocalAccess
+        local = LocalAccess(source)
+        local.restore_policy()
+        read_id = local.grant_identity("read")
         grant_ids = PolicyFiles(path, CATALOG.bindings).saved.grant_ids
         (source/'instance.json').write_text('fixture')
         (source/'key-tunnel_test.dpapi').write_bytes(b'sealed test bytes')
@@ -122,6 +126,7 @@ class AcceptanceTest(unittest.TestCase):
         copied = PolicyFiles(target/'access-policy.json', CATALOG.bindings)
         self.assertEqual(copied.allowed, rights)
         self.assertEqual(copied.saved.grant_ids, grant_ids)
+        self.assertEqual(copied.grant_ids["read"], read_id)
         copied.save(set())
         self.assertEqual(PolicyFiles(path, CATALOG.bindings).allowed, rights)
         with closing(Store(target, 'dot')) as dot:
