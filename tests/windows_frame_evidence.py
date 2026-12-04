@@ -20,6 +20,7 @@ if recorder_lib.is_dir():
 
 import imageio_ffmpeg
 import psutil
+import pywintypes
 import win32process
 from PIL import ImageGrab
 import win32api
@@ -92,6 +93,32 @@ def prepare_hosted_desktop():
         time.sleep(1.5)
 
 
+def wait_for_hosted_wsl_prompt():
+    """Let an existing Windows Terminal provisioning prompt expire before launching the app."""
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        return
+    title = str(Path(os.environ["SystemRoot"]) / "System32" / "wsl.exe").casefold()
+
+    def prompts():
+        result = []
+        for handle in visible_windows():
+            try:
+                if (win32gui.GetWindowText(handle).casefold() == title
+                        and win32gui.GetClassName(handle) == "CASCADIA_HOSTING_WINDOW_CLASS"):
+                    result.append(handle)
+            except pywintypes.error as exc:
+                if exc.winerror not in (6, 1400):
+                    raise
+        return result
+
+    existing = prompts()
+    if existing:
+        print("Waiting for pre-existing WSL provisioning windows:", existing, flush=True)
+        # The hosted image's prompt advertises a 60-second timeout. Leave it
+        # and the foreground untouched, and require a clear desktop to proceed.
+        until(lambda: not prompts(), 75)
+
+
 def film(path, stop, ready):
     image = ImageGrab.grab().convert("RGB")
     size = tuple(value // 2 * 2 for value in image.size)
@@ -153,7 +180,15 @@ def record(profile, output, assistant, peer_hwnd):
     with socket.socket() as port_probe:
         port_probe.bind(("127.0.0.1", 0))
         port = port_probe.getsockname()[1]
-    process = subprocess.Popen([sys.executable, "-I", "-m", "marvin", "--profile", str(profile), "--port", str(port)],
+    started = time.monotonic()
+    # The acceptance ZIP contains the shipped GUI launcher. It configures
+    # pythonw.exe for multiprocessing children, unlike a console "python -m marvin".
+    fixture = Path(__file__).resolve().parent
+    if fixture.name == "recording":
+        command = [str(fixture.parent / "Marvin.exe")]
+    else:
+        command = [sys.executable, "-I", "-m", "marvin"]
+    process = subprocess.Popen([*command, "--profile", str(profile), "--port", str(port)],
                                creationflags=subprocess.CREATE_NO_WINDOW)
     stop, ready = threading.Event(), threading.Event()
     camera = threading.Thread(target=film, args=(output / f"{assistant}.mp4", stop, ready))
@@ -168,7 +203,18 @@ def record(profile, output, assistant, peer_hwnd):
         def main_window():
             return next((h for h in visible_windows()
                          if win32process.GetWindowThreadProcessId(h)[1] == pid and win32gui.GetWindowText(h) == assistant.upper() + " · Центр управления"), None)
-        hwnd = until(main_window, 45)
+        try:
+            hwnd = until(main_window, 45)
+        except TimeoutError:
+            info["expected_ui_pid"] = pid
+            info["runtime_exit_code"] = process.poll()
+            info["ui_pid_at_timeout"] = panel_pid()
+            info["elapsed_since_launch_s"] = round(time.monotonic() - started, 2)
+            info["visible_ui_windows"] = [
+                {"class": win32gui.GetClassName(h), "title": win32gui.GetWindowText(h)}
+                for h in visible_windows() if win32process.GetWindowThreadProcessId(h)[1] == pid
+            ]
+            raise
         time.sleep(8)
         style = win32gui.GetWindowLong(hwnd, wc.GWL_STYLE)
         info["style"] = hex(style & 0xffffffff)
@@ -186,7 +232,13 @@ def record(profile, output, assistant, peer_hwnd):
         ctypes.windll.user32.SetForegroundWindow(wintypes.HWND(hwnd))
         win32gui.SetWindowPos(hwnd, wc.HWND_TOPMOST, left + 50, top + 50,
                               min(960, right-left-120), min(660, bottom-top-90), wc.SWP_SHOWWINDOW)
-        time.sleep(.6)
+        # While the first-opening animation is visible Marvin intentionally
+        # treats the whole caption as client area. Wait for the drag region
+        # before testing the separate maximize and minimize targets.
+        def caption_interactive():
+            point = win32gui.ClientToScreen(hwnd, (50, 23))
+            return win32gui.SendMessage(hwnd, wc.WM_NCHITTEST, 0, win32api.MAKELONG(*point)) == wc.HTCAPTION
+        until(caption_interactive)
         # A real caption click gives the app foreground activation. Drop the
         # temporary test z-order before exercising the taskbar and shell.
         click((left + 100, top + 72))
@@ -201,7 +253,8 @@ def record(profile, output, assistant, peer_hwnd):
         def hit(point):
             return win32gui.SendMessage(hwnd, wc.WM_NCHITTEST, 0, win32api.MAKELONG(*point))
         maximize, minimize = button(1), button(2)
-        assert hit(maximize) == wc.HTMAXBUTTON and hit(minimize) == wc.HTCLIENT
+        info["caption_hits"] = {"maximize": hit(maximize), "minimize": hit(minimize)}
+        assert info["caption_hits"] == {"maximize": wc.HTMAXBUTTON, "minimize": wc.HTCLIENT}, info
         camera.start()
         assert ready.wait(12)
         time.sleep(.7)
@@ -218,10 +271,30 @@ def record(profile, output, assistant, peer_hwnd):
         # Click the real peer while Marvin is minimized, then restore via the taskbar.
         win32gui.ShowWindow(peer_hwnd, wc.SW_RESTORE)
         win32gui.SetWindowPos(peer_hwnd, wc.HWND_TOPMOST, left + 80, top + 100, 360, 220, wc.SWP_SHOWWINDOW)
-        peer_point = (left + 200, top + 160)
-        until(lambda: ctypes.windll.user32.GetAncestor(win32gui.WindowFromPoint(peer_point), 2) == peer_hwnd)
-        click(peer_point)
-        until(lambda: win32gui.GetForegroundWindow() == peer_hwnd)
+        # Establish the peer as Explorer's previous foreground app. A hosted
+        # first-run terminal can take focus between showing the peer and the click.
+        # This is fixture setup. Taskbar restore and Alt+Tab below use single gestures.
+        peer_left, peer_top, _, _ = win32gui.GetWindowRect(peer_hwnd)
+        peer_point = (peer_left + 60, peer_top + 60)
+        def activate_peer():
+            if win32gui.GetForegroundWindow() == peer_hwnd:
+                return True
+            under = win32gui.WindowFromPoint(peer_point)
+            if ctypes.windll.user32.GetAncestor(under, 2) == peer_hwnd:
+                win32api.keybd_event(wc.VK_MENU, 0, 0, 0)
+                win32api.keybd_event(wc.VK_MENU, 0, wc.KEYEVENTF_KEYUP, 0)
+                ctypes.windll.user32.SetForegroundWindow(wintypes.HWND(peer_hwnd))
+                if win32gui.GetForegroundWindow() != peer_hwnd:
+                    click(peer_point)
+            return win32gui.GetForegroundWindow() == peer_hwnd
+        try:
+            until(activate_peer)
+        except TimeoutError:
+            front = win32gui.GetForegroundWindow()
+            info["peer_foreground_timeout"] = {"hwnd": front, "expected": peer_hwnd,
+                                               "title": win32gui.GetWindowText(front) if front else None,
+                                               "class": win32gui.GetClassName(front) if front else None}
+            raise
         win32gui.SetWindowPos(peer_hwnd, wc.HWND_NOTOPMOST, 0, 0, 0, 0,
                               wc.SWP_NOSIZE | wc.SWP_NOMOVE | wc.SWP_NOACTIVATE)
         taskbar = Desktop(backend="uia").window(class_name="Shell_TrayWnd")
@@ -262,21 +335,36 @@ def record(profile, output, assistant, peer_hwnd):
         layout_point = (maximize[0] - round(86 * scale), maximize[1] + round(60 * scale))
         def shell_at(point):
             handle = win32gui.WindowFromPoint(point)
-            pid = win32process.GetWindowThreadProcessId(handle)[1]
-            exe = psutil.Process(pid).name().casefold()
-            return {"process": exe, "class": win32gui.GetClassName(handle)} if exe in {
+            if not handle:
+                return None
+            try:
+                pid = win32process.GetWindowThreadProcessId(handle)[1]
+                exe = psutil.Process(pid).name().casefold()
+                window_class = win32gui.GetClassName(handle)
+                if win32gui.WindowFromPoint(point) != handle or win32process.GetWindowThreadProcessId(handle)[1] != pid:
+                    return None
+            except psutil.NoSuchProcess:
+                return None
+            except pywintypes.error as exc:
+                if exc.winerror not in (6, 1400):  # Invalid or destroyed window handle.
+                    raise
+                return None
+            return {"process": exe, "class": window_class} if exe in {
                 "explorer.exe", "shellexperiencehost.exe", "shellhost.exe",
                 "shellexperiencehostbridge.exe"} else {}
-        assert not shell_at(layout_point)
+        # Only a stable observation of a non-shell window confirms the popup is absent.
+        until(lambda: shell_at(layout_point) == {})
         win32api.SetCursorPos(maximize)
         info["hover_layout"] = until(lambda: shell_at(layout_point))
         time.sleep(1.1)
         win32api.SetCursorPos((original[0] + 25, original[1] + 90))
         click((original[0] + 150, original[1] + 25))
-        until(lambda: not shell_at(layout_point))
+        until(lambda: shell_at(layout_point) == {})
         chord(wc.VK_LWIN, ord("Z"))
         info["keyboard_layout"] = until(lambda: shell_at(layout_point))
         time.sleep(1.1)
+        win32api.SetCursorPos(layout_point)
+        info["shell_at_selection"] = until(lambda: shell_at(layout_point))
         click(layout_point)
         until(lambda: win32gui.GetWindowRect(hwnd) != original)
         time.sleep(1)
@@ -342,6 +430,13 @@ def record(profile, output, assistant, peer_hwnd):
             finally:
                 animation[1] = saved
                 ctypes.windll.user32.SystemParametersInfoW(0x0049, 8, animation, 2)
+    except Exception:
+        front = win32gui.GetForegroundWindow()
+        if front:
+            info["foreground_on_failure"] = {"hwnd": front, "title": win32gui.GetWindowText(front),
+                                             "class": win32gui.GetClassName(front),
+                                             "pid": win32process.GetWindowThreadProcessId(front)[1]}
+        raise
     finally:
         stop.set()
         if camera.ident:
@@ -353,7 +448,18 @@ def record(profile, output, assistant, peer_hwnd):
             process.wait(20)
         finally:
             if process.poll() is None:
+                # The packaged EXE owns a bootstrap child and a separate UI.
+                # A failed IPC shutdown must not leave them on the next desktop.
+                try:
+                    children = psutil.Process(process.pid).children(recursive=True)
+                except psutil.NoSuchProcess:
+                    children = []
                 process.kill()
+                for child in reversed(children):
+                    try:
+                        child.kill()
+                    except psutil.NoSuchProcess:
+                        pass
                 process.wait()
 
 
@@ -382,6 +488,7 @@ if __name__ == "__main__":
     for assistant in ("marvin", "covas"):
         with tempfile.TemporaryDirectory() as tmp:
             try:
+                wait_for_hosted_wsl_prompt()
                 record(Path(tmp), output, assistant, peer_hwnd)
             except Exception as error:
                 import traceback

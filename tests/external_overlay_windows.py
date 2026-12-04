@@ -17,8 +17,6 @@ import threading
 import time
 
 import httpx
-import imageio_ffmpeg
-from PIL import ImageGrab
 import win32api
 import win32con
 import win32gui
@@ -59,6 +57,9 @@ class DesktopRecording:
         return next(iter(visible), None)
 
     def record(self):
+        import imageio_ffmpeg
+        from PIL import ImageGrab
+
         writer = None
         try:
             work = win32api.GetMonitorInfo(win32api.MonitorFromPoint((0, 0), 1))["Work"]
@@ -109,7 +110,7 @@ class DesktopRecording:
             raise self.error
 
 
-def exercise(profile, out, name):
+def exercise(profile, out, name, *, smoke=False):
     # Only the private acceptance profile grants the non-sensitive message capability.
     LocalAccess(profile).set_policy("message", "always")
     (profile / "appearance.json").write_text(json.dumps(dict(assistant=name, startHidden=True, anchor=8,
@@ -170,6 +171,13 @@ def exercise(profile, out, name):
                 return True
 
             wait_for(ready_to_deliver, 45)
+            if smoke:
+                mid = "ci-overlay-smoke"
+                new(mid, "Проверка доставки")
+                wait_for(camera.window)
+                wait_for(lambda: call(TOOLS[1], message_id=mid)["delivery"] == "displayed")
+                assert update(mid, 2, "finish")["stream_state"] == "complete"
+                return
             # Hide the CI runner console on this disposable desktop before capturing pixels.
             def hide_console(hwnd, _):
                 if win32gui.GetClassName(hwnd) in ("CASCADIA_HOSTING_WINDOW_CLASS", "ConsoleWindowClass"):
@@ -261,6 +269,7 @@ if __name__ == "__main__":
     ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
     output = Path(sys.argv[1])
     output.mkdir(parents=True, exist_ok=True)
-    for assistant in ("marvin","covas"):
+    smoke = "--smoke" in sys.argv[2:]
+    for assistant in (("marvin",) if smoke else ("marvin", "covas")):
         with tempfile.TemporaryDirectory() as directory:
-            exercise(Path(directory), output, assistant)
+            exercise(Path(directory), output, assistant, smoke=smoke)

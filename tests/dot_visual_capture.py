@@ -324,11 +324,19 @@ def capture(dest, width=1920, height=1080):
                         enabled=status != "disabled",
                         requests=[] if status == "disabled" else [{"state": status}],
                     )
-                    QTest.qWait(180)
                     avatar = visual_item(win, "sharedDot")
-                    assert avatar.property("activity") == (
-                        "error" if status == "failed" else status
-                    )
+                    expected = "error" if status == "failed" else status
+                    QTest.qWait(180)  # Allow the updated activity to paint.
+                    deadline = time.monotonic() + 3
+                    while avatar.property("activity") != expected and time.monotonic() < deadline:
+                        QTest.qWait(20)
+                    actual = avatar.property("activity")
+                    assert actual == expected, {
+                        "profile": profile, "request": status, "expected": expected,
+                        "avatar": actual, "shell": win.property("dotActivity"),
+                        "page": win.property("page"), "waiting": win.property("waitingBriefing"),
+                        "read_failed": panel.dot_read_failed, "requests": panel.dot_data.get("requests"),
+                    }
                     assert win.grabWindow().save(
                         str(folder / ("overview-" + status + ".png"))
                     )

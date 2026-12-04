@@ -230,10 +230,16 @@ class Fixture(unittest.TestCase):
         self.assertNotEqual(
             self.rows("SELECT status FROM sidecars WHERE name='Status.json'"), [("ok",)]
         )
-        status.write_bytes(line("Status", Unknown=18))
-        self.scan()
-        status.write_bytes(line("Status", Unknown=17))
-        self.scan()
+        # A Windows file can be rewritten at the same size within one timestamp tick.
+        # Model its stable birth time on every OS so this cannot depend on runner speed.
+        stamp = status.stat().st_mtime_ns
+        with patch("marvin.edgpt.collector.signature", side_effect=lambda st: str(
+            (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns)
+        )):
+            for value in (18, 17):
+                status.write_bytes(line("Status", Unknown=value))
+                os.utime(status, ns=(stamp, stamp))
+                self.scan()
         self.assertEqual(
             self.rows("SELECT count(*) FROM raw_snapshots"), [(len(SIDECARS) + 2,)]
         )
@@ -482,7 +488,10 @@ list(ingest_file(s,1,Path(sys.argv[2])))
 
             await registry.change("edgpt", True)
             await wait_count(1)
-            task = jobs.get(module.metrics["import_id"])
+            # Raw records are committed before directory reconciliation finishes.
+            async with asyncio.timeout(5):
+                while (task := jobs.get(module.metrics["import_id"]))["state"] == "running":
+                    await asyncio.sleep(0.01)
             self.assertEqual(
                 (task["kind"], task["checkpoint"], task["total"], task["state"]),
                 ("edgpt_import", 1, 1, "succeeded"),
