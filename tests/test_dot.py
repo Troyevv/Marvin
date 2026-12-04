@@ -49,7 +49,6 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
         module = build(ModuleContext(stores={"dot": self.store, "core": self.core}, bus=None,
                                      jobs=None, probe=self.probe, route=None, registry=registry))
         self.dot, self.requests = module.service, module.requests
-        self.requests.approval_seconds = 0.03
         self.addAsyncCleanup(self.requests.close)
         self.mcp = create_server(self.probe, dot=self.dot, requests=self.requests)
 
@@ -435,7 +434,10 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
             "delivery": {"url": url, "mode": "webhook", "secret": secret},
         }
         with self.assertLogs("marvin.dot.events", level="INFO") as logs:
-            with self.assertRaisesRegex(ValueError, "approval_required"):
+            with (
+                patch.object(self.requests, "approval_seconds", 0.03),
+                self.assertRaisesRegex(ValueError, "approval_required"),
+            ):
                 await self.requests.rpc("events/subscribe", params)
             await self.requests.rpc("events/unsubscribe", params)
             self.assertEqual(self.requests.describe()["state"], "waiting_approval")
@@ -1062,10 +1064,11 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(
                 (await rpc("events/list", {}))["result"]["events"][0]["name"], NAME
             )
-            self.assertEqual(
-                (await rpc("events/subscribe", params))["error"]["message"],
-                "approval_required",
-            )
+            with patch.object(self.requests, "approval_seconds", 0.03):
+                self.assertEqual(
+                    (await rpc("events/subscribe", params))["error"]["message"],
+                    "approval_required",
+                )
             self.requests.approve(self.requests.pending_url)
             sub = (await rpc("events/subscribe", params))["result"]["id"]
             self.assertEqual(
