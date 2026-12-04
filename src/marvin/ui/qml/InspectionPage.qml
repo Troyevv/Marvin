@@ -65,6 +65,11 @@ ColumnLayout {
     Loader { active:view.files && view.readable && !!view.scope.id; visible:active; Layout.fillWidth:true
         sourceComponent:FileIndexView { selection:view.scope.id || "" }
     }
+    SectionTitle {
+        visible: view.files; Layout.fillWidth: true
+        Layout.topMargin: 8; glyph: "list-checks"; title: "Ручной отчёт"
+        subtitle: "Отдельный снимок файлов для поиска и подготовки очистки."
+    }
     Flow {
         Layout.fillWidth:true; Layout.preferredHeight:childrenRect.height; spacing:8
         MarvinButton { objectName:"collect-"+view.category; text:view.files ? (view.folder && view.scoped && view.folder.replace(/[\\/]+$/,"").toLowerCase() !== view.drive.replace(/[\\/]+$/,"").toLowerCase() ? "Сканировать папку":"Сканировать диск") : "Собрать данные"
@@ -82,7 +87,7 @@ ColumnLayout {
             : view.files && !view.scoped ? "Для этого тома выберите локальную папку или корень диска. Область поиска задаёт пользователь."
             : view.pendingJob ? Theme.status(view.result.state)+" · "+(view.result.progress_entries!=null ? "проверено имён: "+view.result.progress_entries : "источники: "+(view.result.current||0)+" / "+(view.result.total||"—"))
             : !view.allowed("jobs") ? "Для нового сбора включите разрешение на задачи."
-            : view.ticket ? "Чтение данных…" : view.result.state==="empty" ? "В этой области ещё нет завершённого сбора."
+            : view.ticket ? "Чтение данных…" : view.result.state==="empty" ? (view.files ? "Ручной отчёт ещё не создан." : "В этой области ещё нет завершённого сбора.")
             : view.result.state==="cancelled" ? "Сбор отменён." : view.summary.partial ? "Часть путей исключена: "+Object.entries(view.summary.skipped||{}).map(x=>view.reason(x[0])+" · "+x[1]).join(", ") : ""
     }
     function reason(code) {

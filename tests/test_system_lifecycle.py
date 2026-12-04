@@ -117,25 +117,34 @@ class LifecycleScenarios(unittest.IsolatedAsyncioTestCase):
                 while not predicate():
                     await asyncio.sleep(.2)
         await until(lambda: monitor.last_process)
-        child=await asyncio.create_subprocess_exec(sys.executable,"-I","-c",
-              "import time; block = bytearray(32 * 1024 * 1024)\nwhile True: sum(range(5000))",
-              stdout=asyncio.subprocess.DEVNULL,stderr=asyncio.subprocess.DEVNULL)
+        # On Windows sys.executable can be a venv launcher delegating to another PID.
+        # Have the process that owns the committed pages identify itself and exit on stdin.
+        child = await asyncio.create_subprocess_exec(
+            sys.executable, "-I", "-c",
+            "import os, sys, threading\n"
+            "block = bytearray(b'x') * (32 * 1024**2)\n"
+            "stop = threading.Event()\n"
+            "threading.Thread(target=lambda: (sys.stdin.buffer.read(1), stop.set()), daemon=True).start()\n"
+            "print(os.getpid(), flush=True)\n"
+            "while not stop.is_set(): sum(range(5000))",
+            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+        )
         try:
-            await until(lambda: any(pid==child.pid and row["cpu"] is not None
-                                    for (pid,_),row in monitor.rows.items()))
-            live=next(row for (pid,_),row in monitor.rows.items() if pid==child.pid)
+            workload_pid = int(await asyncio.wait_for(child.stdout.readline(), 15))
+            await until(lambda: any(pid == workload_pid and (row["cpu"] or 0) > 0
+                                    for (pid,_), row in monitor.rows.items()))
+            live = next(row for (pid,_),row in monitor.rows.items() if pid == workload_pid)
         finally:
-            if child.returncode is None:
-                child.terminate()
-            await child.wait()
-        await until(lambda: not any(pid==child.pid for pid,_ in monitor.rows))
+            child.stdin.close()
+            await asyncio.wait_for(child.wait(), 10)
+        await until(lambda: not any(pid == workload_pid for pid,_ in monitor.rows))
         await self.module.stop()
         await self.module.start()
         report=await monitor.history(3600,live["name"])
-        instance = [r for r in report["peaks"] if (r["pid"],r["born"]) == (child.pid,live["born"])]
+        instance = [r for r in report["peaks"] if (r["pid"],r["born"]) == (workload_pid,live["born"])]
         self.assertTrue(instance)
         self.assertGreater(instance[0]["ram"],16*1024**2)
-        self.assertTrue(any(r["pid"]==child.pid and r["kind"]=="ended" for r in report["events"]))
+        self.assertTrue(any(r["pid"]==workload_pid and r["kind"]=="ended" for r in report["events"]))
         self.access.set_grant("system_app_inventory",False)
         with self.assertRaisesRegex(ValueError,"permission_denied"):
             await monitor.history(3600,live["name"])

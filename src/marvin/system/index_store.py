@@ -90,6 +90,24 @@ def open_index(path):
         db.execute(
             "CREATE TEMP TABLE live_growth(scope TEXT,path TEXT,bytes INTEGER,PRIMARY KEY(scope,path)) WITHOUT ROWID"
         )
+        # Existing profiles need one count from the directory index. Subsequent
+        # reports read the counter in the same snapshot as the file totals.
+        with db:
+            if "directory_count" not in {
+                r[1] for r in db.execute("PRAGMA table_info(roots)")
+            }:
+                db.execute("BEGIN IMMEDIATE")
+                db.execute(
+                    "ALTER TABLE roots ADD COLUMN directory_count INTEGER NOT NULL DEFAULT 0"
+                )
+                db.execute("""UPDATE roots SET directory_count=(
+                    SELECT count(*) FROM nodes WHERE scope=roots.scope AND directory=1)""")
+            db.execute("""CREATE TRIGGER IF NOT EXISTS count_directory AFTER INSERT ON nodes
+                          WHEN new.directory=1 BEGIN
+                          UPDATE roots SET directory_count=directory_count+1 WHERE scope=new.scope; END""")
+            db.execute("""CREATE TRIGGER IF NOT EXISTS forget_directory AFTER DELETE ON nodes
+                          WHEN old.directory=1 BEGIN
+                          UPDATE roots SET directory_count=directory_count-1 WHERE scope=old.scope; END""")
         db.row_factory = sql.Row
         return db
     except BaseException:
@@ -291,6 +309,7 @@ def report(path, scope, hours):
             paused=bool(root["paused"]),
             updated=root["updated"],
             processed=root["processed"],
+            directory_count=root["directory_count"],
             skipped=root["skipped"],
             physical=next(
                 iter(select("SELECT bytes,unknown FROM space WHERE scope=?")),

@@ -126,7 +126,7 @@ def operate(channel, access, profile, focus, shutdown, token, opened=None):
         w.showNormal()
         w.setMaximumWidth(4096)
         w.setMaximumHeight(2160)
-        w.resize(1440, 1000)
+        w.resize(1920, 1080)
         w.go("modules", "system", 0)
         wait_ms(350)
         click(w, "tab-2")
@@ -141,21 +141,41 @@ def operate(channel, access, profile, focus, shutdown, token, opened=None):
             wait_ms(750)
             view = visual_item(w, "fileIndexAnalytics")
             until(lambda: variant(view, "result").get("latest"), "Index not displayed")
-            scroll = visual_item(w, "pageScroll")
-            scroll.setProperty(
-                "contentY",
-                min(
-                    max(0, scroll.property("contentHeight") - scroll.height()),
-                    max(
-                        0,
-                        scroll.property("contentY")
-                        + view.mapToScene(QPointF()).y()
-                        - 110,
-                    ),
-                ),
+            current = variant(view, "result")
+            counts = {
+                k: int("".join(visual_item(w, k).property("value").split()))
+                for k in ("indexFiles", "indexFolders")
+            }
+            assert counts["indexFolders"] == current["directory_count"] > 0
+            assert (
+                counts["indexFiles"]
+                == sum(row["count"] for row in current["categories"])
+                > 0
             )
-            wait_ms(300)
-            assert w.grabWindow().save(str(out / (theme + "-index.png")))
+            proof["index"].update(
+                files=counts["indexFiles"], directories=counts["indexFolders"]
+            )
+            for width, height, suffix in ((1920, 1080, ""), (470, 350, "-compact")):
+                w.resize(width, height)
+                wait_ms(350)
+                scroll = visual_item(w, "pageScroll")
+                scroll.setProperty(
+                    "contentY",
+                    min(
+                        max(0, scroll.property("contentHeight") - scroll.height()),
+                        max(
+                            0,
+                            scroll.property("contentY")
+                            + view.mapToScene(QPointF()).y()
+                            - (52 if suffix else 85),
+                        ),
+                    ),
+                )
+                wait_ms(300)
+                assert w.grabWindow().save(
+                    str(out / (theme + "-index" + suffix + ".png"))
+                )
+            w.resize(1920, 1080)
         (out / "verified.json").write_text(json.dumps(proof, indent=2))
     except Exception:
         (out / "failure.txt").write_text(traceback.format_exc(), encoding="utf-8")

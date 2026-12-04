@@ -51,6 +51,8 @@ class FileIndexScenario(unittest.IsolatedAsyncioTestCase):
 
         temp = self.root / "project" / "cache"
         temp.mkdir(parents=True)
+        empty = self.root / "empty"
+        empty.mkdir()
         old = temp / "old.tmp"
         old.write_bytes(b"012345")
         stamp = time.time() - 8 * 86400
@@ -61,8 +63,18 @@ class FileIndexScenario(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             initial["temporary_files"][0]["path"], str(old.relative_to(self.root))
         )
+        self.assertEqual(initial["directory_count"], 3)
         self.assertEqual(initial["latest"]["used"], 6)
         await self.index.stop()
+        # Open the previous index layout with populated rows and no directory counter.
+        from contextlib import closing
+        import pysqlite3 as sqlite
+
+        with closing(sqlite.connect(self.index.path)) as db, db:
+            db.execute("DROP TRIGGER count_directory")
+            db.execute("DROP TRIGGER forget_directory")
+            db.execute("ALTER TABLE roots DROP COLUMN directory_count")
+        empty.rmdir()
         (temp / "fresh.tmp").write_bytes(b"extra")
         self.index.start()
         result = await self.wait(
@@ -71,6 +83,7 @@ class FileIndexScenario(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             result["growth"][0], dict(path=str(temp.relative_to(self.root)), bytes=5)
         )
+        self.assertEqual(result["directory_count"], 2)
         self.assertEqual(result["history"][0]["used"], 6)
         self.assertEqual(len(result["temporary_files"]), 1)
         self.assertGreater(result["latest"]["free"], 0)
