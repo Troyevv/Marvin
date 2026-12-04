@@ -200,11 +200,16 @@ def record(profile, output, assistant, peer_hwnd):
         command = [str(fixture.parent / "Marvin.exe")]
     else:
         command = [sys.executable, "-I", "-m", "marvin"]
+    trace_dir = (output / f"{assistant}-startup").resolve()
+    trace_dir.mkdir(exist_ok=True)
     process = subprocess.Popen([*command, "--profile", str(profile), "--port", str(port)],
+                               env={**os.environ, "MARVIN_QA_PANEL_TRACE": str(trace_dir)},
                                creationflags=subprocess.CREATE_NO_WINDOW)
     stop, ready = threading.Event(), threading.Event()
     camera = threading.Thread(target=film, args=(output / f"{assistant}.mp4", stop, ready))
-    info = {"os": platform.platform(), "monitors": [r[2] for r in win32api.EnumDisplayMonitors()]}
+    info = {"os": platform.platform(), "monitors": [r[2] for r in win32api.EnumDisplayMonitors()],
+            "launch_monotonic_ns": round(started * 1e9)}
+    pid = None
     try:
         def panel_pid():
             try:
@@ -212,6 +217,7 @@ def record(profile, output, assistant, peer_hwnd):
             except (FileNotFoundError, ConnectionError):
                 return None
         pid = until(panel_pid, 60)
+        info["ui_pid_after_s"] = round(time.monotonic() - started, 3)
         def main_window():
             return next((h for h in visible_windows()
                          if win32process.GetWindowThreadProcessId(h)[1] == pid and win32gui.GetWindowText(h) == assistant.upper() + " · Центр управления"), None)
@@ -226,7 +232,17 @@ def record(profile, output, assistant, peer_hwnd):
                 {"class": win32gui.GetClassName(h), "title": win32gui.GetWindowText(h)}
                 for h in visible_windows() if win32process.GetWindowThreadProcessId(h)[1] == pid
             ]
+            try:
+                ui = psutil.Process(pid)
+                with ui.oneshot():
+                    cpu = ui.cpu_times()
+                    info["ui_at_timeout"] = {"age_s": round(time.time() - ui.create_time(), 2),
+                                             "threads": ui.num_threads(), "cpu_s": round(cpu.user + cpu.system, 2),
+                                             "rss_mib": ui.memory_info().rss // (1024 * 1024)}
+            except psutil.Error:
+                info["ui_at_timeout"] = None
             raise
+        info["first_visible_window_s"] = round(time.monotonic() - started, 3)
         time.sleep(8)
         style = win32gui.GetWindowLong(hwnd, wc.GWL_STYLE)
         info["style"] = hex(style & 0xffffffff)
@@ -453,6 +469,12 @@ def record(profile, output, assistant, peer_hwnd):
         stop.set()
         if camera.ident:
             camera.join(15)
+        # Keep the same assertion and deadline. Read only the QA child's fixed
+        # stage names and stack locations, including on a first-window timeout.
+        if pid:
+            for path in (trace_dir / f"{pid}.jsonl", trace_dir / f"{pid}.stack.txt"):
+                if path.is_file():
+                    print(f"{assistant} {path.name}\n{path.read_bytes()[-16384:].decode('utf-8', 'replace')}", flush=True)
         print(json.dumps(info, ensure_ascii=True), flush=True)
         (output / f"{assistant}.json").write_text(json.dumps(info, indent=2))
         try:

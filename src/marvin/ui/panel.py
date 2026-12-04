@@ -1,5 +1,9 @@
 """Native Qt Quick client. Runtime-owned data only crosses authenticated local IPC."""
 
+from . import startup_trace
+
+startup_trace.mark("panel.import.begin")
+
 import base64
 import json
 import multiprocessing
@@ -54,6 +58,7 @@ from .preferences import Preferences
 from .gameplay import Gameplay
 from .vision_probe import render_challenge
 
+startup_trace.mark("panel.import.end")
 QML = Path(__file__).with_name("qml")
 
 
@@ -161,17 +166,23 @@ class RuntimePanel(QObject):
         self.flags = self.read_grants()
         self.placement = {}
         self.display_keys = {}
+        startup_trace.mark("qml.engine.begin")
         self.engine = QQmlApplicationEngine()
         self.engine.rootContext().setContextProperty("panel", self)
         self.engine.rootContext().setContextProperty("marvinVersion", application_version())
+        startup_trace.mark("qml.load.begin")
         self.engine.load(QUrl.fromLocalFile(str(QML / "Main.qml")))
+        startup_trace.mark("qml.load.end")
         if not self.engine.rootObjects():
             raise RuntimeError("Не удалось загрузить центр управления QML")
         self.window = self.engine.rootObjects()[0]
+        startup_trace.observe_window(self.window)
         self.native_frame = None
         if os.name == "nt" and self.app.platformName() == "windows":
             from .windows_frame import WindowsFrame
+            startup_trace.mark("native_frame.begin")
             self.native_frame = WindowsFrame(self.app, self.window)
+            startup_trace.mark("native_frame.end")
         self.opened = opened
         if opened is not None and opened.is_set():
             self.window.setProperty("firstExposure", False)
@@ -205,8 +216,10 @@ class RuntimePanel(QObject):
         self.app.primaryScreenChanged.connect(self.screen_changed)
         self.app.screenAdded.connect(self.screen_changed)
         self.app.screenRemoved.connect(self.screen_changed)
+        startup_trace.mark("screens.begin")
         self.screen_changed()
         self.tray = None
+        startup_trace.mark("tray.check")
         if QSystemTrayIcon.isSystemTrayAvailable():
             self.tray = QSystemTrayIcon(self)
             self.menu = QMenu()
@@ -219,18 +232,25 @@ class RuntimePanel(QObject):
             self.tray.setContextMenu(self.menu)
             self.tray.activated.connect(self.tray_activated)
             self.tray.messageClicked.connect(self.open_tray_message)
+        startup_trace.mark("identity.begin")
         self.apply_identity()
         if self.tray:
+            startup_trace.mark("tray.show.begin")
             self.tray.show()
+            startup_trace.mark("tray.show.end")
         updating = bool(os.environ.get("MARVIN_UPDATE_PROBE"))
         self.return_after_update = updating or os.environ.get("MARVIN_UPDATE_RETURN") in {"recovered", "committed"}
         self.return_state = None
         if self.return_after_update:
             self.window.setProperty("_q_showWithoutActivating", True)
         if not self.return_after_update and not (self.tray and self.prefs.startHidden):
+            startup_trace.mark("window.show.begin")
             self.window.show()
+            startup_trace.mark("window.show.end")
             if opened is not None and opened.is_set():
                 QTimer.singleShot(0,self.window.afterStartup)
+        else:
+            startup_trace.mark("window.show.deferred")
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.tick)
         self.timer.start(140)
@@ -1994,13 +2014,16 @@ class RuntimePanel(QObject):
 
 
 def run_panel(channel, access, profile, focus, shutdown, panel_token, opened=None):
+    startup_trace.mark("panel.target")
     if os.name == "nt":
         import ctypes
 
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
             "Troyevv.Marvin.ControlCenter"
         )
+    startup_trace.mark("qapplication.begin")
     app = QApplication([])
+    startup_trace.mark("qapplication.end")
     app.setApplicationName("Marvin")
     app.setApplicationVersion(application_version())
     panel = RuntimePanel(channel, access, profile, focus, shutdown, panel_token, opened)
@@ -2022,6 +2045,7 @@ def run_panel(channel, access, profile, focus, shutdown, panel_token, opened=Non
                 QTimer.singleShot(150, await_commit)
         QTimer.singleShot(150, await_commit)
     try:
+        startup_trace.mark("panel.event_loop")
         app.exec()
     finally:
         panel.close()
