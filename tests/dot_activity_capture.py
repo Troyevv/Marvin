@@ -46,6 +46,12 @@ def operate(channel, access, profile, focus, shutdown, token, opened=None):
             f"Ожидание {label}, страница {win.property('page')}, {panel.errorText}"
         )
 
+    def settle():
+        end = time.monotonic() + 0.55
+        while time.monotonic() < end:
+            app.processEvents()
+            time.sleep(0.015)
+
     def overview():
         return visual_item(win, "systemOverview")
 
@@ -113,14 +119,16 @@ def operate(channel, access, profile, focus, shutdown, token, opened=None):
 
         wait("второй отчёт в истории", saved)
         assert visual_item(win, "metricValue-magnifying-glass").property("text") == "2"
+        wait("завершение обработки", lambda: win.property("dotActivity") == "answered")
         for theme, width in (
             ("marvin", 1360),
             ("covas", 1360),
-            ("marvin", 590),
-            ("covas", 590),
+            ("marvin", 470),
+            ("covas", 470),
         ):
             win.resize(width, 960)
             panel.preference("assistant", theme)
+            settle()
             row = visual_item(win, "dotReport-" + mid)
             assert row.property("modelData")["title"] == TITLE
             assert "ГиБ" in row.property("modelData")["detail"]
@@ -139,12 +147,11 @@ def operate(channel, access, profile, focus, shutdown, token, opened=None):
                     ),
                 ),
             )
-            until = time.monotonic() + 0.5
-            while time.monotonic() < until:
-                app.processEvents()
-                time.sleep(0.015)
+            settle()
             image = win.grabWindow()
             top = card.mapToScene(QPointF())
+            view_top = scroll.mapToScene(QPointF()).y()
+            assert view_top - 1 <= top.y() and top.y() + card.height() <= view_top + scroll.height() + 1
             dpr = image.devicePixelRatio()
             assert image.copy(
                 round(top.x() * dpr),
