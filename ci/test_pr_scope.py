@@ -7,7 +7,7 @@ from pr_scope import plan
 
 class RoutingTests(unittest.TestCase):
     def test_only_text_can_skip_windows(self):
-        for files in (["ROADMAP.md", "docs/integration/Onboarding.md"], ["AGENTS.md"],
+        for files in (["ROADMAP.md", "docs/integration/Onboarding.md"], ["AGENTS.md"], ["README.md", "DEVELOPMENT.md"],
                       ["docs/design/r4.3.3/catalog.png", "docs/design/r4.3.3/edgpt-pilot/measurements.zip"],
                       ["docs/design/r1.4/README.md", "docs/design/sample.svg"],
                       ["docs/design/r1.4/report.json", "docs/design/prototype.html"]):

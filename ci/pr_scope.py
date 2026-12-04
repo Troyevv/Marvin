@@ -36,7 +36,7 @@ def document(name, protected=()):
     p = PurePosixPath(name)
     if any(name == entry or name.startswith(entry + "/") for entry in (*RUNTIME_DOCS, *protected)):
         return False
-    if name in {"README.md", "ROADMAP.md", "AGENTS.md", "design-qa.md"}:
+    if name in {"README.md", "DEVELOPMENT.md", "ROADMAP.md", "AGENTS.md", "design-qa.md"}:
         return True
     if p.parts[:1] != ("docs",):
         return False
