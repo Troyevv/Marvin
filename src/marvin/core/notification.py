@@ -21,3 +21,11 @@ class InitiativeCorrelation(BaseModel):
     event_id: Id
     device_id: Id
     reply_token: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+
+
+class DotRequestCorrelation(BaseModel):
+    """Credentials copied from the original marvin.request.created webhook."""
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+    request_id: Id
+    device_id: Id
+    reply_token: Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{43}$")]

@@ -12,7 +12,7 @@ from .tracking import observation_id
 
 SECTIONS = {
     "commander": ("commander", "statistics", "navigation"),
-    "ships": ("ships", "modules", "damage_observations", "power_panel"),
+    "ships": ("ships", "instruments", "modules", "damage_observations", "power_panel"),
     "fleet": ("fleet", "stored_modules", "fleet_snapshot", "storage_snapshot"),
     "inventory": (
         "stock_snapshot",
@@ -67,6 +67,17 @@ def limit_value(limit):
 class GameData:
     def __init__(self, store, collector_health=None):
         self.store, self.collector_health = store, collector_health
+        self.game_started = None
+
+    def session_live(self, ctx, collector):
+        if ctx["session_status"] != "open_observed" or collector.get("game_running") is not True:
+            return False
+        if self.game_started is None:
+            return True
+        try:
+            return datetime.fromisoformat(ctx["source_time"]).timestamp() + 1 >= self.game_started
+        except (TypeError, ValueError, OverflowError, OSError):
+            return False
 
     @contextmanager
     def read(self):
@@ -177,7 +188,7 @@ class GameData:
             + """)
                  AND (section NOT IN ('navigation','telemetry') OR owner=?)
                  AND (section NOT IN ('modules','damage_observations','power_panel','passengers') OR owner=?)
-                 AND (section!='ships' OR object=?)
+                 AND (section NOT IN ('ships','instruments') OR object=?)
                  AND (section!='stock_snapshot' OR object NOT LIKE 'cargo/%' OR object=?)"""
         )
         if section == "commander":
@@ -420,15 +431,17 @@ class GameData:
         )
         first = self.provenance(db, ctx["first_seq"])
         last = self.provenance(db, ctx["last_seq"])
+        env = self.envelope(db, c)
+        active = self.session_live(ctx, env["collector"])
         duration = None
-        if ctx["closed"] == 1 and first["event"] in {
+        if (ctx["closed"] == 1 or active) and first["event"] in {
             "NewCommander",
             "LoadGame",
             "Commander",
         }:
             try:
                 seconds = (
-                    datetime.fromisoformat(last["source_time"])
+                    (datetime.now(UTC) if active else datetime.fromisoformat(last["source_time"]))
                     - datetime.fromisoformat(first["source_time"])
                 ).total_seconds()
                 duration = seconds if seconds >= 0 else None
@@ -442,8 +455,14 @@ class GameData:
                 (ctx["source"], last["source_time"], first["source_time"]),
             )
         ]
+        anchors = db.execute(
+            """SELECT l.balance FROM ledger l JOIN journal_order j ON j.seq=l.seq
+               WHERE l.edition=? AND l.scope=? AND l.session=? AND l.kind IN ('LoadGame','CarrierBankTransfer')
+               AND l.balance IS NOT NULL ORDER BY j.ordering""", args
+        ).fetchall()
         return {
-            **self.envelope(db, c),
+            **env,
+            "observed_balance_change": anchors[-1][0] - anchors[0][0] if len(anchors) >= 2 else None,
             "scope": scope,
             "session": session,
             "session_status": ctx["session_status"],

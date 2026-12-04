@@ -32,7 +32,7 @@ def evidence(row):
         if free is None or total is None or not 0 <= free <= total or total == 0:
             return None
         kind, subject = "system.volume_space", row.device_id
-        facts = {"free_bytes": free, "capacity_bytes": total}
+        facts = {"free_bytes": free, "capacity_bytes": total, "drive_letter": row.drive_letter, "volume_role": row.volume_role}
     elif row.kind == "cpu" and values.get("cpu_min_interval_load") is not None:
         minimum, duration = (
             values["cpu_min_interval_load"],
@@ -102,7 +102,7 @@ def save(db, identifier, category, reports, rows, authorize):
     db.executemany(
         "INSERT INTO diagnostic_rows VALUES(?,?,?,?)",
         (
-            (identifier, i, row.name.casefold(), row.model_dump_json())
+            (identifier, i, " ".join(filter(None, (row.name, getattr(row, "display_name", None)))).casefold(), row.model_dump_json())
             for i, row in enumerate(rows)
         ),
     )
@@ -138,12 +138,12 @@ def snapshot(db, identifier, category):
     return SnapshotInfo.model_validate_json(row[0])
 
 
-def page(db, identifier, category, offset, limit, name):
+def page(db, identifier, category, offset, limit, name, level=None):
     info = snapshot(db, identifier, category)
     rows = db.execute(
         "SELECT payload FROM diagnostic_rows WHERE snapshot=? AND instr(label,?)>0 "
-        "ORDER BY ordinal LIMIT ? OFFSET ?",
-        (identifier, name.casefold(), limit + 1, offset),
+        "AND (? IS NULL OR json_extract(payload,'$.level')=?) ORDER BY ordinal LIMIT ? OFFSET ?",
+        (identifier, name.casefold(), level, level, limit + 1, offset),
     )
     items, size, more = [], 0, False
     for (payload,) in rows:

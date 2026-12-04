@@ -1,0 +1,100 @@
+name: Проверка установленной панели Marvin
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+jobs:
+  installed:
+    if: github.event_name == 'workflow_dispatch' || (contains(fromJSON('["verify-installed-journal","verify-installed-overview"]'), github.event.label.name) && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: windows-2022
+    timeout-minutes: 40
+    env:
+      PYTHONUTF8: '1'
+      QT_QPA_PLATFORM: windows
+      QT_QUICK_BACKEND: software
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync --locked --python 3.12
+      - name: Generate this runner's disposable public key
+        if: github.event.label.name != 'verify-installed-overview'
+        run: uv run --no-sync python tests/runner_journal.py key
+      - uses: actions/upload-artifact@v4
+        if: github.event.label.name != 'verify-installed-overview'
+        with:
+          name: journal-public-key
+          path: ${{ runner.temp }}/journal-public.pem
+          retention-days: 1
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Install candidate with native Setup
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $bundle = Join-Path $env:RUNNER_TEMP 'bundle'
+          $release = Join-Path $env:RUNNER_TEMP 'installer'
+          $key = uv run --no-sync python -c "import base64;from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey as K;print(base64.b64encode(K.generate().public_key().public_bytes_raw()).decode())"
+          ./packaging/windows-bundle.ps1 -Version 'v0.1.0-preview.999' -Revision (git rev-parse HEAD) -Destination $bundle
+          ./packaging/windows-installer.ps1 -Bundle $bundle -Version 'v0.1.0-preview.999' -Destination $release -PublicKey $key
+          $setup = Get-Item "$release/*-Setup.exe"
+          $p = Start-Process $setup.FullName '--silent' -Wait -PassThru
+          if ($p.ExitCode) { throw "Setup failed: $($p.ExitCode)" }
+      - name: Exercise the installed Dot overview using this runner's measured resources
+        if: github.event.label.name == 'verify-installed-overview'
+        shell: pwsh
+        run: |
+          $python = Join-Path $env:LOCALAPPDATA 'MarvinApp/current/python/python.exe'
+          & $python -I tests/dot_activity_capture.py "$env:RUNNER_TEMP/overview"
+      - uses: actions/upload-artifact@v4
+        if: always() && github.event.label.name == 'verify-installed-overview'
+        with:
+          name: installed-overview
+          path: ${{ runner.temp }}/overview
+          if-no-files-found: warn
+      - name: Measure installed System with and without background collectors
+        if: github.event.label.name == 'verify-installed-overview'
+        shell: pwsh
+        run: |
+          $python = Join-Path $env:LOCALAPPDATA 'MarvinApp/current/python/python.exe'
+          & $python -I tests/installed_system_cost.py "$env:RUNNER_TEMP/system-performance"
+      - uses: actions/upload-artifact@v4
+        if: always() && github.event.label.name == 'verify-installed-overview'
+        with:
+          name: installed-system-performance
+          path: ${{ runner.temp }}/system-performance
+          if-no-files-found: warn
+      - name: Read the one-time encrypted sample and operate the installed Qt panel
+        if: github.event.label.name != 'verify-installed-overview'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          uv run --no-sync python tests/runner_journal.py receive
+          $python = Join-Path $env:LOCALAPPDATA 'MarvinApp/current/python/python.exe'
+          & $python -I tests/installed_module_audit.py "$env:RUNNER_TEMP/module-panels" --journal "$env:RUNNER_TEMP/journal-input.log"
+      - name: Encrypt panel evidence for the sample owner
+        if: always()
+        run: if (Test-Path "$env:RUNNER_TEMP/module-panels") { uv run --no-sync python tests/runner_journal.py evidence }
+      - name: Remove private test inputs
+        if: always()
+        run: |
+          foreach ($item in "journal-private.pem","journal-input.log","journal-receipt.key","module-panels") {
+            $path = Join-Path $env:RUNNER_TEMP $item
+            if (Test-Path $path) { Remove-Item $path -Recurse -Force }
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          if-no-files-found: ignore
+          name: installed-module-panels
+          path: ${{ runner.temp }}/panels.enc
+          retention-days: 1

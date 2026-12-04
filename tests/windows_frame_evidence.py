@@ -52,8 +52,20 @@ def click(point):
 def chord(first, second):
     for key in (first, second):
         win32api.keybd_event(key, 0, 0, 0)
-    for key in (second, first):
-        win32api.keybd_event(key, 0, wc.KEYEVENTF_KEYUP, 0)
+    win32api.keybd_event(second, 0, wc.KEYEVENTF_KEYUP, 0)
+    try:
+        if (first, second) == (wc.VK_MENU, wc.VK_TAB):
+            # Explorer opens the XAML switcher asynchronously on Windows 11.
+            # Release Alt after it has consumed Tab, as in a single held gesture.
+            def switcher_visible():
+                front = win32gui.GetForegroundWindow()
+                return front and win32gui.GetClassName(front) in {"XamlExplorerHostIslandWindow", "MultitaskingViewFrame", "TaskSwitcherWnd"}
+            # Some shells commit a quick switch only on release without opening a flyout.
+            deadline = time.monotonic() + 2
+            while not switcher_visible() and time.monotonic() < deadline:
+                time.sleep(.025)
+    finally:
+        win32api.keybd_event(first, 0, wc.KEYEVENTF_KEYUP, 0)
 
 
 def visible_windows():

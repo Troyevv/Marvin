@@ -1,6 +1,7 @@
 """Locally selected volume boundary and handle checks shared by every file provider."""
 
 from contextlib import contextmanager, ExitStack
+import json
 import os
 from pathlib import Path, PureWindowsPath
 import stat
@@ -9,7 +10,24 @@ import tempfile
 import threading
 from uuid import uuid4
 
-from marvin.core.file_plan import FileIdentity
+from pydantic import Field
+from typing import Literal
+from marvin.core.config import Model
+from marvin.core.file_plan import FileIdentity, Identifier
+
+
+class SavedScope(Model):
+    id: Identifier
+    path: str
+    device: int
+    inode: int
+    volume_guid: str | None = None
+
+
+class SavedScopes(Model):
+    version: Literal[1]
+    default: Identifier | None
+    scopes: list[SavedScope] = Field(max_length=128)
 
 
 @contextmanager
@@ -114,12 +132,28 @@ def directory_lock(path):
         h.Close()
 
 
+def volume_guid(path):
+    if os.name != "nt":
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    api = ctypes.WinDLL("kernel32", use_last_error=True)
+    name = ctypes.create_unicode_buffer(128)
+    query = api.GetVolumeNameForVolumeMountPointW
+    query.argtypes = [wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.DWORD]
+    return name.value if query(str(path.anchor), name, len(name)) else None
+
+
 class FileScope:
-    def __init__(self, profile):
+    def __init__(self, profile, *, persist=False):
         self.lock = threading.RLock()
         self.root = None
         self.selection = None
         self.identity = None
+        self.entries = {}
+        self.volumes = {}
+        self.settings = Path(profile) / "file-scopes.json" if persist else None
         self.protected = {
             Path(profile).resolve(),
             Path(__file__).resolve().parents[2],
@@ -146,6 +180,87 @@ class FileScope:
             self.private_roots.add(private)
             self.protected.add(private)
 
+        self.load_error = None
+        if self.settings and self.settings.exists():
+            try:
+                saved = SavedScopes.model_validate_json(self.settings.read_bytes())
+                entries = {
+                    e.id: (Path(e.path), (e.device, e.inode)) for e in saved.scopes
+                }
+                if (saved.default is not None and saved.default not in entries) or len(entries) != len(saved.scopes) or any(
+                    not p.is_absolute() or ".." in p.parts for p, _ in entries.values()
+                ):
+                    raise ValueError("invalid_scope_file")
+                self.volumes = {e.id: e.volume_guid for e in saved.scopes if e.volume_guid}
+                self.entries = entries
+                self._default(saved.default)
+            except (OSError, ValueError):
+                self.load_error = (
+                    "Не удалось прочитать сохранённые области. Доступ к файлам закрыт."
+                )
+
+    def _default(self, token):
+        self.selection = (
+            token if token in self.entries else next(iter(self.entries), None)
+        )
+        self.root, self.identity = self.entries.get(self.selection, (None, None))
+
+    def _save(self, entries, default):
+        if self.load_error:
+            raise ValueError("permission_denied")
+        if self.settings:
+            from marvin.core.config import atomic_write
+
+            data = dict(
+                version=1,
+                default=default,
+                scopes=[
+                    dict(id=k, path=str(p), device=identity[0], inode=identity[1], volume_guid=self.volumes.get(k))
+                    for k, (p, identity) in entries.items()
+                ],
+            )
+            atomic_write(self.settings, json.dumps(data).encode())
+        self.entries = entries
+        self.volumes = {key: value for key, value in self.volumes.items() if key in entries}
+        self._default(default)
+
+    def list(self):
+        with self.lock:
+            return [
+                dict(id=k, path=str(p), default=k == self.selection)
+                for k, (p, _) in self.entries.items()
+            ]
+
+    def revoke(self, token):
+        with self.lock:
+            if token not in self.entries:
+                return
+            entries = self.entries.copy()
+            del entries[token]
+            self._save(
+                entries,
+                self.selection
+                if self.selection in entries
+                else next(iter(entries), None),
+            )
+
+    def identity_for(self, token):
+        with self.lock:
+            if token not in self.entries:
+                raise ValueError("permission_denied")
+            return self.entries[token][1]
+
+    def fixed_disks(self):
+        if os.name != "nt":
+            raise ValueError("unsupported")
+        import win32api, win32file
+
+        return [
+            path
+            for path in win32api.GetLogicalDriveStrings().split(chr(0))
+            if path and win32file.GetDriveType(path) == 3
+        ]
+
     def aggregate_only(self, path):
         return (
             any(path.is_relative_to(p) for p in self.os_roots)
@@ -153,11 +268,19 @@ class FileScope:
             and not any(part.startswith(".") for part in path.parts)
         )
 
+    reserved_names = frozenset({"$recycle.bin", "system volume information", "startup", "winsxs"})
+
+    def blocked_child(self, folder, name):
+        # Caller holds the entire already-authorized parent chain. This name was
+        # returned by directory enumeration, never by an IPC or MCP request.
+        return (name.startswith(".") or name.casefold() in self.reserved_names
+                or folder / name in self.protected)
+
     def blocked(self, path):
         return any(path.is_relative_to(p) for p in self.protected) or any(
             part.startswith(".")
             or part.casefold()
-            in {"$recycle.bin", "system volume information", "startup", "winsxs"}
+            in self.reserved_names
             for part in path.parts
         )
 
@@ -170,35 +293,100 @@ class FileScope:
     def select(self, path):
         with self.lock:
             if not path:
-                self.root = self.selection = self.identity = None
+                self._save({}, None)
                 return
-            root = local_path(path)
-            if self.blocked(root) or any(is_link(p.lstat()) for p in directories(root)):
-                raise ValueError("permission_denied")
-            root = root.resolve(strict=True)
-            if self.blocked(root) or any(
-                self.profile_directory(p) for p in directories(root)
-            ):
-                raise ValueError("permission_denied")
-            st = root.stat()
-            if not stat.S_ISDIR(st.st_mode):
-                raise ValueError("invalid_argument")
-            self.root, self.identity, self.selection = (
-                root,
-                (st.st_dev, st.st_ino),
-                uuid4().hex,
-            )
+            entries = self.entries.copy()
+            token = self._add(entries, path)
+            self._save(entries, token)
+            return token
 
-    def current(self):
+    def confirm_fixed(self, paths):
         with self.lock:
-            if not self.root:
+            if not paths or set(paths) != set(self.fixed_disks()):
+                raise ValueError("stale_target")
+            entries = self.entries.copy()
+            for path in paths:
+                token = self._add(entries, path)
+            self._save(entries, self.selection or token)
+
+    def _add(self, entries, path):
+        root = local_path(path)
+        if self.blocked(root) or any(is_link(p.lstat()) for p in directories(root)):
+            raise ValueError("permission_denied")
+        actual = root.resolve(strict=True)
+        if os.name == "nt" and actual != root:
+            raise ValueError("permission_denied")
+        root = actual
+        with directory_lock(root):
+            st = root.stat()
+            guid = volume_guid(root)
+        if self.blocked(root) or any(
+            self.profile_directory(p) for p in directories(root)
+        ):
+            raise ValueError("permission_denied")
+        if not stat.S_ISDIR(st.st_mode):
+            raise ValueError("invalid_argument")
+        identity = (st.st_dev, st.st_ino)
+        token = next(
+            (k for k, (p, ident) in entries.items() if p == root and ident == identity),
+            None,
+        )
+        if token is None:
+            for k, v in list(entries.items()):
+                if v[0] == root:
+                    del entries[k]
+            if len(entries) >= 128:
+                raise ValueError("size_limit")
+            token = uuid4().hex
+            entries[token] = (root, identity)
+        if guid:
+            self.volumes[token] = guid
+        return token
+
+    def reconnect(self, token):
+        # Called on disconnection only. Reattach the same directory on the same
+        # volume. A drive letter alone is never sufficient to move a grant.
+        with self.lock:
+            old, token = self.current(token)
+            guid = self.volumes.get(token)
+            if not guid or volume_guid(old) == guid or os.name != "nt":
+                return False
+            import win32api
+
+            for mount in win32api.GetLogicalDriveStrings().split(chr(0)):
+                if not mount:
+                    continue
+                new = Path(mount).joinpath(*old.parts[1:])
+                if volume_guid(new) != guid:
+                    continue
+                try:
+                    local_path(new)
+                    with ExitStack() as stack:
+                        stack.enter_context(filesystem_errors())
+                        for part in directories(new):
+                            stack.enter_context(directory_lock(part))
+                            if self.blocked(part) or self.profile_directory(part):
+                                raise ValueError("permission_denied")
+                        info = new.stat()
+                        if (info.st_dev, info.st_ino) != self.identity_for(token):
+                            continue
+                        entries = self.entries.copy()
+                        entries[token] = new, self.identity_for(token)
+                        self._save(entries, self.selection)
+                        return True
+                except (OSError,ValueError):
+                    continue
+            return False
+
+    def current(self, token=None):
+        with self.lock:
+            token = self.selection if token is None else token
+            if token not in self.entries:
                 raise ValueError("permission_denied")
-            return self.root, self.selection
+            return self.entries[token][0], token
 
     def path(self, rel, selection, inventory=False):
-        root, token = self.current()
-        if token != selection:
-            raise ValueError("stale_target")
+        root, token = self.current(selection)
         parts = rel.replace("\\", "/").split("/")
         if rel == ".":
             parts = []
@@ -222,7 +410,9 @@ class FileScope:
             stack.enter_context(filesystem_errors())
             with self.lock:
                 path = self.path(rel, selection, inventory)
-                root = self.root
+                root, _ = self.current(selection)
+                local_path(root)
+                identity = self.identity_for(selection)
                 parent = path if directory else path.parent
                 if not parent.is_relative_to(root):
                     raise ValueError("permission_denied")
@@ -240,9 +430,9 @@ class FileScope:
                         )
                     ):
                         raise ValueError("permission_denied")
-                    if p == root and (st.st_dev, st.st_ino) != self.identity:
+                    if p == root and (st.st_dev, st.st_ino) != identity:
                         raise ValueError("stale_target")
-                    if p.is_relative_to(root) and st.st_dev != self.identity[0]:
+                    if p.is_relative_to(root) and st.st_dev != identity[0]:
                         raise ValueError("permission_denied")
             yield path
 

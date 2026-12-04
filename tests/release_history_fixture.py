@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 from marvin import release_notes as notes
 
-VERSIONS = ["v0.1.0-preview.1", "v0.1.0", "v0.1.1-preview.1", "v0.1.1-preview.2", "v0.1.2"]
+VERSIONS = ["v0.1.0-preview.31", "v0.1.0", "v0.1.1-preview.1", "v0.1.1-preview.2", "v0.1.2"]
 
 
 def fixture(module, slug, category, title, detail, flags=()):

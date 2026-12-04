@@ -6,7 +6,7 @@ ColumnLayout {
     id: sources
     objectName: "section-collection"
     required property var module
-    readonly property var stats: module.collector || ({})
+    required property var stats
     readonly property bool on: !!module.collecting
     readonly property bool wide: width >= 980
     readonly property color ink: Theme.moduleStyle("edgpt").ink

@@ -38,6 +38,8 @@ QtObject {
     function metric(n) {
         return n === null || n === undefined ? "—" : Math.round(n).toString();
     }
+    function diskInk(used) { return used>=95 ? danger : used>=85 ? amber : blue }
+    function diskWarning(used) { return used>=95 ? "Критически мало места" : used>=85 ? "Мало свободного места" : "" }
     function diskSize(bytes) {
         if (bytes == null) return "—";
         const size = Math.round(bytes / 1073741824 * 10) / 10;
@@ -116,6 +118,7 @@ QtObject {
         return ({
                     codex: "Анализ Codex",
                     backup: "Резервная копия",
+                    system_disk_scan: "Сканирование файловой области",
                     edgpt_import: "Импорт журналов Elite Dangerous",
                     verify_storage: "Проверка хранилищ",
                     operation: "Системная операция"
@@ -124,6 +127,11 @@ QtObject {
     function error(s) {
         return ({
                     permission_denied: "Доступ отозван или запрос отклонён.",
+                    local_action_required: "Проверьте окно приложения или установщика. Может потребоваться локальное действие.",
+                    verification_timeout: "Время проверки истекло. Сверьте результат в Windows перед новым запросом.",
+                    restart_required: "Windows Installer запросил перезагрузку. Проверьте состояние программы локально.",
+                    unsupported: "Провайдер недоступен для этой цели.",
+                    source_unavailable: "Не удалось получить данные источника.",
                     expired_plan: "Истёк срок согласия. Требуется новый план.",
                     stale_target: "Цель изменилась после подготовки плана.",
                     helper_unavailable: "Нативный исполнитель недоступен.",

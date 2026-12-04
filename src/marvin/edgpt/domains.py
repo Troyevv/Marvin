@@ -1,6 +1,6 @@
 """Journal observations of travel, economy, combat, exploration and political activity."""
 
-from .tracking import candidate_missions, plot, travel
+from .tracking import candidate_missions, plot, route_signal, travel
 from .values import identifier, records, select
 
 INCOME = {
@@ -119,6 +119,8 @@ SERVICES = {
 
 
 def economy_navigation(e, d):
+    if e.action in {"FSDTarget", "StartJump", "Docked", "SupercruiseEntry", "SupercruiseExit", "Shutdown"}:
+        route_signal(e, d)
     finances(e, d)
     a = e.action
     if a in {
@@ -253,6 +255,8 @@ def combat_exploration(e, d):
             )
         e.record("combat", detail, e.ship, a == "Died")
         if e.ship and a in {"ShieldState", "HullDamage"}:
+            if a == "ShieldState" and e.vehicle == "Ship" and type(d.get("ShieldsUp")) is bool:
+                e.put("instruments", {"ShieldsUp": d["ShieldsUp"]}, key=e.ship, merge=True)
             e.put("damage_observations", detail, e.ship, a, "last_known")
     if a in EXPLORATION:
         detail = select(d, EXPLORATION[a])

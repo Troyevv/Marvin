@@ -30,8 +30,8 @@ def encoded(values):
     )
 
 
-def prepare(files, ops, key, scan, epoch):
-    root, selection = files.scope.current()
+def prepare(files, ops, key, scan, epoch, scope_id=None):
+    root, selection = files.scope.current(scope_id)
 
     def build(oid, profile, expires):
         def snapshot(db):

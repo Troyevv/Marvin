@@ -13,7 +13,7 @@ import socket
 import sys
 import threading
 import time
-from contextlib import AsyncExitStack, closing, nullcontext
+from contextlib import AsyncExitStack, closing, nullcontext, suppress
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -394,6 +394,9 @@ class Management:
             return "требуется перезапуск для завершения сохранения подключения"
         if self.components.worker and self.components.worker.is_alive():
             return "установка машинного компонента"
+        sensors = getattr(self.registry.modules.get("system"), "sensor_package", None)
+        if sensors and sensors.task and not sensors.task.done():
+            return "установка компонента аппаратных датчиков"
         if self.requests:
             owners = (self.requests, self.requests.briefings, self.requests.proactive)
             briefing = self.requests.briefings.snapshot()
@@ -452,7 +455,7 @@ class Management:
                 if not self.updates.enabled or not ACTIVE.exists() or update_tx.read(ACTIVE)["id"] != cmd.session:
                     raise ValueError("Нет активного сеанса приёмки")
                 busy = self.update_blocker(owns_request=True)
-                if busy or self.updates.view["phase"] in {"download", "prepare", "waiting"} or update_tx.JOURNAL.exists():
+                if busy or self.updates.view["phase"] in {"preflight", "download", "verify", "prepare", "waiting", "install"} or update_tx.JOURNAL.exists():
                     raise ValueError("Переключение отложено: " + (busy or "идёт обновление"))
                 self.pr_exit = (ROOT / (cmd.session + ".stopped"),
                                 {k: v.error for k, v in self.registry.modules.items() if v.state == "running"})
@@ -532,6 +535,61 @@ class Management:
                 if not hasattr(module, "read_cockpit"):
                     return {"version": 1, "revision": 0, "context": "", "cards": [], "reset": True}
                 return await asyncio.to_thread(module.read_cockpit, cmd)
+            case "file_index":
+                system = self.registry.modules.get("system")
+                if not system or system.state != "running":
+                    raise ValueError("source_unavailable")
+                if cmd.action != "read":
+                    system.index.command(cmd.scope_id, cmd.action)
+                return await asyncio.to_thread(system.index.report, cmd.scope_id, cmd.hours)
+            case "system_sensor_component":
+                system = self.registry.modules.get("system")
+                if not system or system.state != "running":
+                    raise ValueError("source_unavailable")
+                if cmd.action != "status":
+                    system.check("temperatures")
+                return await system.sensor_package.command(cmd.action)
+            case "system_monitor" | "system_monitor_setting":
+                module = self.registry.modules.get("system")
+                if not module or module.state != "running":
+                    raise ValueError("source_unavailable")
+                monitor = module.monitor
+                if cmd.op == "system_monitor_setting":
+                    monitor.configure(cmd.category, cmd.enabled)
+                    return {"settings": dict(monitor.settings)}
+                if cmd.page == "settings":
+                    return {"settings": dict(monitor.settings)}
+                if cmd.page == "history":
+                    return await monitor.history(cmd.period, cmd.query)
+                return monitor.dashboard(cmd.period)
+            case "system_inspection" | "local_file_action":
+                from .system.panel import inspect, file_action
+                system = self.registry.modules.get("system")
+                if not system or system.state != "running":
+                    raise ValueError("source_unavailable")
+                return await (inspect(system, cmd) if cmd.op == "system_inspection" else file_action(system, cmd))
+            case "game_projection":
+                module = self.registry.modules.get("edgpt")
+                if cmd.tab == 5 and module:
+                    return module.read_sources()
+                if not module or module.state != "running":
+                    raise ValueError("source_unavailable")
+                epoch = self.windows.access.require("edgpt_game")
+                from .edgpt.panel import project
+                page = await asyncio.to_thread(project, module.game, cmd.tab, cmd.offset, cmd.period, cmd.query, cmd.material_type)
+                self.windows.access.require("edgpt_game", epoch)
+                return page
+            case "system_control_targets" | "system_lifecycle_plan":
+                service = getattr(self.registry.modules.get("system"), "lifecycle", None)
+                if service is None:
+                    raise ValueError("source_unavailable")
+                if cmd.op == "system_control_targets":
+                    if cmd.live and cmd.kind == "processes":
+                        return await service.process_page(cmd.query, cmd.offset, cmd.order)
+                    page = await service.page(cmd.kind, cmd.query, cmd.offset, cmd.snapshot, panel=True)
+                    return page if isinstance(page, dict) else page.model_dump(mode="json")
+                plan = await asyncio.to_thread(service.prepare, cmd.key, cmd.method, cmd.target_id)
+                return {"id": plan.plan.operation_id}
             case "cleanup_targets":
                 def read_targets():
                     op=self.jobs.operations.get(cmd.id,remote=True)
@@ -539,6 +597,18 @@ class Management:
                         raise ValueError("conflict")
                     return self.jobs.operations.providers[op.plan.action].targets(op.plan,cmd.offset)
                 return await asyncio.to_thread(read_targets)
+            case "file_scope_revoke" | "file_fixed_list" | "file_fixed_confirm":
+                system = self.registry.modules.get("system")
+                if not system or system.state != "running":
+                    raise ValueError("source_unavailable")
+                scope = system.files.scope
+                if cmd.op == "file_fixed_list":
+                    return {"paths":await asyncio.to_thread(scope.fixed_disks)}
+                if cmd.op == "file_scope_revoke":
+                    await asyncio.to_thread(scope.revoke,cmd.id)
+                else:
+                    await asyncio.to_thread(scope.confirm_fixed,cmd.paths)
+                return {"scopes":scope.list()}
             case "file_folder":
                 system = self.registry.modules.get("system")
                 if not system or system.state != "running":
@@ -712,7 +782,13 @@ class Management:
                         self.tunnel.begin_check()
                 return self.setup.view()
             case "job_get":
-                return await asyncio.to_thread(self.jobs.get, cmd.id)
+                job = await asyncio.to_thread(self.jobs.get, cmd.id)
+                if job["kind"] == "system_disk_scan":
+                    system = self.registry.modules.get("system")
+                    if system and system.state == "running":
+                        with suppress(OSError,ValueError):
+                            job["scan_progress"] = await asyncio.to_thread(system.files.measurements, cmd.id)
+                return job
             case "codex_setup":
                 if codex.state != "running":
                     raise ValueError("Включите модуль Codex.")
@@ -948,6 +1024,15 @@ async def verify_update_start(profile, windows, stores, state):
         await asyncio.sleep(.1)
     else:
         raise RuntimeError("Окно не подтвердило готовность")
+    # The previous release owns the updater. Keep the boundaries in this transaction;
+    # only a committed transaction nominated by last.json may present them.
+    preferences = update_tx.WORK / "preferences.json"
+    try:
+        channel = update_tx.read(preferences).get("channel") if preferences.exists() else None
+    except (OSError, ValueError):
+        channel = None
+    update_tx.write(txn / "news.json", dict(previous=state["old"]["version"], sha256=state["new"]["sha256"],
+                                            channel=channel if channel in ("Preview", "Stable") else "Stable"))
     update_tx.write(txn / "ready", dict(nonce=nonce, version=application_version(),
                                         revision=(update_tx.CURRENT / "REVISION.txt").read_text().strip(),
                                         schemas={name: store.db.execute("PRAGMA user_version").fetchone()[0]

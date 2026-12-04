@@ -133,7 +133,7 @@ def main():
     app = QCoreApplication([])
     lab = Path(os.environ["MARVIN_QA_RELEASES"])
     evidence = Path(os.environ["MARVIN_QA_EVIDENCE"])
-    initial_version, stable, broken, interrupted, final = ("v0.1.0-preview.1", "v0.1.0", "v0.1.1-preview.1", "v0.1.1-preview.2", "v0.1.2")
+    initial_version, stable, broken, interrupted, final = ("v0.1.0-preview.31", "v0.1.0", "v0.1.1-preview.1", "v0.1.1-preview.2", "v0.1.2")
     if tx.ROOT.exists() or tx.DATA.exists():
         raise RuntimeError("QA requires a clean Windows user account")
     setup, = (lab / initial_version).glob("*-Setup.exe")
@@ -175,7 +175,7 @@ def main():
     dev = tx.DATA / "dev-Параллельная копия"
     dev.mkdir()
     (dev / "keep").write_text("dev")
-    seed(legacy)
+    subprocess.run([str(tx.CURRENT / "python/python.exe"), "-I", str(Path(__file__).resolve()), "--seed", str(legacy)], check=True)
     before = values(legacy)
     expected_key = read_key(legacy, "tunnel_qa", "")
     (lab / "offer").write_text(stable)
@@ -258,6 +258,23 @@ def main():
                 with closing(sql.connect(tx.PROFILE / "core.sqlite")) as db, db:
                     db.execute("""INSERT INTO jobs (id,owner,kind,params,state,created,updated)
                                   VALUES ('qa-active','user','qa-active','{}','running',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)""")
+            if candidate == broken:
+                # The next generation must retain a real populated System index through snapshot and rollback.
+                permitted = lab / "permitted-index"
+                permitted.mkdir()
+                shutil.copyfile(lab / candidate / "marvin-update.json", permitted / "release.json")
+                control.write_text("index-release-files")
+                index_path = tx.PROFILE / "file-index.sqlite"
+                def populated_index():
+                    if not index_path.is_file():
+                        return False
+                    with closing(sql.connect(index_path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+                        try:
+                            return db.execute("SELECT scope,bytes FROM nodes WHERE path='release.json'").fetchone()
+                        except sql.OperationalError:
+                            return False
+                observed = wait("permitted release indexed by installed System", populated_index)
+                assert observed[1] == (permitted / "release.json").stat().st_size
             control.write_text("confirm")
             wait("local consent", lambda: not control.exists(), 40)
             def downloading_candidate():
@@ -270,6 +287,35 @@ def main():
                 assert not tx.JOURNAL.exists() and tx.current_version() == initial_version
                 with closing(sql.connect(tx.PROFILE / "core.sqlite")) as db, db:
                     db.execute("UPDATE jobs SET state='succeeded' WHERE id='qa-active'")
+            if candidate != stable:
+                wait("package prepared without restarting", lambda: status()["updates"]["phase"] == "ready")
+                assert not tx.JOURNAL.exists() and tx.current_version() == stable
+                if candidate == broken:
+                    control.write_text("postpone-restart")
+                    wait("Later retained the verified package", lambda: not control.exists() and
+                         not status()["updates"].get("readyPrompt",True))
+                    assert not tx.JOURNAL.exists() and list(tx.CACHE.glob("*.nupkg"))
+                    runtime_before = psutil.Process(status()["pid"])
+                    ipc.request(tx.PROFILE, "shutdown")
+                    runtime_before.wait(60)
+                    (lab / "offline").touch()
+                    try:
+                        subprocess.Popen([str(tx.CURRENT / "Marvin.exe"), "--port", str(port)])
+                        wait("prepared offer survives an ordinary offline restart",
+                             lambda: status()["updates"]["phase"] == "ready" and status()["updates"]["consent"] == checksum)
+                        assert not tx.JOURNAL.exists() and not status()["updates"]["readyPrompt"]
+                    finally:
+                        (lab / "offline").unlink(missing_ok=True)
+                    with closing(sql.connect(tx.PROFILE / "core.sqlite")) as db, db:
+                        db.execute("""INSERT INTO jobs(id,owner,kind,params,state,created,updated)
+                                   VALUES('qa-restart','user','qa-restart','{}','running',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)""")
+                    control.write_text("restart-package")
+                    wait("busy task protected at final consent", lambda: not control.exists() and "qa-restart" in status()["updates"]["message"])
+                    assert not tx.JOURNAL.exists()
+                    with closing(sql.connect(tx.PROFILE / "core.sqlite")) as db, db:
+                        db.execute("UPDATE jobs SET state='succeeded' WHERE id='qa-restart'")
+                control.write_text("restart-package")
+                wait("explicit restart consent", lambda: not control.exists(), 45)
             last_phase = None
             def completed():
                 nonlocal last_phase
@@ -281,7 +327,11 @@ def main():
                 if (lab / "partial-install").exists() and not (lab / "partial-install-continue").exists():
                     interrupt_and_recover(lab)
                 if tx.JOURNAL.exists():
-                    phase = tx.read(tx.JOURNAL)["phase"]
+                    try:
+                        phase = tx.read(tx.JOURNAL)["phase"]
+                    except PermissionError as error:
+                        # MoveFileEx can briefly exclude readers during a durable phase change.
+                        raise RuntimeError(f"Cannot yet read update journal: {error}") from error
                     if phase != last_phase:
                         print("Transaction:", phase, flush=True)
                         last_phase = phase
@@ -301,6 +351,26 @@ def main():
                     assert panel["message"] == result["message"], (panel, result)
                 return True
             wait("native update / recovery " + candidate, completed)
+            def automatically_visible():
+                current = status(allow_error=should_fail)
+                receipt = tx.WORK / "panel-return.json"
+                if not receipt.is_file():
+                    return False
+                panel = tx.read(receipt)
+                return panel["pid"] == current["ui_pid"] and panel["version"] == expected and panel["state"] == "visible"
+            wait("original profile returned with visible panel " + expected, automatically_visible, 90)
+            if candidate != stable:
+                assert populated_index() == observed
+            if should_fail:
+                assert not status(allow_error=True)["updates"].get("whatsNew", {}).get("pending")
+            else:
+                action = "news-marvin" if candidate == stable else "news-covas"
+                control.write_text(action)
+                wait("displayed signed update notes", lambda: not control.exists(), 90)
+                receipt = tx.read(evidence / (action + ".json"))
+                assert receipt["version"] == candidate and receipt["date"] and receipt["rows"], receipt
+                assert receipt["previous"] == (initial_version if candidate == stable else stable)
+                assert tx.read(tx.WORK / "preferences.json")["newsSeen"] == receipt["id"]
             assert digest(tx.PROFILE / history) == digest(legacy / history)
             dev_status = ipc.request(dev, "status")
             assert dev_status["pid"] == dev_pid and not dev_status["updates"]["enabled"]
@@ -331,6 +401,10 @@ def main():
             assert not (tx.PROFILE / "backups/manual/keep").exists()
             print(candidate, tx.read(tx.WORK / "result.json"), flush=True)
         assert (lab / "profile-gap-continue").exists() and (lab / "partial-install-continue").exists()
+        for theme in ("marvin", "covas"):
+            for phase in ("apply", "recovery"):
+                screenshot = evidence / f"worker-{theme}-{phase}.png"
+                assert screenshot.is_file() and screenshot.stat().st_size > 0, screenshot.name
         assert len(list(tx.WORK.glob("*/profile"))) == 1
         installed = tx.read(tx.WORK / "installed.json")
         assert installed["version"] == tx.current_version() == final
@@ -362,4 +436,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if len(sys.argv) == 3 and sys.argv[1] == "--seed":
+        seed(Path(sys.argv[2]))
+    else:
+        main()

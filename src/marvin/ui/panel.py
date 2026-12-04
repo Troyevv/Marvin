@@ -39,7 +39,7 @@ from PySide6.QtGui import QDesktopServices, QIcon, QTextDocument
 from shiboken6 import delete
 from PySide6.QtQuick import QQuickWindow
 from PySide6.QtQml import QQmlApplicationEngine
-from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QSystemTrayIcon
+from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QMessageBox, QSystemTrayIcon
 
 from marvin.core import ipc
 from marvin.core.models import now
@@ -49,10 +49,9 @@ from marvin.version import application_version
 from .formatting import display_number, dot_response_blocks, response_blocks, response_text, GRANT_LABELS, markdown_blocks, history_rows, module_rows
 from .identity import ASSETS, contours
 from .hotkey import EmergencyKey
-from .placement import anchor_point, display_keys, foreground_screen, notification_point
+from .placement import defer_update_panel, anchor_point, display_keys, foreground_screen, game_client_area, notification_point
 from .preferences import Preferences
 from .gameplay import Gameplay
-from .telemetry import Telemetry
 from .vision_probe import render_challenge
 
 QML = Path(__file__).with_name("qml")
@@ -86,6 +85,9 @@ class RuntimePanel(QObject):
     dialogChanged = Signal()
     consentPainted = Signal()
     messageChanged = Signal()
+    inspectionReady = Signal(str, "QVariantMap")
+    inspectionPulse = Signal()
+    systemTargetsReady = Signal(str, "QVariantMap")
     notebookPage = Signal(str, "QVariantMap")
     taskPage = Signal("QVariantMap")
     historyReady = Signal("QVariantMap")
@@ -108,13 +110,9 @@ class RuntimePanel(QObject):
         self.ipc_pool = QThreadPool(self)
         self.ipc_pool.setMaxThreadCount(1)
         self.ipc_pool.setExpiryTimeout(-1)
-        self.sensor_worker = ThreadPoolExecutor(
-            max_workers=1, thread_name_prefix="panel-counters"
-        )
         self.export_worker = ThreadPoolExecutor(
             max_workers=1, thread_name_prefix="panel-export"
         )
-        self.sensors = Telemetry()
         self.desktop_info = {"phase": "idle", "history": []}
         self.desktop_targets = []
         self.desktop_inventory_state = "unloaded"
@@ -224,7 +222,12 @@ class RuntimePanel(QObject):
         self.apply_identity()
         if self.tray:
             self.tray.show()
-        if not (self.tray and self.prefs.startHidden):
+        updating = bool(os.environ.get("MARVIN_UPDATE_PROBE"))
+        self.return_after_update = updating or os.environ.get("MARVIN_UPDATE_RETURN") in {"recovered", "committed"}
+        self.return_state = None
+        if self.return_after_update:
+            self.window.setProperty("_q_showWithoutActivating", True)
+        if not self.return_after_update and not (self.tray and self.prefs.startHidden):
             self.window.show()
             if opened is not None and opened.is_set():
                 QTimer.singleShot(0,self.window.afterStartup)
@@ -354,15 +357,14 @@ class RuntimePanel(QObject):
     def clearError(self):
         self.error("")
 
-    def schedule(self, key, fn, callback=None, sensor=False):
+    def schedule(self, key, fn, callback=None):
         if key in self.pending or self.closed:
             return
         self.pending[key] = callback
-        if not sensor and key != "export":
+        if key != "export":
             self.ipc_pool.start(lambda: self.run_ipc(key, fn))
             return
-        worker = self.sensor_worker if sensor else self.export_worker
-        job = worker.submit(fn)
+        job = self.export_worker.submit(fn)
         job.add_done_callback(lambda done: self.completed.emit(key, done, None))
 
     def run_ipc(self, key, fn):
@@ -400,6 +402,15 @@ class RuntimePanel(QObject):
         try:
             value = future.result()
         except Exception as exc:
+            if key.startswith("notebook-"):
+                self.notebookPage.emit(key.removeprefix("notebook-"), {"error":str(exc)})
+                return
+            if key.startswith("inspect-"):
+                self.inspectionReady.emit(key, {"error": str(exc)})
+                return
+            if key.startswith("system-targets-"):
+                self.systemTargetsReady.emit(key, {"error": str(exc)})
+                return
             if key.startswith("github-projects-"):
                 self.githubProjectsLoaded.emit(key.removeprefix("github-projects-"), {"state":"unavailable"})
                 return
@@ -492,6 +503,8 @@ class RuntimePanel(QObject):
                 "panel_events", dict(watch_id=watch, review_id=self.review_id, revision=stream.get("revision", 0), state=stream.get("state", ""), resume=self.resume_stream and not self.prefs.dnd), callback=self.events, key="events", trusted=True
             )
         if t - self.last_status >= (
+            .65 if self.window.isVisible() and self.snapshot.get("updates", {}).get("phase") in
+                  {"preflight", "download", "verify", "prepare", "install"} else
             3 if self.window.isVisible() or self.follow_id else 12
         ):
             self.last_status = t
@@ -509,13 +522,7 @@ class RuntimePanel(QObject):
             and t - self.last_metrics >= 2
         ):
             self.last_metrics = t
-            period = self.period
-            self.schedule(
-                "metrics",
-                lambda: self.sensors.sample(period),
-                self.update_metrics,
-                sensor=True,
-            )
+            self.request("system_monitor", dict(period=self.period), self.update_metrics, key="metrics", trusted=True)
         # A concurrent policy change can hold this shared lock during durable I/O.
         # Keep security checks authoritative at the Gateway and never wait to paint a frame.
         lock = self.access.lock
@@ -537,6 +544,20 @@ class RuntimePanel(QObject):
         if "nonce" in data and "modules" not in data:
             return
         update = data.get("updates", {})
+        if getattr(self, "return_after_update", False) and self.window and "modules" in data:
+            playing = any(m.get("game_running") for m in data["modules"] if m.get("name") == "edgpt")
+            blocked = self.prefs.dnd or playing or defer_update_panel()
+            if self.window.isVisible() or not blocked:
+                self.window.show()
+                self.return_after_update = not self.window.isVisible()
+                self.window.setProperty("returnedFromUpdate", not self.return_after_update)
+            state = "deferred" if self.return_after_update else "visible"
+            if self.return_state != state:
+                from marvin.updates import transaction as tx
+                self.return_state = state
+                if tx.installed() and self.profile == tx.PROFILE:
+                    self.export_worker.submit(tx.write, tx.WORK / "panel-return.json", dict(
+                        pid=os.getpid(), version=application_version(), observed=time.time(), state=state))
         if (self.tray and not self.prefs.dnd and update.get("phase") == "available" and update.get("target")
                 and update["target"] not in {update.get("notified"), getattr(self, "notified_version", "")}):
             self.notified_version = update["target"]
@@ -561,7 +582,6 @@ class RuntimePanel(QObject):
                 )
         if not self.system_on() and self.metrics:
             self.update_metrics({})
-            self.schedule("stop_metrics", self.sensors.close, sensor=True)
         if self.problem.startswith("Нет связи с локальным runtime"):
             self.error("")
 
@@ -574,6 +594,7 @@ class RuntimePanel(QObject):
     def update_metrics(self, data):
         self.metrics = data if self.system_on() else {}
         self.metricsChanged.emit()
+        self.inspectionPulse.emit()
 
     @Slot(bool, int)
     def monitor(self, enabled, period):
@@ -766,6 +787,39 @@ class RuntimePanel(QObject):
 
         self.schedule("test-route", check, self.info.emit)
 
+    @Slot(str, "QVariantMap", result=str)
+    def inspectPage(self, command, fields):
+        if command not in {"file_index", "system_sensor_component", "system_monitor", "system_monitor_setting", "system_inspection", "game_projection", "local_file_action"}:
+            raise ValueError("invalid_argument")
+        ticket = "inspect-" + uuid4().hex
+        if command in {"system_inspection", "local_file_action"}:
+            fields = dict(fields, key=ticket[8:])
+        def display(value):
+            if value.get("operation"):
+                self.reviewPlan(value["operation"])
+            if command == "local_file_action" and "data" in value:
+                import base64
+                value = dict(value, preview=base64.b64decode(value["data"]).decode("utf-8", "replace"))
+                del value["data"]
+            self.inspectionReady.emit(ticket, file_decision_view(value))
+        self.request(command, fields, display, key=ticket, trusted=True)
+        return ticket
+
+    @Slot(str, str, int, str, result=str)
+    @Slot(str, str, int, str, str, result=str)
+    def systemTargets(self, kind, query, offset, snapshot, order=""):
+        key = "system-targets-" + uuid4().hex
+        fields = dict(kind=kind, query=query, offset=offset, snapshot=snapshot or None, live=bool(order), order=order or "name")
+        self.request("system_control_targets", fields,
+                     lambda page: self.systemTargetsReady.emit(key, page), key=key, trusted=True)
+        return key
+
+    @Slot(str, str)
+    def systemPlan(self, target, method):
+        if "system-plan" not in self.pending:
+            self.request("system_lifecycle_plan", dict(target_id=target, method=method, key=uuid4().hex),
+                         lambda result: self.reviewPlan(result["id"]), key="system-plan", trusted=True)
+
     @Slot(int)
     def cleanupPage(self, offset):
         plan=self.dialog.get("plan",{})
@@ -784,6 +838,22 @@ class RuntimePanel(QObject):
         if path:
             self.request("file_folder", {"path": path}, lambda r: self.info.emit("Область файлов: " + r["folder"]),
                          key="files-folder", trusted=True)
+
+    @Slot(str)
+    def revokeFileScope(self, identifier):
+        self.request("file_scope_revoke", {"id":identifier}, key="revoke-file-scope",trusted=True)
+
+    @Slot()
+    def allowFixedDisks(self):
+        def confirm(result):
+            paths = result["paths"]
+            if paths and QMessageBox.question(None, "Доступ к локальным дискам",
+                    "Разрешить работу в следующих областях?\n" + "\n".join(paths)
+                    + "\nРазрешения на содержимое и изменения проверяются отдельно.",
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes:
+                self.request("file_fixed_confirm",{"paths":paths},key="confirm-fixed",trusted=True)
+        self.request("file_fixed_list",{},confirm,key="list-fixed",trusted=True)
 
     @Slot()
     def revokeFiles(self):
@@ -1423,7 +1493,12 @@ class RuntimePanel(QObject):
     @Slot(str, "QVariant")
     def preference(self, key, value):
         try:
-            updated = Preferences.model_validate(self.prefs.model_dump() | {key: value})
+            changes = {key: value}
+            if key == "gameplayCorner":
+                changes = {"gameplayInherit": value == -1}
+                if value != -1:
+                    changes["gameplayAnchor"] = value
+            updated = Preferences.model_validate(self.prefs.model_dump() | changes)
         except ValueError:
             self.error("Проверьте значение параметра оформления.")
             return
@@ -1641,7 +1716,7 @@ class RuntimePanel(QObject):
         if self.notice_area is None:
             return
         occupied = self.overlay.geometry() if self.overlay.isVisible() and self.overlay.screen() == self.notification.screen() else None
-        anchor = self.prefs.gameplayAnchor if self.notification.property("isGame") else self.prefs.anchor
+        anchor = self.prefs.gameplayAnchor if self.notification.property("isGame") and not self.prefs.gameplayInherit else self.prefs.anchor
         point = notification_point(self.notice_area, self.notification.size(), anchor, occupied)
         if self.notification.position() != point:
             self.notification.setPosition(point)
@@ -1678,7 +1753,14 @@ class RuntimePanel(QObject):
         available_width = max(1, area.width() - 2 * margin)
         width = self.widthForAnswer(self.message, self.prefs.widthMode, self.prefs.width, self.prefs.font, available_width)
         notice_screen = self.popup_screen(self.notice_display)
-        self.notice_area = self.work_rect(notice_screen)
+        game_area = game_client_area(self.app) if self.notification.property("isGame") else None
+        if game_area:
+            notice_screen, bounds = game_area
+            self.notice_area = bounds.intersected(self.work_rect(notice_screen))
+            inset = min(self.prefs.offset, self.notice_area.width() // 8, self.notice_area.height() // 8)
+            self.notice_area = bounds.adjusted(inset, inset, -inset, -inset).intersected(self.work_rect(notice_screen))
+        else:
+            self.notice_area = self.work_rect(notice_screen)
         self.notification.setProperty("availableWidth", self.notice_area.width())
         self.overlay.setProperty("availableHeight", cap)
         self.overlay.setProperty("targetWidth", width)
@@ -1895,8 +1977,6 @@ class RuntimePanel(QObject):
         self.access.configure(set())
         self.app.removeNativeEventFilter(self.hotkey)
         self.hotkey.close()
-        self.sensor_worker.submit(self.sensors.close)
-        self.sensor_worker.shutdown(wait=True)
         self.export_worker.shutdown(wait=True)
         self.ipc_pool.waitForDone()
         self.channel.close()

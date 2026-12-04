@@ -853,7 +853,7 @@ class ProjectionTests(unittest.TestCase):
             len(self.game.history(self.scope, section="jumps")["history"]), 2
         )
         self.assertTrue(
-            any(
+            not any(
                 r["details"].get("status") == "cleared"
                 for r in self.game.history(self.scope, section="routes")["history"]
             )

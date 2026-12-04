@@ -16,6 +16,7 @@ from pydantic import Field, model_validator
 from marvin.core.discoveries import RepositoryName
 from marvin.core.notification import InitiativeCorrelation as Correlation
 from marvin.core.observations import Observation, Receipt, advance
+from .activity import dot_reports, initiative_messages
 from .contracts import Contract
 from .events import EventSubscription
 from .service import get, put
@@ -125,6 +126,7 @@ class SignificantEvents(EventSubscription):
         self.wake = asyncio.Event()
         self.loop = None
         self.registry = None
+        self.source_access = None
         self.operations = None
         self.codex = None
         from .delegation import Delegations
@@ -216,7 +218,7 @@ class SignificantEvents(EventSubscription):
             transition = obs.transition
             if live and transition == "measurement":
                 # Other measurement types need an explicit policy with declared units.
-                if obs.kind != "system.volume_space":
+                if obs.kind != "system.volume_space" or obs.facts.get("volume_role") not in {"user", "system"}:
                     live = False
                 else:
                     previous = db.execute(
@@ -326,6 +328,12 @@ class SignificantEvents(EventSubscription):
         self.signal()
         return receipt
 
+    def check_scope(self, row, kind):
+        if kind.scoped:
+            if self.source_access is None:
+                raise ValueError("permission_denied")
+            self.source_access(row["provider"], kind, row["subject"])
+
     def authorize_row(self, row, sub, now, *, fresh=True):
         self.authorize(sub)
         if not row or row["grant_id"] != sub.grant_id or row["receiver"] != sub.id:
@@ -336,6 +344,7 @@ class SignificantEvents(EventSubscription):
         if registered is None:
             raise ValueError("source_unavailable")
         _, kind = registered
+        self.check_scope(row, kind)
         if self.authority(kind.read_permission) != row["source_grant"]:
             raise ValueError("permission_denied")
         if fresh and row["expires"] <= now:
@@ -442,7 +451,12 @@ class SignificantEvents(EventSubscription):
 
     def investigate(self, correlation):
         self.check("dot_read")
-        row = self.service.store.run(self.correlated, correlation)
+        def begin(db):
+            row = self.correlated(db, correlation)
+            db.execute("UPDATE significant_events SET investigated_at=? WHERE id=? AND investigated_at IS NULL",
+                       (time.time(),row["id"]))
+            return row
+        row = self.service.store.run(begin)
         obs = Observation.model_validate_json(row["body"])
         # Facts are restricted by the registered provider schema and consent.
         return {
@@ -475,6 +489,7 @@ class SignificantEvents(EventSubscription):
                 or self.authority(self.permission) != row["grant_id"]
             ):
                 raise ValueError("permission_denied")
+            self.check_scope(row, kind[1])
             observation = Observation.model_validate_json(row["body"])
             watermark = db.execute(
                 "SELECT position FROM observation_watermark WHERE provider=? AND kind=? AND subject_id=?",
@@ -530,7 +545,7 @@ class SignificantEvents(EventSubscription):
                 history=[
                     dict(row)
                     for row in db.execute(
-                        """SELECT id,provider,kind,category,observed,expires,priority,state,first_sent,reply_by,message_id,operation_id,plan_digest
+                        """SELECT id,provider,kind,category,observed,expires,priority,state,first_sent,reply_by,message_id,operation_id,plan_digest,investigated_at,executor_source,briefing_id,briefing_received
                 FROM significant_events WHERE state!='suppressed' ORDER BY created DESC LIMIT 100"""
                     )
                 ],
@@ -541,7 +556,15 @@ class SignificantEvents(EventSubscription):
                     )
                 ],
                 stats=dict(db.execute(
-                    """SELECT (SELECT count(*) FROM discovery_research WHERE created>=?) AS research,
+                    """WITH investigations(key,started) AS (
+                        SELECT 'research.'||id,created FROM discovery_research
+                        UNION ALL SELECT 'event.'||id,coalesce(investigated_at,first_sent)
+                            FROM significant_events WHERE investigated_at IS NOT NULL OR message_id IS NOT NULL OR briefing_id IS NOT NULL
+                        UNION ALL SELECT 'event.'||event_id,created FROM delegations
+                        UNION ALL SELECT coalesce('event.'||parent_event_id,'request.'||id),coalesce(started_at,answered_at)
+                            FROM requests WHERE (started_at IS NOT NULL OR answered_at IS NOT NULL)
+                            AND id!=coalesce((SELECT json_extract(value,'$') FROM settings WHERE name='initiative_setup_request'),'')
+                       ) SELECT (SELECT count(DISTINCT key) FROM investigations WHERE started>=?) AS research,
                               (SELECT count(*) FROM delegations WHERE created>=?) AS delegations,
                               (SELECT count(*) FROM discovery_queue WHERE state='new') AS new_findings,
                               (SELECT count(*) FROM discovery_queue WHERE state='deferred') AS deferred_findings""",
@@ -555,11 +578,10 @@ class SignificantEvents(EventSubscription):
                 ],
             )
 
-        from marvin.core.storage import Outbox
-
         since = time.time() - 86400
         result = self.service.store.run(read)
-        result["stats"]["messages"], result["messages"] = Outbox(self.service.core).initiative_messages()
+        result["stats"]["messages"], result["messages"] = initiative_messages(self.service.core)
+        result["reports"] = dot_reports(self.service.core)
         return result
 
     def claim(self, db, sub):

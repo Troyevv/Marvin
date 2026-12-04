@@ -13,6 +13,8 @@ from uuid import uuid4
 from pydantic import Field
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 
+from .file_plan import Hash, Identifier
+from .lifecycle_plan import Kind, Method
 from .catalog import CATALOG
 from .config import CodexRoute, Model, Settings, atomic_write
 
@@ -61,7 +63,7 @@ class RetryComponent(Model):
 
 class UpdateAction(RetryComponent):
     op: Literal["update_action"]
-    action: Literal["check", "channel", "later", "notified", "install", "cancel", "autostart", "history"]
+    action: Literal["check", "channel", "later", "notified", "install", "restart", "cancel", "autostart", "history", "news_page", "news_seen"]
     value: Annotated[str, Field(max_length=192)] = ""
 
 
@@ -124,11 +126,99 @@ class CockpitRead(RetryComponent):
     hull: Annotated[int, Field(ge=10, le=90)] = 40
 
 
+class FileIndexView(RetryComponent):
+    op: Literal["file_index"]
+    action: Literal["read","pause","cancel","resume","reconcile"] = "read"
+    scope_id: Id
+    hours: int = Field(24, ge=1, le=720)
+
+
+class MonitorRead(RetryComponent):
+    op: Literal["system_monitor"]
+    page: Literal["dashboard", "history", "settings"] = "dashboard"
+    period: int = Field(60, ge=1, le=604800)
+    query: str = Field("", max_length=128)
+
+
+class SensorComponent(RetryComponent):
+    op: Literal["system_sensor_component"]
+    action: Literal["status", "install", "remove"] = "status"
+
+
+class MonitorSetting(RetryComponent):
+    op: Literal["system_monitor_setting"]
+    category: Literal["resources", "gpu", "temperatures", "processes", "network", "services", "applications", "disks"]
+    enabled: bool
+
+
+class SystemInspection(RetryComponent):
+    known: Id | None = None
+    scope_id: Id | None = None
+    op: Literal["system_inspection"]
+    category: Literal["hardware","resources","gpu","temperatures","storage","processes","applications","services","scheduler","startup","adapters","connections","reachability","events","files"]
+    action: Literal["read","collect"] = "read"
+    key: Id
+    drive: str = Field("", max_length=2048)
+    snapshot: Id | None = None
+    job: Id | None = None
+    query: str = Field("", max_length=128)
+    offset: int = Field(0, ge=0, le=2**53-1)
+    min_bytes: int = Field(0, ge=0, le=2**53-1)
+    candidates: bool = False
+    events: dict | None = None
+
+
+class LocalFileAction(RetryComponent):
+    scope_id: Id
+    op: Literal["local_file_action"]
+    method: Literal["read","copy","move","create_text","replace_text","recycle","delete","cleanup","empty_recycle"]
+    key: Id
+    root: str = Field(max_length=2048)
+    path: str = Field(".", max_length=2048)
+    destination: str | None = Field(None, max_length=2048)
+    text: str | None = Field(None, max_length=8192)
+    scan: Id | None = None
+    offset: int = Field(0, ge=0, le=2**53-1)
+    length: int = Field(4096, ge=1, le=8192)
+
+
+class GameProjection(RetryComponent):
+    op: Literal["game_projection"]
+    query: str = Field("", max_length=128)
+    material_type: Literal["", "Raw", "Manufactured", "Encoded"] = ""
+    tab: int = Field(ge=0, le=5)
+    offset: int = Field(0, ge=0, le=100000)
+    period: Literal[0,7,30] = 7
+
+
 class CleanupTargets(RetryComponent):
     op: Literal["cleanup_targets"]
     id: Id
     digest: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
     offset: Annotated[int, Field(ge=0,le=2**63-1)]
+
+
+class LifecycleInventory(RetryComponent):
+    op: Literal["system_control_targets"]
+    order: Literal["cpu","ram","io","gpu","name"] = "name"
+    live: bool = False
+    kind: Kind
+    query: Annotated[str, Field(max_length=128)] = ""
+    snapshot: Identifier | None = None
+    offset: Annotated[int, Field(ge=0, le=100000)] = 0
+
+
+class LifecycleRequest(RetryComponent):
+    op: Literal["system_lifecycle_plan"]
+    target_id: Hash
+    method: Method
+    key: Id
+
+
+class FileScopeAction(RetryComponent):
+    op: Literal["file_scope_revoke", "file_fixed_list", "file_fixed_confirm"]
+    id: Id | None = None
+    paths: list[str] = Field(default_factory=list, max_length=26)
 
 
 class FileFolder(RetryComponent):
@@ -225,7 +315,17 @@ Command = Annotated[
     | CodexConnection
     | CodexSelection
     | CockpitRead
+    | LifecycleInventory
+    | LifecycleRequest
+    | FileIndexView
+    | MonitorRead
+    | MonitorSetting
+    | SensorComponent
+    | SystemInspection
+    | LocalFileAction
+    | GameProjection
     | CleanupTargets
+    | FileScopeAction
     | FileFolder
     | JournalFolder
     | PanelRead

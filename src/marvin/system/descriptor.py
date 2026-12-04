@@ -1,7 +1,9 @@
 from marvin.core.contract import Manifest, Permission
 
 from marvin.core.observations import OUTBOX_SCHEMA, EventKind
-from .contracts import ErrorFacts, HealthFacts, LoadFacts, VolumeFacts
+from .contracts import ErrorFacts, FolderGrowthFacts, FreeSpaceDropFacts, HealthFacts, LoadFacts, ResourceFacts, VolumeFacts
+
+INDEX_DATABASE = ("file-index", 1297500473, 1)
 
 SYSTEM_SCHEMA = (
     0x4D5603,
@@ -39,6 +41,18 @@ SYSTEM_SCHEMA = (
             "CREATE TABLE cleanup_targets(operation_id TEXT NOT NULL,ordinal INTEGER NOT NULL,path TEXT NOT NULL,bytes INTEGER NOT NULL,provider TEXT NOT NULL,identity TEXT NOT NULL,parent TEXT NOT NULL,physical TEXT,outcome TEXT,reason TEXT,PRIMARY KEY(operation_id,ordinal)) WITHOUT ROWID",
             "CREATE INDEX cleanup_outcome ON cleanup_targets(operation_id,outcome)",
         ),
+        (
+            "CREATE TABLE monitor_episodes(kind TEXT,subject TEXT,active INTEGER,PRIMARY KEY(kind,subject)) WITHOUT ROWID",
+            "CREATE TABLE monitor_settings(category TEXT PRIMARY KEY,enabled INTEGER NOT NULL)",
+            "CREATE TABLE process_minutes(minute INTEGER,pid INTEGER,born REAL,name TEXT,cpu REAL,ram INTEGER,io REAL,PRIMARY KEY(minute,pid,born)) WITHOUT ROWID",
+            "CREATE INDEX process_history ON process_minutes(name COLLATE NOCASE,minute)",
+            "CREATE TABLE process_events(observed REAL,pid INTEGER,born REAL,name TEXT,kind TEXT)",
+        ),
+        (
+            "CREATE TABLE scan_measurements(job TEXT PRIMARY KEY,scope TEXT NOT NULL,entries INTEGER NOT NULL,elapsed REAL NOT NULL,rate REAL,observed REAL NOT NULL,phases TEXT NOT NULL)",
+            "CREATE INDEX scan_measured ON scan_measurements(observed)",
+            "CREATE TABLE process_hours(hour INTEGER,pid INTEGER,born REAL,name TEXT,cpu REAL,ram INTEGER,io REAL,observed INTEGER,PRIMARY KEY(hour,pid,born)) WITHOUT ROWID",
+        ),
     ),
 )
 
@@ -48,8 +62,13 @@ DESCRIPTOR = Manifest(
     ("module_health", "system_diagnostics"),
     builtin=True,
     schema=SYSTEM_SCHEMA,
+    auxiliary_databases=(INDEX_DATABASE,),
     provider="marvin.system.module",
     event_kinds=(
+        EventKind("system.folder_growth", "system", "system_file_metadata", ("point",), FolderGrowthFacts, scoped=True),
+        EventKind("system.free_space_drop", "system", "system_inventory", ("point",), FreeSpaceDropFacts),
+        EventKind("system.resource_alert", "system", "system_inventory", ("entered", "cleared"), ResourceFacts),
+        EventKind("system.process_growth", "system", "system_app_inventory", ("entered", "cleared"), ResourceFacts),
         EventKind(
             "system.volume_space",
             "system",
@@ -76,7 +95,9 @@ DESCRIPTOR = Manifest(
         ),
     ),
     permissions=(
-        Permission("system_file_metadata", "Анализ файлов в выбранной папке", "read"),
+        Permission("system_app_inventory", "Процессы и программы, включая пути запуска", "read"),
+        Permission("system_app_control", "Управление приложениями и процессами по плану", "control"),
+        Permission("system_file_metadata", "Анализ файлов в разрешённых областях", "read"),
         Permission("system_file_read", "Содержимое файла по разовому согласию", "read"),
         Permission("system_file_changes", "Файловые операции и очистка по плану", "control"),
         Permission("operations", "Планы системных операций", "control"),

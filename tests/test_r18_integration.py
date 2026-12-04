@@ -88,10 +88,14 @@ class IntegratedProfile(unittest.TestCase):
                           "dot_get_latest_briefing","dot_update_briefing_for_event"}
             self.assertTrue(initiative <= catalogue.keys())
             diagnostics = {"system_collect_snapshot", "system_get_snapshot",
-                           "system_list_snapshots", "system_get_observations"}
+                           "system_list_snapshots", "system_get_observations", "system_get_current_load", "system_get_process_history", "system_get_file_index"}
             from jsonschema import validate
             published = json.loads((self.source.parent / "docs/integration/system-tools.json").read_text(encoding="utf8"))
             self.assertEqual(diagnostics, set(published["tools"]))
+            lifecycle = json.loads((self.source.parent / "docs/integration/lifecycle-tools.json").read_text(encoding="utf8"))
+            for name, schema in lifecycle["tools"].items():
+                self.assertEqual(catalogue[name], schema)
+                validate(lifecycle["examples"][name], schema["inputSchema"])
             for name in diagnostics:
                 self.assertEqual(catalogue[name], published["tools"][name])
                 validate(published["examples"][name], catalogue[name]["inputSchema"])
@@ -108,7 +112,7 @@ class IntegratedProfile(unittest.TestCase):
                     schema["outputSchema"] = edgpt_contract["outputSchemas"][schema.pop("outputSchemaRef")]
                 self.assertEqual(catalogue[name], schema, name)
                 validate(edgpt_contract["examples"][name], schema["inputSchema"])
-            self.assertEqual(len(catalogue.keys() - initiative - diagnostics - edgpt_contract["tools"].keys() - files["examples"].keys()), 41)
+            self.assertEqual(len(catalogue.keys() - initiative - diagnostics - lifecycle["tools"].keys() - edgpt_contract["tools"].keys() - files["examples"].keys()), 41)
             transition = ipc.request(self.profile, "module", name="codex", running=False, wait=False)
             self.assertEqual(transition["state"], "stopping")
             self.assertNotIn("codex_analyze_screenshot", tools())

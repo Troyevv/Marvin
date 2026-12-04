@@ -11,6 +11,7 @@ from pydantic import Field
 
 from .config import Model
 from .file_plan import FilePlan
+from .lifecycle_plan import LifecyclePlan
 from .markers import MarkerRegistry, Scope, Slot, Step, Value
 from .models import now
 from .storage import audit
@@ -26,6 +27,9 @@ SAFE_ERRORS = {
     "cancelled",
     "unsupported",
     "helper_unavailable",
+    "local_action_required",
+    "verification_timeout",
+    "restart_required",
     "needs_review",
     "conflict",
 }
@@ -47,7 +51,7 @@ class Plan(Model, frozen=True):
 
 
 class Operation(Model):
-    plan: Plan | FilePlan
+    plan: Plan | FilePlan | LifecyclePlan
     digest: Digest
     state: str
     error: str | None
@@ -89,7 +93,9 @@ class Operations:
             raise ValueError("source_unavailable")
         if sha(row["manifest"]) != row["digest"]:
             raise ValueError("conflict")
-        model = FilePlan if json.loads(row["manifest"]).get("version") == 2 else Plan
+        model = {1: Plan, 2: FilePlan, 3: LifecyclePlan}.get(json.loads(row["manifest"]).get("version", 1))
+        if model is None:
+            raise ValueError("unsupported")
         plan = model.model_validate_json(row["manifest"])
         allowed = (self.profile, self.history_profile) if history else (self.profile,)
         if plan.operation_id != oid or plan.profile not in allowed:
@@ -131,7 +137,7 @@ class Operations:
             self._finish(db, row[0], "expired", "expired_plan")
 
     def can_inspect(self, op):
-        if not isinstance(op.plan, FilePlan):
+        if isinstance(op.plan, Plan):
             return True
         provider = self.providers.get(op.plan.action)
         if provider:
@@ -153,7 +159,7 @@ class Operations:
         op = self.get(oid)
         data = op.model_dump(mode="json")
         provider = self.providers.get(op.plan.action)
-        if provider:
+        if provider and isinstance(op.plan, FilePlan):
             data["file_results"] = provider.report(op)
             data["cleanup_targets"] = provider.targets(op.plan)
         return data
@@ -290,7 +296,9 @@ class Operations:
         op = self.get(oid)
         if op.plan.profile != self.profile:
             raise ValueError("permission_denied")
-        if isinstance(op.plan, FilePlan):
+        if isinstance(op.plan, LifecyclePlan):
+            raise ValueError("unsupported")
+        if not isinstance(op.plan, Plan):
             provider = self.providers.get(op.plan.action)
             if provider is None:
                 raise ValueError("unsupported")
@@ -375,6 +383,10 @@ class Operations:
                 hive = "HKLM" if op.plan.elevation else "HKCU"
                 if isinstance(op.plan, FilePlan):
                     title = f"Файловая операция · {len(op.plan.steps)}"
+                elif isinstance(op.plan, LifecyclePlan):
+                    step = op.plan.steps[0]
+                    verb = {"launch": "Запуск", "close": "Закрытие", "terminate": "Завершение", "uninstall": "Удаление"}[step.method]
+                    title = f"{verb} · {step.name}"
                 else:
                     slots = ", ".join(step.slot for step in op.plan.steps)
                     title = f"{goal} DWORD {hive} · {slots}"
@@ -425,7 +437,7 @@ class Operations:
 
     def _authorize(self, db, op, epoch):
         self.check(epoch)
-        if isinstance(op.plan, FilePlan):
+        if not isinstance(op.plan, Plan):
             provider = self.providers.get(op.plan.action)
             if provider is None:
                 raise ValueError("unsupported")
@@ -505,7 +517,7 @@ class Operations:
                         zip(op.plan.steps, op.steps, strict=True)
                     ):
                         if status == "intent":
-                            if isinstance(op.plan, FilePlan):
+                            if not isinstance(op.plan, Plan):
                                 handler = self.providers.get(op.plan.action)
                                 seen = (
                                     handler.reconcile(op.plan, i)
@@ -588,7 +600,7 @@ class Operations:
                     audit(db, f"step.{i}.intent", oid)
 
                 outcome = "applied"
-                if isinstance(op.plan, FilePlan):
+                if not isinstance(op.plan, Plan):
                     self.core.run(intent)
                     outcome = self.providers[op.plan.action].apply(
                         op.plan, i, lambda: self.core.run(check)
@@ -623,7 +635,7 @@ class Operations:
                 self.core.run(record)
                 completed += int(outcome == "applied")
                 partial |= outcome == "partial"
-            if not isinstance(op.plan, FilePlan):
+            if isinstance(op.plan, Plan):
                 for step in op.plan.steps:
                     verify(op.plan.scope, step)
             state = (
@@ -638,7 +650,7 @@ class Operations:
             error = str(exc) if str(exc) in SAFE_ERRORS else "needs_review"
             state = (
                 "needs_review"
-                if error == "needs_review"
+                if error in {"needs_review", "local_action_required", "verification_timeout", "restart_required"}
                 else "partially_succeeded"
                 if completed
                 else {"expired_plan": "expired", "cancelled": "cancelled"}.get(

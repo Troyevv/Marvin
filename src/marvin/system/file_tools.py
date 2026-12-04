@@ -82,19 +82,36 @@ class CleanupPage(Model):
     next_offset: int | None
 
 
+class ScopeInfo(Model):
+    id: Identifier
+    path: str
+    default: bool
+
+
 def register(gateway, files):
+    @gateway.guarded("system_file_metadata", annotations=READ)
+    async def system_list_file_scopes() -> Result[list[ScopeInfo]]:
+        """List only locally approved folder and drive roots with their exact scope_id (id).
+        Use one returned ID with scan, find, read and prepare. Omitting scope_id uses the
+        default root. Revocation invalidates work bound to that ID, including nested roots'
+        old approvals. Requires system_file_metadata. Does not grant or change access."""
+        epoch = files.check("system_file_metadata")
+        scopes = [ScopeInfo(**row) for row in files.scope.list()]
+        files.check("system_file_metadata", epoch)
+        return result(scopes, "system_files")
+
     @gateway.guarded(
         "system_file_metadata",
         annotations=READ,
         conditions=(("scan task", "jobs", "additional"),),
     )
     async def system_scan_disk(
-        idempotency_key: Key, directory: ShortPath = "."
+        idempotency_key: Key, directory: ShortPath = ".", scope_id: Identifier | None = None
     ) -> Result[TaskId]:
         """Queue a logical-byte scan beneath the locally selected folder or drive. Paths are relative.
         Poll marvin_get_task, cancel with marvin_cancel_task. Use task_id as scan_id in system_find_files."""
         return result(
-            TaskId(task_id=await files.submit(directory, idempotency_key)),
+            TaskId(task_id=await files.submit(directory, idempotency_key, scope_id)),
             "task_manager",
         )
 
@@ -106,6 +123,7 @@ def register(gateway, files):
         candidates_only: bool = False,
         offset: Annotated[int, Field(ge=0, le=2**63 - 1)] = 0,
         limit: Annotated[int, Field(ge=1, le=50)] = 20,
+        scope_id: Identifier | None = None,
     ) -> Result[Page]:
         """Page the four retained scan results, largest first. Shows logical distribution, exclusions,
         partial coverage and provider-attributed cleanup candidates. During traversal progress_entries counts inspected names."""
@@ -117,7 +135,7 @@ def register(gateway, files):
                 min_bytes,
                 candidates_only,
                 offset,
-                limit,
+                limit, scope_id=scope_id,
             )
         )
         return result(page, "system_files")
@@ -127,15 +145,16 @@ def register(gateway, files):
         path: ShortPath,
         offset: Annotated[int, Field(ge=0, le=2**63 - 1)] = 0,
         length: Annotated[int, Field(ge=1, le=16384)] = 4096,
+        scope_id: Identifier | None = None,
     ) -> Result[FileBytes]:
         """Read a byte range of one regular file under the local selection, returned as base64.
         Every call opens a fresh local decision naming the absolute file, offset and maximum length.
         Unavailable UI, revoked grants, timeout or target changes prevent transfer."""
         return result(
-            FileBytes(**await files.read(path, offset, length)), "system_files"
+            FileBytes(**await files.read(path, offset, length, scope_id=scope_id)), "system_files"
         )
 
-    async def prepare(key, changes, scan=None, empty=False, bin_paths=()):
+    async def prepare(key, changes, scan=None, empty=False, bin_paths=(), scope_id=None):
         epoch = files.check("system_file_changes")
         files.check("operations", epoch)
         return result(
@@ -147,7 +166,7 @@ def register(gateway, files):
                 epoch,
                 scan=scan,
                 empty=empty,
-                bin_paths=bin_paths,
+                bin_paths=bin_paths, scope_id=scope_id,
             ),
             "operations",
         )
@@ -158,11 +177,12 @@ def register(gateway, files):
     async def system_prepare_file_changes(
         idempotency_key: Key,
         changes: Annotated[list[Change], Field(min_length=1, max_length=32)],
+        scope_id: Identifier | None = None,
     ) -> Result[Operation]:
         """Prepare local approval for explicit files or a directory expanded to 32 individual steps. Paths are relative; destinations must be absent.
         create_text/replace_text require text (UTF-8, max 65536 bytes); copy/move require destination.
         recycle uses the Windows shell; delete permanently removes a file. Poll operations_get; request a fresh rollback where available."""
-        return await prepare(idempotency_key, changes)
+        return await prepare(idempotency_key, changes, scope_id=scope_id)
 
     @gateway.guarded("system_file_changes", annotations=WRITE, conditions=conditions)
     async def system_prepare_cleanup(
@@ -170,6 +190,7 @@ def register(gateway, files):
         mode: Literal["temporary", "empty_recycle", "all_scan_candidates"],
         paths: Annotated[list[ShortPath], Field(max_length=32)],
         scan_id: Identifier | None = None,
+        scope_id: Identifier | None = None,
     ) -> Result[Operation]:
         """Prepare permanent removal of named temporary candidates from the referenced scan. For empty_recycle
         omit scan_id and list original relative names, or supply paths=[] for all eligible files originally inside the local selection. More than 32 recycle entries use one paged manifest.
@@ -187,19 +208,19 @@ def register(gateway, files):
                     files.jobs.operations,
                     idempotency_key,
                     scan_id,
-                    epoch,
+                    epoch, scope_id,
                 ),
                 "operations",
             )
         if mode == "empty_recycle":
             if scan_id:
                 raise ValueError("invalid_argument")
-            return await prepare(idempotency_key, [], empty=True, bin_paths=paths)
+            return await prepare(idempotency_key, [], empty=True, bin_paths=paths, scope_id=scope_id)
         if not paths or not scan_id:
             raise ValueError("invalid_argument")
         files.check("system_file_metadata")
         return await prepare(
-            idempotency_key, [Change(method="delete", path=p) for p in paths], scan_id
+            idempotency_key, [Change(method="delete", path=p) for p in paths], scan_id, scope_id=scope_id
         )
 
     @gateway.guarded("system_file_changes", annotations=READ, conditions=conditions)

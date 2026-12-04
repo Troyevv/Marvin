@@ -4,77 +4,6 @@
       "name": "system_collect_snapshot",
       "description": "Queue a read-only Windows diagnostic. Poll marvin_get_task(task_id), cancel with\n        marvin_cancel_task. On success read system_get_snapshot using result.snapshot_id.\n        Requires system_inventory and jobs, plus system_network for network data or\n        system_event_metadata for events. Persisted locally, bounded to 1024 rows/2 MiB per\n        source. Repeat the same key and request in the same grant session to reuse the task.\n        Native sources have 15 s, the initial Windows OS query 45 s, and the six CPU intervals 48 s. Event filters apply only\n        to System log headers. Reachability sends at most two local ICMP echoes, no user target.\n        Errors include permission_denied, invalid_argument, queue_full and conflict.",
       "inputSchema": {
-        "$defs": {
-          "EventFilter": {
-            "additionalProperties": false,
-            "description": "UTC-offset timestamps, at most seven days. Defaults to the last hour.",
-            "properties": {
-              "start": {
-                "anyOf": [
-                  {
-                    "format": "date-time",
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "title": "Start"
-              },
-              "end": {
-                "anyOf": [
-                  {
-                    "format": "date-time",
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "title": "End"
-              },
-              "provider": {
-                "anyOf": [
-                  {
-                    "maxLength": 128,
-                    "minLength": 1,
-                    "pattern": "^[\\w .()/-]+$",
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "title": "Provider"
-              },
-              "level": {
-                "anyOf": [
-                  {
-                    "enum": [
-                      1,
-                      2,
-                      3,
-                      4,
-                      5
-                    ],
-                    "type": "integer"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "1 critical, 2 error, 3 warning, 4 information, 5 verbose.",
-                "title": "Level"
-              }
-            },
-            "title": "EventFilter",
-            "type": "object"
-          }
-        },
         "properties": {
           "category": {
             "enum": [
@@ -87,6 +16,7 @@
               "applications",
               "services",
               "scheduler",
+              "startup",
               "adapters",
               "connections",
               "reachability",
@@ -103,7 +33,73 @@
           "event_filter": {
             "anyOf": [
               {
-                "$ref": "#/$defs/EventFilter"
+                "additionalProperties": false,
+                "description": "UTC-offset timestamps, at most seven days. Defaults to the last hour.",
+                "properties": {
+                  "start": {
+                    "anyOf": [
+                      {
+                        "format": "date-time",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "title": "Start"
+                  },
+                  "end": {
+                    "anyOf": [
+                      {
+                        "format": "date-time",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "title": "End"
+                  },
+                  "provider": {
+                    "anyOf": [
+                      {
+                        "maxLength": 128,
+                        "minLength": 1,
+                        "pattern": "^[\\w .()/-]+$",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "title": "Provider"
+                  },
+                  "level": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          1,
+                          2,
+                          3,
+                          4,
+                          5
+                        ],
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "1 critical, 2 error, 3 warning, 4 information, 5 verbose.",
+                    "title": "Level"
+                  }
+                },
+                "title": "EventFilter",
+                "type": "object"
               },
               {
                 "type": "null"
@@ -265,6 +261,7 @@
               "applications",
               "services",
               "scheduler",
+              "startup",
               "adapters",
               "connections",
               "reachability",
@@ -334,6 +331,19 @@
                 "title": "Metrics",
                 "type": "array"
               },
+              "registry_key": {
+                "anyOf": [
+                  {
+                    "maxLength": 512,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Registry Key"
+              },
               "kind": {
                 "const": "application",
                 "title": "Kind",
@@ -400,6 +410,43 @@
                 "title": "Metrics",
                 "type": "array"
               },
+              "disk_number": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Disk Number"
+              },
+              "drive_letter": {
+                "anyOf": [
+                  {
+                    "pattern": "^[A-Z]:$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Drive Letter"
+              },
+              "volume_role": {
+                "default": "unknown",
+                "enum": [
+                  "user",
+                  "system",
+                  "service",
+                  "recovery",
+                  "unknown"
+                ],
+                "title": "Volume Role",
+                "type": "string"
+              },
               "kind": {
                 "enum": [
                   "disk",
@@ -463,7 +510,12 @@
                       "timeout",
                       "size_limit",
                       "invalid_source_data",
-                      "no_sensor"
+                      "no_sensor",
+                      "namespace_missing",
+                      "class_missing",
+                      "component_missing",
+                      "component_incompatible",
+                      "driver_unavailable"
                     ],
                     "type": "string"
                   },
@@ -569,6 +621,19 @@
                 "maxItems": 20,
                 "title": "Metrics",
                 "type": "array"
+              },
+              "sensor_group": {
+                "anyOf": [
+                  {
+                    "maxLength": 512,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Sensor Group"
               },
               "kind": {
                 "enum": [
@@ -705,6 +770,9 @@
                   "vram_total",
                   "vram_used",
                   "temperature",
+                  "voltage",
+                  "fan_speed",
+                  "power",
                   "capacity",
                   "free",
                   "working_set",
@@ -747,7 +815,10 @@
                   "MHz",
                   "ms",
                   "Mbps",
-                  "hours"
+                  "hours",
+                  "volts",
+                  "rpm",
+                  "watts"
                 ],
                 "title": "Unit",
                 "type": "string"
@@ -763,7 +834,12 @@
                       "timeout",
                       "size_limit",
                       "invalid_source_data",
-                      "no_sensor"
+                      "no_sensor",
+                      "namespace_missing",
+                      "class_missing",
+                      "component_missing",
+                      "component_incompatible",
+                      "driver_unavailable"
                     ],
                     "type": "string"
                   },
@@ -807,6 +883,36 @@
                 "maxItems": 20,
                 "title": "Metrics",
                 "type": "array"
+              },
+              "medium": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "ethernet",
+                      "wifi",
+                      "bluetooth",
+                      "other"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Medium"
+              },
+              "virtual": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Virtual"
               },
               "kind": {
                 "enum": [
@@ -927,6 +1033,7 @@
                       "scheduled_task": "#/$defs/Service",
                       "sensor": "#/$defs/Hardware",
                       "service": "#/$defs/Service",
+                      "startup": "#/$defs/Service",
                       "tcp": "#/$defs/Network",
                       "udp": "#/$defs/Network",
                       "volume": "#/$defs/Disk"
@@ -1063,13 +1170,40 @@
                 "title": "Metrics",
                 "type": "array"
               },
+              "display_name": {
+                "anyOf": [
+                  {
+                    "maxLength": 512,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Display Name"
+              },
               "kind": {
                 "enum": [
                   "service",
-                  "scheduled_task"
+                  "scheduled_task",
+                  "startup"
                 ],
                 "title": "Kind",
                 "type": "string"
+              },
+              "location": {
+                "anyOf": [
+                  {
+                    "maxLength": 512,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Location"
               },
               "state": {
                 "anyOf": [
@@ -1132,6 +1266,7 @@
                   "applications",
                   "services",
                   "scheduler",
+                  "startup",
                   "adapters",
                   "connections",
                   "reachability",
@@ -1180,6 +1315,15 @@
           "SourceReport": {
             "additionalProperties": false,
             "properties": {
+              "native_codes": {
+                "items": {
+                  "pattern": "^0x[0-9A-F]{8}$",
+                  "type": "string"
+                },
+                "maxItems": 8,
+                "title": "Native Codes",
+                "type": "array"
+              },
               "source": {
                 "title": "Source",
                 "type": "string"
@@ -1207,7 +1351,12 @@
                     "timeout",
                     "size_limit",
                     "invalid_source_data",
-                    "no_sensor"
+                    "no_sensor",
+                    "namespace_missing",
+                    "class_missing",
+                    "component_missing",
+                    "component_incompatible",
+                    "driver_unavailable"
                   ],
                   "type": "string"
                 },
@@ -1238,6 +1387,9 @@
               "field": {
                 "enum": [
                   "temperature",
+                  "voltage",
+                  "fan_speed",
+                  "power",
                   "vram_total",
                   "vram_used",
                   "gpu_load",
@@ -1267,7 +1419,10 @@
                       "MHz",
                       "ms",
                       "Mbps",
-                      "hours"
+                      "hours",
+                      "volts",
+                      "rpm",
+                      "watts"
                     ],
                     "type": "string"
                   },
@@ -1286,7 +1441,12 @@
                   "timeout",
                   "size_limit",
                   "invalid_source_data",
-                  "no_sensor"
+                  "no_sensor",
+                  "namespace_missing",
+                  "class_missing",
+                  "component_missing",
+                  "component_incompatible",
+                  "driver_unavailable"
                 ],
                 "title": "Reason",
                 "type": "string"
@@ -1361,6 +1521,7 @@
               "applications",
               "services",
               "scheduler",
+              "startup",
               "adapters",
               "connections",
               "reachability",
@@ -1525,6 +1686,7 @@
                   "applications",
                   "services",
                   "scheduler",
+                  "startup",
                   "adapters",
                   "connections",
                   "reachability",
@@ -1573,6 +1735,15 @@
           "SourceReport": {
             "additionalProperties": false,
             "properties": {
+              "native_codes": {
+                "items": {
+                  "pattern": "^0x[0-9A-F]{8}$",
+                  "type": "string"
+                },
+                "maxItems": 8,
+                "title": "Native Codes",
+                "type": "array"
+              },
               "source": {
                 "title": "Source",
                 "type": "string"
@@ -1600,7 +1771,12 @@
                     "timeout",
                     "size_limit",
                     "invalid_source_data",
-                    "no_sensor"
+                    "no_sensor",
+                    "namespace_missing",
+                    "class_missing",
+                    "component_missing",
+                    "component_incompatible",
+                    "driver_unavailable"
                   ],
                   "type": "string"
                 },
@@ -1631,6 +1807,9 @@
               "field": {
                 "enum": [
                   "temperature",
+                  "voltage",
+                  "fan_speed",
+                  "power",
                   "vram_total",
                   "vram_used",
                   "gpu_load",
@@ -1660,7 +1839,10 @@
                       "MHz",
                       "ms",
                       "Mbps",
-                      "hours"
+                      "hours",
+                      "volts",
+                      "rpm",
+                      "watts"
                     ],
                     "type": "string"
                   },
@@ -1679,7 +1861,12 @@
                   "timeout",
                   "size_limit",
                   "invalid_source_data",
-                  "no_sensor"
+                  "no_sensor",
+                  "namespace_missing",
+                  "class_missing",
+                  "component_missing",
+                  "component_incompatible",
+                  "driver_unavailable"
                 ],
                 "title": "Reason",
                 "type": "string"
@@ -1754,6 +1941,7 @@
               "applications",
               "services",
               "scheduler",
+              "startup",
               "adapters",
               "connections",
               "reachability",
@@ -2070,6 +2258,7 @@
                   "applications",
                   "services",
                   "scheduler",
+                  "startup",
                   "adapters",
                   "connections",
                   "reachability",
@@ -2118,6 +2307,15 @@
           "SourceReport": {
             "additionalProperties": false,
             "properties": {
+              "native_codes": {
+                "items": {
+                  "pattern": "^0x[0-9A-F]{8}$",
+                  "type": "string"
+                },
+                "maxItems": 8,
+                "title": "Native Codes",
+                "type": "array"
+              },
               "source": {
                 "title": "Source",
                 "type": "string"
@@ -2145,7 +2343,12 @@
                     "timeout",
                     "size_limit",
                     "invalid_source_data",
-                    "no_sensor"
+                    "no_sensor",
+                    "namespace_missing",
+                    "class_missing",
+                    "component_missing",
+                    "component_incompatible",
+                    "driver_unavailable"
                   ],
                   "type": "string"
                 },
@@ -2176,6 +2379,9 @@
               "field": {
                 "enum": [
                   "temperature",
+                  "voltage",
+                  "fan_speed",
+                  "power",
                   "vram_total",
                   "vram_used",
                   "gpu_load",
@@ -2205,7 +2411,10 @@
                       "MHz",
                       "ms",
                       "Mbps",
-                      "hours"
+                      "hours",
+                      "volts",
+                      "rpm",
+                      "watts"
                     ],
                     "type": "string"
                   },
@@ -2224,7 +2433,12 @@
                   "timeout",
                   "size_limit",
                   "invalid_source_data",
-                  "no_sensor"
+                  "no_sensor",
+                  "namespace_missing",
+                  "class_missing",
+                  "component_missing",
+                  "component_incompatible",
+                  "driver_unavailable"
                 ],
                 "title": "Reason",
                 "type": "string"
@@ -2241,6 +2455,31 @@
           "VolumeFacts": {
             "additionalProperties": false,
             "properties": {
+              "drive_letter": {
+                "anyOf": [
+                  {
+                    "pattern": "^[A-Z]:$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Drive Letter"
+              },
+              "volume_role": {
+                "default": "unknown",
+                "enum": [
+                  "user",
+                  "system",
+                  "service",
+                  "recovery",
+                  "unknown"
+                ],
+                "title": "Volume Role",
+                "type": "string"
+              },
               "free_bytes": {
                 "title": "Free Bytes",
                 "type": "integer"
@@ -2301,6 +2540,940 @@
         "readOnlyHint": true,
         "openWorldHint": false
       }
+    },
+    "system_get_current_load": {
+      "name": "system_get_current_load",
+      "description": "Read the latest locally sampled CPU, RAM and supported GPU utilization in percent,\n        temperatures in Celsius, memory in bytes and disk throughput in bytes/s. measuredAt is\n        Unix time in seconds. Null means no measurement. Requires system_inventory. Does not\n        launch a diagnostic, wake sensors or include process names or network addresses.",
+      "inputSchema": {
+        "properties": {},
+        "title": "system_get_current_loadArguments",
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$defs": {
+          "CounterReading": {
+            "additionalProperties": false,
+            "properties": {
+              "measuredAt": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Measuredat"
+              },
+              "cpu": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Cpu"
+              },
+              "ram": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Ram"
+              },
+              "ramUsed": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Ramused"
+              },
+              "ramTotal": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Ramtotal"
+              },
+              "gpu": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Gpu"
+              },
+              "gpuTemp": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Gputemp"
+              },
+              "cpuTemp": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Cputemp"
+              },
+              "vramUsed": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Vramused"
+              },
+              "vramTotal": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Vramtotal"
+              },
+              "diskRead": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Diskread"
+              },
+              "diskWrite": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Diskwrite"
+              }
+            },
+            "title": "CounterReading",
+            "type": "object"
+          },
+          "Metadata": {
+            "properties": {
+              "source": {
+                "title": "Source",
+                "type": "string"
+              },
+              "source_time": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Source Time"
+              },
+              "observed_at": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Observed At"
+              },
+              "generated_at": {
+                "title": "Generated At",
+                "type": "string"
+              },
+              "revision": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Revision"
+              },
+              "completeness": {
+                "enum": [
+                  "complete",
+                  "partial"
+                ],
+                "title": "Completeness",
+                "type": "string"
+              },
+              "limitations": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Limitations",
+                "type": "array"
+              }
+            },
+            "required": [
+              "source",
+              "source_time",
+              "observed_at",
+              "generated_at",
+              "revision",
+              "completeness",
+              "limitations"
+            ],
+            "title": "Metadata",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "schema_version": {
+            "const": "1",
+            "default": "1",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "status": {
+            "const": "ok",
+            "default": "ok",
+            "title": "Status",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/$defs/CounterReading"
+          },
+          "meta": {
+            "$ref": "#/$defs/Metadata"
+          },
+          "error": {
+            "default": null,
+            "title": "Error",
+            "type": "null"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Result[CounterReading]",
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    "system_get_process_history": {
+      "name": "system_get_process_history",
+      "description": "Read retained CPU (% of computer), resident RAM (bytes) and I/O peaks\n        (bytes/s), retained per minute for 24 hours and per hour for seven days, including exited processes, plus their observed start/end transitions.\n        Unix timestamps are seconds. Top 20 instances and up to 20 changes, newest first for\n        changes. Requires system_app_inventory. No process control or fresh collection.",
+      "inputSchema": {
+        "properties": {
+          "period_seconds": {
+            "default": 3600,
+            "maximum": 604800,
+            "minimum": 60,
+            "title": "Period Seconds",
+            "type": "integer"
+          },
+          "name_contains": {
+            "default": "",
+            "maxLength": 128,
+            "title": "Name Contains",
+            "type": "string"
+          }
+        },
+        "title": "system_get_process_historyArguments",
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$defs": {
+          "Metadata": {
+            "properties": {
+              "source": {
+                "title": "Source",
+                "type": "string"
+              },
+              "source_time": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Source Time"
+              },
+              "observed_at": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Observed At"
+              },
+              "generated_at": {
+                "title": "Generated At",
+                "type": "string"
+              },
+              "revision": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Revision"
+              },
+              "completeness": {
+                "enum": [
+                  "complete",
+                  "partial"
+                ],
+                "title": "Completeness",
+                "type": "string"
+              },
+              "limitations": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Limitations",
+                "type": "array"
+              }
+            },
+            "required": [
+              "source",
+              "source_time",
+              "observed_at",
+              "generated_at",
+              "revision",
+              "completeness",
+              "limitations"
+            ],
+            "title": "Metadata",
+            "type": "object"
+          },
+          "Peak": {
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "title": "Name",
+                "type": "string"
+              },
+              "pid": {
+                "title": "Pid",
+                "type": "integer"
+              },
+              "born": {
+                "title": "Born",
+                "type": "number"
+              },
+              "cpu": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Cpu"
+              },
+              "ram": {
+                "title": "Ram",
+                "type": "integer"
+              },
+              "io": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Io"
+              },
+              "observed": {
+                "title": "Observed",
+                "type": "number"
+              }
+            },
+            "required": [
+              "name",
+              "pid",
+              "born",
+              "cpu",
+              "ram",
+              "io",
+              "observed"
+            ],
+            "title": "Peak",
+            "type": "object"
+          },
+          "ProcessChange": {
+            "additionalProperties": false,
+            "properties": {
+              "observed": {
+                "title": "Observed",
+                "type": "number"
+              },
+              "pid": {
+                "title": "Pid",
+                "type": "integer"
+              },
+              "born": {
+                "title": "Born",
+                "type": "number"
+              },
+              "name": {
+                "title": "Name",
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "started",
+                  "ended"
+                ],
+                "title": "Kind",
+                "type": "string"
+              }
+            },
+            "required": [
+              "observed",
+              "pid",
+              "born",
+              "name",
+              "kind"
+            ],
+            "title": "ProcessChange",
+            "type": "object"
+          },
+          "ProcessHistory": {
+            "additionalProperties": false,
+            "properties": {
+              "peaks": {
+                "items": {
+                  "$ref": "#/$defs/Peak"
+                },
+                "title": "Peaks",
+                "type": "array"
+              },
+              "events": {
+                "items": {
+                  "$ref": "#/$defs/ProcessChange"
+                },
+                "title": "Events",
+                "type": "array"
+              }
+            },
+            "required": [
+              "peaks",
+              "events"
+            ],
+            "title": "ProcessHistory",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "schema_version": {
+            "const": "1",
+            "default": "1",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "status": {
+            "const": "ok",
+            "default": "ok",
+            "title": "Status",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/$defs/ProcessHistory"
+          },
+          "meta": {
+            "$ref": "#/$defs/Metadata"
+          },
+          "error": {
+            "default": null,
+            "title": "Error",
+            "type": "null"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Result[ProcessHistory]",
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    "system_get_file_index": {
+      "name": "system_get_file_index",
+      "description": "Read cached aggregates for exactly one ID from system_list_file_scopes, without initiating a scan.\n        Logical bytes are counted per name, physical bytes once per known identity in this scope;\n        unknown is the number without an allocation reading. Hours are Unix hours, updated is Unix seconds.\n        Returns up to 10 largest files, directories and growing directories at any depth, plus the largest age-eligible temporary files. Only ready indicates a\n        completed pass. skipped indicates incomplete directory coverage. Revoked scope: permission_denied.\n        Requires system_file_metadata. No contents, cleanup authorization or changes to the index.",
+      "inputSchema": {
+        "properties": {
+          "scope_id": {
+            "pattern": "^[0-9a-f]{32}$",
+            "title": "Scope Id",
+            "type": "string"
+          },
+          "hours": {
+            "default": 24,
+            "maximum": 720,
+            "minimum": 1,
+            "title": "Hours",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "scope_id"
+        ],
+        "title": "system_get_file_indexArguments",
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$defs": {
+          "Category": {
+            "additionalProperties": false,
+            "properties": {
+              "category": {
+                "title": "Category",
+                "type": "string"
+              },
+              "bytes": {
+                "title": "Bytes",
+                "type": "integer"
+              },
+              "count": {
+                "title": "Count",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "category",
+              "bytes",
+              "count"
+            ],
+            "title": "Category",
+            "type": "object"
+          },
+          "Hour": {
+            "additionalProperties": false,
+            "properties": {
+              "hour": {
+                "title": "Hour",
+                "type": "integer"
+              },
+              "used": {
+                "title": "Used",
+                "type": "integer"
+              },
+              "free": {
+                "title": "Free",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "hour",
+              "used",
+              "free"
+            ],
+            "title": "Hour",
+            "type": "object"
+          },
+          "IndexAnalytics": {
+            "additionalProperties": false,
+            "properties": {
+              "latest": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/SpaceSample"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "state": {
+                "title": "State",
+                "type": "string"
+              },
+              "mechanism": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Mechanism"
+              },
+              "updated": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Updated"
+              },
+              "error": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Error"
+              },
+              "processed": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Processed"
+              },
+              "skipped": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Skipped"
+              },
+              "physical": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Space"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "categories": {
+                "items": {
+                  "$ref": "#/$defs/Category"
+                },
+                "title": "Categories",
+                "type": "array"
+              },
+              "folders": {
+                "items": {
+                  "$ref": "#/$defs/RankedPath"
+                },
+                "title": "Folders",
+                "type": "array"
+              },
+              "files": {
+                "items": {
+                  "$ref": "#/$defs/RankedPath"
+                },
+                "title": "Files",
+                "type": "array"
+              },
+              "temporary_files": {
+                "items": {
+                  "$ref": "#/$defs/RankedPath"
+                },
+                "title": "Temporary Files",
+                "type": "array"
+              },
+              "growth": {
+                "items": {
+                  "$ref": "#/$defs/RankedPath"
+                },
+                "title": "Growth",
+                "type": "array"
+              },
+              "history": {
+                "items": {
+                  "$ref": "#/$defs/Hour"
+                },
+                "title": "History",
+                "type": "array"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "title": "IndexAnalytics",
+            "type": "object"
+          },
+          "Metadata": {
+            "properties": {
+              "source": {
+                "title": "Source",
+                "type": "string"
+              },
+              "source_time": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Source Time"
+              },
+              "observed_at": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Observed At"
+              },
+              "generated_at": {
+                "title": "Generated At",
+                "type": "string"
+              },
+              "revision": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Revision"
+              },
+              "completeness": {
+                "enum": [
+                  "complete",
+                  "partial"
+                ],
+                "title": "Completeness",
+                "type": "string"
+              },
+              "limitations": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Limitations",
+                "type": "array"
+              }
+            },
+            "required": [
+              "source",
+              "source_time",
+              "observed_at",
+              "generated_at",
+              "revision",
+              "completeness",
+              "limitations"
+            ],
+            "title": "Metadata",
+            "type": "object"
+          },
+          "RankedPath": {
+            "additionalProperties": false,
+            "properties": {
+              "path": {
+                "title": "Path",
+                "type": "string"
+              },
+              "bytes": {
+                "title": "Bytes",
+                "type": "integer"
+              },
+              "allocated": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Allocated"
+              }
+            },
+            "required": [
+              "path",
+              "bytes"
+            ],
+            "title": "RankedPath",
+            "type": "object"
+          },
+          "Space": {
+            "additionalProperties": false,
+            "properties": {
+              "bytes": {
+                "title": "Bytes",
+                "type": "integer"
+              },
+              "unknown": {
+                "title": "Unknown",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "bytes",
+              "unknown"
+            ],
+            "title": "Space",
+            "type": "object"
+          },
+          "SpaceSample": {
+            "additionalProperties": false,
+            "properties": {
+              "observed": {
+                "title": "Observed",
+                "type": "number"
+              },
+              "used": {
+                "title": "Used",
+                "type": "integer"
+              },
+              "free": {
+                "title": "Free",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "observed",
+              "used",
+              "free"
+            ],
+            "title": "SpaceSample",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "schema_version": {
+            "const": "1",
+            "default": "1",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "status": {
+            "const": "ok",
+            "default": "ok",
+            "title": "Status",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/$defs/IndexAnalytics"
+          },
+          "meta": {
+            "$ref": "#/$defs/Metadata"
+          },
+          "error": {
+            "default": null,
+            "title": "Error",
+            "type": "null"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Result[IndexAnalytics]",
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
     }
   },
   "examples": {
@@ -2323,6 +3496,15 @@
     "system_get_observations": {
       "category": "storage",
       "snapshot_id": "00000000000000000000000000000000"
+    },
+    "system_get_current_load": {},
+    "system_get_process_history": {
+      "name_contains": "Marvin",
+      "period_seconds": 3600
+    },
+    "system_get_file_index": {
+      "scope_id": "11111111111111111111111111111111",
+      "hours": 24
     }
   }
 }

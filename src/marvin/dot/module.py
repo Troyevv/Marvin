@@ -84,6 +84,7 @@ def build(context):
         catalog = context.probe.access.catalog
         engine = module.requests.proactive
         engine.registry = catalog.events
+        engine.source_access = context.registry.authorize_observation
         engine.operations = context.jobs.operations if context.jobs else None
         if context.jobs and "codex.task_completed" in catalog.events.kinds:
             from marvin.core.observations import drain_outbox

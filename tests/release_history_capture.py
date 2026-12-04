@@ -37,6 +37,9 @@ def capture(output):
         window = panel.window
         stories = {}
         def request(op, args, **kwargs):
+            if op == "update_action" and args["action"] == "news_seen":
+                panel.snapshot["updates"]["whatsNew"]["pending"] = False
+                panel.changed.emit()
             if op == "update_action" and args["action"] == "history":
                 scope, version, module, page, offset = args["value"].split("|")
                 panel.snapshot["updates"]["historyPage"] = history_page(stories[scope], scope, version, module, int(page), int(offset))
@@ -67,6 +70,18 @@ def capture(output):
                 panel.preference("assistant", theme)
                 state("offer")
                 save(theme + "-update")
+                panel.snapshot["updates"]["whatsNew"] = dict(id=theme, version=target, previous=initial,
+                    date=doc["dates"][target], rows=stories["offer"][:12], pending=True, page=0, pages=2)
+                window.requestActivate()
+                panel.changed.emit()
+                QTest.qWait(400)
+                button = visual_item(window, "continueAfterUpdate")
+                assert button and button.isVisible() and not panel.snapshot["updates"]["whatsNew"]["pending"]
+                save(theme + "-whats-new")
+                button.click()
+                panel.changed.emit()
+                QTest.qWait(200)
+                assert not button.isVisible()
                 button = visual_item(window, "openOfferHistory")
                 button.click()
                 save(theme + "-interval")

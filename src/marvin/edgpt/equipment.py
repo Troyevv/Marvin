@@ -5,7 +5,7 @@ from collections import Counter
 from .tracking import invalidate_route
 from .values import identifier, records, select
 
-MODULE_FIELDS = "Slot Item On Priority Health Value AmmoInClip AmmoInHopper Engineering"
+MODULE_FIELDS = "Slot Item Item_Localised On Priority Health Value AmmoInClip AmmoInHopper Engineering"
 MICRO = ("Items", "Components", "Consumables", "Data")
 MATERIALS = ("Raw", "Manufactured", "Encoded")
 
@@ -59,7 +59,20 @@ def ships(e, d):
                 "Ship ShipType ShipName ShipIdent HullValue ModulesValue HullHealth UnladenMass "
                 "FuelCapacity MaxJumpRange Rebuy CargoCapacity",
             )
+            if a == "Loadout":
+                previous_ship = e.get("ships", key=e.ship)
+                # LoadGame reports the main tank even when Loadout omits its capacity.
+                # Discard that reading when the fitted main tank changes.
+                previous_tank = e.get("modules", e.ship, "FuelTank").get("Item")
+                current_tank = next((m.get("Item") for m in records(d, "Modules") if m.get("Slot") == "FuelTank"), None)
+                if "FuelCapacity" not in info and (not previous_tank or previous_tank == current_tank):
+                    info.update(select(previous_ship, "FuelCapacity"))
+                for field in ("Ship", "ShipName", "ShipIdent"):
+                    if field not in info and field in previous_ship:
+                        info[field] = previous_ship[field]
             e.put("ships", info, key=e.ship, merge=a != "Loadout")
+            if a == "LoadGame" and isinstance(d.get("FuelLevel"), (int, float)):
+                e.put("instruments", {"FuelLevel": d["FuelLevel"]}, key=e.ship, merge=True)
         if previous != e.ship:
             if previous is not None:
                 invalidate_route(e, "ship_changed")
@@ -135,11 +148,9 @@ def ships(e, d):
     elif a == "SetUserShipName":
         ship = identifier(d.get("ShipID"))
         if ship:
-            e.put(
-                "ships",
-                e.get("ships", key=ship) | select(d, "UserShipName UserShipId"),
-                key=ship,
-            )
+            names = {key: d[src] for src, key in (("UserShipName", "ShipName"), ("UserShipId", "ShipIdent"))
+                     if src in d}
+            e.put("ships", names, key=ship, merge=True)
     target = identifier(d.get("ShipID", e.ship))
     if target is None:
         return
@@ -162,6 +173,10 @@ def ships(e, d):
         "MassModuleStore",
     }:
         slot = identifier(d.get("Slot"))
+        if "FuelTank" in (slot, d.get("FromSlot"), d.get("ToSlot")) or any(
+            m.get("Slot") == "FuelTank" for m in records(d, "Items")
+        ):
+            e.put("ships", {"FuelCapacity": None}, key=target, merge=True)
         if a == "ModuleSwap":
             first, second = identifier(d.get("FromSlot")), identifier(d.get("ToSlot"))
             if first and second:
@@ -268,7 +283,9 @@ def snapshot(e, container, items):
             "INSERT INTO stock VALUES(?,?,?,?,?,0,?)",
             (*e.base, container, name, count, e.seq),
         )
-    e.put("stock_snapshot", {"items": len(counts)}, key=container)
+    labels = {i["Name"].casefold(): i["Name_Localised"] for i in items
+              if isinstance(i.get("Name"), str) and isinstance(i.get("Name_Localised"), str)}
+    e.put("stock_snapshot", {"items": len(counts), "localised": labels}, key=container)
     e.record("inventory", {"counts": dict(counts), "snapshot_seq": e.seq}, container)
 
 
@@ -450,6 +467,8 @@ def inventory(e, d):
     if vessel not in ("Ship", "SRV"):
         return
     container = "cargo/" + e.ship + "/" + vessel
+    if a == "Cargo" and vessel == "Ship" and type(d.get("Count")) is int:
+        e.put("instruments", {"Cargo": d["Count"]}, key=e.ship, merge=True)
     if a == "Cargo" and isinstance(d.get("Inventory"), list):
         snapshot(e, container, records(d, "Inventory"))
     elif a in {

@@ -733,8 +733,15 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(history.page(kind="message")["counts"]["message"], 1)
         self.dot.configure({"auto_show_answers": False, "monitoring": False})
         silent, auth = await submit("Без окна")
+        correlated = dict(message_id="presentation-alias",title="Результаты исследования",source="ChatGPT",rich_response=rich)
+        denied = await self.call("marvin_show_message", **correlated, dot_request=auth | {"reply_token":"a"*43})
+        self.assertEqual(denied["code"],"permission_denied")
+        first_receipt = await self.call("marvin_show_message", **correlated, dot_request=auth)
+        self.assertEqual(first_receipt["data"]["message_id"],"dot:"+silent)
         await self.call("dot_answer_request", **auth, rich_response=rich)
         self.assertEqual(history.message("dot:" + silent)["delivery"], "stored")
+        self.assertEqual(self.requests.proactive.snapshot()["stats"]["research"],2)
+        self.assertEqual(self.requests.proactive.snapshot()["reports"][0]["executor_source"],"ChatGPT")
         self.assertIsNone(self.dot.request_history()["items"][0]["processing_seconds"])
         self.assertIsNone(self.dot.request_history()["items"][0]["started_at"])
         timeout, _ = await submit("Истекает")
@@ -1022,6 +1029,12 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
                         return reply["resp_json"]["result"]
 
                     tools = {t["name"]: t for t in (await wire("tools/list", {}))["tools"]}
+                    delivered = tools["marvin_show_message"]["inputSchema"]
+                    self.assertTrue({"message_id","title","source"} <= set(delivered["required"]))
+                    for field in ("message_id","title","source"):
+                        self.assertEqual(delivered["properties"][field]["type"], "string")
+                    self.assertIn("initiative", delivered["properties"])
+                    self.assertNotIn("$ref", json.dumps(delivered))
                     schema = tools["dot_answer_request"]["inputSchema"]
                     self.assertEqual(schema["type"], "object")
                     self.assertNotIn("anyOf", schema)

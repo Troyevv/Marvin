@@ -17,6 +17,7 @@ Category = Literal[
     "applications",
     "services",
     "scheduler",
+    "startup",
     "adapters",
     "connections",
     "reachability",
@@ -25,7 +26,7 @@ Category = Literal[
 Id = Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")]
 Name = Annotated[str, Field(max_length=512)]
 Unit = Literal[
-    "bytes", "percent", "celsius", "seconds", "count", "MHz", "ms", "Mbps", "hours"
+    "bytes", "percent", "celsius", "seconds", "count", "MHz", "ms", "Mbps", "hours", "volts", "rpm", "watts"
 ]
 Reason = Literal[
     "not_reported",
@@ -36,6 +37,11 @@ Reason = Literal[
     "size_limit",
     "invalid_source_data",
     "no_sensor",
+    "namespace_missing",
+    "class_missing",
+    "component_missing",
+    "component_incompatible",
+    "driver_unavailable",
 ]
 
 
@@ -88,6 +94,9 @@ class Metric(Model):
         "vram_total",
         "vram_used",
         "temperature",
+        "voltage",
+        "fan_speed",
+        "power",
         "capacity",
         "free",
         "working_set",
@@ -124,12 +133,20 @@ class Observation(Model):
 
 
 class Hardware(Observation):
+    sensor_group: Name | None = None
     kind: Literal["os", "computer", "cpu", "memory", "graphics", "sensor"]
     version: Name | None = None
     manufacturer: Name | None = None
 
 
+VolumeRole = Literal["user", "system", "service", "recovery", "unknown"]
+DriveLetter = Annotated[str, Field(pattern=r"^[A-Z]:$")]
+
+
 class Disk(Observation):
+    disk_number: int | None = None
+    drive_letter: DriveLetter | None = None
+    volume_role: VolumeRole = "unknown"
     kind: Literal["disk", "volume"]
     device_id: Name | None = None
     filesystem: Name | None = None
@@ -144,18 +161,23 @@ class Process(Observation):
 
 
 class Application(Observation):
+    registry_key: Name | None = None
     kind: Literal["application"]
     version: Name | None
     publisher: Name | None
 
 
 class Service(Observation):
-    kind: Literal["service", "scheduled_task"]
+    display_name: Name | None = None
+    kind: Literal["service", "scheduled_task", "startup"]
+    location: Name | None = None
     state: Name | None
     start_mode: Name | None = None
 
 
 class Network(Observation):
+    medium: Literal["ethernet", "wifi", "bluetooth", "other"] | None = None
+    virtual: bool | None = None
     kind: Literal["adapter", "tcp", "udp", "ping"]
     state: Name | None = None
     local_address: Name | None = None
@@ -182,6 +204,9 @@ Row = Annotated[
 class UnavailableField(Model):
     field: Literal[
         "temperature",
+        "voltage",
+        "fan_speed",
+        "power",
         "vram_total",
         "vram_used",
         "gpu_load",
@@ -197,6 +222,7 @@ class UnavailableField(Model):
 
 
 class SourceReport(Model):
+    native_codes: list[Annotated[str, Field(pattern=r"^0x[0-9A-F]{8}$")]] = Field(default_factory=list, max_length=8)
     source: str
     coverage: str
     observed_at: AwareDatetime
@@ -206,8 +232,29 @@ class SourceReport(Model):
 
 
 class VolumeFacts(Facts):
+    drive_letter: DriveLetter | None = None
+    volume_role: VolumeRole = "unknown"
     free_bytes: int
     capacity_bytes: int
+
+
+class FreeSpaceDropFacts(VolumeFacts):
+    lost_bytes: int = Field(gt=0)
+    interval_seconds: float = Field(gt=0)
+
+
+class FolderGrowthFacts(Facts):
+    scope_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    logical_growth_bytes: int = Field(gt=0)
+    interval_seconds: float = Field(gt=0)
+
+
+class ResourceFacts(Facts):
+    metric: Literal["cpu_percent", "ram_percent", "gpu_temperature_c", "memory_growth_mib_s"]
+    value: float
+    threshold: float
+    duration_seconds: float
+    application: str | None = Field(default=None, max_length=256)
 
 
 class LoadFacts(Facts):

@@ -241,22 +241,6 @@ class Outbox:
 
         return self.core.run(apply)
 
-    def initiative_messages(self):
-        """Local panel projection of accepted proactive messages and their receipt times."""
-        def read(db):
-            query = """FROM audit a JOIN messages m ON m.id=a.object_id
-                       WHERE a.event='message.accept' AND json_extract(m.payload,'$.source')='Dot' AND (
-                         json_extract(m.payload,'$.category') GLOB 'initiative.*' OR
-                         json_extract(m.payload,'$.category') GLOB 'discovery.*')"""
-            count = db.execute("SELECT count(*) " + query +
-                               " AND julianday(a.at)>=julianday('now','-1 day')").fetchone()[0]
-            rows = db.execute("""SELECT m.id, m.delivery, a.at, json_extract(m.payload,'$.title') AS title,
-                                json_extract(m.payload,'$.category') AS category """ + query +
-                              " ORDER BY a.id DESC LIMIT 100")
-            return count, [dict(row) for row in rows]
-
-        return self.core.run(read)
-
     def acknowledge(self, message_id):
         self.core.run(
             lambda db: db.execute(

@@ -147,7 +147,6 @@ class Gameplay:
             card = self.pending.pop(0)
             if self.eligible(card):
                 p.notice_display = p.foreground_display()
-                p.place_overlay()
                 p.notification.presentGame(card, p.prefs.gameplaySeconds * 1000)
-                p.position_popups()
+                p.place_overlay()
                 return

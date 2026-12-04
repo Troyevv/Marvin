@@ -1,4 +1,4 @@
-"""On-demand local counters. A single UI worker owns the sampler and its history."""
+"""Local hardware counters owned by the System sampling thread."""
 
 import os
 import platform
@@ -14,6 +14,9 @@ class Telemetry:
     def __init__(self):
         self.points = deque(maxlen=1801)
         self.inventory = {}
+        self.previous_io = {}
+        self.temperature_at = 0
+        self.cpu_temperature = None
         self.last_inventory = 0
         self.gpu = None
         self.initialized = False
@@ -58,6 +61,28 @@ class Telemetry:
         self.initialized = False
         self.gpu = None
         self.points.clear()
+        self.previous_io.clear()
+        self.last_inventory = self.temperature_at = 0
+        self.inventory.clear()
+        self.cpu_temperature = None
+
+    def process_gpu(self, elapsed):
+        """Driver samples are timestamped. No attribution across PID reuse or a gap."""
+        if self.gpu is None or elapsed <= 0 or elapsed > 30:
+            return {}
+        end = time.time()
+        since = int((end-elapsed)*1_000_000)
+        try:
+            samples = nv.nvmlDeviceGetProcessUtilization(self.gpu,since)
+        except (nv.NVMLError,AttributeError):
+            return {}
+        result = {}
+        for point in samples:
+            stamp = point.timeStamp/1_000_000
+            if end-elapsed <= stamp <= end and 0 <= point.smUtil <= 100:
+                if point.pid not in result or stamp > result[point.pid][0]:
+                    result[point.pid] = stamp,point.smUtil
+        return result
 
     def disks(self):
         rows = []
@@ -106,9 +131,26 @@ class Telemetry:
             )
         return rows
 
-    def sample(self, period):
+    def reset_network(self):
+        for key in list(self.previous_io):
+            if isinstance(key, tuple):
+                del self.previous_io[key]
+
+    def rate(self, key, read, stamp):
+        try:
+            counter = read()
+        except (OSError, RuntimeError, AttributeError):
+            return None
+        previous = self.previous_io.get(key)
+        self.previous_io[key] = stamp, counter
+        if not previous or stamp <= previous[0] or stamp-previous[0] > 15 or counter < previous[1]:
+            return None
+        return (counter-previous[1])/(stamp-previous[0])
+
+    def sample(self, period, graphics=True, thermal=True, network=False):
         timestamp = time.monotonic()
-        self.open_gpu()
+        if graphics or thermal:
+            self.open_gpu()
         ram = psutil.virtual_memory()
         gap = not self.points or timestamp - self.points[-1]["time"] > 8
         # Prime a real interval on the sensor worker, including after a hidden-window gap.
@@ -135,31 +177,54 @@ class Telemetry:
             gpuTemp=None,
             cpuTemp=None,
         )
-        if hasattr(psutil, "sensors_temperatures"):
+        disk = psutil.disk_io_counters()
+        if disk:
+            data["diskRead"] = self.rate("diskRead", lambda: disk.read_bytes, timestamp)
+            data["diskWrite"] = self.rate("diskWrite", lambda: disk.write_bytes, timestamp)
+        if network:
+            interfaces = psutil.net_io_counters(pernic=True)
+            data["interfaces"] = {
+                name: {"rx": self.rate(("rx", name), lambda: stats.bytes_recv, timestamp),
+                       "tx": self.rate(("tx", name), lambda: stats.bytes_sent, timestamp)}
+                for name, stats in interfaces.items()
+            }
+            for key in list(self.previous_io):
+                if isinstance(key, tuple) and key[1] not in interfaces:
+                    del self.previous_io[key]
+            for field, direction in (("netRx", "rx"), ("netTx", "tx")):
+                rates = [r[direction] for r in data["interfaces"].values()]
+                data[field] = sum(rates) if rates and None not in rates else None
+        if thermal and timestamp-self.temperature_at >= 4 and hasattr(psutil, "sensors_temperatures"):
+            self.temperature_at = timestamp
             temps = psutil.sensors_temperatures()
             cores = temps.get("coretemp") or temps.get("k10temp") or []
             if cores:
-                data["cpuTemp"] = cores[0].current
+                self.cpu_temperature = cores[0].current
+        data["cpuTemp"] = self.cpu_temperature if thermal else None
         if self.gpu is not None:
             readers = {
                 "gpuName": lambda: nv.nvmlDeviceGetName(self.gpu),
                 "gpu": lambda: nv.nvmlDeviceGetUtilizationRates(self.gpu).gpu,
+                "gpuSlowdown": lambda: nv.nvmlDeviceGetTemperatureThreshold(self.gpu, nv.NVML_TEMPERATURE_THRESHOLD_SLOWDOWN),
                 "gpuTemp": lambda: nv.nvmlDeviceGetTemperature(
                     self.gpu, nv.NVML_TEMPERATURE_GPU
                 ),
             }
             for key, read in readers.items():
+                if (key in {"gpuTemp","gpuSlowdown"} and not thermal) or (key not in {"gpuTemp","gpuSlowdown"} and not graphics):
+                    continue
                 try:
                     data[key] = read()
                 except nv.NVMLError:
                     pass
             try:
-                memory = nv.nvmlDeviceGetMemoryInfo(self.gpu)
-                data.update(
-                    vramUsed=memory.used,
-                    vramTotal=memory.total,
-                    vram=100 * memory.used / memory.total if memory.total else None,
-                )
+                memory = nv.nvmlDeviceGetMemoryInfo(self.gpu) if graphics else None
+                if memory:
+                    data.update(
+                        vramUsed=memory.used,
+                        vramTotal=memory.total,
+                        vram=100 * memory.used / memory.total if memory.total else None,
+                    )
             except nv.NVMLError:
                 pass
         self.points.append(

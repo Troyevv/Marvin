@@ -139,8 +139,14 @@ Window {
                     value: dialog.d.archive?.title || ""
                     glyph: "archive"
                 }
+                Loader {
+                    active: dialog.operation && dialog.plan.action === "application_lifecycle"
+                    visible: active
+                    Layout.fillWidth: true
+                    sourceComponent: LifecycleDecision { operation: dialog.d }
+                }
                 OperationView {
-                    visible: dialog.operation && dialog.plan.action !== "file_changes"
+                    visible: dialog.operation && !["file_changes", "application_lifecycle"].includes(dialog.plan.action)
                     operation: visible ? dialog.d : ({})
                     Layout.fillWidth: true
                 }
@@ -309,15 +315,20 @@ Window {
                         Fact {
                             Layout.fillWidth: true
                             visible: dialog.d.jobKind !== "codex"
-                            label: dialog.d.jobKind === "edgpt_import" ? "Прочитано файлов" : "Завершено шагов"
-                            value: (dialog.d.checkpoint || 0) + " / " + (dialog.d.total || 0)
+                            label: dialog.d.jobKind === "system_disk_scan" ? "Обработано записей" : dialog.d.jobKind === "edgpt_import" ? "Прочитано файлов" : "Завершено шагов"
+                            value: dialog.d.jobKind === "system_disk_scan" ? (dialog.d.scan_progress?.entries?.toLocaleString(Qt.locale("ru_RU")) ?? "Замер отсутствует") : (dialog.d.checkpoint || 0) + " / " + (dialog.d.total || 0)
                             glyph: "list-checks"
                         }
                     }
                     Bar {
                         Layout.fillWidth: true
-                        visible: dialog.d.jobKind !== "codex"
+                        visible: !["codex","system_disk_scan"].includes(dialog.d.jobKind)
                         value: 100 * (dialog.d.checkpoint || 0) / Math.max(1, dialog.d.total || 0)
+                    }
+                    Fact {
+                        Layout.fillWidth:true; visible: dialog.d.jobKind === "system_disk_scan" && dialog.d.scan_progress?.rate != null
+                        glyph:"pulse"; label:"Скорость на последнем интервале"
+                        value:(dialog.d.scan_progress?.rate ?? 0).toLocaleString(Qt.locale("ru_RU"),"f",1)+" записей/с"
                     }
                     Repeater {
                         model: dialog.d.result?.verified || dialog.d.result?.databases || []
@@ -400,7 +411,7 @@ Window {
                 onClicked: panel.copyResponse(dialog.d)
             }
             MarvinButton {
-                visible: dialog.kind === "result" && (dialog.d.steps || []).includes("applied") && !dialog.rollback && dialog.plan.reversible
+                visible: dialog.kind === "result" && (dialog.d.steps || []).includes("applied") && !dialog.rollback && !!dialog.plan.reversible
                 text: "Подготовить откат"
                 enabled: !panel.action
                 onClicked: panel.rollback(dialog.plan.operation_id)

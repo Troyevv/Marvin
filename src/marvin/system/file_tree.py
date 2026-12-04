@@ -15,7 +15,7 @@ def tree_plan(scope, change, token):
     transfer = change.method in {"copy", "move"}
     if transfer != (change.destination is not None):
         raise ValueError("invalid_argument")
-    root, _ = scope.current()
+    root, _ = scope.current(token)
     with scope.pinned(change.path, token, directory=True) as src:
         if root == src:
             raise ValueError("permission_denied")

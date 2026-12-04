@@ -1,0 +1,7 @@
+# Схемы кораблей EDGPT
+
+EDGPT поставляет 49 схем кораблей Elite Dangerous от Elite Dangerous Almanac. В каждой схеме сохранены индивидуальные контуры корпуса, внутренние линии и обозначения оборудования, доступные для этой модели. Цвета слоёв, толщина линий и границы изображения адаптированы для панели EDGPT. Источник — файлы `assets/ships/<модель>/schematic-top.svg` ревизии `4bf16d259662847c8857498ed17b9d27a2d67997`. Нейтральное обозначение неизвестной модели создано для Marvin. [Каталог и исходные схемы](https://github.com/Elite-Dangerous-Almanac/Almanac-Core/tree/4bf16d259662847c8857498ed17b9d27a2d67997/assets/ships)
+
+Изображения игровых кораблей принадлежат Frontier Developments plc. Они включены для некоммерческого использования на условиях Frontier. Лицензия MIT проекта Marvin распространяется на его код. [Условия Frontier](https://forums.frontier.co.uk/threads/elite-dangerous-media-usage-rules.510879/) · [Уведомления Almanac](https://github.com/Elite-Dangerous-Almanac/Almanac-Core/blob/4bf16d259662847c8857498ed17b9d27a2d67997/ATTRIBUTIONS.md) · [Лицензия источника](LICENSE-Almanac.txt)
+
+> Marvin was created using assets and imagery from Elite Dangerous, with the permission of Frontier Developments plc, for non-commercial purposes. It is not endorsed by nor reflects the views or opinions of Frontier Developments and no employee of Frontier Developments was involved in the making of it.

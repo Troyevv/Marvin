@@ -5,15 +5,12 @@ import "InitiativeView.js" as View
 
 ColumnLayout {
     id: overview
+    objectName: "systemOverview"
     property alias dotBerth: companionSlot
     readonly property var initiative: panel.dot.initiative || ({})
     readonly property var stats: initiative.stats || ({})
-    readonly property var latestProposal: {
-        const f = initiative.discoveries?.items?.[0]
-        const op = (panel.state.action_center?.items || [])[0]
-        if (op && (!f || op.observed > f.created)) return {title: View.operationTitle(op), glyph: "shield-check"}
-        return f ? {title: f.hypothesis, glyph: "magnifying-glass"} : null
-    }
+    readonly property var reports: View.latestReports(initiative, panel.dot.requests, Theme)
+    readonly property var working: View.runningResearch(initiative, panel.dot.requests, shell.eventClock/1000)
     readonly property var activity: {
         let rows = View.rows(initiative,Theme)
         for (const r of panel.latest) {
@@ -98,7 +95,8 @@ ColumnLayout {
             }
         }
         Card {
-            Layout.fillWidth: true; Layout.fillHeight: true; pad: 14; spacing: 6
+            objectName: "overviewDotCard"
+            Layout.fillWidth: true; Layout.alignment: Qt.AlignTop; pad: 14; spacing: 8
             AbstractButton {
                 id: dotHeading
                 objectName: "overviewDotHeading"
@@ -137,24 +135,64 @@ ColumnLayout {
                 Item { id: companionSlot; objectName: "overviewDotBerth"; Layout.preferredWidth: 62; Layout.preferredHeight: 62 }
                 ColumnLayout {
                     Layout.fillWidth: true; spacing: 2
-                    Txt { Layout.fillWidth: true; strong: true; text: View.modes.find(m => m[0] === overview.initiative.policy?.level)?.[1] || "Режим неизвестен" }
+                    RowLayout {
+                        spacing: 8
+                        Txt { strong: true; size: 19; text: "Dot" }
+                        Badge {
+                            text: ({off:"Только ответы", important:"Важные уведомления", active:"Активный режим", companion:"Расширенная инициатива"})[overview.initiative.policy?.level] || "Режим неизвестен"
+                            ink: Theme.blue
+                        }
+                    }
                     StatusLabel { Layout.fillWidth: true; glyph: shell.dotActivity === "error" ? "warning" : "pulse"; ink: shell.dotActivity === "error" ? Theme.amber : Theme.muted
-                        label: ({disabled:"Dot выключен",error:"Dot недоступен",pending:"Отправка запроса",running:"В работе",unread:"Новый брифинг",sent:"Ожидает ответа",answered:"Ответ получен",waiting:"Ожидает брифинг",idle:"Готов"})[shell.dotActivity] || "Нет данных" }
+                        label: overview.working ? overview.working.title + " · " + View.elapsed(shell.eventClock/1000-overview.working.since) : ({disabled:"Dot выключен",error:"Dot недоступен",pending:"Отправка запроса",running:"В работе",unread:"Новый брифинг",sent:"Ожидает ответа",answered:"Ответ получен",waiting:"Ожидает брифинг",idle:"Готов"})[shell.dotActivity] || "Нет данных" }
                 }
             }
-            InitiativeConnection { Layout.fillWidth: true }
-            MetricStrip {
-                Layout.fillWidth: true
-                metrics: [
-                    {label:"Исследования за сутки", icon:"magnifying-glass", value:overview.stats.research},
-                    {label:"Новые находки", icon:"flag", value:overview.stats.new_findings},
-                    {label:"Отложенные", icon:"archive", value:overview.stats.deferred_findings}
-                ]
+            GridLayout {
+                Layout.fillWidth: true; columns: width < 255 ? 1 : 3
+                uniformCellWidths: true; rowSpacing: 4; columnSpacing: 5
+                Repeater {
+                    model: [{label:"Исследования за сутки",icon:"magnifying-glass",value:overview.stats.research},
+                            {label:"Новые находки",icon:"flag",value:overview.stats.new_findings},
+                            {label:"Отложенные",icon:"archive",value:overview.stats.deferred_findings}]
+                    Rectangle {
+                        id: counter
+                        required property var modelData
+                        Layout.fillWidth: true; Layout.preferredWidth: 105; Layout.fillHeight: true
+                        implicitHeight: metric.implicitHeight+12; radius: 7; color: Theme.raised
+                        ColumnLayout {
+                            id: metric; anchors.fill: parent; anchors.margins: 6; spacing: 1
+                            RowLayout {
+                                Glyph { symbol:counter.modelData.icon; color:Theme.blue; Layout.preferredWidth:17; Layout.preferredHeight:17 }
+                                Txt { objectName:"metricValue-"+counter.modelData.icon; size:26; strong:true; text:String(counter.modelData.value ?? "—") }
+                            }
+                            Txt { Layout.fillWidth:true; size:13; color:Theme.muted; text:counter.modelData.label }
+                        }
+                    }
+                }
             }
-            StatusLabel {
-                visible: !!overview.latestProposal; Layout.fillWidth: true
-                glyph: overview.latestProposal?.glyph || "flag"; label: overview.latestProposal?.title || ""
+            Txt { visible:overview.reports.length>0; text:"Последняя активность"; size:15; strong:true }
+            Repeater {
+                model:overview.reports
+                DotActivityReport {
+                    Layout.fillWidth: true
+                    onClicked: {
+                        if (modelData.message) panel.messageDetails(modelData.message)
+                        else if (modelData.discovery) panel.openDiscovery(modelData.discovery)
+                        else if (modelData.briefing) {
+                            shell.go("briefing")
+                            shell.selectedBriefing = modelData.briefing
+                            panel.dotAction("read",modelData.briefing,{})
+                        }
+                    }
+                }
             }
+            Txt { visible:overview.reports.length===0; Layout.fillWidth:true; text:"Отчётов и находок пока нет"; color:Theme.muted; size:14 }
+            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.border }
+            InitiativeConnection {
+                Layout.fillWidth: true; compact: true
+                onOpenSettings: overview.openDot(2, false)
+            }
+
         }
     }
     Card {

@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "id": "core.preview-frequency",
+  "component": "core",
+  "category": "improved",
+  "title": "Preview проверяет обновления каждые 30 минут",
+  "detail": "В Stable интервал составляет 12 часов. Проверить новую версию вручную можно в настройках обоих каналов.",
+  "pr": 82
+}

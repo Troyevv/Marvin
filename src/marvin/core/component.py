@@ -106,23 +106,26 @@ def installed():
 
 
 @contextmanager
-def verified_msi():
+def verified_msi(package=None, expected_size=None, expected_digest=None):
     import win32con as con
     import win32file as files
 
+    package = PACKAGE if package is None else package
+    expected_size = MSI_SIZE if expected_size is None else expected_size
+    expected_digest = MSI_SHA256 if expected_digest is None else expected_digest
     # Stage on local storage. Pin every path component against rename and open
     # reparse points themselves. Keep the verified MSI read-only until MSI returns.
     with tempfile.TemporaryDirectory() as tmp, ExitStack() as locks:
-        path = Path(tmp) / "MarvinMarkerHelper.msi"
+        path = Path(tmp) / package.name
         if (
             not path.drive
             or path.drive.startswith("\\\\")
             or files.GetDriveType(path.anchor) != con.DRIVE_FIXED
         ):
             raise ComponentError("package_invalid")
-        with PACKAGE.open("rb") as stream:
-            data = stream.read(MSI_SIZE + 1)
-        if len(data) != MSI_SIZE or hashlib.sha256(data).hexdigest() != MSI_SHA256:
+        with package.open("rb") as stream:
+            data = stream.read(expected_size + 1)
+        if len(data) != expected_size or hashlib.sha256(data).hexdigest() != expected_digest:
             raise ComponentError("package_invalid")
         path.write_bytes(data)
         ancestors = list(reversed(path.parents))[1:]
@@ -144,8 +147,8 @@ def verified_msi():
             info = files.GetFileInformationByHandle(handle)
             if info[0] & con.FILE_ATTRIBUTE_REPARSE_POINT:
                 raise ComponentError("package_invalid")
-        _, locked = files.ReadFile(handle, MSI_SIZE + 1)
-        if hashlib.sha256(locked).hexdigest() != MSI_SHA256:
+        _, locked = files.ReadFile(handle, expected_size + 1)
+        if hashlib.sha256(locked).hexdigest() != expected_digest:
             raise ComponentError("package_invalid")
         yield path
 

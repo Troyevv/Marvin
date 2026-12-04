@@ -11,10 +11,12 @@ Card {
     readonly property var shownRows: (observed.rows || []).filter(matches)
     readonly property string kind: spec.kind
     readonly property bool hasRows: observed.rows != null
-    readonly property string unavailable: !moduleEnabled ? "Модуль выключен" : "Сбор этих данных появится в " + stage
+    readonly property string unavailable: !moduleEnabled ? "Модуль выключен" : detail.ed ? "В журнале нет соответствующего наблюдения" : "Источник не сообщил значение"
     readonly property bool hero: kind === "hero"
     readonly property bool tiny: width < (["processes","applications","materials"].includes(spec.id) ? 820 : 650)
     signal openTab(int index)
+    signal filterMaterials(string query, int category)
+    onFilterChanged: if (spec.id === "materials") filterMaterials(search.text, filter)
     property bool moduleEnabled: true
     function matches(row) {
         const cells = row.map(c => typeof c === "string" ? c : (c.text || "") + " " + (c.detail || "")).join(
@@ -29,8 +31,8 @@ Card {
     }
     pad: 0
     spacing: 0
-    Layout.minimumHeight: kind === "kpi" ? (detail.width < 820 ? 139 : 150)
-        : kind === "hero" ? (spec.stats ? (width < 820 ? 363 : 283) : (width < 820 ? 181 : 143))
+    Layout.minimumHeight: kind === "kpi" ? (detail.ed ? 94 : detail.width < 820 ? 139 : 150)
+        : kind === "hero" ? (spec.stats ? (width < 820 ? 363 : 283) : (detail.ed ? 92 : width < 820 ? 181 : 143))
         : spec.id === "storage" ? (width < 820 ? 468 : 447) : 0
     color: hero ? "#202128" : Theme.surface
     objectName: "section-" + spec.id
@@ -70,7 +72,8 @@ Card {
             Layout.fillWidth: true
         }
         Txt {
-            text: section.observed.detail || section.unavailable
+            visible: !!text
+            text: section.observed.detail || (section.observed.value == null || section.observed.value === "—" ? section.unavailable : "")
             color: Theme.muted
             size: 13
             Layout.fillWidth: true
@@ -132,6 +135,8 @@ Card {
                 }
                 Entry {
                     id: search
+                    maximumLength: 128
+                    onTextEdited: if (section.spec.id === "materials") section.filterMaterials(text, section.filter)
                     enabled: section.hasRows
                     visible: !!section.spec.search
                     implicitWidth: Math.min(section.spec.id === "events" ? 205 : 290,section.width - 70)
@@ -177,7 +182,7 @@ Card {
                 required property int index
                 required property string modelData
                 Layout.fillWidth: true
-                color: "#202329"
+                color: Theme.bg
                 pad: 12
                 Txt {
                     text: modelData
@@ -186,7 +191,13 @@ Card {
                     Layout.fillWidth: true
                 }
                 Txt {
-                    text: (section.observed.stats || [])[index] || "—"
+                    text: {
+                        if (!index && section.spec.id === "lastSession" && section.observed.active_since) {
+                            const elapsed = Math.max(0, Math.floor((detail.displayTime-Date.parse(section.observed.active_since))/60000))
+                            if (Number.isFinite(elapsed)) return (elapsed >= 60 ? Math.floor(elapsed/60)+" ч " : "") + elapsed%60 + " мин"
+                        }
+                        return (section.observed.stats || [])[index] || "—"
+                    }
                     size: 22
                     strong: true
                     Layout.fillWidth: true
@@ -202,14 +213,82 @@ Card {
         variant: "link"
         onClicked: section.openTab(section.spec.id === "lastSession" ? 4 : 1)
     }
+    GridLayout {
+        id: stockGrid
+        readonly property bool active: ["materials","cargo","fleet"].includes(section.spec.id)
+        visible: active; Layout.fillWidth: true; Layout.margins: 14
+        columns: width >= 760 ? 3 : width >= 460 ? 2 : 1
+        uniformCellWidths: true; columnSpacing: 8; rowSpacing: 6
+        Repeater {
+            model: stockGrid.active ? section.shownRows : []
+            Card {
+                id: stockCard
+                required property var modelData
+                Layout.fillWidth: true; pad: 10; spacing: 4; color: Theme.bg
+                readonly property bool material: section.spec.id === "materials"
+                readonly property bool fleet: section.spec.id === "fleet"
+                readonly property color ink: !material ? Theme.blue : modelData[1] === "Сырьё" ?
+                        Theme.green : modelData[1] === "Промышленные" ? Theme.amber : Theme.blue
+                RowLayout {
+                    Layout.fillWidth: true
+                    Glyph { symbol: stockCard.fleet ? "rocket-launch" : stockCard.material ?
+                            (stockCard.modelData[1] === "Закодированные" ? "circuitry" : "stack") : "package"; color: stockCard.ink }
+                    Txt { Layout.fillWidth: true; strong: true; size: 14; text: stockCard.modelData[0] }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    Txt { Layout.fillWidth: true; color: Theme.muted; size: 12
+                        text: stockCard.material ? stockCard.modelData[1] : stockCard.modelData[2] }
+                    Badge { text: stockCard.material ? stockCard.modelData[2] : stockCard.modelData[1]; ink: stockCard.ink }
+                }
+            }
+        }
+        Txt { visible: !section.shownRows.length; Layout.columnSpan: stockGrid.columns; Layout.fillWidth: true
+            text: section.spec.id === "fleet" ? section.observed.subtitle || section.unavailable :
+                  section.spec.id === "cargo" ? section.observed.subtitle || "Нет наблюдения состава груза" :
+                  "Нет наблюдений для выбранной категории или поиска"; size: 13; color: Theme.muted }
+    }
     ProviderTable {
         compactRows: section.spec.id === "events"
-        visible: section.kind === "table"
+        visible: section.kind === "table" && !stockGrid.active
         Layout.fillWidth: true
         columns: section.spec.columns || []
         rows: section.shownRows
         weights: section.observed.weights || section.spec.weights || []
         emptyText: section.observed.rows?.length ? "По заданному фильтру записей нет" : section.hasRows ? "Источник пока не вернул записей" : section.unavailable
+    }
+    RowLayout {
+        visible: section.kind === "vitals"; Layout.fillWidth: true; Layout.margins: 14; spacing: 14
+        Rectangle {
+            Layout.preferredWidth: Math.min(125, section.width*.22); Layout.preferredHeight: 115
+            color: Theme.bg; radius: 6; border.color: Theme.border
+            Loader {
+                anchors.fill: parent; anchors.margins: 5; active: section.kind === "vitals"
+                sourceComponent: ShipHologram { symbol: section.observed.silhouette || "unknown"; model: section.observed.model || "" }
+            }
+        }
+        GridLayout {
+            Layout.fillWidth: true; columns: 2; uniformCellWidths: true; rowSpacing: 14; columnSpacing: 12
+            Repeater {
+                model: section.kind === "vitals" ? section.spec.labels : []
+                ColumnLayout {
+                    id: vital
+                    required property int index; required property string modelData
+                    readonly property var field: section.observed.fields?.[index] || ({})
+                    readonly property color tone: index === 1 ? (field.text === "Подняты" ? Theme.green :
+                        field.text === "Опущены" ? Theme.amber : Theme.muted) : index === 0 ?
+                        (field.percent != null && field.percent < 40 ? Theme.danger : Theme.green) : Theme.blue
+                    Layout.fillWidth: true; spacing: 3
+                    RowLayout {
+                        Glyph { symbol: ["shield","shield-check","gas-pump","package"][vital.index]; color: vital.tone
+                            implicitWidth: 15; implicitHeight: 15 }
+                        Txt { text: vital.modelData; color: Theme.muted; size: 12 }
+                    }
+                    Txt { Layout.fillWidth: true; text: vital.field.text === "—" ? "Нет показания" : vital.field.text || "Нет показания"; strong: true; size: 15 }
+                    Bar { visible: typeof vital.field.percent === "number"; value: vital.field.percent || 0; Layout.fillWidth: true; ink: vital.tone }
+                }
+            }
+        }
     }
     Inset {
         visible: section.kind === "pairs" || section.kind === "bars"
@@ -250,7 +329,7 @@ Card {
                     }
                 }
                 Bar {
-                    visible: section.spec.id === "condition"
+                    visible: section.spec.id === "condition" && typeof propertyRow.field.percent === "number"
                     Layout.fillWidth: true
                     value: propertyRow.field.percent || 0
                     ink: Theme.green
@@ -259,98 +338,6 @@ Card {
                     visible: section.kind === "pairs"
                 }
             }
-        }
-    }
-    GridLayout {
-        visible: section.kind === "coverage"
-        columns: section.width < 660 ? 1 : section.width < 820 ? 2 : 3
-        uniformCellWidths: true
-        Layout.fillWidth: true
-        Layout.margins: 20
-        rowSpacing: 14
-        columnSpacing: 15
-        Repeater {
-            model: section.kind === "coverage" ? section.spec.labels : []
-            Card {
-                required property int index
-                required property string modelData
-                readonly property var record: section.observed.cards?.[index] || ({})
-                Layout.fillWidth: true
-                Layout.minimumHeight: 120
-                pad: 15
-                color: "#202329"
-                Txt { Layout.fillWidth: true; text: modelData; size: 14; color: Theme.muted }
-                Txt { Layout.fillWidth: true; text: record.detail || "—"; size: 16; strong: true }
-                Badge { text: record.foot || section.unavailable }
-            }
-        }
-    }
-    Inset {
-        visible: section.kind === "missions"
-        Repeater {
-            model: section.observed.missions || []
-            RowLayout {
-                Layout.minimumHeight: section.width < 820 ? 123 : 116
-                required property var modelData
-                Layout.fillWidth: true
-                spacing: 15
-                Tile {
-                    glyph: "crosshair"
-                    ink: Theme.amber
-                }
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    Txt {
-                        text: modelData.title
-                        size: 16
-                        strong: true
-                        Layout.fillWidth: true
-                    }
-                    Txt {
-                        text: modelData.detail || ""
-                        color: Theme.muted
-                        Layout.fillWidth: true
-                    }
-                    Bar {
-                        value: modelData.percent || 0
-                        Layout.fillWidth: true
-                        ink: Theme.amber
-                    }
-                }
-                ColumnLayout {
-                    Txt {
-                        text: modelData.reward || ""
-                        strong: true
-                        size: 19
-                        color: Theme.amber
-                    }
-                    Txt {
-                        text: modelData.deadline || ""
-                        size: 13
-                        color: Theme.muted
-                    }
-                    Txt {
-                        text: modelData.progress || ""
-                        size: 13
-                        color: Theme.muted
-                    }
-                }
-            }
-        }
-        Txt {
-            visible: section.kind === "missions" && !(section.observed.missions || []).length
-            text: section.unavailable
-            color: Theme.muted
-        }
-
-    }
-    Inset {
-        visible: ["materials","missions"].includes(section.spec.id)
-        Txt {
-            Layout.fillWidth: true
-            color: Theme.muted
-            size: 14
-            text: section.spec.id === "missions" ? "Сроки и награды берутся из игрового журнала." : "Запасы материалов берутся из последнего наблюдения игрового журнала."
         }
     }
     Inset {

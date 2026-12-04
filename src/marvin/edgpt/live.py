@@ -16,8 +16,7 @@ from .live_cards import (
     route_card,
 )
 from .player_labels import mission_goal, mission_name, name
-from .ranks import rank_name
-from .tracking import observation_id
+from .ranks import rank_badge, rank_name
 
 # Narrow the chronological scan to actions with cockpit semantics.
 ACTIONS = (
@@ -31,6 +30,8 @@ ACTIONS = (
     "FSDJump",
     "NavRoute",
     "NavRouteClear",
+    "SupercruiseEntry",
+    "SupercruiseExit",
     "CarrierJump",
     "Location",
     "Loadout",
@@ -201,9 +202,7 @@ class Cockpit:
         elif section == "routes":
             # Replacement and clearing record an end for the old revision as well.
             status = d.get("status")
-            if status != "replaced" and (
-                status != "cleared" or c["object"] == observation_id(change)
-            ):
+            if status != "replaced":
                 card = route_card(d)
         elif section == "jumps":
             if d.get("revision_id") and d.get("status") in {"en_route", "arrived"}:
@@ -213,15 +212,16 @@ class Cockpit:
                        AND json_type(details,'$.stops')='array' AND ordering<=? ORDER BY ordering DESC LIMIT 1""",
                     (*base, d["revision_id"], c["ordering"]),
                 ).fetchone()
-                if live and plan and stale_plan(db, plan[2]):
+                if live and plan and d.get("status") != "arrived" and stale_plan(db, plan[2]):
                     d = {
                         k: d[k]
                         for k in ("JumpDist", "StarSystem", "FuelLevel")
                         if k in d
                     } | {"status": "stale_plan"}
                 elif plan:
+                    if plan[0]:
+                        d["destination"] = json.loads(plan[0])
                     d.update(
-                        destination=json.loads(plan[0]) if plan[0] else None,
                         route_length_ly=plan[1],
                         stops=json.loads(plan[3]),
                     )
@@ -288,14 +288,15 @@ class Cockpit:
                         "Federation": "Федерация",
                         "CQC": "CQC",
                     }
-                    steps = [
-                        fact(names[k], rank_name(k, values[k]))
-                        for k, seq in json.loads(rank["field_sources"]).items()
+                    promoted = [
+                        k for k, seq in json.loads(rank["field_sources"]).items()
                         if k in names
                         and seq == c["revision"]
                         and type(values.get(k)) is int
                     ]
-                    if steps:
+                    if promoted:
+                        steps = [fact(names[k], rank_name(k, values[k])) for k in promoted]
+                        card.instrument.glyph = rank_badge(promoted[0], values[promoted[0]]) or card.instrument.glyph
                         card.instrument.value = steps[0]["value"]
                         card.instrument.caption = "РАНГ"
                         card.instrument.state = steps[0]["label"]
@@ -460,7 +461,7 @@ class Cockpit:
             )
         }
         route = route_card(nav["route"]) if "route" in nav else None
-        if route and stale_plan(db, nav["route"].get("route_source_seq")):
+        if route and nav["route"].get("status") not in {"arrived", "clear_pending"} and stale_plan(db, nav["route"].get("route_source_seq")):
             route = route_card({"status": "stale_plan"})
         history = []
         rows = db.execute(

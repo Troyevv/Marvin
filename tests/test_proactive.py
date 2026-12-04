@@ -169,6 +169,53 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.sink(observation).status, "duplicate")
         return Correlation(**{k: event["data"][k] for k in Correlation.model_fields})
 
+    async def test_folder_growth_requires_original_scope_through_delivery_and_research(self):
+        from types import SimpleNamespace
+        from marvin.core.modules import Registry
+        from marvin.system.file_scope import FileScope
+        from marvin.system.module import SystemDiagnostics
+        from marvin.system.file_index import FileIndex
+
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        profile = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        scopes = FileScope(profile, persist=True)
+        scope = scopes.select(root)
+        provider = SimpleNamespace(state="running", files=SimpleNamespace(scope=scopes),
+                                   jobs=SimpleNamespace(profile=profile), probe=self.probe)
+        provider.index = FileIndex(provider)
+        provider.authorize_observation = lambda kind, subject: SystemDiagnostics.authorize_observation(provider, kind, subject)
+        registry = SimpleNamespace(modules={"system":provider})
+        self.engine.source_access = lambda *args: Registry.authorize_observation(registry, *args)
+        self.access.set_grant("system_file_metadata", True)
+        await self.subscribe()
+        self.engine.configure(dict(categories=["system"]))
+        obs = self.observation(kind="system.folder_growth", subject_id=scope,
+                               facts=dict(scope_id=scope, logical_growth_bytes=600000000, interval_seconds=60.0))
+        registry.authorize_observation = self.engine.source_access
+        registry.observation_receiver = self.engine.receive
+        sink = CATALOG.events.bind("system", lambda *args: Registry.receive_observation(registry, *args))
+        receipt = sink(obs)
+        stop = asyncio.Event()
+        task = asyncio.create_task(self.engine.run(stop, None))
+        try:
+            async with asyncio.timeout(4):
+                while not self.delivered:
+                    await asyncio.sleep(.02)
+        finally:
+            stop.set()
+            self.engine.wake.set()
+            await task
+        (message,) = self.delivered
+        self.assertEqual(message["eventId"], receipt.event_id)
+        self.assertNotIn(str(root), json.dumps(message))
+        correlation = Correlation(**{k:message["data"][k] for k in Correlation.model_fields})
+        self.assertEqual(self.engine.investigate(correlation)["kind"], obs.kind)
+        scopes.revoke(scope)
+        scopes.select(root)
+        for action in (lambda: self.engine.investigate(correlation), lambda:self.engine.check_proposal(receipt.event_id), lambda:sink(obs)):
+            with self.assertRaisesRegex(ValueError, "permission_denied"):
+                action()
+
     async def test_setup_request_uses_existing_receiver_without_granting_initiative(self):
         from marvin.dot.events import NAME as REQUEST
         from marvin.dot.proactive import CONNECTION_PROMPT
@@ -218,11 +265,16 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
             ),
             3,
         )
+        self.assertEqual(self.engine.snapshot()["stats"]["research"],0)
         self.assertEqual(self.engine.investigate(c)["kind"], "codex.task_completed")
+        self.engine.investigate(c)
+        running = self.engine.snapshot()
+        self.assertEqual(running["stats"]["research"],1)
+        self.assertIsNotNone(running["history"][0]["investigated_at"])
         args = dict(
             message_id="dot-message",
             title="Анализ завершён",
-            source="Dot",
+            source="ChatGPT",
             initiative=c.model_dump(),
             rich_response={
                 "version": 1,
@@ -242,9 +294,31 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(snapshot["history"][0]["state"], "answered")
         self.assertEqual(snapshot["stats"]["messages"], 1)
         self.assertEqual(snapshot["messages"][0]["title"], "Анализ завершён")
+        self.assertEqual(snapshot["stats"]["research"], 1)
+        self.assertEqual(snapshot["history"][0]["executor_source"],"ChatGPT")
+        # Simulate a stop after Core committed but before the Dot state transition.
+        self.engine.service.store.run(lambda db: db.execute(
+            "UPDATE significant_events SET state='delivered',message_id=NULL WHERE id=?", (c.event_id,)))
+        self.engine.reconcile_messages()
+        recovered = self.engine.snapshot()
+        self.assertEqual(recovered["history"][0]["executor_source"], "ChatGPT")
+        self.assertEqual(recovered["stats"]["research"], 1)
+        report, = recovered["reports"]
+        self.assertEqual((report["event_id"],report["detail"]),(c.event_id,"Готов результат анализа."))
+        Outbox(self.core).acknowledge(report["id"])
+        self.assertEqual(self.engine.snapshot()["reports"][0]["delivery"],"displayed")
         self.engine.configure({"categories": []})
         self.assertRaises(ValueError, self.engine.investigate, c)
         self.assertFalse(self.engine.visible_categories())
+
+    async def test_source_names_do_not_establish_dot_research(self):
+        for source in ("ChatGPT","Dot"):
+            payload = dict(source=source,title="Отдельный запрос",content_markdown="Ответ пользователю")
+            from marvin.core.storage import Outbox
+            Outbox(self.core).accept("local-"+source,json.dumps(payload),lambda:None)
+        snapshot = self.engine.snapshot()
+        self.assertEqual(snapshot["stats"]["research"],0)
+        self.assertFalse(snapshot["reports"])
 
     async def test_action_requires_local_immutable_decision(self):
         c = await self.event()
@@ -352,7 +426,7 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
         )
         start = datetime.now(UTC)
 
-        def measure(position, free, historical=False):
+        def measure(position, free, historical=False, role="system"):
             observation = self.observation(
                 kind=kind.name,
                 source_event_id=str(position),
@@ -360,17 +434,20 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
                 transition="measurement",
                 observed_at=start,
                 historical=historical,
-                facts={"free_bytes": free},
+                facts={"free_bytes": free, "capacity_bytes": 100, "volume_role": role},
             )
             return self.engine.receive("system", kind, observation)
 
         with patch("marvin.dot.proactive.time.time", return_value=start.timestamp()):
-            measure(1, 9)
-            measure(2, 15)
+            for i, role in enumerate(("unknown", "service", "recovery"), -3):
+                measure(i+3, 1, role=role)
             self.assertIsNone(self.store.run(self.engine.claim, self.engine.sub))
-            measure(4, 21)
-            measure(3, 8)
-            measure(5, 8, True)
+            measure(3, 9)
+            measure(4, 15)
+            self.assertIsNone(self.store.run(self.engine.claim, self.engine.sub))
+            measure(6, 21)
+            measure(5, 8)
+            measure(7, 8, True)
             waiting = self.store.run(
                 lambda db: db.execute(
                     "SELECT transition FROM significant_events WHERE state='waiting'"
@@ -383,7 +460,7 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
                     quiet_end=(start.astimezone().hour + 1) % 24,
                 )
             )
-            measure(6, 5)
+            measure(8, 5)
             self.assertIsNone(self.store.run(self.engine.claim, self.engine.sub))
 
     async def test_changed_observation_invalidates_prepared_plan(self):

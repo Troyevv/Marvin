@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -41,7 +42,7 @@ def command(source, options):
     ], env
 
 
-async def read_lines(stream, source, rows, issues):
+async def read_lines(stream, source, rows, issues, codes=None):
     size = 0
     while line := await stream.readline():
         size += len(line)
@@ -52,6 +53,9 @@ async def read_lines(stream, source, rows, issues):
             data = json.loads(line)
             if "issue" in data:
                 issues.add(ISSUE.validate_python(data["issue"]))
+                code = data.get("native_code")
+                if codes is not None and isinstance(code, str) and len(codes) < 8 and re.fullmatch(r"0x[0-9A-F]{8}", code):
+                    codes.add(code)
                 continue
             row = ROW.validate_python({**data, "source": source})
         except (ValueError, TypeError):
@@ -64,10 +68,19 @@ async def read_lines(stream, source, rows, issues):
 
 
 async def collect(source, options, timeout=None):
-    rows, issues = [], set()
+    rows, issues, codes = [], set(), set()
     key = source.key
     if sys.platform != "win32":
         issues.add("unsupported")
+    elif key == "lhm":
+        from .sensor_client import observe
+        try:
+            page = await asyncio.to_thread(observe)
+            if page.get("issue"):
+                issues.add(ISSUE.validate_python(page["issue"]))
+            rows.extend(ROW.validate_python(dict(r, source="lhm")) for r in page.get("rows", []))
+        except (OSError, ValueError, TypeError):
+            issues.add("invalid_source_data")
     else:
         proc = None
         try:
@@ -85,7 +98,7 @@ async def collect(source, options, timeout=None):
                     creationflags=subprocess.CREATE_NO_WINDOW,
                     limit=32768,
                 )
-                await read_lines(proc.stdout, key, rows, issues)
+                await read_lines(proc.stdout, key, rows, issues, codes)
                 if "size_limit" not in issues and await proc.wait():
                     issues.add("source_unavailable")
         except TimeoutError:
@@ -155,6 +168,7 @@ async def collect(source, options, timeout=None):
     return SourceReport(
         source=key,
         coverage=source.coverage,
+        native_codes=sorted(codes),
         observed_at=observed,
         rows=count,
         issues=sorted(issues),

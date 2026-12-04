@@ -26,8 +26,8 @@ Card {
                     Txt { text: modelData.overviewLabel || modelData.label || modelData.type || ""; color: Theme.muted; size: 14; Layout.fillWidth: true }
                     Txt { text: modelData.total != null ? Theme.diskSize(modelData.used).replace(" ГБ","") + " / " + Theme.diskSize(modelData.total) : "Нет данных"; size: 14 }
                 }
-                Bar { Layout.fillWidth: true; value: modelData.percent || 0; ink: index === 0 ? "#91aaff" : "#a9a0d4" }
-                Txt { text: Theme.diskSize(modelData.free) + " свободно"; color: Theme.muted; size: 14 }
+                Bar { Layout.fillWidth: true; value: modelData.percent || 0; ink: Theme.diskInk(modelData.percent) }
+                Txt { text: [Theme.diskSize(modelData.free) + " свободно", Theme.diskWarning(modelData.percent)].filter(Boolean).join(" · "); color: Theme.muted; size: 14 }
             }
         }
     }
@@ -43,8 +43,8 @@ Card {
             anchors.rightMargin: 18
             spacing: 8
             Glyph { symbol: "lightning"; color: "#b4c3e8"; Layout.preferredWidth: 18; Layout.preferredHeight: 18 }
-            Txt { Layout.fillWidth: true; text: "Временные файлы · анализ в R3"; color: Theme.muted; size: 13 }
-            Txt { visible: diskPanel.width > 460; text: "Посмотреть план"; color: Theme.muted; size: 13 }
+            MarvinButton { Layout.fillWidth:true; text:"Открыть анализ файлов";variant:"link";onClicked:shell.go("modules","system",1) }
+
             Glyph { symbol: "caret-right"; color: Theme.muted; Layout.preferredWidth: 15; Layout.preferredHeight: 15 }
         }
     }

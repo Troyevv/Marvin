@@ -303,7 +303,7 @@ ColumnLayout {
                 Pair {
                     Layout.fillWidth: true
                     label: "Диагностические снимки"
-                    value: "Хранилище · R3"
+                    value: "История сборов System"
                 }
                 Pair {
                     Layout.fillWidth: true

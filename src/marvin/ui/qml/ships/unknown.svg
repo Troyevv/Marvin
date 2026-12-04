@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 100">
+  <title>Unknown vessel</title>
+  <polygon points="64,17 64,17 90,49 64,81 64,81 64,81 38,49 64,17" fill="#28424a" stroke="#a9dad6" stroke-width="1.25" stroke-linejoin="round"/>
+  <path d="M64 20 L59 37 L61 67 L64 77 L67 67 L69 37 Z" fill="#46646c" stroke="#8eb9bc" stroke-width=".75"/>
+  <path d="M59 37 L40 49 L61 67 M69 37 L88 49 L67 67" fill="none" stroke="#719699" stroke-width=".85"/>
+  <path d="M64 26 l-3 9 3 3 3 -3z" fill="#f3c28b"/>
+</svg>

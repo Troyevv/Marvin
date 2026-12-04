@@ -292,6 +292,53 @@ class FileTests(unittest.IsolatedAsyncioTestCase):
             if os.name != "nt":
                 self.assertEqual(path.stat().st_mode & 0o777, 0o640)
 
+    async def test_nested_grants_do_not_reauthorize_work_bound_to_a_revoked_root(self):
+        scope = self.files.scope
+        parent = scope.current()[1]
+        child = self.root / "documents"
+        child.mkdir()
+        (child / "private.txt").write_text("permission boundary")
+        nested = scope.select(str(child))
+        self.assertEqual(scope.select(str(child)), nested)
+        scan = await self.files.submit(".", "parent-job", parent)
+        op = self.plan(Change(method="delete", path="private.txt"))
+        self.ops.decide(op.plan.operation_id, op.digest, True)
+        scope.revoke(nested)
+        self.ops.execute(self.ops.get(op.plan.operation_id).task_id)
+        self.assertTrue((child / "private.txt").exists())
+        self.assertNotEqual(self.ops.get(op.plan.operation_id).state, "succeeded")
+        self.assertEqual(self.files.jobs.get(scan, remote=True)["state"], "queued")
+        new = scope.select(str(child))
+        self.assertNotEqual(nested, new)
+        scope.revoke(parent)
+        with self.assertRaisesRegex(ValueError, "permission_denied"):
+            self.files.jobs.get(scan, remote=True)
+        self.assertNotIn(scan, str(self.files.jobs.remote_page(0, 20, True)))
+        with self.assertRaisesRegex(ValueError, "permission_denied"):
+            self.files.jobs.cancel(scan, remote=True)
+        self.window.call = lambda *args: scope.revoke(new) or True
+        with self.assertRaisesRegex(ValueError, "permission_denied"):
+            await self.files.read("private.txt", 0, 4, scope_id=new)
+
+    def test_confirm_fixed_checks_the_exact_set_again_before_saving(self):
+        scope = self.files.scope
+        a, b = self.root / "a", self.root / "b"
+        a.mkdir()
+        b.mkdir()
+        before = scope.list()
+        with patch.object(scope, "fixed_disks", return_value=[str(a)]):
+            with self.assertRaisesRegex(ValueError, "stale_target"):
+                scope.confirm_fixed([str(a), str(b)])
+        self.assertEqual(scope.list(), before)
+        with patch.object(scope, "fixed_disks", return_value=[str(a), str(b)]):
+            scope.confirm_fixed([str(a), str(b)])
+        from marvin.system.file_scope import FileScope
+        restored = FileScope(self.files.jobs.profile, persist=True)
+        self.assertEqual(restored.list(), scope.list())
+        self.access.configure({"system_file_metadata"})
+        with self.assertRaisesRegex(ValueError, "permission_denied"):
+            self.plan(Change(method="delete", path="private.txt"))
+
     async def test_mcp_history_requires_current_selection(self):
         from marvin.mcp.gateway import Gateway
         from marvin.mcp import operation_tools
@@ -311,8 +358,18 @@ class FileTests(unittest.IsolatedAsyncioTestCase):
             "system_get_file_report", {"operation_id": oid}
         )
         self.assertIn("historical.txt", str(response))
-        other = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.files.scope.select(str(other))
+        from marvin.system.file_scope import FileScope
+        old_id = op.plan.selection
+        other = self.root / "nested"
+        other.mkdir()
+        nested = self.files.scope.select(str(other))
+        self.assertIn("historical.txt", str(await gateway.call_tool("system_get_file_report", {"operation_id": oid})))
+        restored = FileScope(self.files.jobs.profile, persist=True)
+        self.assertEqual(restored.current(old_id)[0],self.root)
+        self.assertEqual(restored.current(nested)[0],other)
+        self.files.scope.revoke(old_id)
+        self.assertEqual(self.files.scope.current(nested)[0],other)
+
         for tool, parameters in (
             ("system_get_file_report", {"operation_id": oid}),
             ("system_get_cleanup_targets", {"operation_id": oid}),
@@ -782,8 +839,9 @@ class FileTests(unittest.IsolatedAsyncioTestCase):
                 db.execute("INSERT INTO marker_recovery VALUES('fixture','hash','A',1)")
             with closing(Store(path, "system")) as upgraded:
                 self.assertEqual(
-                    upgraded.db.execute("PRAGMA user_version").fetchone()[0], 6
+                    upgraded.db.execute("PRAGMA user_version").fetchone()[0], len(SYSTEM_SCHEMA[1])
                 )
+                self.assertEqual(upgraded.db.execute("SELECT count(*) FROM process_minutes").fetchone()[0], 0)
                 self.assertEqual(
                     upgraded.db.execute("SELECT slot FROM marker_recovery").fetchone()[
                         0

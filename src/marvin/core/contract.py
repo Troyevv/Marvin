@@ -32,6 +32,7 @@ class Manifest:
     builtin: bool = False
     default_enabled: bool = True
     event_kinds: tuple[EventKind, ...] = ()
+    auxiliary_databases: tuple[tuple[str, int, int], ...] = ()
 
 
 class Catalog:
@@ -41,6 +42,7 @@ class Catalog:
         self.permissions = {}
         self.bindings = {}
         self.schemas = {}
+        self.auxiliary_databases = {}
         application_ids = set()
         tools = set()
         for module in manifests:
@@ -48,12 +50,21 @@ class Catalog:
                     or type(module.version) is not int or module.version < 1
                     or not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", module.name)):
                 raise ValueError(f"invalid_module: {module.name}")
+            if module.name in self.auxiliary_databases:
+                raise ValueError(f"duplicate_store: {module.name}")
             if module.schema:
                 application_id, migrations = module.schema
                 if application_id in application_ids or not migrations:
                     raise ValueError(f"invalid_schema: {module.name}")
                 application_ids.add(application_id)
                 self.schemas[module.name] = module.schema
+            for name, identity, version in module.auxiliary_databases:
+                if (not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", name) or name in self.modules
+                        or name == module.name or name in self.auxiliary_databases or identity in application_ids
+                        or type(identity) is not int or not 0 < identity <= 2**31-1 or type(version) is not int or version < 1):
+                    raise ValueError(f"invalid_auxiliary_database: {name}")
+                self.auxiliary_databases[name] = (identity, version)
+                application_ids.add(identity)
             for tool in module.tools:
                 if tool in tools:
                     raise ValueError(f"duplicate_tool: {tool}")

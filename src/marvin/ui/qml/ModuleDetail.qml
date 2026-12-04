@@ -5,7 +5,7 @@ import "ModulePages.js" as Pages
 ColumnLayout {
     id: detail
     objectName: "moduleDetail"
-    spacing: 24
+    spacing: ed ? 12 : 24
     readonly property var m: shell.modules.find(item => item.name === shell.moduleId) || ({})
     readonly property bool system: shell.moduleId === "system"
     readonly property bool ed: shell.moduleId === "edgpt"
@@ -24,10 +24,38 @@ ColumnLayout {
     property string selectedDisk: ""
     readonly property var disks: panel.hardware.disks || []
     readonly property string drive: disks.some(d => d.path === selectedDisk) ? selectedDisk : (disks[0]?.path || "")
+    readonly property bool canReadGame: ed && m.state === "running" && panel.grants.some(g=>g.name==="edgpt_game" && g.enabled)
+    readonly property string gameRevision: ed ? JSON.stringify([m.collector?.projection_revision, m.game_running]) : ""
+    readonly property bool canReadTab: tab === 5 ? ed : canReadGame
+    readonly property string sourceStamp: tab === 5 ? JSON.stringify([m.state,m.collector?.revision,m.collector?.done,m.collector?.total,m.collector?.scan_time,m.collector?.error,m.collector?.directory_error]) : ""
+    onSourceStampChanged: if(visible && ed && tab===5 && !projectionTicket) updateProjection.restart()
+    property double displayTime: Date.now()
+    Timer {
+        interval: 15000; repeat: true; running: detail.visible && detail.ed && detail.projection.state === "ready" && !detail.projection.last_known
+        onTriggered: detail.displayTime = Date.now()
+    }
+    property int gameOffset: 0
+    property int period: 7
+    property string materialQuery: ""
+    property string materialType: ""
+    property var projection: ({})
+    property string projectionTicket: ""
+    function readGame() {
+        if (!canReadTab || !visible || tab>5) return
+        projectionTicket=panel.inspectPage("game_projection",{tab:tab,offset:gameOffset,period:period,query:materialQuery,material_type:materialType})
+    }
+    function resetGame() { projectionTicket="";projection=({});gameOffset=0;updateProjection.restart() }
+    onTabChanged: { materialQuery=""; materialType=""; resetGame() }
+    onCanReadGameChanged: resetGame()
+    onGameRevisionChanged: if(canReadGame && visible && tab<5) updateProjection.restart()
+    onVisibleChanged: if(visible) updateProjection.restart()
+    Timer {id:updateProjection;interval:120;onTriggered:detail.readGame()}
+    Connections {target:panel; function onInspectionReady(id,result){
+        if(id===detail.projectionTicket && detail.canReadTab){detail.projectionTicket="";detail.projection=result}
+    }}
     function observation(key) {
-        if (m.sections?.[key] !== undefined)
-            return m.sections[key];
-        return Pages.measurement(key, panel.hardware, m, disks, drive, panel.state);
+        if(ed) return projection.sections?.[key] || ({})
+        return Pages.measurement(key,panel.hardware,m,disks,drive,panel.state)
     }
     MarvinButton {
         text: "Все модули"
@@ -87,14 +115,68 @@ ColumnLayout {
         selected: detail.drive
         onChoose: path => detail.selectedDisk = path
     }
-    StorageAnalysis {
-        visible: detail.system && detail.tab === 1
+    readonly property var categories: [["hardware","resources","gpu","temperatures"],["files","storage"],["processes"],["startup"],["services","scheduler"],["applications"],["adapters","connections","reachability"],["events"]]
+    readonly property var names: ({startup:"При входе в Windows",hardware:"Конфигурация",resources:"Ресурсы",gpu:"Графика",temperatures:"Датчики",files:"Анализ файлов",storage:"Накопители",processes:"Диагностика процессов",services:"Службы",scheduler:"Планировщик",applications:"Источники установки",adapters:"Адаптеры",connections:"Соединения",reachability:"Доступность сети",events:"Журнал System"})
+    property int categoryIndex: 0
+    readonly property var availableCategories: categories[tab] || []
+    readonly property string activeCategory: availableCategories[categoryIndex] || availableCategories[0] || ""
+    Connections {target:detail;function onTabChanged(){detail.categoryIndex=0}}
+    readonly property bool lifecycleTab: system && (tab === 2 || tab === 5)
+    Loader {
+        active: detail.lifecycleTab
+        visible: active
         Layout.fillWidth: true
-        volume: detail.volume
-        observation: detail.m.sections?.analyses?.[detail.drive] || ({})
+        sourceComponent: LifecyclePage { processes: detail.tab === 2; running: detail.m.state === "running" }
+    }
+    Loader {
+        active: detail.system && detail.tab === 2 && detail.m.state === "running"
+        visible: active; Layout.fillWidth: true
+        sourceComponent: MonitorHistory {}
+    }
+    GridLayout {
+        visible: detail.system && detail.tab === 0 && detail.m.state === "running"
+        Layout.fillWidth: true; columns: width < 610 ? 1 : 3; uniformCellWidths: true
+        Repeater { model: parent.visible ? 3 : 0
+            MetricCard { Layout.fillWidth: true; spark: true }
+        }
+    }
+    Tabs {visible:detail.system && detail.availableCategories.length>1;Layout.fillWidth:true
+        labels:detail.availableCategories.map(k=>detail.names[k]);selected:detail.categoryIndex;onPick:index=>detail.categoryIndex=index}
+    Loader {
+        active:detail.system && !!detail.activeCategory; visible:active;Layout.fillWidth:true
+        sourceComponent:InspectionPage {objectName:files?"section-storage":"section-"+category;category:detail.activeCategory;title:detail.names[category]||"";
+            drive:detail.drive;scopes:detail.m.file_scopes||[];running:detail.m.state==="running"}
+    }
+    Loader {
+        active: detail.system && detail.tab === 0 && detail.m.state === "running"
+        visible: active; Layout.fillWidth: true; sourceComponent: MonitorSettings {}
+    }
+    Notice {
+        visible:detail.ed && detail.tab<5;Layout.fillWidth:true
+        message: !detail.canReadGame ? "Для игровых проекций включите EDGPT и разрешите чтение игровых данных." :
+            detail.projection.error ? Theme.error(detail.projection.error) : detail.projection.state==="empty" ? "Архив ещё не содержит сессии командира. Проверьте папку в источниках." :
+            detail.projection.state==="ready" ? (detail.projection.last_known?"Последнее известное состояние":"Наблюдаемая сессия")+" · "+Theme.observationTime(detail.projection.observed_at) : "Чтение игровых проекций…"
+    }
+    Loader {
+        Layout.fillWidth: true
+        active: detail.ed && detail.tab === 1 && detail.canReadGame && detail.projection.state === "ready"
+        visible: active
+        sourceComponent: ShipCard { ship: detail.observation("loadout") }
+    }
+    Loader {
+        Layout.fillWidth: true; active: detail.ed && detail.tab === 1 && detail.canReadGame; visible: active
+        sourceComponent: ShipEquipment { groups: detail.observation("modules").groups || [] }
+    }
+    Loader {
+        Layout.fillWidth: true; active: detail.ed && detail.tab === 3 && detail.canReadGame; visible: active
+        sourceComponent: MissionDeck { missions: detail.observation("missions").missions || []; displayTime: detail.displayTime }
+    }
+    RowLayout {visible:detail.ed && detail.tab===4;Layout.fillWidth:true
+        Txt {text:"Период";color:Theme.muted}
+        Choice {model:["7 дней","30 дней","Вся история"];currentIndex:[7,30,0].indexOf(detail.period);onActivated:index=>{detail.period=[7,30,0][index];detail.gameOffset=0;detail.readGame()}}
     }
     Repeater {
-        model: (system || ed) && !(ed && tab >= 5) ? Pages.groups(shell.moduleId, detail.tab) : []
+        model: (ed && tab<5) ? Pages.groups(shell.moduleId, detail.tab) : []
         GridLayout {
             required property var modelData
             Layout.fillWidth: true
@@ -107,21 +189,41 @@ ColumnLayout {
                 ProviderSection {
                     required property var modelData
                     Layout.fillWidth: true
-                    Layout.fillHeight: true
+                    Layout.alignment: Qt.AlignTop
                     spec: modelData
                     observation: detail.observation(spec.id)
                     moduleEnabled: detail.ed ? !!detail.m.collecting : detail.m.state === "running"
-                    stage: detail.ed ? "R2" : "R3"
+                    stage: ""
+                    onFilterMaterials: (query, category) => {
+                        detail.materialQuery=query
+                        detail.materialType=["","Raw","Manufactured","Encoded"][category] || ""
+                        detail.gameOffset=0
+                        updateProjection.restart()
+                    }
                     onOpenTab: index => detail.tab = index
                 }
             }
         }
     }
     Loader {
+        Layout.fillWidth: true
+        active: detail.ed && detail.tab === 0 && detail.canReadGame && detail.projection.state === "ready"
+        visible: active
+        sourceComponent: CommanderProfile { profile: detail.observation("commander") }
+    }
+    Loader {
+        Layout.fillWidth: true; active: detail.ed && detail.tab === 4 && detail.canReadGame; visible: active
+        sourceComponent: FlightSessions { rows: detail.observation("sessions").chart || []; activity: detail.observation("sessions").activity || [] }
+    }
+    RowLayout {visible:detail.ed && detail.tab<5 && (detail.gameOffset>0 || detail.projection.next_offset!=null)
+        MarvinButton {text:"Назад";enabled:detail.gameOffset>0;onClicked:{detail.gameOffset=Math.max(0,detail.gameOffset-20);detail.readGame()}}
+        MarvinButton {text:"Далее";enabled:detail.projection.next_offset!=null;onClicked:{detail.gameOffset=detail.projection.next_offset;detail.readGame()}}
+    }
+    Loader {
         active: detail.ed && detail.tab === 5
         visible: active
         Layout.fillWidth: true
-        sourceComponent: EdSources { module: detail.m }
+        sourceComponent: EdSources { module: detail.m; stats:detail.projection.stats || ({}) }
     }
     Loader {
         active: detail.ed && detail.tab === 7
@@ -132,7 +234,7 @@ ColumnLayout {
     Notebook {
         visible: detail.ed && detail.tab === 6
         Layout.fillWidth: true
-        entries: detail.m.sections?.notebook?.cards || []
+        entries: []
     }
     Loader {
         active: shell.moduleId === "codex"

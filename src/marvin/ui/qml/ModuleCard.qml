@@ -11,7 +11,7 @@ Card {
     readonly property var indicators: module.name === "system" ?
         [["CPU",Theme.metric(panel.hardware.cpu)+(panel.hardware.cpu == null ? "" : "%")],["RAM",panel.hardware.ramUsed == null ? "—" : Theme.gb(panel.hardware.ramUsed)+" ГБ"],["Диски",panel.hardware.disks?.length ?? "—"]]
         : module.name === "edgpt" ?
-          [["Корабль",module.sections?.ship?.value || "—"],["Система",module.sections?.location?.value || "—"],["Источник",module.source_available ? "Доступен" : "Нет данных"]]
+          [["Импортировано",module.collector?.done ?? "—"],["Журналы",module.collector?.total ?? "—"],["Источник",module.source_available ? "Доступен" : "Нет данных"]]
         : module.name === "desktop" ? [["Снимки",panel.grants.some(g=>g.name==="desktop_capture" && g.enabled) ? "Разрешены" : "Закрыты"],["Окна",panel.desktopInventoryState === "ready" ? panel.desktopTargets.filter(t=>t.kind==="window").length : "—"]] : []
     spacing:catalog ? 18 : 12
     pad:catalog ? 20 : 16

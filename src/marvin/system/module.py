@@ -34,22 +34,41 @@ class SystemDiagnostics(System):
         self.jobs, self.bus, self.probe = context.jobs, context.bus, context.probe
         if self.jobs and self.probe:
             from .file_service import Files
+            from .monitor import Monitor
+            from .sensor_package import SensorPackage
+            self.monitor = Monitor(self)
+            self.sensor_package = SensorPackage(self)
+            from .lifecycle import Lifecycle
             self.files = Files(self)
+            from .file_index import FileIndex
+            self.index = FileIndex(self)
+            self.lifecycle = Lifecycle(self)
             self.jobs.register_handler(KIND, self.execute)
 
     def health(self):
         status = super().health()
         if hasattr(self, "files"):
             status["file_folder"] = str(self.files.scope.root or "")
+            status["file_scopes"] = self.files.scope.list()
+            status["file_scope_error"] = self.files.scope.load_error
         return status
 
     async def start(self):
         await super().start()
+        if hasattr(self, "monitor"):
+            self.loop = asyncio.get_running_loop()
+            self.monitor.start()
+            self.index.start()
         if self.probe and self.delivery is None and self.publish_observation:
             self.changed.set()
             self.delivery = asyncio.create_task(self.deliver_observations())
 
     async def stop(self):
+        if hasattr(self, "monitor"):
+            await self.index.stop()
+            await self.monitor.stop()
+            if self.sensor_package.task:
+                await self.sensor_package.task
         await super().stop()
         self.changed.set()
         if self.delivery:
@@ -58,13 +77,19 @@ class SystemDiagnostics(System):
         if self.jobs and self.probe:
             await asyncio.to_thread(self.jobs.cancel_provider, KIND)
             await asyncio.to_thread(self.jobs.cancel_provider, "system_disk_scan")
-            self.files.scope.select(None)
+            await self.lifecycle.stop()
 
     async def deliver_observations(self):
         def publish(item):
             if datetime.now(UTC) >= item.expires_at:
                 raise ValueError("expired")
-            self.check("events" if item.kind == "system.log_error" else "storage")
+            kind = next(k for k in self.manifest.event_kinds if k.name == item.kind)
+            if kind.scoped:
+                try:
+                    self.authorize_observation(kind.name, item.subject_id)
+                except (ValueError, OSError):
+                    raise ValueError("expired") from None
+            self.probe.check(kind.read_permission)
             return self.publish_observation(item)
 
         while self.state == "running":
@@ -94,6 +119,33 @@ class SystemDiagnostics(System):
             if self.state == "running":
                 await self.changed.wait()
 
+    def authorize_observation(self, kind, scope):
+        if kind != "system.folder_growth":
+            raise ValueError("permission_denied")
+        self.index.permit(scope)
+        try:
+            with self.files.scope.pinned(".", scope, directory=True):
+                self.index.permit(scope)
+        except (OSError, ValueError):
+            raise ValueError("permission_denied") from None
+
+    def record_folder_growth(self, token, epoch, delta, interval):
+        from datetime import timedelta
+        from marvin.core.observations import Observation, enqueue
+
+        at = datetime.now(UTC)
+        pos = int(at.timestamp()*1_000_000)
+        observation = Observation(schema_version=1, source_event_id=f"{token}.{pos}", kind="system.folder_growth",
+            subject_id=token, position=pos, observed_at=at, expires_at=at+timedelta(minutes=10), transition="point",
+            historical=False, facts=dict(scope_id=token, logical_growth_bytes=delta, interval_seconds=interval))
+        def save(db):
+            self.index.permit(token, epoch)
+            db.execute("BEGIN IMMEDIATE")
+            enqueue(db, observation)
+            self.index.permit(token, epoch)
+        self.store.run(save)
+        self.loop.call_soon_threadsafe(self.changed.set)
+
     def register_tools(self, gateway):
         if self.probe and self.jobs:
             from .tools import register
@@ -101,8 +153,13 @@ class SystemDiagnostics(System):
             from .file_tools import register as register_files
             register(gateway, self)
             register_files(gateway, self.files)
+            from .lifecycle_tools import register as register_lifecycle
+            register_lifecycle(gateway, self.lifecycle)
+            from .monitor_tools import register as register_monitor
+            register_monitor(gateway,self)
 
     def bind_operations(self, ops):
+        ops.register_provider("application_lifecycle", self.lifecycle)
         ops.register_provider("file_changes", self.files.operations)
 
     def check(self, category, epoch=None):

@@ -118,7 +118,9 @@ ROUTE = {
     "plotted": "Маршрут проложен",
     "unverified_origin": "Начало маршрута не подтверждено",
     "cleared": "Маршрут отменён",
-    "arrived": "Прибытие",
+    "arrived": "Конечная точка достигнута",
+    "clear_pending": "Маршрут очищен · ожидается исход полёта",
+    "jump_interrupted": "Прыжок прерван",
     "en_route": "На маршруте",
     "off_route": "Отклонение от маршрута",
     "relocated": "Маршрут прерван перемещением",
@@ -285,7 +287,10 @@ def route_card(data, jump=False):
                 ),
             ]
         )
-    if dest and jump:
+    if status == "arrived":
+        title = ROUTE[status]
+        detail = system or dest
+    elif dest and jump:
         detail += " · " + dest
     if data.get("route_length_ly") is not None:
         facts.append(fact("Длина плана", number(data["route_length_ly"], " св. л.")))
@@ -327,7 +332,7 @@ def route_card(data, jump=False):
             telemetry.append(fact(name, number(data[key], suffix)))
     hud = Instrument(
         "route",
-        "rocket-launch",
+        "flag" if status == "arrived" else "rocket-launch",
         "ПРЫЖОК" if total is not None else "ДАЛЬНОСТЬ" if jump else "",
         metric,
         unit,
@@ -336,7 +341,7 @@ def route_card(data, jump=False):
         telemetry,
         route_nodes(data.get("stops"), current),
     )
-    if data.get("remaining_jumps") is not None:
+    if data.get("remaining_jumps") is not None and status != "arrived":
         hud.state += " · осталось " + number(data["remaining_jumps"])
     hud.destination = dest
     return Card("navigation", title, detail, facts, current, total, 2, hud)

@@ -65,10 +65,24 @@ def read(path):
     return json.loads(path.read_bytes())
 
 
+# The optional viewer only consumes milestones. Closing it cannot affect Velopack.
+_progress = None
+
+
+def show_phase(phase):
+    if _progress is not None:
+        try:
+            _progress.stdin.write((phase + "\n").encode("ascii"))
+            _progress.stdin.flush()
+        except (OSError, ValueError):
+            pass
+
+
 def record(phase, **fields):
     state = read(JOURNAL)
     state.update(fields, phase=phase)
     write(JOURNAL, state)
+    show_phase(phase)
     return state
 
 
@@ -115,6 +129,17 @@ def size(root, **kwargs):
     return sum(p.stat().st_size for p in files(root, **kwargs))
 
 
+def check_auxiliary_database(path, db):
+    from marvin.core.catalog import CATALOG
+    expected = CATALOG.auxiliary_databases.get(path.stem)
+    if expected is None:
+        raise UpdateError(f"Неизвестная база {path.name}")
+    identity = db.execute("PRAGMA application_id").fetchone()[0]
+    version = db.execute("PRAGMA user_version").fetchone()[0]
+    if (identity, version) != expected:
+        raise UpdateError(f"Несовместимая база {path.name}")
+
+
 def duplicate_profile(source, target):
     ordinary(source)
     if (source / "backups").exists():
@@ -132,9 +157,9 @@ def duplicate_profile(source, target):
         if path.name.endswith(("-wal", "-shm", "-journal")) and path.name.rsplit("-", 1)[0].endswith(".sqlite"):
             continue
         if path.suffix == ".sqlite":
-            if path.parent == source and path.stem not in SCHEMAS:
-                raise UpdateError(f"Неизвестная база {path.name}")
             with closing(sql.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+                if path.parent == source and path.stem not in SCHEMAS:
+                    check_auxiliary_database(path, db)
                 snapshot(db, dest)
         elif path == source / "access-policy.json":
             # PolicyFiles binds permanent grants to this file's identity. Its only writer
@@ -213,7 +238,8 @@ def migrate(profile):
     PolicyFiles(profile / "access-policy.json", CATALOG.bindings)
     for path in profile.glob("*.sqlite"):
         if path.stem not in SCHEMAS:
-            raise UpdateError(f"У сборки отсутствует владелец {path.name}")
+            with closing(sql.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+                check_auxiliary_database(path, db)
     for name in SCHEMAS:
         with closing(Store(profile, name, migration_backup=False)) as store:
             store.verify()
@@ -554,6 +580,7 @@ def execute(txn, state):
     replace_engine(txn / "new-update.exe")
     if current_version() != release.version:
         raise UpdateError("Установлена неожиданная версия")
+    show_phase("migrate")
     previous_databases = database_files(txn / "stage")
     subprocess.run([str(CURRENT / "python/python.exe"), "-I", "-m", "marvin.updates.transaction", "migrate", str(txn / "stage")],
                    check=True, creationflags=CREATE_FLAGS)
@@ -642,13 +669,23 @@ def worker():
         txn = WORK / state["id"]
         if txn.resolve() != Path(sys.executable).resolve().parents[2]:
             raise UpdateError("Несовместимый координатор восстановления")
+        global _progress
+        try:
+            preferences = PROFILE / "appearance.json"
+            theme = "covas" if preferences.exists() and read(preferences).get("assistant") == "covas" else "marvin"
+            phase = state["phase"] if state["phase"] in {"waiting", "commit"} else "recovery"
+            _progress = subprocess.Popen([str(Path(sys.executable).with_name("python.exe")), "-I", "-m",
+                                          "marvin.updates.progress", theme, phase], stdin=subprocess.PIPE, cwd=WORK, creationflags=CREATE_FLAGS)
+        except (OSError, ValueError, AttributeError):
+            _progress = None
         try:
             if state["phase"] == "waiting":
                 execute(txn, state)
             if read(JOURNAL)["phase"] == "commit":
                 finish_commit(txn, state)
                 if state["phase"] == "commit":
-                    subprocess.Popen([str(CURRENT / "Marvin.exe"), "--port", str(state["port"])], cwd=ROOT)
+                    subprocess.Popen([str(CURRENT / "Marvin.exe"), "--port", str(state["port"])], cwd=ROOT,
+                                     env={**os.environ, "MARVIN_UPDATE_RETURN": "committed"})
                 return
         except Exception as error:
             write(WORK / "error.json", dict(message=str(error)))
@@ -657,9 +694,17 @@ def worker():
         if PROFILE.exists():
             with lock_profile():
                 pass
+        show_phase("recovery")
         rollback(txn, state)
-        subprocess.Popen([str(CURRENT / "Marvin.exe"), "--port", str(state["port"])], cwd=ROOT)
+        subprocess.Popen([str(CURRENT / "Marvin.exe"), "--port", str(state["port"])], cwd=ROOT,
+                         env={**os.environ, "MARVIN_UPDATE_RETURN": "recovered"})
     finally:
+        if _progress:
+            try:
+                _progress.stdin.close()
+            except OSError:
+                pass
+            _progress = None
         lock.unlock()
 
 

@@ -52,6 +52,7 @@ class EventKind:
     read_permission: str
     transitions: tuple[Transition, ...]
     facts: type[Facts]
+    scoped: bool = False
 
 
 class Receipt(BaseModel):

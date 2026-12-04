@@ -520,449 +520,8 @@
   },
   "dot_publish_briefing": {
     "input": {
-      "$defs": {
-        "Card": {
-          "additionalProperties": false,
-          "properties": {
-            "category": {
-              "enum": [
-                "calendar",
-                "system",
-                "projects",
-                "edgpt",
-                "news",
-                "tasks",
-                "recommendations"
-              ],
-              "title": "Category",
-              "type": "string"
-            },
-            "title": {
-              "maxLength": 100,
-              "minLength": 1,
-              "title": "Title",
-              "type": "string"
-            },
-            "text": {
-              "maxLength": 650,
-              "minLength": 1,
-              "title": "Text",
-              "type": "string"
-            },
-            "provenance": {
-              "maxLength": 100,
-              "minLength": 1,
-              "title": "Provenance",
-              "type": "string"
-            },
-            "observed_at": {
-              "anyOf": [
-                {
-                  "format": "date-time",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Observed At"
-            },
-            "severity": {
-              "default": "info",
-              "enum": [
-                "info",
-                "warning",
-                "critical"
-              ],
-              "title": "Severity",
-              "type": "string"
-            },
-            "availability": {
-              "default": "available",
-              "enum": [
-                "available",
-                "last_known",
-                "unavailable"
-              ],
-              "title": "Availability",
-              "type": "string"
-            },
-            "fresh_for_seconds": {
-              "default": 3600,
-              "maximum": 86400,
-              "minimum": 1,
-              "title": "Fresh For Seconds",
-              "type": "integer"
-            },
-            "rich_response": {
-              "anyOf": [
-                {
-                  "$ref": "#/$defs/RichResponse"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "default": null
-            },
-            "links": {
-              "items": {
-                "$ref": "#/$defs/SourceLink"
-              },
-              "maxItems": 8,
-              "title": "Links",
-              "type": "array"
-            },
-            "event_ids": {
-              "items": {
-                "pattern": "^[A-Za-z0-9_-]{1,80}$",
-                "type": "string"
-              },
-              "maxItems": 32,
-              "title": "Event Ids",
-              "type": "array"
-            }
-          },
-          "required": [
-            "category",
-            "title",
-            "text",
-            "provenance",
-            "observed_at"
-          ],
-          "title": "Card",
-          "type": "object"
-        },
-        "Chart": {
-          "additionalProperties": false,
-          "properties": {
-            "type": {
-              "const": "chart",
-              "title": "Type",
-              "type": "string"
-            },
-            "kind": {
-              "enum": [
-                "line",
-                "bar",
-                "horizontal",
-                "donut"
-              ],
-              "title": "Kind",
-              "type": "string"
-            },
-            "title": {
-              "maxLength": 120,
-              "minLength": 1,
-              "title": "Title",
-              "type": "string"
-            },
-            "unit": {
-              "default": "",
-              "maxLength": 24,
-              "title": "Unit",
-              "type": "string"
-            },
-            "labels": {
-              "items": {
-                "maxLength": 120,
-                "minLength": 1,
-                "type": "string"
-              },
-              "maxItems": 160,
-              "minItems": 1,
-              "title": "Labels",
-              "type": "array"
-            },
-            "series": {
-              "items": {
-                "$ref": "#/$defs/Series"
-              },
-              "maxItems": 6,
-              "minItems": 1,
-              "title": "Series",
-              "type": "array"
-            }
-          },
-          "required": [
-            "type",
-            "kind",
-            "title",
-            "labels",
-            "series"
-          ],
-          "title": "Chart",
-          "type": "object"
-        },
-        "Code": {
-          "additionalProperties": false,
-          "properties": {
-            "type": {
-              "const": "code",
-              "title": "Type",
-              "type": "string"
-            },
-            "language": {
-              "default": "",
-              "maxLength": 32,
-              "title": "Language",
-              "type": "string"
-            },
-            "text": {
-              "maxLength": 4096,
-              "title": "Text",
-              "type": "string"
-            }
-          },
-          "required": [
-            "type",
-            "text"
-          ],
-          "title": "Code",
-          "type": "object"
-        },
-        "Comparison": {
-          "additionalProperties": false,
-          "properties": {
-            "type": {
-              "const": "comparison",
-              "title": "Type",
-              "type": "string"
-            },
-            "label": {
-              "maxLength": 120,
-              "minLength": 1,
-              "title": "Label",
-              "type": "string"
-            },
-            "before": {
-              "anyOf": [
-                {
-                  "maxLength": 512,
-                  "type": "string"
-                },
-                {
-                  "maximum": 1000000000000000.0,
-                  "minimum": -1000000000000000.0,
-                  "type": "number"
-                }
-              ],
-              "title": "Before"
-            },
-            "after": {
-              "anyOf": [
-                {
-                  "maxLength": 512,
-                  "type": "string"
-                },
-                {
-                  "maximum": 1000000000000000.0,
-                  "minimum": -1000000000000000.0,
-                  "type": "number"
-                }
-              ],
-              "title": "After"
-            },
-            "unit": {
-              "default": "",
-              "maxLength": 24,
-              "title": "Unit",
-              "type": "string"
-            }
-          },
-          "required": [
-            "type",
-            "label",
-            "before",
-            "after"
-          ],
-          "title": "Comparison",
-          "type": "object"
-        },
-        "Correlation": {
-          "additionalProperties": false,
-          "properties": {
-            "request_id": {
-              "pattern": "^[A-Za-z0-9_-]{1,80}$",
-              "title": "Request Id",
-              "type": "string"
-            },
-            "device_id": {
-              "pattern": "^[A-Za-z0-9_-]{1,80}$",
-              "title": "Device Id",
-              "type": "string"
-            },
-            "reply_token": {
-              "pattern": "^[a-f0-9]{64}$",
-              "title": "Reply Token",
-              "type": "string"
-            }
-          },
-          "required": [
-            "request_id",
-            "device_id",
-            "reply_token"
-          ],
-          "title": "Correlation",
-          "type": "object"
-        },
-        "Divider": {
-          "additionalProperties": false,
-          "properties": {
-            "type": {
-              "const": "divider",
-              "title": "Type",
-              "type": "string"
-            }
-          },
-          "required": [
-            "type"
-          ],
-          "title": "Divider",
-          "type": "object"
-        },
-        "Heading": {
-          "additionalProperties": false,
-          "properties": {
-            "type": {
-              "const": "heading",
-              "title": "Type",
-              "type": "string"
-            },
-            "text": {
-              "maxLength": 120,
-              "minLength": 1,
-              "title": "Text",
-              "type": "string"
-            },
-            "level": {
-              "default": 2,
-              "maximum": 3,
-              "minimum": 1,
-              "title": "Level",
-              "type": "integer"
-            }
-          },
-          "required": [
-            "type",
-            "text"
-          ],
-          "title": "Heading",
-          "type": "object"
-        },
-        "Markdown": {
-          "additionalProperties": false,
-          "properties": {
-            "type": {
-              "const": "markdown",
-              "title": "Type",
-              "type": "string"
-            },
-            "text": {
-              "maxLength": 4096,
-              "title": "Text",
-              "type": "string"
-            }
-          },
-          "required": [
-            "type",
-            "text"
-          ],
-          "title": "Markdown",
-          "type": "object"
-        },
-        "Metric": {
-          "additionalProperties": false,
-          "properties": {
-            "label": {
-              "maxLength": 120,
-              "minLength": 1,
-              "title": "Label",
-              "type": "string"
-            },
-            "value": {
-              "anyOf": [
-                {
-                  "maxLength": 512,
-                  "type": "string"
-                },
-                {
-                  "maximum": 1000000000000000.0,
-                  "minimum": -1000000000000000.0,
-                  "type": "number"
-                }
-              ],
-              "title": "Value"
-            },
-            "unit": {
-              "default": "",
-              "maxLength": 24,
-              "title": "Unit",
-              "type": "string"
-            }
-          },
-          "required": [
-            "label",
-            "value"
-          ],
-          "title": "Metric",
-          "type": "object"
-        },
-        "Metrics": {
-          "additionalProperties": false,
-          "properties": {
-            "type": {
-              "const": "metrics",
-              "title": "Type",
-              "type": "string"
-            },
-            "items": {
-              "items": {
-                "$ref": "#/$defs/Metric"
-              },
-              "maxItems": 8,
-              "minItems": 1,
-              "title": "Items",
-              "type": "array"
-            }
-          },
-          "required": [
-            "type",
-            "items"
-          ],
-          "title": "Metrics",
-          "type": "object"
-        },
-        "Progress": {
-          "additionalProperties": false,
-          "properties": {
-            "type": {
-              "const": "progress",
-              "title": "Type",
-              "type": "string"
-            },
-            "label": {
-              "maxLength": 120,
-              "minLength": 1,
-              "title": "Label",
-              "type": "string"
-            },
-            "value": {
-              "maximum": 100,
-              "minimum": 0,
-              "title": "Value",
-              "type": "number"
-            }
-          },
-          "required": [
-            "type",
-            "label",
-            "value"
-          ],
-          "title": "Progress",
-          "type": "object"
-        },
-        "Report": {
+      "properties": {
+        "report": {
           "additionalProperties": false,
           "properties": {
             "version": {
@@ -992,7 +551,631 @@
             },
             "cards": {
               "items": {
-                "$ref": "#/$defs/Card"
+                "additionalProperties": false,
+                "properties": {
+                  "category": {
+                    "enum": [
+                      "calendar",
+                      "system",
+                      "projects",
+                      "edgpt",
+                      "news",
+                      "tasks",
+                      "recommendations"
+                    ],
+                    "title": "Category",
+                    "type": "string"
+                  },
+                  "title": {
+                    "maxLength": 100,
+                    "minLength": 1,
+                    "title": "Title",
+                    "type": "string"
+                  },
+                  "text": {
+                    "maxLength": 650,
+                    "minLength": 1,
+                    "title": "Text",
+                    "type": "string"
+                  },
+                  "provenance": {
+                    "maxLength": 100,
+                    "minLength": 1,
+                    "title": "Provenance",
+                    "type": "string"
+                  },
+                  "observed_at": {
+                    "anyOf": [
+                      {
+                        "format": "date-time",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Observed At"
+                  },
+                  "severity": {
+                    "default": "info",
+                    "enum": [
+                      "info",
+                      "warning",
+                      "critical"
+                    ],
+                    "title": "Severity",
+                    "type": "string"
+                  },
+                  "availability": {
+                    "default": "available",
+                    "enum": [
+                      "available",
+                      "last_known",
+                      "unavailable"
+                    ],
+                    "title": "Availability",
+                    "type": "string"
+                  },
+                  "fresh_for_seconds": {
+                    "default": 3600,
+                    "maximum": 86400,
+                    "minimum": 1,
+                    "title": "Fresh For Seconds",
+                    "type": "integer"
+                  },
+                  "rich_response": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "version": {
+                            "const": 1,
+                            "title": "Version",
+                            "type": "integer"
+                          },
+                          "blocks": {
+                            "items": {
+                              "oneOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "type": {
+                                      "const": "markdown",
+                                      "title": "Type",
+                                      "type": "string"
+                                    },
+                                    "text": {
+                                      "maxLength": 4096,
+                                      "title": "Text",
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "type",
+                                    "text"
+                                  ],
+                                  "title": "Markdown",
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "type": {
+                                      "const": "heading",
+                                      "title": "Type",
+                                      "type": "string"
+                                    },
+                                    "text": {
+                                      "maxLength": 120,
+                                      "minLength": 1,
+                                      "title": "Text",
+                                      "type": "string"
+                                    },
+                                    "level": {
+                                      "default": 2,
+                                      "maximum": 3,
+                                      "minimum": 1,
+                                      "title": "Level",
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "required": [
+                                    "type",
+                                    "text"
+                                  ],
+                                  "title": "Heading",
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "type": {
+                                      "const": "metrics",
+                                      "title": "Type",
+                                      "type": "string"
+                                    },
+                                    "items": {
+                                      "items": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "label": {
+                                            "maxLength": 120,
+                                            "minLength": 1,
+                                            "title": "Label",
+                                            "type": "string"
+                                          },
+                                          "value": {
+                                            "anyOf": [
+                                              {
+                                                "maxLength": 512,
+                                                "type": "string"
+                                              },
+                                              {
+                                                "maximum": 1000000000000000.0,
+                                                "minimum": -1000000000000000.0,
+                                                "type": "number"
+                                              }
+                                            ],
+                                            "title": "Value"
+                                          },
+                                          "unit": {
+                                            "default": "",
+                                            "maxLength": 24,
+                                            "title": "Unit",
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "label",
+                                          "value"
+                                        ],
+                                        "title": "Metric",
+                                        "type": "object"
+                                      },
+                                      "maxItems": 8,
+                                      "minItems": 1,
+                                      "title": "Items",
+                                      "type": "array"
+                                    }
+                                  },
+                                  "required": [
+                                    "type",
+                                    "items"
+                                  ],
+                                  "title": "Metrics",
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "type": {
+                                      "const": "table",
+                                      "title": "Type",
+                                      "type": "string"
+                                    },
+                                    "columns": {
+                                      "items": {
+                                        "maxLength": 120,
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "maxItems": 12,
+                                      "minItems": 1,
+                                      "title": "Columns",
+                                      "type": "array"
+                                    },
+                                    "rows": {
+                                      "items": {
+                                        "items": {
+                                          "anyOf": [
+                                            {
+                                              "maxLength": 512,
+                                              "type": "string"
+                                            },
+                                            {
+                                              "maximum": 1000000000000000.0,
+                                              "minimum": -1000000000000000.0,
+                                              "type": "number"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "maxItems": 12,
+                                        "type": "array"
+                                      },
+                                      "maxItems": 64,
+                                      "title": "Rows",
+                                      "type": "array"
+                                    }
+                                  },
+                                  "required": [
+                                    "type",
+                                    "columns",
+                                    "rows"
+                                  ],
+                                  "title": "Table",
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "type": {
+                                      "const": "chart",
+                                      "title": "Type",
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "enum": [
+                                        "line",
+                                        "bar",
+                                        "horizontal",
+                                        "donut"
+                                      ],
+                                      "title": "Kind",
+                                      "type": "string"
+                                    },
+                                    "title": {
+                                      "maxLength": 120,
+                                      "minLength": 1,
+                                      "title": "Title",
+                                      "type": "string"
+                                    },
+                                    "unit": {
+                                      "default": "",
+                                      "maxLength": 24,
+                                      "title": "Unit",
+                                      "type": "string"
+                                    },
+                                    "labels": {
+                                      "items": {
+                                        "maxLength": 120,
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "maxItems": 160,
+                                      "minItems": 1,
+                                      "title": "Labels",
+                                      "type": "array"
+                                    },
+                                    "series": {
+                                      "items": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "name": {
+                                            "maxLength": 120,
+                                            "minLength": 1,
+                                            "title": "Name",
+                                            "type": "string"
+                                          },
+                                          "values": {
+                                            "items": {
+                                              "anyOf": [
+                                                {
+                                                  "maximum": 1000000000000000.0,
+                                                  "minimum": -1000000000000000.0,
+                                                  "type": "number"
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            },
+                                            "maxItems": 160,
+                                            "minItems": 1,
+                                            "title": "Values",
+                                            "type": "array"
+                                          }
+                                        },
+                                        "required": [
+                                          "name",
+                                          "values"
+                                        ],
+                                        "title": "Series",
+                                        "type": "object"
+                                      },
+                                      "maxItems": 6,
+                                      "minItems": 1,
+                                      "title": "Series",
+                                      "type": "array"
+                                    }
+                                  },
+                                  "required": [
+                                    "type",
+                                    "kind",
+                                    "title",
+                                    "labels",
+                                    "series"
+                                  ],
+                                  "title": "Chart",
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "type": {
+                                      "const": "progress",
+                                      "title": "Type",
+                                      "type": "string"
+                                    },
+                                    "label": {
+                                      "maxLength": 120,
+                                      "minLength": 1,
+                                      "title": "Label",
+                                      "type": "string"
+                                    },
+                                    "value": {
+                                      "maximum": 100,
+                                      "minimum": 0,
+                                      "title": "Value",
+                                      "type": "number"
+                                    }
+                                  },
+                                  "required": [
+                                    "type",
+                                    "label",
+                                    "value"
+                                  ],
+                                  "title": "Progress",
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "type": {
+                                      "const": "status",
+                                      "title": "Type",
+                                      "type": "string"
+                                    },
+                                    "tone": {
+                                      "enum": [
+                                        "info",
+                                        "success",
+                                        "warning",
+                                        "error"
+                                      ],
+                                      "title": "Tone",
+                                      "type": "string"
+                                    },
+                                    "text": {
+                                      "maxLength": 120,
+                                      "minLength": 1,
+                                      "title": "Text",
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "type",
+                                    "tone",
+                                    "text"
+                                  ],
+                                  "title": "Status",
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "type": {
+                                      "const": "steps",
+                                      "title": "Type",
+                                      "type": "string"
+                                    },
+                                    "items": {
+                                      "items": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "label": {
+                                            "maxLength": 120,
+                                            "minLength": 1,
+                                            "title": "Label",
+                                            "type": "string"
+                                          },
+                                          "state": {
+                                            "enum": [
+                                              "pending",
+                                              "running",
+                                              "success",
+                                              "error",
+                                              "skipped"
+                                            ],
+                                            "title": "State",
+                                            "type": "string"
+                                          },
+                                          "detail": {
+                                            "default": "",
+                                            "maxLength": 320,
+                                            "title": "Detail",
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "label",
+                                          "state"
+                                        ],
+                                        "title": "Step",
+                                        "type": "object"
+                                      },
+                                      "maxItems": 16,
+                                      "minItems": 1,
+                                      "title": "Items",
+                                      "type": "array"
+                                    }
+                                  },
+                                  "required": [
+                                    "type",
+                                    "items"
+                                  ],
+                                  "title": "Steps",
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "type": {
+                                      "const": "comparison",
+                                      "title": "Type",
+                                      "type": "string"
+                                    },
+                                    "label": {
+                                      "maxLength": 120,
+                                      "minLength": 1,
+                                      "title": "Label",
+                                      "type": "string"
+                                    },
+                                    "before": {
+                                      "anyOf": [
+                                        {
+                                          "maxLength": 512,
+                                          "type": "string"
+                                        },
+                                        {
+                                          "maximum": 1000000000000000.0,
+                                          "minimum": -1000000000000000.0,
+                                          "type": "number"
+                                        }
+                                      ],
+                                      "title": "Before"
+                                    },
+                                    "after": {
+                                      "anyOf": [
+                                        {
+                                          "maxLength": 512,
+                                          "type": "string"
+                                        },
+                                        {
+                                          "maximum": 1000000000000000.0,
+                                          "minimum": -1000000000000000.0,
+                                          "type": "number"
+                                        }
+                                      ],
+                                      "title": "After"
+                                    },
+                                    "unit": {
+                                      "default": "",
+                                      "maxLength": 24,
+                                      "title": "Unit",
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "type",
+                                    "label",
+                                    "before",
+                                    "after"
+                                  ],
+                                  "title": "Comparison",
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "type": {
+                                      "const": "code",
+                                      "title": "Type",
+                                      "type": "string"
+                                    },
+                                    "language": {
+                                      "default": "",
+                                      "maxLength": 32,
+                                      "title": "Language",
+                                      "type": "string"
+                                    },
+                                    "text": {
+                                      "maxLength": 4096,
+                                      "title": "Text",
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "type",
+                                    "text"
+                                  ],
+                                  "title": "Code",
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "type": {
+                                      "const": "divider",
+                                      "title": "Type",
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "type"
+                                  ],
+                                  "title": "Divider",
+                                  "type": "object"
+                                }
+                              ]
+                            },
+                            "maxItems": 32,
+                            "title": "Blocks",
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "version",
+                          "blocks"
+                        ],
+                        "title": "RichResponse",
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  "links": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "label": {
+                          "maxLength": 100,
+                          "minLength": 1,
+                          "title": "Label",
+                          "type": "string"
+                        },
+                        "url": {
+                          "maxLength": 2048,
+                          "minLength": 1,
+                          "title": "Url",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "label",
+                        "url"
+                      ],
+                      "title": "SourceLink",
+                      "type": "object"
+                    },
+                    "maxItems": 8,
+                    "title": "Links",
+                    "type": "array"
+                  },
+                  "event_ids": {
+                    "items": {
+                      "pattern": "^[A-Za-z0-9_-]{1,80}$",
+                      "type": "string"
+                    },
+                    "maxItems": 32,
+                    "title": "Event Ids",
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "category",
+                  "title",
+                  "text",
+                  "provenance",
+                  "observed_at"
+                ],
+                "title": "Card",
+                "type": "object"
               },
               "maxItems": 7,
               "minItems": 1,
@@ -1011,292 +1194,34 @@
           "title": "Report",
           "type": "object"
         },
-        "RichResponse": {
-          "additionalProperties": false,
-          "properties": {
-            "version": {
-              "const": 1,
-              "title": "Version",
-              "type": "integer"
-            },
-            "blocks": {
-              "items": {
-                "discriminator": {
-                  "mapping": {
-                    "chart": "#/$defs/Chart",
-                    "code": "#/$defs/Code",
-                    "comparison": "#/$defs/Comparison",
-                    "divider": "#/$defs/Divider",
-                    "heading": "#/$defs/Heading",
-                    "markdown": "#/$defs/Markdown",
-                    "metrics": "#/$defs/Metrics",
-                    "progress": "#/$defs/Progress",
-                    "status": "#/$defs/Status",
-                    "steps": "#/$defs/Steps",
-                    "table": "#/$defs/Table"
-                  },
-                  "propertyName": "type"
-                },
-                "oneOf": [
-                  {
-                    "$ref": "#/$defs/Markdown"
-                  },
-                  {
-                    "$ref": "#/$defs/Heading"
-                  },
-                  {
-                    "$ref": "#/$defs/Metrics"
-                  },
-                  {
-                    "$ref": "#/$defs/Table"
-                  },
-                  {
-                    "$ref": "#/$defs/Chart"
-                  },
-                  {
-                    "$ref": "#/$defs/Progress"
-                  },
-                  {
-                    "$ref": "#/$defs/Status"
-                  },
-                  {
-                    "$ref": "#/$defs/Steps"
-                  },
-                  {
-                    "$ref": "#/$defs/Comparison"
-                  },
-                  {
-                    "$ref": "#/$defs/Code"
-                  },
-                  {
-                    "$ref": "#/$defs/Divider"
-                  }
-                ]
-              },
-              "maxItems": 32,
-              "title": "Blocks",
-              "type": "array"
-            }
-          },
-          "required": [
-            "version",
-            "blocks"
-          ],
-          "title": "RichResponse",
-          "type": "object"
-        },
-        "Series": {
-          "additionalProperties": false,
-          "properties": {
-            "name": {
-              "maxLength": 120,
-              "minLength": 1,
-              "title": "Name",
-              "type": "string"
-            },
-            "values": {
-              "items": {
-                "anyOf": [
-                  {
-                    "maximum": 1000000000000000.0,
-                    "minimum": -1000000000000000.0,
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "maxItems": 160,
-              "minItems": 1,
-              "title": "Values",
-              "type": "array"
-            }
-          },
-          "required": [
-            "name",
-            "values"
-          ],
-          "title": "Series",
-          "type": "object"
-        },
-        "SourceLink": {
-          "additionalProperties": false,
-          "properties": {
-            "label": {
-              "maxLength": 100,
-              "minLength": 1,
-              "title": "Label",
-              "type": "string"
-            },
-            "url": {
-              "maxLength": 2048,
-              "minLength": 1,
-              "title": "Url",
-              "type": "string"
-            }
-          },
-          "required": [
-            "label",
-            "url"
-          ],
-          "title": "SourceLink",
-          "type": "object"
-        },
-        "Status": {
-          "additionalProperties": false,
-          "properties": {
-            "type": {
-              "const": "status",
-              "title": "Type",
-              "type": "string"
-            },
-            "tone": {
-              "enum": [
-                "info",
-                "success",
-                "warning",
-                "error"
-              ],
-              "title": "Tone",
-              "type": "string"
-            },
-            "text": {
-              "maxLength": 120,
-              "minLength": 1,
-              "title": "Text",
-              "type": "string"
-            }
-          },
-          "required": [
-            "type",
-            "tone",
-            "text"
-          ],
-          "title": "Status",
-          "type": "object"
-        },
-        "Step": {
-          "additionalProperties": false,
-          "properties": {
-            "label": {
-              "maxLength": 120,
-              "minLength": 1,
-              "title": "Label",
-              "type": "string"
-            },
-            "state": {
-              "enum": [
-                "pending",
-                "running",
-                "success",
-                "error",
-                "skipped"
-              ],
-              "title": "State",
-              "type": "string"
-            },
-            "detail": {
-              "default": "",
-              "maxLength": 320,
-              "title": "Detail",
-              "type": "string"
-            }
-          },
-          "required": [
-            "label",
-            "state"
-          ],
-          "title": "Step",
-          "type": "object"
-        },
-        "Steps": {
-          "additionalProperties": false,
-          "properties": {
-            "type": {
-              "const": "steps",
-              "title": "Type",
-              "type": "string"
-            },
-            "items": {
-              "items": {
-                "$ref": "#/$defs/Step"
-              },
-              "maxItems": 16,
-              "minItems": 1,
-              "title": "Items",
-              "type": "array"
-            }
-          },
-          "required": [
-            "type",
-            "items"
-          ],
-          "title": "Steps",
-          "type": "object"
-        },
-        "Table": {
-          "additionalProperties": false,
-          "properties": {
-            "type": {
-              "const": "table",
-              "title": "Type",
-              "type": "string"
-            },
-            "columns": {
-              "items": {
-                "maxLength": 120,
-                "minLength": 1,
-                "type": "string"
-              },
-              "maxItems": 12,
-              "minItems": 1,
-              "title": "Columns",
-              "type": "array"
-            },
-            "rows": {
-              "items": {
-                "items": {
-                  "anyOf": [
-                    {
-                      "maxLength": 512,
-                      "type": "string"
-                    },
-                    {
-                      "maximum": 1000000000000000.0,
-                      "minimum": -1000000000000000.0,
-                      "type": "number"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "maxItems": 12,
-                "type": "array"
-              },
-              "maxItems": 64,
-              "title": "Rows",
-              "type": "array"
-            }
-          },
-          "required": [
-            "type",
-            "columns",
-            "rows"
-          ],
-          "title": "Table",
-          "type": "object"
-        }
-      },
-      "properties": {
-        "report": {
-          "$ref": "#/$defs/Report"
-        },
         "correlation": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Correlation"
+              "additionalProperties": false,
+              "properties": {
+                "request_id": {
+                  "pattern": "^[A-Za-z0-9_-]{1,80}$",
+                  "title": "Request Id",
+                  "type": "string"
+                },
+                "device_id": {
+                  "pattern": "^[A-Za-z0-9_-]{1,80}$",
+                  "title": "Device Id",
+                  "type": "string"
+                },
+                "reply_token": {
+                  "pattern": "^[a-f0-9]{64}$",
+                  "title": "Reply Token",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "request_id",
+                "device_id",
+                "reply_token"
+              ],
+              "title": "Correlation",
+              "type": "object"
             },
             {
               "type": "null"
@@ -1336,8 +1261,8 @@
   },
   "dot_acknowledge_briefing": {
     "input": {
-      "$defs": {
-        "Correlation": {
+      "properties": {
+        "correlation": {
           "additionalProperties": false,
           "properties": {
             "request_id": {
@@ -1363,11 +1288,6 @@
           ],
           "title": "Correlation",
           "type": "object"
-        }
-      },
-      "properties": {
-        "correlation": {
-          "$ref": "#/$defs/Correlation"
         }
       },
       "required": [
@@ -1450,564 +1370,6 @@
   },
   "dot_answer_request": {
     "input": {
-      "$defs": {
-        "Chart": {
-          "additionalProperties": false,
-          "properties": {
-            "type": {
-              "const": "chart",
-              "title": "Type",
-              "type": "string"
-            },
-            "kind": {
-              "enum": [
-                "line",
-                "bar",
-                "horizontal",
-                "donut"
-              ],
-              "title": "Kind",
-              "type": "string"
-            },
-            "title": {
-              "maxLength": 120,
-              "minLength": 1,
-              "title": "Title",
-              "type": "string"
-            },
-            "unit": {
-              "default": "",
-              "maxLength": 24,
-              "title": "Unit",
-              "type": "string"
-            },
-            "labels": {
-              "items": {
-                "maxLength": 120,
-                "minLength": 1,
-                "type": "string"
-              },
-              "maxItems": 160,
-              "minItems": 1,
-              "title": "Labels",
-              "type": "array"
-            },
-            "series": {
-              "items": {
-                "$ref": "#/$defs/Series"
-              },
-              "maxItems": 6,
-              "minItems": 1,
-              "title": "Series",
-              "type": "array"
-            }
-          },
-          "required": [
-            "type",
-            "kind",
-            "title",
-            "labels",
-            "series"
-          ],
-          "title": "Chart",
-          "type": "object"
-        },
-        "Code": {
-          "additionalProperties": false,
-          "properties": {
-            "type": {
-              "const": "code",
-              "title": "Type",
-              "type": "string"
-            },
-            "language": {
-              "default": "",
-              "maxLength": 32,
-              "title": "Language",
-              "type": "string"
-            },
-            "text": {
-              "maxLength": 4096,
-              "title": "Text",
-              "type": "string"
-            }
-          },
-          "required": [
-            "type",
-            "text"
-          ],
-          "title": "Code",
-          "type": "object"
-        },
-        "Comparison": {
-          "additionalProperties": false,
-          "properties": {
-            "type": {
-              "const": "comparison",
-              "title": "Type",
-              "type": "string"
-            },
-            "label": {
-              "maxLength": 120,
-              "minLength": 1,
-              "title": "Label",
-              "type": "string"
-            },
-            "before": {
-              "anyOf": [
-                {
-                  "maxLength": 512,
-                  "type": "string"
-                },
-                {
-                  "maximum": 1000000000000000.0,
-                  "minimum": -1000000000000000.0,
-                  "type": "number"
-                }
-              ],
-              "title": "Before"
-            },
-            "after": {
-              "anyOf": [
-                {
-                  "maxLength": 512,
-                  "type": "string"
-                },
-                {
-                  "maximum": 1000000000000000.0,
-                  "minimum": -1000000000000000.0,
-                  "type": "number"
-                }
-              ],
-              "title": "After"
-            },
-            "unit": {
-              "default": "",
-              "maxLength": 24,
-              "title": "Unit",
-              "type": "string"
-            }
-          },
-          "required": [
-            "type",
-            "label",
-            "before",
-            "after"
-          ],
-          "title": "Comparison",
-          "type": "object"
-        },
-        "Divider": {
-          "additionalProperties": false,
-          "properties": {
-            "type": {
-              "const": "divider",
-              "title": "Type",
-              "type": "string"
-            }
-          },
-          "required": [
-            "type"
-          ],
-          "title": "Divider",
-          "type": "object"
-        },
-        "Heading": {
-          "additionalProperties": false,
-          "properties": {
-            "type": {
-              "const": "heading",
-              "title": "Type",
-              "type": "string"
-            },
-            "text": {
-              "maxLength": 120,
-              "minLength": 1,
-              "title": "Text",
-              "type": "string"
-            },
-            "level": {
-              "default": 2,
-              "maximum": 3,
-              "minimum": 1,
-              "title": "Level",
-              "type": "integer"
-            }
-          },
-          "required": [
-            "type",
-            "text"
-          ],
-          "title": "Heading",
-          "type": "object"
-        },
-        "Markdown": {
-          "additionalProperties": false,
-          "properties": {
-            "type": {
-              "const": "markdown",
-              "title": "Type",
-              "type": "string"
-            },
-            "text": {
-              "maxLength": 4096,
-              "title": "Text",
-              "type": "string"
-            }
-          },
-          "required": [
-            "type",
-            "text"
-          ],
-          "title": "Markdown",
-          "type": "object"
-        },
-        "Metric": {
-          "additionalProperties": false,
-          "properties": {
-            "label": {
-              "maxLength": 120,
-              "minLength": 1,
-              "title": "Label",
-              "type": "string"
-            },
-            "value": {
-              "anyOf": [
-                {
-                  "maxLength": 512,
-                  "type": "string"
-                },
-                {
-                  "maximum": 1000000000000000.0,
-                  "minimum": -1000000000000000.0,
-                  "type": "number"
-                }
-              ],
-              "title": "Value"
-            },
-            "unit": {
-              "default": "",
-              "maxLength": 24,
-              "title": "Unit",
-              "type": "string"
-            }
-          },
-          "required": [
-            "label",
-            "value"
-          ],
-          "title": "Metric",
-          "type": "object"
-        },
-        "Metrics": {
-          "additionalProperties": false,
-          "properties": {
-            "type": {
-              "const": "metrics",
-              "title": "Type",
-              "type": "string"
-            },
-            "items": {
-              "items": {
-                "$ref": "#/$defs/Metric"
-              },
-              "maxItems": 8,
-              "minItems": 1,
-              "title": "Items",
-              "type": "array"
-            }
-          },
-          "required": [
-            "type",
-            "items"
-          ],
-          "title": "Metrics",
-          "type": "object"
-        },
-        "Progress": {
-          "additionalProperties": false,
-          "properties": {
-            "type": {
-              "const": "progress",
-              "title": "Type",
-              "type": "string"
-            },
-            "label": {
-              "maxLength": 120,
-              "minLength": 1,
-              "title": "Label",
-              "type": "string"
-            },
-            "value": {
-              "maximum": 100,
-              "minimum": 0,
-              "title": "Value",
-              "type": "number"
-            }
-          },
-          "required": [
-            "type",
-            "label",
-            "value"
-          ],
-          "title": "Progress",
-          "type": "object"
-        },
-        "RichResponse": {
-          "additionalProperties": false,
-          "properties": {
-            "version": {
-              "const": 1,
-              "title": "Version",
-              "type": "integer"
-            },
-            "blocks": {
-              "items": {
-                "discriminator": {
-                  "mapping": {
-                    "chart": "#/$defs/Chart",
-                    "code": "#/$defs/Code",
-                    "comparison": "#/$defs/Comparison",
-                    "divider": "#/$defs/Divider",
-                    "heading": "#/$defs/Heading",
-                    "markdown": "#/$defs/Markdown",
-                    "metrics": "#/$defs/Metrics",
-                    "progress": "#/$defs/Progress",
-                    "status": "#/$defs/Status",
-                    "steps": "#/$defs/Steps",
-                    "table": "#/$defs/Table"
-                  },
-                  "propertyName": "type"
-                },
-                "oneOf": [
-                  {
-                    "$ref": "#/$defs/Markdown"
-                  },
-                  {
-                    "$ref": "#/$defs/Heading"
-                  },
-                  {
-                    "$ref": "#/$defs/Metrics"
-                  },
-                  {
-                    "$ref": "#/$defs/Table"
-                  },
-                  {
-                    "$ref": "#/$defs/Chart"
-                  },
-                  {
-                    "$ref": "#/$defs/Progress"
-                  },
-                  {
-                    "$ref": "#/$defs/Status"
-                  },
-                  {
-                    "$ref": "#/$defs/Steps"
-                  },
-                  {
-                    "$ref": "#/$defs/Comparison"
-                  },
-                  {
-                    "$ref": "#/$defs/Code"
-                  },
-                  {
-                    "$ref": "#/$defs/Divider"
-                  }
-                ]
-              },
-              "maxItems": 32,
-              "title": "Blocks",
-              "type": "array"
-            }
-          },
-          "required": [
-            "version",
-            "blocks"
-          ],
-          "title": "RichResponse",
-          "type": "object"
-        },
-        "Series": {
-          "additionalProperties": false,
-          "properties": {
-            "name": {
-              "maxLength": 120,
-              "minLength": 1,
-              "title": "Name",
-              "type": "string"
-            },
-            "values": {
-              "items": {
-                "anyOf": [
-                  {
-                    "maximum": 1000000000000000.0,
-                    "minimum": -1000000000000000.0,
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "maxItems": 160,
-              "minItems": 1,
-              "title": "Values",
-              "type": "array"
-            }
-          },
-          "required": [
-            "name",
-            "values"
-          ],
-          "title": "Series",
-          "type": "object"
-        },
-        "Status": {
-          "additionalProperties": false,
-          "properties": {
-            "type": {
-              "const": "status",
-              "title": "Type",
-              "type": "string"
-            },
-            "tone": {
-              "enum": [
-                "info",
-                "success",
-                "warning",
-                "error"
-              ],
-              "title": "Tone",
-              "type": "string"
-            },
-            "text": {
-              "maxLength": 120,
-              "minLength": 1,
-              "title": "Text",
-              "type": "string"
-            }
-          },
-          "required": [
-            "type",
-            "tone",
-            "text"
-          ],
-          "title": "Status",
-          "type": "object"
-        },
-        "Step": {
-          "additionalProperties": false,
-          "properties": {
-            "label": {
-              "maxLength": 120,
-              "minLength": 1,
-              "title": "Label",
-              "type": "string"
-            },
-            "state": {
-              "enum": [
-                "pending",
-                "running",
-                "success",
-                "error",
-                "skipped"
-              ],
-              "title": "State",
-              "type": "string"
-            },
-            "detail": {
-              "default": "",
-              "maxLength": 320,
-              "title": "Detail",
-              "type": "string"
-            }
-          },
-          "required": [
-            "label",
-            "state"
-          ],
-          "title": "Step",
-          "type": "object"
-        },
-        "Steps": {
-          "additionalProperties": false,
-          "properties": {
-            "type": {
-              "const": "steps",
-              "title": "Type",
-              "type": "string"
-            },
-            "items": {
-              "items": {
-                "$ref": "#/$defs/Step"
-              },
-              "maxItems": 16,
-              "minItems": 1,
-              "title": "Items",
-              "type": "array"
-            }
-          },
-          "required": [
-            "type",
-            "items"
-          ],
-          "title": "Steps",
-          "type": "object"
-        },
-        "Table": {
-          "additionalProperties": false,
-          "properties": {
-            "type": {
-              "const": "table",
-              "title": "Type",
-              "type": "string"
-            },
-            "columns": {
-              "items": {
-                "maxLength": 120,
-                "minLength": 1,
-                "type": "string"
-              },
-              "maxItems": 12,
-              "minItems": 1,
-              "title": "Columns",
-              "type": "array"
-            },
-            "rows": {
-              "items": {
-                "items": {
-                  "anyOf": [
-                    {
-                      "maxLength": 512,
-                      "type": "string"
-                    },
-                    {
-                      "maximum": 1000000000000000.0,
-                      "minimum": -1000000000000000.0,
-                      "type": "number"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "maxItems": 12,
-                "type": "array"
-              },
-              "maxItems": 64,
-              "title": "Rows",
-              "type": "array"
-            }
-          },
-          "required": [
-            "type",
-            "columns",
-            "rows"
-          ],
-          "title": "Table",
-          "type": "object"
-        }
-      },
       "properties": {
         "request_id": {
           "pattern": "^[A-Za-z0-9_-]{1,80}$",
@@ -2042,7 +1404,502 @@
         "rich_response": {
           "anyOf": [
             {
-              "$ref": "#/$defs/RichResponse"
+              "additionalProperties": false,
+              "properties": {
+                "version": {
+                  "const": 1,
+                  "title": "Version",
+                  "type": "integer"
+                },
+                "blocks": {
+                  "items": {
+                    "oneOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "type": {
+                            "const": "markdown",
+                            "title": "Type",
+                            "type": "string"
+                          },
+                          "text": {
+                            "maxLength": 4096,
+                            "title": "Text",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "text"
+                        ],
+                        "title": "Markdown",
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "type": {
+                            "const": "heading",
+                            "title": "Type",
+                            "type": "string"
+                          },
+                          "text": {
+                            "maxLength": 120,
+                            "minLength": 1,
+                            "title": "Text",
+                            "type": "string"
+                          },
+                          "level": {
+                            "default": 2,
+                            "maximum": 3,
+                            "minimum": 1,
+                            "title": "Level",
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "text"
+                        ],
+                        "title": "Heading",
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "type": {
+                            "const": "metrics",
+                            "title": "Type",
+                            "type": "string"
+                          },
+                          "items": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "label": {
+                                  "maxLength": 120,
+                                  "minLength": 1,
+                                  "title": "Label",
+                                  "type": "string"
+                                },
+                                "value": {
+                                  "anyOf": [
+                                    {
+                                      "maxLength": 512,
+                                      "type": "string"
+                                    },
+                                    {
+                                      "maximum": 1000000000000000.0,
+                                      "minimum": -1000000000000000.0,
+                                      "type": "number"
+                                    }
+                                  ],
+                                  "title": "Value"
+                                },
+                                "unit": {
+                                  "default": "",
+                                  "maxLength": 24,
+                                  "title": "Unit",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "label",
+                                "value"
+                              ],
+                              "title": "Metric",
+                              "type": "object"
+                            },
+                            "maxItems": 8,
+                            "minItems": 1,
+                            "title": "Items",
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "items"
+                        ],
+                        "title": "Metrics",
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "type": {
+                            "const": "table",
+                            "title": "Type",
+                            "type": "string"
+                          },
+                          "columns": {
+                            "items": {
+                              "maxLength": 120,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "maxItems": 12,
+                            "minItems": 1,
+                            "title": "Columns",
+                            "type": "array"
+                          },
+                          "rows": {
+                            "items": {
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "maxLength": 512,
+                                    "type": "string"
+                                  },
+                                  {
+                                    "maximum": 1000000000000000.0,
+                                    "minimum": -1000000000000000.0,
+                                    "type": "number"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "maxItems": 12,
+                              "type": "array"
+                            },
+                            "maxItems": 64,
+                            "title": "Rows",
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "columns",
+                          "rows"
+                        ],
+                        "title": "Table",
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "type": {
+                            "const": "chart",
+                            "title": "Type",
+                            "type": "string"
+                          },
+                          "kind": {
+                            "enum": [
+                              "line",
+                              "bar",
+                              "horizontal",
+                              "donut"
+                            ],
+                            "title": "Kind",
+                            "type": "string"
+                          },
+                          "title": {
+                            "maxLength": 120,
+                            "minLength": 1,
+                            "title": "Title",
+                            "type": "string"
+                          },
+                          "unit": {
+                            "default": "",
+                            "maxLength": 24,
+                            "title": "Unit",
+                            "type": "string"
+                          },
+                          "labels": {
+                            "items": {
+                              "maxLength": 120,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "maxItems": 160,
+                            "minItems": 1,
+                            "title": "Labels",
+                            "type": "array"
+                          },
+                          "series": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "name": {
+                                  "maxLength": 120,
+                                  "minLength": 1,
+                                  "title": "Name",
+                                  "type": "string"
+                                },
+                                "values": {
+                                  "items": {
+                                    "anyOf": [
+                                      {
+                                        "maximum": 1000000000000000.0,
+                                        "minimum": -1000000000000000.0,
+                                        "type": "number"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "maxItems": 160,
+                                  "minItems": 1,
+                                  "title": "Values",
+                                  "type": "array"
+                                }
+                              },
+                              "required": [
+                                "name",
+                                "values"
+                              ],
+                              "title": "Series",
+                              "type": "object"
+                            },
+                            "maxItems": 6,
+                            "minItems": 1,
+                            "title": "Series",
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "kind",
+                          "title",
+                          "labels",
+                          "series"
+                        ],
+                        "title": "Chart",
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "type": {
+                            "const": "progress",
+                            "title": "Type",
+                            "type": "string"
+                          },
+                          "label": {
+                            "maxLength": 120,
+                            "minLength": 1,
+                            "title": "Label",
+                            "type": "string"
+                          },
+                          "value": {
+                            "maximum": 100,
+                            "minimum": 0,
+                            "title": "Value",
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "label",
+                          "value"
+                        ],
+                        "title": "Progress",
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "type": {
+                            "const": "status",
+                            "title": "Type",
+                            "type": "string"
+                          },
+                          "tone": {
+                            "enum": [
+                              "info",
+                              "success",
+                              "warning",
+                              "error"
+                            ],
+                            "title": "Tone",
+                            "type": "string"
+                          },
+                          "text": {
+                            "maxLength": 120,
+                            "minLength": 1,
+                            "title": "Text",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "tone",
+                          "text"
+                        ],
+                        "title": "Status",
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "type": {
+                            "const": "steps",
+                            "title": "Type",
+                            "type": "string"
+                          },
+                          "items": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "label": {
+                                  "maxLength": 120,
+                                  "minLength": 1,
+                                  "title": "Label",
+                                  "type": "string"
+                                },
+                                "state": {
+                                  "enum": [
+                                    "pending",
+                                    "running",
+                                    "success",
+                                    "error",
+                                    "skipped"
+                                  ],
+                                  "title": "State",
+                                  "type": "string"
+                                },
+                                "detail": {
+                                  "default": "",
+                                  "maxLength": 320,
+                                  "title": "Detail",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "label",
+                                "state"
+                              ],
+                              "title": "Step",
+                              "type": "object"
+                            },
+                            "maxItems": 16,
+                            "minItems": 1,
+                            "title": "Items",
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "items"
+                        ],
+                        "title": "Steps",
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "type": {
+                            "const": "comparison",
+                            "title": "Type",
+                            "type": "string"
+                          },
+                          "label": {
+                            "maxLength": 120,
+                            "minLength": 1,
+                            "title": "Label",
+                            "type": "string"
+                          },
+                          "before": {
+                            "anyOf": [
+                              {
+                                "maxLength": 512,
+                                "type": "string"
+                              },
+                              {
+                                "maximum": 1000000000000000.0,
+                                "minimum": -1000000000000000.0,
+                                "type": "number"
+                              }
+                            ],
+                            "title": "Before"
+                          },
+                          "after": {
+                            "anyOf": [
+                              {
+                                "maxLength": 512,
+                                "type": "string"
+                              },
+                              {
+                                "maximum": 1000000000000000.0,
+                                "minimum": -1000000000000000.0,
+                                "type": "number"
+                              }
+                            ],
+                            "title": "After"
+                          },
+                          "unit": {
+                            "default": "",
+                            "maxLength": 24,
+                            "title": "Unit",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "label",
+                          "before",
+                          "after"
+                        ],
+                        "title": "Comparison",
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "type": {
+                            "const": "code",
+                            "title": "Type",
+                            "type": "string"
+                          },
+                          "language": {
+                            "default": "",
+                            "maxLength": 32,
+                            "title": "Language",
+                            "type": "string"
+                          },
+                          "text": {
+                            "maxLength": 4096,
+                            "title": "Text",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "text"
+                        ],
+                        "title": "Code",
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "type": {
+                            "const": "divider",
+                            "title": "Type",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "type"
+                        ],
+                        "title": "Divider",
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "maxItems": 32,
+                  "title": "Blocks",
+                  "type": "array"
+                }
+              },
+              "required": [
+                "version",
+                "blocks"
+              ],
+              "title": "RichResponse",
+              "type": "object"
             },
             {
               "type": "null"
@@ -2192,8 +2049,8 @@
   },
   "dot_investigate_event": {
     "input": {
-      "$defs": {
-        "InitiativeCorrelation": {
+      "properties": {
+        "correlation": {
           "additionalProperties": false,
           "description": "Copy only from data in the signed significant-event webhook on this device.",
           "properties": {
@@ -2220,11 +2077,6 @@
           ],
           "title": "InitiativeCorrelation",
           "type": "object"
-        }
-      },
-      "properties": {
-        "correlation": {
-          "$ref": "#/$defs/InitiativeCorrelation"
         }
       },
       "required": [
@@ -2313,8 +2165,8 @@
   },
   "dot_propose_probe_operation": {
     "input": {
-      "$defs": {
-        "InitiativeCorrelation": {
+      "properties": {
+        "correlation": {
           "additionalProperties": false,
           "description": "Copy only from data in the signed significant-event webhook on this device.",
           "properties": {
@@ -2341,11 +2193,6 @@
           ],
           "title": "InitiativeCorrelation",
           "type": "object"
-        }
-      },
-      "properties": {
-        "correlation": {
-          "$ref": "#/$defs/InitiativeCorrelation"
         },
         "reason": {
           "maxLength": 240,
@@ -2595,8 +2442,8 @@
   },
   "dot_get_delegation_availability": {
     "input": {
-      "$defs": {
-        "InitiativeCorrelation": {
+      "properties": {
+        "correlation": {
           "additionalProperties": false,
           "description": "Copy only from data in the signed significant-event webhook on this device.",
           "properties": {
@@ -2623,11 +2470,6 @@
           ],
           "title": "InitiativeCorrelation",
           "type": "object"
-        }
-      },
-      "properties": {
-        "correlation": {
-          "$ref": "#/$defs/InitiativeCorrelation"
         }
       },
       "required": [
@@ -2684,8 +2526,8 @@
   },
   "dot_delegate_event": {
     "input": {
-      "$defs": {
-        "InitiativeCorrelation": {
+      "properties": {
+        "correlation": {
           "additionalProperties": false,
           "description": "Copy only from data in the signed significant-event webhook on this device.",
           "properties": {
@@ -2712,11 +2554,6 @@
           ],
           "title": "InitiativeCorrelation",
           "type": "object"
-        }
-      },
-      "properties": {
-        "correlation": {
-          "$ref": "#/$defs/InitiativeCorrelation"
         },
         "reason": {
           "enum": [
@@ -2861,8 +2698,8 @@
   },
   "dot_get_delegation": {
     "input": {
-      "$defs": {
-        "InitiativeCorrelation": {
+      "properties": {
+        "correlation": {
           "additionalProperties": false,
           "description": "Copy only from data in the signed significant-event webhook on this device.",
           "properties": {
@@ -2889,11 +2726,6 @@
           ],
           "title": "InitiativeCorrelation",
           "type": "object"
-        }
-      },
-      "properties": {
-        "correlation": {
-          "$ref": "#/$defs/InitiativeCorrelation"
         }
       },
       "required": [
@@ -3017,8 +2849,8 @@
   },
   "dot_cancel_delegation": {
     "input": {
-      "$defs": {
-        "InitiativeCorrelation": {
+      "properties": {
+        "correlation": {
           "additionalProperties": false,
           "description": "Copy only from data in the signed significant-event webhook on this device.",
           "properties": {
@@ -3045,11 +2877,6 @@
           ],
           "title": "InitiativeCorrelation",
           "type": "object"
-        }
-      },
-      "properties": {
-        "correlation": {
-          "$ref": "#/$defs/InitiativeCorrelation"
         }
       },
       "required": [
@@ -3344,176 +3171,6 @@
   },
   "dot_complete_research": {
     "input": {
-      "$defs": {
-        "Evidence": {
-          "additionalProperties": false,
-          "properties": {
-            "path": {
-              "maxLength": 320,
-              "minLength": 1,
-              "title": "Path",
-              "type": "string"
-            },
-            "line": {
-              "maximum": 10000000,
-              "minimum": 1,
-              "title": "Line",
-              "type": "integer"
-            },
-            "end_line": {
-              "maximum": 10000000,
-              "minimum": 1,
-              "title": "End Line",
-              "type": "integer"
-            },
-            "link": {
-              "maxLength": 650,
-              "minLength": 1,
-              "title": "Link",
-              "type": "string"
-            },
-            "observation": {
-              "maxLength": 600,
-              "minLength": 8,
-              "title": "Observation",
-              "type": "string"
-            }
-          },
-          "required": [
-            "path",
-            "line",
-            "end_line",
-            "link",
-            "observation"
-          ],
-          "title": "Evidence",
-          "type": "object"
-        },
-        "Finding": {
-          "additionalProperties": false,
-          "description": "Evidence is supplied by the external researcher and remains untrusted.",
-          "properties": {
-            "issue_key": {
-              "pattern": "^[a-z0-9][a-z0-9._-]{2,79}$",
-              "title": "Issue Key",
-              "type": "string"
-            },
-            "repository": {
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}$",
-              "title": "Repository",
-              "type": "string"
-            },
-            "sha": {
-              "pattern": "^[a-f0-9]{40}$",
-              "title": "Sha",
-              "type": "string"
-            },
-            "branch": {
-              "maxLength": 180,
-              "minLength": 1,
-              "title": "Branch",
-              "type": "string"
-            },
-            "observed_at": {
-              "format": "date-time",
-              "title": "Observed At",
-              "type": "string"
-            },
-            "hypothesis": {
-              "maxLength": 600,
-              "minLength": 12,
-              "title": "Hypothesis",
-              "type": "string"
-            },
-            "risk": {
-              "enum": [
-                "low",
-                "medium",
-                "high"
-              ],
-              "title": "Risk",
-              "type": "string"
-            },
-            "confidence": {
-              "maximum": 1,
-              "minimum": 0,
-              "title": "Confidence",
-              "type": "number"
-            },
-            "evidence": {
-              "items": {
-                "$ref": "#/$defs/Evidence"
-              },
-              "maxItems": 6,
-              "minItems": 1,
-              "title": "Evidence",
-              "type": "array"
-            },
-            "plan": {
-              "items": {
-                "maxLength": 240,
-                "minLength": 4,
-                "type": "string"
-              },
-              "maxItems": 6,
-              "minItems": 1,
-              "title": "Plan",
-              "type": "array"
-            },
-            "open_issues": {
-              "enum": [
-                "unknown",
-                "clear",
-                "match"
-              ],
-              "title": "Open Issues",
-              "type": "string"
-            },
-            "open_prs": {
-              "enum": [
-                "unknown",
-                "clear",
-                "match"
-              ],
-              "title": "Open Prs",
-              "type": "string"
-            },
-            "active_tasks": {
-              "enum": [
-                "unknown",
-                "clear",
-                "match"
-              ],
-              "title": "Active Tasks",
-              "type": "string"
-            },
-            "message": {
-              "maxLength": 360,
-              "minLength": 12,
-              "title": "Message",
-              "type": "string"
-            }
-          },
-          "required": [
-            "issue_key",
-            "repository",
-            "sha",
-            "branch",
-            "observed_at",
-            "hypothesis",
-            "risk",
-            "confidence",
-            "evidence",
-            "plan",
-            "open_issues",
-            "open_prs",
-            "active_tasks",
-            "message"
-          ],
-          "title": "Finding",
-          "type": "object"
-        }
-      },
       "properties": {
         "research_id": {
           "pattern": "^[0-9a-f]{32}$",
@@ -3523,7 +3180,169 @@
         "finding": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Finding"
+              "additionalProperties": false,
+              "description": "Evidence is supplied by the external researcher and remains untrusted.",
+              "properties": {
+                "issue_key": {
+                  "pattern": "^[a-z0-9][a-z0-9._-]{2,79}$",
+                  "title": "Issue Key",
+                  "type": "string"
+                },
+                "repository": {
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}$",
+                  "title": "Repository",
+                  "type": "string"
+                },
+                "sha": {
+                  "pattern": "^[a-f0-9]{40}$",
+                  "title": "Sha",
+                  "type": "string"
+                },
+                "branch": {
+                  "maxLength": 180,
+                  "minLength": 1,
+                  "title": "Branch",
+                  "type": "string"
+                },
+                "observed_at": {
+                  "format": "date-time",
+                  "title": "Observed At",
+                  "type": "string"
+                },
+                "hypothesis": {
+                  "maxLength": 600,
+                  "minLength": 12,
+                  "title": "Hypothesis",
+                  "type": "string"
+                },
+                "risk": {
+                  "enum": [
+                    "low",
+                    "medium",
+                    "high"
+                  ],
+                  "title": "Risk",
+                  "type": "string"
+                },
+                "confidence": {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "title": "Confidence",
+                  "type": "number"
+                },
+                "evidence": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "path": {
+                        "maxLength": 320,
+                        "minLength": 1,
+                        "title": "Path",
+                        "type": "string"
+                      },
+                      "line": {
+                        "maximum": 10000000,
+                        "minimum": 1,
+                        "title": "Line",
+                        "type": "integer"
+                      },
+                      "end_line": {
+                        "maximum": 10000000,
+                        "minimum": 1,
+                        "title": "End Line",
+                        "type": "integer"
+                      },
+                      "link": {
+                        "maxLength": 650,
+                        "minLength": 1,
+                        "title": "Link",
+                        "type": "string"
+                      },
+                      "observation": {
+                        "maxLength": 600,
+                        "minLength": 8,
+                        "title": "Observation",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "line",
+                      "end_line",
+                      "link",
+                      "observation"
+                    ],
+                    "title": "Evidence",
+                    "type": "object"
+                  },
+                  "maxItems": 6,
+                  "minItems": 1,
+                  "title": "Evidence",
+                  "type": "array"
+                },
+                "plan": {
+                  "items": {
+                    "maxLength": 240,
+                    "minLength": 4,
+                    "type": "string"
+                  },
+                  "maxItems": 6,
+                  "minItems": 1,
+                  "title": "Plan",
+                  "type": "array"
+                },
+                "open_issues": {
+                  "enum": [
+                    "unknown",
+                    "clear",
+                    "match"
+                  ],
+                  "title": "Open Issues",
+                  "type": "string"
+                },
+                "open_prs": {
+                  "enum": [
+                    "unknown",
+                    "clear",
+                    "match"
+                  ],
+                  "title": "Open Prs",
+                  "type": "string"
+                },
+                "active_tasks": {
+                  "enum": [
+                    "unknown",
+                    "clear",
+                    "match"
+                  ],
+                  "title": "Active Tasks",
+                  "type": "string"
+                },
+                "message": {
+                  "maxLength": 360,
+                  "minLength": 12,
+                  "title": "Message",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "issue_key",
+                "repository",
+                "sha",
+                "branch",
+                "observed_at",
+                "hypothesis",
+                "risk",
+                "confidence",
+                "evidence",
+                "plan",
+                "open_issues",
+                "open_prs",
+                "active_tasks",
+                "message"
+              ],
+              "title": "Finding",
+              "type": "object"
             },
             {
               "type": "null"
@@ -4358,310 +4177,8 @@
   },
   "dot_update_briefing_for_event": {
     "input": {
-      "$defs": {
-        "Card": {
-          "additionalProperties": false,
-          "properties": {
-            "category": {
-              "enum": [
-                "calendar",
-                "system",
-                "projects",
-                "edgpt",
-                "news",
-                "tasks",
-                "recommendations"
-              ],
-              "title": "Category",
-              "type": "string"
-            },
-            "title": {
-              "maxLength": 100,
-              "minLength": 1,
-              "title": "Title",
-              "type": "string"
-            },
-            "text": {
-              "maxLength": 650,
-              "minLength": 1,
-              "title": "Text",
-              "type": "string"
-            },
-            "provenance": {
-              "maxLength": 100,
-              "minLength": 1,
-              "title": "Provenance",
-              "type": "string"
-            },
-            "observed_at": {
-              "anyOf": [
-                {
-                  "format": "date-time",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Observed At"
-            },
-            "severity": {
-              "default": "info",
-              "enum": [
-                "info",
-                "warning",
-                "critical"
-              ],
-              "title": "Severity",
-              "type": "string"
-            },
-            "availability": {
-              "default": "available",
-              "enum": [
-                "available",
-                "last_known",
-                "unavailable"
-              ],
-              "title": "Availability",
-              "type": "string"
-            },
-            "fresh_for_seconds": {
-              "default": 3600,
-              "maximum": 86400,
-              "minimum": 1,
-              "title": "Fresh For Seconds",
-              "type": "integer"
-            },
-            "rich_response": {
-              "anyOf": [
-                {
-                  "$ref": "#/$defs/RichResponse"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "default": null
-            },
-            "links": {
-              "items": {
-                "$ref": "#/$defs/SourceLink"
-              },
-              "maxItems": 8,
-              "title": "Links",
-              "type": "array"
-            },
-            "event_ids": {
-              "items": {
-                "pattern": "^[A-Za-z0-9_-]{1,80}$",
-                "type": "string"
-              },
-              "maxItems": 32,
-              "title": "Event Ids",
-              "type": "array"
-            }
-          },
-          "required": [
-            "category",
-            "title",
-            "text",
-            "provenance",
-            "observed_at"
-          ],
-          "title": "Card",
-          "type": "object"
-        },
-        "Chart": {
-          "additionalProperties": false,
-          "properties": {
-            "type": {
-              "const": "chart",
-              "title": "Type",
-              "type": "string"
-            },
-            "kind": {
-              "enum": [
-                "line",
-                "bar",
-                "horizontal",
-                "donut"
-              ],
-              "title": "Kind",
-              "type": "string"
-            },
-            "title": {
-              "maxLength": 120,
-              "minLength": 1,
-              "title": "Title",
-              "type": "string"
-            },
-            "unit": {
-              "default": "",
-              "maxLength": 24,
-              "title": "Unit",
-              "type": "string"
-            },
-            "labels": {
-              "items": {
-                "maxLength": 120,
-                "minLength": 1,
-                "type": "string"
-              },
-              "maxItems": 160,
-              "minItems": 1,
-              "title": "Labels",
-              "type": "array"
-            },
-            "series": {
-              "items": {
-                "$ref": "#/$defs/Series"
-              },
-              "maxItems": 6,
-              "minItems": 1,
-              "title": "Series",
-              "type": "array"
-            }
-          },
-          "required": [
-            "type",
-            "kind",
-            "title",
-            "labels",
-            "series"
-          ],
-          "title": "Chart",
-          "type": "object"
-        },
-        "Code": {
-          "additionalProperties": false,
-          "properties": {
-            "type": {
-              "const": "code",
-              "title": "Type",
-              "type": "string"
-            },
-            "language": {
-              "default": "",
-              "maxLength": 32,
-              "title": "Language",
-              "type": "string"
-            },
-            "text": {
-              "maxLength": 4096,
-              "title": "Text",
-              "type": "string"
-            }
-          },
-          "required": [
-            "type",
-            "text"
-          ],
-          "title": "Code",
-          "type": "object"
-        },
-        "Comparison": {
-          "additionalProperties": false,
-          "properties": {
-            "type": {
-              "const": "comparison",
-              "title": "Type",
-              "type": "string"
-            },
-            "label": {
-              "maxLength": 120,
-              "minLength": 1,
-              "title": "Label",
-              "type": "string"
-            },
-            "before": {
-              "anyOf": [
-                {
-                  "maxLength": 512,
-                  "type": "string"
-                },
-                {
-                  "maximum": 1000000000000000.0,
-                  "minimum": -1000000000000000.0,
-                  "type": "number"
-                }
-              ],
-              "title": "Before"
-            },
-            "after": {
-              "anyOf": [
-                {
-                  "maxLength": 512,
-                  "type": "string"
-                },
-                {
-                  "maximum": 1000000000000000.0,
-                  "minimum": -1000000000000000.0,
-                  "type": "number"
-                }
-              ],
-              "title": "After"
-            },
-            "unit": {
-              "default": "",
-              "maxLength": 24,
-              "title": "Unit",
-              "type": "string"
-            }
-          },
-          "required": [
-            "type",
-            "label",
-            "before",
-            "after"
-          ],
-          "title": "Comparison",
-          "type": "object"
-        },
-        "Divider": {
-          "additionalProperties": false,
-          "properties": {
-            "type": {
-              "const": "divider",
-              "title": "Type",
-              "type": "string"
-            }
-          },
-          "required": [
-            "type"
-          ],
-          "title": "Divider",
-          "type": "object"
-        },
-        "Heading": {
-          "additionalProperties": false,
-          "properties": {
-            "type": {
-              "const": "heading",
-              "title": "Type",
-              "type": "string"
-            },
-            "text": {
-              "maxLength": 120,
-              "minLength": 1,
-              "title": "Text",
-              "type": "string"
-            },
-            "level": {
-              "default": 2,
-              "maximum": 3,
-              "minimum": 1,
-              "title": "Level",
-              "type": "integer"
-            }
-          },
-          "required": [
-            "type",
-            "text"
-          ],
-          "title": "Heading",
-          "type": "object"
-        },
-        "InitiativeCorrelation": {
+      "properties": {
+        "correlation": {
           "additionalProperties": false,
           "description": "Copy only from data in the signed significant-event webhook on this device.",
           "properties": {
@@ -4689,400 +4206,6 @@
           "title": "InitiativeCorrelation",
           "type": "object"
         },
-        "Markdown": {
-          "additionalProperties": false,
-          "properties": {
-            "type": {
-              "const": "markdown",
-              "title": "Type",
-              "type": "string"
-            },
-            "text": {
-              "maxLength": 4096,
-              "title": "Text",
-              "type": "string"
-            }
-          },
-          "required": [
-            "type",
-            "text"
-          ],
-          "title": "Markdown",
-          "type": "object"
-        },
-        "Metric": {
-          "additionalProperties": false,
-          "properties": {
-            "label": {
-              "maxLength": 120,
-              "minLength": 1,
-              "title": "Label",
-              "type": "string"
-            },
-            "value": {
-              "anyOf": [
-                {
-                  "maxLength": 512,
-                  "type": "string"
-                },
-                {
-                  "maximum": 1000000000000000.0,
-                  "minimum": -1000000000000000.0,
-                  "type": "number"
-                }
-              ],
-              "title": "Value"
-            },
-            "unit": {
-              "default": "",
-              "maxLength": 24,
-              "title": "Unit",
-              "type": "string"
-            }
-          },
-          "required": [
-            "label",
-            "value"
-          ],
-          "title": "Metric",
-          "type": "object"
-        },
-        "Metrics": {
-          "additionalProperties": false,
-          "properties": {
-            "type": {
-              "const": "metrics",
-              "title": "Type",
-              "type": "string"
-            },
-            "items": {
-              "items": {
-                "$ref": "#/$defs/Metric"
-              },
-              "maxItems": 8,
-              "minItems": 1,
-              "title": "Items",
-              "type": "array"
-            }
-          },
-          "required": [
-            "type",
-            "items"
-          ],
-          "title": "Metrics",
-          "type": "object"
-        },
-        "Progress": {
-          "additionalProperties": false,
-          "properties": {
-            "type": {
-              "const": "progress",
-              "title": "Type",
-              "type": "string"
-            },
-            "label": {
-              "maxLength": 120,
-              "minLength": 1,
-              "title": "Label",
-              "type": "string"
-            },
-            "value": {
-              "maximum": 100,
-              "minimum": 0,
-              "title": "Value",
-              "type": "number"
-            }
-          },
-          "required": [
-            "type",
-            "label",
-            "value"
-          ],
-          "title": "Progress",
-          "type": "object"
-        },
-        "RichResponse": {
-          "additionalProperties": false,
-          "properties": {
-            "version": {
-              "const": 1,
-              "title": "Version",
-              "type": "integer"
-            },
-            "blocks": {
-              "items": {
-                "discriminator": {
-                  "mapping": {
-                    "chart": "#/$defs/Chart",
-                    "code": "#/$defs/Code",
-                    "comparison": "#/$defs/Comparison",
-                    "divider": "#/$defs/Divider",
-                    "heading": "#/$defs/Heading",
-                    "markdown": "#/$defs/Markdown",
-                    "metrics": "#/$defs/Metrics",
-                    "progress": "#/$defs/Progress",
-                    "status": "#/$defs/Status",
-                    "steps": "#/$defs/Steps",
-                    "table": "#/$defs/Table"
-                  },
-                  "propertyName": "type"
-                },
-                "oneOf": [
-                  {
-                    "$ref": "#/$defs/Markdown"
-                  },
-                  {
-                    "$ref": "#/$defs/Heading"
-                  },
-                  {
-                    "$ref": "#/$defs/Metrics"
-                  },
-                  {
-                    "$ref": "#/$defs/Table"
-                  },
-                  {
-                    "$ref": "#/$defs/Chart"
-                  },
-                  {
-                    "$ref": "#/$defs/Progress"
-                  },
-                  {
-                    "$ref": "#/$defs/Status"
-                  },
-                  {
-                    "$ref": "#/$defs/Steps"
-                  },
-                  {
-                    "$ref": "#/$defs/Comparison"
-                  },
-                  {
-                    "$ref": "#/$defs/Code"
-                  },
-                  {
-                    "$ref": "#/$defs/Divider"
-                  }
-                ]
-              },
-              "maxItems": 32,
-              "title": "Blocks",
-              "type": "array"
-            }
-          },
-          "required": [
-            "version",
-            "blocks"
-          ],
-          "title": "RichResponse",
-          "type": "object"
-        },
-        "Series": {
-          "additionalProperties": false,
-          "properties": {
-            "name": {
-              "maxLength": 120,
-              "minLength": 1,
-              "title": "Name",
-              "type": "string"
-            },
-            "values": {
-              "items": {
-                "anyOf": [
-                  {
-                    "maximum": 1000000000000000.0,
-                    "minimum": -1000000000000000.0,
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "maxItems": 160,
-              "minItems": 1,
-              "title": "Values",
-              "type": "array"
-            }
-          },
-          "required": [
-            "name",
-            "values"
-          ],
-          "title": "Series",
-          "type": "object"
-        },
-        "SourceLink": {
-          "additionalProperties": false,
-          "properties": {
-            "label": {
-              "maxLength": 100,
-              "minLength": 1,
-              "title": "Label",
-              "type": "string"
-            },
-            "url": {
-              "maxLength": 2048,
-              "minLength": 1,
-              "title": "Url",
-              "type": "string"
-            }
-          },
-          "required": [
-            "label",
-            "url"
-          ],
-          "title": "SourceLink",
-          "type": "object"
-        },
-        "Status": {
-          "additionalProperties": false,
-          "properties": {
-            "type": {
-              "const": "status",
-              "title": "Type",
-              "type": "string"
-            },
-            "tone": {
-              "enum": [
-                "info",
-                "success",
-                "warning",
-                "error"
-              ],
-              "title": "Tone",
-              "type": "string"
-            },
-            "text": {
-              "maxLength": 120,
-              "minLength": 1,
-              "title": "Text",
-              "type": "string"
-            }
-          },
-          "required": [
-            "type",
-            "tone",
-            "text"
-          ],
-          "title": "Status",
-          "type": "object"
-        },
-        "Step": {
-          "additionalProperties": false,
-          "properties": {
-            "label": {
-              "maxLength": 120,
-              "minLength": 1,
-              "title": "Label",
-              "type": "string"
-            },
-            "state": {
-              "enum": [
-                "pending",
-                "running",
-                "success",
-                "error",
-                "skipped"
-              ],
-              "title": "State",
-              "type": "string"
-            },
-            "detail": {
-              "default": "",
-              "maxLength": 320,
-              "title": "Detail",
-              "type": "string"
-            }
-          },
-          "required": [
-            "label",
-            "state"
-          ],
-          "title": "Step",
-          "type": "object"
-        },
-        "Steps": {
-          "additionalProperties": false,
-          "properties": {
-            "type": {
-              "const": "steps",
-              "title": "Type",
-              "type": "string"
-            },
-            "items": {
-              "items": {
-                "$ref": "#/$defs/Step"
-              },
-              "maxItems": 16,
-              "minItems": 1,
-              "title": "Items",
-              "type": "array"
-            }
-          },
-          "required": [
-            "type",
-            "items"
-          ],
-          "title": "Steps",
-          "type": "object"
-        },
-        "Table": {
-          "additionalProperties": false,
-          "properties": {
-            "type": {
-              "const": "table",
-              "title": "Type",
-              "type": "string"
-            },
-            "columns": {
-              "items": {
-                "maxLength": 120,
-                "minLength": 1,
-                "type": "string"
-              },
-              "maxItems": 12,
-              "minItems": 1,
-              "title": "Columns",
-              "type": "array"
-            },
-            "rows": {
-              "items": {
-                "items": {
-                  "anyOf": [
-                    {
-                      "maxLength": 512,
-                      "type": "string"
-                    },
-                    {
-                      "maximum": 1000000000000000.0,
-                      "minimum": -1000000000000000.0,
-                      "type": "number"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "maxItems": 12,
-                "type": "array"
-              },
-              "maxItems": 64,
-              "title": "Rows",
-              "type": "array"
-            }
-          },
-          "required": [
-            "type",
-            "columns",
-            "rows"
-          ],
-          "title": "Table",
-          "type": "object"
-        }
-      },
-      "properties": {
-        "correlation": {
-          "$ref": "#/$defs/InitiativeCorrelation"
-        },
         "base_revision": {
           "anyOf": [
             {
@@ -5097,7 +4220,631 @@
         },
         "cards": {
           "items": {
-            "$ref": "#/$defs/Card"
+            "additionalProperties": false,
+            "properties": {
+              "category": {
+                "enum": [
+                  "calendar",
+                  "system",
+                  "projects",
+                  "edgpt",
+                  "news",
+                  "tasks",
+                  "recommendations"
+                ],
+                "title": "Category",
+                "type": "string"
+              },
+              "title": {
+                "maxLength": 100,
+                "minLength": 1,
+                "title": "Title",
+                "type": "string"
+              },
+              "text": {
+                "maxLength": 650,
+                "minLength": 1,
+                "title": "Text",
+                "type": "string"
+              },
+              "provenance": {
+                "maxLength": 100,
+                "minLength": 1,
+                "title": "Provenance",
+                "type": "string"
+              },
+              "observed_at": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Observed At"
+              },
+              "severity": {
+                "default": "info",
+                "enum": [
+                  "info",
+                  "warning",
+                  "critical"
+                ],
+                "title": "Severity",
+                "type": "string"
+              },
+              "availability": {
+                "default": "available",
+                "enum": [
+                  "available",
+                  "last_known",
+                  "unavailable"
+                ],
+                "title": "Availability",
+                "type": "string"
+              },
+              "fresh_for_seconds": {
+                "default": 3600,
+                "maximum": 86400,
+                "minimum": 1,
+                "title": "Fresh For Seconds",
+                "type": "integer"
+              },
+              "rich_response": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "version": {
+                        "const": 1,
+                        "title": "Version",
+                        "type": "integer"
+                      },
+                      "blocks": {
+                        "items": {
+                          "oneOf": [
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "type": {
+                                  "const": "markdown",
+                                  "title": "Type",
+                                  "type": "string"
+                                },
+                                "text": {
+                                  "maxLength": 4096,
+                                  "title": "Text",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "type",
+                                "text"
+                              ],
+                              "title": "Markdown",
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "type": {
+                                  "const": "heading",
+                                  "title": "Type",
+                                  "type": "string"
+                                },
+                                "text": {
+                                  "maxLength": 120,
+                                  "minLength": 1,
+                                  "title": "Text",
+                                  "type": "string"
+                                },
+                                "level": {
+                                  "default": 2,
+                                  "maximum": 3,
+                                  "minimum": 1,
+                                  "title": "Level",
+                                  "type": "integer"
+                                }
+                              },
+                              "required": [
+                                "type",
+                                "text"
+                              ],
+                              "title": "Heading",
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "type": {
+                                  "const": "metrics",
+                                  "title": "Type",
+                                  "type": "string"
+                                },
+                                "items": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "label": {
+                                        "maxLength": 120,
+                                        "minLength": 1,
+                                        "title": "Label",
+                                        "type": "string"
+                                      },
+                                      "value": {
+                                        "anyOf": [
+                                          {
+                                            "maxLength": 512,
+                                            "type": "string"
+                                          },
+                                          {
+                                            "maximum": 1000000000000000.0,
+                                            "minimum": -1000000000000000.0,
+                                            "type": "number"
+                                          }
+                                        ],
+                                        "title": "Value"
+                                      },
+                                      "unit": {
+                                        "default": "",
+                                        "maxLength": 24,
+                                        "title": "Unit",
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "label",
+                                      "value"
+                                    ],
+                                    "title": "Metric",
+                                    "type": "object"
+                                  },
+                                  "maxItems": 8,
+                                  "minItems": 1,
+                                  "title": "Items",
+                                  "type": "array"
+                                }
+                              },
+                              "required": [
+                                "type",
+                                "items"
+                              ],
+                              "title": "Metrics",
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "type": {
+                                  "const": "table",
+                                  "title": "Type",
+                                  "type": "string"
+                                },
+                                "columns": {
+                                  "items": {
+                                    "maxLength": 120,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "maxItems": 12,
+                                  "minItems": 1,
+                                  "title": "Columns",
+                                  "type": "array"
+                                },
+                                "rows": {
+                                  "items": {
+                                    "items": {
+                                      "anyOf": [
+                                        {
+                                          "maxLength": 512,
+                                          "type": "string"
+                                        },
+                                        {
+                                          "maximum": 1000000000000000.0,
+                                          "minimum": -1000000000000000.0,
+                                          "type": "number"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "maxItems": 12,
+                                    "type": "array"
+                                  },
+                                  "maxItems": 64,
+                                  "title": "Rows",
+                                  "type": "array"
+                                }
+                              },
+                              "required": [
+                                "type",
+                                "columns",
+                                "rows"
+                              ],
+                              "title": "Table",
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "type": {
+                                  "const": "chart",
+                                  "title": "Type",
+                                  "type": "string"
+                                },
+                                "kind": {
+                                  "enum": [
+                                    "line",
+                                    "bar",
+                                    "horizontal",
+                                    "donut"
+                                  ],
+                                  "title": "Kind",
+                                  "type": "string"
+                                },
+                                "title": {
+                                  "maxLength": 120,
+                                  "minLength": 1,
+                                  "title": "Title",
+                                  "type": "string"
+                                },
+                                "unit": {
+                                  "default": "",
+                                  "maxLength": 24,
+                                  "title": "Unit",
+                                  "type": "string"
+                                },
+                                "labels": {
+                                  "items": {
+                                    "maxLength": 120,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "maxItems": 160,
+                                  "minItems": 1,
+                                  "title": "Labels",
+                                  "type": "array"
+                                },
+                                "series": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "name": {
+                                        "maxLength": 120,
+                                        "minLength": 1,
+                                        "title": "Name",
+                                        "type": "string"
+                                      },
+                                      "values": {
+                                        "items": {
+                                          "anyOf": [
+                                            {
+                                              "maximum": 1000000000000000.0,
+                                              "minimum": -1000000000000000.0,
+                                              "type": "number"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "maxItems": 160,
+                                        "minItems": 1,
+                                        "title": "Values",
+                                        "type": "array"
+                                      }
+                                    },
+                                    "required": [
+                                      "name",
+                                      "values"
+                                    ],
+                                    "title": "Series",
+                                    "type": "object"
+                                  },
+                                  "maxItems": 6,
+                                  "minItems": 1,
+                                  "title": "Series",
+                                  "type": "array"
+                                }
+                              },
+                              "required": [
+                                "type",
+                                "kind",
+                                "title",
+                                "labels",
+                                "series"
+                              ],
+                              "title": "Chart",
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "type": {
+                                  "const": "progress",
+                                  "title": "Type",
+                                  "type": "string"
+                                },
+                                "label": {
+                                  "maxLength": 120,
+                                  "minLength": 1,
+                                  "title": "Label",
+                                  "type": "string"
+                                },
+                                "value": {
+                                  "maximum": 100,
+                                  "minimum": 0,
+                                  "title": "Value",
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "type",
+                                "label",
+                                "value"
+                              ],
+                              "title": "Progress",
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "type": {
+                                  "const": "status",
+                                  "title": "Type",
+                                  "type": "string"
+                                },
+                                "tone": {
+                                  "enum": [
+                                    "info",
+                                    "success",
+                                    "warning",
+                                    "error"
+                                  ],
+                                  "title": "Tone",
+                                  "type": "string"
+                                },
+                                "text": {
+                                  "maxLength": 120,
+                                  "minLength": 1,
+                                  "title": "Text",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "type",
+                                "tone",
+                                "text"
+                              ],
+                              "title": "Status",
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "type": {
+                                  "const": "steps",
+                                  "title": "Type",
+                                  "type": "string"
+                                },
+                                "items": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "label": {
+                                        "maxLength": 120,
+                                        "minLength": 1,
+                                        "title": "Label",
+                                        "type": "string"
+                                      },
+                                      "state": {
+                                        "enum": [
+                                          "pending",
+                                          "running",
+                                          "success",
+                                          "error",
+                                          "skipped"
+                                        ],
+                                        "title": "State",
+                                        "type": "string"
+                                      },
+                                      "detail": {
+                                        "default": "",
+                                        "maxLength": 320,
+                                        "title": "Detail",
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "label",
+                                      "state"
+                                    ],
+                                    "title": "Step",
+                                    "type": "object"
+                                  },
+                                  "maxItems": 16,
+                                  "minItems": 1,
+                                  "title": "Items",
+                                  "type": "array"
+                                }
+                              },
+                              "required": [
+                                "type",
+                                "items"
+                              ],
+                              "title": "Steps",
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "type": {
+                                  "const": "comparison",
+                                  "title": "Type",
+                                  "type": "string"
+                                },
+                                "label": {
+                                  "maxLength": 120,
+                                  "minLength": 1,
+                                  "title": "Label",
+                                  "type": "string"
+                                },
+                                "before": {
+                                  "anyOf": [
+                                    {
+                                      "maxLength": 512,
+                                      "type": "string"
+                                    },
+                                    {
+                                      "maximum": 1000000000000000.0,
+                                      "minimum": -1000000000000000.0,
+                                      "type": "number"
+                                    }
+                                  ],
+                                  "title": "Before"
+                                },
+                                "after": {
+                                  "anyOf": [
+                                    {
+                                      "maxLength": 512,
+                                      "type": "string"
+                                    },
+                                    {
+                                      "maximum": 1000000000000000.0,
+                                      "minimum": -1000000000000000.0,
+                                      "type": "number"
+                                    }
+                                  ],
+                                  "title": "After"
+                                },
+                                "unit": {
+                                  "default": "",
+                                  "maxLength": 24,
+                                  "title": "Unit",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "type",
+                                "label",
+                                "before",
+                                "after"
+                              ],
+                              "title": "Comparison",
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "type": {
+                                  "const": "code",
+                                  "title": "Type",
+                                  "type": "string"
+                                },
+                                "language": {
+                                  "default": "",
+                                  "maxLength": 32,
+                                  "title": "Language",
+                                  "type": "string"
+                                },
+                                "text": {
+                                  "maxLength": 4096,
+                                  "title": "Text",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "type",
+                                "text"
+                              ],
+                              "title": "Code",
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "type": {
+                                  "const": "divider",
+                                  "title": "Type",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "type"
+                              ],
+                              "title": "Divider",
+                              "type": "object"
+                            }
+                          ]
+                        },
+                        "maxItems": 32,
+                        "title": "Blocks",
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "version",
+                      "blocks"
+                    ],
+                    "title": "RichResponse",
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "links": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "label": {
+                      "maxLength": 100,
+                      "minLength": 1,
+                      "title": "Label",
+                      "type": "string"
+                    },
+                    "url": {
+                      "maxLength": 2048,
+                      "minLength": 1,
+                      "title": "Url",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "label",
+                    "url"
+                  ],
+                  "title": "SourceLink",
+                  "type": "object"
+                },
+                "maxItems": 8,
+                "title": "Links",
+                "type": "array"
+              },
+              "event_ids": {
+                "items": {
+                  "pattern": "^[A-Za-z0-9_-]{1,80}$",
+                  "type": "string"
+                },
+                "maxItems": 32,
+                "title": "Event Ids",
+                "type": "array"
+              }
+            },
+            "required": [
+              "category",
+              "title",
+              "text",
+              "provenance",
+              "observed_at"
+            ],
+            "title": "Card",
+            "type": "object"
           },
           "maxItems": 7,
           "minItems": 1,

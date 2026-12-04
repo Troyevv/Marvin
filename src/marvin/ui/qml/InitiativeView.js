@@ -12,6 +12,8 @@ var icons = {message:"chat-text", research:"magnifying-glass", finding:"magnifyi
 var titles = {message:"Сообщение Dot", research:"Исследование", finding:"Находка", codex:"Задача Codex", event:"Событие", operation:"Операция"}
 
 function operationTitle(op) {
+    if (op.plan.action === "application_lifecycle")
+        return ({launch:"Запуск", close:"Закрытие", terminate:"Завершение", uninstall:"Удаление"})[op.plan.steps[0].method] + " · " + op.plan.steps[0].name
     if (op.plan.action === "file_changes")
         return op.plan.rollback_of ? "Восстановление файлов" : "Файловая операция"
     return (op.plan.rollback_of ? "Восстановление значения" : "Изменение значения") +
@@ -41,4 +43,49 @@ function rows(s, theme) {
                   message:e.message_id, event:e.message_id ? e.id : ""})
     }
     return out.sort((a,b) => b.at-a.at || a.key.localeCompare(b.key))
+}
+
+function latestReports(s, requests, theme) {
+    const reports = []
+    const linked = new Set()
+    const findings = s.discoveries?.items || []
+    for (const m of s.reports || []) {
+        const event = (s.history || []).find(e => e.id === m.event_id || e.message_id === m.id)
+        const finding = findings.find(f => f.id === m.discovery_id)
+        if (finding) linked.add(finding.id)
+        const request = (requests || []).find(r => "dot:"+r.id === m.id)
+        reports.push({key:m.id, message:m.id, category:event?.category || finding?.category, at:Date.parse(m.at)/1000, title:m.title,
+            detail:m.detail || request?.question || finding?.hypothesis || "",
+            source:[event?.provider || finding?.repo || (request ? "Запрос Dot" : "Dot"),
+                    (event?.executor_source || m.executor_source || "Dot") !== "Dot" ? (event?.executor_source || m.executor_source) : ""].filter(Boolean).join(" · "),
+            status:theme.status(m.delivery), state:m.delivery})
+    }
+    for (const event of s.history || []) {
+        if (event.briefing_id && !reports.some(r => r.message && r.message === event.message_id)) {
+            reports.push({key:event.id, briefing:event.briefing_id, category:event.category, title:"Дополнение к брифингу",
+                detail:labels[event.category] || event.kind, source:event.provider,
+                at:Date.parse(event.briefing_received)/1000 || event.observed, status:"Сохранено в брифинге",state:"stored"})
+        }
+    }
+    for (const f of findings) {
+        if (!linked.has(f.id))
+            reports.push({key:f.id, discovery:f.id, category:f.category, title:f.hypothesis, detail:f.repo,
+                source:labels[f.category] || f.category, status:findingStates[f.state], state:f.state, at:f.updated || f.created})
+    }
+    return reports.sort((a,b) => b.at-a.at || a.key.localeCompare(b.key)).slice(0,3)
+}
+function elapsed(seconds) {
+    const total = Math.max(0, Math.floor(seconds))
+    return total < 60 ? total + " с" : Math.floor(total/60) + " мин " + total%60 + " с"
+}
+function runningResearch(s,requests,now) {
+    let running = []
+    for (const r of s.research || [])
+        if (r.state === "open" && r.expires > now) running.push({title:r.repo, since:r.created})
+    for (const e of s.history || [])
+        if (e.investigated_at && !e.message_id && ["sending","delivered"].includes(e.state) && e.reply_by > now)
+            running.push({title:"Изучение события · " + (labels[e.category] || e.provider), since:e.investigated_at})
+    for (const r of requests || [])
+        if (r.state === "running" && r.started_at && r.expires > now) running.push({title:r.question,since:r.started_at})
+    return running.sort((a,b)=>b.since-a.since)[0] || null
 }

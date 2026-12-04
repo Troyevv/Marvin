@@ -33,6 +33,18 @@ class BriefingUITest(unittest.TestCase):
                 ):
                     self.assertNotIn(marker, run.stderr)
 
+    def test_open_overview_tracks_authenticated_research_and_delivery(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as output:
+            child = subprocess.run(
+                [sys.executable, str(Path(__file__).with_name("dot_activity_capture.py")), output],
+                env=os.environ | {"QT_QPA_PLATFORM": "windows" if os.name == "nt" else "offscreen", "QT_QUICK_BACKEND": "software", "PYTHONUTF8": "1"},
+                capture_output=True, encoding='utf-8', timeout=110,
+            )
+            self.assertEqual(child.returncode, 0, child.stderr)
+            for marker in ("TypeError:", "ReferenceError:", "Cannot assign", "Binding loop"):
+                self.assertNotIn(marker, child.stderr)
+
     def test_pages_and_startup_policy(self):
         child = subprocess.run(
             [sys.executable, __file__],

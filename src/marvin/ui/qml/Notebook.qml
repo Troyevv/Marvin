@@ -4,6 +4,8 @@ import QtQuick.Layouts
 ColumnLayout {
     id: notebook
     required property var entries
+    property bool loading: false
+    property string problem: ""
     property bool archived: false
     property var liveEntries: []
     property string cursor: ""
@@ -12,7 +14,7 @@ ColumnLayout {
     readonly property var cards: entries.length ? entries : liveEntries
     function loadPage(append) {
         if (!visible || entries.length || typeof panel.readNotebook !== "function") return;
-        appendPage = append;
+        loading = true; problem = ""; appendPage = append;
         if (!append) { cursor = ""; liveEntries = []; }
         panel.readNotebook(String(++requestNumber), archived, search.text.trim(), append ? cursor : "");
     }
@@ -24,6 +26,8 @@ ColumnLayout {
         ignoreUnknownSignals: true
         function onNotebookPage(id, page) {
             if (id !== String(notebook.requestNumber)) return;
+            notebook.loading=false; notebook.problem=page.error || "";
+            if (notebook.problem) return;
             let batch = page.entries.map(e => ({
                 archived:e.archived, title:e.record.title, category:e.record.category,
                 detail:[e.record.system,e.record.station,e.record.body,e.record.notes].filter(Boolean).join(" · "),
@@ -125,7 +129,8 @@ ColumnLayout {
     }
     Notice {
         Layout.fillWidth: true
-        visible: !notebook.selectedRows.length
-        message: "Записей по выбранному фильтру нет."
+        visible: !!notebook.problem || notebook.loading || !notebook.selectedRows.length
+        warning: !!notebook.problem
+        message: notebook.problem ? Theme.error(notebook.problem) : notebook.loading ? "Чтение справочника…" : "Записей по выбранному фильтру нет."
     }
 }

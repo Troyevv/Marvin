@@ -114,6 +114,94 @@ class PublicQueries(unittest.IsolatedAsyncioTestCase):
         while self.module.store.run(advance):
             pass
 
+    async def test_ship_panel_retains_confirmed_readings_per_vessel_after_shutdown(self):
+        from marvin.edgpt.panel import project
+
+        def card():
+            return project(self.module.game, 1)["sections"]["loadout"]
+
+        self.append_events([
+            ("Loadout", {"ShipID": 42, "Ship": "Anaconda", "ShipName": "Argo", "ShipIdent": "QA-42",
+                         "FuelCapacity": {"Main": 32}, "CargoCapacity": 64, "HullHealth": 0.72}),
+            ("FSDJump", {"StarSystem": "A", "FuelLevel": 17.5}),
+            ("Cargo", {"Vessel": "Ship", "Count": 0, "Inventory": []}),
+            ("FSDJump", {"StarSystem": "B", "Taxi": True, "FuelLevel": 1}),
+            ("Shutdown", {})], 30)
+        ship = card()
+        self.assertEqual((ship["model"], ship["manufacturer"], ship["callsign"], ship["ident"]),
+                         ("Anaconda", "Faulcon DeLacy", "Argo", "QA-42"))
+        self.assertEqual((ship["fuel"], ship["fuel_capacity"], ship["cargo"], ship["hull"]),
+                         (17.5, 32, 0, 72.0))
+        self.assertIsNone(ship["shields"])
+        self.assertTrue(project(self.module.game, 1)["last_known"])
+        self.append_events([("LoadGame", {"FID": "F-TEST", "Commander": "Pilot",
+                                         "ShipID": 45, "Ship": "future-model"})], 60)
+        self.assertEqual(card()["silhouette"], "unknown")
+        self.assertIsNone(card()["fuel"])
+
+    async def test_observed_tank_and_rank_badges_in_cockpit(self):
+        from marvin.edgpt.panel import project
+
+        def loadout(tank):
+            return ("Loadout", {"ShipID": 42, "Ship": "Anaconda",
+                                "Modules": [{"Slot": "FuelTank", "Item": tank}]})
+
+        self.append_events([
+            ("LoadGame", {"FID": "F-TEST", "Commander": "Pilot", "ShipID": 42,
+                          "Ship": "Anaconda", "FuelLevel": 25, "FuelCapacity": 32}),
+            loadout("int_fueltank_size5_class3"), loadout("int_fueltank_size5_class3"),
+            ("Rank", {"Combat": 0, "Trade": 8, "Explore": 11, "Empire": 6, "Soldier": 2}),
+        ], 30)
+        self.assertEqual(project(self.module.game, 1)["sections"]["loadout"]["fuel_capacity"], 32)
+        cards = {row["label"]: row["glyph"] for row in
+                 project(self.module.game, 0)["sections"]["commander"]["cards"] if "glyph" in row}
+        self.assertEqual(cards, {"Бой": "pilot-rank-1", "Торговля": "pilot-rank-9", "Исследования": "",
+                                 "Империя": "", "Наёмничество": ""})
+        self.append_events([loadout("int_fueltank_size3_class3")], 90)
+        self.assertIsNone(project(self.module.game, 1)["sections"]["loadout"]["fuel_capacity"])
+
+    async def test_cockpit_matches_ship_loadout_inventory_and_localised_equipment(self):
+        from marvin.edgpt.panel import project
+        self.append_events([
+            ("Loadout", {"ShipID": 42, "Ship": "Anaconda", "ShipIdent": "QA-01", "ShipName": "Argo",
+                         "Modules": [{"Slot": "MediumHardpoint1", "Item":"hpt_beamlaser_gimbal_medium",
+                                      "Engineering": {"BlueprintName":"Weapon_Efficient", "Level": 5},
+                                      "Health": 0.78},
+                                     {"Slot":"Decal1","Item":"unknown_livery"}]}),
+            ("ShieldState", {"ShieldsUp": False}),
+            ("Cargo", {"Vessel":"Ship","Count":2,"Inventory":[{"Name":"drones","Name_Localised":"Дроны","Count":2}]}),
+            ("StoredShips", {"ShipsHere": [], "ShipsRemote":[]}),
+        ], 30)
+        ship = project(self.module.game, 1)["sections"]
+        summary = project(self.module.game, 0)["sections"]
+        self.assertEqual(summary["ship"], {"value":"Anaconda","detail":"Argo · QA-01"})
+        self.assertEqual(ship["loadout"]["shields"], "Опущены")
+        weapon, finish = ship["modules"]["groups"]
+        laser = weapon["items"][0]
+        self.assertEqual((laser["rating"],laser["mount"],laser["level"],laser["health"]), ("2D","Карданный подвес",5,78))
+        self.assertIn("лазер", laser["title"].lower())
+        self.assertIn("эффектив",laser["blueprint"].lower())
+        self.assertEqual(finish["title"],"Косметические элементы")
+        self.assertEqual(ship["cargo"]["rows"][0][0],"Дроны")
+        self.assertEqual(ship["fleet"]["subtitle"],"Кораблей на хранении нет")
+
+    async def test_session_period_excludes_old_sessions_and_bounds_totals(self):
+        from marvin.edgpt.panel import project
+        self.append_events([("FSDJump", {"SystemAddress":3,"JumpDist":12}),
+                            ("CarrierBankTransfer",{"PlayerBalance":1300}),
+                            ("Shutdown", {})], 40)
+        self.assertEqual(project(self.module.game, 4, period=0)["sections"]["distance"]["value"], "12 св. л.")
+        from datetime import UTC, datetime
+        class AfterArchive(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return datetime(2030,1,1,tzinfo=UTC)
+        with patch("marvin.edgpt.panel.datetime", AfterArchive):
+            recent = project(self.module.game, 4, period=7)["sections"]
+            self.assertFalse(recent["sessions"]["rows"])
+            self.assertEqual(recent["timePlayed"]["value"], "—")
+            self.assertEqual(recent["playtime"]["value"], "0")
+
     async def test_legacy_location_follows_journal_order_across_types(self):
         for kind, name in [
             ("FSDJump", "A"),

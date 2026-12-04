@@ -63,7 +63,6 @@ class Gateway(FastMCP):
         self.grants = {}
         self.parameters = {}
         self.conditions = {}
-        self.alternatives = {}
         self.dot_calls = deque()
         super().__init__(*args, **kwargs)
 
@@ -85,12 +84,12 @@ class Gateway(FastMCP):
         except Exception:
             for name in set(self.grants) - existing:
                 self.remove_tool(name)
-                del self.grants[name], self.parameters[name], self.conditions[name], self.alternatives[name]
+                del self.grants[name], self.parameters[name], self.conditions[name]
             raise
         finally:
             self.registering = None
 
-    def guarded(self, grant, *, conditions=(), alternatives=(), **kwargs):
+    def guarded(self, grant, *, conditions=(), **kwargs):
         def register(fn):
             owner = self.probe.access.catalog.owners.get(grant)
             name = kwargs.get("name") or fn.__name__
@@ -100,18 +99,28 @@ class Gateway(FastMCP):
             self.parameters[name] = frozenset(inspect.signature(fn).parameters)
             self.grants[name] = grant
             self.conditions[name] = conditions
-            self.alternatives[name] = alternatives
             return registered
 
         return register
 
     def input_schema(self, tool):
         schema = {**tool.inputSchema, "additionalProperties": False}
-        choices = self.alternatives.get(tool.name)
-        if choices:
-            schema["anyOf"] = [{"required": [key], "properties": {key: {"not": {"type": "null"}}}}
-                               for key in choices]
-        return schema
+        # Some tool clients import each property independently and discard $defs.
+        # Publish self-contained parameters. FastMCP still validates the original model.
+        definitions = schema.pop("$defs", {})
+        def expand(node, parents=()):
+            if isinstance(node, list):
+                return [expand(v, parents) for v in node]
+            if not isinstance(node, dict):
+                return node
+            if "$ref" in node:
+                key = node["$ref"].removeprefix("#/$defs/")
+                if key not in definitions or key in parents:
+                    raise ValueError(f"unresolvable public input schema: {tool.name}/{key}")
+                return {**expand(definitions[key], (*parents, key)),
+                        **expand({k:v for k,v in node.items() if k != "$ref"}, parents)}
+            return {k:expand(v, parents) for k,v in node.items() if k != "discriminator"}
+        return expand(schema)
 
     async def list_tools(self):
         return [
@@ -154,6 +163,9 @@ class Gateway(FastMCP):
                 and arguments["message_id"].startswith("notify:")
             ):
                 grant = "dot_notify"
+            if arguments and ((name == "marvin_show_message" and arguments.get("dot_request") is not None) or
+                (name == "marvin_get_message_status" and isinstance(arguments.get("message_id"),str) and arguments["message_id"].startswith("dot:"))):
+                grant = "dot_events"
             if grant and grant.startswith("dot_"):
                 self.admit_dot_call()
             if grant is None:

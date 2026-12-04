@@ -47,8 +47,8 @@ def attach():
         original(self, data)
         update = data.get("updates", {})
         phase = update.get("phase")
-        if phase in {"download", "waiting", "error"} and self.window.property("page") == "settings":
-            path = evidence / (self.prefs.assistant + "-" + phase + ".png")
+        if phase in {"download", "verify", "prepare", "waiting", "error"} and self.window.property("page") == "settings":
+            path = evidence / (self.prefs.assistant + "-" + phase + "-" + update["current"] + ".png")
             if not path.exists() and (phase != "download" or update.get("received")):
                 self.window.grabWindow().save(str(path))
         command = lab / "panel-action"
@@ -66,6 +66,52 @@ def attach():
                 self.window.go("onboarding", "", 0)
                 command.unlink()
                 self.setupStep("account", "pause")
+            return
+        if action == "index-release-files":
+            if getattr(self,"_qa_index_requested",False):
+                return
+            folder = (lab / "permitted-index").resolve()
+            self.grantPolicy("system_file_metadata","session")
+            self._qa_index_requested = True
+            self.request("file_folder", {"path":str(folder)}, trusted=True)
+            command.unlink()
+            return
+        if action in {"postpone-restart","restart-package"} and phase == "ready":
+            if not self.window.isVisible():
+                self.reveal()  # Explicit user action from the tray after choosing Later.
+                return
+            if action == "postpone-restart":
+                if not self.window.isActive():
+                    self.reveal()
+                    return
+                button = visible(self.window.contentItem(), "deferUpdateRestart")
+            else:
+                button = visible(self.window.contentItem(), "acceptUpdateRestart")
+                if not button:
+                    self.window.go("settings", "", 4)
+                    button = visible(self.window.contentItem(), "restartPreparedUpdate")
+            if button is not None and button.isEnabled():
+                self.window.grabWindow().save(str(evidence / (self.prefs.assistant + "-" + action + ".png")))
+                button.click()
+                command.unlink()
+            return
+        if action.startswith("news-"):
+            theme = action.removeprefix("news-")
+            if getattr(self, "_qa_news_action", "") != action:
+                self._qa_news_action = action
+                self.preference("assistant", theme)
+                self.window.resize(1440, 900)
+                # The installed application itself must return from the accepted update.
+                # No taskbar activation, window.show() or new process in this test.
+                return
+            receipt = update.get("whatsNew") or {}
+            button = visible(self.window.contentItem(), "continueAfterUpdate")
+            if not self.window.isVisible() or not button or not receipt.get("rows") or receipt.get("pending"):
+                return
+            assert self.window.grabWindow().save(str(evidence / (action + ".png")))
+            (evidence / (action + ".json")).write_text(json.dumps(receipt), encoding="utf-8")
+            button.click()
+            command.unlink()
             return
         if action.startswith("history-"):
             _, scope, theme = action.split("-")
@@ -108,7 +154,8 @@ def attach():
                 self.window.setMaximumWidth(8192)
                 self.window.setMaximumHeight(8192)
                 self.window.resize(1920, 1080)
-                theme = "marvin" if update["target"] == "v0.1.0" else "covas"
+                self.preference("startHidden", True)
+                theme = "marvin" if update["target"] in {"v0.1.0", "v0.1.1-preview.2"} else "covas"
                 self.preference("assistant", theme)
                 def confirm():
                     self.window.grabWindow().save(str(evidence / (theme + "-offer.png")))
@@ -181,6 +228,19 @@ def instrument_worker(namespace):
     namespace.update(move=move, rollback=rollback)
 
 
+def capture_install_progress(progress, engine):
+    from PySide6.QtCore import QTimer
+    out = Path(os.environ["MARVIN_QA_EVIDENCE"])
+    def observe():
+        phase = progress.phase
+        def capture():
+            if progress.phase == phase and engine.rootObjects():
+                engine.rootObjects()[0].grabWindow().save(str(out / ("worker-" + progress.theme + "-" + phase + ".png")))
+        QTimer.singleShot(200,capture)
+    progress.changed.connect(observe)
+    observe()
+
+
 if __name__ == "__main__":
     # Only the lab packages receive instrumentation. The ordinary release never
     # imports the fixture or accepts a barrier controlled by an environment flag.
@@ -190,3 +250,12 @@ if __name__ == "__main__":
     assert source.count(entry) == 1
     path.write_text(source.replace(entry, entry + "\n    from marvin_update_qa import instrument_worker\n    instrument_worker(globals())"),
                     encoding="utf-8")
+    viewer = path.with_name("progress.py")
+    if viewer.exists():
+        original = viewer.read_text(encoding="utf-8")
+        place = "    progress.finished.connect(app.quit)"
+        assert place in original
+        # Register the Python QQuickWindow wrapper before QML creates its root.
+        viewer.write_text("from PySide6 import QtQuick\n" + original.replace(place,
+            "    from marvin_update_qa import capture_install_progress\n"
+            "    capture_install_progress(progress, engine)\n" + place), encoding="utf-8")
