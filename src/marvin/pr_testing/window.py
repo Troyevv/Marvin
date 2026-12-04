@@ -84,7 +84,7 @@ class Acceptance(QObject):
             return
         self.loading = True
         self.display("Чтение открытых PR и результатов CI…")
-        self.background(lambda: self.listed.emit(artifacts.catalog()))
+        self.background(lambda: self.listed.emit(artifacts.catalog(session.ROOT)))
 
     @Slot(int)
     def accept(self, index):

@@ -60,6 +60,10 @@ class AcceptanceTest(unittest.TestCase):
             (self.root/'a/Marvin.exe').write_text('changed by candidate')
             artifacts.prepare(build, self.root, self.root/'b', lambda _: None)
             api.assert_called_once()
+        with patch.object(artifacts, 'github', side_effect=ConnectionError('offline')):
+            saved, = artifacts.catalog(self.root)
+            self.assertTrue(saved['cached'])
+            self.assertEqual(saved['build'], build.model_dump())
         self.assertEqual((self.root/'b/Marvin.exe').read_bytes(), b'fixture')
         with self.assertRaisesRegex(ValueError, 'ревизия'):
             artifacts.unpack(build.model_copy(update={'revision': 'b'*40}), package, self.root/'bad')

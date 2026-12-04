@@ -41,7 +41,7 @@ ApplicationWindow {
                 id: choice
                 Layout.fillWidth: true
                 Accessible.name: "Открытый pull request"
-                model: panel.builds.map(row => "#" + row.pr + " · " + row.title)
+                model: panel.builds.map(row => "#" + row.pr + (row.cached ? " · кеш " + row.build.revision.slice(0, 9) : "") + " · " + row.title)
                 enabled: !panel.busy && !panel.complete
             }
             MarvinButton {
@@ -59,7 +59,7 @@ ApplicationWindow {
             Txt { Layout.fillWidth: true; text: "Merge   " + (win.selected?.merge || "—"); color: Theme.muted }
             Txt {
                 Layout.fillWidth: true
-                text: win.selected?.build ? "CI пройден · " + Theme.observationTime(win.selected.build.date)
+                text: win.selected?.build ? (win.selected.cached ? win.selected.reason : "CI пройден") + " · " + Theme.observationTime(win.selected.build.date)
                       + " · ZIP из " + (win.selected.build.revision === win.selected.head ? "head" : "merge")
                       : (win.selected?.reason || "")
                 color: win.selected?.build ? Theme.green : Theme.amber

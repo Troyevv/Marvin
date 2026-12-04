@@ -8,11 +8,11 @@ import shutil
 import stat
 import subprocess
 import tempfile
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
 
 from pydantic import Field, PositiveInt
 
-from marvin.core.config import Model
+from marvin.core.config import Model, atomic_write
 from marvin.updates.feed import REPO, check_space, digest
 
 CI_STATUS = {"queued": "в очереди", "in_progress": "выполняется", "waiting": "ожидает",
@@ -41,7 +41,7 @@ class Build(Model):
 
 
 def github(path, output=None):
-    gh = shutil.which("gh")
+    gh = shutil.which("gh.exe" if os.name == "nt" else "gh")
     if not gh:
         raise ValueError("Для доступа к Actions artifacts требуется GitHub CLI (gh).")
     result = subprocess.run(
@@ -106,15 +106,41 @@ def selection(pr):
     return None, "Эта проверка не опубликовала Portable ZIP"
 
 
-def catalog():
-    rows = []
-    for pr in pages("pulls?state=open"):
-        if (pr["head"].get("repo") or {}).get("full_name") != REPO:
+def cached_builds(root):
+    builds = []
+    for path in (root / "cache").glob("*/*.json"):
+        try:
+            build = Build.model_validate_json(path.read_bytes())
+            archive = root / "cache" / build.revision / (build.checksum[7:] + ".zip")
+            if path == archive.with_suffix(".json") and archive.stat().st_size == build.size:
+                builds.append(build)
+        except (OSError, ValueError):
             continue
-        build, reason = selection(pr)
-        rows.append(dict(pr=pr["number"], title=pr["title"], head=pr["head"]["sha"],
-                         merge=build.merge if build else pr.get("merge_commit_sha"), reason=reason,
-                         build=build.model_dump() if build else None))
+    return sorted(builds, key=lambda item: item.date, reverse=True)
+
+
+def cached_row(build, reason):
+    return dict(pr=build.pr, title=build.title, head=build.head, merge=build.merge,
+                reason=reason, cached=True, build=build.model_dump())
+
+
+def catalog(root):
+    saved = cached_builds(root)
+    rows = []
+    try:
+        for pr in pages("pulls?state=open"):
+            if (pr["head"].get("repo") or {}).get("full_name") != REPO:
+                continue
+            build, reason = selection(pr)
+            rows.append(dict(pr=pr["number"], title=pr["title"], head=pr["head"]["sha"],
+                             merge=build.merge if build else pr.get("merge_commit_sha"), reason=reason,
+                             build=build.model_dump() if build else None))
+            rows.extend(cached_row(item, "Сохранённая сборка") for item in saved
+                        if item.pr == pr["number"] and (not build or item.artifact != build.artifact))
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        if not saved:
+            raise
+        return [cached_row(item, "GitHub недоступен · ранее проверенная сборка") for item in saved]
     return rows
 
 
@@ -182,4 +208,8 @@ def prepare(build, root, target, notify):
         finally:
             temp.unlink(missing_ok=True)
     notify("Проверка и распаковка Portable ZIP")
-    unpack(build, cached, target)
+    try:
+        unpack(build, cached, target)
+    except (BadZipFile, KeyError, UnicodeDecodeError) as exc:
+        raise ValueError("Portable ZIP повреждён или не содержит файлов выбранной сборки") from exc
+    atomic_write(cached.with_suffix(".json"), build.model_dump_json().encode())
