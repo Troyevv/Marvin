@@ -23,7 +23,7 @@ jobs:
         run: |
           $app = Join-Path $env:RUNNER_TEMP 'Распакованный Marvin x64'
           New-Item -ItemType Directory $app | Out-Null
-          tar.exe -xf (Get-Item downloads/*.zip).FullName -C $app
+          [IO.Compression.ZipFile]::ExtractToDirectory((Get-Item downloads/*.zip).FullName, $app)
           $python = "$app/python/python.exe"
           $site = & $python -I -c "import sysconfig; print(sysconfig.get_path('purelib'))"
           Copy-Item trace_smoke_endpoint.py $site
