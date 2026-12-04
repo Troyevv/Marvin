@@ -1,4 +1,4 @@
-name: PR 104 cold Windows first window on package 403
+name: PR 104 cold Windows first window on package 402 with timeout-only probe
 on:
   push:
     branches: [diagnostics/pr104-cold-403]
@@ -16,13 +16,13 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: a9b2b2f8ecc1b94c95b0abd24d8facd75c410899
+          ref: 4e0fa3ad55382118f7a747412a54cff0527b511e
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 47421397774
-          artifact-ids: 15890151192
+          run-id: 47411876344
+          artifact-ids: 15882008954
           merge-multiple: true
       - name: Prepare the hosted Windows 11 desktop for interactive shell tests
         timeout-minutes: 5
@@ -44,46 +44,120 @@ jobs:
               if ($setup.ExitCode -notin @(0, 3010)) { throw "WSL setup exited with $($setup.ExitCode)" }
           }
           & "$env:SystemRoot/System32/wsl.exe" --version
-      - name: Record the x64 app on the Windows 11 Explorer desktop
-        env:
-          COVAS_FIRST: ${{ matrix.sample == 4 }}
-          EXPECTED_DIGEST: 708287F3A0F95002EC23CDF982BBF973F36A3241EEB956EB6B3677038588870A
+      - name: Fetch pinned x64 stack reader outside the application
         shell: pwsh
         run: |
-          $ErrorActionPreference = "Stop"
+          $ErrorActionPreference = 'Stop'
+          $wheel = Join-Path $env:RUNNER_TEMP 'py_spy-0.4.1-py2.py3-none-win_amd64.whl'
+          Invoke-WebRequest 'https://github.com/benfred/py-spy/releases/download/v0.4.1/py_spy-0.4.1-py2.py3-none-win_amd64.whl' -OutFile $wheel
+          if ((Get-FileHash -LiteralPath $wheel -Algorithm SHA256).Hash -cne 'D92E522BD40E9BF7D87C204033CE5BB5C828FCA45FA28D970F58D71128069FDC') { throw 'Stack reader digest mismatch' }
+          $spy = Join-Path $env:RUNNER_TEMP 'marvin-observer-py-spy.exe'
+          $file = [IO.Compression.ZipFile]::OpenRead($wheel)
+          try {
+            $entries = @($file.Entries | Where-Object { $_.Name -eq 'py-spy.exe' })
+            if ($entries.Count -ne 1) { throw 'Expected exactly one stack reader' }
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($entries[0], $spy, $false)
+          } finally { $file.Dispose() }
+          "MARVIN_OBSERVER_PYSPY=$spy" | Out-File -Append -Encoding utf8 -FilePath $env:GITHUB_ENV
+      - name: Run shipped package with passive stack observation only after original failure
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
           $app = Join-Path $env:RUNNER_TEMP 'acceptance-x64'
           New-Item -ItemType Directory -Path $app
-          if ((Get-FileHash Marvin-R1.8-Windows-x64.zip -Algorithm SHA256).Hash -cne $env:EXPECTED_DIGEST) {
-            throw 'Unexpected acceptance archive digest'
-          }
+          if ((Get-FileHash Marvin-R1.8-Windows-x64.zip -Algorithm SHA256).Hash -cne '1075384E3D4CE5C3E79AC05E62B1004BBBAF1EADE2E75E3AEB0DF33CEC3EBAF4') { throw 'Package digest mismatch' }
           tar.exe -xf Marvin-R1.8-Windows-x64.zip -C $app
-          if ((Get-Content "$app/REVISION.txt" -Raw).Trim() -cne (git rev-parse HEAD)) {
-            throw 'Unexpected acceptance bundle revision'
-          }
-          $python = Join-Path $app 'python/python.exe'
-          $recorder = Join-Path $app 'recording/windows_frame_evidence.py'
-          if ($env:COVAS_FIRST -eq 'true') {
-            $comparison = Join-Path $app 'recording/windows_frame_evidence_covas_first.py'
-            $makeComparison = @'
-          import sys
+          if ((Get-Content "$app/REVISION.txt" -Raw).Trim() -cne '4e0fa3ad55382118f7a747412a54cff0527b511e' -or (git rev-parse HEAD) -cne '4e0fa3ad55382118f7a747412a54cff0527b511e') { throw 'Build revision mismatch' }
+          $original = Join-Path $app 'recording/windows_frame_evidence.py'
+          $hash = (Get-FileHash -LiteralPath $original -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($hash -notin @('621de4eaf60f594ed078fbc9867141994cd6dd687301186be64d628af1c06fd0','fa7e2f12f42cd83afd82ee04d8f76b634855448c17e3eb7144997776a30b7343')) { throw 'Original recorder mismatch' }
+          $encoding = [Text.UTF8Encoding]::new($false)
+          $observer = @'
+          import json
+          import os
           from pathlib import Path
-          source, destination = map(Path, sys.argv[1:])
-          original = source.read_bytes()
-          old, new = b'for assistant in ("marvin", "covas"):', b'for assistant in ("covas", "marvin"):'
-          if original.count(old) != 1 or new in original or destination.exists():
-              raise SystemExit("Unexpected archived recorder")
-          modified = original.replace(old, new, 1)
-          assert modified.replace(new, old, 1) == original
-          destination.write_bytes(modified)
+          import subprocess
+          import time
+
+          import psutil
+          import win32gui
+          import win32process
+
+
+          def sample(pid, supervisor, bundle):
+              result = {}
+              executable = Path(bundle, "python", "pythonw.exe").resolve()
+              if pid not in {p.pid for p in psutil.Process(supervisor).children(recursive=True)}:
+                  return {"error": "panel no longer belongs to this launcher"}
+              process = psutil.Process(pid)
+              if Path(process.exe()).resolve() != executable:
+                  return {"error": "panel executable mismatch"}
+
+              def snapshot():
+                  cpu, io = process.cpu_times(), process.io_counters()
+                  windows = []
+                  def record(hwnd, _):
+                      if win32process.GetWindowThreadProcessId(hwnd)[1] == pid:
+                          windows.append({"class": win32gui.GetClassName(hwnd),
+                                          "visible": bool(win32gui.IsWindowVisible(hwnd))})
+                      return True
+                  win32gui.EnumWindows(record, None)
+                  return {"monotonic_s": round(time.monotonic(), 3), "cpu_user_s": cpu.user,
+                          "cpu_kernel_s": cpu.system, "read_bytes": io.read_bytes,
+                          "write_bytes": io.write_bytes, "read_ops": io.read_count,
+                          "threads": process.num_threads(), "own_hwnds": windows}
+
+              result["before"] = snapshot()
+              def stacks():
+                  p = subprocess.run([os.environ["MARVIN_OBSERVER_PYSPY"], "dump", "--pid", str(pid),
+                                      "--nonblocking", "--json"], capture_output=True, timeout=12)
+                  if p.returncode:
+                      return {"error": "stack reader exit", "code": p.returncode}
+                  return [{"id": row.get("os_thread_id"), "active": row.get("active"),
+                           "gil": row.get("owns_gil"), "frames": [
+                               [Path(frame["filename"]).name, frame["name"], frame.get("line")]
+                               for frame in row["frames"][:32]]}
+                          for row in json.loads(p.stdout) if row.get("pid") == pid][:64]
+              for stage in ("stack_a", "stack_b"):
+                  try:
+                      result[stage] = stacks()
+                  except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+                      result[stage] = {"error": type(exc).__name__}
+                  if stage == "stack_a":
+                      time.sleep(1)
+              try:
+                  command = ("$p=Get-Process -Id " + str(pid)
+                             + "; $rows=@(foreach($t in $p.Threads){$w=$null;"
+                               "if($t.ThreadState -eq 'Wait'){try{$w=$t.WaitReason.ToString()}catch{}};"
+                               "[pscustomobject]@{id=$t.Id;state=$t.ThreadState.ToString();wait=$w}});"
+                               "ConvertTo-Json -InputObject $rows -Compress")
+                  raw = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command],
+                                       capture_output=True, timeout=8)
+                  result["windows_threads"] = json.loads(raw.stdout) if raw.returncode == 0 else {"error": raw.returncode}
+              except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+                  result["windows_threads"] = {"error": type(exc).__name__}
+              result["after"] = snapshot()
+              return result
           '@
-            & $python -I -c $makeComparison $recorder $comparison
-            $recorder = $comparison
-          }
-          & $python -I $recorder "$env:RUNNER_TEMP/window-evidence"
+          [IO.File]::WriteAllText((Join-Path $app 'recording/cold402_observer.py'), $observer, $encoding)
+          $script = [IO.File]::ReadAllText($original)
+          $anchor = '            info["expected_ui_pid"] = pid'
+          if ([regex]::Matches($script, [regex]::Escape($anchor)).Count -ne 1) { throw 'Missing unique timeout-only injection site' }
+          $additional = @'
+                      try:
+                          import runpy
+                          observer = runpy.run_path(str(Path(__file__).with_name("cold402_observer.py")))
+                          info["timeout_observer"] = observer["sample"](pid, process.pid, Path(__file__).resolve().parent.parent)
+                      except Exception as exc:
+                          info["timeout_observer"] = {"error": type(exc).__name__}
+          '@
+          $copy = Join-Path $app 'recording/windows_frame_cold402.py'
+          [IO.File]::WriteAllText($copy, $script.Replace($anchor, $additional + "`n" + $anchor), $encoding)
+          & "$app/python/python.exe" -I $copy "$env:RUNNER_TEMP/window-evidence"
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Windows-11-cold-403-${{ matrix.sample }}
+          name: Windows-11-cold-402-probe-${{ matrix.sample }}
           path: ${{ runner.temp }}/window-evidence
           retention-days: 3
