@@ -13,10 +13,10 @@ class Progress(QObject):
     received = Signal(str)
     finished = Signal()
 
-    def __init__(self, theme):
+    def __init__(self, theme, phase):
         super().__init__()
         self.theme = theme
-        self.phase = "waiting"
+        self.phase = phase
         self.received.connect(self.display)
 
     def display(self, phase):
@@ -29,7 +29,8 @@ class Progress(QObject):
 
 def main():
     app = QGuiApplication([])
-    progress = Progress("covas" if sys.argv[1:] == ["covas"] else "marvin")
+    theme, phase = sys.argv[1:]
+    progress = Progress(theme, phase)
     engine = QQmlApplicationEngine()
     engine.rootContext().setContextProperty("panel", progress)
     engine.load(QUrl.fromLocalFile(str(Path(__file__).resolve().parents[1] / "ui/qml/InstallProgress.qml")))

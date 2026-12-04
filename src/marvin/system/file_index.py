@@ -458,7 +458,7 @@ class FileIndex:
         for suffix in ("", "-wal", "-shm"):
             file = Path(str(self.path) + suffix)
             if file.exists():
-                file.replace(backup / file.name)
+                file.replace(backup / (file.name + ".damaged"))
         self.database_ready.clear()
         self.repaired = True
 

@@ -149,6 +149,26 @@ class SignedUpdates(unittest.TestCase):
 
 
 class ProfileSnapshot(unittest.TestCase):
+    def test_module_owned_index_survives_update_with_committed_wal(self):
+        from marvin.system import index_store
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            profile = root / "profile"
+            profile.mkdir()
+            stage = root / "stage"
+            with closing(index_store.open_index(profile / "file-index.sqlite")) as db:
+                with db:
+                    db.execute("INSERT INTO roots(scope,mechanism,state) VALUES('scope','usn','ready')")
+                    db.execute("INSERT INTO nodes VALUES('scope','music','.',1,1,0,NULL,1,1,'',0,1)")
+                duplicate_profile(profile,stage)
+            migrate(stage)
+            with closing(sql.connect(stage / "file-index.sqlite")) as db:
+                self.assertEqual(db.execute("SELECT directory_count FROM roots").fetchone(),(1,))
+            with closing(sql.connect(profile / "file-index.sqlite")) as db:
+                db.execute("PRAGMA application_id=23")
+            with self.assertRaisesRegex(ValueError,"Несовместимая"):
+                duplicate_profile(profile,root/"foreign")
+
     def test_trial_cannot_recreate_a_missing_module_database(self):
         from marvin.updates import transaction as tx
         with tempfile.TemporaryDirectory() as directory:

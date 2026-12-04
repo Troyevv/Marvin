@@ -129,6 +129,17 @@ def size(root, **kwargs):
     return sum(p.stat().st_size for p in files(root, **kwargs))
 
 
+def check_auxiliary_database(path, db):
+    from marvin.core.catalog import CATALOG
+    expected = CATALOG.auxiliary_databases.get(path.stem)
+    if expected is None:
+        raise UpdateError(f"Неизвестная база {path.name}")
+    identity = db.execute("PRAGMA application_id").fetchone()[0]
+    version = db.execute("PRAGMA user_version").fetchone()[0]
+    if (identity, version) != expected:
+        raise UpdateError(f"Несовместимая база {path.name}")
+
+
 def duplicate_profile(source, target):
     ordinary(source)
     if (source / "backups").exists():
@@ -146,9 +157,9 @@ def duplicate_profile(source, target):
         if path.name.endswith(("-wal", "-shm", "-journal")) and path.name.rsplit("-", 1)[0].endswith(".sqlite"):
             continue
         if path.suffix == ".sqlite":
-            if path.parent == source and path.stem not in SCHEMAS:
-                raise UpdateError(f"Неизвестная база {path.name}")
             with closing(sql.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+                if path.parent == source and path.stem not in SCHEMAS:
+                    check_auxiliary_database(path, db)
                 snapshot(db, dest)
         elif path == source / "access-policy.json":
             # PolicyFiles binds permanent grants to this file's identity. Its only writer
@@ -227,7 +238,8 @@ def migrate(profile):
     PolicyFiles(profile / "access-policy.json", CATALOG.bindings)
     for path in profile.glob("*.sqlite"):
         if path.stem not in SCHEMAS:
-            raise UpdateError(f"У сборки отсутствует владелец {path.name}")
+            with closing(sql.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+                check_auxiliary_database(path, db)
     for name in SCHEMAS:
         with closing(Store(profile, name, migration_backup=False)) as store:
             store.verify()
@@ -660,8 +672,9 @@ def worker():
         try:
             preferences = PROFILE / "appearance.json"
             theme = "covas" if preferences.exists() and read(preferences).get("assistant") == "covas" else "marvin"
+            phase = state["phase"] if state["phase"] in {"waiting", "commit"} else "recovery"
             _progress = subprocess.Popen([str(Path(sys.executable).with_name("python.exe")), "-I", "-m",
-                                          "marvin.updates.progress", theme], stdin=subprocess.PIPE, cwd=WORK, creationflags=CREATE_FLAGS)
+                                          "marvin.updates.progress", theme, phase], stdin=subprocess.PIPE, cwd=WORK, creationflags=CREATE_FLAGS)
         except (OSError, ValueError, AttributeError):
             _progress = None
         try:

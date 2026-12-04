@@ -3,6 +3,8 @@ from marvin.core.contract import Manifest, Permission
 from marvin.core.observations import OUTBOX_SCHEMA, EventKind
 from .contracts import ErrorFacts, FolderGrowthFacts, FreeSpaceDropFacts, HealthFacts, LoadFacts, ResourceFacts, VolumeFacts
 
+INDEX_DATABASE = ("file-index", 1297500473, 1)
+
 SYSTEM_SCHEMA = (
     0x4D5603,
     (
@@ -60,6 +62,7 @@ DESCRIPTOR = Manifest(
     ("module_health", "system_diagnostics"),
     builtin=True,
     schema=SYSTEM_SCHEMA,
+    auxiliary_databases=(INDEX_DATABASE,),
     provider="marvin.system.module",
     event_kinds=(
         EventKind("system.folder_growth", "system", "system_file_metadata", ("point",), FolderGrowthFacts, scoped=True),

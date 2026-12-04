@@ -258,6 +258,23 @@ def main():
                 with closing(sql.connect(tx.PROFILE / "core.sqlite")) as db, db:
                     db.execute("""INSERT INTO jobs (id,owner,kind,params,state,created,updated)
                                   VALUES ('qa-active','user','qa-active','{}','running',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)""")
+            if candidate == broken:
+                # The next generation must retain a real populated System index through snapshot and rollback.
+                permitted = lab / "permitted-index"
+                permitted.mkdir()
+                shutil.copyfile(lab / candidate / "marvin-update.json", permitted / "release.json")
+                control.write_text("index-release-files")
+                index_path = tx.PROFILE / "file-index.sqlite"
+                def populated_index():
+                    if not index_path.is_file():
+                        return False
+                    with closing(sql.connect(index_path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+                        try:
+                            return db.execute("SELECT scope,bytes FROM nodes WHERE path='release.json'").fetchone()
+                        except sql.OperationalError:
+                            return False
+                observed = wait("permitted release indexed by installed System", populated_index)
+                assert observed[1] == (permitted / "release.json").stat().st_size
             control.write_text("confirm")
             wait("local consent", lambda: not control.exists(), 40)
             def downloading_candidate():
@@ -330,6 +347,8 @@ def main():
                     assert panel["message"] == result["message"], (panel, result)
                 return True
             wait("native update / recovery " + candidate, completed)
+            if candidate != stable:
+                assert populated_index() == observed
             if should_fail:
                 assert not status(allow_error=True)["updates"].get("whatsNew", {}).get("pending")
             else:

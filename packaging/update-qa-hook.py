@@ -47,8 +47,8 @@ def attach():
         original(self, data)
         update = data.get("updates", {})
         phase = update.get("phase")
-        if phase in {"download", "waiting", "error"} and self.window.property("page") == "settings":
-            path = evidence / (self.prefs.assistant + "-" + phase + ".png")
+        if phase in {"download", "verify", "prepare", "waiting", "error"} and self.window.property("page") == "settings":
+            path = evidence / (self.prefs.assistant + "-" + phase + "-" + update["current"] + ".png")
             if not path.exists() and (phase != "download" or update.get("received")):
                 self.window.grabWindow().save(str(path))
         command = lab / "panel-action"
@@ -66,6 +66,15 @@ def attach():
                 self.window.go("onboarding", "", 0)
                 command.unlink()
                 self.setupStep("account", "pause")
+            return
+        if action == "index-release-files":
+            if getattr(self,"_qa_index_requested",False):
+                return
+            folder = (lab / "permitted-index").resolve()
+            self.grantPolicy("system_file_metadata","session")
+            self._qa_index_requested = True
+            self.request("file_folder", {"path":str(folder)}, trusted=True)
+            command.unlink()
             return
         if action in {"postpone-restart","restart-package"} and phase == "ready":
             if action == "postpone-restart":
@@ -142,7 +151,7 @@ def attach():
                 self.window.setMaximumWidth(8192)
                 self.window.setMaximumHeight(8192)
                 self.window.resize(1920, 1080)
-                theme = "marvin" if update["target"] == "v0.1.0" else "covas"
+                theme = "marvin" if update["target"] in {"v0.1.0", "v0.1.1-preview.2"} else "covas"
                 self.preference("assistant", theme)
                 def confirm():
                     self.window.grabWindow().save(str(evidence / (theme + "-offer.png")))

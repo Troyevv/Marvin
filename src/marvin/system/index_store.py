@@ -7,6 +7,8 @@ import time
 
 import pysqlite3 as sql
 
+from .descriptor import INDEX_DATABASE
+
 SCHEMA = """
 CREATE TABLE roots(scope TEXT PRIMARY KEY, mechanism TEXT NOT NULL, state TEXT NOT NULL,
     journal TEXT, position INTEGER, updated REAL, processed INTEGER DEFAULT 0, skipped INTEGER DEFAULT 0,
@@ -71,9 +73,9 @@ def open_index(path):
             db.executescript(
                 "BEGIN;"
                 + SCHEMA
-                + "PRAGMA application_id=1297500473; PRAGMA user_version=1; COMMIT;"
+                + f"PRAGMA application_id={INDEX_DATABASE[1]}; PRAGMA user_version={INDEX_DATABASE[2]}; COMMIT;"
             )
-        elif (ident, version) != (1297500473, 1):
+        elif (ident, version) != INDEX_DATABASE[1:]:
             raise ValueError("incompatible_file_index")
         db.execute("PRAGMA journal_mode=WAL")
         db.execute("PRAGMA synchronous=NORMAL")
