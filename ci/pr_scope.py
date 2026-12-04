@@ -22,7 +22,7 @@ DOMAIN_TESTS = {
     "desktop": {"test_desktop_capture", "test_desktop_visual_geometry"},
     "dot": {"test_dot", "test_dot_runtime", "test_dot_ui", "test_dot_companion",
             "test_dot_dev_profiles", "test_dot_lifecycle", "test_dot_local_monitor",
-            "test_dot_channel_registration", "test_discoveries", "test_proactive"},
+            "test_dot_channel_registration", "test_dot_permission_contention", "test_discoveries", "test_proactive"},
     "codex": {"test_codex", "test_codex_route_wire"},
 }
 

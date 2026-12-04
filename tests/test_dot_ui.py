@@ -64,6 +64,8 @@ class BriefingUITest(unittest.TestCase):
 def exercise():
     import tempfile
     import time
+    from concurrent.futures import Future, ThreadPoolExecutor
+    from threading import Event
     from datetime import UTC, datetime, timedelta
     from pathlib import Path
     from unittest.mock import Mock, patch
@@ -79,6 +81,7 @@ def exercise():
     from marvin.ui.panel import RuntimePanel
 
     _app = QApplication([])
+    real_tick = RuntimePanel.tick
 
     with (
         tempfile.TemporaryDirectory() as tmp,
@@ -90,7 +93,7 @@ def exercise():
             # Keep actual QML slots and signals; replace only the management IPC.
             painted_briefings = []
             approval_decisions = []
-            def reply(op, fields, callback=None, **kwargs):
+            def reply(op, fields=None, callback=None, **kwargs):
                 if op == "dot_panel":
                     if fields["action"] == "briefing_displayed":
                         painted_briefings.append(fields["key"])
@@ -112,6 +115,52 @@ def exercise():
                 "requests": [],
                 "enabled": True,
             }
+            # The runtime granted a right while the native panel was minimized.
+            # Qt updates every dependent binding synchronously on accessChanged.
+            panel.shutdown_event.is_set.return_value = False
+            panel.focus_event.is_set.return_value = False
+            panel.channel.poll.return_value = False
+            panel.access.set_grant("read", True)
+            ticket = panel.access.require("read")
+            real_tick(panel)
+            observed = []
+
+            def concurrent_check():
+                lock = panel.access.lock
+                if not lock.acquire(False):
+                    return "policy_locked"
+                try:
+                    return panel.access.require("read", ticket)
+                finally:
+                    lock.release()
+
+            with ThreadPoolExecutor(max_workers=1) as runtime_thread:
+                def bound_ui():
+                    observed.append(runtime_thread.submit(concurrent_check).result(2))
+
+                panel.accessChanged.connect(bound_ui)
+                panel.access.set_grant("message", True)
+                real_tick(panel)
+                panel.accessChanged.disconnect(bound_ui)
+                assert observed == [ticket], "Qt accessChanged held the runtime permission lock"
+
+                editing, finish = Event(), Event()
+                def edit():
+                    with panel.access.lock:
+                        panel.access.set_grant("message", False)
+                        editing.set()
+                        assert finish.wait(3), "The UI waited for another policy writer"
+
+                pending = runtime_thread.submit(edit)
+                assert editing.wait(2)
+                try:
+                    real_tick(panel)
+                    assert next(row["enabled"] for row in panel.flags if row["name"] == "message")
+                finally:
+                    finish.set()
+                pending.result(2)
+                real_tick(panel)
+                assert not next(row["enabled"] for row in panel.flags if row["name"] == "message")
             for profile, width in [("marvin", 1180), ("covas", 510)]:
                 panel.preference("assistant", profile)
                 window.resize(width, 740)
@@ -203,20 +252,40 @@ def exercise():
             QTest.qWait(60)
             assert not painted_briefings, "A hidden briefing cannot have a painted receipt"
             window.go("overview", "", 0)
+            deadline = time.monotonic() + 3
             window.show()
+            assert QTest.qWaitForWindowExposed(window, 3000), "The briefing window surface was not exposed"
             window.afterStartup()
             QTest.qWait(60)
             assert window.property("page") == "briefing"
             daily = visual_item(window, "dailyBriefing")
             assert daily and not daily.property("stale")
             assert daily.property("generationLabel") == ""
-            deadline = time.monotonic() + 3
             while not painted_briefings and time.monotonic() < deadline:
                 QTest.qWait(20)
-            assert painted_briefings == ["fresh"], "Visible edition did not acknowledge its frame"
+            assert painted_briefings == ["fresh"], (
+                f"First frame receipts={painted_briefings}, exposed={window.isExposed()}, "
+                f"visibility={window.visibility()}, size={daily.width()}x{daily.height()}, "
+                f"eligible={daily.property('paintEdition')}, prepared={daily.property('preparedEdition')}, "
+                f"submitted={daily.property('submittedEdition')}"
+            )
+            # The queued read may still lack displayed_at while the write is completing.
+            panel.dotAction("read", "", {})
             window.update()
             QTest.qWait(60)
-            assert painted_briefings == ["fresh"], "An edition was acknowledged twice"
+            assert painted_briefings == ["fresh"], "A stale read repeated an in-flight frame receipt"
+            failed_write = Future()
+            failed_write.set_exception(ConnectionError())
+            panel.finish("briefing-paint-fresh", failed_write, None)
+            QTest.qWait(60)
+            assert painted_briefings == ["fresh"]
+            panel.dotAction("read", "", {})
+            deadline = time.monotonic() + 3
+            while len(painted_briefings) < 2 and time.monotonic() < deadline:
+                QTest.qWait(20)
+            assert painted_briefings == ["fresh", "fresh"], "A failed frame receipt was not retried"
+            panel.dot_data["report"]["displayed_at"] = time.time()
+            panel.dotChanged.emit()
             panel.dot_data["report"]["valid_until"] = (
                 t - timedelta(seconds=2)
             ).isoformat()

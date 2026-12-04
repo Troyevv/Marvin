@@ -60,12 +60,22 @@ ColumnLayout {
     property bool allHistory: false
     readonly property string edition: report.briefing_id || ""
     // Associate the swapped frame with the edition present before scene synchronization.
-    readonly property string paintEdition: visible && shell.visible && shell.visibility !== Window.Minimized
+    readonly property string paintEdition: visible && width > 0 && height > 0 && shell.visible && shell.visibility !== Window.Minimized
         && shell.page === "briefing" && !shell.booting && !shell.dotPassage.moving
         && cards.length && !report.displayed_at ? edition : ""
     property string preparedEdition: ""
     property string submittedEdition: ""
-    onPaintEditionChanged: preparedEdition = ""
+    property string failedEdition: ""
+    function requestEditionFrame() {
+        if (paintEdition && submittedEdition !== paintEdition)
+            shell.update();
+    }
+    onPaintEditionChanged: {
+        preparedEdition = "";
+        // Eligibility may change after layout/animation has posted the last frame.
+        // Ask for scene rendering, then wait for the real swap below.
+        Qt.callLater(requestEditionFrame);
+    }
     Connections {
         target: daily.paintEdition && daily.submittedEdition !== daily.paintEdition ? shell : null
         function onAfterAnimating() { daily.preparedEdition = daily.paintEdition }
@@ -77,10 +87,18 @@ ColumnLayout {
     }
     Connections {
         target: panel
+        function onBriefingFrameFailed(edition) {
+            if (edition === daily.submittedEdition)
+                daily.failedEdition = edition;
+        }
         function onDotLoaded(action) {
-            // Retry only after a fresh local read still lacks the durable receipt.
-            if (action === "read" && daily.paintEdition && daily.submittedEdition === daily.paintEdition)
+            // A read can have started before the receipt write. Only retry a failed write.
+            if (action === "read" && daily.paintEdition && daily.failedEdition === daily.paintEdition) {
+                daily.failedEdition = "";
                 daily.submittedEdition = "";
+                daily.preparedEdition = "";
+                Qt.callLater(daily.requestEditionFrame);
+            }
         }
     }
     onEditionChanged: if (edition && !shell.dotPassage.moving && Theme.motion(daily, true) > 0)

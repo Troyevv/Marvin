@@ -78,6 +78,7 @@ class RuntimePanel(QObject):
     dotHistoryLoaded = Signal(str, "QVariantMap")
     githubProjectsLoaded = Signal(str, "QVariantMap")
     dotLoaded = Signal(str)
+    briefingFrameFailed = Signal(str)
     changed = Signal()
     metricsChanged = Signal()
     desktopChanged = Signal()
@@ -429,6 +430,9 @@ class RuntimePanel(QObject):
         try:
             value = future.result()
         except Exception as exc:
+            if key.startswith("briefing-paint-"):
+                self.briefingFrameFailed.emit(key.removeprefix("briefing-paint-"))
+                return
             if key.startswith("notebook-"):
                 self.notebookPage.emit(key.removeprefix("notebook-"), {"error":str(exc)})
                 return
@@ -544,14 +548,8 @@ class RuntimePanel(QObject):
         ):
             self.last_metrics = t
             self.request("system_monitor", dict(period=self.period), self.update_metrics, key="metrics", trusted=True)
-        # A concurrent policy change can hold this shared lock during durable I/O.
-        # Keep security checks authoritative at the Gateway and never wait to paint a frame.
-        lock = self.access.lock
-        if lock.acquire(False):
-            try:
-                self.sync_grants()
-            finally:
-                lock.release()
+        # A durable policy edit can outlast a frame. Refresh on the next tick if busy.
+        self.sync_grants(blocking=False)
 
     def system_on(self):
         return any(
@@ -630,8 +628,11 @@ class RuntimePanel(QObject):
             self.recent = rows
             self.recentChanged.emit()
 
-    def read_grants(self):
-        with self.access.lock:
+    def read_grants(self, *, blocking=True):
+        lock = self.access.lock
+        if not lock.acquire(blocking):
+            return None
+        try:
             return [
                 dict(
                     name=g,
@@ -647,10 +648,13 @@ class RuntimePanel(QObject):
                 )
                 for g in self.access.live
             ]
+        finally:
+            lock.release()
 
-    def sync_grants(self):
-        flags = self.read_grants()
-        if self.flags != flags:
+    def sync_grants(self, *, blocking=True):
+        flags = self.read_grants(blocking=blocking)
+        # Qt signals are synchronous. Never hold shared authority while updating bindings.
+        if flags is not None and self.flags != flags:
             self.flags = flags
             self.accessChanged.emit()
             self.check_pending_consent()
