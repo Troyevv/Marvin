@@ -90,8 +90,15 @@ class PolicyFiles:
             self.inactive.update(extensions - known)
             self.needs_migration |= bool(extensions & self.inactive)
         self.allowed.difference_update(self.inactive)
+        # Bind even a portable grant's durable identity to the exact base revision.
+        # A legacy writer may revoke and reissue the same name between two starts.
+        self.grant_ids = (
+            {g: key for g, key in self.saved.grant_ids.items() if g in self.allowed and key}
+            if self.saved and self.revision is not None and self.saved.base_revision == self.revision
+            else {}
+        )
 
-    def save(self, allowed, reviewed=None):
+    def save(self, allowed, reviewed=None, *, materialize_identity=False):
         allowed = set(allowed)
         if not allowed <= self.known or (
             reviewed is not None and reviewed not in self.known
@@ -132,12 +139,12 @@ class PolicyFiles:
                 )
             atomic_write(self.path, portable_bytes)
             _, self.revision = read_base(self.path)
-        if self.saved is not None or extensions or inactive:
+        if self.saved is not None or extensions or inactive or materialize_identity:
             final = ModulePolicy(
                 version=3,
                     **(self.saved.model_extra or {} if self.saved else {}),
                 base_revision=self.revision,
-                grant_ids={g: (self.saved.grant_ids.get(g) if self.saved and g in self.allowed else None) or uuid4().hex for g in extensions},
+                grant_ids={g: self.grant_ids.get(g) or uuid4().hex for g in allowed},
                 allowed=sorted(extensions),
                 bindings={g: self.bindings[g] for g in extensions},
                 inactive=sorted(inactive),

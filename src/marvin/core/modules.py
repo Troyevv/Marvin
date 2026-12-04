@@ -120,6 +120,7 @@ class Registry:
         self.access = access
         self.lifecycle = asyncio.Lock()
         self.modules = {}
+        self.paused = set()
         context = ModuleContext(stores, bus, jobs, probe, route, self)
         catalog = access.catalog if access else CATALOG
         for descriptor in catalog.modules.values():
@@ -211,9 +212,32 @@ class Registry:
         async with self.lifecycle:
             return await self._configure(name, running)
 
-    async def _configure(self, name, running):
+    def check_transition(self, name, running, *, temporary):
         if name not in self.modules:
             raise ValueError("unsupported")
+        paused = name in self.paused
+        if temporary and running and not paused:
+            raise ValueError("module_not_paused")
+        if temporary and not running and not paused and self.modules[name].state != "running":
+            raise ValueError("module_not_running")
+        if not temporary and running and paused:
+            raise ValueError("module_paused")
+
+    async def temporary(self, name, running):
+        """Suspend this runtime only. Cold start still uses the saved catalog decision."""
+        async with self.lifecycle:
+            self.check_transition(name, running, temporary=True)
+            module = self.modules[name]
+            if not running:
+                self.paused.add(name)
+            result = await self.change(name, running)
+            if running and module.state == "running":
+                self.paused.discard(name)
+            return result
+
+    async def _configure(self, name, running):
+        self.check_transition(name, running, temporary=False)
+        self.paused.discard(name)
 
         def save(db):
             db.execute(

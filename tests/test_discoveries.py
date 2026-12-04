@@ -34,7 +34,7 @@ class DiscoveryTests(unittest.TestCase):
         return Requests(
             Service(self.store, self.core),
             lambda *args: 1,
-            authority=lambda _: "test-only",
+            authority=lambda _: "test-only", generation=lambda _: 1,
         ).proactive
 
     def finding(self):

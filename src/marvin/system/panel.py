@@ -56,7 +56,7 @@ async def inspect(module, cmd):
         module.monitor.observe_page(cmd.category)
         if cmd.category == "connections" and enabled:
             cached = module.monitor.connections
-            if cached and cached[0] == epoch:
+            if cached and cached[0] == module.generation(cmd.category):
                 page = cached[2]
                 if cmd.known == page["snapshot_id"]:
                     return {"unchanged": True}

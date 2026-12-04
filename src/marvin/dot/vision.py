@@ -11,8 +11,7 @@ class DotVisionProvider:
 
     def ticket(self):
         epoch = self.probe.check("dot_image")
-        if not self.probe.access.enabled("desktop"):
-            raise ValueError("permission_denied")
+        self.probe.access.require_module("desktop", epoch)
         return epoch
 
     def describe(self):
@@ -29,4 +28,5 @@ class DotVisionProvider:
         epoch = self.ticket()
         reply = self.probe.capture(epoch, response_format, "dot_image")
         self.probe.check("dot_image", epoch)
+        self.probe.access.require_module("desktop", epoch)
         return reply

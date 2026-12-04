@@ -10,7 +10,7 @@ ColumnLayout {
     Heading {
         Layout.fillWidth: true
         title: "Модули"
-        subtitle: "Состояние и настройки подсистем и подключаемых модулей."
+        subtitle: "Пауза действует до перезапуска Marvin. Выключение переключателем отзывает права модуля."
         Badge {
             text: "Включено: " + shell.activeModules + "/" + shell.modules.length
             ink: Theme.blue

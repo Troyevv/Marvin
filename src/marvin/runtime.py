@@ -293,8 +293,9 @@ class Management:
         if cmd.action == "request_history":
             return await asyncio.to_thread(self.dot.request_history, cmd.key)
         if cmd.action == "settings":
-            if await asyncio.to_thread(self.dot.configure, cmd.changes):
-                self.windows.access.invalidate_tickets()
+            await asyncio.to_thread(
+                self.dot.configure, cmd.changes, on_restrict=self.windows.access.invalidate_tickets
+            )
         elif cmd.action == "test":
             await asyncio.to_thread(self.dot.test_event)
         elif cmd.action == "seen":
@@ -420,9 +421,10 @@ class Management:
             return ""
         return self.jobs.core.run(pending)
 
-    async def configure_module(self, name, running):
+    async def configure_module(self, name, running, temporary):
         try:
-            await self.registry.configure(name, running)
+            transition = self.registry.temporary if temporary else self.registry.configure
+            await transition(name, running)
         except Exception as exc:
             module = self.registry.modules[name]
             self.windows.access.module(name, False)
@@ -433,6 +435,7 @@ class Management:
 
     def module_status(self, module):
         status = self.registry.health(module)
+        status["paused"] = module.manifest.name in self.registry.paused
         pending = self.transitions.get(module.manifest.name)
         if pending:
             status["state"] = "starting" if pending[0] else "stopping"
@@ -710,17 +713,20 @@ class Management:
                 return await asyncio.to_thread(
                     self.jobs.operations.history, cmd.cursor, cmd.limit
                 )
-            case "module":
+            case "module" | "module_pause":
+                temporary = cmd.op == "module_pause"
                 module = self.registry.modules.get(cmd.name)
                 if module is None:
                     raise ValueError("unsupported")
                 previous = self.transitions.get(cmd.name)
                 if previous:
-                    if previous[0] == cmd.running and not cmd.wait:
+                    if previous[:2] == (cmd.running, temporary) and not cmd.wait:
                         return self.module_status(module)
-                    await asyncio.shield(previous[1])
+                    await asyncio.shield(previous[2])
+                self.registry.check_transition(cmd.name, cmd.running, temporary=temporary)
                 if (
-                    cmd.name == "dot"
+                    not temporary
+                    and cmd.name == "dot"
                     and not cmd.running
                     and getattr(self, "requests", None)
                 ):
@@ -730,10 +736,12 @@ class Management:
                 if not getattr(cmd, "wait", True):
                     if not cmd.running:
                         self.windows.access.module(cmd.name, False)
-                    task = asyncio.create_task(self.configure_module(cmd.name, cmd.running))
-                    self.transitions[cmd.name] = (cmd.running, task)
+                    task = asyncio.create_task(self.configure_module(cmd.name, cmd.running, temporary))
+                    self.transitions[cmd.name] = (cmd.running, temporary, task)
                     return self.module_status(module)
-                return await self.registry.configure(cmd.name, cmd.running)
+                transition = self.registry.temporary if temporary else self.registry.configure
+                await transition(cmd.name, cmd.running)
+                return self.module_status(module)
             case "operation_decide":
                 await asyncio.to_thread(
                     self.jobs.operations.decide, cmd.id, cmd.digest, cmd.allow
@@ -992,7 +1000,7 @@ async def run(profile, headless, port):
             await serving
             # A caller timeout must not tear down storage while its native operation is in flight.
             async with management.active:
-                await asyncio.gather(*(task for _, task in management.transitions.values()))
+                await asyncio.gather(*(task for _, _, task in management.transitions.values()))
 
     # AsyncExitStack has completed all provider stops, worker joins and Store.close.
     # A process exit or an expired PID alone cannot authorize switching packages.

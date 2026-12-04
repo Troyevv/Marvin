@@ -162,6 +162,10 @@ class SystemDiagnostics(System):
         ops.register_provider("application_lifecycle", self.lifecycle)
         ops.register_provider("file_changes", self.files.operations)
 
+    def generation(self, category):
+        self.check(category)
+        return self.probe.access.generation("system_inventory", grant_for(category))
+
     def check(self, category, epoch=None):
         if self.state != "running" or self.store is None:
             raise ValueError("source_unavailable")
@@ -170,7 +174,8 @@ class SystemDiagnostics(System):
         return epoch
 
     async def submit(self, category, key, event_filter):
-        epoch = self.check(category)
+        epoch = self.probe.access.generation("system_inventory", grant_for(category), "jobs")
+        self.check(category, epoch)
         self.probe.check("jobs", epoch)
         if event_filter is not None and category != "events":
             raise ValueError("invalid_argument")

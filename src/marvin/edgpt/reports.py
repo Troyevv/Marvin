@@ -125,7 +125,8 @@ class Reports:
         return value
 
     async def submit(self, key, scope, kind, start=None, end=None):
-        epoch = self.check()
+        epoch = self.probe.access.generation("edgpt_game", "jobs")
+        self.check(epoch)
         plan = {
             "scope": scope,
             "kind": kind,

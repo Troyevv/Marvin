@@ -80,15 +80,15 @@ ColumnLayout {
             subtitle: m.description || ""
         }
         Badge {
-            text: m.state === "stopping" ? "Отключается…" : m.state === "starting" ? "Включается…" : m.state === "degraded" ? "Ошибка" : m.state === "running" ? "Активен" : "Отключён"
+            text: m.state === "stopping" ? "Отключается…" : m.state === "starting" ? "Включается…" : m.state === "degraded" ? "Ошибка" : m.paused ? "Приостановлен" : m.state === "running" ? "Активен" : "Отключён"
             ink: m.state === "running" ? Theme.green : Theme.muted
         }
         Switcher {
             objectName: "moduleDetailSwitch"
-            label: m.builtin ? "Активировать подсистему" : "Включить модуль"
-            checked: detail.ed ? !!m.collecting : m.state === "running"
+            label: checked ? "Выключить модуль и отозвать его права" : "Включить модуль"
+            checked: !!m.paused || (detail.ed ? !!m.collecting : m.state === "running")
             enabled: !panel.action && !["starting", "stopping"].includes(m.state)
-            onClicked: panel.module(shell.moduleId, detail.ed ? !m.collecting : m.state !== "running")
+            onClicked: panel.module(shell.moduleId, !m.paused && (detail.ed ? !m.collecting : m.state !== "running"))
         }
     }
     ModuleInstrument { visible: !detail.desktop && shell.moduleId !== "codex"; module:detail.m; Layout.fillWidth:true }

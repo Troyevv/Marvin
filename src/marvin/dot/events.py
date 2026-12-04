@@ -65,6 +65,11 @@ class Subscription:
     correlation_key: bytes | None = None
     grant_id: str | None = None
 
+    @property
+    def reply_key(self):
+        # Older saved leases used their original signing key for correlation.
+        return self.correlation_key or self.key
+
 
 def destination(url):
     parsed = urlsplit(url)
@@ -136,9 +141,9 @@ def post(sub, body, event_id, check, route=None):
 
 class EventSubscription:
     permission = "dot_events"
-    def __init__(self, service, check, name, sender=None, *, authority):
+    def __init__(self, service, check, name, sender=None, *, authority, generation):
         self.name = name
-        self.authority = authority
+        self.authority, self.generation = authority, generation
         self.approval_reason = "new_receiver"
         self.service, self.check = service, check
         self.route = Route
@@ -158,14 +163,7 @@ class EventSubscription:
         self.candidate_epoch = None
         self.file = SubscriptionFile(service.store.path.parent, briefing=name == "marvin.briefing.requested",
                                      proactive=self.permission == "dot_proactive")
-        # The live grant and device identity are checked after policy restoration.
-        try:
-            self.parked = self.file.load(keep_expired=True)
-            if self.parked:
-                destination(self.parked["url"])
-        except (OSError, ValueError, TypeError, KeyError, OverflowError):
-            self.parked = None
-            service.record("subscription.unreadable", "local")
+        self.parked = self.saved_lease()
         def identity(db):
             device = get(db, "device") or uuid4().hex
             put(db, "device", device)
@@ -173,12 +171,29 @@ class EventSubscription:
 
         self.device = service.store.run(identity)
 
+    def saved_lease(self):
+        # A saved address is never active until reconcile checks the same grant,
+        # receiver, and expiry in the resumed runtime.
+        try:
+            saved = self.file.load(keep_expired=True)
+            if saved:
+                destination(saved["url"])
+            return saved
+        except (OSError, ValueError, TypeError, KeyError, OverflowError):
+            self.service.record("subscription.unreadable", "local")
+            return None
+
+    def permission_generation(self):
+        generation = self.generation(self.permission)
+        self.check(self.permission, generation)
+        return generation
+
     def receiver_id(self, url):
         return "sub_" + hashlib.sha256((self.device + self.name + url).encode()).hexdigest()[:32]
 
     def reconcile(self):
         """Resume a verified lease only with the same live grant and device/event identity."""
-        epoch = self.check(self.permission)
+        epoch = self.permission_generation()
         if self.parked:
             saved = self.parked
             grant_id = self.authority(self.permission)
@@ -216,7 +231,7 @@ class EventSubscription:
     def approve(self, url):
         if not url or url != self.pending_url or time.monotonic() >= self.proposal_until:
             raise ValueError("stale_target")
-        epoch = self.check(self.permission)
+        epoch = self.permission_generation()
         self.candidate_epoch = epoch
         self.parked = None
         self.approved_url = url
@@ -233,7 +248,7 @@ class EventSubscription:
             raise ValueError("permission_denied")
 
     async def rpc(self, method, params):
-        epoch = self.check(self.permission)
+        epoch = self.permission_generation()
         if method == "events/list":
             self.trace("catalog.returned")
             return {"events": [DEFINITION]}
@@ -306,15 +321,11 @@ class EventSubscription:
                 self.check(self.permission, epoch)
                 if self.approved_url != url or self.candidate_epoch != epoch:
                     raise ValueError("permission_denied")
+            freshly_approved = self.phase == "approved"
             expires = time.time() + min(3_600_000, ttl or 3_600_000) / 1000
             sid = self.receiver_id(url)
             sub = Subscription(sid, url, key, epoch, expires, grant_id=self.authority(self.permission))
             old = self.sub
-            if self.name != NAME:
-                if old and old.id == sid:
-                    sub.correlation_key = old.correlation_key or old.key
-                else:
-                    sub.correlation_key = secrets.token_bytes(32)
             if (
                 not old
                 or old.key != key
@@ -376,24 +387,41 @@ class EventSubscription:
                     raise ValueError("challenge_failed")
                 self.trace("challenge.verified")
                 self.verified_until = time.monotonic() + 600
-                if old and old.id == sid and old.key != key and old.epoch == epoch:
-                    sub.old_key, sub.rotate_until = old.key, time.time() + 30
             self.check(self.permission, epoch)
             if self.approved_url != url:
                 raise ValueError("permission_denied")
+            # The public receiver ID is stable for a URL. Correlations belong to
+            # one uninterrupted lease, including a normal signing-key rotation.
+            continuous = (
+                old is not None and self.sub is old and old.id == sid and not freshly_approved
+                and old.grant_id == sub.grant_id and old.epoch == epoch
+            )
+            sub.correlation_key = old.reply_key if continuous else secrets.token_bytes(32)
+            if continuous and old.key != key:
+                sub.old_key, sub.rotate_until = old.key, time.time() + 30
+            # Prepare the encrypted file off-loop. Until the final authorization
+            # succeeds, pausing or revoking cannot overwrite the previous lease.
+            staged = self.file.path.with_name(f".{self.file.path.name}.{uuid4().hex}")
             try:
-                await asyncio.to_thread(self.file.save, sub)
+                write = asyncio.create_task(asyncio.to_thread(self.file.save, sub, target=staged))
+                try:
+                    await asyncio.shield(write)
+                except asyncio.CancelledError:
+                    await write  # The worker must finish before its staged file is removed.
+                    raise
+                self.check(self.permission, epoch)
+                if self.approved_url != url or sub.expires <= time.time():
+                    raise ValueError("permission_denied")
+                if continuous and old.expires <= time.time():
+                    self.phase = "expired"
+                    raise ValueError("approval_required")
+                staged.replace(self.file.path)
             except OSError:
                 self.trace("subscription.storage_error")
                 raise ValueError("storage_unavailable") from None
-            try:
-                self.check(self.permission, epoch)
-                if self.approved_url != url:
-                    raise ValueError("permission_denied")
-            except ValueError:
-                self.file.clear()
-                raise
-            if old and old.key == key and old.epoch == epoch and old.url == url:
+            finally:
+                staged.unlink(missing_ok=True)
+            if continuous and old.key == key:
                 old.expires = expires
             else:
                 self.sub = sub
@@ -418,9 +446,11 @@ class EventSubscription:
         self.verified_until = 0.0
         self.approval_changed.set()
         self.sub = None
-        self.parked = None
         if forget:
+            self.parked = None
             self.file.clear()
+        else:
+            self.parked = self.saved_lease()
         self.approved_url = self.pending_url = ""
         self.tokens.clear()
 
@@ -464,12 +494,12 @@ class EventSubscription:
 
 
 class Requests(EventSubscription):
-    def __init__(self, service, check, sender=None, *, authority):
-        super().__init__(service, check, NAME, sender, authority=authority)
+    def __init__(self, service, check, sender=None, *, authority, generation):
+        super().__init__(service, check, NAME, sender, authority=authority, generation=generation)
         from .generation import BriefingRequests
-        self.briefings = BriefingRequests(service, check, sender, authority=authority)
+        self.briefings = BriefingRequests(service, check, sender, authority=authority, generation=generation)
         from .proactive import SignificantEvents
-        self.proactive = SignificantEvents(service, check, sender, authority=authority)
+        self.proactive = SignificantEvents(service, check, sender, authority=authority, generation=generation)
         # In-flight questions are never resent on a new runtime session.
         def startup(db):
             db.execute(
@@ -552,7 +582,7 @@ class Requests(EventSubscription):
         if saved != key:
             return saved
         self.tokens = {k: v for k, v in self.tokens.items() if v[1] > created}
-        self.tokens[key] = (token, created + 120, sub.id, sub.epoch)
+        self.tokens[key] = (token, created + 120, sub.id, sub.epoch, sub.reply_key)
         await asyncio.to_thread(self.service.record, "request.created", key)
         task = asyncio.create_task(self.deliver(sub, key, question, token, created, parent_event_id))
         self.jobs.add(task)
@@ -645,7 +675,7 @@ class Requests(EventSubscription):
             not credential
             or device != self.device
             or credential[1] <= time.time()
-            or credential[2:] != (sub.id, sub.epoch)
+            or credential[2:] != (sub.id, sub.epoch, sub.reply_key)
             or not hmac.compare_digest(credential[0], token)
         ):
             raise ValueError("permission_denied")

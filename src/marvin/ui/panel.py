@@ -480,13 +480,7 @@ class RuntimePanel(QObject):
                 self.opened.set()
             self.window.firstOpen()
         t = time.monotonic()
-        if self.capture_request:
-            try:
-                self.access.require(self.capture_request.grant, self.capture_request.epoch)
-                if t >= self.capture_request.deadline:
-                    self.resolveCapture(False)
-            except ValueError:
-                self.resolveCapture(False)
+        self.check_pending_consent()
         self.dispatch_capture()
         if (
             self.current_plan
@@ -632,8 +626,7 @@ class RuntimePanel(QObject):
         if self.flags != flags:
             self.flags = flags
             self.accessChanged.emit()
-            if self.capture_request:
-                self.resolveCapture(False)
+            self.check_pending_consent()
 
     @Slot(str, bool)
     def grant(self, name, value):
@@ -685,6 +678,11 @@ class RuntimePanel(QObject):
             }
             self.busyChanged.emit()
             self.request("module", dict(name=name, running=running, wait=False), key="module")
+
+    @Slot(str, bool)
+    def pauseModule(self, name, running):
+        if self.start_action("module"):
+            self.request("module_pause", dict(name=name, running=running, wait=False), key="module", trusted=True)
 
     @Slot("QVariantMap", str)
     @Slot("QVariantMap", str, str)
@@ -1182,15 +1180,29 @@ class RuntimePanel(QObject):
         reply = PanelReply(version=1, id=req.id, **fields)
         self.channel.send_bytes(reply.model_dump_json().encode())
 
+    def check_consent(self, req):
+        self.access.require(req.grant, req.epoch)
+        if (req.payload or {}).get("recipient") == "codex":
+            self.access.require("codex", req.epoch)
+        if req.grant == "dot_image":
+            self.access.require_module("desktop", req.epoch)
+        if req.deadline <= time.monotonic():
+            raise ValueError("timeout")
+
+    def check_pending_consent(self):
+        if self.capture_request:
+            try:
+                self.check_consent(self.capture_request)
+            except ValueError:
+                self.resolveCapture(False)
+
     def dispatch_capture(self):
         try:
             if not self.channel.poll():
                 return
             req = PanelRequest.model_validate_json(self.channel.recv_bytes(16384))
             try:
-                self.access.require(req.grant, req.epoch)
-                if req.deadline <= time.monotonic():
-                    raise ValueError("timeout")
+                self.check_consent(req)
                 if self.consent_id() or self.capture_request:
                     raise ValueError("busy")
                 if req.grant == "edgpt_knowledge":
@@ -1213,8 +1225,6 @@ class RuntimePanel(QObject):
                 else:
                     self.fixture.setProperty("desktopMode", False)
                     recipient = (req.payload or {}).get("recipient")
-                    if recipient == "codex":
-                        self.access.require("codex", req.epoch)
                     code = secrets.token_hex(3 if recipient == "codex" else 6).upper()
                     self.fixture.setProperty("code", code)
                     if req.grant == "dot_image":
@@ -1238,9 +1248,7 @@ class RuntimePanel(QObject):
         if not req:
             return
         try:
-            self.access.require(req.grant, req.epoch)
-            if time.monotonic() >= req.deadline:
-                raise ValueError("timeout")
+            self.check_consent(req)
             if not allow or self.presented != req.id:
                 raise ValueError("permission_denied")
             if req.grant in {"edgpt_knowledge", "system_file_read"}:
@@ -1291,7 +1299,7 @@ class RuntimePanel(QObject):
                     "marvin_probe_window",
                 )
                 captured = now()
-            self.access.require(req.grant, req.epoch)
+            self.check_consent(req)
             self.reply_capture(
                 req,
                 png=pixels,

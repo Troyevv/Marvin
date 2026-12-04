@@ -242,7 +242,7 @@ class Service:
     def record(self, action, key):
         self.core.run(lambda db: audit(db, "dot." + action, key))
 
-    def configure(self, changes):
+    def configure(self, changes, *, on_restrict=None):
         def save(db):
             old = prefs(db)
             updated = Preferences.model_validate(old.model_dump() | changes)
@@ -255,9 +255,14 @@ class Service:
                 db.execute("""UPDATE briefing_requests SET state='cancelled' WHERE trigger='startup'
                               AND state IN ('waiting','retry')""")
             put(db, "preferences", updated.model_dump())
-            return bool(set(old.allowed) - set(updated.allowed)) or (
+            restricted = bool(set(old.allowed) - set(updated.allowed)) or (
                 old.monitoring and not updated.monitoring
             )
+            if restricted and on_restrict:
+                # Readers take the same store lock. Their next view of the new
+                # visibility policy must not precede revocation of the old tickets.
+                on_restrict("dot_read", "dot_briefing_read", "dot_publish", "dot_notify")
+            return restricted
 
         restricted = self.store.run(save)
         self.record("settings", "local")

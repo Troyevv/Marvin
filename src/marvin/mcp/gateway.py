@@ -15,6 +15,7 @@ from mcp.types import CallToolResult, TextContent
 from pydantic import BaseModel, ValidationError
 
 from marvin.core.models import now
+from .dependencies import track_grants
 
 
 class ArgumentIssue(ValueError):
@@ -180,19 +181,20 @@ class Gateway(FastMCP):
                 raise ValueError("invalid_argument")
             if arguments and arguments.keys() - self.parameters[name]:
                 raise ValueError("invalid_argument")
-            token = call_id.set(request_id)
-            try:
-                async with asyncio.timeout(40):
-                    reply = await super().call_tool(name, arguments)
-            finally:
-                call_id.reset(token)
-            self.probe.check(grant, epoch)
-            success = not getattr(reply, "isError", False)
-            if getattr(self, "dot", None) and grant.startswith("dot_"):
-                await asyncio.to_thread(
-                    self.dot.record, "tool.ok" if success else "tool.failed", name
-                )
-                self.probe.check(grant, epoch)
+            with track_grants(self.probe.access, grant, epoch) as permissions:
+                token = call_id.set(request_id)
+                try:
+                    async with asyncio.timeout(40):
+                        reply = await super().call_tool(name, arguments)
+                finally:
+                    call_id.reset(token)
+                permissions.verify(self.probe.check)
+                success = not getattr(reply, "isError", False)
+                if getattr(self, "dot", None) and grant.startswith("dot_"):
+                    await asyncio.to_thread(
+                        self.dot.record, "tool.ok" if success else "tool.failed", name
+                    )
+                    permissions.verify(self.probe.check)
             if success:
                 self.probe.window.last_call = now()
             if tunnel is not None:

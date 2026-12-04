@@ -33,6 +33,10 @@ class Lifecycle:
             raise ValueError("source_unavailable")
         return self.module.probe.check("system_app_inventory", epoch)
 
+    def generation(self):
+        self.check()
+        return self.module.probe.access.generation("system_app_inventory")
+
     def authorize(self, plan, epoch):
         self.check(epoch)
         self.module.probe.check("system_app_control", epoch)
@@ -70,10 +74,10 @@ class Lifecycle:
         return read
 
     async def refresh(self, kind):
-        await self.pending(kind,self.check())[2]
+        await self.pending(kind, self.generation())[2]
 
     async def page(self, kind, query="", offset=0, snapshot=None, *, panel=False):
-        epoch = self.check()
+        epoch = self.generation()
         read = self.reads.get(kind)
         if snapshot is None:
             read = self.pending(kind,epoch)
@@ -112,7 +116,7 @@ class Lifecycle:
         )
 
     async def process_page(self, query, offset, order):
-        epoch = self.check()
+        epoch = self.generation()
         monitor = self.module.monitor
         monitor.want_processes = time.monotonic() + 5
         if not monitor.rows:
@@ -149,7 +153,7 @@ class Lifecycle:
                 data = self.snapshots.get(kind)
                 if (
                     not data
-                    or data.epoch != epoch
+                    or data.epoch != self.generation()
                     or time.monotonic() - data.collected > 300
                 ):
                     raise ValueError("stale_target")

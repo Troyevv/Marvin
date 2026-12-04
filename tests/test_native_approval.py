@@ -13,7 +13,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 import httpx
-from PySide6.QtCore import QCoreApplication, QTimer
+from PySide6.QtCore import QCoreApplication, QObject, QTimer
 from PySide6.QtWidgets import QApplication
 from control_center_capture import click, visual_item
 
@@ -32,9 +32,22 @@ class LocalConsentRoutingTest(unittest.TestCase):
         grants = {"edgpt_knowledge", "system_file_read"}
         access.module("desktop", False)
         access.configure(grants)
-        panel = Mock(access=access, capture_request=None, dialog={}, presented="")
-        panel.consent_id.side_effect = lambda: RuntimePanel.consent_id(panel)
-        panel.set_dialog.side_effect = lambda data: setattr(panel, "dialog", data)
+        class ConsentPanel(RuntimePanel):
+            """Use the real consent and policy methods with a test channel and no window."""
+            def __init__(self):
+                QObject.__init__(self)
+                self.access = access
+                self.capture_request = None
+                self.dialog = {}
+                self.presented = ""
+                self.channel = Mock()
+                self.fixture = Mock()
+                self.reply_capture = Mock()
+
+            def set_dialog(self, data):
+                self.dialog = data
+
+        panel = ConsentPanel()
         def request(grant, identifier, payload):
             return PanelRequest(version=1, id=identifier, grant=grant, epoch=access.require(grant),
                                 deadline=time.monotonic() + 60, payload=payload)
@@ -43,7 +56,7 @@ class LocalConsentRoutingTest(unittest.TestCase):
         read = request("system_file_read", "b" * 32, {"file": "note.txt", "byte_range": "0 + 1"})
         def dispatch(req):
             panel.channel.recv_bytes.return_value = req.model_dump_json().encode()
-            RuntimePanel.dispatch_capture(panel)
+            panel.dispatch_capture()
 
         dispatch(archive)
         self.assertEqual(panel.dialog["archive"], archive.payload)
@@ -51,20 +64,20 @@ class LocalConsentRoutingTest(unittest.TestCase):
         panel.reply_capture.assert_called_once_with(read, error="busy")
         self.assertEqual(panel.capture_request, archive)
         panel.presented = read.id
-        RuntimePanel.resolveCapture(panel, True)
+        panel.resolveCapture(True)
         panel.reply_capture.assert_called_with(archive, error="permission_denied")
 
         dispatch(read)
         self.assertEqual(panel.dialog["file"], read.payload["file"])
         self.assertNotIn("archive", panel.dialog)
         panel.presented = read.id
-        RuntimePanel.resolveCapture(panel, True)
+        panel.resolveCapture(True)
         panel.reply_capture.assert_called_with(read)
 
         dispatch(archive)
         panel.presented = archive.id
         access.configure({"system_file_read"})
-        RuntimePanel.resolveCapture(panel, True)
+        panel.resolveCapture(True)
         panel.reply_capture.assert_called_with(archive, error="permission_denied")
         self.assertFalse(panel.fixture.method_calls)
 
