@@ -21,7 +21,7 @@ WIRE = [
 COMMON = {"test_modular_core", "test_policy_versions", "test_operations", "test_rich_response",
           "test_native_approval", "test_r18_integration", "test_probe", "test_control_center",
           "test_observations", "test_policy_crash", "test_runtime",
-          "test_windows_updates", "test_release_history"}
+          "test_windows_updates", "test_release_history", "test_onboarding"}
 
 # These suites need Windows/Qt, but neither a staged MSI nor an official client.
 # On a broad Windows run they share the existing policy runner.

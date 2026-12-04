@@ -360,6 +360,26 @@ jobs:
         with:
           enable-cache: ${{ !inputs.cold_uv }}
       - run: uv sync --locked --python 3.12
+      - name: Exercise the resumable setup wizard on Windows
+        id: onboarding
+        if: ${{ !inputs.legacy_revision || hashFiles('Marvin исходники/tests/onboarding_visual.py') != '' }}
+        env:
+          QT_QPA_PLATFORM: windows
+          QT_QUICK_BACKEND: software
+        shell: pwsh
+        run: |
+          foreach ($scale in @("1", "1.25", "1.5")) {
+            $env:QT_SCALE_FACTOR = $scale
+            uv run --no-sync python tests/onboarding_visual.py "$env:RUNNER_TEMP/onboarding/$scale"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+      - name: Publish setup wizard screenshots
+        if: steps.onboarding.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Onboarding-Windows
+          path: ${{ runner.temp }}/onboarding/**/*.png
+          if-no-files-found: error
       - name: Record first opening from the Windows notification area
         run: uv run --no-sync --with pillow --with pywinauto --with imageio-ffmpeg python tests/first_open_windows.py "$env:RUNNER_TEMP/desktop/first-open"
       - name: Measure the shared Dot on the native Windows scene graph

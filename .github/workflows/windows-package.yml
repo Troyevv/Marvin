@@ -71,6 +71,10 @@ jobs:
           PYTHONUTF8: '1'
         run: uv run --no-sync python -m unittest -v test_windows_release test_components test_system_diagnostics test_native_approval.LocalConsentRoutingTest
         working-directory: tests
+      - name: Seed an untracked build-account canary
+        if: github.event_name == 'pull_request'
+        shell: pwsh
+        run: Set-Content -LiteralPath src/marvin/build-profile-canary.dpapi -Value 'public test fixture'
       - name: Build and start the extracted Marvin.exe
         id: package
         shell: pwsh

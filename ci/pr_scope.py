@@ -60,6 +60,8 @@ def plan(paths, protected=()):
         if (name == "src/marvin/ui/panel.py" or path.name in UPDATE_UI
                 or path.parts[:3] == ("src", "marvin", "updates")):
             updater = True
+        if name in {"src/marvin/codex/setup.py", "src/marvin/codex/installation.py"}:
+            full = True
         if name in {"packaging/windows-release.py", "packaging/windows-bundle.ps1",
                     "packaging/windows-package.ps1", "packaging/windows-acceptance.ps1",
                     "packaging/windows-smoke.py", "tests/test_windows_release.py"}:

@@ -36,13 +36,14 @@ def attach():
     service.client = lambda: httpx.Client(transport=httpx.MockTransport(fixture))
     original = RuntimePanel.display
 
-    def confirm_button(item):
-        if item.objectName() == "confirmMarvinUpdate" and item.isVisible():
+    def visible(item, name):
+        if item.objectName() == name and item.isVisible():
             return item
         for child in item.childItems():
-            found = confirm_button(child)
+            found = visible(child, name)
             if found is not None:
                 return found
+
 
     def display(self, data):
         original(self, data)
@@ -56,6 +57,18 @@ def attach():
         if not command.exists():
             return
         action = command.read_text()
+        if action == "finish-local":
+            button = visible(self.window.contentItem(), "finishSetupLocal")
+            if self.window.property("page") == "onboarding" and button is not None and button.isEnabled():
+                command.unlink()
+                button.click()
+            return
+        if action == "pause-imported":
+            if not self.action:
+                self.window.go("onboarding", "", 0)
+                command.unlink()
+                self.setupStep("account", "pause")
+            return
         if action == "confirming":
             return
         if action.startswith(("compact ", "activate ")):
@@ -67,7 +80,7 @@ def attach():
             if phase != "available" or checksum != update.get("consent"):
                 (evidence / "consent-error.txt").write_text("The signed offer changed before the click")
                 return
-            button = confirm_button(self.window.contentItem())
+            button = visible(self.window.contentItem(), "confirmMarvinUpdate")
             if button is None or not button.isEnabled():
                 return
             if step == "activate":
@@ -120,7 +133,7 @@ def attach():
             command.unlink()
             self.updateAction("check", "")
         elif action == "confirm" and update.get("phase") == "available":
-            button = confirm_button(self.window.contentItem())
+            button = visible(self.window.contentItem(), "confirmMarvinUpdate")
             if button is not None and button.isEnabled():
                 command.write_text("confirming")
                 (evidence / "offer.json").write_text(json.dumps(update, ensure_ascii=False), encoding="utf-8")
