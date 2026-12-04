@@ -246,7 +246,7 @@ class EventSubscription:
             revoked = self.service.store.run(get, "revoked_receiver." + self.name)
             if revoked == self.revocation_fingerprint(saved):
                 self.parked = None
-                self.phase, self.approval_reason = "restore_required", "new_receiver"
+                self.phase = "idle" if self.last_disconnect else "revoked"
                 return
             identity_changed = saved["id"] != self.receiver_id(saved["url"])
             if saved["expires"] <= time.time():
@@ -646,7 +646,8 @@ class EventSubscription:
         previous = self.last_disconnect if isinstance(self.last_disconnect, dict) else {}
         if state == "idle" and not self.sub and not self.parked:
             state = {"expired": "expired", "grant_changed": "restore_required",
-                     "identity_changed": "restore_required", "revoked": "revoked"}.get(previous.get("reason"), state)
+                     "identity_changed": "restore_required", "receiver_changed": "restore_required",
+                     "revoked": "revoked"}.get(previous.get("reason"), state)
         reason = self.approval_reason
         if not self.sub and not self.parked and reason == "new_receiver":
             if previous.get("reason") in {"identity_changed", "grant_changed"}:

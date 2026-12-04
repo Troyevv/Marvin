@@ -142,6 +142,13 @@ class Store:
                     from marvin.dot.service import prefs, put
 
                     with stage:
+                        # The receiver credentials belong to this live profile outside SQLite.
+                        # Restoring content cannot undo a later local withdrawal or its receipt.
+                        stage.executemany(
+                            "INSERT OR REPLACE INTO settings(name,value) VALUES (?,?)",
+                            self.db.execute("""SELECT name,value FROM settings
+                                WHERE name GLOB 'revoked_receiver.*' OR name GLOB 'disconnect:*'"""),
+                        )
                         settings = prefs(stage).model_dump()
                         settings["allowed"] = []
                         put(stage, "preferences", settings)

@@ -423,3 +423,27 @@ class DotSubscriptionLifecycle(unittest.IsolatedAsyncioTestCase):
         await asyncio.gather(*(self.subscribe(c) for c in self.channels))
         self.assertTrue(all(c.describe()["subscribed"] for c in self.channels))
         self.assertTrue(all(c.sub.id != old_id for c, old_id in zip(self.channels, old_ids, strict=True)))
+
+    async def test_restoring_backup_keeps_later_local_receiver_withdrawal(self):
+        store = self.stores["dot"]
+        backup = self.profile / "backups" / "before-withdrawal" / store.path.name
+        store.backup(backup)
+        manual = self.module.requests
+        other_ids = [c.sub.id for c in self.channels[1:]]
+        with patch.object(manual.file, "clear", side_effect=PermissionError("temporary storage lock")):
+            await self.runtime.handle(ipc.DotCommand(op="dot_panel", action="forget_callback",
+                                                     panel_token=self.runtime.windows.panel_token))
+        self.assertFalse(manual.describe()["subscribed"])
+        await self.module.stop()
+        await asyncio.to_thread(store.restore, backup)
+        self.open_runtime()
+        await self.registry.change("dot", self.registry.settings()["dot"])
+        self.access.restore_policy()
+        current = [c.describe() for c in self.channels]
+        self.assertEqual([c["subscribed"] for c in current], [False, True, True])
+        self.assertEqual(current[0]["state"], "revoked")
+        self.assertEqual([c.sub.id for c in self.channels[1:]], other_ids)
+        with self.assertRaises(ValueError):
+            await self.module.requests.submit("after restore")
+        await self.subscribe(self.module.requests)
+        self.assertTrue(self.module.requests.describe()["subscribed"])

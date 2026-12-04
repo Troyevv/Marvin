@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 import httpx
 import test_dot
 
+from marvin.dot.subscription import decode, encode
 from marvin.mcp.dot_events import install_events
 
 
@@ -109,6 +110,26 @@ class ChannelRegistrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((channel.sub.old_key, channel.sub.rotate_until), (old_key, until))
             self.assertEqual(channel.sub.reply_key, correlation)
             self.assertEqual((view["registered_at"], view["last_renewed_at"]), (registered, refreshed))
+
+    async def test_invalid_optional_receipt_does_not_discard_or_extend_verified_lease(self):
+        async with self.transport() as rpc:
+            await self.register(rpc)
+        observed = []
+        beyond_lease = time.time() + 86400
+        for channel, invalid in zip(self.channels(), (10**400, -1, beyond_lease), strict=True):
+            observed.append((channel.sub.id, channel.sub.expires))
+            receipt, = channel.file.path.parent.glob(channel.file.path.name + ".receipt-*")
+            observation = decode(receipt.read_bytes())
+            observation.update(registered_at=invalid, last_renewed_at=beyond_lease)
+            receipt.write_bytes(encode(observation))
+        await self.requests.close()
+        self.open_dot()
+        for channel, (sid, expires) in zip(self.channels(), observed, strict=True):
+            view = channel.describe()
+            self.assertTrue(view["subscribed"])
+            self.assertEqual((channel.sub.id, view["lease_expires_at"]), (sid, expires))
+            self.assertIsNone(view["registered_at"])
+            self.assertIsNone(view["last_renewed_at"])
 
     async def test_reconnected_transport_keeps_leases_and_retries_only_live_delivery(self):
         async with self.transport() as rpc:

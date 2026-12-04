@@ -92,7 +92,7 @@ class SubscriptionFile:
             if target is None:
                 self.discard(staged)
 
-    def load_details(self, raw):
+    def load_details(self, raw, expires):
         fingerprint = hashlib.sha256(raw).hexdigest()
         path = self.path.with_name(self.path.name + ".receipt-" + fingerprint)
         try:
@@ -102,14 +102,14 @@ class SubscriptionFile:
             if not isinstance(data, dict) or data.get("primary") != fingerprint:
                 return {}
             dates = {k: data[k] for k in ("registered_at", "last_renewed_at")
-                     if type(data.get(k)) in (int, float) and math.isfinite(data[k])}
+                     if type(data.get(k)) in (int, float) and 0 < data[k] <= expires}
             until = data.get("until")
             if type(until) in (int, float) and time.time() < until <= time.time() + 30:
                 previous = base64.b64decode(data["previous"], validate=True)
                 if 24 <= len(previous) <= 64:
                     dates.update(old_key=previous, rotate_until=until)
             return dates
-        except (OSError, ValueError, KeyError, TypeError):
+        except (OSError, ValueError, KeyError, TypeError, RecursionError, OverflowError):
             # An older release or a restored profile can lack these observations.
             # Never derive current credentials or extend a lease from a receipt.
             return {}
@@ -140,5 +140,5 @@ class SubscriptionFile:
             )
             if len(document["correlation_key"]) != 32:
                 raise ValueError("unreadable_subscription")
-        document.update(self.load_details(raw))
+        document.update(self.load_details(raw, document["expires"]))
         return document
