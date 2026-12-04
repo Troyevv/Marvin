@@ -1,106 +1,52 @@
 name: Windows x64 package
-
-on:
-  pull_request:
-  workflow_dispatch:
-    inputs:
-      revision:
-        description: 'Полный SHA для проверки сборки (по умолчанию выбранная ветка)'
-        type: string
-      version:
-        description: 'Версия Stable или Preview для сборки установщика (по умолчанию portable acceptance)'
-        type: string
-      test_public_key:
-        description: 'Открытый ключ Ed25519 для ручной проверки подписи (необязательно)'
-        type: string
-  workflow_call:
-    inputs:
-      revision:
-        required: true
-        type: string
-      version:
-        required: true
-        type: string
-    outputs:
-      artifact:
-        value: ${{ jobs.package.outputs.artifact }}
-      installable:
-        value: ${{ jobs.package.outputs.installable }}
-
+run-name: PR 80 · trace shutdown in the released portable bundle
+on: workflow_dispatch
 permissions:
   contents: read
-
+  actions: read
 jobs:
-  package:
+  diagnose:
     runs-on: windows-2022
-    timeout-minutes: 35
-    outputs:
-      artifact: ${{ steps.package.outputs.artifact }}
-      installable: ${{ steps.installer.outcome == 'success' }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ inputs.revision || github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      - uses: actions/setup-python@v6
+      - uses: actions/download-artifact@v4
         with:
-          python-version: '3.12'
-          architecture: x64
-      - uses: astral-sh/setup-uv@v7
-      - name: Install the locked test environment
-        run: uv sync --locked --python 3.12
-      - name: Test the selected revision on Windows
-        env:
-          QT_QPA_PLATFORM: offscreen
-          MARVIN_NO_PAUSE: '1'
-          PYTHONUTF8: '1'
-        run: uv run --no-sync python -m unittest discover -s tests -v
-      - name: Seed an untracked build-account canary
-        if: github.event_name == 'pull_request'
+          github-token: ${{ github.token }}
+          run-id: 47237539703
+          name: Marvin-v0.1.0-preview.35-Windows-x64-attempt-1
+          path: downloads
+      - name: Record endpoint ownership and shutdown in isolated profiles
         shell: pwsh
-        run: Set-Content -LiteralPath src/marvin/build-profile-canary.dpapi -Value 'public test fixture'
-      - name: Build and start the extracted Marvin.exe
-        id: package
-        shell: pwsh
-        env:
-          VERSION: ${{ inputs.version }}
-          REVISION: ${{ inputs.revision }}
         run: |
-          $ErrorActionPreference = 'Stop'
-          $PSNativeCommandUseErrorActionPreference = $true
-          if (!$env:VERSION) {
-              $base = python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])"
-              $env:VERSION = "v$base-acceptance.$env:GITHUB_RUN_NUMBER"
+          $app = Join-Path $env:RUNNER_TEMP 'Распакованный Marvin x64'
+          New-Item -ItemType Directory $app | Out-Null
+          tar.exe -xf (Get-Item downloads/*.zip).FullName -C $app
+          $python = "$app/python/python.exe"
+          $site = & $python -I -c "import sysconfig; print(sysconfig.get_path('purelib'))"
+          Copy-Item trace_smoke_endpoint.py $site
+          Set-Content -LiteralPath "$site/smoke-trace.pth" -Value 'import trace_smoke_endpoint'
+          $smoke = Join-Path $env:RUNNER_TEMP 'windows-package-smoke.py'
+          Copy-Item packaging/windows-smoke.py $smoke
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          $env:PYTHONUTF8 = '1'
+          $env:QT_QPA_PLATFORM = 'windows'
+          $env:QT_QUICK_BACKEND = 'software'
+          Set-Location $env:RUNNER_TEMP
+          $PSNativeCommandUseErrorActionPreference = $false
+          foreach ($i in 1..12) {
+              $env:LOCALAPPDATA = "$env:RUNNER_TEMP/Данные Marvin $i"
+              $env:SMOKE_TRACE = "$env:RUNNER_TEMP/trace-$i"
+              New-Item -ItemType Directory $env:SMOKE_TRACE | Out-Null
+              & $python -I -X utf8 $smoke $app 'v0.1.0-preview.35' '86074e34ca3d7c0253535b8872ad051ed82e0e17'
+              $code = $LASTEXITCODE
+              Get-ChildItem $env:SMOKE_TRACE | ForEach-Object { Write-Host $_.Name; Get-Content -LiteralPath $_.FullName }
+              if ($code -ne 0) {
+                  $profile = "$env:LOCALAPPDATA/Marvin/user"
+                  Write-Host "Smoke exit $code, endpoint still exists: $(Test-Path $profile/instance.json)"
+                  Get-Content "$profile/runtime.log" -Tail 25
+                  exit $code
+              }
           }
-          if (!$env:REVISION) { $env:REVISION = git rev-parse HEAD }
-          & ./packaging/windows-package.ps1 -Version $env:VERSION -Revision $env:REVISION -OutputDirectory "$env:RUNNER_TEMP/dist"
-          "artifact=Marvin-$env:VERSION-Windows-x64-attempt-$env:GITHUB_RUN_ATTEMPT" >> $env:GITHUB_OUTPUT
-      # Older revisions predate the installer. Their release artifact is portable only.
-      - name: Set up .NET SDK for Velopack
-        id: sdk
-        if: inputs.version && !contains(inputs.version, '-acceptance.') && hashFiles('packaging/windows-installer.ps1') != ''
-        uses: actions/setup-dotnet@v5
-        with:
-          dotnet-version: '10.0.x'
-      # The portable smoke test deliberately removes developer tools from PATH.
-      - name: Build the Windows installer from the tested bundle
-        id: installer
-        if: steps.sdk.outcome == 'success'
-        shell: pwsh
-        env:
-          MARVIN_UPDATE_PUBLIC_KEY: ${{ inputs.test_public_key || vars.MARVIN_UPDATE_PUBLIC_KEY }}
-          VERSION: ${{ inputs.version }}
-        run: |
-          $installer = Join-Path $env:RUNNER_TEMP 'marvin-installer'
-          & ./packaging/windows-installer.ps1 -Bundle "$env:RUNNER_TEMP/Marvin bundle" -Version $env:VERSION -Destination $installer -PublicKey $env:MARVIN_UPDATE_PUBLIC_KEY
-          foreach ($pattern in '*-Setup.exe', '*-full.nupkg') {
-              $files = @(Get-ChildItem -LiteralPath $installer -Filter $pattern -File)
-              if ($files.Count -ne 1 -or !$files[0].Length) { throw "Expected one nonempty $pattern" }
-              Copy-Item -LiteralPath $files[0].FullName -Destination "$env:RUNNER_TEMP/dist"
-          }
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ${{ steps.package.outputs.artifact }}
-          path: ${{ runner.temp }}/dist/
-          if-no-files-found: error
-          compression-level: 0
