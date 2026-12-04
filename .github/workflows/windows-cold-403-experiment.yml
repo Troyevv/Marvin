@@ -1,4 +1,4 @@
-name: PR 104 cold Windows first window on package 403 with controlled per-panel CPU quota
+name: PR 104 cold Windows first window on candidate package 404 with controlled per-panel CPU quota
 on:
   push:
     branches: [diagnostics/pr104-cold-403]
@@ -11,20 +11,23 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - {core_percent: 14, replica: 1, search: 0}
+          - {core_percent: 14, replica: 2, search: 0}
           - {core_percent: 28, replica: 1, search: 0}
+          - {core_percent: 28, replica: 2, search: 0}
           - {core_percent: 0, replica: 1, search: 0}
     runs-on: windows-11-arm
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: a9b2b2f8ecc1b94c95b0abd24d8facd75c410899
+          ref: e26a6465f8405722dc6b8b226f569bd2041c893e
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 47421397774
-          artifact-ids: 15890151192
+          run-id: 47427812513
+          artifact-ids: 15890407544
           merge-multiple: true
       - name: Prepare the hosted Windows 11 desktop for interactive shell tests
         timeout-minutes: 5
@@ -57,12 +60,12 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           $app = Join-Path $env:RUNNER_TEMP 'acceptance-x64'
           New-Item -ItemType Directory -Path $app
-          if ((Get-FileHash Marvin-R1.8-Windows-x64.zip -Algorithm SHA256).Hash -cne '708287F3A0F95002EC23CDF982BBF973F36A3241EEB956EB6B3677038588870A') { throw 'Package digest mismatch' }
+          if ((Get-FileHash Marvin-R1.8-Windows-x64.zip -Algorithm SHA256).Hash -cne '35F5E46FC51FC251005523CB49F388C2BEC02BB79D32FD4B133A0D5A907AFFA1') { throw 'Package digest mismatch' }
           tar.exe -xf Marvin-R1.8-Windows-x64.zip -C $app
-          if ((Get-Content "$app/REVISION.txt" -Raw).Trim() -cne 'a9b2b2f8ecc1b94c95b0abd24d8facd75c410899' -or (git rev-parse HEAD) -cne 'a9b2b2f8ecc1b94c95b0abd24d8facd75c410899') { throw 'Build revision mismatch' }
+          if ((Get-Content "$app/REVISION.txt" -Raw).Trim() -cne 'e26a6465f8405722dc6b8b226f569bd2041c893e' -or (git rev-parse HEAD) -cne 'e26a6465f8405722dc6b8b226f569bd2041c893e') { throw 'Build revision mismatch' }
           $original = Join-Path $app 'recording/windows_frame_evidence.py'
           $hash = (Get-FileHash -LiteralPath $original -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($hash -notin @('12ddf528798396f91f754c2488f1c2f1de120f185ee238ab84c52aba5bead6eb','9680684bbbbe5502868e91338215b769ae27310701d99219466f1c7cc41cb8f3')) { throw 'Original recorder mismatch' }
+          if ($hash -notin @('67f74acf5d649d3d6842eefbe00152583b5707d6835a41ae397f5940021dce8e','cda3cb604ff8575940e8b4de4f28f67e3ce812c856eeb9639db99df70551ae44')) { throw 'Original recorder mismatch' }
           $encoding = [Text.UTF8Encoding]::new($false)
           $observer = @'
           import ctypes
@@ -363,6 +366,29 @@ jobs:
           $copy = Join-Path $app 'recording/windows_frame_cold_quota.py'
           [IO.File]::WriteAllText($copy, $script.Replace($anchor, $replacement), $encoding)
           & "$app/python/python.exe" -I $copy "$env:RUNNER_TEMP/window-evidence"
+      - name: Verify every shipped application QML and JavaScript source after sampling
+        if: always()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $qml = Join-Path $env:RUNNER_TEMP 'acceptance-x64/python/Lib/site-packages/marvin/ui/qml'
+          $utf8 = [Text.UTF8Encoding]::new($false)
+          $names = [Collections.Generic.List[string]]::new()
+          foreach ($file in (Get-ChildItem -LiteralPath $qml -Recurse -File)) {
+            if ($file.Extension -in '.qml','.js','.mjs') {
+              $names.Add([IO.Path]::GetRelativePath($qml, $file.FullName).Replace('\','/'))
+            }
+          }
+          if ($names.Count -ne 138) { throw 'Wrong set of QML or JavaScript sources' }
+          $names.Sort([StringComparer]::Ordinal)
+          $manifest = [Text.StringBuilder]::new()
+          foreach ($name in $names) {
+            $hash = (Get-FileHash -LiteralPath (Join-Path $qml $name) -Algorithm SHA256).Hash.ToLowerInvariant()
+            [void]$manifest.Append($name).Append([char]0).Append($hash).Append("`n")
+          }
+          $sum = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($utf8.GetBytes($manifest.ToString()))).ToLowerInvariant()
+          if ($sum -cne 'd3bca3196394db9f7761b9dcefcb8196a22eab75285a993253d31fea30022412') { throw 'Shipped QML or JavaScript changed' }
+          Write-Host ("Verified {0} shipped QML/JavaScript source files; SHA256 {1}" -f $names.Count, $sum)
       - if: always()
         uses: actions/upload-artifact@v4
         with:
