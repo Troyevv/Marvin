@@ -9,6 +9,7 @@ ApplicationWindow {
     objectName: "controlCenter"
     title: Theme.profile.toUpperCase() + " · Центр управления"
     visible: false
+    WhatsNew { window: shell }
     readonly property real captionHeight: 51
     readonly property real captionButtonWidth: 45
     flags: Qt.platform.os === "windows"

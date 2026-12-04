@@ -114,14 +114,15 @@ try {
         '^volumes$' {
             $partitions = @{}
             try {
-                foreach ($part in Get-Partition) {
+                foreach ($part in Get-Partition -WarningAction SilentlyContinue) {
                     foreach ($mount in $part.AccessPaths) { if ($mount) { $partitions[$mount] = $part } }
                     if ($part.DriveLetter) { $partitions[("$($part.DriveLetter):")] = $part }
                 }
             } catch { Issue (Failure $_) }
             Get-Volume | ForEach-Object {
-                $letter = if ($_.DriveLetter -match '^[A-Za-z]$') { "$($_.DriveLetter):".ToUpperInvariant() }
-                $name = if ($letter) { $letter } else { $_.Path }
+                $letter = $null
+                if ([string]$_.DriveLetter -match '^[A-Za-z]$') { $letter = "$($_.DriveLetter):".ToUpperInvariant() }
+                $name = if ($letter) { $letter } elseif ($_.Path) { [string]$_.Path } else { [string]$_.UniqueId }
                 $part = $partitions[$name]
                 if (!$part -and $_.Path) { $part = $partitions[$_.Path] }
                 $role = 'unknown'

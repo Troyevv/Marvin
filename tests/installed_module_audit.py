@@ -123,6 +123,11 @@ def operate(channel, access, profile, focus, shutdown, token, opened=None):
                             proof["game_tab_" + str(tab)] = projection["revision"]
                     capture(f"{theme}-{module}-{tab}")
             w.go("settings", "", 1)
+            spin(.2)
+            heading = visual_item(w, "fileScopeHeading")
+            scroll = visual_item(w, "pageScroll")
+            scroll.setProperty("contentY", min(max(0, scroll.property("contentHeight") - scroll.height()),
+                                               max(0, scroll.property("contentY") + heading.mapToScene(0,0).y() - 150)))
             capture(theme + "-file-access")
         if journal:
             # Resume the same authentic stream while its overview stays open.

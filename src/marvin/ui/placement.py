@@ -32,6 +32,17 @@ def display_keys(app):
     return keys
 
 
+def defer_update_panel():
+    """The Windows shell reports full-screen games, presentations and busy desktops."""
+    if sys.platform != "win32":
+        return False
+    import ctypes
+
+    state = ctypes.c_int()
+    result = ctypes.windll.shell32.SHQueryUserNotificationState(ctypes.byref(state))
+    return result != 0 or state.value != 5  # QUNS_ACCEPTS_NOTIFICATIONS
+
+
 def foreground_screen(app):
     if sys.platform == "win32" and app.platformName() == "windows":
         import pywintypes

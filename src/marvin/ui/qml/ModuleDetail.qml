@@ -27,7 +27,7 @@ ColumnLayout {
     readonly property bool canReadGame: ed && m.state === "running" && panel.grants.some(g=>g.name==="edgpt_game" && g.enabled)
     readonly property var gameRevision: m.collector?.projection_revision
     readonly property bool canReadTab: tab === 5 ? ed : canReadGame
-    readonly property var sourceStamp: tab === 5 ? m.collector : null
+    readonly property string sourceStamp: tab === 5 ? JSON.stringify([m.state,m.collector?.revision,m.collector?.done,m.collector?.total,m.collector?.scan_time,m.collector?.error,m.collector?.directory_error]) : ""
     onSourceStampChanged: if(visible && ed && tab===5 && !projectionTicket) updateProjection.restart()
     property int gameOffset: 0
     property int period: 7

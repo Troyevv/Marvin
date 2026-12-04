@@ -968,6 +968,15 @@ async def verify_update_start(profile, windows, stores, state):
         await asyncio.sleep(.1)
     else:
         raise RuntimeError("Окно не подтвердило готовность")
+    # The previous release owns the updater. Keep the boundaries in this transaction;
+    # only a committed transaction nominated by last.json may present them.
+    preferences = update_tx.WORK / "preferences.json"
+    try:
+        channel = update_tx.read(preferences).get("channel") if preferences.exists() else None
+    except (OSError, ValueError):
+        channel = None
+    update_tx.write(txn / "news.json", dict(previous=state["old"]["version"], sha256=state["new"]["sha256"],
+                                            channel=channel if channel in ("Preview", "Stable") else "Stable"))
     update_tx.write(txn / "ready", dict(nonce=nonce, version=application_version(),
                                         revision=(update_tx.CURRENT / "REVISION.txt").read_text().strip(),
                                         schemas={name: store.db.execute("PRAGMA user_version").fetchone()[0]

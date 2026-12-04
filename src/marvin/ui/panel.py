@@ -49,7 +49,7 @@ from marvin.version import application_version
 from .formatting import display_number, dot_response_blocks, response_blocks, response_text, GRANT_LABELS, markdown_blocks, history_rows, module_rows
 from .identity import ASSETS, contours
 from .hotkey import EmergencyKey
-from .placement import anchor_point, display_keys, foreground_screen, notification_point
+from .placement import defer_update_panel, anchor_point, display_keys, foreground_screen, notification_point
 from .preferences import Preferences
 from .gameplay import Gameplay
 from .telemetry import Telemetry
@@ -226,7 +226,10 @@ class RuntimePanel(QObject):
         self.apply_identity()
         if self.tray:
             self.tray.show()
-        if not (self.tray and self.prefs.startHidden):
+        updating = bool(os.environ.get("MARVIN_UPDATE_PROBE"))
+        if updating:
+            self.window.setProperty("_q_showWithoutActivating", True)
+        if not (self.tray and self.prefs.startHidden) and not (updating and defer_update_panel()):
             self.window.show()
             if opened is not None and opened.is_set():
                 QTimer.singleShot(0,self.window.afterStartup)

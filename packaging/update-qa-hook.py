@@ -67,6 +67,24 @@ def attach():
                 command.unlink()
                 self.setupStep("account", "pause")
             return
+        if action.startswith("news-"):
+            theme = action.removeprefix("news-")
+            if getattr(self, "_qa_news_action", "") != action:
+                self._qa_news_action = action
+                self.preference("assistant", theme)
+                self.window.resize(1440, 900)
+                # Equivalent to returning to the panel from the taskbar.
+                self.reveal()
+                return
+            receipt = update.get("whatsNew") or {}
+            button = visible(self.window.contentItem(), "continueAfterUpdate")
+            if not button or not receipt.get("rows") or receipt.get("pending"):
+                return
+            assert self.window.grabWindow().save(str(evidence / (action + ".png")))
+            (evidence / (action + ".json")).write_text(json.dumps(receipt), encoding="utf-8")
+            button.click()
+            command.unlink()
+            return
         if action.startswith("history-"):
             _, scope, theme = action.split("-")
             if getattr(self, "_qa_history_action", "") != action:

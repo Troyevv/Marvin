@@ -33,6 +33,9 @@ class Updates:
         self.task = None
         self.timer = None
         self.last_check = None
+        self.deadline_changed = asyncio.Event()
+        self.retry = None
+        self.news_rows = []
         self.cancel = threading.Event()
         self.view = dict(enabled=self.enabled, current=application_version(), phase="idle", channel="Stable",
                          autostart=False, message="", received=0, total=0, changes=[], target="", consent="", checked="", notified="")
@@ -62,13 +65,19 @@ class Updates:
             self.timer = asyncio.create_task(self.schedule())
 
     async def schedule(self):
+        await self.restore_news()
         await self.restore_history()
         await asyncio.sleep(random.uniform(5, 25))
         while True:
             if self.last_check is not None:
-                remaining = self.last_check + getattr(self, "retry", 12 * 3600) - time.monotonic()
+                interval = 1800 if self.view["channel"] == "Preview" else 43200
+                remaining = self.last_check + (self.retry or interval) - time.monotonic()
                 if remaining > 0:
-                    await asyncio.sleep(remaining)
+                    self.deadline_changed.clear()
+                    try:
+                        await asyncio.wait_for(self.deadline_changed.wait(), remaining)
+                    except TimeoutError:
+                        pass
                     continue
             if not self.task or self.task.done():
                 self.launch(self.check())
@@ -98,6 +107,8 @@ class Updates:
             else:
                 message = "Не удалось подготовить обновление. Подробности в локальном журнале Marvin."
             self.view.update(phase="error", message=message)
+        finally:
+            self.deadline_changed.set()
 
     def story_page(self, scope, version, module, page, offset):
         self.selection = scope, version, module, page, offset
@@ -124,6 +135,49 @@ class Updates:
         channel = self.view["channel"] if scope == "offer" else ("Preview" if "-preview." in version else "Stable")
         groups = history.interval(doc, current if scope == "offer" else None, channel, http)
         return page_rows(groups, doc.get("dates"))
+
+    def read_news(self):
+        if not self.enabled or tx.JOURNAL.exists():
+            return None
+        try:
+            last = tx.read(tx.WORK / "last.json")["id"]
+            from uuid import UUID
+            if UUID(last).hex != last or self.preferences.get("newsSeen") == last:
+                return None
+            receipt = tx.read(tx.WORK / last / "news.json")
+            installed = tx.read(tx.WORK / "installed.json")
+            if (tx.read(tx.WORK / "result.json").get("failed") != ""
+                    or installed["sha256"] != receipt["sha256"]
+                    or installed["version"] != self.view["current"]):
+                return None
+            version = installed["version"]
+            store = History(tx.WORK / "history", (tx.CURRENT / "update-key.txt").read_bytes())
+            revision = (tx.CURRENT / "REVISION.txt").read_text(encoding="ascii").strip()
+            try:
+                doc = store.read(version, revision=revision)
+            except FileNotFoundError:
+                rows = store.legacy(version, revision)
+                date = ""
+            else:
+                channel = receipt.get("channel") or self.view["channel"]
+                rows = page_rows(store.interval(doc, receipt["previous"], channel), doc.get("dates"))
+                date = doc.get("dates", {}).get(version, "")
+            return dict(id=last, version=version, previous=receipt["previous"], date=date, pending=True), rows
+        except (OSError, KeyError, ValueError, InvalidSignature):
+            return None
+
+    async def restore_news(self):
+        result = await asyncio.to_thread(self.read_news)
+        if result:
+            descriptor, self.news_rows = result
+            self.view["whatsNew"] = descriptor
+            self.news_page(0)
+
+    def news_page(self, index):
+        total = max(1, (len(self.news_rows) + 11) // 12)
+        index = max(0, min(index, total - 1))
+        self.view["whatsNew"] = dict(self.view["whatsNew"], page=index, pages=total,
+                                     rows=self.news_rows[index*12:index*12+12])
 
     async def restore_history(self):
         for scope, version in (("installed", self.view["current"]), ("offer", self.preferences.get("historyTarget"))):
@@ -155,6 +209,7 @@ class Updates:
 
     async def check(self):
         self.last_check = time.monotonic()
+        self.deadline_changed.set()
         self.view.update(phase="checking", message="Проверяем GitHub Releases", target="", consent="", changes=[])
         self.offer = None
         def fetch():
@@ -163,7 +218,7 @@ class Updates:
         await self.read_story("installed", self.view["current"])
         self.offer = await asyncio.to_thread(fetch)
         self.view["checked"] = datetime.now().astimezone().strftime("%d.%m %H:%M")
-        self.retry = 12 * 3600
+        self.retry = None
         if not self.offer:
             self.set_story("offer", [])
             self.preferences.pop("historyTarget", None)
@@ -201,6 +256,17 @@ class Updates:
     def action(self, operation, value):
         if not self.enabled:
             raise UpdateError("Обновление доступно в установленном Marvin")
+        if operation in {"news_seen", "news_page"}:
+            news = self.view.get("whatsNew", {})
+            token, _, index = value.partition("|")
+            if token and token == news.get("id"):
+                if operation == "news_seen":
+                    self.preferences["newsSeen"] = token
+                    tx.write(self.path, self.preferences)
+                    self.view["whatsNew"] = dict(news, pending=False)
+                elif index.isascii() and index.isdigit():
+                    self.news_page(int(index))
+            return
         if operation == "history":
             parts = value.split("|")
             if len(parts) == 5 and parts[0] in self.stories and all(v.isascii() and v.isdigit() for v in parts[3:]):
@@ -251,6 +317,9 @@ class Updates:
         def fetch():
             tx.check_space(tx.WORK, release.size + release.unpacked + tx.size(tx.CURRENT) + 2 * tx.size(tx.PROFILE, profile=True))
             with client() as http:
+                if notes.LEGACY_HINT in release.changes:
+                    # Cache the complete signed interval before committing to an offline switch.
+                    self.load_story("offer", release.version, http, notes.checksum(raw))
                 package = download(http, release, tx.CACHE, lambda n: self.view.update(received=n), self.cancel)
             tx.validate_package(package, release)
         await asyncio.to_thread(fetch)

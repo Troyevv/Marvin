@@ -34,11 +34,20 @@ class UpdateSchedule(unittest.IsolatedAsyncioTestCase):
                 await updater.check()
         self.assertLess(abs(updater.last_check - time.monotonic()), 1)
         updater.check = AsyncMock()
-        with patch.object(service.asyncio, "sleep", side_effect=[None, asyncio.CancelledError]) as sleep:
-            with self.assertRaises(asyncio.CancelledError):
-                await updater.schedule()
-        updater.check.assert_not_called()
-        self.assertAlmostEqual(sleep.await_args.args[0], 12 * 3600, delta=2)
+        async def record(waiter, seconds):
+            waiter.close()
+            delays.append(seconds)
+            raise asyncio.CancelledError
+        for channel, retry, expected in (("Stable", None, 43200), ("Preview", None, 1800),
+                                         ("Preview", 7200, 7200)):
+            updater.view["channel"] = channel
+            updater.retry = retry
+            delays = []
+            with patch.object(service.asyncio, "sleep", new_callable=AsyncMock), patch.object(service.asyncio, "wait_for", record):
+                with self.assertRaises(asyncio.CancelledError):
+                    await updater.schedule()
+            updater.check.assert_not_called()
+            self.assertAlmostEqual(delays[0], expected, delta=2)
 
     async def test_confirmation_during_refresh_requests_fresh_consent(self):
         with patch.object(service.tx, "installed", return_value=False):

@@ -172,7 +172,7 @@ class FileScope:
                 entries = {
                     e.id: (Path(e.path), (e.device, e.inode)) for e in saved.scopes
                 }
-                if len(entries) != len(saved.scopes) or any(
+                if (saved.default is not None and saved.default not in entries) or len(entries) != len(saved.scopes) or any(
                     not p.is_absolute() or ".." in p.parts for p, _ in entries.values()
                 ):
                     raise ValueError("invalid_scope_file")

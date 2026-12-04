@@ -11,7 +11,7 @@ Card {
     readonly property var shownRows: (observed.rows || []).filter(matches)
     readonly property string kind: spec.kind
     readonly property bool hasRows: observed.rows != null
-    readonly property string unavailable: !moduleEnabled ? "Модуль выключен" : "В журнале нет соответствующего наблюдения"
+    readonly property string unavailable: !moduleEnabled ? "Модуль выключен" : detail.ed ? "В журнале нет соответствующего наблюдения" : "Источник не сообщил значение"
     readonly property bool hero: kind === "hero"
     readonly property bool tiny: width < (["processes","applications","materials"].includes(spec.id) ? 820 : 650)
     signal openTab(int index)
@@ -70,7 +70,8 @@ Card {
             Layout.fillWidth: true
         }
         Txt {
-            text: section.observed.detail || section.unavailable
+            visible: !!text
+            text: section.observed.detail || (section.observed.value == null || section.observed.value === "—" ? section.unavailable : "")
             color: Theme.muted
             size: 13
             Layout.fillWidth: true

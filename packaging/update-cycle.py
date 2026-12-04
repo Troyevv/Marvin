@@ -294,6 +294,16 @@ def main():
                     assert panel["message"] == result["message"], (panel, result)
                 return True
             wait("native update / recovery " + candidate, completed)
+            if should_fail:
+                assert not status(allow_error=True)["updates"].get("whatsNew", {}).get("pending")
+            else:
+                action = "news-marvin" if candidate == stable else "news-covas"
+                control.write_text(action)
+                wait("displayed signed update notes", lambda: not control.exists(), 90)
+                receipt = tx.read(evidence / (action + ".json"))
+                assert receipt["version"] == candidate and receipt["date"] and receipt["rows"], receipt
+                assert receipt["previous"] == (initial_version if candidate == stable else stable)
+                assert tx.read(tx.WORK / "preferences.json")["newsSeen"] == receipt["id"]
             assert digest(tx.PROFILE / history) == digest(legacy / history)
             dev_status = ipc.request(dev, "status")
             assert dev_status["pid"] == dev_pid and not dev_status["updates"]["enabled"]

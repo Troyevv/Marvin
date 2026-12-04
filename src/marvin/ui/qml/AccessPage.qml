@@ -84,7 +84,7 @@ ColumnLayout {
                     grantName: modelData
                 }
             }
-            SectionTitle { Layout.fillWidth:true; title:"Разрешённые файловые области";subtitle:"Каждую папку или диск можно отозвать отдельно." }
+            SectionTitle { Layout.fillWidth:true; objectName:"fileScopeHeading"; title:"Разрешённые файловые области";subtitle:"Каждую папку или диск можно отозвать отдельно." }
             Repeater {
                 model:shell.modules.find(m=>m.name==="system")?.file_scopes||[]
                 RowLayout {required property var modelData;Layout.fillWidth:true
