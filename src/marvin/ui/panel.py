@@ -284,6 +284,16 @@ class RuntimePanel(QObject):
             trusted=True,
         )
 
+    @Slot(str, result=bool)
+    def confirmBriefingFrame(self, edition):
+        report = self.dot_data.get("report") or {}
+        if (not self.window.isExposed() or self.window.windowState() & Qt.WindowMinimized
+                or self.window.property("page") != "briefing" or report.get("briefing_id") != edition):
+            return False
+        self.request("dot_panel", {"action": "briefing_displayed", "key": edition},
+                     key="briefing-paint-" + edition, trusted=True)
+        return True
+
     @Slot(str, str, "QVariantMap")
     def dotAction(self, action, key, changes):
         if action in {"read", "initiative_page"} and getattr(self, "window", None) and self.window.property("initiativePendingOnly"):
@@ -660,6 +670,11 @@ class RuntimePanel(QObject):
             self.error(
                 "Не удалось сохранить правило доступа. Проверьте доступ к профилю и повторите действие."
             )
+        if name in {"dot_events", "dot_proactive"}:
+            # Authority is already updated in process-shared LocalAccess. Wake the
+            # owner so outstanding deliveries also get an immediate terminal receipt.
+            self.request("dot_panel", {"action": "permission_changed", "key": name},
+                         key="dot-policy-" + uuid4().hex, trusted=True)
         self.sync_grants()
         self.accessChanged.emit()
         self.last_events = self.last_recent = 0
@@ -694,7 +709,7 @@ class RuntimePanel(QObject):
                 name: "Включается…" if running else "Отключается…"
             }
             self.busyChanged.emit()
-            self.request("module", dict(name=name, running=running, wait=False), key="module")
+            self.request("module", dict(name=name, running=running, wait=False), key="module", trusted=True)
 
     @Slot(str, bool)
     def pauseModule(self, name, running):

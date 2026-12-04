@@ -63,6 +63,7 @@ class BriefingUITest(unittest.TestCase):
 
 def exercise():
     import tempfile
+    import time
     from datetime import UTC, datetime, timedelta
     from pathlib import Path
     from unittest.mock import Mock, patch
@@ -87,8 +88,12 @@ def exercise():
         window = panel.window
         try:
             # Keep actual QML slots and signals; replace only the management IPC.
-            def reply(op, fields, callback, **kwargs):
+            painted_briefings = []
+            def reply(op, fields, callback=None, **kwargs):
                 if op == "dot_panel":
+                    if fields["action"] == "briefing_displayed":
+                        painted_briefings.append(fields["key"])
+                        return
                     if fields["action"] == "settings":
                         panel.dot_data["preferences"].update(fields["changes"])
                         panel.dot_saving = False
@@ -153,6 +158,7 @@ def exercise():
             window.afterStartup()
             assert window.property("page") == "overview"
             t = datetime.now(UTC)
+            window.hide()
             panel.dot_data["report"] = {
                 "briefing_id": "fresh",
                 "generated_at": t.isoformat(),
@@ -171,12 +177,25 @@ def exercise():
             }
             panel.dot_data["history"] = [{"id": "fresh", "received": t.isoformat()}]
             panel.dot_data["generation"] = {"state": "expired", "created": t.timestamp() - 60}
+            window.go("briefing", "", 0)
+            panel.dotChanged.emit()
+            QTest.qWait(60)
+            assert not painted_briefings, "A hidden briefing cannot have a painted receipt"
+            window.go("overview", "", 0)
+            window.show()
             window.afterStartup()
             QTest.qWait(60)
             assert window.property("page") == "briefing"
             daily = visual_item(window, "dailyBriefing")
             assert daily and not daily.property("stale")
             assert daily.property("generationLabel") == ""
+            deadline = time.monotonic() + 3
+            while not painted_briefings and time.monotonic() < deadline:
+                QTest.qWait(20)
+            assert painted_briefings == ["fresh"], "Visible edition did not acknowledge its frame"
+            window.update()
+            QTest.qWait(60)
+            assert painted_briefings == ["fresh"], "An edition was acknowledged twice"
             panel.dot_data["report"]["valid_until"] = (
                 t - timedelta(seconds=2)
             ).isoformat()
@@ -190,7 +209,6 @@ def exercise():
             assert window.property("page") == "overview"
             # Both calls require a separate local decision. Only pixels carry the code.
             import base64
-            import time
             from uuid import uuid4
 
             from marvin.mcp.window import PanelReply, PanelRequest

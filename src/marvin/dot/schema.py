@@ -77,5 +77,6 @@ SCHEMA = (
             "ALTER TABLE significant_events ADD COLUMN executor_source TEXT",
             "ALTER TABLE requests ADD COLUMN presentation TEXT",
         ),
+        ("ALTER TABLE briefings ADD COLUMN displayed_at REAL",),
     ),
 )

@@ -419,6 +419,61 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
             await self.engine.delegation.start(c, "analyze_technical_event", "low")
         codex.submit.assert_not_called()
 
+    async def test_dwell_preserves_fresh_source_and_explains_expiration(self):
+        await self.subscribe()
+        self.access.set_grant("system_inventory", True)
+        publish = CATALOG.events.bind("system", self.engine.receive)
+        origin = int(time.time())
+        tick = origin
+        stopping = asyncio.Event()
+        with patch("marvin.dot.proactive.time.time", side_effect=lambda: tick):
+            worker = asyncio.create_task(self.engine.run(stopping, None))
+            try:
+                for index, (dwell, ttl) in enumerate((
+                    (0, 720), (299, 720), (300, 720), (0, 1), (299, 90), (300, 300)
+                )):
+                    with self.subTest(dwell=dwell, ttl=ttl):
+                        tick = origin + index * 480
+                        self.engine.configure({"categories": ["system"], "debounce": dwell})
+                        observed = datetime.fromtimestamp(tick, UTC)
+                        obs = self.observation(
+                            kind="system.free_space_drop", subject_id=f"test-volume-{index}",
+                            observed_at=observed, expires_at=observed + timedelta(seconds=ttl),
+                            facts={"volume_role": "user", "free_bytes": 5, "capacity_bytes": 40,
+                                   "lost_bytes": 20, "interval_seconds": 60},
+                        )
+                        receipt = publish(obs)
+                        self.assertEqual(publish(obs).status, "duplicate")
+                        # The worker need not run exactly on the requested second.
+                        tick += dwell + 2
+                        self.engine.signal()
+                        async with asyncio.timeout(3):
+                            while True:
+                                record = next(row for row in self.engine.snapshot()["history"]
+                                              if row["id"] == receipt.event_id)
+                                if record["state"] in {"delivered", "expired", "failed"}:
+                                    break
+                                await asyncio.sleep(.01)
+                        sent = [e for e in self.delivered if e["eventId"] == receipt.event_id]
+                        if ttl > dwell + 2:
+                            self.assertEqual(record["state"], "delivered")
+                            self.assertEqual(len(sent), 1)
+                            data = sent[0]["data"]
+                            self.assertEqual(datetime.fromisoformat(data["expires_at"]), obs.expires_at)
+                            deadline = datetime.fromisoformat(data["deliver_by"])
+                            self.assertGreater(deadline.timestamp(), tick)
+                            self.assertLessEqual(deadline, obs.expires_at)
+                        else:
+                            self.assertEqual(record["state"], "expired")
+                            self.assertEqual(sent, [])
+                            self.assertIsNone(record["first_sent"])
+                            self.assertEqual(record.get("expiry_reason"), "source_expired_during_dwell"
+                                             if ttl <= dwell else "source_expired_before_delivery")
+            finally:
+                stopping.set()
+                self.engine.wake.set()
+                await worker
+
     async def test_measurement_hysteresis_reordering_and_quiet_hours(self):
         await self.subscribe()
         self.engine.configure(
@@ -598,6 +653,42 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
         self.access.configure(self.grants - {"dot_briefing_read"})
         self.assertEqual((await read())["code"], "permission_denied")
         self.assertEqual(len(self.service.local_snapshot()["history"]), 3)
+
+    async def test_event_patch_uses_visible_revision_and_keeps_current_hidden_cards(self):
+        async def call(name, **args):
+            response = await self.server.call_tool(name, args)
+            return response[1] if isinstance(response, tuple) else response.structuredContent
+
+        self.service.configure({"allowed": ["projects", "system", "tasks"]})
+        stamp = datetime.now(UTC) - timedelta(minutes=3)
+        for key, categories in (("visible", ["projects", "tasks"]), ("private", ["system"])):
+            stamp += timedelta(seconds=1)
+            result = await call("dot_publish_briefing", report={
+                "version": 1, "briefing_id": key, "timezone": "UTC",
+                "generated_at": stamp.isoformat(), "valid_until": (stamp + timedelta(hours=1)).isoformat(),
+                "cards": [{"category": c, "title": c, "text": key + "-" + c, "observed_at": stamp.isoformat(),
+                           "provenance": "test"} for c in categories],
+            })
+            self.assertEqual(result["briefing_id"], key)
+        self.service.configure({"allowed": ["projects", "tasks"]})
+        before = await call("dot_get_latest_briefing")
+        self.assertIsNotNone(before["report"])
+        self.assertEqual(before["report"]["briefing_id"], "visible")
+
+        await self.event()
+        payload = self.delivered[0]["data"]
+        published = await call("dot_update_briefing_for_event", base_revision=before["revision"],
+                               correlation={k: payload[k] for k in Correlation.model_fields},
+                               cards=[{"category": "projects", "title": "Change", "text": "updated",
+                                       "provenance": "test", "observed_at": payload["observed_at"]}])
+        self.assertIn("briefing_id", published)
+        current = await call("dot_get_latest_briefing")
+        self.assertEqual(current["report"]["briefing_id"], published["briefing_id"])
+        self.assertEqual({c["category"]: c["text"] for c in current["report"]["cards"]},
+                         {"projects": "updated", "tasks": "visible-tasks"})
+        self.service.configure({"allowed": ["projects", "system", "tasks"]})
+        current = await call("dot_get_latest_briefing")
+        self.assertIn("private-system", [c["text"] for c in current["report"]["cards"]])
 
     def test_existing_briefing_migrates_with_backup(self):
         import pysqlite3

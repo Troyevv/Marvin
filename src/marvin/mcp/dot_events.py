@@ -2,6 +2,9 @@
 
 import json
 from http.client import HTTPException
+from uuid import uuid4
+
+from marvin.dot.events import registration_attempt
 
 from mcp.server.transport_security import (
     RequestBodyLimitMiddleware,
@@ -49,6 +52,7 @@ def install_events(app, gateway, requests):
         ):
             return await app(scope, replay, send)
         method = rpc.get("method")
+        channels = (requests, requests.briefings, requests.proactive)
         if method == "initialize":
             try:
                 gateway.probe.check("dot_events")
@@ -72,7 +76,8 @@ def install_events(app, gateway, requests):
                             response = json.loads(body)
                             if "result" in response:
                                 response["result"]["capabilities"]["events"] = {}
-                                requests.trace("capability.advertised")
+                                for channel in channels:
+                                    channel.trace("capability.advertised")
                                 body = json.dumps(response).encode()
                         headers = [
                             (k, v)
@@ -92,11 +97,11 @@ def install_events(app, gateway, requests):
         if method not in ("events/list", "events/subscribe", "events/unsubscribe"):
             return await app(scope, replay, send)
         params = rpc.get("params", {})
-        endpoint = (requests.briefings if isinstance(params, dict) and
-                    params.get("name") == requests.briefings.name else requests)
-        if isinstance(params, dict) and params.get("name") == requests.proactive.name:
-            endpoint = requests.proactive
-        endpoint.trace(method)
+        name = params.get("name") if isinstance(params, dict) else None
+        targets = channels if method == "events/list" else [channel for channel in channels if channel.name == name]
+        token = registration_attempt.set(uuid4().hex[:12]) if method != "events/list" else None
+        for channel in targets:
+            channel.trace(method)
         response = {"jsonrpc": "2.0", "id": rpc["id"]}
         try:
             params = rpc.get("params", {})
@@ -124,7 +129,8 @@ def install_events(app, gateway, requests):
                 "timeout",
             }:
                 reason = "challenge_failed"
-            endpoint.trace("rpc.error", reason)
+            for channel in targets:
+                channel.trace("rpc.error", reason)
             response["error"] = {
                 "code": -32015
                 if reason in ("challenge_failed", "timeout")
@@ -134,6 +140,9 @@ def install_events(app, gateway, requests):
                 "message": reason,
                 "data": {"reason": reason},
             }
+        finally:
+            if token is not None:
+                registration_attempt.reset(token)
         return await JSONResponse(response)(scope, receive, send)
 
     return RequestBodyLimitMiddleware(extension, gateway.settings.max_request_body_size)

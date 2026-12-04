@@ -13,6 +13,7 @@ import socket
 import ssl
 import time
 from collections import deque
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from urllib.parse import urlsplit
@@ -24,6 +25,8 @@ from .callback_route import connection
 from .contracts import Contract, Key
 from .service import get, prefs, put
 from .subscription import SubscriptionFile
+
+registration_attempt = ContextVar("dot_registration_attempt", default=None)
 
 NAME = "marvin.request.created"
 DEFINITION = {
@@ -64,6 +67,8 @@ class Subscription:
     rotate_until: float = 0
     correlation_key: bytes | None = None
     grant_id: str | None = None
+    registered_at: float | None = None
+    last_renewed_at: float | None = None
 
     @property
     def reply_key(self):
@@ -104,15 +109,6 @@ def post(sub, body, event_id, check, route=None):
     ):
         raise ValueError("permission_denied")
     raw = json.dumps(body, separators=(",", ":")).encode()
-    stamp = str(int(time.time()))
-    signed = f"{event_id}.{stamp}.".encode() + raw
-    keys = [sub.key]
-    if sub.old_key and sub.rotate_until > time.time():
-        keys.append(sub.old_key)
-    signature = " ".join(
-        "v1," + base64.b64encode(hmac.digest(k, signed, "sha256")).decode()
-        for k in keys
-    )
     # Pin the resolved public address; authenticate TLS using the original hostname.
     with (
         connection(ips[0], route or Route()) as sock,
@@ -123,6 +119,15 @@ def post(sub, body, event_id, check, route=None):
         conn = http.client.HTTPSConnection(target.hostname, timeout=4)
         conn.sock = tls
         check()
+        stamp = str(int(time.time()))
+        signed = f"{event_id}.{stamp}.".encode() + raw
+        keys = [sub.key]
+        if sub.old_key and sub.rotate_until > time.time():
+            keys.append(sub.old_key)
+        signature = " ".join(
+            "v1," + base64.b64encode(hmac.digest(k, signed, "sha256")).decode()
+            for k in keys
+        )
         conn.request(
             "POST",
             (target.path or "/") + ("?" + target.query if target.query else ""),
@@ -150,6 +155,7 @@ class EventSubscription:
         self.sender = sender or self.send_callback
         self.diagnostics = deque(maxlen=32)
         self.approval_changed = asyncio.Event()
+        self.proposal_id = None
         self.proposal_until = 0.0
         self.phase = "idle"
         self.approval_seconds = 22
@@ -163,6 +169,7 @@ class EventSubscription:
         self.candidate_epoch = None
         self.file = SubscriptionFile(service.store.path.parent, briefing=name == "marvin.briefing.requested",
                                      proactive=self.permission == "dot_proactive")
+        self.last_disconnect = service.store.run(lambda db: get(db, "disconnect:" + self.name))
         self.parked = self.saved_lease()
         def identity(db):
             device = get(db, "device") or uuid4().hex
@@ -180,6 +187,7 @@ class EventSubscription:
                 destination(saved["url"])
             return saved
         except (OSError, ValueError, TypeError, KeyError, OverflowError):
+            self.phase, self.approval_reason = "restore_required", "unreadable"
             self.service.record("subscription.unreadable", "local")
             return None
 
@@ -197,13 +205,22 @@ class EventSubscription:
         if self.parked:
             saved = self.parked
             grant_id = self.authority(self.permission)
+            revoked = self.service.store.run(get, "revoked_receiver." + self.name)
             self.parked = None
+            if revoked == self.revocation_fingerprint(saved):
+                self.phase, self.approval_reason = "restore_required", "new_receiver"
+                return
             if saved["expires"] <= time.time():
                 self.phase, self.approval_reason = "expired", "expired"
+                self.cancel_pending("expired")
+                self.note_disconnect("expired", saved["expires"])
+                self.trace("subscription.expired")
                 self.file.clear()
             elif (not saved.get("grant_id") or saved["grant_id"] != grant_id
                   or saved["id"] != self.receiver_id(saved["url"])):
                 self.phase, self.approval_reason = "restore_required", "grant_changed"
+                self.cancel_pending("revoked")
+                self.note_disconnect("grant_changed")
                 self.file.clear()
             else:
                 self.sub = Subscription(**saved, epoch=epoch)
@@ -218,26 +235,45 @@ class EventSubscription:
                 self.reset()
                 self.phase, self.approval_reason = "restore_required", "grant_changed"
 
+    @staticmethod
+    def revocation_fingerprint(lease):
+        return hashlib.sha256(lease.get("correlation_key") or lease["key"]).hexdigest()
+
     def send_callback(self, sub, body, event_id, check):
         return post(sub, body, event_id, check, self.route())
 
-    def trace(self, stage, detail=""):
-        # Callers pass only protocol constants, route modes or numeric HTTP status.
-        self.diagnostics.appendleft(
-            {"at": datetime.now(UTC).isoformat(), "stage": stage, "detail": detail}
-        )
-        logging.getLogger(__name__).info("Dot MCP Events %s %s %s", self.name, stage, detail)
+    def note_disconnect(self, reason, expired_at=None):
+        receipt = {"reason": reason, "at": time.time(), "expired_at": expired_at}
+        self.service.store.run(lambda db: put(db, "disconnect:" + self.name, receipt))
+        self.last_disconnect = receipt
+
+    def trace(self, stage, detail="", *, attempt=None):
+        # Only locally generated attempt IDs and protocol constants enter diagnostics.
+        entry = {"at": datetime.now(UTC).isoformat(), "stage": stage, "detail": detail}
+        attempt = attempt or registration_attempt.get()
+        if attempt:
+            entry["attempt"] = attempt
+        self.diagnostics.appendleft(entry)
+        logging.getLogger(__name__).info("Dot MCP Events %s %s %s %s", self.name, stage, detail, attempt or "")
 
     def approve(self, url):
         if not url or url != self.pending_url or time.monotonic() >= self.proposal_until:
             raise ValueError("stale_target")
         epoch = self.permission_generation()
-        self.candidate_epoch = epoch
+        if epoch != self.candidate_epoch:
+            raise ValueError("permission_denied")
+        if self.sub and (self.sub.url != url or self.sub.expires <= time.time()):
+            # The owner's decision ends A immediately, before B's network challenge.
+            # Merely proposing B leaves the current receiver and its requests intact.
+            reason = "recipient_changed" if self.sub.url != url else "expired"
+            self.discard_lease(reason)
+            self.verified_until = 0.0
+            self.note_disconnect("receiver_changed" if reason == "recipient_changed" else "expired")
         self.parked = None
         self.approved_url = url
         self.pending_url = ""
         self.phase = "approved"
-        self.trace("approval.granted")
+        self.trace("approval.granted", attempt=self.proposal_id)
         self.approval_changed.set()
 
     def authorize(self, sub):
@@ -268,18 +304,27 @@ class EventSubscription:
         except (ValueError, TypeError):
             self.trace("invalid.callback_url")
             raise ValueError("invalid_argument") from None
-        if method == "events/unsubscribe" and self.pending_url == url and self.lock.locked():
-            # Cancel an in-flight challenge waiter. A timed-out proposal retains only its URL.
-            self.pending_url = self.approved_url = ""
-            self.approval_changed.set()
-        async with self.lock:
-            if method == "events/unsubscribe":
-                if self.approved_url == url or (self.sub and self.sub.url == url) or (
-                    self.parked and self.parked["url"] == url
-                ):
+        if method == "events/unsubscribe":
+            # Unsubscribe can arrive while subscribe is waiting for the owner or
+            # doing network I/O. Invalidate the target before any later effect.
+            if self.pending_url == url:
+                self.pending_url = ""
+                self.proposal_until = 0.0
+                self.phase = "registered" if self.sub else "idle"
+                self.approval_changed.set()
+            if self.approved_url == url or (self.sub and self.sub.url == url) or (
+                self.parked and self.parked["url"] == url
+            ):
+                if self.pending_url:  # A withdrew while B is waiting for local consent.
+                    self.approved_url = ""
+                    self.discard_lease("revoked")
+                    self.note_disconnect("revoked")
+                else:
                     self.reset()
-                self.trace("unsubscribe.complete")
-                return {}
+            self.trace("unsubscribe.complete")
+            return {}
+        async with self.lock:
+            self.check(self.permission, epoch)
             if method != "events/subscribe":
                 raise ValueError("unsupported")
             secret = delivery.get("secret", "")
@@ -309,7 +354,7 @@ class EventSubscription:
                 self.pending_url, self.candidate_epoch = url, epoch
                 self.proposal_until = time.monotonic() + 300
                 self.phase = "waiting_approval"
-                self.approved_url = ""
+                self.proposal_id = registration_attempt.get()
                 self.approval_changed.clear()
                 self.trace("approval.requested")
                 try:
@@ -319,7 +364,7 @@ class EventSubscription:
                 except TimeoutError:
                     raise ValueError("approval_required") from None
                 self.check(self.permission, epoch)
-                if self.approved_url != url or self.candidate_epoch != epoch:
+                if self.phase != "approved" or self.approved_url != url or self.candidate_epoch != epoch:
                     raise ValueError("permission_denied")
             freshly_approved = self.phase == "approved"
             expires = time.time() + min(3_600_000, ttl or 3_600_000) / 1000
@@ -397,8 +442,14 @@ class EventSubscription:
                 and old.grant_id == sub.grant_id and old.epoch == epoch
             )
             sub.correlation_key = old.reply_key if continuous else secrets.token_bytes(32)
-            if continuous and old.key != key:
-                sub.old_key, sub.rotate_until = old.key, time.time() + 30
+            now = time.time()
+            sub.registered_at = old.registered_at if continuous else now
+            sub.last_renewed_at = now if continuous else None
+            if continuous:
+                if old.key != key:
+                    sub.old_key, sub.rotate_until = old.key, now + 30
+                elif old.rotate_until > now:
+                    sub.old_key, sub.rotate_until = old.old_key, old.rotate_until
             # Prepare the encrypted file off-loop. Until the final authorization
             # succeeds, pausing or revoking cannot overwrite the previous lease.
             staged = self.file.path.with_name(f".{self.file.path.name}.{uuid4().hex}")
@@ -415,21 +466,25 @@ class EventSubscription:
                 if continuous and old.expires <= time.time():
                     self.phase = "expired"
                     raise ValueError("approval_required")
-                staged.replace(self.file.path)
+                if old is not None and not continuous:
+                    self.cancel_pending("recipient_changed" if old.url != url else "expired")
+                self.file.commit(staged)
             except OSError:
                 self.trace("subscription.storage_error")
                 raise ValueError("storage_unavailable") from None
             finally:
-                staged.unlink(missing_ok=True)
-            if continuous and old.key == key:
-                old.expires = expires
+                self.file.discard(staged)
+            if continuous:
+                # Delivery workers retain this lease object. Rotate its credentials
+                # together only after the verified durable replacement is current.
+                vars(old).update(vars(sub))
             else:
                 self.sub = sub
             self.phase = "registered"
             self.service.record("subscribed", sid)
             self.trace(
                 "subscription.refreshed"
-                if old and old.id == sid
+                if continuous
                 else "subscription.saved"
             )
             return {
@@ -439,20 +494,45 @@ class EventSubscription:
                 "truncated": False,
             }
 
+    def cancel_pending(self, reason):
+        """Retire this receiver's correlations before another authority can take over."""
+        self.tokens.clear()
+
+    def discard_lease(self, reason):
+        previous, self.sub = self.sub, None
+        parked, self.parked = self.parked, None
+        try:
+            self.cancel_pending(reason)
+        finally:
+            try:
+                self.file.clear()
+            except OSError:
+                # A locked credential must not revive this receiver on restart.
+                if previous:
+                    fingerprint = hashlib.sha256(previous.reply_key).hexdigest()
+                elif parked:
+                    fingerprint = self.revocation_fingerprint(parked)
+                else:
+                    raise
+                self.service.store.run(put, "revoked_receiver." + self.name, fingerprint)
+                self.trace("subscription.removal_deferred")
+
     def reset(self, *, forget=True):
+        had_receiver = bool(self.sub or self.parked or self.pending_url or self.approved_url)
         self.phase = "idle"
         self.approval_reason = "new_receiver"
-        self.proposal_until = 0.0
-        self.verified_until = 0.0
+        self.proposal_until = self.verified_until = 0.0
         self.approval_changed.set()
-        self.sub = None
-        if forget:
-            self.parked = None
-            self.file.clear()
-        else:
-            self.parked = self.saved_lease()
         self.approved_url = self.pending_url = ""
-        self.tokens.clear()
+        self.candidate_epoch = None
+        if forget:
+            self.discard_lease("revoked")
+            if had_receiver:
+                self.note_disconnect("revoked")
+        else:
+            self.sub = None
+            self.tokens.clear()
+            self.parked = self.saved_lease()
 
     def describe(self):
         try:
@@ -471,7 +551,15 @@ class EventSubscription:
             state = "waiting_approval"
         elif self.approved_url and not self.sub and time.monotonic() >= self.proposal_until:
             state = "restore_required"
-        status = {"pending_url": self.pending_url, "subscribed": False,
+        previous = self.last_disconnect if isinstance(self.last_disconnect, dict) else {}
+        if state == "idle" and not self.sub and not self.parked:
+            state = {"expired": "expired", "grant_changed": "restore_required",
+                     "revoked": "revoked"}.get(previous.get("reason"), state)
+        saved = vars(self.sub) if self.sub is not None else self.parked or {}
+        status = {"event_name": self.name, "required_permission": self.permission, "catalog_available": False,
+                  "lease_expires_at": saved.get("expires", previous.get("expired_at") if state == "expired" else None), "registered_at": saved.get("registered_at"),
+                  "last_renewed_at": saved.get("last_renewed_at"),
+                  "pending_url": self.pending_url, "subscribed": False,
                   "approved": bool(self.approved_url or self.parked), "state": state,
                   "registration": list(self.diagnostics), "approval_reason": self.approval_reason,
                   "proposal_expires_at": (time.time() + max(0, self.proposal_until - time.monotonic())
@@ -481,6 +569,7 @@ class EventSubscription:
         except ValueError:
             status["state"] = "permission_error"
             return status
+        status["catalog_available"] = True
         try:
             self.authorize(self.sub)
         except ValueError:
@@ -528,6 +617,10 @@ class Requests(EventSubscription):
             else:
                 from .proactive import DEFINITION as significant
                 result["events"].append(significant)
+            names = {definition["name"] for definition in result["events"]}
+            for channel in (self, self.briefings, self.proactive):
+                if channel.name in names:
+                    channel.trace("catalog.returned")
             return result
         if params.get("name") == self.proactive.name:
             return await self.proactive.rpc(method, params)
@@ -547,6 +640,7 @@ class Requests(EventSubscription):
         created = time.time()
 
         def insert(db):
+            self.authorize(sub)
             if initiative_setup:
                 self.check("dot_proactive")
                 self.check("dot_notify")
@@ -579,6 +673,7 @@ class Requests(EventSubscription):
             return key
 
         saved = await asyncio.to_thread(self.service.store.run, insert)
+        self.authorize(sub)
         if saved != key:
             return saved
         self.tokens = {k: v for k, v in self.tokens.items() if v[1] > created}
@@ -722,6 +817,18 @@ class Requests(EventSubscription):
         if changed:
             self.service.record("request." + state, key)
         return Response(request_id=key, state=state)
+
+    def cancel_pending(self, reason):
+        super().cancel_pending(reason)
+        terminal = "lease_expired" if reason == "expired" else reason
+        self.service.store.run(lambda db: db.execute(
+            """UPDATE requests SET state=?,notice='history'
+               WHERE state IN ('pending','sent','running')""", (terminal,)))
+
+    def suspend(self):
+        for channel in (self, self.briefings, self.proactive):
+            channel.cancel_pending("module_disabled")
+            channel.reset(forget=False)
 
     async def close(self):
         self.proactive.reset(forget=False)

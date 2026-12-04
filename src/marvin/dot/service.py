@@ -42,6 +42,26 @@ def prefs(db):
     return Preferences.model_validate(get(db, "preferences", {}))
 
 
+def allowed_categories(db):
+    settings = prefs(db)
+    if not settings.monitoring:
+        raise ValueError("permission_denied")
+    return set(settings.allowed)
+
+
+def visible_briefing(db, allowed):
+    """Newest edition containing at least one card visible to this MCP reader."""
+    if not allowed:
+        return None
+    return db.execute(
+        """SELECT * FROM briefings b WHERE EXISTS (
+            SELECT 1 FROM json_each(b.report,'$.cards') card
+            WHERE json_extract(card.value,'$.category') IN (SELECT value FROM json_each(?)))
+            ORDER BY generated DESC,id DESC LIMIT 1""",
+        (json.dumps(sorted(allowed)),),
+    ).fetchone()
+
+
 def as_event(row):
     observed = row["observed"]
     return Event(
@@ -379,17 +399,11 @@ class Service:
         self.record("briefing.accept", receipt.briefing_id)
         return receipt
 
-    def status(self):
+    def status(self, check=lambda: None):
         def read(db):
+            check()
             prune(db)
-            allowed = json.dumps(prefs(db).allowed)
-            row = db.execute(
-                """SELECT * FROM briefings b WHERE NOT EXISTS (
-                    SELECT 1 FROM json_each(b.report,'$.cards') card
-                    WHERE json_extract(card.value,'$.category') NOT IN (SELECT value FROM json_each(?)))
-                    ORDER BY generated DESC,id DESC LIMIT 1""",
-                (allowed,),
-            ).fetchone()
+            row = visible_briefing(db, allowed_categories(db))
             if row:
                 report = Report.model_validate_json(row["report"])
                 return BriefingStatus(
@@ -416,11 +430,12 @@ class Service:
             ]
             selected = briefing_id or (history[0]["id"] if history else "")
             row = db.execute(
-                "SELECT report, observation_limits, received FROM briefings WHERE id=?",
+                "SELECT report, observation_limits, received, displayed_at FROM briefings WHERE id=?",
                 (selected,),
             ).fetchone()
             report = json.loads(row[0]) if row else None
             if report:
+                report["displayed_at"] = row["displayed_at"]
                 limits = saved_observations(db, row)
                 for card in report["cards"]:
                     card["links"] = display_links(card)
@@ -506,16 +521,14 @@ class Service:
         if items:
             ids = json.dumps(["dot:" + row["id"] for row in items])
             saved = self.core.run(
-                lambda db: {
-                    r[0]
-                    for r in db.execute(
-                        "SELECT id FROM messages WHERE id IN (SELECT value FROM json_each(?))",
-                        (ids,),
-                    )
-                }
+                lambda db: dict(db.execute(
+                    "SELECT id,delivery FROM messages WHERE id IN (SELECT value FROM json_each(?))", (ids,)
+                ))
             )
             for row in items:
-                row["in_history"] = "dot:" + row["id"] in saved
+                mid = "dot:" + row["id"]
+                row["in_history"] = mid in saved
+                row["presentation_receipt"] = saved.get(mid) if row["state"] == "answered" else None
         return {"items": items, "next": items[-1]["id"] if len(rows) > 8 else ""}
 
     def flush_request_results(self):
@@ -537,11 +550,19 @@ class Service:
             "expired": "Dot · время ожидания истекло",
             "failed": "Dot · ошибка доставки",
             "interrupted": "Dot · запрос прерван",
+            "lease_expired": "Dot · подписка истекла",
+            "revoked": "Dot · доступ отозван",
+            "module_disabled": "Dot · запрос остановлен",
+            "recipient_changed": "Dot · получатель изменился",
         }
         details = {
             "expired": "Ответ не поступил до окончания срока ожидания.",
             "failed": "Получатель не подтвердил доставку запроса.",
             "interrupted": "Сеанс Marvin завершился до получения ответа.",
+            "lease_expired": "Срок регистрации получателя истёк до получения ответа.",
+            "revoked": "Разрешение или согласие на доставку отозвано. Исходный запрос отменён.",
+            "module_disabled": "Dot остановлен до получения ответа. Запрос не будет отправлен повторно.",
+            "recipient_changed": "Согласие получателя изменилось. Для нового подключения нужен новый запрос.",
         }
         for row in self.store.run(read):
             state = row["state"]
@@ -606,6 +627,13 @@ class Service:
             >= 3
         ):
             raise ValueError("busy")
+
+    def briefing_displayed(self, edition):
+        """A trusted panel painted this edition. Opening history or dismissing a toast is separate."""
+        self.store.run(lambda db: db.execute(
+            "UPDATE briefings SET displayed_at=? WHERE id=? AND displayed_at IS NULL",
+            (time.time(), edition),
+        ))
 
     def seen(self, key):
         self.store.run(

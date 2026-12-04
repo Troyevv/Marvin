@@ -145,14 +145,13 @@ class SignificantEvents(EventSubscription):
         self.signal()
         return result
 
-    def reset(self, *, forget=True):
-        super().reset(forget=forget)
-        if forget:
-            self.service.store.run(
-                lambda db: db.execute(
-                    "UPDATE significant_events SET grant_id=NULL,state=CASE WHEN state='answered' THEN state ELSE 'revoked' END WHERE state IN ('waiting','sending','delivered','answered')"
-                )
-            )
+    def cancel_pending(self, reason):
+        super().cancel_pending(reason)
+        self.service.store.run(lambda db: db.execute(
+            """UPDATE significant_events SET grant_id=NULL,
+               state=CASE WHEN state='answered' THEN state ELSE 'revoked' END
+               WHERE state IN ('waiting','sending','delivered','answered')"""
+        ))
         self.signal()
 
     def configure(self, changes, *, add_repositories=()):
@@ -293,6 +292,7 @@ class SignificantEvents(EventSubscription):
             ):
                 raise ValueError("queue_full")
             event = uuid4().hex
+            first_due = now + cfg.debounce
             db.execute(
                 """INSERT INTO significant_events
                 (id,provider,source_id,digest,kind,category,subject,observed,expires,body,created,transition,
@@ -312,8 +312,8 @@ class SignificantEvents(EventSubscription):
                     transition,
                     priority,
                     "waiting" if allowed else "suppressed",
-                    now + cfg.debounce,
-                    min(expires, now + 300),
+                    first_due,
+                    min(expires, first_due + 300),
                     grant,
                     source_grant,
                     receiver,
@@ -543,9 +543,9 @@ class SignificantEvents(EventSubscription):
                 policy=policy(db).model_dump(),
                 setup_request=dict(setup) if setup else None,
                 history=[
-                    dict(row)
+                    self.delivery_status(row, now)
                     for row in db.execute(
-                        """SELECT id,provider,kind,category,observed,expires,priority,state,first_sent,reply_by,message_id,operation_id,plan_digest,investigated_at,executor_source,briefing_id,briefing_received
+                        """SELECT id,provider,kind,category,observed,expires,priority,state,first_sent,reply_by,message_id,operation_id,plan_digest,investigated_at,executor_source,briefing_id,briefing_received,due,deliver_by,attempts
                 FROM significant_events WHERE state!='suppressed' ORDER BY created DESC LIMIT 100"""
                     )
                 ],
@@ -578,11 +578,29 @@ class SignificantEvents(EventSubscription):
                 ],
             )
 
-        since = time.time() - 86400
+        now = time.time()
+        since = now - 86400
         result = self.service.store.run(read)
         result["stats"]["messages"], result["messages"] = initiative_messages(self.service.core)
         result["reports"] = dot_reports(self.service.core)
         return result
+
+    @staticmethod
+    def delivery_status(row, now):
+        data = dict(row)
+        # A disconnected worker may not have claimed the row yet. Never show
+        # an expired source as queued just because a receiver is absent.
+        if (row["state"] in {"waiting", "sending"} and row["deliver_by"] <= now
+                or row["state"] == "delivered" and row["reply_by"] is not None and row["reply_by"] <= now):
+            data["state"] = "expired"
+        if data["state"] == "expired" and row["first_sent"] is None:
+            if row["expires"] <= row["due"]:
+                data["expiry_reason"] = "source_expired_during_dwell"
+            elif row["expires"] <= row["deliver_by"]:
+                data["expiry_reason"] = "source_expired_before_delivery"
+            else:
+                data["expiry_reason"] = "delivery_window_closed"
+        return data
 
     def claim(self, db, sub):
         now = time.time()
@@ -684,9 +702,10 @@ class SignificantEvents(EventSubscription):
                                 "SELECT * FROM significant_events WHERE id=?", (eid,)
                             ).fetchone()
                             self.authorize_row(row, sub, time.time())
+                            if time.time() >= row["deliver_by"]:
+                                raise ValueError("expired")
                             if (
                                 row["state"] != "sending"
-                                or time.time() >= row["deliver_by"]
                                 or not permitted(
                                     policy(db),
                                     row["category"],
@@ -713,8 +732,8 @@ class SignificantEvents(EventSubscription):
                         )
                     except (OSError, HTTPException):
                         state = "sending"
-                    except ValueError:
-                        state = "revoked"
+                    except ValueError as exc:
+                        state = "expired" if str(exc) == "expired" else "revoked"
                     self.service.store.run(
                         lambda db: db.execute(
                             "UPDATE significant_events SET state=? WHERE id=? AND state='sending'",

@@ -26,7 +26,7 @@ Card {
             Txt { text:card.module.title;strong:true;size:card.catalog ? 22 : 17;Layout.fillWidth:true }
             Txt { text:card.stateLabel;size:13;color:card.module.error ? Theme.danger : card.on ? Theme.green : Theme.muted }
         }
-        Switcher { label:checked ? "Выключить и отозвать права: "+card.module.title : "Включить "+card.module.title;checked:card.on || !!card.module.paused;enabled:!panel.action;onClicked:panel.module(card.module.name,!(card.on || card.module.paused)) }
+        Switcher { label:checked ? (card.module.preserve_grants_on_disable ? "Выключить "+card.module.title : "Выключить и отозвать права: "+card.module.title) : "Включить "+card.module.title;checked:card.on || !!card.module.paused;enabled:!panel.action;onClicked:panel.module(card.module.name,!(card.on || card.module.paused)) }
     }
     Txt { visible:card.catalog;Layout.fillWidth:true;text:card.module.error || card.module.description;color:Theme.muted;size:15 }
     Rectangle { visible:card.catalog;Layout.fillWidth:true;implicitHeight:1;color:Theme.border }

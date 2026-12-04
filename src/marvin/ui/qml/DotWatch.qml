@@ -9,6 +9,8 @@ ColumnLayout {
     readonly property var prefs: controller.p
     readonly property var sources: snapshot.sources || ({})
     readonly property var entries: snapshot.events || []
+    readonly property string monitorState: panel.dotReadFailed ? "unavailable" : snapshot.local_monitor?.state || "waiting"
+    readonly property bool observing: !!prefs.monitoring && monitorState === "observing"
     readonly property bool sourceError: sources.system === "degraded" || ["unavailable", "degraded"].includes(sources.edgpt)
     readonly property var lastMemory: entries.find(event => event.kind === "memory" && event.freshness === "fresh")
     readonly property bool aboveThreshold: !!lastMemory && lastMemory.value >= prefs.rule?.threshold
@@ -22,9 +24,15 @@ ColumnLayout {
         Layout.fillWidth: true
         icon: "pulse"
         kicker: "Локальный мониторинг"
-        title: !page.prefs.monitoring ? "Наблюдение приостановлено" : page.aboveThreshold ? "Порог памяти превышен" : page.sourceError ? "Источник требует внимания" : !page.entries.length ? "Ожидание наблюдений" : "Наблюдение активно"
-        detail: "Правило памяти и журнал игры работают на этом устройстве."
-        ink: page.prefs.monitoring && page.aboveThreshold ? Theme.danger : page.sourceError && page.prefs.monitoring ? Theme.amber : Theme.blue
+        title: panel.dotReadFailed ? "Нет связи со сборщиком" :
+               page.prefs.monitoring === false ? "Наблюдение приостановлено" : page.observing ?
+                   (page.aboveThreshold ? "Порог памяти превышен" : page.sourceError ? "Источник требует внимания" : "Наблюдение активно") :
+                   ({ stopped: "Сборщик остановлен", delayed: "Новое измерение задерживается", unavailable: "Ошибка измерения",
+                      no_source: "Нет доступных источников" })[page.monitorState] || "Ожидание наблюдения"
+        detail: page.snapshot.local_monitor?.last_sample_at ?
+                    "Последнее локальное наблюдение · " + Categories.stamp(page.snapshot.local_monitor.last_sample_at * 1000) :
+                    "Правило памяти и статус журнала игры проверяются на этом устройстве."
+        ink: page.observing && page.aboveThreshold ? Theme.danger : page.sourceError && page.prefs.monitoring ? Theme.amber : Theme.blue
         Switcher {
             checked: !!page.prefs.monitoring
             label: "Локальный мониторинг"
@@ -43,7 +51,7 @@ ColumnLayout {
             events: page.entries
             threshold: page.prefs.rule?.threshold
             source: page.sources.system || ""
-            observing: !!page.prefs.monitoring
+            observing: page.observing
         }
         Card {
             Layout.fillWidth: true

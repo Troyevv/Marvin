@@ -33,7 +33,7 @@ function approvalText(lease) {
         (lease?.proposal_expires_at ? " · Подтверждение до " + new Date(lease.proposal_expires_at * 1000).toLocaleTimeString(Qt.locale("ru_RU"), "HH:mm:ss") : "")
 }
 var subscriptionStates = {
-    idle: "Запрос регистрации пока не поступал", waiting_approval: "Ожидается локальное подтверждение",
+    idle: "Ожидается запрос регистрации", revoked: "Согласие отозвано", waiting_approval: "Ожидается локальное подтверждение",
     approved: "Получатель подтверждён · ожидаем регистрацию", verifying: "Проверяется обратное соединение",
     registered: "Подписка зарегистрирована", expired: "Срок подписки истёк", restore_required: "Требуется восстановление подписки",
     permission_error: "Нет доступа к событиям", delivery_error: "Ошибка доставки",
@@ -53,6 +53,7 @@ var registration = {
     "challenge.tls_error":"Ошибка защищённого соединения", "challenge.connection_error":"Соединение не установлено",
     "challenge.verified":"Получатель подтвердил проверку", "subscription.saved":"Подписка сохранена",
     "subscription.resumed":"Сохранённая подписка восстановлена",
+    "subscription.expired":"Срок аренды закончился",
     "subscription.refreshed":"Подписка продлена", "unsubscribe.complete":"Отписка обработана",
     "subscription.storage_error":"Не удалось сохранить подписку на устройстве",
     "rpc.error":"Регистрация завершилась ошибкой"

@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 from .contracts import LatestBriefing, Published, Report
-from .service import encode_report, observation_limits, prefs, prune, saved_observations
+from .service import allowed_categories, encode_report, observation_limits, prune, saved_observations, visible_briefing
 
 # Initiatives and Daily Briefing have distinct category vocabularies.
 BRIEFING_CATEGORY = {
@@ -25,27 +25,17 @@ def revision(row):
     return hashlib.sha256(f"{row['id']}:{row['received']}".encode()).hexdigest()
 
 
-def allowed_categories(db):
-    settings = prefs(db)
-    if not settings.monitoring:
-        raise ValueError("permission_denied")
-    return set(settings.allowed)
-
-
 def latest(service, check):
     def read(db):
         check()
         allowed = allowed_categories(db)
-        if not allowed:
-            return LatestBriefing(revision=None, report=None)
         prune(db)
-        row = head(db)
+        row = visible_briefing(db, allowed)
         report = None
         if row:
             data = json.loads(row["report"])
             data["cards"] = [card for card in data["cards"] if card["category"] in allowed]
-            if data["cards"]:
-                report = Report.model_validate(data)
+            report = Report.model_validate(data)
         check()
         return LatestBriefing(revision=revision(row), report=report)
 
@@ -79,12 +69,25 @@ def update_for_event(engine, correlation, base_revision, cards, check):
             return Published(briefing_id=event["briefing_id"], received_at=event["briefing_received"])
 
         prune(db)
-        row = head(db)
-        if revision(row) != base_revision:
+        visible = visible_briefing(db, allowed)
+        if revision(visible) != base_revision:
             raise ValueError("briefing_changed")
+        # A newer entirely hidden publication cannot supply the reader's revision.
+        # Preserve its hidden cards while applying changes to the edition actually read.
+        row = head(db)
         previous = Report.model_validate_json(row["report"]) if row else None
         merged = {c.category: c for c in previous.cards} if previous else {}
         limits = saved_observations(db, row) if row else {}
+        timezone = previous.timezone if visible is not None else "UTC"
+        if visible is not None and visible["id"] != row["id"]:
+            baseline = Report.model_validate_json(visible["report"])
+            timezone = baseline.timezone
+            evidence = saved_observations(db, visible)
+            for card in baseline.cards:
+                if card.category in allowed:
+                    merged[card.category] = card
+                    if card.category in evidence:
+                        limits[card.category] = evidence[card.category]
         observed = datetime.fromtimestamp(event["observed"], UTC)
         source_lifetime = max(1, int(event["expires"] - event["observed"]))
         for category, card in changes.items():
@@ -106,7 +109,7 @@ def update_for_event(engine, correlation, base_revision, cards, check):
         if expires <= stamp:
             raise ValueError("expired")
         report = Report(version=1, briefing_id=uuid4().hex, generated_at=stamp, valid_until=expires,
-                        timezone=previous.timezone if previous else "UTC", cards=list(merged.values()))
+                        timezone=timezone, cards=list(merged.values()))
         encoded = encode_report(report)
         cited = observation_limits(db, list(payload.values()), publishing=True)
         for category, card in changes.items():

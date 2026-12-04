@@ -21,17 +21,29 @@ ColumnLayout {
     readonly property var history: snapshot.history || []
     readonly property var received: history.find(r => r.id === report.briefing_id)?.received
     readonly property bool wide: width >= 820
-    readonly property string status: panel.dotReadFailed ? (report.briefing_id ? "Последняя сохранённая сводка" : "Сводка недоступна") : shell.waitingBriefing ? "Ожидаем публикацию" : !report.briefing_id ? "Публикаций пока нет" : stale ? "Сводка устарела" : shell.selectedBriefing ? "Сводка из истории" : "Свежая сводка"
+    readonly property string status: {
+        if (panel.dotReadFailed)
+            return report.briefing_id ? "Последняя сохранённая сводка" : "Сводка недоступна";
+        if (shell.waitingBriefing) {
+            if (generation.state === "waiting_permission") return "Требуется разрешение";
+            if (generation.state === "waiting_registration") return "Ожидание подключения";
+            return "Ожидаем публикацию";
+        }
+        if (!report.briefing_id) return "Публикаций пока нет";
+        if (stale) return "Сводка устарела";
+        return shell.selectedBriefing ? "Сводка из истории" : "Свежая сводка";
+    }
     readonly property var generation: panel.dot.generation || ({})
-    readonly property var subscription: panel.dot.briefing_subscription || ({})
-    readonly property bool inFlight: ["waiting","sending","retry","delivered","running"].includes(generation.state)
+    readonly property bool inFlight: ["waiting","waiting_registration","waiting_permission","sending","retry","delivered","running"].includes(generation.state)
     readonly property bool superseded: !!report.briefing_id && !stale && !inFlight
         && Date.parse(received) >= (generation.created || 0) * 1000
     readonly property string generationLabel: shell.selectedBriefing || superseded ? "" : ({
-        waiting: subscription.subscribed ? "Запрос поставлен в очередь" : "Ожидаем подписку на брифинги",
+        waiting: "Запрос поставлен в очередь",
+        waiting_registration: "Ожидаем регистрацию получателя. Проверьте подключение брифингов в настройках Dot.",
+        waiting_permission: "Для запроса брифинга нужно локальное разрешение на события Dot.",
         sending: "Передаём запрос", retry: "Доставка не подтверждена · повторная попытка",
         delivered: "Запрос доставлен · ожидаем публикацию", running: "Dot подтвердил начало формирования",
-        failed: "Не удалось доставить запрос", expired: "Время ожидания истекло",
+        failed: "Не удалось доставить запрос", expired: generation.attempts === 0 ? "Время ожидания истекло без отправки. Проверьте подключение и обновите брифинг." : "Время ожидания публикации истекло",
         recipient_changed: "Получатель изменился · обновите брифинг", cancelled: "Запрос отменён",
         published: "Запрошенный брифинг опубликован", late: "Брифинг получен после срока"
     })[generation.state] || ""
@@ -47,6 +59,30 @@ ColumnLayout {
     }
     property bool allHistory: false
     readonly property string edition: report.briefing_id || ""
+    // Associate the swapped frame with the edition present before scene synchronization.
+    readonly property string paintEdition: visible && shell.visible && shell.visibility !== Window.Minimized
+        && shell.page === "briefing" && !shell.booting && !shell.dotPassage.moving
+        && cards.length && !report.displayed_at ? edition : ""
+    property string preparedEdition: ""
+    property string submittedEdition: ""
+    onPaintEditionChanged: preparedEdition = ""
+    Connections {
+        target: daily.paintEdition && daily.submittedEdition !== daily.paintEdition ? shell : null
+        function onAfterAnimating() { daily.preparedEdition = daily.paintEdition }
+        function onFrameSwapped() {
+            const id = daily.paintEdition;
+            if (id && daily.preparedEdition === id && panel.confirmBriefingFrame(id))
+                daily.submittedEdition = id;
+        }
+    }
+    Connections {
+        target: panel
+        function onDotLoaded(action) {
+            // Retry only after a fresh local read still lacks the durable receipt.
+            if (action === "read" && daily.paintEdition && daily.submittedEdition === daily.paintEdition)
+                daily.submittedEdition = "";
+        }
+    }
     onEditionChanged: if (edition && !shell.dotPassage.moving && Theme.motion(daily, true) > 0)
         reveal.restart()
     NumberAnimation {

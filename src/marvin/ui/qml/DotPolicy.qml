@@ -97,6 +97,10 @@ ColumnLayout {
                 text: "Политика общая для клиентов MCP. Передачу каждого тестового изображения вы подтверждаете отдельно."
                 color: Theme.muted
             }
+            Pair {
+                visible: page.accessPage; Layout.fillWidth: true; label: "Чтение настроек через Gateway"
+                value: panel.dot.gateway_read_available === true ? "Локальный доступ разрешён" : panel.dot.gateway_read_available === false ? "Доступ закрыт" : "Нет сведений"
+            }
             Repeater {
                 model: page.accessPage ? ["dot_read", "dot_briefing_read", "dot_publish", "dot_notify", "dot_events", "dot_image"] : []
                 GrantRow {
@@ -167,19 +171,11 @@ ColumnLayout {
                 Layout.fillWidth: true; label: "Получатель"
                 value: panel.dot.briefing_subscription?.pending_url || panel.dot.briefing_subscription?.receiver_host || "—"
             }
-            Disclosure {
-                visible: !page.accessPage; Layout.fillWidth: true; title: "Подробности подключения"
-                Pair { Layout.fillWidth: true; label: "Событие"; value: "marvin.briefing.requested" }
-                Pair { visible: !!panel.dot.briefing_subscription?.missing_permission; Layout.fillWidth: true; label: "Требуемое право"; value: panel.dot.briefing_subscription?.missing_permission || "—" }
-                Pair { visible: !!panel.dot.generation?.state; Layout.fillWidth: true; label: "Последний запрос"; value: Theme.status(panel.dot.generation?.state) }
-                Repeater {
-                    model: (panel.dot.briefing_subscription?.registration || []).slice(0,4)
-                    Pair {
-                        required property var modelData
-                        Layout.fillWidth: true; label: Qt.formatTime(new Date(modelData.at),"HH:mm:ss")
-                        value: [Categories.registration[modelData.stage] || modelData.stage, modelData.detail].filter(Boolean).join(" · ")
-                    }
-                }
+            EventConnectionDetails { visible: !page.accessPage; Layout.fillWidth: true; lease: panel.dot.briefing_subscription }
+            Pair { visible: !page.accessPage && !!panel.dot.generation?.state; Layout.fillWidth: true; label: "Последний запрос"; value: Theme.status(panel.dot.generation?.state) }
+            Pair {
+                visible: !page.accessPage && !!panel.dot.generation?.published_id; Layout.fillWidth: true
+                label: "Показ выпуска"; value: panel.dot.generation?.displayed_at ? Categories.stamp(panel.dot.generation.displayed_at * 1000) : "Показ пока не подтверждён"
             }
             MarvinButton {
                 visible: !page.accessPage && !!panel.dot.briefing_subscription?.pending_url

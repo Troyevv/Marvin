@@ -79,6 +79,8 @@ QtObject {
                     delivered: "Доставлено", answered: "Ответ получен", preparing: "Подготовка",
                     rate_limited: "Лимит доставки", revoked: "Доступ отозван", superseded: "Состояние изменилось",
                     awaiting_approval: "Ожидает решения",
+                    waiting_registration: "Ожидает регистрации получателя",
+                    waiting_permission: "Требуется разрешение на события",
                     succeeded: "Завершено",
                     failed: "Ошибка",
                     cancelled: "Отменено",

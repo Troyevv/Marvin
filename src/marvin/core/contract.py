@@ -33,6 +33,8 @@ class Manifest:
     default_enabled: bool = True
     event_kinds: tuple[EventKind, ...] = ()
     auxiliary_databases: tuple[tuple[str, int, int], ...] = ()
+    # The catalog switch may park durable grants; explicit revocation is separate.
+    preserve_grants_on_disable: bool = False
 
 
 class Catalog:

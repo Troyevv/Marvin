@@ -125,6 +125,92 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
             return reply.structuredContent
         return reply[1] if isinstance(reply, tuple) else reply.structuredContent
 
+    async def test_briefing_receipt_and_contents_select_the_same_visible_edition(self):
+        self.access.configure({"dot_read", "dot_publish", "dot_briefing_read"})
+        self.dot.configure({"allowed": ["system", "projects"]})
+        stamp = datetime.now(UTC) - timedelta(hours=2)
+
+        async def publish(key, minute, categories, *, valid_minutes):
+            generated = stamp + timedelta(minutes=minute)
+            result = await self.call("dot_publish_briefing", report={
+                "version": 1, "briefing_id": key, "timezone": "UTC",
+                "generated_at": generated.isoformat(),
+                "valid_until": (generated + timedelta(minutes=valid_minutes)).isoformat(),
+                "cards": [{"category": category, "title": category, "text": key + "-" + category,
+                           "provenance": "test", "observed_at": generated.isoformat()}
+                          for category in categories],
+            })
+            self.assertEqual(result["briefing_id"], key)
+
+        await publish("mixed", 1, ["system", "projects"], valid_minutes=180)
+        self.dot.configure({"allowed": ["system"]}, on_restrict=self.access.invalidate_tickets)
+
+        async def assert_view(key, freshness, categories):
+            status = await self.call("dot_get_briefing_status")
+            content = await self.call("dot_get_latest_briefing")
+            self.assertEqual(status["freshness"], freshness)
+            self.assertEqual(status["latest"]["briefing_id"], key)
+            self.assertEqual(content["report"]["briefing_id"], key)
+            self.assertEqual([c["category"] for c in content["report"]["cards"]], categories)
+            self.assertNotIn("mixed-projects", json.dumps(content))
+            return content["revision"]
+
+        base = await assert_view("mixed", "fresh", ["system"])
+        self.dot.configure({"allowed": ["system", "projects"]})
+        await publish("old", 0, ["system"], valid_minutes=2)
+        self.dot.configure({"allowed": ["system"]}, on_restrict=self.access.invalidate_tickets)
+        self.assertEqual(await assert_view("mixed", "fresh", ["system"]), base)
+        self.dot.configure({"allowed": ["system", "projects"]})
+        await publish("hidden", 2, ["projects"], valid_minutes=4)
+        self.dot.configure({"allowed": ["system"]}, on_restrict=self.access.invalidate_tickets)
+        self.assertEqual(await assert_view("mixed", "fresh", ["system"]), base)
+
+        self.dot.configure({"allowed": ["projects"]}, on_restrict=self.access.invalidate_tickets)
+        await assert_view("hidden", "stale", ["projects"])
+        for visibility in (["calendar"], []):
+            self.dot.configure({"allowed": visibility}, on_restrict=self.access.invalidate_tickets)
+            self.assertEqual(await self.call("dot_get_latest_briefing"), {"revision": None, "report": None})
+            self.assertEqual(await self.call("dot_get_briefing_status"), {"latest": None, "freshness": "unknown"})
+        # The owner's local archive has independent display preferences and keeps the publications.
+        self.assertEqual([r["id"] for r in self.dot.local_snapshot()["history"]], ["hidden", "mixed", "old"])
+        self.dot.configure({"monitoring": False}, on_restrict=self.access.invalidate_tickets)
+        for tool in ("dot_get_briefing_status", "dot_get_latest_briefing"):
+            self.assertEqual((await self.call(tool))["code"], "permission_denied")
+
+    async def test_startup_briefing_waits_for_real_registration_then_correlates_once(self):
+        self.authorize()
+        self.dot.configure({"frequency": "always", "generation_timeout": 30, "wait_seconds": 0})
+        channel = self.requests.briefings
+        stopping = asyncio.Event()
+        worker = asyncio.create_task(channel.run(lambda: True, stopping))
+        try:
+            async with asyncio.timeout(5):
+                while not channel.snapshot():
+                    await asyncio.sleep(.01)
+            initial = channel.snapshot()
+            self.assertEqual(initial["state"], "waiting_registration")
+            self.assertEqual(initial["attempts"], 0)
+            self.assertEqual(initial["expires"] - initial["created"], 30)
+            # A catalog read cannot deliver a request. Only the receiver can subscribe.
+            await self.requests.rpc("events/list", {})
+            self.assertEqual(channel.snapshot()["state"], "waiting_registration")
+            events, params = await self.register_briefing()
+            async with asyncio.timeout(5):
+                while channel.snapshot()["state"] != "delivered":
+                    await asyncio.sleep(.01)
+            self.assertEqual([item["eventId"] for item in events], [initial["id"]])
+            self.assertEqual(channel.snapshot()["attempts"], 1)
+            await self.requests.rpc("events/subscribe", params)
+            self.assertEqual(channel.snapshot()["state"], "delivered")
+            payload = events[0]["data"]
+            correlation = {k: payload[k] for k in ("request_id", "device_id", "reply_token")}
+            self.assertEqual((await self.call("dot_acknowledge_briefing", correlation=correlation))["state"], "running")
+            self.assertEqual([item["eventId"] for item in events], [initial["id"]])
+        finally:
+            stopping.set()
+            channel.wake.set()
+            await worker
+
     async def test_typed_catalog_publish_retries_and_notification_policy(self):
         self.authorize()
         catalog = {t.name: t for t in await self.mcp.list_tools()}
@@ -598,6 +684,15 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(channel.snapshot()["state"], "late")
         self.assertEqual(channel.notice()["published_id"], "edition")
         channel.noticed(rid)
+        self.dot.seen("")
+        self.assertIsNone(channel.snapshot()["displayed_at"])
+        self.dot.briefing_displayed("proactive")
+        self.assertIsNone(channel.snapshot()["displayed_at"])
+        self.dot.briefing_displayed("edition")
+        displayed = channel.snapshot()["displayed_at"]
+        self.assertIsNotNone(displayed)
+        self.dot.briefing_displayed("edition")
+        self.assertEqual(channel.snapshot()["displayed_at"], displayed)
         self.assertEqual(
             await self.call("dot_publish_briefing", report=report, correlation=auth),
             accepted,
