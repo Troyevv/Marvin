@@ -352,7 +352,7 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
         )
         start = datetime.now(UTC)
 
-        def measure(position, free, historical=False):
+        def measure(position, free, historical=False, role="system"):
             observation = self.observation(
                 kind=kind.name,
                 source_event_id=str(position),
@@ -360,17 +360,20 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
                 transition="measurement",
                 observed_at=start,
                 historical=historical,
-                facts={"free_bytes": free},
+                facts={"free_bytes": free, "capacity_bytes": 100, "volume_role": role},
             )
             return self.engine.receive("system", kind, observation)
 
         with patch("marvin.dot.proactive.time.time", return_value=start.timestamp()):
-            measure(1, 9)
-            measure(2, 15)
+            for i, role in enumerate(("unknown", "service", "recovery"), -3):
+                measure(i+3, 1, role=role)
             self.assertIsNone(self.store.run(self.engine.claim, self.engine.sub))
-            measure(4, 21)
-            measure(3, 8)
-            measure(5, 8, True)
+            measure(3, 9)
+            measure(4, 15)
+            self.assertIsNone(self.store.run(self.engine.claim, self.engine.sub))
+            measure(6, 21)
+            measure(5, 8)
+            measure(7, 8, True)
             waiting = self.store.run(
                 lambda db: db.execute(
                     "SELECT transition FROM significant_events WHERE state='waiting'"
@@ -383,7 +386,7 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
                     quiet_end=(start.astimezone().hour + 1) % 24,
                 )
             )
-            measure(6, 5)
+            measure(8, 5)
             self.assertIsNone(self.store.run(self.engine.claim, self.engine.sub))
 
     async def test_changed_observation_invalidates_prepared_plan(self):

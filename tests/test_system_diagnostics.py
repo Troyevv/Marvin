@@ -375,7 +375,7 @@ class Diagnostics(unittest.IsolatedAsyncioTestCase):
             (owner, kind, event.transition),
             ("system", "system.volume_space", "measurement"),
         )
-        self.assertEqual(event.facts, {"free_bytes": 5, "capacity_bytes": 100})
+        self.assertEqual(event.facts, {"free_bytes": 5, "capacity_bytes": 100, "drive_letter": None, "volume_role": "unknown"})
         self.assertGreater(event.position, 0)
         self.assertFalse(event.historical)
 

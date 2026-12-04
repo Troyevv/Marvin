@@ -216,7 +216,7 @@ class SignificantEvents(EventSubscription):
             transition = obs.transition
             if live and transition == "measurement":
                 # Other measurement types need an explicit policy with declared units.
-                if obs.kind != "system.volume_space":
+                if obs.kind != "system.volume_space" or obs.facts.get("volume_role") not in {"user", "system"}:
                     live = False
                 else:
                     previous = db.execute(

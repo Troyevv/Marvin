@@ -243,7 +243,7 @@ def create_server(
         probe.check("image", epoch)
         return reply
 
-    @mcp.guarded("message", annotations=WRITE, alternatives=('content_markdown', 'rich_response'), conditions=(('notification supplied', 'dot_notify', 'instead_of_primary'), ('initiative supplied','dot_notify','instead_of_primary'), ('initiative supplied','dot_proactive','additional'),))
+    @mcp.guarded("message", annotations=WRITE, conditions=(('notification supplied', 'dot_notify', 'instead_of_primary'), ('initiative supplied','dot_notify','instead_of_primary'), ('initiative supplied','dot_proactive','additional'),))
     async def marvin_show_message(
         message_id: Key,
         title: Annotated[str, Field(min_length=1, max_length=80)],
@@ -255,7 +255,7 @@ def create_server(
         notification: Notification | None = None,
         initiative: InitiativeCorrelation | None = None,
     ) -> Result[Receipt]:
-        """Queue Markdown or a version 1 rich response. Use notification for proactive delivery to an approved category with an expiry. For a significant event, pass initiative copied from event data plus rich_response. Requires dot_proactive, dot_notify and source access. Only one message per event; an identical retry returns its receipt. Never include reply_token in display content."""
+        """Supply message_id, title, source and at least one of content_markdown or rich_response (version 1). Use notification for proactive delivery to an approved category with an expiry. For a significant event, pass initiative copied from event data plus rich_response. Requires dot_proactive, dot_notify and source access. Only one message per event; an identical retry returns its receipt. Never include reply_token in display content."""
         if content_markdown is None and rich_response is None:
             raise ValueError("invalid_argument")
         payload = {

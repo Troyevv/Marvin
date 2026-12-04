@@ -519,6 +519,21 @@ class Management:
                 if not hasattr(module, "read_cockpit"):
                     return {"version": 1, "revision": 0, "context": "", "cards": [], "reset": True}
                 return await asyncio.to_thread(module.read_cockpit, cmd)
+            case "system_inspection" | "local_file_action":
+                from .system.panel import inspect, file_action
+                system = self.registry.modules.get("system")
+                if not system or system.state != "running":
+                    raise ValueError("source_unavailable")
+                return await (inspect(system, cmd) if cmd.op == "system_inspection" else file_action(system, cmd))
+            case "game_projection":
+                module = self.registry.modules.get("edgpt")
+                if not module or module.state != "running":
+                    raise ValueError("source_unavailable")
+                epoch = self.windows.access.require("edgpt_game")
+                from .edgpt.panel import project
+                page = await asyncio.to_thread(project, module.game, cmd.tab, cmd.offset, cmd.period)
+                self.windows.access.require("edgpt_game", epoch)
+                return page
             case "system_control_targets" | "system_lifecycle_plan":
                 service = getattr(self.registry.modules.get("system"), "lifecycle", None)
                 if service is None:
@@ -535,6 +550,18 @@ class Management:
                         raise ValueError("conflict")
                     return self.jobs.operations.providers[op.plan.action].targets(op.plan,cmd.offset)
                 return await asyncio.to_thread(read_targets)
+            case "file_scope_revoke" | "file_fixed_list" | "file_fixed_confirm":
+                system = self.registry.modules.get("system")
+                if not system or system.state != "running":
+                    raise ValueError("source_unavailable")
+                scope = system.files.scope
+                if cmd.op == "file_fixed_list":
+                    return {"paths":await asyncio.to_thread(scope.fixed_disks)}
+                if cmd.op == "file_scope_revoke":
+                    await asyncio.to_thread(scope.revoke,cmd.id)
+                else:
+                    await asyncio.to_thread(scope.confirm_fixed,cmd.paths)
+                return {"scopes":scope.list()}
             case "file_folder":
                 system = self.registry.modules.get("system")
                 if not system or system.state != "running":

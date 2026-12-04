@@ -26,13 +26,25 @@ class Jobs:
         self.codex_completed = None
         self.observation_committed = None
         self.handlers = {}
+        self.inspection_checks = {}
         self.provider_worker = None
 
-    def register_handler(self, kind, execute):
+    def register_handler(self, kind, execute, *, inspect=None):
         """Bind a trusted async execute(job_id, plan, progress) at composition time."""
         if kind in (*KINDS, "operation", "codex", "edgpt_import") or kind in self.handlers:
             raise ValueError("conflict")
         self.handlers[kind] = execute
+        if inspect:
+            self.inspection_checks[kind] = inspect
+
+    def _provider_visible(self, row):
+        check = self.inspection_checks.get(row["kind"])
+        if check:
+            try:
+                check(json.loads(row["params"]))
+            except (ValueError, OSError):
+                return False
+        return True
 
     def submit_provider(self, kind, key, plan, authorize):
         if kind not in self.handlers or not isinstance(plan, list) or not plan:
@@ -181,13 +193,15 @@ class Jobs:
 
         def fetch(db):
             row = db.execute(
-                "SELECT id,kind,state,checkpoint,result,error,updated,CASE WHEN kind='operation' THEN (SELECT count(*) FROM operation_steps WHERE operation_id=jobs.params) WHEN kind='codex' THEN 1 WHEN kind='edgpt_import' THEN CAST(params AS INTEGER) WHEN state='succeeded' THEN checkpoint WHEN json_valid(params) THEN json_array_length(params) ELSE 0 END AS total FROM jobs WHERE id=? AND owner=? AND (?=0 OR request_key LIKE 'mcp-%')",
+                "SELECT id,kind,params,state,checkpoint,result,error,updated,CASE WHEN kind='operation' THEN (SELECT count(*) FROM operation_steps WHERE operation_id=jobs.params) WHEN kind='codex' THEN 1 WHEN kind='edgpt_import' THEN CAST(params AS INTEGER) WHEN state='succeeded' THEN checkpoint WHEN json_valid(params) THEN json_array_length(params) ELSE 0 END AS total FROM jobs WHERE id=? AND owner=? AND (?=0 OR request_key LIKE 'mcp-%')",
                 (job_id, self.owner, remote),
             ).fetchone()
             if row is None:
                 raise ValueError("source_unavailable")
+            if remote and not self._provider_visible(row):
+                raise ValueError("permission_denied")
             return {
-                **dict(row),
+                **{k: row[k] for k in row.keys() if k != "params"},
                 "result": json.loads(row["result"]) if row["result"] else None,
             }
 
@@ -196,7 +210,7 @@ class Jobs:
     def remote_page(self, cursor, limit, include_operations):
         def select(db):
             rows = db.execute(
-                "SELECT j.rowid,j.id,j.kind,j.state,j.checkpoint,j.updated,o.id AS operation_id FROM jobs j LEFT JOIN operations o ON o.task_id=j.id AND o.owner=? WHERE j.owner=? AND j.rowid>? AND (j.request_key LIKE 'mcp-%' OR (? AND o.id IS NOT NULL)) ORDER BY j.rowid LIMIT ?",
+                "SELECT j.rowid,j.id,j.kind,j.params,j.state,j.checkpoint,j.updated,o.id AS operation_id FROM jobs j LEFT JOIN operations o ON o.task_id=j.id AND o.owner=? WHERE j.owner=? AND j.rowid>? AND (j.request_key LIKE 'mcp-%' OR (? AND o.id IS NOT NULL)) ORDER BY j.rowid LIMIT ?",
                 (
                     self.operations.profile,
                     self.owner,
@@ -209,10 +223,10 @@ class Jobs:
                 "items": [
                     {k: r[k] for k in ("id", "kind", "state", "checkpoint", "updated")}
                     for r in rows[:limit]
-                    if r["kind"] != "operation" or (
+                    if self._provider_visible(r) and (r["kind"] != "operation" or (
                         r["operation_id"] and include_operations
                         and self.operations.can_inspect(self.operations._view(db, r["operation_id"]))
-                    )
+                    ))
                 ],
                 "next_cursor": rows[limit - 1][0] if len(rows) > limit else None,
             }
@@ -288,8 +302,10 @@ class Jobs:
             if authorize:
                 authorize()
             kind = db.execute(
-                "SELECT kind FROM jobs WHERE id=? AND owner=?", (job_id, self.owner)
+                "SELECT kind,params FROM jobs WHERE id=? AND owner=?", (job_id, self.owner)
             ).fetchone()
+            if remote and kind and not self._provider_visible(kind):
+                raise ValueError("permission_denied")
             if kind and kind[0] == "edgpt_import" and not remote:
                 raise ValueError("Для приостановки сбора выключите модуль EDGPT")
             changed = db.execute(

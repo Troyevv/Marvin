@@ -84,16 +84,18 @@ ColumnLayout {
                     grantName: modelData
                 }
             }
-            Txt {
-                Layout.fillWidth: true
-                text: (shell.modules.find(m => m.name === "system")?.file_folder || "Папка для файловых операций не выбрана")
-                color: Theme.muted
+            SectionTitle { Layout.fillWidth:true; title:"Разрешённые файловые области";subtitle:"Каждую папку или диск можно отозвать отдельно." }
+            Repeater {
+                model:shell.modules.find(m=>m.name==="system")?.file_scopes||[]
+                RowLayout {required property var modelData;Layout.fillWidth:true
+                    Txt {Layout.fillWidth:true;text:modelData.path;wrapMode:Text.WrapAnywhere}
+                    MarvinButton {text:"Отозвать";variant:"danger";onClicked:panel.revokeFileScope(modelData.id)}
+                }
             }
-            Flow {
-                Layout.fillWidth: true
-                spacing: 8
-                MarvinButton { text: "Выбрать папку или диск"; onClicked: panel.chooseFiles() }
-                MarvinButton { text: "Отозвать область"; onClicked: panel.revokeFiles() }
+            Txt {Layout.fillWidth:true;visible:!!text;color:Theme.amber;text:shell.modules.find(m=>m.name==="system")?.file_scope_error||""}
+            Flow {Layout.fillWidth:true; Layout.preferredHeight:childrenRect.height;spacing:8
+                MarvinButton {text:"Добавить папку или диск";onClicked:panel.chooseFiles()}
+                MarvinButton {text:"Все локальные диски…";onClicked:panel.allowFixedDisks()}
             }
             GrantRow {
                 Layout.fillWidth: true
@@ -147,15 +149,6 @@ ColumnLayout {
         }
         Disclosure {
             Layout.fillWidth: true; title: "Недоступные разрешения"
-            SettingRow {
-                Layout.fillWidth: true
-                title: "Содержимое файлов"
-                description: "Конкретный файл и диапазон · R3"
-                Switcher {
-                    enabled: false
-                    label: "Содержимое файлов"
-                }
-            }
             SettingRow {
                 Layout.fillWidth: true
                 title: "Буфер обмена"

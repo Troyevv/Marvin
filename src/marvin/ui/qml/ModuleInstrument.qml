@@ -4,6 +4,7 @@ import QtQuick.Layouts
 Rectangle {
     id: instrument
     required property var module
+    property string location: ""
     readonly property string kind: Theme.moduleStyle(module.name).instrument
     readonly property bool running: module.state === "running"
     readonly property color ink: Theme.moduleStyle(module.name).ink
@@ -49,7 +50,7 @@ Rectangle {
             ColumnLayout {
                 Layout.fillWidth: true; spacing: 3
                 Txt {
-                    text: instrument.module.sections?.location?.value || (deck.wide ? "Бортовой регистратор" :
+                    text: instrument.location || (deck.wide ? "Бортовой регистратор" :
                         deck.latest?.event || "Ожидание событий")
                     size: deck.wide ? 19 : 16; strong: true; Layout.fillWidth: true
                     maximumLineCount: 1; elide: Text.ElideRight

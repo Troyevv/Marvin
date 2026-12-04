@@ -129,7 +129,13 @@ class Hardware(Observation):
     manufacturer: Name | None = None
 
 
+VolumeRole = Literal["user", "system", "service", "recovery", "unknown"]
+DriveLetter = Annotated[str, Field(pattern=r"^[A-Z]:$")]
+
+
 class Disk(Observation):
+    drive_letter: DriveLetter | None = None
+    volume_role: VolumeRole = "unknown"
     kind: Literal["disk", "volume"]
     device_id: Name | None = None
     filesystem: Name | None = None
@@ -207,6 +213,8 @@ class SourceReport(Model):
 
 
 class VolumeFacts(Facts):
+    drive_letter: DriveLetter | None = None
+    volume_role: VolumeRole = "unknown"
     free_bytes: int
     capacity_bytes: int
 

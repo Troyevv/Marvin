@@ -20,7 +20,7 @@ GridLayout {
             required property int index
             readonly property bool available: !!modelData.path
             readonly property bool chosen: available && drives.selected === modelData.path
-            readonly property color tint: index === 0 ? Theme.blue : "#b9aae7"
+            readonly property color tint: Theme.diskInk(modelData.percent)
             objectName: "choose-drive-" + index
             Layout.fillWidth: true
             pad: 20
@@ -45,8 +45,8 @@ GridLayout {
                     }
                     Txt {
                         Layout.fillWidth: true
-                        text: disk.modelData.detail || "Нет сведений о томе"
-                        color: Theme.muted
+                        text: [disk.modelData.detail, Theme.diskWarning(disk.modelData.percent)].filter(Boolean).join(" · ") || "Нет сведений о томе"
+                        color: Theme.diskWarning(disk.modelData.percent) ? disk.tint : Theme.muted
                         size: 14
                     }
                 }

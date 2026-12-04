@@ -24,10 +24,28 @@ ColumnLayout {
     property string selectedDisk: ""
     readonly property var disks: panel.hardware.disks || []
     readonly property string drive: disks.some(d => d.path === selectedDisk) ? selectedDisk : (disks[0]?.path || "")
+    readonly property bool canReadGame: ed && m.state === "running" && panel.grants.some(g=>g.name==="edgpt_game" && g.enabled)
+    readonly property var gameRevision: m.collector?.projection_revision
+    property int gameOffset: 0
+    property int period: 7
+    property var projection: ({})
+    property string projectionTicket: ""
+    function readGame() {
+        if (!canReadGame || !visible || tab>4) return
+        projectionTicket=panel.inspectPage("game_projection",{tab:tab,offset:gameOffset,period:period})
+    }
+    function resetGame() { projectionTicket="";projection=({});gameOffset=0;updateProjection.restart() }
+    onTabChanged: resetGame()
+    onCanReadGameChanged: resetGame()
+    onGameRevisionChanged: if(canReadGame && visible && tab<5) updateProjection.restart()
+    onVisibleChanged: if(visible) updateProjection.restart()
+    Timer {id:updateProjection;interval:120;onTriggered:detail.readGame()}
+    Connections {target:panel; function onInspectionReady(id,result){
+        if(id===detail.projectionTicket && detail.canReadGame){detail.projectionTicket="";detail.projection=result}
+    }}
     function observation(key) {
-        if (m.sections?.[key] !== undefined)
-            return m.sections[key];
-        return Pages.measurement(key, panel.hardware, m, disks, drive, panel.state);
+        if(ed) return projection.sections?.[key] || ({})
+        return Pages.measurement(key,panel.hardware,m,disks,drive,panel.state)
     }
     MarvinButton {
         text: "Все модули"
@@ -63,7 +81,7 @@ ColumnLayout {
             onClicked: panel.module(shell.moduleId, detail.ed ? !m.collecting : m.state !== "running")
         }
     }
-    ModuleInstrument { visible: !detail.desktop && shell.moduleId !== "codex"; module:detail.m; Layout.fillWidth:true }
+    ModuleInstrument { visible: !detail.desktop && shell.moduleId !== "codex"; module:detail.m; location:detail.projection.sections?.location?.value || ""; Layout.fillWidth:true }
     Notice {
         visible: m.state !== "running" && shell.moduleId !== "codex"
         Layout.fillWidth: true
@@ -87,12 +105,13 @@ ColumnLayout {
         selected: detail.drive
         onChoose: path => detail.selectedDisk = path
     }
-    StorageAnalysis {
-        visible: detail.system && detail.tab === 1
-        Layout.fillWidth: true
-        volume: detail.volume
-        observation: detail.m.sections?.analyses?.[detail.drive] || ({})
-    }
+    readonly property var categories: [["hardware","resources","gpu","temperatures"],["files","storage"],["processes"],[],["services","scheduler"],["applications"],["adapters","connections","reachability"],["events"]]
+    readonly property var names: ({hardware:"Конфигурация",resources:"Ресурсы",gpu:"Графика",temperatures:"Датчики",files:"Анализ файлов",storage:"Накопители",processes:"Диагностика процессов",services:"Службы",scheduler:"Планировщик",applications:"Источники установки",adapters:"Адаптеры",connections:"Соединения",reachability:"Доступность сети",events:"Журнал System"})
+    property int categoryIndex: 0
+    readonly property var availableCategories: categories[tab] || []
+    readonly property string activeCategory: availableCategories[categoryIndex] || availableCategories[0] || ""
+    Connections {target:detail;function onTabChanged(){detail.categoryIndex=0}}
+    Notice {visible:detail.system && detail.tab===3; Layout.fillWidth:true;message:"В этой версии System не содержит провайдера записей автозагрузки. Зарегистрированные задания доступны во вкладке «Службы»."}
     readonly property bool lifecycleTab: system && (tab === 2 || tab === 5)
     Loader {
         active: detail.lifecycleTab
@@ -100,8 +119,25 @@ ColumnLayout {
         Layout.fillWidth: true
         sourceComponent: LifecyclePage { processes: detail.tab === 2; running: detail.m.state === "running" }
     }
+    Tabs {visible:detail.system && detail.availableCategories.length>1;Layout.fillWidth:true
+        labels:detail.availableCategories.map(k=>detail.names[k]);selected:detail.categoryIndex;onPick:index=>detail.categoryIndex=index}
+    Loader {
+        active:detail.system && !!detail.activeCategory; visible:active;Layout.fillWidth:true
+        sourceComponent:InspectionPage {objectName:files?"section-storage":"section-"+category;category:detail.activeCategory;title:detail.names[category]||"";
+            drive:detail.drive;scopes:detail.m.file_scopes||[];running:detail.m.state==="running"}
+    }
+    Notice {
+        visible:detail.ed && detail.tab<5;Layout.fillWidth:true
+        message: !detail.canReadGame ? "Для игровых проекций включите EDGPT и разрешите чтение игровых данных." :
+            detail.projection.error ? Theme.error(detail.projection.error) : detail.projection.state==="empty" ? "Архив ещё не содержит сессии командира. Проверьте папку в источниках." :
+            detail.projection.state==="ready" ? (detail.projection.last_known?"Последнее известное состояние":"Наблюдаемая сессия")+" · "+Theme.observationTime(detail.projection.observed_at) : "Чтение игровых проекций…"
+    }
+    RowLayout {visible:detail.ed && detail.tab===4;Layout.fillWidth:true
+        Txt {text:"Период";color:Theme.muted}
+        Choice {model:["7 дней","30 дней"];onActivated:index=>{detail.period=index===0?7:30;detail.gameOffset=0;detail.readGame()}}
+    }
     Repeater {
-        model: !detail.lifecycleTab && (system || ed) && !(ed && tab >= 5) ? Pages.groups(shell.moduleId, detail.tab) : []
+        model: (system && tab===0 || ed && tab<5) ? Pages.groups(shell.moduleId, detail.tab) : []
         GridLayout {
             required property var modelData
             Layout.fillWidth: true
@@ -118,11 +154,15 @@ ColumnLayout {
                     spec: modelData
                     observation: detail.observation(spec.id)
                     moduleEnabled: detail.ed ? !!detail.m.collecting : detail.m.state === "running"
-                    stage: detail.ed ? "R2" : "R3"
+                    stage: ""
                     onOpenTab: index => detail.tab = index
                 }
             }
         }
+    }
+    RowLayout {visible:detail.ed && detail.tab<5 && (detail.gameOffset>0 || detail.projection.next_offset!=null)
+        MarvinButton {text:"Назад";enabled:detail.gameOffset>0;onClicked:{detail.gameOffset=Math.max(0,detail.gameOffset-20);detail.readGame()}}
+        MarvinButton {text:"Далее";enabled:detail.projection.next_offset!=null;onClicked:{detail.gameOffset=detail.projection.next_offset;detail.readGame()}}
     }
     Loader {
         active: detail.ed && detail.tab === 5
@@ -139,7 +179,7 @@ ColumnLayout {
     Notebook {
         visible: detail.ed && detail.tab === 6
         Layout.fillWidth: true
-        entries: detail.m.sections?.notebook?.cards || []
+        entries: []
     }
     Loader {
         active: shell.moduleId === "codex"

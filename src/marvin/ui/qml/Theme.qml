@@ -38,6 +38,8 @@ QtObject {
     function metric(n) {
         return n === null || n === undefined ? "—" : Math.round(n).toString();
     }
+    function diskInk(used) { return used>=95 ? danger : used>=85 ? amber : blue }
+    function diskWarning(used) { return used>=95 ? "Критически мало места" : used>=85 ? "Мало свободного места" : "" }
     function diskSize(bytes) {
         if (bytes == null) return "—";
         const size = Math.round(bytes / 1073741824 * 10) / 10;

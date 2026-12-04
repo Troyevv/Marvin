@@ -14,7 +14,8 @@ from .file_scope import file_info, is_link, temp_provider
 
 def scan(scope, selection, start, authorize, progress, *, flush=None):
     """Use a disk-backed traversal queue; publish bounded batches through the store owner."""
-    root, _ = scope.current()
+    root, _ = scope.current(selection)
+    volume_identity = scope.identity_for(selection)
     pending_rows = []
     skipped = Counter()
     errors = []
@@ -68,7 +69,7 @@ def scan(scope, selection, start, authorize, progress, *, flush=None):
                                 if (
                                     os.name == "nt"
                                     and info.st_dev == 0
-                                    and scope.identity[0] != 0
+                                    and volume_identity[0] != 0
                                 ):
                                     # Windows can fall back to FindFirstFile metadata on access denial.
                                     # Its missing volume serial does not identify a different volume.
@@ -78,7 +79,7 @@ def scan(scope, selection, start, authorize, progress, *, flush=None):
                                         if not protected
                                         else name.split(os.sep)[0],
                                     )
-                                elif is_link(info) or info.st_dev != scope.identity[0]:
+                                elif is_link(info) or info.st_dev != volume_identity[0]:
                                     skip(
                                         "link_or_volume",
                                         name if not protected else rel.split(os.sep)[0],

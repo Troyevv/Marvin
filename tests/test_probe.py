@@ -212,8 +212,16 @@ class RuntimeJobWireTest(WireHarness):
             self.assertIn(("initiative supplied", "dot_proactive"), {(r["when"],r["grant"]) for r in rules})
             self.assertEqual((rule["grant"], rule["mode"]), ("dot_notify", "instead_of_primary"))
             schemas = {tool.name: tool for tool in (await session.list_tools()).tools}
-            self.assertEqual({item["required"][0] for item in schemas["marvin_show_message"].inputSchema["anyOf"]},
-                             {"content_markdown", "rich_response"})
+            show = schemas["marvin_show_message"].inputSchema
+            self.assertEqual(set(show["required"]), {"message_id", "title", "source"})
+            for tool in schemas.values():
+                self.assertEqual(tool.inputSchema["type"], "object")
+                self.assertFalse({"anyOf", "allOf", "oneOf"} & tool.inputSchema.keys())
+                self.assertNotIn('"$ref"', json.dumps(tool.inputSchema["properties"]))
+            rich = show["properties"]["rich_response"]["anyOf"][0]
+            self.assertIn("blocks", rich["properties"])
+            self.assertTrue((await session.call_tool("marvin_show_message",
+                {"message_id":"no-body","title":"Test","source":"Test"})).isError)
             self.assertTrue((await session.call_tool("marvin_list_tasks", {"limit": "2"})).isError)
             bad = await session.call_tool(
                 "system_prepare_probe_markers",

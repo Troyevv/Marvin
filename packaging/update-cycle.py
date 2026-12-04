@@ -133,7 +133,7 @@ def main():
     app = QCoreApplication([])
     lab = Path(os.environ["MARVIN_QA_RELEASES"])
     evidence = Path(os.environ["MARVIN_QA_EVIDENCE"])
-    initial_version, stable, broken, interrupted, final = ("v0.1.0-preview.1", "v0.1.0", "v0.1.1-preview.1", "v0.1.1-preview.2", "v0.1.2")
+    initial_version, stable, broken, interrupted, final = ("v0.1.0-preview.31", "v0.1.0", "v0.1.1-preview.1", "v0.1.1-preview.2", "v0.1.2")
     if tx.ROOT.exists() or tx.DATA.exists():
         raise RuntimeError("QA requires a clean Windows user account")
     setup, = (lab / initial_version).glob("*-Setup.exe")

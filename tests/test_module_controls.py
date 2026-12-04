@@ -28,7 +28,7 @@ class ModuleControlTests(unittest.TestCase):
 
 def check():
     from unittest.mock import Mock, patch
-    from PySide6.QtCore import Qt
+    from PySide6.QtCore import Qt, QTimer
     from PySide6.QtTest import QTest
     from PySide6.QtGui import QImage
     from PySide6.QtWidgets import QApplication
@@ -69,14 +69,6 @@ def check():
                         dict(
                             name="system",
                             state="running",
-                            sections={
-                                "events": {
-                                    "rows": [
-                                        ["12:30", "Ошибка", "Alpha", "First"],
-                                        ["14:04", "Информация", "Beta", "Second"],
-                                    ]
-                                }
-                            },
                         ),
                         dict(
                             name="edgpt",
@@ -88,6 +80,20 @@ def check():
                     ]
                 )
             )
+            p.access.configure({"system_inventory", "system_event_metadata", "jobs", "edgpt_game"})
+            p.sync_grants()
+            original_request = p.request
+
+            def request(op, args=None, callback=None, **options):
+                if op == "system_inspection":
+                    rows = [{"name": "Alpha", "level": 2}, {"name": "Beta", "level": 4}]
+                    level = (args.get("events") or {}).get("level")
+                    rows = [r for r in rows if (not level or r["level"] == level)
+                            and args["query"].lower() in r["name"].lower()]
+                    QTimer.singleShot(0, lambda: callback(dict(state="ready", items=rows, snapshot_id="test")))
+                else:
+                    return original_request(op, args, callback, **options)
+            p.request = request
             w = p.window
             w.resize(1260, 940)
             w.go("modules", "system", 0)
@@ -114,13 +120,13 @@ def check():
             assert "Alpha" in visible_text(section) and "Beta" not in visible_text(
                 section
             )
-            click(w, "levelFilter")
-            QTest.qWait(70)
-            click(w, "levelFilter-option-0")
+            visual_item(w, "levelFilter").forceActiveFocus()
+            QTest.keyClick(w, Qt.Key.Key_Home)
+            QTest.qWait(90)
             click(w, "filter-events")
             QTest.keyClick(w, Qt.Key.Key_B)
             QTest.keyClick(w, Qt.Key.Key_E)
-            QTest.qWait(60)
+            QTest.qWait(270)
             assert "Beta" in visible_text(section) and "Alpha" not in visible_text(
                 section
             )

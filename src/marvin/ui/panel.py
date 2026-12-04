@@ -39,7 +39,7 @@ from PySide6.QtGui import QDesktopServices, QIcon, QTextDocument
 from shiboken6 import delete
 from PySide6.QtQuick import QQuickWindow
 from PySide6.QtQml import QQmlApplicationEngine
-from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QSystemTrayIcon
+from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QMessageBox, QSystemTrayIcon
 
 from marvin.core import ipc
 from marvin.core.models import now
@@ -86,6 +86,7 @@ class RuntimePanel(QObject):
     dialogChanged = Signal()
     consentPainted = Signal()
     messageChanged = Signal()
+    inspectionReady = Signal(str, "QVariantMap")
     systemTargetsReady = Signal(str, "QVariantMap")
     notebookPage = Signal(str, "QVariantMap")
     taskPage = Signal("QVariantMap")
@@ -392,6 +393,12 @@ class RuntimePanel(QObject):
         try:
             value = future.result()
         except Exception as exc:
+            if key.startswith("notebook-"):
+                self.notebookPage.emit(key.removeprefix("notebook-"), {"error":str(exc)})
+                return
+            if key.startswith("inspect-"):
+                self.inspectionReady.emit(key, {"error": str(exc)})
+                return
             if key.startswith("system-targets-"):
                 self.systemTargetsReady.emit(key, {"error": str(exc)})
                 return
@@ -761,6 +768,24 @@ class RuntimePanel(QObject):
 
         self.schedule("test-route", check, self.info.emit)
 
+    @Slot(str, "QVariantMap", result=str)
+    def inspectPage(self, command, fields):
+        if command not in {"system_inspection", "game_projection", "local_file_action"}:
+            raise ValueError("invalid_argument")
+        ticket = "inspect-" + uuid4().hex
+        if command != "game_projection":
+            fields = dict(fields, key=ticket[8:])
+        def display(value):
+            if value.get("operation"):
+                self.reviewPlan(value["operation"])
+            if command == "local_file_action" and "data" in value:
+                import base64
+                value = dict(value, preview=base64.b64decode(value["data"]).decode("utf-8", "replace"))
+                del value["data"]
+            self.inspectionReady.emit(ticket, file_decision_view(value))
+        self.request(command, fields, display, key=ticket, trusted=True)
+        return ticket
+
     @Slot(str, str, int, str, result=str)
     def systemTargets(self, kind, query, offset, snapshot):
         key = "system-targets-" + uuid4().hex
@@ -793,6 +818,22 @@ class RuntimePanel(QObject):
         if path:
             self.request("file_folder", {"path": path}, lambda r: self.info.emit("Область файлов: " + r["folder"]),
                          key="files-folder", trusted=True)
+
+    @Slot(str)
+    def revokeFileScope(self, identifier):
+        self.request("file_scope_revoke", {"id":identifier}, key="revoke-file-scope",trusted=True)
+
+    @Slot()
+    def allowFixedDisks(self):
+        def confirm(result):
+            paths = result["paths"]
+            if paths and QMessageBox.question(None, "Доступ к локальным дискам",
+                    "Разрешить работу в следующих областях?\n" + "\n".join(paths)
+                    + "\nРазрешения на содержимое и изменения проверяются отдельно.",
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes:
+                self.request("file_fixed_confirm",{"paths":paths},key="confirm-fixed",trusted=True)
+        self.request("file_fixed_list",{},confirm,key="list-fixed",trusted=True)
 
     @Slot()
     def revokeFiles(self):

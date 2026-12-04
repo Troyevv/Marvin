@@ -1556,8 +1556,13 @@
       "name": "edgpt_save_knowledge",
       "description": "With local edgpt_knowledge enabled, proactively save a useful game finding with its source. External findings require a URL. An identical retry is safe. Similar places return candidate IDs; inspect before intentionally saving a distinct record with a new key and distinct=true. Personal verification needs dated personal evidence.",
       "inputSchema": {
-        "$defs": {
-          "Knowledge": {
+        "properties": {
+          "idempotency_key": {
+            "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+            "title": "Idempotency Key",
+            "type": "string"
+          },
+          "record": {
             "additionalProperties": false,
             "properties": {
               "category": {
@@ -1748,7 +1753,52 @@
                 "type": "array"
               },
               "source": {
-                "$ref": "#/$defs/Source"
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "personal_observation",
+                      "external",
+                      "user_note"
+                    ],
+                    "title": "Kind",
+                    "type": "string"
+                  },
+                  "url": {
+                    "anyOf": [
+                      {
+                        "format": "uri",
+                        "maxLength": 2083,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "title": "Url"
+                  },
+                  "description": {
+                    "anyOf": [
+                      {
+                        "maxLength": 256,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "title": "Description"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "title": "Source",
+                "type": "object"
               },
               "verification": {
                 "default": "unverified",
@@ -1794,64 +1844,6 @@
             ],
             "title": "Knowledge",
             "type": "object"
-          },
-          "Source": {
-            "additionalProperties": false,
-            "properties": {
-              "kind": {
-                "enum": [
-                  "personal_observation",
-                  "external",
-                  "user_note"
-                ],
-                "title": "Kind",
-                "type": "string"
-              },
-              "url": {
-                "anyOf": [
-                  {
-                    "format": "uri",
-                    "maxLength": 2083,
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "title": "Url"
-              },
-              "description": {
-                "anyOf": [
-                  {
-                    "maxLength": 256,
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "title": "Description"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "title": "Source",
-            "type": "object"
-          }
-        },
-        "properties": {
-          "idempotency_key": {
-            "pattern": "^[a-zA-Z0-9_-]{1,80}$",
-            "title": "Idempotency Key",
-            "type": "string"
-          },
-          "record": {
-            "$ref": "#/$defs/Knowledge"
           },
           "distinct": {
             "default": false,
@@ -1879,8 +1871,23 @@
       "name": "edgpt_update_knowledge",
       "description": "Replace one notebook record, preserving previous content and sources. Supply its current revision from search/list; conflict means re-read. Updating an archived entry restores it. Same key and payload is idempotent. Requires edgpt_knowledge.",
       "inputSchema": {
-        "$defs": {
-          "Knowledge": {
+        "properties": {
+          "idempotency_key": {
+            "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+            "title": "Idempotency Key",
+            "type": "string"
+          },
+          "entry_id": {
+            "pattern": "^[a-f0-9]{32}$",
+            "title": "Entry Id",
+            "type": "string"
+          },
+          "expected_revision": {
+            "minimum": 1,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "record": {
             "additionalProperties": false,
             "properties": {
               "category": {
@@ -2071,7 +2078,52 @@
                 "type": "array"
               },
               "source": {
-                "$ref": "#/$defs/Source"
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "personal_observation",
+                      "external",
+                      "user_note"
+                    ],
+                    "title": "Kind",
+                    "type": "string"
+                  },
+                  "url": {
+                    "anyOf": [
+                      {
+                        "format": "uri",
+                        "maxLength": 2083,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "title": "Url"
+                  },
+                  "description": {
+                    "anyOf": [
+                      {
+                        "maxLength": 256,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "title": "Description"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "title": "Source",
+                "type": "object"
               },
               "verification": {
                 "default": "unverified",
@@ -2117,74 +2169,6 @@
             ],
             "title": "Knowledge",
             "type": "object"
-          },
-          "Source": {
-            "additionalProperties": false,
-            "properties": {
-              "kind": {
-                "enum": [
-                  "personal_observation",
-                  "external",
-                  "user_note"
-                ],
-                "title": "Kind",
-                "type": "string"
-              },
-              "url": {
-                "anyOf": [
-                  {
-                    "format": "uri",
-                    "maxLength": 2083,
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "title": "Url"
-              },
-              "description": {
-                "anyOf": [
-                  {
-                    "maxLength": 256,
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "title": "Description"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "title": "Source",
-            "type": "object"
-          }
-        },
-        "properties": {
-          "idempotency_key": {
-            "pattern": "^[a-zA-Z0-9_-]{1,80}$",
-            "title": "Idempotency Key",
-            "type": "string"
-          },
-          "entry_id": {
-            "pattern": "^[a-f0-9]{32}$",
-            "title": "Entry Id",
-            "type": "string"
-          },
-          "expected_revision": {
-            "minimum": 1,
-            "title": "Expected Revision",
-            "type": "integer"
-          },
-          "record": {
-            "$ref": "#/$defs/Knowledge"
           }
         },
         "required": [

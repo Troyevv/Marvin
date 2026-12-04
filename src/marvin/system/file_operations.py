@@ -142,7 +142,7 @@ class FileOperations:
         self.check("system_file_changes")
         if plan.steps[0].cleanup_source == "scan":
             self.check("system_file_metadata")
-        root, token = self.scope.current()
+        root, token = self.scope.current(plan.selection)
         if token != plan.selection or str(root) != plan.scope:
             raise ValueError("permission_denied")
         with self.scope.pinned(".", token, directory=True):
@@ -152,7 +152,11 @@ class FileOperations:
         self.check("system_file_changes", epoch)
         if plan.steps[0].cleanup_source == "scan":
             self.check("system_file_metadata", epoch)
-        if self.scope.selection != plan.selection or str(self.scope.root) != plan.scope:
+        try:
+            root, _ = self.scope.current(plan.selection)
+        except ValueError as exc:
+            raise ValueError("stale_target") from exc
+        if str(root) != plan.scope:
             raise ValueError("stale_target")
 
     def build_step(self, change, token):
@@ -188,9 +192,9 @@ class FileOperations:
             ), data
 
     def prepare(
-        self, ops, key, changes, epoch, *, scan=None, empty=False, bin_paths=()
+        self, ops, key, changes, epoch, *, scan=None, empty=False, bin_paths=(), scope_id=None
     ):
-        root, token = self.scope.current()
+        root, token = self.scope.current(scope_id)
         if not changes and not empty:
             raise ValueError("invalid_argument")
 
@@ -639,18 +643,16 @@ class FileOperations:
         return outcome
 
     def reconcile(self, plan, index):
-        # Recovery observes the approved names only. It never grants a new selection,
-        # sends contents to MCP, or repeats an interrupted external effect.
-        from .file_scope import FileScope
+        # A recovered plan retains its original grant, including beneath overlapping roots.
 
         step = plan.steps[index]
         if step.method == "cleanup_batch":
             cleanup_batch.interrupted(self.store, plan.operation_id)
             return "unknown"
-        scope = FileScope(self.store.path.parent)
+        scope = self.scope
         try:
-            scope.select(plan.scope)
-            root, token = scope.current()
+            self.inspect(plan)
+            root, token = scope.current(plan.selection)
             target = step.destination or step.path
             with scope.pinned(target, token) as path:
                 for anchor in plan.directories:
@@ -735,7 +737,7 @@ class FileOperations:
             "cancelled",
         ):
             raise ValueError("conflict")
-        root, token = self.scope.current()
+        root, token = self.scope.current(op.plan.selection)
         self.check("system_file_changes", epoch)
         if str(root) != op.plan.scope:
             raise ValueError("permission_denied")

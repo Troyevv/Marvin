@@ -112,9 +112,27 @@ try {
             }
         }
         '^volumes$' {
+            $partitions = @{}
+            try {
+                foreach ($part in Get-Partition) {
+                    foreach ($mount in $part.AccessPaths) { if ($mount) { $partitions[$mount] = $part } }
+                    if ($part.DriveLetter) { $partitions[("$($part.DriveLetter):")] = $part }
+                }
+            } catch { Issue (Failure $_) }
             Get-Volume | ForEach-Object {
-                $name = if ($_.DriveLetter) {"$($_.DriveLetter):"} else {$_.Path}
-                Emit @{kind='volume';device_id=$_.UniqueId;name=$name;filesystem=$_.FileSystem;metrics=@(
+                $letter = if ($_.DriveLetter -match '^[A-Za-z]$') { "$($_.DriveLetter):".ToUpperInvariant() }
+                $name = if ($letter) { $letter } else { $_.Path }
+                $part = $partitions[$name]
+                if (!$part -and $_.Path) { $part = $partitions[$_.Path] }
+                $role = 'unknown'
+                if ($part) {
+                    $gpt = ([string]$part.GptType).Trim('{}').ToLowerInvariant()
+                    if ($gpt -eq 'de94bba4-06d1-4d40-a16a-bfd50179d6ac' -or $part.MbrType -eq 39 -or $part.Type -eq 'Recovery') { $role = 'recovery' }
+                    elseif ($part.IsSystem -and !$part.IsBoot -or $part.IsHidden -or $gpt -in @('c12a7328-f81f-11d2-ba4b-00a0c93ec93b','e3c9e316-0b5c-4db8-817d-f92df00215ae')) { $role = 'service' }
+                    elseif ($part.IsBoot -or ($letter -and $letter -eq $env:SystemDrive)) { $role = 'system' }
+                    elseif ($letter -and ($part.Type -in @('Basic','IFS','FAT32','FAT16') -or $gpt -eq 'ebd0a0a2-b9e5-4433-87c0-68b6b72699c7')) { $role = 'user' }
+                } elseif ($letter -and $letter -eq $env:SystemDrive) { $role = 'system' }
+                Emit @{kind='volume';device_id=$_.UniqueId;name=$name;filesystem=$_.FileSystem;drive_letter=$letter;volume_role=$role;metrics=@(
                     (Metric capacity $_.Size bytes)
                     (Metric free $_.SizeRemaining bytes))}
             }

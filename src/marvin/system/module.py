@@ -43,6 +43,8 @@ class SystemDiagnostics(System):
         status = super().health()
         if hasattr(self, "files"):
             status["file_folder"] = str(self.files.scope.root or "")
+            status["file_scopes"] = self.files.scope.list()
+            status["file_scope_error"] = self.files.scope.load_error
         return status
 
     async def start(self):
@@ -61,7 +63,6 @@ class SystemDiagnostics(System):
             await asyncio.to_thread(self.jobs.cancel_provider, KIND)
             await asyncio.to_thread(self.jobs.cancel_provider, "system_disk_scan")
             await self.lifecycle.stop()
-            self.files.scope.select(None)
 
     async def deliver_observations(self):
         def publish(item):

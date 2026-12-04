@@ -311,8 +311,18 @@ class FileTests(unittest.IsolatedAsyncioTestCase):
             "system_get_file_report", {"operation_id": oid}
         )
         self.assertIn("historical.txt", str(response))
-        other = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.files.scope.select(str(other))
+        from marvin.system.file_scope import FileScope
+        old_id = op.plan.selection
+        other = self.root / "nested"
+        other.mkdir()
+        nested = self.files.scope.select(str(other))
+        self.assertIn("historical.txt", str(await gateway.call_tool("system_get_file_report", {"operation_id": oid})))
+        restored = FileScope(self.files.jobs.profile, persist=True)
+        self.assertEqual(restored.current(old_id)[0],self.root)
+        self.assertEqual(restored.current(nested)[0],other)
+        self.files.scope.revoke(old_id)
+        self.assertEqual(self.files.scope.current(nested)[0],other)
+
         for tool, parameters in (
             ("system_get_file_report", {"operation_id": oid}),
             ("system_get_cleanup_targets", {"operation_id": oid}),
