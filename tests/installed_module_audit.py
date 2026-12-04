@@ -12,7 +12,8 @@ import traceback
 from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
-from PySide6.QtCore import QCoreApplication, QPointF
+from PySide6.QtCore import QCoreApplication, QPointF, QUrl
+from PySide6.QtQml import QQmlComponent
 from PySide6.QtWidgets import QApplication
 from marvin import runtime
 from marvin.core.config import prepare_profile
@@ -61,6 +62,57 @@ def operate(channel, access, profile, focus, shutdown, token, opened=None):
         spin(.2)
         assert w.grabWindow().save(str(out / (name + ".png")))
 
+    def measured_bars(item):
+        for child in item.childItems():
+            if not child.isVisible():
+                continue
+            if child.objectName() == "equipmentHealthBar":
+                yield child
+            else:
+                yield from measured_bars(child)
+
+    def equipment_bounds(deck, group):
+        bars = list(measured_bars(deck))
+        values = [r["health"] for r in group["items"] if isinstance(r.get("health"), (int, float))]
+        assert sorted(b.property("value") for b in bars) == sorted(values)
+        bounds = []
+        for bar in bars:
+            x = bar.mapToScene(QPointF(0, 0)).x()
+            width = bar.width()
+            assert width > 0
+            label = next(c for c in bar.parentItem().childItems() if isinstance(c.property("text"), str))
+            label_right = label.mapToScene(QPointF(label.width(), 0)).x()
+            assert abs(label_right - x - width) <= 1
+            bounds.append((round(x, 1), round(x + width, 1)))
+        return bounds
+
+    def inspect_equipment(theme):
+        deck = visual_item(w, "shipEquipment")
+        scroll = visual_item(w, "pageScroll")
+        groups = data(deck, "groups")
+        for width, height in ((1440, 1000), (820, 780)):
+            w.resize(width, height)
+            spin(.2)
+            bounds = []
+            for index, group in enumerate(groups):
+                button = visual_item(w, "equipmentGroup-" + group["title"])
+                if deck.property("expandedGroup") != group["title"]:
+                    click(w, button.objectName())
+                    spin(.2)
+                assert deck.property("expandedGroup") == group["title"]
+                bounds.extend(equipment_bounds(deck, group))
+                y = scroll.property("contentY") + button.mapToScene(QPointF(0, 0)).y() - 115
+                scroll.setProperty("contentY", min(max(0, y), max(0, scroll.property("contentHeight") - scroll.height())))
+                capture(f"{theme}-equipment-{index}-{width}")
+            assert not bounds or len(set(bounds)) == 1, (width, sorted(set(bounds)))
+            proof[f"equipment-{theme}-{width}"] = dict(groups=len(groups), readings=len(bounds),
+                                                       bounds=bounds[:1], stacked=deck.property("stacked"))
+        if groups:
+            deck.setProperty("expandedGroup", groups[0]["title"])
+        w.resize(1440, 1000)
+        scroll.setProperty("contentY", 0)
+        spin(.2)
+
     try:
         w.setMaximumWidth(8192)
         w.setMaximumHeight(8192)
@@ -101,7 +153,36 @@ def operate(channel, access, profile, focus, shutdown, token, opened=None):
                     if width == 1090:
                         scroll.setProperty("contentY", max(0, scroll.property("contentHeight") - scroll.height()))
                         capture(f"{theme}-commander-stats-{width}")
-            proof.update(scenario="commander", ranks=sum(r["kind"] == "rank" for r in cards()),
+            # Exercise installed Qt geometry separately from the measured commander profile.
+            # Fixture names stress wrapping; they are never written to its journal or screenshots.
+            from marvin.edgpt.outfitting import GROUPS
+            from marvin.ui.panel import QML
+
+            component = QQmlComponent(panel.engine, QUrl.fromLocalFile(str(QML / "ShipEquipment.qml")))
+            groups = [dict(title=name, icon=icon, items=[
+                dict(title=label, health=health, slot=str(i), rating="6A")
+                for i, (label, health) in enumerate((("Модуль", 100), ("Модуль с длинным названием " * 5, 100),
+                                                      ("Повреждённый модуль", 24), ("Нет наблюдения", None)))])
+                for name, icon in GROUPS.values()]
+            test_deck = component.createWithInitialProperties({"groups": groups})
+            assert test_deck, component.errorString()
+            test_deck.setParentItem(w.contentItem())
+            try:
+                for theme in ("marvin", "covas"):
+                    panel.preference("assistant", theme)
+                    for width in (510, 1090):
+                        test_deck.setWidth(width)
+                        all_bounds = []
+                        for group in groups:
+                            test_deck.setProperty("expandedGroup", group["title"])
+                            spin(.08)
+                            all_bounds.extend(equipment_bounds(test_deck, group))
+                        assert len(set(all_bounds)) == 1
+                        assert test_deck.property("stacked") == (width == 510)
+            finally:
+                test_deck.setParentItem(None)
+                test_deck.deleteLater()
+            proof.update(equipment_layout_regression=True, scenario="commander", ranks=sum(r["kind"] == "rank" for r in cards()),
                          stats=sum(r["kind"] == "stat" for r in cards()), live_refresh=True)
             (out / "verified.json").write_text(json.dumps(proof), encoding="utf-8")
             return
@@ -181,6 +262,8 @@ def operate(channel, access, profile, focus, shutdown, token, opened=None):
                                     scroll.setProperty("contentY", min(max(0,scroll.property("contentHeight")-scroll.height()),scroll.property("contentY")+height*.65))
                                     capture(f"{theme}-details-{tab}-{width}")
                             scroll.setProperty("contentY",0)
+                        if tab == 1:
+                            inspect_equipment(theme)
             w.go("settings", "", 1)
             spin(.2)
             heading = visual_item(w, "fileScopeHeading")
