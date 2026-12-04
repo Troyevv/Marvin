@@ -251,6 +251,7 @@ if __name__ == "__main__":
         original = viewer.read_text(encoding="utf-8")
         place = "    progress.finished.connect(app.quit)"
         assert place in original
-        viewer.write_text(original.replace(place,
+        # Register the Python QQuickWindow wrapper before QML creates its root.
+        viewer.write_text("from PySide6 import QtQuick\n" + original.replace(place,
             "    from marvin_update_qa import capture_install_progress\n"
             "    capture_install_progress(progress, engine)\n" + place), encoding="utf-8")

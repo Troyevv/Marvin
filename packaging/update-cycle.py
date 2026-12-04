@@ -389,6 +389,10 @@ def main():
             assert not (tx.PROFILE / "backups/manual/keep").exists()
             print(candidate, tx.read(tx.WORK / "result.json"), flush=True)
         assert (lab / "profile-gap-continue").exists() and (lab / "partial-install-continue").exists()
+        for theme in ("marvin", "covas"):
+            for phase in ("apply", "recovery"):
+                screenshot = evidence / f"worker-{theme}-{phase}.png"
+                assert screenshot.is_file() and screenshot.stat().st_size > 0, screenshot.name
         assert len(list(tx.WORK.glob("*/profile"))) == 1
         installed = tx.read(tx.WORK / "installed.json")
         assert installed["version"] == tx.current_version() == final
