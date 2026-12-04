@@ -85,7 +85,10 @@ def exercise(root, crash):
                 raise RuntimeError("Installed fixture exited early")
             try:
                 status = ipc.request(profile, 'status')
-                if status.get('ui_pid'):
+                # A freshly opened Windows panel can precede the machine-component
+                # probe. The installed runtime correctly rejects handoff while it runs.
+                if (status.get('ui_pid') and status['mcp'] == 'listening'
+                        and status['helper']['state'] not in {'checking', 'installing'}):
                     return status
             except (ValueError, OSError):
                 pass
