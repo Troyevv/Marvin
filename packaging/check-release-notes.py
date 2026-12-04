@@ -10,11 +10,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from marvin import release_notes as notes
 
 
-def check(pr):
-    base, head = (pr[k]["sha"] for k in ("base", "head"))
-    changed = subprocess.check_output(["git", "diff", "--name-only", "-z", f"{base}...{head}", "--", "changes"])
-    paths = {Path(p.decode()) for p in changed.split(b"\0") if p}
-    added = []
+def validated_fragments():
+    fragments = {}
     for path in sorted(Path("changes").rglob("*")):
         if path.is_dir():
             continue
@@ -24,6 +21,19 @@ def check(pr):
         component, slug = item["id"].split(".")
         if component not in notes.COMPONENTS or path != Path("changes", component, slug + ".json"):
             raise ValueError(f"{path}: путь, ID и компонент должны совпадать")
+        fragments[path] = item
+    return fragments
+
+
+def check(pr, tested_merge=None):
+    base, head = (pr[k]["sha"] for k in ("base", "head"))
+    # A shallow PR merge has the current base as its first parent. Compare
+    # these two trees to exclude unrelated updates to the target branch.
+    commits = [base, tested_merge] if tested_merge else [f"{base}...{head}"]
+    changed = subprocess.check_output(["git", "diff", "--name-only", "-z", *commits, "--", "changes"])
+    paths = {Path(os.fsdecode(p)) for p in changed.split(b"\0") if p}
+    added = []
+    for path, item in validated_fragments().items():
         if path in paths:
             if item["pr"] != pr["number"]:
                 raise ValueError(f"{path}: проверьте номер PR")
@@ -34,4 +44,8 @@ def check(pr):
 
 
 if __name__ == "__main__":
-    check(json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())["pull_request"])
+    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
+    if "pull_request" in event:
+        check(event["pull_request"], os.environ.get("TESTED_MERGE"))
+    else:
+        validated_fragments()

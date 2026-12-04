@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "id": "edgpt.sidecar-content",
+  "component": "edgpt",
+  "category": "fixed",
+  "title": "Сохранение изменений снимков Elite Dangerous",
+  "detail": "EDGPT сохраняет новый снимок состояния игры, даже если после перезаписи файла его размер и время изменения остались прежними.",
+  "pr": 79
+}

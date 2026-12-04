@@ -33,6 +33,7 @@ jobs:
       pull-requests: read
     outputs:
       eligible: ${{ steps.plan.outputs.eligible }}
+      legacy: ${{ steps.coverage.outputs.legacy }}
       revision: ${{ steps.plan.outputs.revision }}
       version: ${{ steps.plan.outputs.version }}
       number: ${{ steps.plan.outputs.number }}
@@ -53,6 +54,20 @@ jobs:
           PR_NUMBER: ${{ inputs.pr_number }}
           EVENT_MERGE_SHA: ${{ github.event_name == 'push' && github.event.after || '' }}
         run: python packaging/windows-release.py prepare
+      - id: coverage
+        name: Identify releases from before the CI transition
+        if: steps.plan.outputs.eligible == 'true'
+        env:
+          REVISION: ${{ steps.plan.outputs.revision }}
+        run: |
+          cutover=$(git log --first-parent --diff-filter=A --format=%H "$GITHUB_SHA" -- ci/pr_scope.py | tail -1)
+          test -n "$cutover"
+          if git merge-base --is-ancestor "$REVISION" "$cutover^1"; then
+            echo "legacy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "legacy=false" >> "$GITHUB_OUTPUT"
+          fi
+
 
   build:
     needs: prepare
@@ -62,10 +77,21 @@ jobs:
     uses: ./.github/workflows/windows-package.yml
     with:
       revision: ${{ needs.prepare.outputs.revision }}
+      legacy_revision: ${{ needs.prepare.outputs.legacy == 'true' }}
       version: ${{ needs.prepare.outputs.version }}
 
+  regression:
+    needs: prepare
+    if: needs.prepare.outputs.eligible == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/runtime.yml
+    with:
+      revision: ${{ needs.prepare.outputs.revision }}
+      legacy_revision: ${{ needs.prepare.outputs.legacy == 'true' }}
+
   publish:
-    needs: [prepare, build]
+    needs: [prepare, build, regression]
     if: >-
       success() &&
       (github.event_name == 'push' || inputs.publish)

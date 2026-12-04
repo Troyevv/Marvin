@@ -1,23 +1,18 @@
 name: Windows installed update and rollback
 on:
   workflow_dispatch:
-  push:
-    branches: [feat/windows-app-updates]
-  pull_request:
-    paths:
-      - '.github/workflows/windows-updates.yml'
-      - 'packaging/**'
-      - 'src/marvin/updates/**'
-      - 'src/marvin/runtime.py'
-      - 'src/marvin/ui/qml/UpdateCard.qml'
+  workflow_call:
+    inputs:
+      revision:
+        type: string
+        required: true
+      cold_uv:
+        type: boolean
+        default: false
 permissions:
   contents: read
-concurrency:
-  group: windows-updates-${{ github.ref }}
-  cancel-in-progress: true
 jobs:
   installed:
-    if: github.event_name != 'pull_request' || github.head_ref != 'feat/windows-app-updates' || github.event.pull_request.head.repo.full_name != github.repository
     env:
       PYTHONUTF8: "1"
     runs-on: windows-2022
@@ -25,12 +20,14 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ inputs.revision || github.sha }}
           persist-credentials: false
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: ${{ !inputs.cold_uv }}
       - run: uv sync --locked --python 3.12
       - name: Verify Cyrillic Windows shell links
         run: uv run --no-sync python packaging/update-shortcuts.py
