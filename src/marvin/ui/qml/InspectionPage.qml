@@ -62,6 +62,9 @@ ColumnLayout {
     SectionTitle { Layout.fillWidth:true; title:view.title; subtitle:view.files ? (view.scoped ? "Область анализа · "+view.folder : "Логический размер доступных файлов") :
         view.result.snapshot?.completed_at ? "Наблюдение · "+Theme.observationTime(view.result.snapshot.completed_at) : "Сохранённые наблюдения Windows" }
     Choice { id:scopeChoice;visible:view.files && view.matching.length>0;Layout.fillWidth:true;model:view.matching.map(s=>s.path) }
+    Loader { active:view.files && view.readable && !!view.scope.id; visible:active; Layout.fillWidth:true
+        sourceComponent:FileIndexView { selection:view.scope.id || "" }
+    }
     Flow {
         Layout.fillWidth:true; Layout.preferredHeight:childrenRect.height; spacing:8
         MarvinButton { objectName:"collect-"+view.category; text:view.files ? (view.folder && view.scoped && view.folder.replace(/[\\/]+$/,"").toLowerCase() !== view.drive.replace(/[\\/]+$/,"").toLowerCase() ? "Сканировать папку":"Сканировать диск") : "Собрать данные"

@@ -519,6 +519,26 @@ class Management:
                 if not hasattr(module, "read_cockpit"):
                     return {"version": 1, "revision": 0, "context": "", "cards": [], "reset": True}
                 return await asyncio.to_thread(module.read_cockpit, cmd)
+            case "file_index":
+                system = self.registry.modules.get("system")
+                if not system or system.state != "running":
+                    raise ValueError("source_unavailable")
+                if cmd.action != "read":
+                    system.index.command(cmd.scope_id, cmd.action)
+                return await asyncio.to_thread(system.index.report, cmd.scope_id, cmd.hours)
+            case "system_monitor" | "system_monitor_setting":
+                module = self.registry.modules.get("system")
+                if not module or module.state != "running":
+                    raise ValueError("source_unavailable")
+                monitor = module.monitor
+                if cmd.op == "system_monitor_setting":
+                    monitor.configure(cmd.category, cmd.enabled)
+                    return {"settings": dict(monitor.settings)}
+                if cmd.page == "settings":
+                    return {"settings": dict(monitor.settings)}
+                if cmd.page == "history":
+                    return await monitor.history(cmd.period, cmd.query)
+                return monitor.dashboard(cmd.period)
             case "system_inspection" | "local_file_action":
                 from .system.panel import inspect, file_action
                 system = self.registry.modules.get("system")
@@ -533,7 +553,7 @@ class Management:
                     raise ValueError("source_unavailable")
                 epoch = self.windows.access.require("edgpt_game")
                 from .edgpt.panel import project
-                page = await asyncio.to_thread(project, module.game, cmd.tab, cmd.offset, cmd.period)
+                page = await asyncio.to_thread(project, module.game, cmd.tab, cmd.offset, cmd.period, cmd.query, cmd.material_type)
                 self.windows.access.require("edgpt_game", epoch)
                 return page
             case "system_control_targets" | "system_lifecycle_plan":
@@ -541,6 +561,8 @@ class Management:
                 if service is None:
                     raise ValueError("source_unavailable")
                 if cmd.op == "system_control_targets":
+                    if cmd.live and cmd.kind == "processes":
+                        return await service.process_page(cmd.query, cmd.offset, cmd.order)
                     page = await service.page(cmd.kind, cmd.query, cmd.offset, cmd.snapshot, panel=True)
                     return page if isinstance(page, dict) else page.model_dump(mode="json")
                 plan = await asyncio.to_thread(service.prepare, cmd.key, cmd.method, cmd.target_id)

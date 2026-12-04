@@ -1,7 +1,7 @@
 from marvin.core.contract import Manifest, Permission
 
 from marvin.core.observations import OUTBOX_SCHEMA, EventKind
-from .contracts import ErrorFacts, HealthFacts, LoadFacts, VolumeFacts
+from .contracts import ErrorFacts, HealthFacts, LoadFacts, ResourceFacts, VolumeFacts
 
 SYSTEM_SCHEMA = (
     0x4D5603,
@@ -39,6 +39,13 @@ SYSTEM_SCHEMA = (
             "CREATE TABLE cleanup_targets(operation_id TEXT NOT NULL,ordinal INTEGER NOT NULL,path TEXT NOT NULL,bytes INTEGER NOT NULL,provider TEXT NOT NULL,identity TEXT NOT NULL,parent TEXT NOT NULL,physical TEXT,outcome TEXT,reason TEXT,PRIMARY KEY(operation_id,ordinal)) WITHOUT ROWID",
             "CREATE INDEX cleanup_outcome ON cleanup_targets(operation_id,outcome)",
         ),
+        (
+            "CREATE TABLE monitor_episodes(kind TEXT,subject TEXT,active INTEGER,PRIMARY KEY(kind,subject)) WITHOUT ROWID",
+            "CREATE TABLE monitor_settings(category TEXT PRIMARY KEY,enabled INTEGER NOT NULL)",
+            "CREATE TABLE process_minutes(minute INTEGER,pid INTEGER,born REAL,name TEXT,cpu REAL,ram INTEGER,io REAL,PRIMARY KEY(minute,pid,born)) WITHOUT ROWID",
+            "CREATE INDEX process_history ON process_minutes(name COLLATE NOCASE,minute)",
+            "CREATE TABLE process_events(observed REAL,pid INTEGER,born REAL,name TEXT,kind TEXT)",
+        ),
     ),
 )
 
@@ -50,6 +57,8 @@ DESCRIPTOR = Manifest(
     schema=SYSTEM_SCHEMA,
     provider="marvin.system.module",
     event_kinds=(
+        EventKind("system.resource_alert", "system", "system_inventory", ("entered", "cleared"), ResourceFacts),
+        EventKind("system.process_growth", "system", "system_app_inventory", ("entered", "cleared"), ResourceFacts),
         EventKind(
             "system.volume_space",
             "system",

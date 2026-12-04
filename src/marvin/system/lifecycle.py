@@ -103,6 +103,33 @@ class Lifecycle:
             limitations=data.limitations,
         )
 
+    async def process_page(self, query, offset, order):
+        epoch = self.check()
+        monitor = self.module.monitor
+        monitor.want_processes = time.monotonic() + 5
+        if not monitor.rows:
+            monitor.wake.set()
+        snap = self.snapshots.get("processes")
+        if not snap or snap.epoch != epoch or time.monotonic() - snap.collected >= 8:
+            response = await self.page("processes", panel=True)
+            if isinstance(response, dict):
+                return response
+            snap = self.snapshots["processes"]
+        query = query.strip().casefold()
+        items = []
+        for target in snap.rows:
+            if query not in f"{target.name} {target.pid}".casefold():
+                continue
+            values = monitor.process_metrics(target.pid, target.created_ticks)
+            items.append(target.model_dump() | values)
+        if order != "name":
+            metric = "memory_bytes" if order == "ram" else order
+            items.sort(key=lambda r: (-(r.get(metric) if r.get(metric) is not None else -1), r["name"], r["pid"]))
+        self.check(epoch)
+        return dict(snapshot=snap.identifier, observed_at=snap.observed_at, items=items[offset:offset+20],
+                    total=len(items), next_offset=offset+20 if offset+20<len(items) else None,
+                    limitations=snap.limitations)
+
     def prepare(self, key, method, target_id):
         epoch = self.check()
         self.module.probe.check("operations", epoch)

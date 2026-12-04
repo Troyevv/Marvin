@@ -31,14 +31,16 @@ ColumnLayout {
     onSourceStampChanged: if(visible && ed && tab===5 && !projectionTicket) updateProjection.restart()
     property int gameOffset: 0
     property int period: 7
+    property string materialQuery: ""
+    property string materialType: ""
     property var projection: ({})
     property string projectionTicket: ""
     function readGame() {
         if (!canReadTab || !visible || tab>5) return
-        projectionTicket=panel.inspectPage("game_projection",{tab:tab,offset:gameOffset,period:period})
+        projectionTicket=panel.inspectPage("game_projection",{tab:tab,offset:gameOffset,period:period,query:materialQuery,material_type:materialType})
     }
     function resetGame() { projectionTicket="";projection=({});gameOffset=0;updateProjection.restart() }
-    onTabChanged: resetGame()
+    onTabChanged: { materialQuery=""; materialType=""; resetGame() }
     onCanReadGameChanged: resetGame()
     onGameRevisionChanged: if(canReadGame && visible && tab<5) updateProjection.restart()
     onVisibleChanged: if(visible) updateProjection.restart()
@@ -122,6 +124,16 @@ ColumnLayout {
         Layout.fillWidth: true
         sourceComponent: LifecyclePage { processes: detail.tab === 2; running: detail.m.state === "running" }
     }
+    Loader {
+        active: detail.system && detail.tab === 2 && detail.m.state === "running"
+        visible: active; Layout.fillWidth: true
+        sourceComponent: MonitorHistory {}
+    }
+    Loader {
+        active: detail.system && detail.tab === 0 && detail.m.state === "running"
+        visible: active; Layout.fillWidth: true
+        sourceComponent: MonitorSettings {}
+    }
     Tabs {visible:detail.system && detail.availableCategories.length>1;Layout.fillWidth:true
         labels:detail.availableCategories.map(k=>detail.names[k]);selected:detail.categoryIndex;onPick:index=>detail.categoryIndex=index}
     Loader {
@@ -164,6 +176,12 @@ ColumnLayout {
                     observation: detail.observation(spec.id)
                     moduleEnabled: detail.ed ? !!detail.m.collecting : detail.m.state === "running"
                     stage: ""
+                    onFilterMaterials: (query, category) => {
+                        detail.materialQuery=query
+                        detail.materialType=["","Raw","Manufactured","Encoded"][category] || ""
+                        detail.gameOffset=0
+                        updateProjection.restart()
+                    }
                     onOpenTab: index => detail.tab = index
                 }
             }

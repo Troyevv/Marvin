@@ -15,6 +15,8 @@ Card {
     readonly property bool hero: kind === "hero"
     readonly property bool tiny: width < (["processes","applications","materials"].includes(spec.id) ? 820 : 650)
     signal openTab(int index)
+    signal filterMaterials(string query, int category)
+    onFilterChanged: if (spec.id === "materials") filterMaterials(search.text, filter)
     property bool moduleEnabled: true
     function matches(row) {
         const cells = row.map(c => typeof c === "string" ? c : (c.text || "") + " " + (c.detail || "")).join(
@@ -133,6 +135,8 @@ Card {
                 }
                 Entry {
                     id: search
+                    maximumLength: 128
+                    onTextEdited: if (section.spec.id === "materials") section.filterMaterials(text, section.filter)
                     enabled: section.hasRows
                     visible: !!section.spec.search
                     implicitWidth: Math.min(section.spec.id === "events" ? 205 : 290,section.width - 70)

@@ -19,7 +19,26 @@ ColumnLayout {
     property var page: ({})
     property string ticket: ""
     property int offset: 0
-    property int selected: 0
+    property string chosen: ""
+    readonly property int selected: (page.items || []).findIndex(r => r.target_id === chosen)
+    readonly property string order: processes ? ["cpu","ram","io","name"][sort.currentIndex] || "cpu" : ""
+    ListModel { id: targets }
+    function syncTargets(rows) {
+        const y = list.contentY
+        for (let i=0; i<rows.length; ++i) {
+            const id = rows[i].target_id
+            if (i < targets.count && targets.get(i).targetKey === id) continue
+            let j = i + 1
+            while (j < targets.count && targets.get(j).targetKey !== id) ++j
+            if (j >= targets.count) targets.insert(i,{targetKey:id})
+            else targets.move(j,i,1)
+        }
+        if (targets.count > rows.length) targets.remove(rows.length,targets.count-rows.length)
+        list.contentY = Math.max(list.originY, Math.min(y,list.originY+Math.max(0,list.contentHeight-list.height)))
+    }
+    Timer { interval: 1800; running: view.processes && view.readable && view.visible && view.Window.window?.active === true
+        repeat: true; onTriggered: if (!view.ticket) view.loadPage(view.offset, true) }
+
     readonly property var row: page.items?.[selected] || ({})
     readonly property bool narrow: width < 780
     readonly property color ink: Theme.warm ? Theme.blue : Theme.moduleStyle("system").ink
@@ -27,19 +46,19 @@ ColumnLayout {
     function loadPage(position, fresh) {
         if (!readable) return
         offset = position
-        ticket = panel.systemTargets(kind, search.text, offset, fresh ? "" : page.snapshot || "")
+        ticket = panel.systemTargets(kind, search.text, offset, fresh ? "" : page.snapshot || "", order)
     }
     Timer {
         id: poll
         property string snapshot: ""
         interval: 400
         onTriggered: if (view.readable && view.visible) {
-            view.ticket = panel.systemTargets(view.kind, search.text, view.offset, snapshot)
+            view.ticket = panel.systemTargets(view.kind, search.text, view.offset, snapshot, view.order)
         }
     }
     function reset() {
         poll.stop()
-        ticket = ""; page = ({}); selected = 0; offset = 0
+        ticket = ""; page = ({}); chosen = ""; targets.clear(); offset = 0
         if (readable) loadPage(0, true)
     }
     onReadableChanged: Qt.callLater(reset)
@@ -52,7 +71,10 @@ ColumnLayout {
             if (result.collecting) {
                 poll.snapshot = result.collecting; poll.restart()
             } else {
-                view.ticket = ""; view.selected = 0; view.page = result
+                view.ticket = ""
+                view.page = result
+                view.syncTargets(result.items || [])
+                if (!view.chosen && result.items?.length) view.chosen = result.items[0].target_id
             }
         }
     }
@@ -95,6 +117,8 @@ ColumnLayout {
                     Accessible.name: placeholderText
                     onAccepted: view.loadPage(0, !view.page.snapshot)
                 }
+                Choice { id: sort; visible:view.processes; model:["CPU","Память","Ввод-вывод","Имя"]; Accessible.name:"Сортировка процессов"
+                    onActivated: { view.offset=0; view.loadPage(0,true) } }
                 MarvinButton { glyph: "magnifying-glass"; hint: "Найти"; enabled: !view.ticket; onClicked: view.loadPage(0, !view.page.snapshot) }
             }
             RowLayout {
@@ -102,7 +126,7 @@ ColumnLayout {
                 Txt { text: "НАЙДЕНО"; size: 11; font.letterSpacing: 1.2; color: Theme.muted }
                 Txt { text: view.page.total ?? "—"; strong: true; color: view.ink }
                 Item { Layout.fillWidth: true }
-                Txt { text: view.processes ? "Рабочая память" : "Источник установки"; color: Theme.muted; size: 12 }
+                Txt { text: view.processes ? "CPU · рабочая память" : "Источник установки"; color: Theme.muted; size: 12 }
             }
             Txt {
                 visible: !view.page.items?.length; Layout.fillWidth: true
@@ -114,17 +138,18 @@ ColumnLayout {
                 clip: true
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.min(contentHeight, view.narrow ? 165 : 305)
-                model: view.page.items || []
+                model: targets
                 currentIndex: view.selected
                 ScrollBar.vertical: MarvinScrollBar {}
                 delegate: ItemDelegate {
                     id: item
-                    required property var modelData
+                    required property string targetKey
                     required property int index
+                    readonly property var modelData: view.page.items?.find(r => r.target_id === targetKey) || ({})
                     width: list.width - 7; height: 54
                     hoverEnabled: true
                     Accessible.name: modelData.name
-                    onClicked: view.selected = index
+                    onClicked: view.chosen = targetKey
                     background: Rectangle {
                         radius: 5; color: item.index === view.selected ? Theme.selected : item.hovered ? Theme.hover : "transparent"
                         border.color: item.visualFocus ? view.ink : "transparent"
@@ -140,7 +165,7 @@ ColumnLayout {
                         }
                         ColumnLayout {
                             Layout.maximumWidth: item.width * .37
-                            Txt { Layout.fillWidth: true; horizontalAlignment: Text.AlignRight; text: view.processes ? (item.modelData.memory_bytes == null ? "—" : (item.modelData.memory_bytes / 1048576).toLocaleString(Qt.locale("ru_RU"), "f", 1) + " МиБ") : view.origin(item.modelData.source); size: 13; color: Theme.muted; maximumLineCount: 1; elide: Text.ElideRight }
+                            Txt { Layout.fillWidth: true; horizontalAlignment: Text.AlignRight; text: view.processes ? (item.modelData.cpu == null ? "—" : item.modelData.cpu.toFixed(1)+" %") + "   ·   " + (item.modelData.memory_bytes == null ? "—" : (item.modelData.memory_bytes / 1048576).toLocaleString(Qt.locale("ru_RU"), "f", 1) + " МиБ") : view.origin(item.modelData.source); size: 13; color: Theme.muted; maximumLineCount: 1; elide: Text.ElideRight }
                             Bar { visible: view.processes && item.modelData.memory_bytes != null; Layout.alignment: Qt.AlignRight; Layout.preferredWidth: 62; implicitHeight: 3; value: 100 * (item.modelData.memory_bytes || 0) / view.peak; ink: view.ink }
                         }
                     }
@@ -167,6 +192,8 @@ ColumnLayout {
             Txt { Layout.fillWidth: true; text: view.row.name || ""; size: 21; strong: true }
             Txt { Layout.fillWidth: true; text: [view.origin(view.row.source), view.row.version, view.row.pid ? "PID " + view.row.pid : ""].filter(Boolean).join("  ·  "); color: Theme.muted; size: 13 }
             Txt { Layout.fillWidth: true; visible: !!text; text: view.row.executable || view.row.publisher || ""; wrapMode: Text.WrapAnywhere; size: 14 }
+            Txt { Layout.fillWidth:true; visible:view.processes; color:Theme.muted
+                text:"Ввод-вывод: " + (view.row.io == null ? "Нет измерения" : (view.row.io/1048576).toFixed(2)+" МиБ/с") }
             Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.border }
             Txt {
                 visible: !(view.row.actions || []).length || !view.controls

@@ -52,7 +52,6 @@ from .hotkey import EmergencyKey
 from .placement import defer_update_panel, anchor_point, display_keys, foreground_screen, notification_point
 from .preferences import Preferences
 from .gameplay import Gameplay
-from .telemetry import Telemetry
 from .vision_probe import render_challenge
 
 QML = Path(__file__).with_name("qml")
@@ -110,13 +109,9 @@ class RuntimePanel(QObject):
         self.ipc_pool = QThreadPool(self)
         self.ipc_pool.setMaxThreadCount(1)
         self.ipc_pool.setExpiryTimeout(-1)
-        self.sensor_worker = ThreadPoolExecutor(
-            max_workers=1, thread_name_prefix="panel-counters"
-        )
         self.export_worker = ThreadPoolExecutor(
             max_workers=1, thread_name_prefix="panel-export"
         )
-        self.sensors = Telemetry()
         self.desktop_info = {"phase": "idle", "history": []}
         self.desktop_targets = []
         self.desktop_inventory_state = "unloaded"
@@ -350,15 +345,14 @@ class RuntimePanel(QObject):
     def clearError(self):
         self.error("")
 
-    def schedule(self, key, fn, callback=None, sensor=False):
+    def schedule(self, key, fn, callback=None):
         if key in self.pending or self.closed:
             return
         self.pending[key] = callback
-        if not sensor and key != "export":
+        if key != "export":
             self.ipc_pool.start(lambda: self.run_ipc(key, fn))
             return
-        worker = self.sensor_worker if sensor else self.export_worker
-        job = worker.submit(fn)
+        job = self.export_worker.submit(fn)
         job.add_done_callback(lambda done: self.completed.emit(key, done, None))
 
     def run_ipc(self, key, fn):
@@ -514,13 +508,7 @@ class RuntimePanel(QObject):
             and t - self.last_metrics >= 2
         ):
             self.last_metrics = t
-            period = self.period
-            self.schedule(
-                "metrics",
-                lambda: self.sensors.sample(period),
-                self.update_metrics,
-                sensor=True,
-            )
+            self.request("system_monitor", dict(period=self.period), self.update_metrics, key="metrics", trusted=True)
         # A concurrent policy change can hold this shared lock during durable I/O.
         # Keep security checks authoritative at the Gateway and never wait to paint a frame.
         lock = self.access.lock
@@ -566,7 +554,6 @@ class RuntimePanel(QObject):
                 )
         if not self.system_on() and self.metrics:
             self.update_metrics({})
-            self.schedule("stop_metrics", self.sensors.close, sensor=True)
         if self.problem.startswith("Нет связи с локальным runtime"):
             self.error("")
 
@@ -773,10 +760,10 @@ class RuntimePanel(QObject):
 
     @Slot(str, "QVariantMap", result=str)
     def inspectPage(self, command, fields):
-        if command not in {"system_inspection", "game_projection", "local_file_action"}:
+        if command not in {"file_index", "system_monitor", "system_monitor_setting", "system_inspection", "game_projection", "local_file_action"}:
             raise ValueError("invalid_argument")
         ticket = "inspect-" + uuid4().hex
-        if command != "game_projection":
+        if command in {"system_inspection", "local_file_action"}:
             fields = dict(fields, key=ticket[8:])
         def display(value):
             if value.get("operation"):
@@ -790,9 +777,10 @@ class RuntimePanel(QObject):
         return ticket
 
     @Slot(str, str, int, str, result=str)
-    def systemTargets(self, kind, query, offset, snapshot):
+    @Slot(str, str, int, str, str, result=str)
+    def systemTargets(self, kind, query, offset, snapshot, order=""):
         key = "system-targets-" + uuid4().hex
-        fields = dict(kind=kind, query=query, offset=offset, snapshot=snapshot or None)
+        fields = dict(kind=kind, query=query, offset=offset, snapshot=snapshot or None, live=bool(order), order=order or "name")
         self.request("system_control_targets", fields,
                      lambda page: self.systemTargetsReady.emit(key, page), key=key, trusted=True)
         return key
@@ -1948,8 +1936,6 @@ class RuntimePanel(QObject):
         self.access.configure(set())
         self.app.removeNativeEventFilter(self.hotkey)
         self.hotkey.close()
-        self.sensor_worker.submit(self.sensors.close)
-        self.sensor_worker.shutdown(wait=True)
         self.export_worker.shutdown(wait=True)
         self.ipc_pool.waitForDone()
         self.channel.close()

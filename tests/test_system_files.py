@@ -839,8 +839,9 @@ class FileTests(unittest.IsolatedAsyncioTestCase):
                 db.execute("INSERT INTO marker_recovery VALUES('fixture','hash','A',1)")
             with closing(Store(path, "system")) as upgraded:
                 self.assertEqual(
-                    upgraded.db.execute("PRAGMA user_version").fetchone()[0], 6
+                    upgraded.db.execute("PRAGMA user_version").fetchone()[0], 7
                 )
+                self.assertEqual(upgraded.db.execute("SELECT count(*) FROM process_minutes").fetchone()[0], 0)
                 self.assertEqual(
                     upgraded.db.execute("SELECT slot FROM marker_recovery").fetchone()[
                         0

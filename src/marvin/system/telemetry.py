@@ -1,4 +1,4 @@
-"""On-demand local counters. A single UI worker owns the sampler and its history."""
+"""Local hardware counters owned by the System sampling thread."""
 
 import os
 import platform
@@ -14,6 +14,9 @@ class Telemetry:
     def __init__(self):
         self.points = deque(maxlen=1801)
         self.inventory = {}
+        self.previous_io = {}
+        self.temperature_at = 0
+        self.cpu_temperature = None
         self.last_inventory = 0
         self.gpu = None
         self.initialized = False
@@ -58,6 +61,10 @@ class Telemetry:
         self.initialized = False
         self.gpu = None
         self.points.clear()
+        self.previous_io.clear()
+        self.last_inventory = self.temperature_at = 0
+        self.inventory.clear()
+        self.cpu_temperature = None
 
     def disks(self):
         rows = []
@@ -106,9 +113,21 @@ class Telemetry:
             )
         return rows
 
-    def sample(self, period):
+    def rate(self, key, read, stamp):
+        try:
+            counter = read()
+        except (OSError, RuntimeError, AttributeError):
+            return None
+        previous = self.previous_io.get(key)
+        self.previous_io[key] = stamp, counter
+        if not previous or stamp <= previous[0] or stamp-previous[0] > 15 or counter < previous[1]:
+            return None
+        return (counter-previous[1])/(stamp-previous[0])
+
+    def sample(self, period, graphics=True, thermal=True, network=False):
         timestamp = time.monotonic()
-        self.open_gpu()
+        if graphics or thermal:
+            self.open_gpu()
         ram = psutil.virtual_memory()
         gap = not self.points or timestamp - self.points[-1]["time"] > 8
         # Prime a real interval on the sensor worker, including after a hidden-window gap.
@@ -135,31 +154,46 @@ class Telemetry:
             gpuTemp=None,
             cpuTemp=None,
         )
-        if hasattr(psutil, "sensors_temperatures"):
+        disk = psutil.disk_io_counters()
+        if disk:
+            data["diskRead"] = self.rate("diskRead", lambda: disk.read_bytes, timestamp)
+            data["diskWrite"] = self.rate("diskWrite", lambda: disk.write_bytes, timestamp)
+        if network:
+            net = psutil.net_io_counters()
+            if net:
+                data["netRx"] = self.rate("rx", lambda: net.bytes_recv, timestamp)
+                data["netTx"] = self.rate("tx", lambda: net.bytes_sent, timestamp)
+        if thermal and timestamp-self.temperature_at >= 4 and hasattr(psutil, "sensors_temperatures"):
+            self.temperature_at = timestamp
             temps = psutil.sensors_temperatures()
             cores = temps.get("coretemp") or temps.get("k10temp") or []
             if cores:
-                data["cpuTemp"] = cores[0].current
+                self.cpu_temperature = cores[0].current
+        data["cpuTemp"] = self.cpu_temperature if thermal else None
         if self.gpu is not None:
             readers = {
                 "gpuName": lambda: nv.nvmlDeviceGetName(self.gpu),
                 "gpu": lambda: nv.nvmlDeviceGetUtilizationRates(self.gpu).gpu,
+                "gpuSlowdown": lambda: nv.nvmlDeviceGetTemperatureThreshold(self.gpu, nv.NVML_TEMPERATURE_THRESHOLD_SLOWDOWN),
                 "gpuTemp": lambda: nv.nvmlDeviceGetTemperature(
                     self.gpu, nv.NVML_TEMPERATURE_GPU
                 ),
             }
             for key, read in readers.items():
+                if (key in {"gpuTemp","gpuSlowdown"} and not thermal) or (key not in {"gpuTemp","gpuSlowdown"} and not graphics):
+                    continue
                 try:
                     data[key] = read()
                 except nv.NVMLError:
                     pass
             try:
-                memory = nv.nvmlDeviceGetMemoryInfo(self.gpu)
-                data.update(
-                    vramUsed=memory.used,
-                    vramTotal=memory.total,
-                    vram=100 * memory.used / memory.total if memory.total else None,
-                )
+                memory = nv.nvmlDeviceGetMemoryInfo(self.gpu) if graphics else None
+                if memory:
+                    data.update(
+                        vramUsed=memory.used,
+                        vramTotal=memory.total,
+                        vram=100 * memory.used / memory.total if memory.total else None,
+                    )
             except nv.NVMLError:
                 pass
         self.points.append(

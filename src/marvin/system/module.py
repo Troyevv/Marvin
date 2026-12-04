@@ -34,8 +34,12 @@ class SystemDiagnostics(System):
         self.jobs, self.bus, self.probe = context.jobs, context.bus, context.probe
         if self.jobs and self.probe:
             from .file_service import Files
+            from .monitor import Monitor
+            self.monitor = Monitor(self)
             from .lifecycle import Lifecycle
             self.files = Files(self)
+            from .file_index import FileIndex
+            self.index = FileIndex(self)
             self.lifecycle = Lifecycle(self)
             self.jobs.register_handler(KIND, self.execute)
 
@@ -49,11 +53,17 @@ class SystemDiagnostics(System):
 
     async def start(self):
         await super().start()
+        if hasattr(self, "monitor"):
+            self.monitor.start()
+            self.index.start()
         if self.probe and self.delivery is None and self.publish_observation:
             self.changed.set()
             self.delivery = asyncio.create_task(self.deliver_observations())
 
     async def stop(self):
+        if hasattr(self, "monitor"):
+            await self.index.stop()
+            await self.monitor.stop()
         await super().stop()
         self.changed.set()
         if self.delivery:
@@ -68,7 +78,8 @@ class SystemDiagnostics(System):
         def publish(item):
             if datetime.now(UTC) >= item.expires_at:
                 raise ValueError("expired")
-            self.check("events" if item.kind == "system.log_error" else "storage")
+            kind = next(k for k in self.manifest.event_kinds if k.name == item.kind)
+            self.probe.check(kind.read_permission)
             return self.publish_observation(item)
 
         while self.state == "running":

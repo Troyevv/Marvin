@@ -219,6 +219,14 @@ class VolumeFacts(Facts):
     capacity_bytes: int
 
 
+class ResourceFacts(Facts):
+    metric: Literal["cpu_percent", "ram_percent", "gpu_temperature_c", "memory_growth_mib_s"]
+    value: float
+    threshold: float
+    duration_seconds: float
+    application: str | None = Field(default=None, max_length=256)
+
+
 class LoadFacts(Facts):
     minimum_percent: float
     interval_seconds: float

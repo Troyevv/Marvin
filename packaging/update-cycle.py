@@ -175,7 +175,7 @@ def main():
     dev = tx.DATA / "dev-Параллельная копия"
     dev.mkdir()
     (dev / "keep").write_text("dev")
-    seed(legacy)
+    subprocess.run([str(tx.CURRENT / "python/python.exe"), "-I", str(Path(__file__).resolve()), "--seed", str(legacy)], check=True)
     before = values(legacy)
     expected_key = read_key(legacy, "tunnel_qa", "")
     (lab / "offer").write_text(stable)
@@ -365,4 +365,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if len(sys.argv) == 3 and sys.argv[1] == "--seed":
+        seed(Path(sys.argv[2]))
+    else:
+        main()

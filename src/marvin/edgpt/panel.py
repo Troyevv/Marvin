@@ -17,7 +17,7 @@ CATEGORIES = {
 }
 
 
-def project(game, tab, offset=0, period=7):
+def project(game, tab, offset=0, period=7, query="", material_type=""):
     sections = {}
     more = False
 
@@ -206,6 +206,8 @@ def project(game, tab, offset=0, period=7):
                 r
                 for r in stock
                 if r["kind"] == "stock" and r["container"] == "materials"
+                and (not material_type or categories.get(r["item"]) == CATEGORIES.get(material_type))
+                and query.strip().casefold() in " ".join((r["item"], material(r["item"]) or "")).casefold()
             ]
             sections["materials"] = {
                 "rows": [

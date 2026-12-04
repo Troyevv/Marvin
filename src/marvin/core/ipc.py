@@ -121,6 +121,26 @@ class CockpitRead(RetryComponent):
     hull: Annotated[int, Field(ge=10, le=90)] = 40
 
 
+class FileIndexView(RetryComponent):
+    op: Literal["file_index"]
+    action: Literal["read","pause","cancel","resume","reconcile"] = "read"
+    scope_id: Id
+    hours: int = Field(24, ge=1, le=720)
+
+
+class MonitorRead(RetryComponent):
+    op: Literal["system_monitor"]
+    page: Literal["dashboard", "history", "settings"] = "dashboard"
+    period: int = Field(60, ge=1, le=86400)
+    query: str = Field("", max_length=128)
+
+
+class MonitorSetting(RetryComponent):
+    op: Literal["system_monitor_setting"]
+    category: Literal["resources", "gpu", "temperatures", "processes", "network"]
+    enabled: bool
+
+
 class SystemInspection(RetryComponent):
     scope_id: Id | None = None
     op: Literal["system_inspection"]
@@ -153,6 +173,8 @@ class LocalFileAction(RetryComponent):
 
 class GameProjection(RetryComponent):
     op: Literal["game_projection"]
+    query: str = Field("", max_length=128)
+    material_type: Literal["", "Raw", "Manufactured", "Encoded"] = ""
     tab: int = Field(ge=0, le=5)
     offset: int = Field(0, ge=0, le=100000)
     period: Literal[7,30] = 7
@@ -167,6 +189,8 @@ class CleanupTargets(RetryComponent):
 
 class LifecycleInventory(RetryComponent):
     op: Literal["system_control_targets"]
+    order: Literal["cpu","ram","io","name"] = "name"
+    live: bool = False
     kind: Kind
     query: Annotated[str, Field(max_length=128)] = ""
     snapshot: Identifier | None = None
@@ -281,6 +305,9 @@ Command = Annotated[
     | CockpitRead
     | LifecycleInventory
     | LifecycleRequest
+    | FileIndexView
+    | MonitorRead
+    | MonitorSetting
     | SystemInspection
     | LocalFileAction
     | GameProjection
