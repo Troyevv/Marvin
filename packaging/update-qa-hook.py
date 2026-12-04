@@ -34,8 +34,6 @@ def attach():
         tag, name = request.url.path.split("/")[-2:]
         return httpx.Response(200, stream=Body(lab / tag / name))
     service.client = lambda: httpx.Client(transport=httpx.MockTransport(fixture))
-    original = RuntimePanel.display
-
     def visible(item, name):
         if item.objectName() == name and item.isVisible():
             return item
@@ -44,7 +42,7 @@ def attach():
             if found is not None:
                 return found
 
-
+    original = RuntimePanel.display
     def display(self, data):
         original(self, data)
         update = data.get("updates", {})
@@ -69,38 +67,6 @@ def attach():
                 command.unlink()
                 self.setupStep("account", "pause")
             return
-        if action == "confirming":
-            return
-        if action.startswith(("compact ", "activate ")):
-            # Use the current item and signed offer after each asynchronous layout
-            # change. A periodic release check temporarily clears the offer.
-            step, checksum = action.split(" ", 1)
-            if phase == "checking":
-                return
-            if phase != "available" or checksum != update.get("consent"):
-                (evidence / "consent-error.txt").write_text("The signed offer changed before the click")
-                return
-            button = visible(self.window.contentItem(), "confirmMarvinUpdate")
-            if button is None or not button.isEnabled():
-                return
-            if step == "activate":
-                button.click()
-                command.unlink()
-                return
-            command.write_text("confirming")
-            parent = button.parentItem()
-            while parent is not None:
-                if parent.property("contentHeight") is not None and parent.property("contentY") is not None:
-                    center = button.mapToItem(parent, QPointF(0, button.height()/2))
-                    parent.setProperty("contentY", min(max(0, parent.property("contentHeight") - parent.height()),
-                                                       max(0, parent.property("contentY") + center.y() - parent.height()/2)))
-                parent = parent.parentItem()
-            def finish():
-                self.window.grabWindow().save(str(evidence / (self.prefs.assistant + "-compact.png")))
-                self.window.resize(1920, 1080)
-                command.write_text("activate " + checksum)
-            QTimer.singleShot(200, finish)
-            return
         if action.startswith("history-"):
             _, scope, theme = action.split("-")
             if getattr(self, "_qa_history_action", "") != action:
@@ -122,6 +88,8 @@ def attach():
                 command.unlink()
             QTimer.singleShot(500, capture_history)
             return
+        if action == "confirm" and getattr(self, "_qa_confirming", False):
+            return
         self.window.go("settings", "", 4)
         if action == "autostart":
             command.unlink()
@@ -134,8 +102,8 @@ def attach():
             self.updateAction("check", "")
         elif action == "confirm" and update.get("phase") == "available":
             button = visible(self.window.contentItem(), "confirmMarvinUpdate")
-            if button is not None and button.isEnabled():
-                command.write_text("confirming")
+            if button is not None:
+                self._qa_confirming = True
                 (evidence / "offer.json").write_text(json.dumps(update, ensure_ascii=False), encoding="utf-8")
                 self.window.setMaximumWidth(8192)
                 self.window.setMaximumHeight(8192)
@@ -145,7 +113,27 @@ def attach():
                 def confirm():
                     self.window.grabWindow().save(str(evidence / (theme + "-offer.png")))
                     self.window.resize(470, 350)
-                    command.write_text("compact " + update["consent"])
+                    def compact():
+                        parent = button.parentItem()
+                        while parent is not None:
+                            if parent.property("contentHeight") is not None and parent.property("contentY") is not None:
+                                center = button.mapToItem(parent, QPointF(0, button.height()/2))
+                                parent.setProperty("contentY", min(max(0, parent.property("contentHeight") - parent.height()),
+                                                                   max(0, parent.property("contentY") + center.y() - parent.height()/2)))
+                            parent = parent.parentItem()
+                        QTimer.singleShot(200, finish)
+                    QTimer.singleShot(250, compact)
+                def finish():
+                    self.window.grabWindow().save(str(evidence / (theme + "-compact.png")))
+                    self.window.resize(1920, 1080)
+                    QTimer.singleShot(500, click)
+                def click():
+                    self._qa_confirming = False
+                    current = visible(self.window.contentItem(), "confirmMarvinUpdate")
+                    if (current is not None and current.isEnabled()
+                            and self.snapshot.get("updates", {}).get("consent") == update["consent"]):
+                        current.click()
+                        command.unlink()
                 QTimer.singleShot(800, confirm)
     RuntimePanel.display = display
 
