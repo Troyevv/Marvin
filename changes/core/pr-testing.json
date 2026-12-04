@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "core.pr-acceptance",
   "component": "core",
-  "category": "added",
+  "category": "new",
   "title": "Приёмка сборок из pull request",
   "detail": "В настройках установленного Marvin можно выбрать сборку из GitHub Actions и запустить её с отдельной копией рабочего профиля. Кнопка возврата открывает прежнюю версию с её настройками и историей.",
   "pr": 85

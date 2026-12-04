@@ -150,6 +150,20 @@ def monitor(build, bundle, profile, port, expected, incoming, notify):
         stop_test(child, profile)
 
 
+def restore_product(port):
+    launch_product(port)
+    deadline = time.monotonic() + 90
+    while time.monotonic() < deadline:
+        try:
+            status = ipc.request(tx.PROFILE, "status")
+            if status.get("updates", {}).get("enabled") and status.get("ui_pid"):
+                return
+        except (OSError, ValueError):
+            pass
+        time.sleep(.3)
+    raise ValueError("Не удалось подтвердить запуск рабочего Marvin. Откройте штатный ярлык.")
+
+
 def run_session(first, incoming, token, notify):
     # A single dialog owns this lock for the entire selection / switch / return.
     session_id = uuid4().hex
@@ -197,10 +211,12 @@ def run_session(first, incoming, token, notify):
         # executable come solely from the installed bootstrap.
         with tx.exclusive(tx.WORK / "entry.lock", 45000):
             ACTIVE.unlink(missing_ok=True)
-            launch_product(port)
-        stopped.unlink(missing_ok=True)
-        RETURN.unlink(missing_ok=True)
-        tx.write(REPORT, dict(builds=history, result=result))
+        try:
+            restore_product(port)
+        finally:
+            stopped.unlink(missing_ok=True)
+            RETURN.unlink(missing_ok=True)
+            tx.write(REPORT, dict(builds=history, result=result))
 
 
 def launch_product(port):

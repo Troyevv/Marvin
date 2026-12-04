@@ -12,7 +12,6 @@ from zipfile import ZipFile
 from PySide6.QtCore import QCoreApplication
 
 from marvin.core.catalog import CATALOG
-from marvin.core.config import atomic_write
 from marvin.core.storage import SCHEMAS, Store
 from marvin.mcp.policy import PolicyFiles
 from marvin.pr_testing import artifacts, session
@@ -130,7 +129,7 @@ class AcceptanceTest(unittest.TestCase):
               patch.multiple(tx, PROFILE=self.root/'profile', WORK=self.root/'updates', JOURNAL=self.root/'updates/journal'),
               patch.object(session.ipc, 'request', side_effect=handoff),
               patch.object(session, 'copy_profile', side_effect=ValueError('snapshot failed')),
-              patch.object(session, 'launch_product') as launch):
+              patch.object(session, 'restore_product') as launch):
             with self.assertRaisesRegex(ValueError, 'snapshot failed'):
                 session.run_session((Mock(), self.root/'bundle'), queue.Queue(), 'a'*64, lambda _: None)
             launch.assert_called_once_with(12345)
