@@ -24,18 +24,40 @@ if ((Get-Item -LiteralPath $exe).VersionInfo.ProductVersion -cne $Version) {
 # Neither the launcher nor the test may use the checkout or another Python via PATH.
 $test = Join-Path $env:RUNNER_TEMP 'windows-package-smoke.py'
 Copy-Item "$PSScriptRoot/windows-smoke.py" $test
-$env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
-$env:PYTHONHOME = Join-Path $env:RUNNER_TEMP 'absent-python'
-$env:PYTHONPATH = $PSScriptRoot
-$env:LOCALAPPDATA = $profile
-$env:QT_QPA_PLATFORM = 'windows'
-$env:QT_QUICK_BACKEND = 'software'
-$env:PYTHONUTF8 = '1'
-Push-Location $env:RUNNER_TEMP
+$smokeEnvironment = @{
+    PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+    PYTHONHOME = Join-Path $env:RUNNER_TEMP 'absent-python'
+    PYTHONPATH = $PSScriptRoot
+    LOCALAPPDATA = $profile
+    QT_QPA_PLATFORM = 'windows'
+    QT_QUICK_BACKEND = 'software'
+    PYTHONUTF8 = '1'
+}
+$buildEnvironment = @{}
+foreach ($name in $smokeEnvironment.Keys) {
+    $buildEnvironment[$name] = [Environment]::GetEnvironmentVariable($name)
+}
+$start = [Diagnostics.ProcessStartInfo]::new()
+$start.FileName = Join-Path $extract 'python/python.exe'
+$start.WorkingDirectory = $env:RUNNER_TEMP
+$start.UseShellExecute = $false
+foreach ($argument in '-I', '-X', 'utf8', $test, $extract, $Version, $Revision) {
+    $start.ArgumentList.Add($argument)
+}
+foreach ($name in $smokeEnvironment.Keys) {
+    $start.Environment[$name] = $smokeEnvironment[$name]
+}
 try {
-    & "$extract/python/python.exe" -I -X utf8 $test $extract $Version $Revision
+    $process = [Diagnostics.Process]::Start($start)
+    $process.WaitForExit()
+    if ($process.ExitCode -ne 0) { throw "Portable smoke test exited with code $($process.ExitCode)" }
 } finally {
-    Pop-Location
+    if ($process) { $process.Dispose() }
+    foreach ($name in $smokeEnvironment.Keys) {
+        if ([Environment]::GetEnvironmentVariable($name) -cne $buildEnvironment[$name]) {
+            throw "Portable smoke test changed the build environment variable $name"
+        }
+    }
     if (Test-Path "$profile/Marvin/launcher.log") {
         Get-Content -LiteralPath "$profile/Marvin/launcher.log" -Tail 50
     }

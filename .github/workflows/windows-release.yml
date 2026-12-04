@@ -98,7 +98,7 @@ jobs:
           REVISION: ${{ needs.prepare.outputs.revision }}
         run: python packaging/windows-release.py compose --notes release/release-notes.md
       - name: Sign update manifest for the trusted build
-        if: steps.history.outputs.ready == 'true' && vars.MARVIN_UPDATE_PUBLIC_KEY != '' && hashFiles('release/*-full.nupkg') != ''
+        if: steps.history.outputs.ready == 'true' && needs.build.outputs.installable == 'true'
         env:
           MARVIN_SIGNING_KEY: ${{ secrets.MARVIN_UPDATE_SIGNING_KEY }}
           VERSION: ${{ needs.prepare.outputs.version }}

@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 import pysqlite3 as sql
 
+from marvin.core import ipc
 from marvin.core.config import (
     Route,
     Settings,
@@ -30,6 +31,17 @@ class ProfileTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.profile = Path(tmp.name)
         prepare_profile(self.profile)
+
+    @unittest.skipUnless(os.name == "nt", "Windows file sharing")
+    def test_shutdown_removes_endpoint_after_concurrent_reader_closes(self):
+        endpoint = self.profile / "instance.json"
+        endpoint.write_bytes(b"{}")
+        with endpoint.open("rb") as reader:
+            # Release the real Windows handle only after unlink encounters it.
+            with patch.object(ipc.time, "sleep", side_effect=lambda _: reader.close()) as retry:
+                ipc.remove_endpoint(endpoint)
+        retry.assert_called_once()
+        self.assertFalse(endpoint.exists())
 
     def test_config_and_child_environment(self):
         for mode in ("direct", "http", "socks5"):

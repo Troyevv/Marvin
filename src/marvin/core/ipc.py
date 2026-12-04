@@ -329,6 +329,19 @@ def request(profile: Path, op, **fields):
         sock.abort()
 
 
+def remove_endpoint(path):
+    # An overlapping status read on Windows can briefly deny delete sharing.
+    deadline = time.monotonic() + 1
+    while True:
+        try:
+            path.unlink(missing_ok=True)
+            return
+        except PermissionError as exc:
+            if getattr(exc, "winerror", None) != 32 or time.monotonic() >= deadline:
+                raise
+            time.sleep(0.025)
+
+
 class Server:
     def __init__(self, profile, handler):
         self.profile, self.handler = profile, handler
@@ -402,9 +415,14 @@ class Server:
             self.failure = exc
         finally:
             server.close()
-            (self.profile / "instance.json").unlink(missing_ok=True)
+            try:
+                remove_endpoint(self.profile / "instance.json")
+            except OSError as exc:
+                self.failure = exc
             self.ready.set()
 
     async def close(self):
         self.stop_event.set()
         await asyncio.to_thread(self.thread.join)
+        if self.failure:
+            raise RuntimeError("Ошибка завершения локального IPC") from self.failure
