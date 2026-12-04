@@ -229,6 +229,14 @@ ApplicationWindow {
         }
     }
     Item { id: flight; anchors.fill: parent; z: 2 }
+    property bool setupChecked: false
+    function firstSetup() {
+        if (setupChecked || !visible || !panel.state.onboarding) return;
+        setupChecked = true;
+        if (panel.state.onboarding.auto_open && ["new", "active"].includes(panel.state.onboarding.mode)) go("onboarding");
+    }
+    onVisibleChanged: firstSetup()
+    Connections { target: panel; function onChanged() { shell.firstSetup() } }
     property string page: "overview"
     property string moduleId: ""
     property int settingsTab: 0
@@ -517,6 +525,7 @@ ApplicationWindow {
                                         modules: shell.moduleId === "dot" ? "DotMonitor.qml" : shell.moduleId ? "ModuleDetail.qml" : "Catalog.qml",
                                         tasks: "Tasks.qml",
                                         history: "History.qml",
+                                        onboarding: "OnboardingPage.qml",
                                         releaseHistory: "ReleaseHistory.qml",
                                         settings: "SettingsPage.qml"
                                     })[shell.page]

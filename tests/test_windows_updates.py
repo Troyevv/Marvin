@@ -1,13 +1,15 @@
+import asyncio
 import base64
 import hashlib
 import json
 import os
 import tempfile
 import threading
+import time
 import unittest
 from contextlib import closing
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import httpx
 import pysqlite3 as sql
@@ -15,8 +17,40 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from marvin.core.storage import SCHEMAS, Store
-from marvin.updates import feed
+from marvin.updates import feed, service
 from marvin.updates.transaction import duplicate_profile, migrate
+
+
+class UpdateSchedule(unittest.IsolatedAsyncioTestCase):
+    async def test_manual_check_sets_next_automatic_deadline(self):
+        with patch.object(service.tx, "installed", return_value=False):
+            updater = service.Updates(Mock(), 8765)
+        updater.restore_history = AsyncMock()
+        updater.view["channel"] = "Stable"
+        updater.read_story = AsyncMock()
+        # Exercise the real check up to the first network boundary.
+        with patch.object(service.asyncio, "to_thread", side_effect=feed.UpdateError("offline")):
+            with self.assertRaises(feed.UpdateError):
+                await updater.check()
+        self.assertLess(abs(updater.last_check - time.monotonic()), 1)
+        updater.check = AsyncMock()
+        with patch.object(service.asyncio, "sleep", side_effect=[None, asyncio.CancelledError]) as sleep:
+            with self.assertRaises(asyncio.CancelledError):
+                await updater.schedule()
+        updater.check.assert_not_called()
+        self.assertAlmostEqual(sleep.await_args.args[0], 12 * 3600, delta=2)
+
+    async def test_confirmation_during_refresh_requests_fresh_consent(self):
+        with patch.object(service.tx, "installed", return_value=False):
+            updater = service.Updates(Mock(), 8765)
+        updater.enabled = True
+        updater.task = asyncio.get_running_loop().create_future()
+        updater.view["phase"] = "checking"
+        try:
+            with self.assertRaisesRegex(feed.UpdateError, "подтвердите"):
+                updater.action("install", "previous-offer")
+        finally:
+            updater.task.cancel()
 
 
 class SignedUpdates(unittest.TestCase):

@@ -131,6 +131,16 @@ class ProfileRelaunchTests(unittest.TestCase):
                             failure.read_text(encoding="utf8") if failure.exists()
                             else f"{stage}: {result.get('structuredContent', {}).get('code')}",
                         )
+                        until = time.monotonic() + 25
+                        while not (base / ("unrelated-" + stage)).exists():
+                            self.assertLess(time.monotonic(), until, "Unrelated read did not reach the panel")
+                            time.sleep(0.05)
+                        check = command_for("tools/call", dict(name="marvin_get_status", arguments={}))
+                        check["request_id"] = "setup-read-" + stage
+                        inbox.put(check)
+                        delivered = outbox.get(timeout=32)
+                        self.assertEqual(delivered["request_id"], check["request_id"])
+                        self.assertFalse(delivered["resp_json"]["result"]["isError"])
                         child.wait(timeout=55)
                         self.assertFalse(
                             failure.exists(),

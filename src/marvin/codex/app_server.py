@@ -18,7 +18,8 @@ from marvin.core.models import now
 
 from .proxy import SocksTunnel, proxy_environment
 
-VERSION = "0.173.0"
+from .installation import FILES, VERSION, installed_binary
+from marvin.core.tunnel_client import digest
 MAX_TEXT = 4096
 from marvin.desktop.contracts import MAX_BYTES as MAX_PNG
 TURN_TIMEOUT = 120
@@ -111,6 +112,7 @@ ERRORS = {
     "codex_proxy": "Прокси недоступен. Проверьте адрес, порт и работу прокси.",
     "codex_proxy_upstream": "App Server не получил ответ сервиса через выбранный прокси. Проверьте его протокол и маршрут.",
     "codex_missing": "Установите официальный Codex CLI.",
+    "codex_installation": "Файлы Codex не прошли проверку. Установите проверенный комплект для Marvin.",
     "codex_version": f"Для проверенного протокола требуется Codex CLI {VERSION}.",
     "codex_login": "Войдите в Codex CLI через ChatGPT. Marvin автоматически проверит вход.",
     "codex_limits": "Доступная квота Codex исчерпана.",
@@ -353,6 +355,17 @@ class AppServer:
         self.public_data = {}
         self.reset_transport()
 
+    def locate(self):
+        if os.name == "nt" and getattr(self, "profile", None):
+            managed = installed_binary(self.profile)
+            if managed:
+                return str(managed)
+            candidate = executable()
+            if digest(Path(candidate)) != FILES["bin/codex.exe"]:
+                raise ValueError("codex_version")
+            return candidate
+        return executable()
+
     def reset_transport(self):
         self.bridge = None
         self.stderr_reader = self.startup_check = None
@@ -374,7 +387,7 @@ class AppServer:
         self.report("locating")
         if elevated():
             raise PolicyFailure("process.elevated")
-        binary = await asyncio.to_thread(executable)
+        binary = await asyncio.to_thread(self.locate)
         self.public_data["installation"] = (
             "override"
             if os.environ.get("MARVIN_CODEX_EXECUTABLE")
@@ -589,6 +602,7 @@ class AppServer:
                     "error",
                     "account/rateLimits/updated",
                     "account/updated",
+                    "account/login/completed",
                 }:
                     self.events.put_nowait(msg)
         except (OSError, ValueError, KeyError, TypeError, asyncio.QueueFull):

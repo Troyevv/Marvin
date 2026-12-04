@@ -7,6 +7,7 @@ import re
 import tempfile
 from pathlib import Path
 from typing import Literal
+from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -99,6 +100,34 @@ def save(profile: Path, settings: Settings):
     atomic_write(path, json.dumps(data, ensure_ascii=False, indent=2).encode())
 
 
+def repair_settings(profile, confirm, revoke):
+    """An interactive owner can recover configuration independently of profile data."""
+    path = profile / "settings.json"
+    try:
+        load(profile)
+        return
+    except ValueError:
+        damaged = path.read_bytes()
+    try:
+        backup = (profile / "settings.previous.json").read_bytes()
+        StoredSettings.model_validate_json(backup)
+    except (FileNotFoundError, ValueError):
+        backup = None
+    action = ("Восстановить предыдущие параметры подключения в отключённом состоянии?" if backup is not None
+              else "Запустить Marvin в локальном режиме и настроить подключение заново?")
+    previous = json.loads(backup) if backup is not None else {}
+    if previous.get("tunnel_id"):
+        action += " Для безопасности прежние разрешения подключения будут отозваны. Вы сможете выдать их снова."
+    if not confirm("Не удалось прочитать настройки подключения. " + action +
+                   " Повреждённый файл будет сохранён. История и настройки модулей доступны в профиле."):
+        raise ValueError("Восстановление подключения отложено.")
+    atomic_write(profile / f"settings.damaged-{uuid4().hex}.json", damaged)
+    if previous.get("tunnel_id"):
+        revoke()
+    previous["connect_at_start"] = False
+    atomic_write(path, json.dumps(previous).encode())
+
+
 def prepare_profile(profile: Path):
     profile.mkdir(mode=0o700, parents=True, exist_ok=True)
     if os.name != "nt":
@@ -130,9 +159,7 @@ def key_path(profile, tunnel_id):
     return profile / ("key-" + tunnel_id + ".dpapi")
 
 
-def remember_key(profile, tunnel_id, key):
-    if not key:
-        return
+def protect_key(key):
     if os.name != "nt":
         raise ValueError("На этом стенде задайте CONTROL_PLANE_API_KEY до запуска")
     import win32crypt
@@ -140,24 +167,28 @@ def remember_key(profile, tunnel_id, key):
     import pywintypes
 
     try:
-        blob = win32crypt.CryptProtectData(key.encode(), "Marvin", None, None, None, 1)
-        atomic_write(key_path(profile, tunnel_id), blob)
+        return win32crypt.CryptProtectData(key.encode(), "Marvin", None, None, None, 1)
     except (pywintypes.error, OSError) as exc:
         raise ValueError(
             "Ключ туннеля — не удалось защитить или сохранить ключ в текущем профиле Windows."
         ) from exc
 
 
-def read_key(profile, tunnel_id, fallback):
+def remember_key(profile, tunnel_id, key):
+    if key:
+        atomic_write(key_path(profile, tunnel_id), protect_key(key))
+
+
+def read_key(profile, tunnel_id, fallback, sealed=None):
     path = key_path(profile, tunnel_id)
-    if os.name == "nt" and path.exists():
+    if os.name == "nt" and (sealed or path.exists()):
         import win32crypt
 
         import pywintypes
 
         try:
             return win32crypt.CryptUnprotectData(
-                path.read_bytes(), None, None, None, 1
+                sealed or path.read_bytes(), None, None, None, 1
             )[1].decode()
         except (pywintypes.error, OSError, UnicodeError) as exc:
             raise ValueError(

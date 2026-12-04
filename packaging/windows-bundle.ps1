@@ -26,8 +26,14 @@ try {
     $requirements = Join-Path $build 'requirements.txt'
     uv export --locked --no-dev --no-emit-project --quiet -o $requirements
     uv pip install --python $python --break-system-packages --require-hashes -r $requirements
-    uv build --wheel --out-dir "$build/wheel"
+    # Edits and untracked profile files in the build account never enter the wheel.
+    $clean = Join-Path $build 'source'
+    $projectArchive = Join-Path $build 'source.zip'
+    git archive --format=zip "--output=$projectArchive" $Revision -- src/marvin docs/design/r1.4/identity/approved pyproject.toml
+    Expand-Archive -LiteralPath $projectArchive -DestinationPath $clean
+    uv build $clean --wheel --out-dir "$build/wheel"
     $wheel = (Get-ChildItem "$build/wheel" -Filter '*.whl').FullName
+    & $python -I packaging/check-wheel.py $wheel $clean
     uv pip install --python $python --break-system-packages --no-deps $wheel
     $site = & $python -I -c "import sysconfig; print(sysconfig.get_path('purelib'))"
     $Version | Set-Content -LiteralPath "$site/marvin/VERSION.txt" -Encoding ascii

@@ -42,6 +42,10 @@ jobs:
           MARVIN_NO_PAUSE: '1'
           PYTHONUTF8: '1'
         run: uv run --no-sync python -m unittest discover -s tests -v
+      - name: Seed an untracked build-account canary
+        if: github.event_name == 'pull_request'
+        shell: pwsh
+        run: Set-Content -LiteralPath src/marvin/build-profile-canary.dpapi -Value 'public test fixture'
       - name: Build and start the extracted Marvin.exe
         id: package
         shell: pwsh

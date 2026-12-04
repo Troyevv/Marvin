@@ -15,6 +15,7 @@ from marvin.core.config import CodexRoute, Route
 from marvin.core.models import now
 from marvin.core.modules import Module
 from .descriptor import DESCRIPTOR
+from .setup import Setup
 from marvin.core.rich_response import Code, RichResponse
 from marvin.core.storage import audit
 from marvin.core.vision import AuthorizedFrame, VisionCapabilities
@@ -102,6 +103,7 @@ class Codex(Module):
         self.check_trigger = None
         self.trace = []
         self.selection = {"model": None, "effort": None}
+        self.setup = Setup(self)
 
     async def start(self):
         if self.state == "running":
@@ -112,6 +114,7 @@ class Codex(Module):
             self.store.run,
             lambda db: dict(db.execute("SELECT name,value FROM preferences")),
         )
+        self.setup.load(preferences)
         self.selection.update({key: preferences.get(key) for key in self.selection})
         if "route" in preferences:
             self.route = CodexRoute.model_validate_json(preferences["route"])
@@ -120,6 +123,7 @@ class Codex(Module):
         self.refresh("startup")
 
     async def stop(self):
+        await self.setup.stop()
         self.state = "stopped"
         self.supervised = False
         self.cancel_timer()
@@ -143,6 +147,8 @@ class Codex(Module):
 
     def new_client(self):
         client = self.client()
+        if isinstance(client, AppServer) and self.store:
+            client.profile = self.store.path.parent
         client.route = self.route.resolve(self.inherited_route).model_copy()
         return client
 
@@ -810,6 +816,7 @@ class Codex(Module):
                 batch.append(model)
         return dict(
             snapshot,
+            setup=self.setup.view(),
             route=self.route.model_dump(),
             effective_route=self.route.resolve(self.inherited_route).model_dump(),
             models=batch,

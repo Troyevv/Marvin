@@ -42,6 +42,26 @@ jobs:
       - name: Install locked environment
         working-directory: 'Marvin исходники'
         run: uv sync --locked --python 3.12
+      - name: Exercise the resumable setup wizard on Windows
+        if: runner.os == 'Windows' && matrix.client == '0.0.21'
+        working-directory: 'Marvin исходники'
+        env:
+          QT_QPA_PLATFORM: windows
+          QT_QUICK_BACKEND: software
+        shell: pwsh
+        run: |
+          foreach ($scale in @("1", "1.25", "1.5")) {
+            $env:QT_SCALE_FACTOR = $scale
+            uv run --no-sync python tests/onboarding_visual.py "$env:RUNNER_TEMP/onboarding/$scale"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+      - name: Publish setup wizard screenshots
+        if: runner.os == 'Windows' && matrix.client == '0.0.21'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Onboarding-Windows
+          path: ${{ runner.temp }}/onboarding/**/*.png
+          if-no-files-found: error
       - name: Render EDGPT telemetry in both profiles on Windows
         if: runner.os == 'Windows' && matrix.client == '0.0.21'
         working-directory: 'Marvin исходники'

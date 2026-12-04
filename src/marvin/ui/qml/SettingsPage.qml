@@ -12,6 +12,12 @@ ColumnLayout {
         subtitle: "Подключение, разрешения, окно ответов и хранение данных."
 
     }
+    MarvinButton {
+        objectName: "openOnboarding"
+        text: panel.state.onboarding?.mode === "paused" ? "Продолжить настройку" : "Первоначальная настройка"
+        glyph: "plug"
+        onClicked: shell.go("onboarding")
+    }
     Tabs {
         Layout.fillWidth: true
         compact: settings.width < 820
@@ -534,7 +540,7 @@ ColumnLayout {
                         }
                         MarvinButton {
                             visible: panel.state.helper?.retry || false
-                            text: "Повторить подготовку"
+                            text: panel.state.helper?.state === "optional" ? "Установить компонент" : "Повторить подготовку"
                             onClicked: panel.retryHelper()
                         }
                     }

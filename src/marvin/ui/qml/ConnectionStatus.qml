@@ -15,7 +15,7 @@ Card {
         if (shell.channel === "degraded") return tunnel.error || "Клиент сообщил об ошибке соединения.";
         if (shell.channel === "connecting") return "Клиент устанавливает соединение.";
         if (denied) return "Последний запрос доставлен. Для выполнения требовалось локальное разрешение.";
-        if (!panel.state.settings.tunnel_id) return "Для первого подключения укажите Tunnel ID и ключ из ChatGPT.";
+        if (!panel.state.settings.tunnel_id) return "Для первого подключения укажите Tunnel ID и ключ своей организации OpenAI.";
         if (tunnel.phase === "connecting") return tunnel.client_readiness === "not_ready" ? "Клиент запущен, проверка готовности ещё не пройдена." : tunnel.last_transport_poll ? "Последний poll устарел. Ожидаем свежий ответ сервиса." : (tunnel.admin_probe || "") + ". Успешный poll пока не зарегистрирован.";
         if (shell.channel === "unknown") return tunnel.last_remote_request
             ? "Новых сведений о канале пока нет. Ниже указано время последнего обращения."

@@ -21,17 +21,18 @@ from types import SimpleNamespace
 from control_center_capture import click, visual_item
 from test_codex import AdapterTests
 
-from marvin.codex.app_server import elevated, executable
+from marvin.codex.app_server import AppServer, elevated
 from marvin.ui.panel import RuntimePanel
 
 native_spawn = asyncio.create_subprocess_exec
+native_locate = AppServer.locate
 
 
 class Recording(AdapterTests):
     async def runTest(self):
         if native:
             (self.root / "signed-out").mkdir()
-            self.enterContext(patch("marvin.codex.app_server.executable", executable))
+            self.enterContext(patch.object(AppServer, "locate", native_locate))
             self.enterContext(patch("asyncio.create_subprocess_exec", native_spawn))
             self.enterContext(
                 patch.dict(

@@ -136,9 +136,11 @@ class Gateway(FastMCP):
                 request = None
             if request is not None:
                 tag = request.headers.get("x-marvin-transport")
-                tunnel.request_received(tag, request_id)
+                tunnel.request_received(tag, request_id, name)
         try:
             grant = self.grants.get(name)
+            if getattr(tunnel, "testing", False) is True:
+                raise ValueError("permission_denied")
             if (
                 name == "marvin_show_message"
                 and arguments
