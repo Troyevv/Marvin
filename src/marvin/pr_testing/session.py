@@ -180,6 +180,7 @@ def run_session(first, incoming, token, notify):
     port = 8765
     stopped = ROOT / (session_id + ".stopped")
     result = "Возврат по запросу"
+    restored = False
     try:
         notify("Завершение работы продуктового Marvin")
         state = ipc.request(tx.PROFILE, "pr_handoff", panel_token=token, session=session_id)
@@ -217,10 +218,11 @@ def run_session(first, incoming, token, notify):
             ACTIVE.unlink(missing_ok=True)
         try:
             restore_product(port)
+            restored = True
         finally:
             stopped.unlink(missing_ok=True)
             RETURN.unlink(missing_ok=True)
-            tx.write(REPORT, dict(builds=history, result=result))
+            tx.write(REPORT, dict(builds=history, result=result, product_ready=restored))
 
 
 def launch_product(port):

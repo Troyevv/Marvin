@@ -160,6 +160,8 @@ if __name__ == '__main__':
     else:
         crash = '--crash' in sys.argv
         with tempfile.TemporaryDirectory(prefix='marvin-pr-cycle-') as directory:
+            # GetTempPath may return the runner account's short (8.3) path.
+            directory = str(Path(directory).resolve())
             os.environ['LOCALAPPDATA'] = directory
             os.environ['ELITE_JOURNAL_DIR'] = str(Path(directory) / 'game-journals')
             os.environ.pop('CONTROL_PLANE_API_KEY', None)
