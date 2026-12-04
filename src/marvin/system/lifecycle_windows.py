@@ -284,7 +284,9 @@ async def inventory(kind, roots):
         return [], ["unsupported"]
     if kind == "processes":
         return await asyncio.to_thread(processes, roots), []
-    batches = await asyncio.gather(*(collect(s, {}) for s in SOURCES["applications"]))
+    batches = await asyncio.gather(
+        *(collect(s, {"control_targets": True}) for s in SOURCES["applications"])
+    )
     return await asyncio.to_thread(installed, batches)
 
 

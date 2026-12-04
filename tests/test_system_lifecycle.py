@@ -31,7 +31,7 @@ class LifecycleScenarios(unittest.IsolatedAsyncioTestCase):
             self.addCleanup(store.close)
         self.access = LocalAccess()
         self.access.configure(
-            {"system_inventory", "system_app_control", "operations", "jobs"}
+            {"system_app_inventory", "system_app_control", "operations", "jobs"}
         )
         probe = SimpleNamespace(
             access=self.access, check=self.access.require, window=SimpleNamespace()
@@ -76,6 +76,35 @@ class LifecycleScenarios(unittest.IsolatedAsyncioTestCase):
         }
         response = await self.gateway.call_tool("system_prepare_lifecycle", args)
         return self.ops.get(response[1]["data"]["plan"]["operation_id"]), args
+
+    async def test_legacy_inventory_grant_and_revoked_inflight_snapshot(self):
+        started, release = asyncio.Event(), asyncio.Event()
+
+        async def collect(kind, roots):
+            started.set()
+            await release.wait()
+            return [], []
+
+        self.access.configure({"system_inventory"})
+        with patch.object(native, "inventory", side_effect=collect) as inventory:
+            denied = await self.gateway.call_tool(
+                "system_list_control_targets", {"kind": "processes"}
+            )
+            self.assertTrue(denied.isError)
+            inventory.assert_not_called()
+            self.access.set_grant("system_app_inventory", True)
+            service = self.module.lifecycle
+            pending = await service.page("processes", panel=True)
+            await asyncio.wait_for(started.wait(), 2)
+            self.assertEqual(await service.page("processes", panel=True), pending)
+            self.access.set_grant("system_app_inventory", False)
+            release.set()
+            with self.assertRaisesRegex(ValueError, "permission_denied"):
+                await service.page("processes", snapshot=pending["collecting"])
+            self.access.set_grant("system_app_inventory", True)
+            with self.assertRaisesRegex(ValueError, "stale_target"):
+                await service.page("processes", snapshot=pending["collecting"])
+            inventory.assert_awaited_once()
 
     async def test_decline_repeat_and_launch_parameter_smuggling(self):
         row = self.simulate()
@@ -169,6 +198,7 @@ class LifecycleScenarios(unittest.IsolatedAsyncioTestCase):
             (0, True, True, "needs_review", "needs_review"),
             (0, False, True, "partially_succeeded", None),
             (1223, True, True, "cancelled", "cancelled"),
+            (1625, True, True, "needs_review", "local_action_required"),
             (3010, False, False, "needs_review", "restart_required"),
             (None, True, True, "needs_review", "verification_timeout"),
             (0, False, False, "succeeded", None),
@@ -318,9 +348,19 @@ class LifecycleScenarios(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(
             subprocess.run, [exe, "/x", product, "/qn", "/norestart"], timeout=60
         )
-        subprocess.run(
-            [exe, "/i", str(package), "/qn", "/norestart"], timeout=60, check=True
+        install = subprocess.run(
+            [exe, "/i", str(package), "/qn", "/norestart"], timeout=60
         )
+        if install.returncode == 1625 and os.getenv(
+            "MARVIN_REQUIRE_STANDARD_DIAGNOSTICS"
+        ):
+            # Windows Server can prohibit all unmanaged installs for standard users.
+            # The regular Windows matrix exercises this same real product end to end.
+            self.assertIsNone(msi_provider.registration(product))
+            self.skipTest(
+                "Windows Installer policy denied creation of the user fixture (1625)"
+            )
+        install.check_returncode()
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, regpath) as key:
             self.assertEqual(winreg.QueryValueEx(key, "Installed")[0], "1")
         service = self.module.lifecycle

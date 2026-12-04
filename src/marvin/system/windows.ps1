@@ -20,6 +20,7 @@ function Failure($record) {
     return 'source_unavailable'
 }
 function Applications($hive, $view) {
+    $options = ConvertFrom-Json $env:MARVIN_DIAGNOSTIC_FILTER
     $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey($hive, $view)
     try {
         $root = $base.OpenSubKey('SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall')
@@ -31,7 +32,11 @@ function Applications($hive, $view) {
                     $app = $root.OpenSubKey($key)
                     if (!$app) { Issue 'source_unavailable'; continue }
                     $name = $app.GetValue('DisplayName')
-                    if ($name) { Emit @{kind='application';name=$name;registry_key=$key;version=$app.GetValue('DisplayVersion');publisher=$app.GetValue('Publisher')} }
+                    if ($name) {
+                        $row = @{kind='application';name=$name;version=$app.GetValue('DisplayVersion');publisher=$app.GetValue('Publisher')}
+                        if ($options.control_targets -eq $true) { $row.registry_key = $key }
+                        Emit $row
+                    }
                 } catch { Issue (Failure $_) }
                 finally { if ($app) { $app.Dispose() } }
             }

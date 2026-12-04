@@ -76,6 +76,7 @@ DESCRIPTOR = Manifest(
         ),
     ),
     permissions=(
+        Permission("system_app_inventory", "Процессы и программы, включая пути запуска", "read"),
         Permission("system_app_control", "Управление приложениями и процессами по плану", "control"),
         Permission("system_file_metadata", "Анализ файлов в выбранной папке", "read"),
         Permission("system_file_read", "Содержимое файла по разовому согласию", "read"),

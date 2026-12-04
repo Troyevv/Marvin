@@ -81,7 +81,7 @@ def capture(profile, dest):
     app = QApplication([])
     dest.mkdir(parents=True, exist_ok=True)
     access = LocalAccess()
-    access.configure({"system_inventory", "system_app_control", "operations"})
+    access.configure({"system_app_inventory", "system_app_control", "operations"})
     scenario = "active"
 
     def request(panel, op, fields=None, callback=None, **options):

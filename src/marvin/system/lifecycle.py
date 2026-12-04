@@ -29,7 +29,9 @@ class Lifecycle:
         self.reads = {}
 
     def check(self, epoch=None):
-        return self.module.check("processes", epoch)
+        if self.module.state != "running":
+            raise ValueError("source_unavailable")
+        return self.module.probe.check("system_app_inventory", epoch)
 
     def authorize(self, plan, epoch):
         self.check(epoch)

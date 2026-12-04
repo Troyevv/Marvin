@@ -14,7 +14,7 @@ ColumnLayout {
                  appx:"Пакет AppX"})[source] || source || ""
     }
     function grant(name) { return panel.grants.some(g => g.name === name && g.enabled) }
-    readonly property bool readable: running && grant("system_inventory")
+    readonly property bool readable: running && grant("system_app_inventory")
     readonly property bool controls: grant("operations") && grant("system_app_control")
     property var page: ({})
     property string ticket: ""
@@ -71,7 +71,7 @@ ColumnLayout {
         visible: !view.readable || !!view.page.error || (view.page.limitations || []).length > 0
         Layout.fillWidth: true
         warning: true
-        message: !view.running ? "Подсистема System отключена." : !view.readable ? "Для просмотра разрешите диагностику Windows в настройках доступа."
+        message: !view.running ? "Подсистема System отключена." : !view.readable ? "В настройках доступа разрешите просмотр процессов и программ, включая пути запуска."
             : view.page.error ? Theme.error(view.page.error) : view.page.limitations?.includes("unsupported")
               ? "Инвентаризация доступна в Windows." : "Часть источников недоступна · " + (view.page.limitations || []).join(", ")
     }

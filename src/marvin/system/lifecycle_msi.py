@@ -202,6 +202,6 @@ def uninstall(step, authorize):
         return "partial"
     if status in (1602, 1223):
         raise ValueError("cancelled")
-    if status in (1601, 1603, 1618, 1925):
+    if status in (1601, 1603, 1618, 1625, 1925):
         raise ValueError("local_action_required")
     raise ValueError("needs_review")
