@@ -1,4 +1,4 @@
-name: PR 104 cold Windows first window on package 403 with controlled per-panel CPU quota
+name: PR 104 cold Windows first window on package 403 with controlled CPU and packaged bytecode A/B
 on:
   push:
     branches: [diagnostics/pr104-cold-403]
@@ -6,16 +6,114 @@ permissions:
   contents: read
   actions: read
 jobs:
+  bytecode:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    outputs:
+      overlay: ${{ steps.store.outputs.artifact-id }}
+      checksum: ${{ steps.compile.outputs.checksum }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 47421397774
+          artifact-ids: 15890151192
+          merge-multiple: true
+      - name: Build only QML sidecars with Qt from the verified original portable
+        id: compile
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($env:RUNNER_ARCH -cne 'X64') { throw 'Expected x64 build runner' }
+          $source = (Resolve-Path 'Marvin-R1.8-Windows-x64.zip').Path
+          $digest = (Get-FileHash -LiteralPath $source).Hash.ToLowerInvariant()
+          if ($digest -cne '708287f3a0f95002ec23cdf982bbf973f36a3241eeb956eb6b3677038588870a') { throw 'Package digest mismatch' }
+          $app = Join-Path $env:RUNNER_TEMP 'original-403'
+          [IO.Directory]::CreateDirectory($app) | Out-Null
+          tar.exe -xf $source -C $app
+          $rev = (Get-Content -LiteralPath "$app/REVISION.txt" -Raw).Trim()
+          if ($rev -cne 'a9b2b2f8ecc1b94c95b0abd24d8facd75c410899') { throw 'Package revision mismatch' }
+          $program = @'
+          """Build a bytecode-only diagnostic overlay from the already verified #403 ZIP."""
+
+          import argparse
+          import hashlib
+          import json
+          from pathlib import Path
+          import subprocess
+          import sys
+          import tempfile
+          from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+
+          import PySide6
+          from PySide6.QtCore import qVersion
+
+
+          def compile_overlay(qml, output, package_digest, revision, qt_version):
+              pyside = Path(PySide6.__file__).resolve().parent
+              compiler = pyside / ("qmlcachegen.exe" if sys.platform == "win32" else "Qt/libexec/qmlcachegen")
+              version = subprocess.check_output([compiler, "--version"], text=True).strip()
+              if PySide6.__version__ != qt_version or qVersion() != qt_version or version != f"qmlcachegen {qt_version}":
+                  raise ValueError("Compiler, bindings and runtime must match the locked Qt version")
+              sources = sorted(path for path in qml.rglob("*") if path.suffix in {".qml", ".js", ".mjs"})
+              if not sources or not (qml / "Main.qml").is_file():
+                  raise ValueError("Missing QML from original wheel")
+              manifest = dict(schema=1, package_sha256=package_digest.lower(), revision=revision, qt=qt_version, files=[])
+
+              def add(archive, name, contents):
+                  info = ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+                  info.compress_type = ZIP_DEFLATED
+                  archive.writestr(info, contents)
+
+              with tempfile.TemporaryDirectory() as tmp, ZipFile(output, "x") as archive:
+                  for source in sources:
+                      name = source.relative_to(qml).as_posix() + "c"
+                      if source.with_name(source.name + "c").exists():
+                          raise ValueError("Control package already contains adjacent bytecode")
+                      cache = Path(tmp) / name
+                      cache.parent.mkdir(parents=True, exist_ok=True)
+                      subprocess.run([compiler, "--only-bytecode", "-o", cache, source], check=True)
+                      data = cache.read_bytes()
+                      manifest["files"].append(dict(name=name, cache_sha256=hashlib.sha256(data).hexdigest(),
+                                                    source_sha256=hashlib.sha256(source.read_bytes()).hexdigest()))
+                      add(archive, name, data)
+                  add(archive, "manifest.json", json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode())
+              print(f"Packaged {len(sources)} bytecode files with {version}")
+
+
+          if __name__ == "__main__":
+              parser = argparse.ArgumentParser()
+              parser.add_argument("--compile", type=Path, required=True, dest="qml")
+              parser.add_argument("--output", type=Path, required=True)
+              parser.add_argument("--package-sha256", required=True)
+              parser.add_argument("--revision", required=True)
+              parser.add_argument("--qt", default="6.11.3")
+              args = parser.parse_args()
+              compile_overlay(args.qml.resolve(), args.output, args.package_sha256, args.revision, args.qt)
+          '@
+          $builder = Join-Path $env:RUNNER_TEMP 'compile-overlay.py'
+          [IO.File]::WriteAllText($builder, $program, [Text.UTF8Encoding]::new($false))
+          $q = Join-Path $app 'python/Lib/site-packages/marvin/ui/qml'
+          $out = Join-Path $env:RUNNER_TEMP 'sidecars.zip'
+          & "$app/python/python.exe" -I $builder --compile $q --output $out --revision $rev --package-sha256 $digest
+          "checksum=$((Get-FileHash $out).Hash.ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@v4
+        id: store
+        with:
+          name: cold-403-sidecars-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/sidecars.zip
+          compression-level: 0
+          retention-days: 3
   shell:
+    needs: bytecode
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {core_percent: 14, replica: 1, search: 0}
-          - {core_percent: 14, replica: 2, search: 0}
-          - {core_percent: 28, replica: 1, search: 0}
-          - {core_percent: 28, replica: 2, search: 0}
-          - {core_percent: 0, replica: 1, search: 1}
+        core_percent: [14, 28]
+        treatment: [source, bytecode]
+        replica: [1]
+        search: [0]
     runs-on: windows-11-arm
     timeout-minutes: 15
     steps:
@@ -28,6 +126,11 @@ jobs:
           github-token: ${{ github.token }}
           run-id: 47421397774
           artifact-ids: 15890151192
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.bytecode.outputs.overlay }}
+          path: ${{ runner.temp }}/bytecode-overlay
           merge-multiple: true
       - name: Prepare the hosted Windows 11 desktop for interactive shell tests
         timeout-minutes: 5
@@ -53,6 +156,8 @@ jobs:
         shell: pwsh
         env:
           MARVIN_QA_SEARCH_CONTROL: ${{ matrix.search }}
+          OVERLAY_SHA256: ${{ needs.bytecode.outputs.checksum }}
+          QML_TREATMENT: ${{ matrix.treatment }}
           MARVIN_QA_ONE_CORE_PERCENT: ${{ matrix.core_percent }}
         run: |
           $ErrorActionPreference = 'Stop'
@@ -62,6 +167,39 @@ jobs:
           if ((Get-FileHash Marvin-R1.8-Windows-x64.zip -Algorithm SHA256).Hash -cne '708287F3A0F95002EC23CDF982BBF973F36A3241EEB956EB6B3677038588870A') { throw 'Package digest mismatch' }
           tar.exe -xf Marvin-R1.8-Windows-x64.zip -C $app
           if ((Get-Content "$app/REVISION.txt" -Raw).Trim() -cne 'a9b2b2f8ecc1b94c95b0abd24d8facd75c410899' -or (git rev-parse HEAD) -cne 'a9b2b2f8ecc1b94c95b0abd24d8facd75c410899') { throw 'Build revision mismatch' }
+          # Called only after validating both original ZIP SHA-256 and unpacked REVISION.txt.
+          # Do not start the packaged Python or run QML on this VM before the measured recorder.
+          $overlay = Join-Path $env:RUNNER_TEMP 'bytecode-overlay/sidecars.zip'
+          if ((Get-FileHash $overlay).Hash.ToLowerInvariant() -cne $env:OVERLAY_SHA256) { throw 'Overlay digest mismatch' }
+          $package = [IO.Compression.ZipFile]::OpenRead($overlay)
+          try {
+              $reader = [IO.StreamReader]::new($package.GetEntry('manifest.json').Open())
+              try { $manifest = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
+              if ($manifest.schema -ne 1 -or $manifest.qt -cne '6.11.3' -or
+                  $manifest.package_sha256 -cne '708287f3a0f95002ec23cdf982bbf973f36a3241eeb956eb6b3677038588870a' -or
+                  $manifest.revision -cne 'a9b2b2f8ecc1b94c95b0abd24d8facd75c410899') { throw 'Wrong overlay origin' }
+              $qml = Join-Path $app 'python/Lib/site-packages/marvin/ui/qml'
+              $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+              foreach ($file in $manifest.files) {
+                  if ($file.name -cnotmatch '^([A-Za-z0-9_-]+/)*[A-Za-z0-9_.-]+\.(qmlc|jsc|mjsc)$' -or
+                      !$seen.Add($file.name)) { throw 'Invalid sidecar path' }
+                  $target = Join-Path $qml $file.name
+                  if ([IO.File]::Exists($target) -or ![IO.File]::Exists($target.Substring(0,$target.Length-1))) {
+                      throw "Unexpected source or target at $($file.name)"
+                  }
+                  $entry = $package.GetEntry($file.name)
+                  $stream = $entry.Open()
+                  $bytes = [IO.MemoryStream]::new()
+                  try { $stream.CopyTo($bytes); $data = $bytes.ToArray() } finally { $stream.Dispose(); $bytes.Dispose() }
+                  if ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($data)).ToLowerInvariant() -cne $file.cache_sha256) {
+                      throw "Incorrect sidecar digest: $($file.name)"
+                  }
+                  if ($env:QML_TREATMENT -ceq 'bytecode') { [IO.File]::WriteAllBytes($target, $data) }
+              }
+              if ($package.Entries.Count -ne $seen.Count + 1 -or !$seen.Contains('Main.qmlc') -or
+                  !$seen.Contains('Theme.qmlc') -or !$seen.Contains('InitiativeView.jsc')) { throw 'Incomplete overlay' }
+              Write-Host "Original #403 archive; verified $($seen.Count) sidecars; treatment $env:QML_TREATMENT."
+          } finally { $package.Dispose() }
           $original = Join-Path $app 'recording/windows_frame_evidence.py'
           $hash = (Get-FileHash -LiteralPath $original -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($hash -notin @('12ddf528798396f91f754c2488f1c2f1de120f185ee238ab84c52aba5bead6eb','9680684bbbbe5502868e91338215b769ae27310701d99219466f1c7cc41cb8f3')) { throw 'Original recorder mismatch' }
@@ -173,6 +311,13 @@ jobs:
                           info["cpu_quota"] = {}
                           with observer["quota"](pid, process.pid, fixture.parent, trace_dir, info["cpu_quota"]):
                               hwnd = until(main_window, 45)
+                          try:
+                              qml = (fixture.parent / "python/Lib/site-packages/marvin/ui/qml").resolve()
+                              paths = [Path(m.path).resolve() for m in psutil.Process(pid).memory_maps()
+                                       if m.path.endswith((".qmlc",".jsc",".mjsc"))]
+                              info["shipped_qml_maps"] = sorted(p.name for p in paths if p.is_relative_to(qml))
+                          except (psutil.Error, OSError) as error:
+                              info["shipped_qml_maps_error"] = type(error).__name__
                       else:
                           hwnd = until(main_window, 45)
           '@
@@ -200,6 +345,6 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Windows-11-cold-quota-${{ matrix.core_percent }}-${{ matrix.replica }}
+          name: Windows-11-cold-quota-${{ matrix.treatment }}-${{ matrix.core_percent }}-${{ matrix.replica }}
           path: ${{ runner.temp }}/window-evidence
           retention-days: 3
