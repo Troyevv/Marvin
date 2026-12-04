@@ -71,13 +71,31 @@ class BootstrapTest(unittest.TestCase):
             stderr=subprocess.STDOUT,
         )
         self.addCleanup(self.stop)
-        self.status = eventually(self.ready)
+        self.status = self.wait_ready()
+
+    def wait_ready(self):
+        started = time.monotonic()
+        try:
+            return eventually(self.ready)
+        except AssertionError as exc:
+            with open(self.log.name, "rb") as output:
+                output.seek(max(0, os.fstat(output.fileno()).st_size - 4096))
+                tail = output.read().decode(errors="replace")
+            raise AssertionError(
+                f"Launcher readiness failed after {time.monotonic() - started:.1f}s; "
+                f"exit={self.process.poll()}, endpoint={(self.profile / 'instance.json').exists()}, "
+                f"last IPC={getattr(self, 'last_ipc_error', None)!r}. Launcher log: {tail}"
+            ) from exc
 
     def ready(self):
         if self.process.poll() is not None:
             self.log.seek(0)
             self.fail(self.log.read().decode(errors="replace"))
-        return ipc.request(self.profile, "status")
+        try:
+            return ipc.request(self.profile, "status")
+        except (OSError, ValueError) as exc:
+            self.last_ipc_error = exc
+            raise
 
     def stop(self):
         if self.process.poll() is not None:
@@ -287,7 +305,7 @@ class BootstrapTest(unittest.TestCase):
                 stdout=self.log,
                 stderr=subprocess.STDOUT,
             )
-            return eventually(self.ready)
+            return self.wait_ready()
 
         with socket.socket() as observer:
             observer.bind(("127.0.0.1", 0))

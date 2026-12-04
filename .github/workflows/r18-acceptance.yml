@@ -1,43 +1,117 @@
-name: R1.8 Windows acceptance
-on: [pull_request, workflow_dispatch]
+name: Windows portable acceptance
+on:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      cold_uv:
+        type: boolean
+        default: false
+      revision:
+        type: string
+        required: true
+      system:
+        type: boolean
+        default: false
+      frame:
+        type: boolean
+        default: true
+      scan_system_volume:
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   package:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: ${{ inputs.scan_system_volume && 130 || 20 }}
+    outputs:
+      sha256: ${{ steps.digest.outputs.sha256 }}
+      archive: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ inputs.revision || github.sha }}
       - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: ${{ !inputs.cold_uv }}
       - name: Build and start the portable Windows distribution
         shell: pwsh
         run: ./packaging/windows-acceptance.ps1
+      - name: Test the packaged providers with a standard Windows token
+        if: ${{ inputs.system && !inputs.scan_system_volume }}
+        shell: pwsh
+        run: ./tests/system_standard_windows.ps1 -Python "$env:RUNNER_TEMP/Приёмка Marvin x64/python/python.exe"
+      - name: Exercise local file approval through the packaged Windows UI
+        if: ${{ inputs.system && !inputs.scan_system_volume }}
+        shell: pwsh
+        env:
+          MARVIN_TEST_MACHINE_MARKER: '1'
+          PYTHONUTF8: '1'
+        run: '& "$env:RUNNER_TEMP/Приёмка Marvin x64/python/python.exe" -I -m unittest discover -s tests -p test_native_approval.py -v'
+      - name: Measure a full read-only Windows system volume scan
+        if: inputs.scan_system_volume
+        shell: pwsh
+        run: ./tests/system_standard_windows.ps1 -Python "$env:RUNNER_TEMP/Приёмка Marvin x64/python/python.exe" -VolumeScan
+      - id: digest
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash "$env:RUNNER_TEMP/Marvin-R1.8-Windows-x64.zip" -Algorithm SHA256).Hash
+          "sha256=$hash" >> $env:GITHUB_OUTPUT
       - uses: actions/upload-artifact@v4
+        id: upload
         with:
-          name: Marvin-R1.8-Windows-x64
+          name: Marvin-acceptance-${{ github.run_attempt }}
           path: ${{ runner.temp }}/Marvin-R1.8-Windows-x64.zip
           compression-level: 0
   windows11:
+    if: github.event_name == 'workflow_dispatch' && !inputs.revision || inputs.frame
     needs: package
     runs-on: windows-11-arm
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ inputs.revision || github.sha }}
       - uses: actions/download-artifact@v4
         with:
-          name: Marvin-R1.8-Windows-x64
+          artifact-ids: ${{ needs.package.outputs.archive }}
+          merge-multiple: true
+      - name: Prepare the hosted Windows 11 desktop for interactive shell tests
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          # The hosted compute agent probes WSL throughout the job. The inbox stub can
+          # open a Terminal update prompt on top of Explorer during a real UI gesture.
+          $binary = Get-Item "$env:ProgramFiles/WSL/wsl.exe" -ErrorAction SilentlyContinue
+          if (!$binary -or $binary.VersionInfo.FileVersionRaw -lt [version]'3.0.5.0') {
+              $msi = Join-Path $env:RUNNER_TEMP 'wsl.3.0.5.0.arm64.msi'
+              Invoke-WebRequest 'https://github.com/microsoft/WSL/releases/download/3.0.5/wsl.3.0.5.0.arm64.msi' -OutFile $msi
+              if ((Get-FileHash $msi -Algorithm SHA256).Hash -ne '0596d4e3f4df1d7c78eed39ac83576863a9fd663c90fac35f76ba7d2c8d79157' -or
+                  (Get-AuthenticodeSignature $msi).Status -ne 'Valid') {
+                  throw 'The hosted desktop WSL installer failed integrity verification'
+              }
+              $setup = Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qn /norestart" -PassThru -Wait
+              if ($setup.ExitCode -notin @(0, 3010)) { throw "WSL setup exited with $($setup.ExitCode)" }
+          }
+          & "$env:SystemRoot/System32/wsl.exe" --version
       - name: Record the x64 app on the Windows 11 Explorer desktop
+        env:
+          EXPECTED_DIGEST: ${{ needs.package.outputs.sha256 }}
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
           $PSNativeCommandUseErrorActionPreference = $true
           $app = Join-Path $env:RUNNER_TEMP 'acceptance-x64'
           New-Item -ItemType Directory -Path $app
+          if ((Get-FileHash Marvin-R1.8-Windows-x64.zip -Algorithm SHA256).Hash -cne $env:EXPECTED_DIGEST) {
+            throw 'Unexpected acceptance archive digest'
+          }
           tar.exe -xf Marvin-R1.8-Windows-x64.zip -C $app
+          if ((Get-Content "$app/REVISION.txt" -Raw).Trim() -cne (git rev-parse HEAD)) {
+            throw 'Unexpected acceptance bundle revision'
+          }
           $python = Join-Path $app 'python/python.exe'
           & $python -I "$app/recording/windows_frame_evidence.py" "$env:RUNNER_TEMP/window-evidence"
       - if: always()

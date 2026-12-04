@@ -222,6 +222,13 @@ def main():
         for candidate in (stable, broken, interrupted, final):
             should_fail = candidate in {broken, interrupted}
             expected = stable if should_fail else candidate
+            if os.environ.get("MARVIN_QA_PREPARING_FIXTURES") == "1":
+                def signed_fixture_ready():
+                    failure = lab / "fixtures-failed.txt"
+                    if failure.exists():
+                        raise ChildProcessError(f"Fixture build failed: {failure.read_text(encoding='utf-8-sig')}")
+                    return (lab / (candidate + ".ready")).is_file()
+                wait("signed QA package " + candidate, signed_fixture_ready)
             checksum = tx.read(lab / candidate / "marvin-update.json")["sha256"]
             (lab / "offer").write_text(candidate)
             control = lab / "panel-action"

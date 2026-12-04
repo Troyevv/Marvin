@@ -1,7 +1,6 @@
 name: Windows x64 package
 
 on:
-  pull_request:
   workflow_dispatch:
     inputs:
       revision:
@@ -15,11 +14,17 @@ on:
         type: string
   workflow_call:
     inputs:
+      legacy_revision:
+        type: boolean
+        default: false
+      cold_uv:
+        type: boolean
+        default: false
       revision:
         required: true
         type: string
       version:
-        required: true
+        required: false
         type: string
     outputs:
       artifact:
@@ -40,21 +45,32 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ inputs.revision || github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ inputs.revision || github.sha }}
           persist-credentials: false
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
           architecture: x64
       - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: ${{ !inputs.cold_uv }}
       - name: Install the locked test environment
         run: uv sync --locked --python 3.12
-      - name: Test the selected revision on Windows
+      - name: Qualify the original Windows test suite for historical release recovery
+        if: inputs.legacy_revision
         env:
           QT_QPA_PLATFORM: offscreen
           MARVIN_NO_PAUSE: '1'
           PYTHONUTF8: '1'
         run: uv run --no-sync python -m unittest discover -s tests -v
+      - name: Verify Windows Server 2022 packaging and native compatibility
+        if: ${{ !inputs.legacy_revision }}
+        env:
+          QT_QPA_PLATFORM: offscreen
+          MARVIN_NO_PAUSE: '1'
+          PYTHONUTF8: '1'
+        run: uv run --no-sync python -m unittest -v test_windows_release test_components test_system_diagnostics test_native_approval.LocalConsentRoutingTest
+        working-directory: tests
       - name: Seed an untracked build-account canary
         if: github.event_name == 'pull_request'
         shell: pwsh

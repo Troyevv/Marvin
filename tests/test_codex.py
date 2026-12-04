@@ -17,7 +17,7 @@ from PySide6.QtCore import QBuffer, QByteArray, QIODevice
 from PySide6.QtGui import QColor, QImage
 
 from marvin.codex.app_server import VERSION, AppServer
-from marvin.codex.module import PROBE_PROMPT, Codex
+from marvin.codex.module import PROBE_PROMPT, TURN_TIMEOUT, Codex
 from marvin.codex.tools import register
 from marvin.core.config import CodexRoute, Route
 from marvin.core.jobs import Jobs
@@ -364,11 +364,16 @@ class AdapterTests(unittest.IsolatedAsyncioTestCase):
                 )
                 self.access.configure({"codex", "image"})
                 self.module.state = "running"
-                with patch(
-                    "marvin.codex.module.TURN_TIMEOUT",
-                    0.8 if scenario == "timeout" else 5,
-                ):
+                clock = Mock(wraps=time)
+                clock.monotonic.side_effect = time.monotonic
+                with patch("marvin.codex.module.time", clock):
                     ticket = await self.module.submit(scenario, "external analysis")
+                    if scenario == "timeout":
+                        # Test expiry of a dispatched turn, even on a slow cold process start.
+                        # Advance only the adapter deadline clock. The real stdio client and
+                        # asyncio scheduling continue to use their normal clocks.
+                        await self.pending()
+                        clock.monotonic.side_effect = lambda: time.monotonic() + TURN_TIMEOUT + 1
                     if scenario == "revoke":
                         await self.pending()
                         self.access.configure(set())
