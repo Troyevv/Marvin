@@ -1,13 +1,12 @@
 """Exercise inventory → approval → observed result through the real Core and gateway."""
+
 import asyncio
 from contextlib import closing
-import json
 import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
-import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -19,8 +18,9 @@ from marvin.core.operations import Operations
 from marvin.core.storage import Store
 from marvin.mcp.access import LocalAccess
 from marvin.mcp.gateway import Gateway
+from marvin.system import lifecycle_msi as msi_provider
 from marvin.system import lifecycle_windows as native
-from marvin.system.lifecycle import target
+from marvin.system.lifecycle_inventory import target
 
 
 class LifecycleScenarios(unittest.IsolatedAsyncioTestCase):
@@ -30,11 +30,18 @@ class LifecycleScenarios(unittest.IsolatedAsyncioTestCase):
         for store in stores.values():
             self.addCleanup(store.close)
         self.access = LocalAccess()
-        self.access.configure({"system_inventory", "system_app_control", "operations", "jobs"})
-        probe = SimpleNamespace(access=self.access, check=self.access.require, window=SimpleNamespace())
+        self.access.configure(
+            {"system_inventory", "system_app_control", "operations", "jobs"}
+        )
+        probe = SimpleNamespace(
+            access=self.access, check=self.access.require, window=SimpleNamespace()
+        )
         self.jobs = Jobs(stores, self.profile)
-        self.ops = self.jobs.operations = Operations(stores["core"], stores["system"],
-                                                    lambda epoch: probe.check("operations", epoch))
+        self.ops = self.jobs.operations = Operations(
+            stores["core"],
+            stores["system"],
+            lambda epoch: probe.check("operations", epoch),
+        )
         registry = Registry(stores, EventBus(), self.access, self.jobs, probe)
         self.module = registry.modules["system"]
         await registry.change("system", True)
@@ -44,16 +51,29 @@ class LifecycleScenarios(unittest.IsolatedAsyncioTestCase):
         registry.register_tools(self.gateway)
 
     def simulate(self, method="terminate"):
-        row = target(name="Studio", identity="41/444", source="Win32", pid=41, created_ticks="444",
-                     executable="C:/Studio/app.exe", actions=[method])
+        row = target(
+            name="Studio",
+            identity="41/444",
+            source="Win32",
+            pid=41,
+            created_ticks="444",
+            executable="C:/Studio/app.exe",
+            actions=[method],
+        )
         self.enterContext(patch.object(native, "inventory", return_value=([row], [])))
         self.enterContext(patch.object(native, "verify"))
         return row
 
     async def prepare(self, method="terminate"):
-        page = await self.gateway.call_tool("system_list_control_targets", {"kind":"processes"})
+        page = await self.gateway.call_tool(
+            "system_list_control_targets", {"kind": "processes"}
+        )
         row = page[1]["data"]["items"][0]
-        args = {"method":method, "target_id":row["target_id"], "idempotency_key":"one-click"}
+        args = {
+            "method": method,
+            "target_id": row["target_id"],
+            "idempotency_key": "one-click",
+        }
         response = await self.gateway.call_tool("system_prepare_lifecycle", args)
         return self.ops.get(response[1]["data"]["plan"]["operation_id"]), args
 
@@ -66,16 +86,22 @@ class LifecycleScenarios(unittest.IsolatedAsyncioTestCase):
         self.ops.decide(op.plan.operation_id, op.digest, False)
         again = await self.gateway.call_tool("system_prepare_lifecycle", args)
         self.assertEqual(again[1]["data"]["state"], "cancelled")
-        for extra in ({"arguments":["/c","whoami"]}, {"uri":"file:///test"}, {"executable":"cmd.exe"}):
-            reply = await self.gateway.call_tool("system_prepare_lifecycle", {**args, **extra, "method":"launch"})
+        for extra in (
+            {"arguments": ["/c", "whoami"]},
+            {"uri": "file:///test"},
+            {"executable": "cmd.exe"},
+        ):
+            reply = await self.gateway.call_tool(
+                "system_prepare_lifecycle", {**args, **extra, "method": "launch"}
+            )
             self.assertTrue(reply.isError)
-            self.assertIn("invalid_argument",reply.content[0].text)
+            self.assertIn("invalid_argument", reply.content[0].text)
         with self.assertRaisesRegex(ValueError, "unsupported"):
             self.module.lifecycle.prepare("another", "close", row.target_id)
         with self.assertRaisesRegex(ValueError, "conflict"):
             self.module.lifecycle.prepare("one-click", "close", row.target_id)
         with self.assertRaisesRegex(ValueError, "stale_target"):
-            self.module.lifecycle.prepare("changed", "terminate", "0"*64)
+            self.module.lifecycle.prepare("changed", "terminate", "0" * 64)
 
     async def test_revocation_after_confirmation_blocks_effect_and_remote_task(self):
         self.simulate()
@@ -91,25 +117,92 @@ class LifecycleScenarios(unittest.IsolatedAsyncioTestCase):
             self.ops.get(op.plan.operation_id, remote=True)
         self.assertEqual(self.jobs.remote_page(0, 10, True)["items"], [])
 
-    async def test_open_document_requires_local_inspection_without_force_or_replay(self):
+    async def test_open_document_requires_local_inspection_without_force_or_replay(
+        self,
+    ):
         self.simulate("close")
         op, _ = await self.prepare("close")
         self.ops.decide(op.plan.operation_id, op.digest, True)
         task = self.ops.get(op.plan.operation_id).task_id
-        with patch.object(native, "apply", side_effect=ValueError("local_action_required")) as action:
+        with patch.object(
+            native, "apply", side_effect=ValueError("local_action_required")
+        ) as action:
             self.ops.execute(task)
             self.ops.execute(task)
             action.assert_called_once()
             self.assertEqual(action.call_args.args[0].method, "close")
         result = self.ops.get(op.plan.operation_id)
-        self.assertEqual((result.state, result.error), ("needs_review", "local_action_required"))
+        self.assertEqual(
+            (result.state, result.error), ("needs_review", "local_action_required")
+        )
         self.assertEqual(self.jobs.get(task)["state"], "interrupted")
-        self.assertIn("operation.needs_review", [r["event"] for r in self.ops.history(0,100)["items"]])
+        self.assertIn(
+            "operation.needs_review",
+            [r["event"] for r in self.ops.history(0, 100)["items"]],
+        )
         with self.assertRaisesRegex(ValueError, "unsupported"):
-            self.ops.rollback(op.plan.operation_id, "undo", self.access.require("operations"))
+            self.ops.rollback(
+                op.plan.operation_id, "undo", self.access.require("operations")
+            )
 
-    @unittest.skipUnless(sys.platform == "win32" and (os.getenv("GITHUB_ACTIONS") or os.getenv("MARVIN_TEST_LIFECYCLE")),
-                         "Uses disposable Windows GUI processes on the acceptance host")
+    async def test_uninstaller_checks_actual_state_partial_uac_and_timeout(self):
+        row = target(
+            name="Fixture",
+            identity="{00000000-0000-0000-0000-000000000001}",
+            source="Windows Installer · HKCU",
+            actions=["uninstall"],
+        )
+        self.enterContext(patch.object(native, "inventory", return_value=([row], [])))
+        self.enterContext(patch.object(native, "verify"))
+        self.enterContext(
+            patch.object(
+                native,
+                "apply",
+                side_effect=lambda step, roots, auth: msi_provider.uninstall(
+                    step, auth
+                ),
+            )
+        )
+        self.enterContext(patch.object(msi_provider, "registration", return_value=row))
+        await self.module.lifecycle.page("applications")
+        for code, registered, arp, state, reason in [
+            (0, True, True, "needs_review", "needs_review"),
+            (0, False, True, "partially_succeeded", None),
+            (1223, True, True, "cancelled", "cancelled"),
+            (3010, False, False, "needs_review", "restart_required"),
+            (None, True, True, "needs_review", "verification_timeout"),
+            (0, False, False, "succeeded", None),
+        ]:
+            with self.subTest(code=code, registered=registered, arp=arp):
+                key = uuid4().hex
+                service = self.module.lifecycle
+                op = service.prepare(key, "uninstall", row.target_id)
+                self.ops.decide(op.plan.operation_id, op.digest, True)
+                with (
+                    patch.object(msi_provider, "arp_present", side_effect=[True, arp]),
+                    patch.object(
+                        msi_provider,
+                        "property_value",
+                        return_value="5" if registered else None,
+                    ),
+                    patch.object(msi_provider, "start_uninstall") as start,
+                ):
+                    if code is None:
+                        start.return_value.wait.side_effect = subprocess.TimeoutExpired(
+                            "msiexec", 90
+                        )
+                    else:
+                        start.return_value.wait.return_value = code
+                    self.ops.execute(self.ops.get(op.plan.operation_id).task_id)
+                    result = service.prepare(key, "uninstall", row.target_id)
+                    self.assertEqual((result.state, result.error), (state, reason))
+                    start.assert_called_once()
+
+    @unittest.skipUnless(
+        sys.platform == "win32"
+        and (os.getenv("GITHUB_ACTIONS") or os.getenv("MARVIN_TEST_LIFECYCLE")),
+        "Uses disposable Windows GUI processes on the acceptance host",
+    )
     async def test_native_launch_reused_identity_close_and_terminate(self):
         import win32api
         import win32event
@@ -122,7 +215,7 @@ class LifecycleScenarios(unittest.IsolatedAsyncioTestCase):
             result = create(*args)
             this = win32api.GetCurrentProcess()
             duplicate = win32api.DuplicateHandle(this, result[0], this, 0, False, 2)
-            children.append((result[2],duplicate))
+            children.append((result[2], duplicate))
             return result
 
         def cleanup():
@@ -130,25 +223,45 @@ class LifecycleScenarios(unittest.IsolatedAsyncioTestCase):
                 with closing(handle):
                     if win32event.WaitForSingleObject(handle, 0) == 258:
                         win32api.TerminateProcess(handle, 1)
+
         self.addCleanup(cleanup)
         service = self.module.lifecycle
-        page = await service.page("applications", "Таблица символов")
-        app = next(row for row in page.items if "launch" in row.actions)
+        # Some Windows Server images omit Character Map. Prefer it when installed.
+        path = next(
+            (
+                p
+                for p in native.launch_catalog()
+                if p.name in native.INBOX and p.is_file()
+            ),
+            None,
+        )
+        self.assertIsNotNone(path, "Missing both inbox GUI utilities")
+        with native.executable(path) as discovered:
+            page = await service.page("applications", discovered.name)
+        self.assertIn(discovered, page.items, page.limitations)
+        app = discovered
         for method in ("close", "terminate"):
-            launch = service.prepare("launch-"+method, "launch", app.target_id)
+            launch = service.prepare("launch-" + method, "launch", app.target_id)
             self.ops.decide(launch.plan.operation_id, launch.digest, True)
-            with patch.object(win32process, "CreateProcess", side_effect=track_creation):
+            with patch.object(
+                win32process, "CreateProcess", side_effect=track_creation
+            ):
                 self.ops.execute(self.ops.get(launch.plan.operation_id).task_id)
             self.assertEqual(self.ops.get(launch.plan.operation_id).state, "succeeded")
             pid, handle = children[-1]
             async with asyncio.timeout(12):
                 while True:
                     page = await service.page("processes", str(pid))
-                    row = next((r for r in page.items if r.pid == pid and method in r.actions), None)
+                    row = next(
+                        (r for r in page.items if r.pid == pid and method in r.actions),
+                        None,
+                    )
                     if row:
                         break
-                    await asyncio.sleep(.2)
-            stale = row.step(method).model_copy(update={"created_ticks": str(int(row.created_ticks)+1)})
+                    await asyncio.sleep(0.2)
+            stale = row.step(method).model_copy(
+                update={"created_ticks": str(int(row.created_ticks) + 1)}
+            )
             with self.assertRaisesRegex(ValueError, "stale_target"):
                 native.apply(stale, set(), lambda: None)
             self.assertEqual(win32event.WaitForSingleObject(handle, 0), 258)
@@ -158,40 +271,80 @@ class LifecycleScenarios(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.ops.get(op.plan.operation_id).state, "succeeded")
             self.assertEqual(win32event.WaitForSingleObject(handle, 0), 0)
 
-    @unittest.skipUnless(sys.platform == "win32" and (os.getenv("GITHUB_ACTIONS") or os.getenv("MARVIN_TEST_LIFECYCLE")),
-                         "Creates and removes a unique per-user MSI test product")
+    @unittest.skipUnless(
+        sys.platform == "win32"
+        and (os.getenv("GITHUB_ACTIONS") or os.getenv("MARVIN_TEST_LIFECYCLE")),
+        "Creates and removes a unique per-user MSI test product",
+    )
     async def test_native_uninstall_disposable_user_product(self):
         import msilib as msi
         from msilib import schema, sequence
         import winreg
+
         product = "{" + str(uuid4()).upper() + "}"
         fixture = "Lifecycle Acceptance " + product[1:9]
         package = self.profile / "fixture.msi"
-        db = msi.init_database(str(package), schema, fixture, product, "1.0", "Acceptance")
+        db = msi.init_database(
+            str(package), schema, fixture, product, "1.0", "Acceptance"
+        )
+        # This fixture writes only HKCU. Mark installation as limited privilege.
+        summary = db.GetSummaryInformation(1)
+        summary.SetProperty(msi.PID_WORDCOUNT, 10)
+        summary.Persist()
+        del summary
         regpath = "Software\\LifecycleAcceptance\\" + product
-        msi.add_data(db, "Directory", [("TARGETDIR",None,"SourceDir"),("LocalAppDataFolder","TARGETDIR",".")])
-        msi.add_data(db, "Feature", [("Main",None,fixture,None,1,1,None,0)])
-        msi.add_data(db, "Component", [("Fixture",msi.gen_uuid(),"LocalAppDataFolder",4,None,"TestKey")])
-        msi.add_data(db, "FeatureComponents", [("Main","Fixture")])
-        msi.add_data(db, "Registry", [("TestKey",1,regpath,"Installed","1","Fixture")])
+        msi.add_data(
+            db,
+            "Directory",
+            [
+                ("TARGETDIR", None, "SourceDir"),
+                ("LocalAppDataFolder", "TARGETDIR", "."),
+            ],
+        )
+        msi.add_data(db, "Feature", [("Main", None, fixture, None, 1, 1, None, 0)])
+        msi.add_data(
+            db,
+            "Component",
+            [("Fixture", msi.gen_uuid(), "LocalAppDataFolder", 4, None, "TestKey")],
+        )
+        msi.add_data(db, "FeatureComponents", [("Main", "Fixture")])
+        msi.add_data(
+            db, "Registry", [("TestKey", 1, regpath, "Installed", "1", "Fixture")]
+        )
         msi.add_data(db, "InstallExecuteSequence", sequence.InstallExecuteSequence)
         db.Commit()
         del db
         exe = str(native.system_directory() / "msiexec.exe")
-        self.addCleanup(subprocess.run,[exe,"/x",product,"/qn","/norestart"],timeout=60)
-        subprocess.run([exe,"/i",str(package),"/qn","/norestart"],timeout=60,check=True)
+        self.addCleanup(
+            subprocess.run, [exe, "/x", product, "/qn", "/norestart"], timeout=60
+        )
+        subprocess.run(
+            [exe, "/i", str(package), "/qn", "/norestart"], timeout=60, check=True
+        )
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, regpath) as key:
-            self.assertEqual(winreg.QueryValueEx(key,"Installed")[0], "1")
+            self.assertEqual(winreg.QueryValueEx(key, "Installed")[0], "1")
         service = self.module.lifecycle
         page = await service.page("applications", fixture)
-        row = next(r for r in page.items if "uninstall" in r.actions)
+        registration = msi_provider.registration(product)
+        self.assertIsNotNone(
+            registration,
+            (
+                page,
+                [
+                    msi_provider.property_value(product, ctx, "State")
+                    for ctx in (1, 2, 4)
+                ],
+            ),
+        )
+        self.assertIn(registration, page.items, page.limitations)
+        row = registration
         self.assertEqual(row.identity, product)
-        op = service.prepare("remove-fixture","uninstall",row.target_id)
-        self.ops.decide(op.plan.operation_id,op.digest,True)
+        op = service.prepare("remove-fixture", "uninstall", row.target_id)
+        self.ops.decide(op.plan.operation_id, op.digest, True)
         self.ops.execute(self.ops.get(op.plan.operation_id).task_id)
         result = self.ops.get(op.plan.operation_id)
         self.assertEqual(result.state, "succeeded", result.error)
         with self.assertRaises(FileNotFoundError):
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, regpath) as key:
-                winreg.QueryValueEx(key,"Installed")
-        self.assertEqual((await service.page("applications",fixture)).items, [])
+                winreg.QueryValueEx(key, "Installed")
+        self.assertEqual((await service.page("applications", fixture)).items, [])

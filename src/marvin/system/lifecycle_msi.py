@@ -1,18 +1,51 @@
 """Limited Windows Installer provider for a single current-user product registration."""
+
 import ctypes
 from ctypes import wintypes
 from pathlib import Path
 import re
 import subprocess
+from .lifecycle_inventory import target
+from .file_scope import file_info
 
 GUID = re.compile(r"\{[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}\}")
 USER_UNMANAGED = 2
 
 
+def current_products():
+    """Enumerate per-user registrations even when there is no separate ARP key."""
+    enum = ctypes.WinDLL("msi").MsiEnumProductsExW
+    product = ctypes.create_unicode_buffer(39)
+    context = wintypes.DWORD()
+    for index in range(1024):
+        status = enum(
+            None,
+            None,
+            USER_UNMANAGED,
+            index,
+            product,
+            ctypes.byref(context),
+            None,
+            None,
+        )
+        if status == 259:  # ERROR_NO_MORE_ITEMS
+            return
+        if status or context.value != USER_UNMANAGED:
+            raise ValueError("source_unavailable")
+        yield product.value.upper()
+    raise ValueError("size_limit")
+
+
 def property_value(product, context, name):
     read = ctypes.WinDLL("msi").MsiGetProductInfoExW
-    read.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD, wintypes.LPCWSTR,
-                     wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
+    read.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.LPCWSTR,
+        wintypes.LPWSTR,
+        ctypes.POINTER(wintypes.DWORD),
+    ]
     buf = ctypes.create_unicode_buffer(2048)
     length = wintypes.DWORD(len(buf))
     status = read(product, None, context, name, buf, ctypes.byref(length))
@@ -25,7 +58,6 @@ def property_value(product, context, name):
 
 def registration(product):
     import win32api
-    from .lifecycle import target
 
     if not GUID.fullmatch(product):
         raise ValueError("unsupported")
@@ -33,7 +65,9 @@ def registration(product):
     if state is None:
         return None
     # msiexec /x accepts a product code, not a context. Decline ambiguity.
-    if state != "5" or any(property_value(product, ctx, "State") is not None for ctx in (1, 4)):
+    if state != "5" or any(
+        property_value(product, ctx, "State") is not None for ctx in (1, 4)
+    ):
         raise ValueError("unsupported")
 
     def get(name):
@@ -42,44 +76,114 @@ def registration(product):
     package = get("PackageCode")
     cached = Path(get("LocalPackage") or "")
     name = get("InstalledProductName")
-    if (not name or "marvin" in name.casefold() or not GUID.fullmatch(package or "")
-            or cached.parent.resolve() != (Path(win32api.GetWindowsDirectory()) / "Installer").resolve()
-            or cached.suffix.lower() != ".msi" or not cached.is_file()):
+    if (
+        not name
+        or "marvin" in name.casefold()
+        or not GUID.fullmatch(package or "")
+        or cached.parent.resolve()
+        != (Path(win32api.GetWindowsDirectory()) / "Installer").resolve()
+        or cached.suffix.lower() != ".msi"
+        or not cached.is_file()
+    ):
         raise ValueError("unsupported")
-    return target(name=name, source="Windows Installer · HKCU", identity=product,
-                  version=get("VersionString"), publisher=get("Publisher"), package_code=package,
-                  actions=["uninstall"])
+    # ARP and Installer registration are discovery hints. Verify the product and
+    # package codes against the read-only cached database before offering removal.
+    import _msi
+
+    try:
+        before = file_info(cached)
+        database = _msi.OpenDatabase(str(cached), _msi.MSIDBOPEN_READONLY)
+        try:
+            revision = database.GetSummaryInformation(0).GetProperty(9)
+            view = database.OpenView(
+                "SELECT `Value` FROM `Property` WHERE `Property` = 'ProductCode'"
+            )
+            view.Execute(None)
+            record = view.Fetch()
+            if (
+                not record
+                or record.GetString(1).upper() != product
+                or not isinstance(revision, bytes)
+                or revision.upper() != package.upper().encode("ascii")
+            ):
+                raise ValueError("unsupported")
+            for prop in ("ARPSYSTEMCOMPONENT", "ARPNOREMOVE"):
+                view = database.OpenView(
+                    f"SELECT `Value` FROM `Property` WHERE `Property` = '{prop}'"
+                )
+                view.Execute(None)
+                record = view.Fetch()
+                if record and record.GetString(1) not in ("", "0"):
+                    raise ValueError("unsupported")
+        finally:
+            database.Close()
+        if before != file_info(cached):
+            raise ValueError("stale_target")
+    except _msi.MSIError as exc:
+        raise ValueError("unsupported") from exc
+    return target(
+        material=before.model_dump(),
+        name=name,
+        source="Windows Installer · пользователь",
+        identity=product,
+        version=get("VersionString"),
+        publisher=get("Publisher"),
+        package_code=package,
+        actions=["uninstall"],
+    )
 
 
 def arp_present(product):
     import winreg
+
     for view in (winreg.KEY_WOW64_32KEY, winreg.KEY_WOW64_64KEY):
         try:
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
-                                r"Software\Microsoft\Windows\CurrentVersion\Uninstall" + "\\" + product,
-                                0, winreg.KEY_READ | view):
+            with winreg.OpenKey(
+                winreg.HKEY_CURRENT_USER,
+                r"Software\Microsoft\Windows\CurrentVersion\Uninstall" + "\\" + product,
+                0,
+                winreg.KEY_READ | view,
+            ):
                 return True
         except FileNotFoundError:
             continue
     return False
 
 
-def uninstall(step, authorize):
+def start_uninstall(product, authorize):
     import win32api
 
-    row = registration(step.identity)
-    if row is None or row.step("uninstall") != step:
-        raise ValueError("stale_target")
     system = Path(win32api.GetSystemDirectory())
     exe = str(system / "msiexec.exe")
     authorize()
     try:
-        proc = subprocess.Popen([exe, "/x", step.identity, "/quiet", "/norestart",
-                                 "REBOOT=ReallySuppress", "MSIRESTARTMANAGERCONTROL=DisableShutdown"],
-                                executable=exe, cwd=system, stdin=subprocess.DEVNULL,
-                                creationflags=subprocess.CREATE_NO_WINDOW)
+        return subprocess.Popen(
+            [
+                exe,
+                "/x",
+                product,
+                "/quiet",
+                "/norestart",
+                "REBOOT=ReallySuppress",
+                "MSIRESTARTMANAGERCONTROL=DisableShutdown",
+            ],
+            executable=exe,
+            cwd=system,
+            stdin=subprocess.DEVNULL,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        )
     except OSError as exc:
-        raise ValueError("cancelled" if exc.winerror == 1223 else "permission_denied") from exc
+        raise ValueError(
+            "cancelled" if exc.winerror == 1223 else "permission_denied"
+        ) from exc
+
+
+def uninstall(step, authorize):
+    row = registration(step.identity)
+    if row is None or row.step("uninstall") != step:
+        raise ValueError("stale_target")
+    previous_entry = arp_present(step.identity)
+    proc = start_uninstall(step.identity, authorize)
     try:
         status = proc.wait(timeout=90)
     except subprocess.TimeoutExpired as exc:
@@ -94,7 +198,7 @@ def uninstall(step, authorize):
         raise ValueError("restart_required")
     if absent and not entry and status == 0:
         return "applied"
-    if absent or not entry:
+    if absent or (previous_entry and not entry):
         return "partial"
     if status in (1602, 1223):
         raise ValueError("cancelled")

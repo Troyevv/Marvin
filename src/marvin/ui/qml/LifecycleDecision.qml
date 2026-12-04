@@ -9,13 +9,14 @@ ColumnLayout {
     spacing: 12
     SectionTitle {
         Layout.fillWidth: true; glyph: "shield-check"
-        title: ({launch:"Запуск приложения",close:"Штатное закрытие окна",terminate:"Принудительное завершение",uninstall:"Удаление программы"})[decision.step.method] || ""
+        title: ({launch:"Запуск приложения",close:"Штатное закрытие приложения",terminate:"Принудительное завершение",uninstall:"Удаление программы"})[decision.step.method] || ""
     }
     Fact { Layout.fillWidth: true; label: decision.step.source || ""; value: [decision.step.name, decision.step.version].filter(Boolean).join(" · "); glyph: "crosshair" }
     Txt { Layout.fillWidth: true; visible: !!text; text: decision.step.executable || decision.step.publisher || ""; wrapMode: Text.WrapAnywhere }
-    Txt { Layout.fillWidth: true; visible: !!decision.step.pid; text: "PID " + (decision.step.pid || "") + " · запуск " + (decision.step.created_ticks ? new Date(Number(decision.step.created_ticks)/10000 - 11644473600000).toLocaleString(Qt.locale("ru_RU")) : "") }
+    Txt { Layout.fillWidth: true; visible: !!decision.step.pid; text: "PID " + (decision.step.pid || "") + " · запуск " + (decision.step.created_ticks ? new Date(Number(decision.step.created_ticks)/10000 - 11644473600000).toLocaleString(Qt.locale("ru_RU"), "dd.MM.yyyy HH:mm:ss") : "") }
     Notice {
         Layout.fillWidth: true
+        visible: decision.review
         warning: ["terminate","uninstall"].includes(decision.step.method)
         message: ({launch:"Программа откроется без параметров в текущем сеансе.",
             close:"Windows передаст запрос на закрытие. Приложение может предложить сохранить документ.",

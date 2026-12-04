@@ -1,4 +1,5 @@
 """MCP adapters for the same inventory and plan service used by the local panel."""
+
 import asyncio
 from typing import Annotated
 
@@ -9,14 +10,16 @@ from marvin.core.lifecycle_plan import Kind, Method
 from marvin.core.operations import Operation
 from marvin.mcp.probe import Key, READ, WRITE, Result, result
 
-from .lifecycle import Inventory
+from .lifecycle_inventory import Inventory
 
 
 def register(gateway, lifecycle):
     @gateway.guarded("system_inventory", annotations=READ)
     async def system_list_control_targets(
-        kind: Kind, query: Annotated[str, Field(max_length=128)] = "",
-        snapshot: Identifier | None = None, offset: Annotated[int, Field(ge=0, le=100000)] = 0,
+        kind: Kind,
+        query: Annotated[str, Field(max_length=128)] = "",
+        snapshot: Identifier | None = None,
+        offset: Annotated[int, Field(ge=0, le=100000)] = 0,
     ) -> Result[Inventory]:
         """Discover Windows processes or installed applications with their source, executable when known,
         and supported actions. Query matches name, PID or publisher. Omit snapshot to refresh. Reuse snapshot
@@ -30,10 +33,18 @@ def register(gateway, lifecycle):
             response.meta.limitations = data.limitations
         return response
 
-    @gateway.guarded("system_app_control", annotations=WRITE,
-                     conditions=(("always", "system_inventory", "additional"), ("always", "operations", "additional")))
+    @gateway.guarded(
+        "system_app_control",
+        annotations=WRITE,
+        conditions=(
+            ("always", "system_inventory", "additional"),
+            ("always", "operations", "additional"),
+        ),
+    )
     async def system_prepare_lifecycle(
-        target_id: Hash, method: Method, idempotency_key: Key,
+        target_id: Hash,
+        method: Method,
+        idempotency_key: Key,
     ) -> Result[Operation]:
         """Prepare one immutable plan for an action advertised by system_list_control_targets.
         Use its exact target_id. launch accepts no arguments. close requests ordinary window closure;
@@ -42,5 +53,7 @@ def register(gateway, lifecycle):
         Repeat the identical key and input to retrieve the original plan; changed input returns conflict.
         Missing or replaced identity returns stale_target; unavailable action returns unsupported. Poll operations_get.
         needs_review requires local inspection; a timed-out installer may still be running. Never retry automatically."""
-        operation = await asyncio.to_thread(lifecycle.prepare, idempotency_key, method, target_id)
+        operation = await asyncio.to_thread(
+            lifecycle.prepare, idempotency_key, method, target_id
+        )
         return result(operation, "operations")

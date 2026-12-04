@@ -60,6 +60,7 @@ class SystemDiagnostics(System):
         if self.jobs and self.probe:
             await asyncio.to_thread(self.jobs.cancel_provider, KIND)
             await asyncio.to_thread(self.jobs.cancel_provider, "system_disk_scan")
+            await self.lifecycle.stop()
             self.files.scope.select(None)
 
     async def deliver_observations(self):

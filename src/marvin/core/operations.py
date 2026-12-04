@@ -296,7 +296,7 @@ class Operations:
         op = self.get(oid)
         if op.plan.profile != self.profile:
             raise ValueError("permission_denied")
-        if not op.plan.reversible and isinstance(op.plan, LifecyclePlan):
+        if isinstance(op.plan, LifecyclePlan):
             raise ValueError("unsupported")
         if not isinstance(op.plan, Plan):
             provider = self.providers.get(op.plan.action)

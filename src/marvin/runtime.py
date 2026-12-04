@@ -524,8 +524,8 @@ class Management:
                 if service is None:
                     raise ValueError("source_unavailable")
                 if cmd.op == "system_control_targets":
-                    page = await service.page(cmd.kind, cmd.query, cmd.offset, cmd.snapshot)
-                    return page.model_dump(mode="json")
+                    page = await service.page(cmd.kind, cmd.query, cmd.offset, cmd.snapshot, panel=True)
+                    return page if isinstance(page, dict) else page.model_dump(mode="json")
                 plan = await asyncio.to_thread(service.prepare, cmd.key, cmd.method, cmd.target_id)
                 return {"id": plan.plan.operation_id}
             case "cleanup_targets":

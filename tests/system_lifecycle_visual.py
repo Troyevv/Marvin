@@ -1,0 +1,189 @@
+"""Render the production QML with synthetic Windows inventory in a disposable profile."""
+
+from pathlib import Path
+import sys
+import tempfile
+from unittest.mock import Mock, patch
+
+from PySide6.QtCore import QPointF, QTimer
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+
+from control_center_capture import visual_item
+from marvin.mcp.access import LocalAccess
+from marvin.system.lifecycle_inventory import target
+from marvin.ui.panel import RuntimePanel
+
+
+def inventory(kind):
+    if kind == "processes":
+        names = ["firefox", "swriter", "charmap", "explorer", "winver", "dwm"]
+        return [
+            target(
+                name=name + ".exe",
+                pid=4200 + i,
+                identity=f"{4200 + i}/134405683200000000",
+                created_ticks="134405683200000000",
+                source="Windows · Win32",
+                executable=path,
+                actions=["close", "terminate"] if control else [],
+                memory_bytes=mib * 1048576,
+            )
+            for i, (name, path, control, mib) in enumerate(
+                zip(
+                    names,
+                    [
+                        r"C:\Program Files\Mozilla Firefox\firefox.exe",
+                        r"C:\Program Files\LibreOffice\program\swriter.exe",
+                        r"C:\Windows\System32\charmap.exe",
+                        r"C:\Windows\explorer.exe",
+                        r"C:\Windows\System32\winver.exe",
+                        r"C:\Windows\System32\dwm.exe",
+                    ],
+                    [True, True, True, False, True, False],
+                    [574, 183, 16, 92, 9, 65],
+                    strict=True,
+                )
+            )
+        ]
+    return [
+        target(
+            name=name,
+            identity=name,
+            source=source,
+            version=version,
+            publisher=publisher,
+            actions=actions,
+        )
+        for name, source, version, publisher, actions in [
+            (
+                "Contour Studio",
+                "Windows Installer · пользователь",
+                "1.4.0",
+                "Contour",
+                ["uninstall"],
+            ),
+            ("Mozilla Firefox", "Windows · Program Files", None, None, ["launch"]),
+            ("Таблица символов", "Windows · System32", None, None, ["launch"]),
+            ("LibreOffice", "HKLM64", "26.2", "The Document Foundation", []),
+            (
+                "Microsoft.WindowsCalculator",
+                "appx",
+                "11.26",
+                "Microsoft Corporation",
+                [],
+            ),
+        ]
+    ]
+
+
+def capture(profile, dest):
+    app = QApplication([])
+    dest.mkdir(parents=True, exist_ok=True)
+    access = LocalAccess()
+    access.configure({"system_inventory", "system_app_control", "operations"})
+    scenario = "active"
+
+    def request(panel, op, fields=None, callback=None, **options):
+        if op == "system_control_targets":
+            rows = inventory(fields["kind"]) if scenario == "active" else []
+            data = dict(
+                snapshot="a" * 32,
+                observed_at="2026-12-04T06:00:00Z",
+                total=len(rows),
+                items=[r.model_dump() for r in rows],
+                limitations=[],
+            )
+            QTimer.singleShot(
+                0,
+                lambda: callback(
+                    data if scenario != "error" else {"error": "source_unavailable"}
+                ),
+            )
+
+    with (
+        tempfile.TemporaryDirectory() as tmp,
+        patch.object(RuntimePanel, "tick", lambda self: None),
+        patch.object(RuntimePanel, "request", request),
+    ):
+        panel = RuntimePanel(Mock(), access, Path(tmp), Mock(), Mock(), "")
+        try:
+            panel.preference("assistant", profile)
+            panel.preference("animations", False)
+            panel.display(
+                {
+                    "pid": 4201,
+                    "modules": [
+                        {"name": "system", "state": "running", "builtin": True}
+                    ],
+                }
+            )
+            panel.update_metrics(
+                {
+                    "cpu": 18,
+                    "series": [
+                        {"cpu": v, "x": i / 5}
+                        for i, v in enumerate((9, 12, 16, 14, 22, 18))
+                    ],
+                }
+            )
+            window = panel.window
+            window.show()
+            window.resize(1920, 1080)
+            window.go("modules", "system", 2)
+            detail = visual_item(window, "moduleDetail")
+
+            def shot(window, name):
+                QTest.qWait(170)
+                image = window.grabWindow()
+                assert not image.isNull()
+                assert image.save(str(dest / f"{profile}-{name}.webp"), "WEBP", 85)
+
+            for tab, name in [(2, "processes"), (5, "applications")]:
+                detail.setProperty("tab", tab)
+                QTest.qWait(180)
+                page = visual_item(window, "lifecyclePage")
+                assert page.property("page")["total"] > 0
+                shot(window, name)
+            for scenario in ("empty", "error"):
+                page.reset()
+                shot(window, scenario)
+            scenario = "active"
+            detail.setProperty("tab", 2)
+            window.resize(470, 350)
+            QTest.qWait(180)
+            page = visual_item(window, "lifecyclePage")
+            scroll = visual_item(window, "pageScroll")
+            scroll.setProperty(
+                "contentY",
+                page.mapToItem(scroll.property("contentItem"), QPointF()).y(),
+            )
+            shot(window, "minimum")
+            step = inventory("processes")[0].step("terminate").model_dump()
+            op = dict(
+                kind="plan",
+                plan=dict(
+                    action="application_lifecycle",
+                    steps=[step],
+                    expires=1796369999,
+                    operation_id="1" * 32,
+                    reversible=False,
+                ),
+                digest="a" * 64,
+                state="awaiting_approval",
+                steps=["pending"],
+            )
+            panel.set_dialog(op)
+            shot(panel.consent, "approval")
+            panel.set_dialog({})
+            panel.set_dialog(
+                dict(op, kind="result", state="succeeded", steps=["applied"])
+            )
+            shot(panel.consent, "result")
+        finally:
+            panel.close()
+            app.processEvents()
+
+
+if __name__ == "__main__":
+    capture(sys.argv[1], Path(sys.argv[2]))

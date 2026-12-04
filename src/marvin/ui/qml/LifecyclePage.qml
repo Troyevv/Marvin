@@ -8,6 +8,11 @@ ColumnLayout {
     required property bool processes
     required property bool running
     readonly property string kind: processes ? "processes" : "applications"
+    function origin(source) {
+        return ({HKCU32:"Пользователь · 32 бит", HKCU64:"Пользователь · 64 бит",
+                 HKLM32:"Компьютер · 32 бита", HKLM64:"Компьютер · 64 бита",
+                 appx:"Пакет AppX"})[source] || source || ""
+    }
     function grant(name) { return panel.grants.some(g => g.name === name && g.enabled) }
     readonly property bool readable: running && grant("system_inventory")
     readonly property bool controls: grant("operations") && grant("system_app_control")
@@ -24,7 +29,16 @@ ColumnLayout {
         offset = position
         ticket = panel.systemTargets(kind, search.text, offset, fresh ? "" : page.snapshot || "")
     }
+    Timer {
+        id: poll
+        property string snapshot: ""
+        interval: 400
+        onTriggered: if (view.readable && view.visible) {
+            view.ticket = panel.systemTargets(view.kind, search.text, view.offset, snapshot)
+        }
+    }
     function reset() {
+        poll.stop()
         ticket = ""; page = ({}); selected = 0; offset = 0
         if (readable) loadPage(0, true)
     }
@@ -35,7 +49,11 @@ ColumnLayout {
         target: panel
         function onSystemTargetsReady(key, result) {
             if (key !== view.ticket || !view.readable) return
-            view.ticket = ""; view.selected = 0; view.page = result
+            if (result.collecting) {
+                poll.snapshot = result.collecting; poll.restart()
+            } else {
+                view.ticket = ""; view.selected = 0; view.page = result
+            }
         }
     }
     spacing: 14
@@ -122,7 +140,7 @@ ColumnLayout {
                         }
                         ColumnLayout {
                             Layout.maximumWidth: item.width * .37
-                            Txt { Layout.fillWidth: true; horizontalAlignment: Text.AlignRight; text: view.processes ? (item.modelData.memory_bytes == null ? "—" : (item.modelData.memory_bytes / 1048576).toFixed(1) + " МиБ") : item.modelData.source; size: 13; color: Theme.muted; maximumLineCount: 1; elide: Text.ElideRight }
+                            Txt { Layout.fillWidth: true; horizontalAlignment: Text.AlignRight; text: view.processes ? (item.modelData.memory_bytes == null ? "—" : (item.modelData.memory_bytes / 1048576).toLocaleString(Qt.locale("ru_RU"), "f", 1) + " МиБ") : view.origin(item.modelData.source); size: 13; color: Theme.muted; maximumLineCount: 1; elide: Text.ElideRight }
                             Bar { visible: view.processes && item.modelData.memory_bytes != null; Layout.alignment: Qt.AlignRight; Layout.preferredWidth: 62; implicitHeight: 3; value: 100 * (item.modelData.memory_bytes || 0) / view.peak; ink: view.ink }
                         }
                     }
@@ -147,7 +165,7 @@ ColumnLayout {
                 Txt { text: view.processes ? "Выбранный процесс" : "Выбранная программа"; color: view.ink; size: 13; Layout.fillWidth: true }
             }
             Txt { Layout.fillWidth: true; text: view.row.name || ""; size: 21; strong: true }
-            Txt { Layout.fillWidth: true; text: [view.row.source, view.row.version, view.row.pid ? "PID " + view.row.pid : ""].filter(Boolean).join("  ·  "); color: Theme.muted; size: 13 }
+            Txt { Layout.fillWidth: true; text: [view.origin(view.row.source), view.row.version, view.row.pid ? "PID " + view.row.pid : ""].filter(Boolean).join("  ·  "); color: Theme.muted; size: 13 }
             Txt { Layout.fillWidth: true; visible: !!text; text: view.row.executable || view.row.publisher || ""; wrapMode: Text.WrapAnywhere; size: 14 }
             Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.border }
             Txt {
@@ -163,7 +181,7 @@ ColumnLayout {
                     MarvinButton {
                         required property string modelData
                         enabled: view.controls && !view.ticket
-                        text: ({launch:"Запустить", close:"Закрыть окно", terminate:"Завершить принудительно", uninstall:"Удалить программу"})[modelData]
+                        text: ({launch:"Запустить", close:"Закрыть приложение", terminate:"Завершить принудительно", uninstall:"Удалить программу"})[modelData]
                         variant: ["terminate","uninstall"].includes(modelData) ? "danger" : "primary"
                         onClicked: panel.systemPlan(view.row.target_id, modelData)
                     }

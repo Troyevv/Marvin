@@ -3,7 +3,7 @@ param([Parameter(Mandatory)][string]$Python, [switch]$VolumeScan)
 $ErrorActionPreference = 'Stop'
 $work = Join-Path $env:RUNNER_TEMP ('r31-' + [guid]::NewGuid().ToString('N'))
 New-Item -Type Directory $work | Out-Null
-Copy-Item tests/test_system_diagnostics.py, tests/test_system_files.py $work
+Copy-Item tests/test_system_diagnostics.py, tests/test_system_files.py, tests/test_system_lifecycle.py $work
 $aliasRoot = Join-Path ([IO.Path]::GetPathRoot($env:SystemRoot)) ('marvin-r32-fixture-' + [guid]::NewGuid().ToString('N'))
 New-Item -Type Directory $aliasRoot | Out-Null
 $pattern = 'test_system*.py'
@@ -16,6 +16,7 @@ if ($VolumeScan) {
 $log = Join-Path $work 'native.log'
 $script = Join-Path $work 'smoke.ps1'
 @"
+`$env:MARVIN_TEST_LIFECYCLE = '1'
 `$env:MARVIN_REQUIRE_STANDARD_DIAGNOSTICS = '1'
 `$env:PYTHONUTF8 = '1'
 `$env:TEMP = '$work'

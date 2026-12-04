@@ -146,7 +146,7 @@ Window {
                     sourceComponent: LifecycleDecision { operation: dialog.d }
                 }
                 OperationView {
-                    visible: dialog.operation && dialog.plan.action === "set_probe_dword"
+                    visible: dialog.operation && !["file_changes", "application_lifecycle"].includes(dialog.plan.action)
                     operation: visible ? dialog.d : ({})
                     Layout.fillWidth: true
                 }
@@ -406,7 +406,7 @@ Window {
                 onClicked: panel.copyResponse(dialog.d)
             }
             MarvinButton {
-                visible: dialog.kind === "result" && (dialog.d.steps || []).includes("applied") && !dialog.rollback && dialog.plan.reversible
+                visible: dialog.kind === "result" && (dialog.d.steps || []).includes("applied") && !dialog.rollback && !!dialog.plan.reversible
                 text: "Подготовить откат"
                 enabled: !panel.action
                 onClicked: panel.rollback(dialog.plan.operation_id)

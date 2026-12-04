@@ -773,7 +773,7 @@ class RuntimePanel(QObject):
     def systemPlan(self, target, method):
         if "system-plan" not in self.pending:
             self.request("system_lifecycle_plan", dict(target_id=target, method=method, key=uuid4().hex),
-                         lambda _: self.tick(), key="system-plan", trusted=True)
+                         lambda result: self.reviewPlan(result["id"]), key="system-plan", trusted=True)
 
     @Slot(int)
     def cleanupPage(self, offset):
