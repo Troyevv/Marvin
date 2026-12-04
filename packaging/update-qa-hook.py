@@ -35,6 +35,15 @@ def attach():
         return httpx.Response(200, stream=Body(lab / tag / name))
     service.client = lambda: httpx.Client(transport=httpx.MockTransport(fixture))
     original = RuntimePanel.display
+
+    def confirm_button(item):
+        if item.objectName() == "confirmMarvinUpdate" and item.isVisible():
+            return item
+        for child in item.childItems():
+            found = confirm_button(child)
+            if found is not None:
+                return found
+
     def display(self, data):
         original(self, data)
         update = data.get("updates", {})
@@ -48,6 +57,36 @@ def attach():
             return
         action = command.read_text()
         if action == "confirming":
+            return
+        if action.startswith(("compact ", "activate ")):
+            # Use the current item and signed offer after each asynchronous layout
+            # change. A periodic release check temporarily clears the offer.
+            step, checksum = action.split(" ", 1)
+            if phase == "checking":
+                return
+            if phase != "available" or checksum != update.get("consent"):
+                (evidence / "consent-error.txt").write_text("The signed offer changed before the click")
+                return
+            button = confirm_button(self.window.contentItem())
+            if button is None or not button.isEnabled():
+                return
+            if step == "activate":
+                button.click()
+                command.unlink()
+                return
+            command.write_text("confirming")
+            parent = button.parentItem()
+            while parent is not None:
+                if parent.property("contentHeight") is not None and parent.property("contentY") is not None:
+                    center = button.mapToItem(parent, QPointF(0, button.height()/2))
+                    parent.setProperty("contentY", min(max(0, parent.property("contentHeight") - parent.height()),
+                                                       max(0, parent.property("contentY") + center.y() - parent.height()/2)))
+                parent = parent.parentItem()
+            def finish():
+                self.window.grabWindow().save(str(evidence / (self.prefs.assistant + "-compact.png")))
+                self.window.resize(1920, 1080)
+                command.write_text("activate " + checksum)
+            QTimer.singleShot(200, finish)
             return
         if action.startswith("history-"):
             _, scope, theme = action.split("-")
@@ -81,14 +120,7 @@ def attach():
             command.unlink()
             self.updateAction("check", "")
         elif action == "confirm" and update.get("phase") == "available":
-            def visible(item):
-                if item.objectName() == "confirmMarvinUpdate" and item.isVisible():
-                    return item
-                for child in item.childItems():
-                    found = visible(child)
-                    if found is not None:
-                        return found
-            button = visible(self.window.contentItem())
+            button = confirm_button(self.window.contentItem())
             if button is not None and button.isEnabled():
                 command.write_text("confirming")
                 (evidence / "offer.json").write_text(json.dumps(update, ensure_ascii=False), encoding="utf-8")
@@ -100,33 +132,7 @@ def attach():
                 def confirm():
                     self.window.grabWindow().save(str(evidence / (theme + "-offer.png")))
                     self.window.resize(470, 350)
-                    def compact():
-                        button = visible(self.window.contentItem())
-                        if button is None:
-                            (evidence / "consent-error.txt").write_text("The compact layout lost the visible update button")
-                            return
-                        parent = button.parentItem()
-                        while parent is not None:
-                            if parent.property("contentHeight") is not None and parent.property("contentY") is not None:
-                                center = button.mapToItem(parent, QPointF(0, button.height()/2))
-                                parent.setProperty("contentY", min(max(0, parent.property("contentHeight") - parent.height()),
-                                                                   max(0, parent.property("contentY") + center.y() - parent.height()/2)))
-                            parent = parent.parentItem()
-                        QTimer.singleShot(200, finish)
-                    QTimer.singleShot(250, compact)
-                def finish():
-                    self.window.grabWindow().save(str(evidence / (theme + "-compact.png")))
-                    self.window.resize(1920, 1080)
-                    QTimer.singleShot(500, click)
-                def click():
-                    # Theme and geometry changes can replace the original QML item.
-                    # Acknowledge the same real activation the local user would make.
-                    button = visible(self.window.contentItem())
-                    if button is None or not button.isEnabled():
-                        (evidence / "consent-error.txt").write_text("The current layout has no enabled update button")
-                        return
-                    button.click()
-                    command.unlink()
+                    command.write_text("compact " + update["consent"])
                 QTimer.singleShot(800, confirm)
     RuntimePanel.display = display
 

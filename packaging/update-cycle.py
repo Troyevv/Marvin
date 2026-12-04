@@ -228,12 +228,16 @@ def main():
                     db.execute("""INSERT INTO jobs (id,owner,kind,params,state,created,updated)
                                   VALUES ('qa-active','user','qa-active','{}','running',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)""")
             control.write_text("confirm")
-            def consent_delivered():
+            def consent_accepted():
                 failure = evidence / "consent-error.txt"
                 if failure.is_file():
                     raise AssertionError(failure.read_text())
-                return not control.exists()
-            wait("local consent button activation", consent_delivered)
+                if control.exists():
+                    return False
+                panel = status()["updates"]
+                return (panel["target"] == candidate and panel["consent"] == checksum
+                        and panel["phase"] in {"download", "prepare", "waiting"})
+            wait("runtime accepted the signed package " + candidate, consent_accepted, 60)
             if candidate == stable:
                 wait("active task drains before install", lambda: "qa-active" in status()["updates"]["message"])
                 assert not tx.JOURNAL.exists() and tx.current_version() == initial_version
@@ -296,6 +300,8 @@ def main():
             assert not (tx.PROFILE / "backups/manual/keep").exists()
             print(candidate, tx.read(tx.WORK / "result.json"), flush=True)
         assert (lab / "profile-gap-continue").exists() and (lab / "partial-install-continue").exists()
+        assert tx.current_version() == final
+        assert tx.read(tx.WORK / "installed.json")["sha256"] == checksum
         assert len(list(tx.WORK.glob("*/profile"))) == 1
         (evidence / "cycle.json").write_text(json.dumps(dict(installed=initial_version, updated=stable,
                                                               automatic_rollback=broken, interrupted_rollback=interrupted, restored=stable, next_update=tx.current_version())))
