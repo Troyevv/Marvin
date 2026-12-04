@@ -1,47 +1,55 @@
 name: R1.8 Windows acceptance
-on: [pull_request, workflow_dispatch]
+run-name: PR 80 · Windows 11 foreground process attribution
+on: workflow_dispatch
 permissions:
   contents: read
+  actions: read
 jobs:
-  package:
-    runs-on: windows-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - uses: astral-sh/setup-uv@v7
-      - name: Build and start the portable Windows distribution
-        shell: pwsh
-        run: ./packaging/windows-acceptance.ps1
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Marvin-R1.8-Windows-x64
-          path: ${{ runner.temp }}/Marvin-R1.8-Windows-x64.zip
-          compression-level: 0
-  windows11:
-    needs: package
+  trace:
     runs-on: windows-11-arm
-    timeout-minutes: 15
+    timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/download-artifact@v4
         with:
+          github-token: ${{ github.token }}
+          run-id: 47234579121
           name: Marvin-R1.8-Windows-x64
-      - name: Record the x64 app on the Windows 11 Explorer desktop
+      - name: Record desktop and Windows process ancestry
         shell: pwsh
         run: |
-          $ErrorActionPreference = "Stop"
-          $PSNativeCommandUseErrorActionPreference = $true
-          $app = Join-Path $env:RUNNER_TEMP 'acceptance-x64'
-          New-Item -ItemType Directory -Path $app
+          $app = Join-Path $env:RUNNER_TEMP acceptance-x64
+          $out = Join-Path $env:RUNNER_TEMP trace-evidence
+          New-Item -ItemType Directory -Path $app,$out | Out-Null
           tar.exe -xf Marvin-R1.8-Windows-x64.zip -C $app
-          $python = Join-Path $app 'python/python.exe'
-          & $python -I "$app/recording/windows_frame_evidence.py" "$env:RUNNER_TEMP/window-evidence"
-      - if: always()
-        uses: actions/upload-artifact@v4
+          $source = 'MarvinQAProcessStarts'
+          Register-CimIndicationEvent -Query 'SELECT * FROM Win32_ProcessStartTrace' -SourceIdentifier $source | Out-Null
+          $processes = [Collections.Generic.List[object]]::new()
+          foreach ($p in Get-CimInstance Win32_Process) {
+              $processes.Add([pscustomobject]@{name=$p.Name; id=$p.ProcessId; parent=$p.ParentProcessId; at=$p.CreationDate.ToUniversalTime().ToString('o')})
+          }
+          try {
+              & "$app/python/python.exe" -I "$app/recording/windows_frame_evidence.py" $out
+              $recorderCode = $LASTEXITCODE
+          } finally {
+              foreach ($event in Get-Event -SourceIdentifier $source -ErrorAction SilentlyContinue) {
+                  $p = $event.SourceEventArgs.NewEvent
+                  $processes.Add([pscustomobject]@{name=$p.ProcessName; id=$p.ProcessID; parent=$p.ParentProcessID; at=[datetime]::FromFileTimeUtc([long]$p.TIME_CREATED).ToString('o')})
+              }
+              $processes | ConvertTo-Json | Set-Content "$out/processes.json"
+              foreach ($item in $processes | Where-Object name -in 'wsl.exe','wslhost.exe') {
+                  $chain = @()
+                  $p = $item
+                  while ($p -and $chain.Count -lt 14) {
+                      $chain += "$($p.name)[$($p.id)]"
+                      $p = $processes | Where-Object { $_.id -eq $p.parent -and $_.at -le $p.at } | Sort-Object at -Descending | Select-Object -First 1
+                  }
+                  Write-Host "WSL process ancestry: $($chain -join ' <- ')"
+              }
+              Unregister-Event -SourceIdentifier $source
+          }
+          exit $recorderCode
+      - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: Windows-11-window-behaviour
-          path: ${{ runner.temp }}/window-evidence
+          name: Windows-11-foreground-trace
+          path: ${{ runner.temp }}/trace-evidence
