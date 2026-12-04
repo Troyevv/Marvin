@@ -60,15 +60,23 @@ class Lifecycle:
         with self.lock:
             self.snapshots.clear()
 
+    def pending(self, kind, epoch):
+        read = self.reads.get(kind)
+        if not read or read[2].done() or read[1] != epoch:
+            identifier = uuid4().hex
+            task = asyncio.create_task(self.collect(kind, identifier, epoch))
+            task.add_done_callback(lambda t: None if t.cancelled() else t.exception())
+            read = self.reads[kind] = (identifier, epoch, task)
+        return read
+
+    async def refresh(self, kind):
+        await self.pending(kind,self.check())[2]
+
     async def page(self, kind, query="", offset=0, snapshot=None, *, panel=False):
         epoch = self.check()
         read = self.reads.get(kind)
-        if snapshot is None and (not read or read[2].done() or read[1] != epoch):
-            identifier = uuid4().hex
-            task = asyncio.create_task(self.collect(kind, identifier, epoch))
-            # The panel may leave the tab before retrieving a failed native read.
-            task.add_done_callback(lambda t: None if t.cancelled() else t.exception())
-            read = self.reads[kind] = (identifier, epoch, task)
+        if snapshot is None:
+            read = self.pending(kind,epoch)
         if read and read[1] == epoch and snapshot in (None, read[0]):
             identifier, _, task = read
             if panel and not task.done():

@@ -3,11 +3,11 @@ param([Parameter(Mandatory)][string]$Python, [switch]$VolumeScan)
 $ErrorActionPreference = 'Stop'
 $work = Join-Path $env:RUNNER_TEMP ('r31-' + [guid]::NewGuid().ToString('N'))
 New-Item -Type Directory $work | Out-Null
-Copy-Item tests/test_system_diagnostics.py, tests/test_system_files.py, tests/test_system_lifecycle.py, tests/test_system_journal.py, tests/test_system_index.py $work
+Copy-Item tests/test_system_diagnostics.py, tests/test_system_files.py, tests/test_system_lifecycle.py, tests/test_system_journal.py, tests/test_system_index.py, tests/test_system_scan_cost.py $work
 $aliasRoot = Join-Path ([IO.Path]::GetPathRoot($env:SystemRoot)) ('marvin-r32-fixture-' + [guid]::NewGuid().ToString('N'))
 New-Item -Type Directory $aliasRoot | Out-Null
 $pattern = 'test_system*.py'
-$waitMs = 300000
+$waitMs = 540000
 if ($VolumeScan) {
     Copy-Item tests/system_volume_acceptance.py $work
     $pattern = 'system_volume_acceptance.py'

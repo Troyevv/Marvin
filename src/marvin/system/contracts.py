@@ -219,6 +219,11 @@ class VolumeFacts(Facts):
     capacity_bytes: int
 
 
+class FreeSpaceDropFacts(VolumeFacts):
+    lost_bytes: int = Field(gt=0)
+    interval_seconds: float = Field(gt=0)
+
+
 class ResourceFacts(Facts):
     metric: Literal["cpu_percent", "ram_percent", "gpu_temperature_c", "memory_growth_mib_s"]
     value: float

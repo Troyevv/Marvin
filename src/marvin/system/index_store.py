@@ -1,6 +1,7 @@
 """Disposable, bounded index database. Actions never consume these rows as approvals."""
 
-import os
+import json
+from collections import Counter
 from pathlib import Path
 import time
 
@@ -128,7 +129,7 @@ def discard(db, scope, path, history):
             stack.extend(
                 r[0]
                 for r in db.execute(
-                    "SELECT path FROM nodes WHERE scope=? AND parent=?",
+                    "SELECT path FROM nodes INDEXED BY children WHERE scope=? AND parent=?",
                     (scope, current),
                 )
             )
@@ -139,52 +140,91 @@ def discard(db, scope, path, history):
     db.execute("DELETE FROM folders WHERE scope=? AND bytes<=0", (scope,))
 
 
-def update(db, scope, parent, rows, generation, deep, history):
-    delta = 0
-    for (
-        name,
-        fid,
-        directory,
-        size,
-        allocated,
-        modified,
-        created,
-        category,
-        temp,
-    ) in rows:
-        path = str(Path(parent) / name)
-        old = db.execute(
-            "SELECT fid,directory,bytes,allocated,modified,created,category,temp FROM nodes WHERE scope=? AND path=?",
-            (scope, path),
-        ).fetchone()
-        facts = (fid, directory, size, allocated, modified, created, category, temp)
-        if old is not None and tuple(old) == facts:
-            db.execute(
-                "UPDATE nodes SET seen=? WHERE scope=? AND path=?",
-                (generation, scope, path),
-            )
-            if directory and deep:
-                queue(db, scope, path, True)
+def refresh_link_sizes(db, grants, token, folder, batch, history, measure):
+    # One indexed lookup per batch finds only identities shared by different names.
+    counts = Counter(r[1] for r in batch if not r[2])
+    if not counts:
+        return
+    locations = {}
+    for fid, path in db.execute(
+        "SELECT fid,path FROM nodes WHERE scope=? AND fid IN (SELECT value FROM json_each(?))",
+        (token, json.dumps(list(counts))),
+    ):
+        locations.setdefault(fid, set()).add(path)
+    measured = {}
+    for i, row in enumerate(batch):
+        name, fid, directory = row[:3]
+        path = str(Path(folder) / name)
+        if directory or (
+            counts[fid] < 2 and not locations.get(fid, set()).difference({path})
+        ):
             continue
-        if old is not None:
-            if old["directory"]:
-                if not directory or old["fid"] != fid:
-                    discard(db, scope, path, history)
-                else:
-                    db.execute(
-                        "DELETE FROM nodes WHERE scope=? AND path=?", (scope, path)
-                    )
-            else:
-                delta -= old["bytes"]
-                db.execute("DELETE FROM nodes WHERE scope=? AND path=?", (scope, path))
-        db.execute(
-            "INSERT INTO nodes VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-            (scope, path, parent, *facts, generation),
+        if fid not in measured:
+            try:
+                size, allocated = measure(grants, token, path, fid)
+            except (OSError, ValueError):
+                continue
+            measured[fid] = size, allocated
+            for other, parent, previous, category in db.execute(
+                "SELECT path,parent,bytes,category FROM nodes WHERE scope=? AND fid=? AND bytes!=?",
+                (token, fid, size),
+            ).fetchall():
+                delta = size - previous
+                db.execute(
+                    "UPDATE totals SET bytes=bytes+? WHERE scope=? AND category=?",
+                    (delta, token, category),
+                )
+                folder_delta(db, token, parent, delta, history)
+            db.execute(
+                "UPDATE nodes SET bytes=?,allocated=? WHERE scope=? AND fid=? AND (bytes!=? OR allocated IS NOT ?)",
+                (size, allocated, token, fid, size, allocated),
+            )
+            db.execute(
+                "UPDATE objects SET allocated=? WHERE scope=? AND fid=? AND allocated IS NOT ?",
+                (allocated, token, fid, allocated),
+            )
+        batch[i] = (*row[:3], *measured[fid], *row[5:])
+
+
+def update(db, scope, parent, rows, generation, deep, history):
+    paths = [str(Path(parent) / r[0]) for r in rows]
+    old = {
+        r["path"]: r
+        for r in db.execute(
+            """SELECT path,fid,directory,bytes,allocated,modified,created,category,temp FROM nodes
+           WHERE scope=? AND path IN (SELECT value FROM json_each(?))""",
+            (scope, json.dumps(paths)),
         )
+    }
+    inserts, seen, pending = [], [], []
+    delta = 0
+    for path, row in zip(paths, rows):
+        _, fid, directory, size, *_ = row
+        facts = row[1:]
+        previous = old.get(path)
+        if previous is not None and tuple(previous)[1:] == facts:
+            seen.append((generation, scope, path))
+            if directory and deep:
+                pending.append((scope, path, True))
+            continue
+        if previous is not None:
+            if previous["directory"] and (not directory or previous["fid"] != fid):
+                discard(db, scope, path, history)
+            else:
+                delta -= previous["bytes"]
+                db.execute("DELETE FROM nodes WHERE scope=? AND path=?", (scope, path))
+        inserts.append((scope, path, parent, *facts, generation))
         if directory:
-            queue(db, scope, path)
+            pending.append((scope, path, deep))
         else:
             delta += size
+    db.executemany("UPDATE nodes SET seen=? WHERE scope=? AND path=?", seen)
+    db.executemany("INSERT INTO nodes VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", inserts)
+    db.executemany(
+        """INSERT INTO pending(scope,path,deep) VALUES(?,?,?)
+                   ON CONFLICT(scope,path) DO UPDATE SET serial=serial+1,deep=max(deep,excluded.deep)""",
+        pending,
+    )
     folder_delta(db, scope, parent, delta, history)
     db.execute(
         "UPDATE roots SET processed=processed+? WHERE scope=?", (len(rows), scope)

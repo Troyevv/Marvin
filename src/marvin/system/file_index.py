@@ -14,7 +14,7 @@ import time
 
 import pysqlite3 as sql
 from . import index_store as store, ntfs_journal as usn
-from .directory_metadata import records
+from .directory_metadata import link_sizes, records
 from .directory_watch import DirectoryWatch
 
 
@@ -173,6 +173,19 @@ class FileIndex:
                 with filesystem_errors():
                     self.reconcile(db, token, "usn", usn.tail(root))
                 return False
+            except OSError as exc:
+                if getattr(exc, "winerror", None) not in (1, 5, 50, 87, 1178, 1179):
+                    raise
+                try:
+                    with filesystem_errors():
+                        watcher = DirectoryWatch(root)
+                except (OSError, ValueError):
+                    watcher = None
+                self.opened[token] = watcher
+                self.reconcile(
+                    db, token, "directory_changes" if watcher else "reconcile"
+                )
+                return False
             if ids:
                 joined = db.execute(
                     """SELECT DISTINCT parent,path,directory FROM nodes
@@ -225,7 +238,8 @@ class FileIndex:
             return False
         now = time.monotonic()
         if now - self.checked.get(token, 0) >= 2:
-            caught = self.hints(db, token, root, row)
+            with self.scope.pinned(".", token, directory=True):
+                caught = self.hints(db, token, root, row)
             if caught:
                 self.checked[token] = now
             else:
@@ -233,7 +247,7 @@ class FileIndex:
                 return True
         if token not in self.readers:
             work = db.execute(
-                "SELECT path,serial,deep FROM pending WHERE scope=? ORDER BY rowid LIMIT 1",
+                "SELECT path,serial,deep FROM pending WHERE scope=? ORDER BY path LIMIT 1",
                 (token,),
             ).fetchone()
             if not work:
@@ -263,6 +277,7 @@ class FileIndex:
                     self.trended[token] = hour
                 if (
                     row["mechanism"] == "reconcile"
+                    and row["state"] == "ready"
                     and time.time() - (row["updated"] or 0) > 300
                 ):
                     self.reconcile(db, token, "reconcile")
@@ -284,7 +299,8 @@ class FileIndex:
                 raise
             # A formerly visible directory may now forbid listing. Withdraw its rows.
             for (child,) in db.execute(
-                "SELECT path FROM nodes WHERE scope=? AND parent=?", (token, folder)
+                "SELECT path FROM nodes INDEXED BY children WHERE scope=? AND parent=?",
+                (token, folder),
             ).fetchall():
                 store.discard(db, token, child, False)
             db.execute(
@@ -294,11 +310,15 @@ class FileIndex:
             return True
         self.permit(token, epoch)
         historical = row["updated"] is not None
+        if os.name == "nt" and batch:
+            store.refresh_link_sizes(
+                db, self.scope, token, folder, batch, historical, link_sizes
+            )
         store.update(db, token, folder, batch, generation, deep, historical)
         if len(batch) < 256:
             self.close_reader(token)
             for (child,) in db.execute(
-                "SELECT path FROM nodes WHERE scope=? AND parent=? AND seen!=?",
+                "SELECT path FROM nodes INDEXED BY children WHERE scope=? AND parent=? AND seen!=?",
                 (token, folder, generation),
             ).fetchall():
                 store.discard(db, token, child, historical)
@@ -394,7 +414,15 @@ class FileIndex:
                             epoch = self.permit(token)
                             root, _ = self.scope.current(token)
                             with db:
-                                active = self.advance(db, token, root, epoch)
+                                deadline = time.monotonic() + 0.045
+                                for _ in range(16):
+                                    active = self.advance(db, token, root, epoch)
+                                    if (
+                                        not active
+                                        or self.wake.is_set()
+                                        or time.monotonic() >= deadline
+                                    ):
+                                        break
                                 self.permit(token, epoch)
                             self.validated[token] = epoch
                             if active:
@@ -406,6 +434,11 @@ class FileIndex:
                                 )
                         except (OSError, ValueError, sql.DatabaseError) as exc:
                             self.detach(token)
+                            if isinstance(exc, (ValueError, OSError)):
+                                with suppress(ValueError, OSError):
+                                    self.permit(token)
+                                    if self.scope.reconnect(token):
+                                        continue
                             if self.is_corrupt(exc):
                                 db.close()
                                 db = None

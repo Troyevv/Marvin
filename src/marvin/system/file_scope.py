@@ -21,6 +21,7 @@ class SavedScope(Model):
     path: str
     device: int
     inode: int
+    volume_guid: str | None = None
 
 
 class SavedScopes(Model):
@@ -131,6 +132,19 @@ def directory_lock(path):
         h.Close()
 
 
+def volume_guid(path):
+    if os.name != "nt":
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    api = ctypes.WinDLL("kernel32", use_last_error=True)
+    name = ctypes.create_unicode_buffer(128)
+    query = api.GetVolumeNameForVolumeMountPointW
+    query.argtypes = [wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.DWORD]
+    return name.value if query(str(path.anchor), name, len(name)) else None
+
+
 class FileScope:
     def __init__(self, profile, *, persist=False):
         self.lock = threading.RLock()
@@ -138,6 +152,7 @@ class FileScope:
         self.selection = None
         self.identity = None
         self.entries = {}
+        self.volumes = {}
         self.settings = Path(profile) / "file-scopes.json" if persist else None
         self.protected = {
             Path(profile).resolve(),
@@ -176,6 +191,7 @@ class FileScope:
                     not p.is_absolute() or ".." in p.parts for p, _ in entries.values()
                 ):
                     raise ValueError("invalid_scope_file")
+                self.volumes = {e.id: e.volume_guid for e in saved.scopes if e.volume_guid}
                 self.entries = entries
                 self._default(saved.default)
             except (OSError, ValueError):
@@ -199,12 +215,13 @@ class FileScope:
                 version=1,
                 default=default,
                 scopes=[
-                    dict(id=k, path=str(p), device=identity[0], inode=identity[1])
+                    dict(id=k, path=str(p), device=identity[0], inode=identity[1], volume_guid=self.volumes.get(k))
                     for k, (p, identity) in entries.items()
                 ],
             )
             atomic_write(self.settings, json.dumps(data).encode())
         self.entries = entries
+        self.volumes = {key: value for key, value in self.volumes.items() if key in entries}
         self._default(default)
 
     def list(self):
@@ -294,6 +311,7 @@ class FileScope:
         root = actual
         with directory_lock(root):
             st = root.stat()
+            guid = volume_guid(root)
         if self.blocked(root) or any(
             self.profile_directory(p) for p in directories(root)
         ):
@@ -313,7 +331,44 @@ class FileScope:
                 raise ValueError("size_limit")
             token = uuid4().hex
             entries[token] = (root, identity)
+        if guid:
+            self.volumes[token] = guid
         return token
+
+    def reconnect(self, token):
+        # Called on disconnection only. Reattach the same directory on the same
+        # volume. A drive letter alone is never sufficient to move a grant.
+        with self.lock:
+            old, token = self.current(token)
+            guid = self.volumes.get(token)
+            if not guid or volume_guid(old) == guid or os.name != "nt":
+                return False
+            import win32api
+
+            for mount in win32api.GetLogicalDriveStrings().split(chr(0)):
+                if not mount:
+                    continue
+                new = Path(mount).joinpath(*old.parts[1:])
+                if volume_guid(new) != guid:
+                    continue
+                try:
+                    local_path(new)
+                    with ExitStack() as stack:
+                        stack.enter_context(filesystem_errors())
+                        for part in directories(new):
+                            stack.enter_context(directory_lock(part))
+                            if self.blocked(part) or self.profile_directory(part):
+                                raise ValueError("permission_denied")
+                        info = new.stat()
+                        if (info.st_dev, info.st_ino) != self.identity_for(token):
+                            continue
+                        entries = self.entries.copy()
+                        entries[token] = new, self.identity_for(token)
+                        self._save(entries, self.selection)
+                        return True
+                except (OSError,ValueError):
+                    continue
+            return False
 
     def current(self, token=None):
         with self.lock:

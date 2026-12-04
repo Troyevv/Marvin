@@ -41,6 +41,35 @@ def allocated_special(path, fid):
         return None
 
 
+def link_sizes(scope, token, relative, fid):
+    """NTFS directory entries for *other* hard links can retain obsolete sizes."""
+    import ctypes as c
+    from ctypes import wintypes as w
+    import win32file
+
+    with scope.pinned(relative, token) as path:
+        h = win32file.CreateFile(str(path), 0x80, 3, None, 3, 0x00200000, None)
+        try:
+            require_normalized_handle(h, path)
+            attrs, *_, high, low = win32file.GetFileInformationByHandle(h)
+            if attrs & (0x10 | 0x400) or (
+                (high & 0xFFFFFFFF) << 32 | (low & 0xFFFFFFFF)
+            ) != int(fid):
+                raise ValueError("stale_target")
+            api = c.WinDLL("kernel32", use_last_error=True)
+            data = c.create_string_buffer(24)
+            if not api.GetFileInformationByHandleEx(
+                w.HANDLE(int(h)), 1, data, len(data)
+            ):
+                raise c.WinError(c.get_last_error())
+            allocated, logical = struct.unpack_from("<qq", data)
+            if attrs & (0x200 | 0x800):
+                allocated = allocated_special(path, int(fid))
+            return logical, allocated
+        finally:
+            h.Close()
+
+
 def windows(folder):
     import ctypes as c
     from ctypes import wintypes as w

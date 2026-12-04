@@ -137,7 +137,7 @@ class MonitorRead(RetryComponent):
 
 class MonitorSetting(RetryComponent):
     op: Literal["system_monitor_setting"]
-    category: Literal["resources", "gpu", "temperatures", "processes", "network"]
+    category: Literal["resources", "gpu", "temperatures", "processes", "network", "services", "applications", "disks"]
     enabled: bool
 
 

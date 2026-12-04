@@ -118,7 +118,7 @@ class Monitor:
     def __init__(self, module):
         self.module = module
         self.sampler = None
-        self.worker = self.task = None
+        self.worker = self.task = self.inventory_task = None
         self.wake = asyncio.Event()
         self.want_dashboard = self.want_processes = self.sampled = self.last_process = (
             0.0
@@ -146,6 +146,9 @@ class Monitor:
         )
         self.stopped = False
         self.task = asyncio.create_task(self.run())
+        if os.name == "nt":
+            from .slow_monitor import run
+            self.inventory_task = asyncio.create_task(run(self))
 
     async def work(self, fn, *args):
         return await asyncio.get_running_loop().run_in_executor(self.worker, fn, *args)
@@ -153,6 +156,10 @@ class Monitor:
     async def stop(self):
         self.stopped = True
         self.wake.set()
+        if self.inventory_task:
+            self.inventory_task.cancel()
+            await asyncio.gather(self.inventory_task, return_exceptions=True)
+            self.inventory_task = None
         if self.task:
             await self.task
             self.task = None

@@ -1022,6 +1022,12 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
                         return reply["resp_json"]["result"]
 
                     tools = {t["name"]: t for t in (await wire("tools/list", {}))["tools"]}
+                    delivered = tools["marvin_show_message"]["inputSchema"]
+                    self.assertTrue({"message_id","title","source"} <= set(delivered["required"]))
+                    for field in ("message_id","title","source"):
+                        self.assertEqual(delivered["properties"][field]["type"], "string")
+                    self.assertIn("initiative", delivered["properties"])
+                    self.assertNotIn("$ref", json.dumps(delivered))
                     schema = tools["dot_answer_request"]["inputSchema"]
                     self.assertEqual(schema["type"], "object")
                     self.assertNotIn("anyOf", schema)
