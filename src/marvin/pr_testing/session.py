@@ -1,0 +1,208 @@
+"""Short-lived coordinator belonging to the installed build, outside every candidate."""
+import os
+from pathlib import Path
+import queue
+import subprocess
+import sys
+import tempfile
+import time
+from contextlib import closing
+from uuid import uuid4
+
+import psutil
+import pysqlite3 as sql
+from PySide6.QtCore import QLockFile
+
+from marvin.core import ipc
+from marvin.core.component import MSI_SHA256
+from marvin.core.config import atomic_write, prepare_profile
+from marvin.core.storage import invalidate_restored_jobs
+from marvin.core.tunnel import WindowsChild
+from marvin.dot.service import get, put
+from marvin.mcp.policy import read_base
+from marvin.updates import transaction as tx
+from marvin.updates.feed import check_space
+
+ROOT = tx.DATA / "pr-testing"
+ACTIVE = ROOT / "active.json"
+RETURN = ROOT / "return"
+REPORT = ROOT / "acceptance.json"
+
+
+def installed_entry():
+    """Called under the installed entry lock. A normal shortcut requests return."""
+    if not ACTIVE.is_file():
+        return False
+    lock = QLockFile(str(ROOT / "session.lock"))
+    lock.setStaleLockTime(0)
+    if not lock.tryLock(0):
+        RETURN.touch()
+        return True
+    try:
+        # The Windows job closes with its coordinator (also across a reboot).
+        ACTIVE.unlink(missing_ok=True)
+        RETURN.unlink(missing_ok=True)
+    finally:
+        lock.unlock()
+    return False
+
+
+def open_window(theme, token):
+    if not tx.installed():
+        raise ValueError("Режим доступен в установленной версии Marvin")
+    prepare_profile(ROOT)
+    # Pass the existing local panel capability privately to the installed UI only.
+    proc = subprocess.Popen([sys.executable, "-I", "-m", "marvin.pr_testing.window", theme],
+                            stdin=subprocess.PIPE, creationflags=tx.CREATE_FLAGS)
+    with proc.stdin:
+        proc.stdin.write(token.encode("ascii"))
+
+
+def copy_profile(source, target):
+    # Caller owns the original runtime lock until every test process has exited.
+    size = tx.size(source, profile=True)
+    check_space(target.parent, size * 2)
+    tx.duplicate_profile(source, target)
+    tx.verify_stage(target, tx.inventory(source))
+    # duplicate_profile links the portable grant file for updater compatibility.
+    # Give this copy an independent inode while preserving only valid grant IDs.
+    base = target / "access-policy.json"
+    if base.exists():
+        raw, previous_revision = read_base(base)
+        atomic_write(base, raw)
+        sidecar = target / "access-policy.modules.json"
+        if sidecar.exists():
+            data = tx.read(sidecar)
+            if data.get("base_revision") == previous_revision:
+                data["base_revision"] = read_base(base)[1]
+                tx.write(sidecar, data)
+    (target / "helper-install-declined").write_text(MSI_SHA256, encoding="ascii")
+    with closing(sql.connect(target / "core.sqlite")) as db, db:
+        invalidate_restored_jobs(db)
+        db.execute("UPDATE messages SET delivery='expired' WHERE delivery='queued'")
+    if (target / "dot.sqlite").exists():
+        with closing(sql.connect(target / "dot.sqlite")) as db, db:
+            db.execute("UPDATE requests SET state='cancelled' WHERE state IN ('pending','sent','running')")
+            db.execute("UPDATE briefing_requests SET state='cancelled',token_hash=NULL "
+                       "WHERE state IN ('waiting','sending','retry','delivered','running')")
+            db.execute("UPDATE significant_events SET grant_id=NULL,reply_by=NULL,state='revoked' "
+                       "WHERE state IN ('waiting','sending','delivered','answered')")
+            db.execute("UPDATE delegations SET state='interrupted',finished=? WHERE finished IS NULL", (time.time(),))
+            db.execute("UPDATE discovery_research SET grant_id='' WHERE state='open'")
+            db.execute("UPDATE discovery_queue SET notify=0")
+            # The original owner will catch up on game journals. Automatic delivery
+            # from both timelines would duplicate external effects after return.
+            for name, changes in (("preferences", {"frequency": "new"}),
+                                  ("initiative", {"level": "off", "delegate": False, "discovery": False})):
+                put(db, name, get(db, name, {}) | changes)
+    return size
+
+
+def launch_test(bundle, profile, port):
+    env = os.environ.copy()
+    env.pop("CONTROL_PLANE_API_KEY", None)
+    return WindowsChild([str(bundle / "Marvin.exe"), "--profile", str(profile), "--port", str(port)], env, bundle)
+
+
+def stop_test(child, profile):
+    try:
+        if child.poll() is None:
+            try:
+                ipc.request(profile, "shutdown")
+            except (ConnectionError, OSError, ValueError):
+                pass
+            deadline = time.monotonic() + 12
+            while child.poll() is None and time.monotonic() < deadline:
+                time.sleep(.1)
+    finally:
+        child.stop()  # also closes orphaned descendants after a crash or timeout
+
+
+def monitor(build, bundle, profile, port, expected, incoming, notify):
+    child = launch_test(bundle, profile, port)
+    try:
+        deadline = time.monotonic() + 90
+        runtime_pid = None
+        while child.poll() is None and not RETURN.exists():
+            if runtime_pid is None:
+                if time.monotonic() >= deadline:
+                    raise ValueError("Тестовая сборка не подтвердила запуск окна и runtime")
+                try:
+                    state = ipc.request(profile, "status")
+                except (ConnectionError, FileNotFoundError, TimeoutError):
+                    time.sleep(.3)
+                    continue
+                if not expected.issubset(item["name"] for item in state["storage"]):
+                    raise ValueError("Тестовая сборка не открыла все хранилища рабочего профиля")
+                if state["ui_pid"] and state["mcp"] == "listening":
+                    panel_pid = psutil.Process(state["ui_pid"])
+                    runtime_pid = psutil.Process(state["pid"])
+                    notify(f"Тестовый режим · PR #{build.pr} · {build.revision[:12]}")
+            elif not runtime_pid.is_running() or not panel_pid.is_running():
+                raise ValueError("Тестовый runtime завершился")
+            try:
+                return incoming.get(timeout=.35)
+            except queue.Empty:
+                pass
+        if not RETURN.exists():
+            raise ValueError("Тестовая сборка завершилась")
+    finally:
+        stop_test(child, profile)
+
+
+def run_session(first, incoming, token, notify):
+    # A single dialog owns this lock for the entire selection / switch / return.
+    session_id = uuid4().hex
+    history = []
+    with tx.exclusive(tx.WORK / "entry.lock", 5000):
+        if tx.JOURNAL.exists() or ACTIVE.exists():
+            raise ValueError("Уже идёт переключение или обновление")
+        RETURN.unlink(missing_ok=True)
+        tx.write(ACTIVE, {"id": session_id})
+    port = 8765
+    stopped = ROOT / (session_id + ".stopped")
+    result = "Возврат по запросу"
+    try:
+        notify("Завершение работы продуктового Marvin")
+        state = ipc.request(tx.PROFILE, "pr_handoff", panel_token=token, session=session_id)
+        port = state["port"]
+        with tx.exclusive(tx.PROFILE / "runtime.lock", 90000):
+            if not stopped.exists():
+                raise ValueError("Рабочий Marvin не подтвердил остановку модулей")
+            current = first
+            while current and not RETURN.exists():
+                build, bundle = current
+                started = time.monotonic()
+                with tempfile.TemporaryDirectory(prefix="session-", dir=ROOT) as tmp:
+                    prepare_profile(Path(tmp))
+                    profile = Path(tmp) / "profile"
+                    notify("Копирование закрытого рабочего профиля")
+                    size = copy_profile(tx.PROFILE, profile)
+                    if RETURN.exists():
+                        break
+                    entry = dict(pr=build.pr, head=build.head, revision=build.revision,
+                                 artifact=build.artifact, bytes=size)
+                    history.append(entry)
+                    def status(message):
+                        if message.startswith("Тестовый режим"):
+                            entry["startup_seconds"] = round(time.monotonic() - started, 2)
+                            tx.write(REPORT, dict(builds=history, result=message))
+                        notify(message)
+                    current = monitor(build, bundle, profile, state["port"], set(state["stores"]), incoming, status)
+    except Exception as exc:
+        result = str(exc) if isinstance(exc, ValueError) else type(exc).__name__
+        raise
+    finally:
+        # Relaunch before optional report I/O. The original path, channel and
+        # executable come solely from the installed bootstrap.
+        with tx.exclusive(tx.WORK / "entry.lock", 45000):
+            ACTIVE.unlink(missing_ok=True)
+            launch_product(port)
+        stopped.unlink(missing_ok=True)
+        RETURN.unlink(missing_ok=True)
+        tx.write(REPORT, dict(builds=history, result=result))
+
+
+def launch_product(port):
+    subprocess.Popen([str(tx.CURRENT / "Marvin.exe"), "--port", str(port)], cwd=tx.CURRENT,
+                     creationflags=tx.CREATE_FLAGS)

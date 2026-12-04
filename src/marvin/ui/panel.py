@@ -337,6 +337,15 @@ class RuntimePanel(QObject):
         self.problem = text
         self.errorChanged.emit()
 
+    @Slot()
+    def openPrTesting(self):
+        if self.snapshot.get("updates", {}).get("enabled") and self.flush_preferences():
+            from marvin.pr_testing.session import open_window
+            try:
+                open_window(self.prefs.assistant, self.token)
+            except (OSError, ValueError) as exc:
+                self.error(str(exc))
+
     @Slot(str, str)
     def updateAction(self, action, value):
         self.request("update_action", dict(action=action, value=value), key="update-" + action, trusted=True)

@@ -408,6 +408,12 @@ ColumnLayout {
                 Layout.preferredWidth: 737
                 Layout.alignment: Qt.AlignTop
                 spacing: 18
+                MarvinButton {
+                    visible: !!panel.state.updates?.enabled
+                    text: "Приёмка pull request…"
+                    glyph: "arrow-square-out"
+                    onClicked: panel.openPrTesting()
+                }
                 Card {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
