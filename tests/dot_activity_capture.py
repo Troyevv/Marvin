@@ -229,6 +229,8 @@ async def run(profile, port, out):
                     requests.check("dot_events")
                     break
                 except ValueError:
+                    if (out/"failure.txt").exists():
+                        raise AssertionError((out/"failure.txt").read_text(encoding="utf-8")) from None
                     await asyncio.sleep(0.1)
             await requests.rpc(
                 "events/subscribe",
@@ -308,7 +310,7 @@ def main(out):
         raise ValueError("Evidence directory must be empty")
     app = QCoreApplication([])
     with tempfile.TemporaryDirectory() as tmp:
-        profile = Path(tmp) / "profile"
+        profile = Path(tmp).resolve() / "profile"
         prepare_profile(profile)
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))

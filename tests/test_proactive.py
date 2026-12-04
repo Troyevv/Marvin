@@ -169,6 +169,53 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.sink(observation).status, "duplicate")
         return Correlation(**{k: event["data"][k] for k in Correlation.model_fields})
 
+    async def test_folder_growth_requires_original_scope_through_delivery_and_research(self):
+        from types import SimpleNamespace
+        from marvin.core.modules import Registry
+        from marvin.system.file_scope import FileScope
+        from marvin.system.module import SystemDiagnostics
+        from marvin.system.file_index import FileIndex
+
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        profile = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        scopes = FileScope(profile, persist=True)
+        scope = scopes.select(root)
+        provider = SimpleNamespace(state="running", files=SimpleNamespace(scope=scopes),
+                                   jobs=SimpleNamespace(profile=profile), probe=self.probe)
+        provider.index = FileIndex(provider)
+        provider.authorize_observation = lambda kind, subject: SystemDiagnostics.authorize_observation(provider, kind, subject)
+        registry = SimpleNamespace(modules={"system":provider})
+        self.engine.source_access = lambda *args: Registry.authorize_observation(registry, *args)
+        self.access.set_grant("system_file_metadata", True)
+        await self.subscribe()
+        self.engine.configure(dict(categories=["system"]))
+        obs = self.observation(kind="system.folder_growth", subject_id=scope,
+                               facts=dict(scope_id=scope, logical_growth_bytes=600000000, interval_seconds=60.0))
+        registry.authorize_observation = self.engine.source_access
+        registry.observation_receiver = self.engine.receive
+        sink = CATALOG.events.bind("system", lambda *args: Registry.receive_observation(registry, *args))
+        receipt = sink(obs)
+        stop = asyncio.Event()
+        task = asyncio.create_task(self.engine.run(stop, None))
+        try:
+            async with asyncio.timeout(4):
+                while not self.delivered:
+                    await asyncio.sleep(.02)
+        finally:
+            stop.set()
+            self.engine.wake.set()
+            await task
+        (message,) = self.delivered
+        self.assertEqual(message["eventId"], receipt.event_id)
+        self.assertNotIn(str(root), json.dumps(message))
+        correlation = Correlation(**{k:message["data"][k] for k in Correlation.model_fields})
+        self.assertEqual(self.engine.investigate(correlation)["kind"], obs.kind)
+        scopes.revoke(scope)
+        scopes.select(root)
+        for action in (lambda: self.engine.investigate(correlation), lambda:self.engine.check_proposal(receipt.event_id), lambda:sink(obs)):
+            with self.assertRaisesRegex(ValueError, "permission_denied"):
+                action()
+
     async def test_setup_request_uses_existing_receiver_without_granting_initiative(self):
         from marvin.dot.events import NAME as REQUEST
         from marvin.dot.proactive import CONNECTION_PROMPT

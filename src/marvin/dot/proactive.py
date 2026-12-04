@@ -126,6 +126,7 @@ class SignificantEvents(EventSubscription):
         self.wake = asyncio.Event()
         self.loop = None
         self.registry = None
+        self.source_access = None
         self.operations = None
         self.codex = None
         from .delegation import Delegations
@@ -327,6 +328,12 @@ class SignificantEvents(EventSubscription):
         self.signal()
         return receipt
 
+    def check_scope(self, row, kind):
+        if kind.scoped:
+            if self.source_access is None:
+                raise ValueError("permission_denied")
+            self.source_access(row["provider"], kind, row["subject"])
+
     def authorize_row(self, row, sub, now, *, fresh=True):
         self.authorize(sub)
         if not row or row["grant_id"] != sub.grant_id or row["receiver"] != sub.id:
@@ -337,6 +344,7 @@ class SignificantEvents(EventSubscription):
         if registered is None:
             raise ValueError("source_unavailable")
         _, kind = registered
+        self.check_scope(row, kind)
         if self.authority(kind.read_permission) != row["source_grant"]:
             raise ValueError("permission_denied")
         if fresh and row["expires"] <= now:
@@ -481,6 +489,7 @@ class SignificantEvents(EventSubscription):
                 or self.authority(self.permission) != row["grant_id"]
             ):
                 raise ValueError("permission_denied")
+            self.check_scope(row, kind[1])
             observation = Observation.model_validate_json(row["body"])
             watermark = db.execute(
                 "SELECT position FROM observation_watermark WHERE provider=? AND kind=? AND subject_id=?",

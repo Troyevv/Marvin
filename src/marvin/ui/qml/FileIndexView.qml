@@ -3,6 +3,7 @@ import QtQuick.Layouts
 
 Card {
     id: view
+    objectName: "fileIndexAnalytics"
     required property string selection
     property string ticket: ""
     property var result: ({})
@@ -20,7 +21,7 @@ Card {
     function fetch(action) {
         if (selection) ticket=panel.inspectPage("file_index",{scope_id:selection,action:action,hours:range})
     }
-    onSelectionChanged:{ result=({}); Qt.callLater(fetch,"read") }
+    onSelectionChanged:{ ticket=""; result=({}); Qt.callLater(fetch,"read") }
     Component.onCompleted: Qt.callLater(fetch,"read")
     Connections { target:panel; function onInspectionReady(id,data){ if(id===view.ticket){ view.ticket="";view.result=data } } }
     Timer { interval:view.result.state==="ready"?5000:1200; repeat:true;running:view.visible && view.Window.window?.visible === true
@@ -76,14 +77,31 @@ Card {
         }
     }
     Disclosure {
+        Layout.fillWidth: true; title: "Временные файлы"
+        id: temporary
+        readonly property var summary: (view.result.categories || []).find(c => c.category === "Временные файлы")
+        Txt { Layout.fillWidth:true; color:Theme.muted
+            text: temporary.summary ? temporary.summary.count+" файлов · "+view.bytes(temporary.summary.bytes) : "В доступной части индекса подходящих файлов пока нет" }
+        Repeater { model: view.result.temporary_files || []
+            Pair { required property var modelData; Layout.fillWidth:true; label:modelData.path; value:view.bytes(modelData.bytes) } }
+        Txt { Layout.fillWidth:true; color:Theme.muted; size:13
+            text: "Учитываются поддерживаемые временные файлы и дампы старше семи суток. Очистка требует отдельного плана." }
+    }
+    Disclosure {
         Layout.fillWidth:true; title:"Динамика занятого места"
         Choice { model:["24 часа","7 дней","30 дней"]; onActivated:index=>{view.range=[24,168,720][index];view.fetch("read")} }
         Repeater { model:(view.result.growth || []).slice(0,6)
             Pair { required property var modelData; Layout.fillWidth:true; label:modelData.path; value:"+"+view.bytes(modelData.bytes) } }
         Txt { Layout.fillWidth:true; color:Theme.muted; text: {
             const h=view.result.history || []
-            if(h.length<2) return "Для сравнения нужны два почасовых наблюдения."
-            return "Изменение свободного места на томе: "+view.bytes(h[h.length-1].free-h[0].free)+"   ·   Изменение в области: "+view.bytes(h[h.length-1].used-h[0].used)
+            const last=view.result.latest
+            if(!h.length || !last) return "Для сравнения нужны наблюдения индекса."
+            return "Свободное место на томе: "+view.bytes(last.free-h[0].free)+"   ·   Логический объём области: "+view.bytes(last.used-h[0].used)
+        }}
+        Txt { Layout.fillWidth:true; size:13; color:Theme.muted; text: {
+            const growth=view.result.growth || []
+            if(!growth.length) return "Рост каталогов за выбранный период не зарегистрирован."
+            return "Наибольший наблюдаемый прирост: "+growth[0].path+" (+"+view.bytes(growth[0].bytes)+"). Вложенные каталоги входят в размер родителей."
         }}
     }
 }

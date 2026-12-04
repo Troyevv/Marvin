@@ -80,6 +80,16 @@ def open_index(path):
         db.execute("PRAGMA max_page_count=262144")
         db.execute("PRAGMA journal_size_limit=8388608")
         db.execute("PRAGMA cache_size=-4096")
+        db.execute(
+            "CREATE INDEX IF NOT EXISTS temporary_files ON nodes(scope,bytes DESC) WHERE temp=1"
+        )
+        # Connection-local windows are discarded on restart or any gap in observation.
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS latest(scope TEXT PRIMARY KEY, observed REAL, used INTEGER, free INTEGER) WITHOUT ROWID"
+        )
+        db.execute(
+            "CREATE TEMP TABLE live_growth(scope TEXT,path TEXT,bytes INTEGER,PRIMARY KEY(scope,path)) WITHOUT ROWID"
+        )
         db.row_factory = sql.Row
         return db
     except BaseException:
@@ -106,19 +116,29 @@ def folder_delta(db, scope, parent, change, history):
                       DO UPDATE SET bytes=bytes+excluded.bytes""",
             args,
         )
-        if history and len(folder.parts) == 1:
+        if history and folder.parts:
             db.execute(
                 """INSERT INTO growth VALUES(?,?,?,?) ON CONFLICT(scope,hour,path)
                           DO UPDATE SET delta=delta+excluded.delta""",
                 (scope, int(time.time() // 3600), str(folder), change),
             )
 
+        if history == "live":
+            db.execute(
+                """INSERT INTO live_growth VALUES(?,?,?) ON CONFLICT(scope,path)
+                       DO UPDATE SET bytes=bytes+excluded.bytes""",
+                args,
+            )
+
 
 def discard(db, scope, path, history):
     # Directory contents are removed with their metadata aggregates, including nested hard links.
-    stack = [path]
+    stack = [(path, False)]
     while stack:
-        current = stack.pop()
+        current, finished = stack.pop()
+        if finished:
+            db.execute("DELETE FROM folders WHERE scope=? AND path=?", (scope, current))
+            continue
         row = db.execute(
             "SELECT directory,bytes,parent FROM nodes WHERE scope=? AND path=?",
             (scope, current),
@@ -126,8 +146,9 @@ def discard(db, scope, path, history):
         if not row:
             continue
         if row["directory"]:
+            stack.append((current, True))
             stack.extend(
-                r[0]
+                (r[0], False)
                 for r in db.execute(
                     "SELECT path FROM nodes INDEXED BY children WHERE scope=? AND parent=?",
                     (scope, current),
@@ -137,7 +158,6 @@ def discard(db, scope, path, history):
         else:
             folder_delta(db, scope, row["parent"], -row["bytes"], history)
         db.execute("DELETE FROM nodes WHERE scope=? AND path=?", (scope, current))
-    db.execute("DELETE FROM folders WHERE scope=? AND bytes<=0", (scope,))
 
 
 def refresh_link_sizes(db, grants, token, folder, batch, history, measure):
@@ -236,11 +256,13 @@ def revoke(db, scope):
     for table in (
         "nodes",
         "pending",
+        "live_growth",
         "objects",
         "totals",
         "folders",
         "growth",
         "trend",
+        "latest",
         "space",
         "roots",
     ):
@@ -281,12 +303,19 @@ def report(path, scope, hours):
             files=select(
                 "SELECT path,bytes,allocated FROM nodes WHERE scope=? AND directory=0 ORDER BY bytes DESC LIMIT 10"
             ),
+            latest=next(
+                iter(select("SELECT observed,used,free FROM latest WHERE scope=?")),
+                None,
+            ),
             history=select(
                 "SELECT hour,used,free FROM trend WHERE scope=? AND hour>=? ORDER BY hour",
                 cutoff,
             ),
+            temporary_files=select(
+                "SELECT path,bytes,allocated FROM nodes WHERE scope=? AND temp=1 ORDER BY bytes DESC LIMIT 10"
+            ),
             growth=select(
-                "SELECT path,sum(delta) AS bytes FROM growth WHERE scope=? AND hour>=? GROUP BY path HAVING sum(delta)>0 ORDER BY bytes DESC LIMIT 10",
+                "SELECT path,sum(delta) AS bytes FROM growth WHERE scope=? AND hour>=? GROUP BY path HAVING sum(delta)>0 ORDER BY bytes DESC,length(path) DESC,path LIMIT 10",
                 cutoff,
             ),
         )

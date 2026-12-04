@@ -38,8 +38,8 @@ class BriefingUITest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as output:
             child = subprocess.run(
                 [sys.executable, str(Path(__file__).with_name("dot_activity_capture.py")), output],
-                env=os.environ | {"QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
-                capture_output=True, text=True, timeout=110,
+                env=os.environ | {"QT_QPA_PLATFORM": "windows" if os.name == "nt" else "offscreen", "QT_QUICK_BACKEND": "software", "PYTHONUTF8": "1"},
+                capture_output=True, encoding='utf-8', timeout=110,
             )
             self.assertEqual(child.returncode, 0, child.stderr)
             for marker in ("TypeError:", "ReferenceError:", "Cannot assign", "Binding loop"):

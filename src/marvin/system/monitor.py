@@ -383,6 +383,11 @@ class Monitor:
                 (rows.keys() - self.rows.keys(), rows, "started"),
                 (self.rows.keys() - rows.keys(), self.rows, "ended"),
             ):
+                if kind == "ended":
+                    # Preserve the last observation of short-lived applications too.
+                    for key in keys:
+                        if key in self.peaks or len(self.peaks) < 1024:
+                            self.remember_peak(key, source[key])
                 self.events.extend(
                     (time.time(), *k, source[k]["name"], kind) for k in keys
                 )
@@ -410,13 +415,16 @@ class Monitor:
                 rows.values(), key=lambda r: r[metric] or 0, reverse=True
             )[:6]:
                 key = (row["pid"], row["born"])
-                old = self.peaks.get(key)
-                if old is None:
-                    self.peaks[key] = dict(row)
-                else:
-                    for m in ("cpu", "ram", "io"):
-                        if row[m] is not None and (old[m] is None or old[m] < row[m]):
-                            old[m] = row[m]
+                self.remember_peak(key, row)
+
+    def remember_peak(self, key, row):
+        old = self.peaks.get(key)
+        if old is None:
+            self.peaks[key] = dict(row)
+        else:
+            for metric in ("cpu", "ram", "io"):
+                if row[metric] is not None and (old[metric] is None or old[metric] < row[metric]):
+                    old[metric] = row[metric]
 
     def process_metrics(self, pid, ticks):
         # The Windows lifecycle identity stays native and exact for every action.

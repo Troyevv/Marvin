@@ -224,6 +224,12 @@ class FreeSpaceDropFacts(VolumeFacts):
     interval_seconds: float = Field(gt=0)
 
 
+class FolderGrowthFacts(Facts):
+    scope_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    logical_growth_bytes: int = Field(gt=0)
+    interval_seconds: float = Field(gt=0)
+
+
 class ResourceFacts(Facts):
     metric: Literal["cpu_percent", "ram_percent", "gpu_temperature_c", "memory_growth_mib_s"]
     value: float

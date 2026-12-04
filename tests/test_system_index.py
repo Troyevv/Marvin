@@ -19,7 +19,7 @@ class FileIndexScenario(unittest.IsolatedAsyncioTestCase):
         lab = self.enterContext(
             tempfile.TemporaryDirectory(dir=os.environ.get("MARVIN_TEST_NTFS_ROOT"))
         )
-        self.root = Path(lab)
+        self.root = Path(lab).resolve()
         self.profile = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.scope = FileScope(self.profile, persist=True)
         self.token = self.scope.select(self.root)
@@ -45,6 +45,69 @@ class FileIndexScenario(unittest.IsolatedAsyncioTestCase):
                 return result
             await asyncio.sleep(0.08)
         self.fail(f"Timed out: {result}")
+
+    async def test_cached_categories_directory_growth_and_period_comparison(self):
+        from unittest.mock import patch
+
+        temp = self.root / "project" / "cache"
+        temp.mkdir(parents=True)
+        old = temp / "old.tmp"
+        old.write_bytes(b"012345")
+        stamp = time.time() - 8 * 86400
+        os.utime(old, (stamp, stamp))
+        self.enterContext(patch.object(tempfile, "tempdir", str(temp)))
+        self.index.start()
+        initial = await self.wait(lambda r: r["state"] == "ready")
+        self.assertEqual(
+            initial["temporary_files"][0]["path"], str(old.relative_to(self.root))
+        )
+        self.assertEqual(initial["latest"]["used"], 6)
+        await self.index.stop()
+        (temp / "fresh.tmp").write_bytes(b"extra")
+        self.index.start()
+        result = await self.wait(
+            lambda r: r["state"] == "ready" and r["latest"]["used"] == 11
+        )
+        self.assertEqual(
+            result["growth"][0], dict(path=str(temp.relative_to(self.root)), bytes=5)
+        )
+        self.assertEqual(result["history"][0]["used"], 6)
+        self.assertEqual(len(result["temporary_files"]), 1)
+        self.assertGreater(result["latest"]["free"], 0)
+
+    @unittest.skipUnless(os.name == "nt", "Real Windows notification API required")
+    async def test_live_growth_delivers_once_after_committed_metadata(self):
+        from unittest.mock import patch
+        from marvin.system import file_index
+
+        threshold = 65536
+        self.enterContext(patch.object(file_index, "GROWTH_THRESHOLD", threshold))
+        folder = self.root / "private"
+        folder.mkdir()
+        (folder / "initial.bin").write_bytes(b"a" * threshold)
+        delivered = []
+
+        def observe(token, epoch, delta, interval):
+            report = self.index.report(token, 24)
+            delivered.append((delta, interval, report["latest"]["used"]))
+
+        self.module.record_folder_growth = observe
+        self.index.start()
+        await self.wait(lambda r: r["state"] == "ready")
+        self.assertFalse(delivered)
+        (folder / "additional.bin").write_bytes(b"a" * threshold)
+        await self.wait(lambda r: bool(delivered))
+        self.assertEqual(delivered[0][0], threshold)
+        self.assertEqual(delivered[0][2], threshold * 2)
+        self.assertLessEqual(delivered[0][1], 300)
+        (folder / "additional.bin").rename(self.root / "moved.bin")
+        await self.wait(
+            lambda r: (
+                r["state"] == "ready"
+                and any(v["path"] == "moved.bin" for v in r["files"])
+            )
+        )
+        self.assertEqual(len(delivered), 1)
 
     async def test_real_hardlinks_offline_move_and_independent_revocation(self):
         nested = self.root / "nest"

@@ -54,6 +54,7 @@ class SystemDiagnostics(System):
     async def start(self):
         await super().start()
         if hasattr(self, "monitor"):
+            self.loop = asyncio.get_running_loop()
             self.monitor.start()
             self.index.start()
         if self.probe and self.delivery is None and self.publish_observation:
@@ -79,6 +80,11 @@ class SystemDiagnostics(System):
             if datetime.now(UTC) >= item.expires_at:
                 raise ValueError("expired")
             kind = next(k for k in self.manifest.event_kinds if k.name == item.kind)
+            if kind.scoped:
+                try:
+                    self.authorize_observation(kind.name, item.subject_id)
+                except (ValueError, OSError):
+                    raise ValueError("expired") from None
             self.probe.check(kind.read_permission)
             return self.publish_observation(item)
 
@@ -108,6 +114,33 @@ class SystemDiagnostics(System):
                 continue
             if self.state == "running":
                 await self.changed.wait()
+
+    def authorize_observation(self, kind, scope):
+        if kind != "system.folder_growth":
+            raise ValueError("permission_denied")
+        self.index.permit(scope)
+        try:
+            with self.files.scope.pinned(".", scope, directory=True):
+                self.index.permit(scope)
+        except (OSError, ValueError):
+            raise ValueError("permission_denied") from None
+
+    def record_folder_growth(self, token, epoch, delta, interval):
+        from datetime import timedelta
+        from marvin.core.observations import Observation, enqueue
+
+        at = datetime.now(UTC)
+        pos = int(at.timestamp()*1_000_000)
+        observation = Observation(schema_version=1, source_event_id=f"{token}.{pos}", kind="system.folder_growth",
+            subject_id=token, position=pos, observed_at=at, expires_at=at+timedelta(minutes=10), transition="point",
+            historical=False, facts=dict(scope_id=token, logical_growth_bytes=delta, interval_seconds=interval))
+        def save(db):
+            self.index.permit(token, epoch)
+            db.execute("BEGIN IMMEDIATE")
+            enqueue(db, observation)
+            self.index.permit(token, epoch)
+        self.store.run(save)
+        self.loop.call_soon_threadsafe(self.changed.set)
 
     def register_tools(self, gateway):
         if self.probe and self.jobs:

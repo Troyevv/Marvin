@@ -10,12 +10,17 @@ import os
 from pathlib import Path
 import shutil
 import threading
+import tempfile
 import time
 
 import pysqlite3 as sql
 from . import index_store as store, ntfs_journal as usn
 from .directory_metadata import link_sizes, records
 from .directory_watch import DirectoryWatch
+
+
+GROWTH_WINDOW = 300
+GROWTH_THRESHOLD = 512 * 1024**2
 
 
 class FileIndex:
@@ -33,7 +38,10 @@ class FileIndex:
         self.readers = {}
         self.validated = {}
         self.checked = {}
+        self.latest = {}
         self.trended = {}
+        self.growth_windows = {}
+        self.growth_alerts = {}
         self.error = ""
         self.repaired = False
 
@@ -92,6 +100,10 @@ class FileIndex:
         watch = self.opened.pop(token, None)
         if watch:
             watch.close()
+        self.growth_alerts.pop(token, None)
+        self.growth_windows.pop(token, None)
+        self.latest.pop(token, None)
+        self.trended.pop(token, None)
         self.checked.pop(token, None)
         self.validated.pop(token, None)
 
@@ -145,6 +157,8 @@ class FileIndex:
         self.checked[token] = 0
 
     def reconcile(self, db, token, mechanism, cursor=None):
+        self.growth_alerts.pop(token, None)
+        self.growth_windows.pop(token, None)
         self.close_reader(token)
         db.execute(
             """UPDATE roots SET mechanism=?,state='reconciling',error=NULL,processed=0,skipped=0,
@@ -229,6 +243,35 @@ class FileIndex:
                         store.queue(db, token, directory)
         return True
 
+    def growth_sample(self, db, token, epoch, now, changed):
+        # Only compare observations from one uninterrupted live watch and grant.
+        window = self.growth_windows.get(token)
+        if not window or window[1] != epoch or now - window[0] > GROWTH_WINDOW:
+            db.execute("DELETE FROM live_growth WHERE scope=?", (token,))
+            self.growth_windows[token] = (now, epoch, False)
+            return
+        started, _, sent = window
+        if not changed or sent:
+            return
+        net = db.execute(
+            "SELECT bytes FROM live_growth WHERE scope=? AND path='.'", (token,)
+        ).fetchone()
+        if not net or net[0] < GROWTH_THRESHOLD:
+            return
+        # The root aggregates its children. Prefer a specific directory, and
+        # report the root only when files directly under it grew sufficiently.
+        row = db.execute(
+            "SELECT max(bytes) FROM live_growth WHERE scope=? AND path!='.'", (token,)
+        ).fetchone()
+        direct = db.execute(
+            "SELECT coalesce(sum(bytes),0) FROM live_growth WHERE scope=? AND path!='.' AND instr(path,?)=0",
+            (token, os.sep),
+        ).fetchone()[0]
+        delta = max(row[0] or 0, net[0] - direct)
+        if delta >= GROWTH_THRESHOLD:
+            self.growth_alerts[token] = (epoch, delta, max(0.001, now - started))
+            self.growth_windows[token] = (started, epoch, True)
+
     def advance(self, db, token, root, epoch):
         if token not in self.opened:
             self.attach(db, token, root)
@@ -237,6 +280,7 @@ class FileIndex:
             self.detach(token)
             return False
         now = time.monotonic()
+        caught = True
         if now - self.checked.get(token, 0) >= 2:
             with self.scope.pinned(".", token, directory=True):
                 caught = self.hints(db, token, root, row)
@@ -244,27 +288,43 @@ class FileIndex:
                 self.checked[token] = now
             else:
                 db.execute("UPDATE roots SET state='checking' WHERE scope=?", (token,))
-                return True
+                # Drain a bounded directory batch even when the journal has a backlog.
         if token not in self.readers:
             work = db.execute(
                 "SELECT path,serial,deep FROM pending WHERE scope=? ORDER BY path LIMIT 1",
                 (token,),
             ).fetchone()
             if not work:
+                if not caught:
+                    return True
                 if row["state"] != "ready":
                     db.execute(
                         "UPDATE roots SET state='ready',updated=?,error=NULL WHERE scope=?",
                         (time.time(), token),
                     )
+                if row["mechanism"] != "reconcile":
+                    self.growth_sample(db, token, epoch, now, row["state"] != "ready")
                 hour = int(time.time() // 3600)
-                if self.trended.get(token) != hour:
+                first = self.trended.get(token) != hour
+                if (
+                    first
+                    or row["state"] != "ready"
+                    or now - self.latest.get(token, 0) >= 60
+                ):
                     used = db.execute(
                         "SELECT coalesce(sum(bytes),0) FROM totals WHERE scope=?",
                         (token,),
                     ).fetchone()[0]
+                    free = shutil.disk_usage(root).free
                     db.execute(
-                        "INSERT OR REPLACE INTO trend VALUES(?,?,?,?)",
-                        (token, hour, used, shutil.disk_usage(root).free),
+                        "INSERT OR REPLACE INTO latest VALUES(?,?,?,?)",
+                        (token, time.time(), used, free),
+                    )
+                    self.latest[token] = now
+                if first:
+                    db.execute(
+                        "INSERT OR IGNORE INTO trend VALUES(?,?,?,?)",
+                        (token, hour, used, free),
                     )
                     db.execute(
                         "DELETE FROM trend WHERE scope=? AND hour<?",
@@ -272,8 +332,25 @@ class FileIndex:
                     )
                     db.execute(
                         "DELETE FROM growth WHERE scope=? AND hour<?",
-                        (token, hour - 24 * 7),
+                        (token, hour - 24 * 30),
                     )
+                    # A file can reach the retention age without an OS change.
+                    # Refresh only the two supported provider directories.
+                    if token in self.trended:
+                        candidates = [Path(tempfile.gettempdir())]
+                        if local := os.environ.get("LOCALAPPDATA"):
+                            candidates.append(Path(local) / "CrashDumps")
+                        for path in candidates:
+                            if path.is_relative_to(root):
+                                rel = str(path.relative_to(root))
+                                if (
+                                    rel == "."
+                                    or db.execute(
+                                        "SELECT 1 FROM nodes WHERE scope=? AND path=? AND directory=1",
+                                        (token, rel),
+                                    ).fetchone()
+                                ):
+                                    store.queue(db, token, rel)
                     self.trended[token] = hour
                 if (
                     row["mechanism"] == "reconcile"
@@ -309,7 +386,15 @@ class FileIndex:
             )
             return True
         self.permit(token, epoch)
-        historical = row["updated"] is not None
+        window = self.growth_windows.get(token)
+        historical = (
+            "live"
+            if window
+            and window[1] == epoch
+            and not window[2]
+            and now - window[0] <= GROWTH_WINDOW
+            else row["updated"] is not None
+        )
         if os.name == "nt" and batch:
             store.refresh_link_sizes(
                 db, self.scope, token, folder, batch, historical, link_sizes
@@ -424,6 +509,8 @@ class FileIndex:
                                     ):
                                         break
                                 self.permit(token, epoch)
+                            if alert := self.growth_alerts.pop(token, None):
+                                self.module.record_folder_growth(token, *alert)
                             self.validated[token] = epoch
                             if active:
                                 delay = (

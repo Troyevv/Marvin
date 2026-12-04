@@ -2896,7 +2896,7 @@
     },
     "system_get_file_index": {
       "name": "system_get_file_index",
-      "description": "Read cached aggregates for exactly one ID from system_list_file_scopes, without initiating a scan.\n        Logical bytes are counted per name, physical bytes once per known identity in this scope;\n        unknown is the number without an allocation reading. Hours are Unix hours, updated is Unix seconds.\n        Returns up to 10 largest files, directories and growing directories. Only ready indicates a\n        completed pass. skipped indicates incomplete directory coverage. Revoked scope: permission_denied.\n        Requires system_file_metadata. No contents, cleanup authorization or changes to the index.",
+      "description": "Read cached aggregates for exactly one ID from system_list_file_scopes, without initiating a scan.\n        Logical bytes are counted per name, physical bytes once per known identity in this scope;\n        unknown is the number without an allocation reading. Hours are Unix hours, updated is Unix seconds.\n        Returns up to 10 largest files, directories and growing directories at any depth, plus the largest age-eligible temporary files. Only ready indicates a\n        completed pass. skipped indicates incomplete directory coverage. Revoked scope: permission_denied.\n        Requires system_file_metadata. No contents, cleanup authorization or changes to the index.",
       "inputSchema": {
         "properties": {
           "scope_id": {
@@ -2972,6 +2972,17 @@
           "IndexAnalytics": {
             "additionalProperties": false,
             "properties": {
+              "latest": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/SpaceSample"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
               "state": {
                 "title": "State",
                 "type": "string"
@@ -3066,6 +3077,13 @@
                   "$ref": "#/$defs/RankedPath"
                 },
                 "title": "Files",
+                "type": "array"
+              },
+              "temporary_files": {
+                "items": {
+                  "$ref": "#/$defs/RankedPath"
+                },
+                "title": "Temporary Files",
                 "type": "array"
               },
               "growth": {
@@ -3208,6 +3226,30 @@
               "unknown"
             ],
             "title": "Space",
+            "type": "object"
+          },
+          "SpaceSample": {
+            "additionalProperties": false,
+            "properties": {
+              "observed": {
+                "title": "Observed",
+                "type": "number"
+              },
+              "used": {
+                "title": "Used",
+                "type": "integer"
+              },
+              "free": {
+                "title": "Free",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "observed",
+              "used",
+              "free"
+            ],
+            "title": "SpaceSample",
             "type": "object"
           }
         },

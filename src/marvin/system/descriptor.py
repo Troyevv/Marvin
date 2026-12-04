@@ -1,7 +1,7 @@
 from marvin.core.contract import Manifest, Permission
 
 from marvin.core.observations import OUTBOX_SCHEMA, EventKind
-from .contracts import ErrorFacts, FreeSpaceDropFacts, HealthFacts, LoadFacts, ResourceFacts, VolumeFacts
+from .contracts import ErrorFacts, FolderGrowthFacts, FreeSpaceDropFacts, HealthFacts, LoadFacts, ResourceFacts, VolumeFacts
 
 SYSTEM_SCHEMA = (
     0x4D5603,
@@ -62,6 +62,7 @@ DESCRIPTOR = Manifest(
     schema=SYSTEM_SCHEMA,
     provider="marvin.system.module",
     event_kinds=(
+        EventKind("system.folder_growth", "system", "system_file_metadata", ("point",), FolderGrowthFacts, scoped=True),
         EventKind("system.free_space_drop", "system", "system_inventory", ("point",), FreeSpaceDropFacts),
         EventKind("system.resource_alert", "system", "system_inventory", ("entered", "cleared"), ResourceFacts),
         EventKind("system.process_growth", "system", "system_app_inventory", ("entered", "cleared"), ResourceFacts),

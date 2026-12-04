@@ -60,6 +60,18 @@ jobs:
           name: installed-overview
           path: ${{ runner.temp }}/overview
           if-no-files-found: warn
+      - name: Measure installed System with and without background collectors
+        if: github.event.label.name == 'verify-installed-overview'
+        shell: pwsh
+        run: |
+          $python = Join-Path $env:LOCALAPPDATA 'MarvinApp/current/python/python.exe'
+          & $python -I tests/installed_system_cost.py "$env:RUNNER_TEMP/system-performance"
+      - uses: actions/upload-artifact@v4
+        if: always() && github.event.label.name == 'verify-installed-overview'
+        with:
+          name: installed-system-performance
+          path: ${{ runner.temp }}/system-performance
+          if-no-files-found: warn
       - name: Read the one-time encrypted sample and operate the installed Qt panel
         if: github.event.label.name != 'verify-installed-overview'
         shell: pwsh

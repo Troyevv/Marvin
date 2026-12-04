@@ -140,7 +140,16 @@ class Registry:
                 if access:
                     access.module(descriptor.name, False)
 
+    def authorize_observation(self, owner, kind, subject):
+        if kind.scoped:
+            provider = self.modules.get(owner)
+            check = getattr(provider, "authorize_observation", None)
+            if not check or provider.state != "running":
+                raise ValueError("permission_denied")
+            check(kind.name, subject)
+
     def receive_observation(self, owner, kind, observation: Observation) -> Receipt:
+        self.authorize_observation(owner, kind, observation.subject_id)
         receiver = self.observation_receiver
         if receiver is None:
             raise ValueError("unavailable")

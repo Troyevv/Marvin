@@ -70,7 +70,14 @@ class Hour(Model):
     free: int
 
 
+class SpaceSample(Model):
+    observed: float
+    used: int
+    free: int
+
+
 class IndexAnalytics(Model):
+    latest: SpaceSample | None = None
     state: str
     mechanism: str | None = None
     updated: float | None = None
@@ -81,6 +88,7 @@ class IndexAnalytics(Model):
     categories: list[Category] = Field(default_factory=list)
     folders: list[RankedPath] = Field(default_factory=list)
     files: list[RankedPath] = Field(default_factory=list)
+    temporary_files: list[RankedPath] = Field(default_factory=list)
     growth: list[RankedPath] = Field(default_factory=list)
     history: list[Hour] = Field(default_factory=list)
 
@@ -123,7 +131,7 @@ def register(gateway, module):
         """Read cached aggregates for exactly one ID from system_list_file_scopes, without initiating a scan.
         Logical bytes are counted per name, physical bytes once per known identity in this scope;
         unknown is the number without an allocation reading. Hours are Unix hours, updated is Unix seconds.
-        Returns up to 10 largest files, directories and growing directories. Only ready indicates a
+        Returns up to 10 largest files, directories and growing directories at any depth, plus the largest age-eligible temporary files. Only ready indicates a
         completed pass. skipped indicates incomplete directory coverage. Revoked scope: permission_denied.
         Requires system_file_metadata. No contents, cleanup authorization or changes to the index."""
         data = await asyncio.to_thread(module.index.report, scope_id, hours)
