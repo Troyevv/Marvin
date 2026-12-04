@@ -60,6 +60,8 @@ def ships(e, d):
                 "FuelCapacity MaxJumpRange Rebuy CargoCapacity",
             )
             e.put("ships", info, key=e.ship, merge=a != "Loadout")
+            if a == "LoadGame" and isinstance(d.get("FuelLevel"), (int, float)):
+                e.put("instruments", {"FuelLevel": d["FuelLevel"]}, key=e.ship, merge=True)
         if previous != e.ship:
             if previous is not None:
                 invalidate_route(e, "ship_changed")
@@ -450,6 +452,8 @@ def inventory(e, d):
     if vessel not in ("Ship", "SRV"):
         return
     container = "cargo/" + e.ship + "/" + vessel
+    if a == "Cargo" and vessel == "Ship" and type(d.get("Count")) is int:
+        e.put("instruments", {"Cargo": d["Count"]}, key=e.ship, merge=True)
     if a == "Cargo" and isinstance(d.get("Inventory"), list):
         snapshot(e, container, records(d, "Inventory"))
     elif a in {

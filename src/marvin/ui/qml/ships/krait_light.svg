@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 100">
+  <title>Krait Phantom</title>
+  <polygon points="64,16 67,16 75,24 89,28 104,12 108,30 118,58 110,81 91,74 83,84 64,80 64,80 64,80 45,84 37,74 18,81 10,58 20,30 24,12 39,28 53,24 61,16" fill="#28424a" stroke="#a9dad6" stroke-width="1.25" stroke-linejoin="round"/>
+  <path d="M64 19 L59 36 L61 66 L64 76 L67 66 L69 36 Z" fill="#46646c" stroke="#8eb9bc" stroke-width=".75"/>
+  <path d="M59 36 L12 58 L61 66 M69 36 L116 58 L67 66" fill="none" stroke="#719699" stroke-width=".85"/>
+  <path d="M64 25 l-3 9 3 3 3 -3z" fill="#f3c28b"/>
+</svg>

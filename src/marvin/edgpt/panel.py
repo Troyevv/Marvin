@@ -1,11 +1,14 @@
 """Read the control centre's active tab from one committed game edition."""
 
+import json
+from importlib.resources import files
 from datetime import UTC, datetime, timedelta
 
 from .live_cards import number
 from .player_labels import material, mission_goal, mission_name, utc_time
 from .queries import latest_scope
 
+SHIPS = json.loads(files("marvin.edgpt").joinpath("locales/ships.json").read_text(encoding="utf-8"))
 SIZE = 20
 CATEGORIES = {
     "Raw": "Сырьё",
@@ -51,7 +54,15 @@ def project(game, tab, offset=0, period=7):
         if tab in (0, 1):
             ship_rows = items("ships")
             ship = first(ship_rows, "ships")
-            ship_name = ship.get("ShipName") or ship.get("Ship") or ship.get("ShipType")
+            symbol = str(ship.get("Ship") or ship.get("ShipType") or "").casefold()
+            model, manufacturer = SHIPS.get(symbol, ("Неизвестная модель", None))
+            callsign = ship.get("UserShipName") or ship.get("ShipName")
+            ident = ship.get("UserShipId") or ship.get("ShipIdent")
+            ship_name = callsign or model
+            instruments = first(ship_rows, "instruments")
+            fuel = instruments.get("FuelLevel")
+            shields = instruments.get("ShieldsUp")
+            shield_text = ("Подняты" if shields else "Опущены") if type(shields) is bool else None
             hull = ship.get("HullHealth")
             hull_text = (
                 number(hull * 100, " %") if isinstance(hull, (int, float)) else "—"
@@ -65,18 +76,6 @@ def project(game, tab, offset=0, period=7):
                 pilot, "commander"
             )
             amounts = [r["value"] for r in pilot if r["kind"] == "balance"]
-            telemetry = items("navigation")
-            fuel = (
-                next(
-                    (
-                        r["value"].get("Fuel")
-                        for r in telemetry
-                        if isinstance(r["value"].get("Fuel"), dict)
-                    ),
-                    {},
-                )
-                or {}
-            )
             missions = [
                 r
                 for r in items("missions")
@@ -92,7 +91,7 @@ def project(game, tab, offset=0, period=7):
                 },
                 ship={"value": ship_name, "detail": ship.get("ShipIdent")},
                 credits={"value": number(amounts[0] if amounts else None, " CR")},
-                fuel={"value": number(fuel.get("FuelMain"), " т")},
+                fuel={"value": number(fuel, " т")},
                 missionsCount={
                     "value": str(len(missions)),
                     "detail": "Активные в журнале",
@@ -107,17 +106,19 @@ def project(game, tab, offset=0, period=7):
                     ],
                     "fields": fields(
                         utc_time(session["first"]["source_time"]),
-                        None,
-                        None,
+                        str(session["observed_events"]),
+                        str(session["known_transactions"]),
                         session["last"]["filename"],
                     ),
                 },
                 condition={
                     "fields": fields(
-                        hull_text, None, number(fuel.get("FuelMain"), " т")
+                        hull_text, shield_text, number(fuel, " т")
                     )
                 },
             )
+            if type(hull) in (float, int):
+                sections["condition"]["fields"][0]["percent"] = hull * 100
             counts = dict(
                 db.execute(
                     "SELECT section, count(*) FROM entities WHERE edition=? AND scope=? GROUP BY section",
@@ -148,14 +149,15 @@ def project(game, tab, offset=0, period=7):
             }
         elif tab == 1:
             sections["loadout"] = {
-                "value": ship_name,
-                "subtitle": ship.get("ShipIdent") or "Последняя конфигурация",
-                "stats": [
-                    number(ship.get("MaxJumpRange"), " св. л."),
-                    "—",
-                    hull_text,
-                    number(ship.get("CargoCapacity"), " т"),
-                ],
+                "value": ship_name, "model": model, "manufacturer": manufacturer,
+                "callsign": callsign, "ident": ident,
+                "silhouette": symbol if symbol in SHIPS else "unknown",
+                "hull": hull * 100 if type(hull) in (float, int) else None,
+                "shields": shield_text, "fuel": fuel,
+                "fuel_capacity": ship.get("FuelCapacity", {}).get("Main")
+                    if isinstance(ship.get("FuelCapacity"), dict) else ship.get("FuelCapacity"),
+                "jump": ship.get("MaxJumpRange"), "cargo": instruments.get("Cargo"),
+                "cargo_capacity": ship.get("CargoCapacity"), "mass": ship.get("UnladenMass"),
             }
             modules = [r["value"] for r in ship_rows if r["kind"] == "modules"]
             sections["modules"] = {

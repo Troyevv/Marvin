@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 100">
+  <title>Dolphin</title>
+  <polygon points="64,4 66,4 73,13 80,33 81,64 77,81 83,88 82,94 71,90 64,90 57,90 46,94 45,88 51,81 47,64 48,33 55,13 62,4" fill="#28424a" stroke="#a9dad6" stroke-width="1.25" stroke-linejoin="round"/>
+  <path d="M64 7 L59 24 L61 76 L64 86 L67 76 L69 24 Z" fill="#46646c" stroke="#8eb9bc" stroke-width=".75"/>
+  <path d="M59 24 L47 88 L61 76 M69 24 L81 88 L67 76" fill="none" stroke="#719699" stroke-width=".85"/>
+  <path d="M64 13 l-3 9 3 3 3 -3z" fill="#f3c28b"/>
+</svg>

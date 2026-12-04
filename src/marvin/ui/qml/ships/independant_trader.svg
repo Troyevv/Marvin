@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 100">
+  <title>Keelback</title>
+  <polygon points="64,12 76,12 88,26 87,47 98,48 101,72 93,83 86,80 81,90 64,90 47,90 42,80 35,83 27,72 30,48 41,47 40,26 52,12" fill="#28424a" stroke="#a9dad6" stroke-width="1.25" stroke-linejoin="round"/>
+  <path d="M64 15 L59 32 L61 76 L64 86 L67 76 L69 32 Z" fill="#46646c" stroke="#8eb9bc" stroke-width=".75"/>
+  <path d="M59 32 L29 72 L61 76 M69 32 L99 72 L67 76" fill="none" stroke="#719699" stroke-width=".85"/>
+  <path d="M64 21 l-3 9 3 3 3 -3z" fill="#f3c28b"/>
+</svg>

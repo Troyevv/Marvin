@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 100">
+  <title>Type-10 Defender</title>
+  <polygon points="64,12 76,12 93,24 117,29 121,43 119,68 110,81 98,80 94,91 81,89 64,89 47,89 34,91 30,80 18,81 9,68 7,43 11,29 35,24 52,12" fill="#28424a" stroke="#a9dad6" stroke-width="1.25" stroke-linejoin="round"/>
+  <path d="M64 15 L59 32 L61 75 L64 85 L67 75 L69 32 Z" fill="#46646c" stroke="#8eb9bc" stroke-width=".75"/>
+  <path d="M59 32 L9 43 L61 75 M69 32 L119 43 L67 75" fill="none" stroke="#719699" stroke-width=".85"/>
+  <path d="M64 21 l-3 9 3 3 3 -3z" fill="#f3c28b"/>
+</svg>

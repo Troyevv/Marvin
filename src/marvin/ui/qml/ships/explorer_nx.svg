@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 100">
+  <title>Caspian Explorer</title>
+  <polygon points="64,5 68,5 77,22 79,35 90,41 107,35 112,49 105,71 96,74 84,65 78,91 64,91 50,91 44,65 32,74 23,71 16,49 21,35 38,41 49,35 51,22 60,5" fill="#28424a" stroke="#a9dad6" stroke-width="1.25" stroke-linejoin="round"/>
+  <path d="M64 8 L59 25 L61 77 L64 87 L67 77 L69 25 Z" fill="#46646c" stroke="#8eb9bc" stroke-width=".75"/>
+  <path d="M59 25 L18 49 L61 77 M69 25 L110 49 L67 77" fill="none" stroke="#719699" stroke-width=".85"/>
+  <path d="M64 14 l-3 9 3 3 3 -3z" fill="#f3c28b"/>
+</svg>

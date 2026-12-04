@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 100">
+  <title>Federal Corvette</title>
+  <polygon points="64,3 67,3 78,21 84,39 90,48 94,68 100,75 94,84 80,75 78,96 64,96 50,96 48,75 34,84 28,75 34,68 38,48 44,39 50,21 61,3" fill="#28424a" stroke="#a9dad6" stroke-width="1.25" stroke-linejoin="round"/>
+  <path d="M64 6 L59 23 L61 82 L64 92 L67 82 L69 23 Z" fill="#46646c" stroke="#8eb9bc" stroke-width=".75"/>
+  <path d="M59 23 L30 75 L61 82 M69 23 L98 75 L67 82" fill="none" stroke="#719699" stroke-width=".85"/>
+  <path d="M64 12 l-3 9 3 3 3 -3z" fill="#f3c28b"/>
+</svg>

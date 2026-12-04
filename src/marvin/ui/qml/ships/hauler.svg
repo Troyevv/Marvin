@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 100">
+  <title>Hauler</title>
+  <polygon points="64,13 71,13 81,26 84,53 99,66 95,81 85,79 81,89 75,88 64,88 53,88 47,89 43,79 33,81 29,66 44,53 47,26 57,13" fill="#28424a" stroke="#a9dad6" stroke-width="1.25" stroke-linejoin="round"/>
+  <path d="M64 16 L59 33 L61 74 L64 84 L67 74 L69 33 Z" fill="#46646c" stroke="#8eb9bc" stroke-width=".75"/>
+  <path d="M59 33 L31 66 L61 74 M69 33 L97 66 L67 74" fill="none" stroke="#719699" stroke-width=".85"/>
+  <path d="M64 22 l-3 9 3 3 3 -3z" fill="#f3c28b"/>
+</svg>

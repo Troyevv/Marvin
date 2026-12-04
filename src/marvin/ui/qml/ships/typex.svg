@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 100">
+  <title>Alliance Chieftain</title>
+  <polygon points="64,8 70,8 79,20 82,36 93,33 96,19 101,24 100,53 90,56 92,67 100,70 100,88 91,91 85,74 76,79 72,92 64,92 56,92 52,79 43,74 37,91 28,88 28,70 36,67 38,56 28,53 27,24 32,19 35,33 46,36 49,20 58,8" fill="#28424a" stroke="#a9dad6" stroke-width="1.25" stroke-linejoin="round"/>
+  <path d="M64 11 L59 28 L61 78 L64 88 L67 78 L69 28 Z" fill="#46646c" stroke="#8eb9bc" stroke-width=".75"/>
+  <path d="M59 28 L29 24 L61 78 M69 28 L99 24 L67 78" fill="none" stroke="#719699" stroke-width=".85"/>
+  <path d="M64 17 l-3 9 3 3 3 -3z" fill="#f3c28b"/>
+</svg>

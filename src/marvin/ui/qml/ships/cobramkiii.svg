@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 100">
+  <title>Cobra Mk III</title>
+  <polygon points="64,20 70,20 101,38 123,59 120,78 98,75 81,82 64,74 64,74 64,74 47,82 30,75 8,78 5,59 27,38 58,20" fill="#28424a" stroke="#a9dad6" stroke-width="1.25" stroke-linejoin="round"/>
+  <path d="M64 23 L59 40 L61 60 L64 70 L67 60 L69 40 Z" fill="#46646c" stroke="#8eb9bc" stroke-width=".75"/>
+  <path d="M59 40 L7 59 L61 60 M69 40 L121 59 L67 60" fill="none" stroke="#719699" stroke-width=".85"/>
+  <path d="M64 29 l-3 9 3 3 3 -3z" fill="#f3c28b"/>
+</svg>

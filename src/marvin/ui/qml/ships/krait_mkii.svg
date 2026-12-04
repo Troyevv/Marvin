@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 100">
+  <title>Krait Mk II</title>
+  <polygon points="64,15 68,15 77,24 91,28 107,9 111,29 121,57 117,80 97,76 85,86 64,81 64,81 64,81 43,86 31,76 11,80 7,57 17,29 21,9 37,28 51,24 60,15" fill="#28424a" stroke="#a9dad6" stroke-width="1.25" stroke-linejoin="round"/>
+  <path d="M64 18 L59 35 L61 67 L64 77 L67 67 L69 35 Z" fill="#46646c" stroke="#8eb9bc" stroke-width=".75"/>
+  <path d="M59 35 L9 57 L61 67 M69 35 L119 57 L67 67" fill="none" stroke="#719699" stroke-width=".85"/>
+  <path d="M64 24 l-3 9 3 3 3 -3z" fill="#f3c28b"/>
+</svg>

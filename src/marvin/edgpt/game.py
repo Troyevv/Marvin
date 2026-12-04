@@ -12,7 +12,7 @@ from .tracking import observation_id
 
 SECTIONS = {
     "commander": ("commander", "statistics", "navigation"),
-    "ships": ("ships", "modules", "damage_observations", "power_panel"),
+    "ships": ("ships", "instruments", "modules", "damage_observations", "power_panel"),
     "fleet": ("fleet", "stored_modules", "fleet_snapshot", "storage_snapshot"),
     "inventory": (
         "stock_snapshot",
@@ -177,7 +177,7 @@ class GameData:
             + """)
                  AND (section NOT IN ('navigation','telemetry') OR owner=?)
                  AND (section NOT IN ('modules','damage_observations','power_panel','passengers') OR owner=?)
-                 AND (section!='ships' OR object=?)
+                 AND (section NOT IN ('ships','instruments') OR object=?)
                  AND (section!='stock_snapshot' OR object NOT LIKE 'cargo/%' OR object=?)"""
         )
         if section == "commander":

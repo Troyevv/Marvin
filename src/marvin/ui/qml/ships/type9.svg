@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 100">
+  <title>Type-9 Heavy</title>
+  <polygon points="64,14 75,14 89,25 119,34 120,65 109,80 99,79 89,91 77,87 64,87 51,87 39,91 29,79 19,80 8,65 9,34 39,25 53,14" fill="#28424a" stroke="#a9dad6" stroke-width="1.25" stroke-linejoin="round"/>
+  <path d="M64 17 L59 34 L61 73 L64 83 L67 73 L69 34 Z" fill="#46646c" stroke="#8eb9bc" stroke-width=".75"/>
+  <path d="M59 34 L10 65 L61 73 M69 34 L118 65 L67 73" fill="none" stroke="#719699" stroke-width=".85"/>
+  <path d="M64 23 l-3 9 3 3 3 -3z" fill="#f3c28b"/>
+</svg>

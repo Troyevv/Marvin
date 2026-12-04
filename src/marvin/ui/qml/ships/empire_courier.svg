@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 100">
+  <title>Imperial Courier</title>
+  <polygon points="64,6 66,6 72,24 76,51 90,62 93,44 98,58 94,78 91,85 88,72 75,68 70,90 64,90 58,90 53,68 40,72 37,85 34,78 30,58 35,44 38,62 52,51 56,24 62,6" fill="#28424a" stroke="#a9dad6" stroke-width="1.25" stroke-linejoin="round"/>
+  <path d="M64 9 L59 26 L61 76 L64 86 L67 76 L69 26 Z" fill="#46646c" stroke="#8eb9bc" stroke-width=".75"/>
+  <path d="M59 26 L32 58 L61 76 M69 26 L96 58 L67 76" fill="none" stroke="#719699" stroke-width=".85"/>
+  <path d="M64 15 l-3 9 3 3 3 -3z" fill="#f3c28b"/>
+</svg>

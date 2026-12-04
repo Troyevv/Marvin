@@ -1,0 +1,198 @@
+{
+  "sidewinder": [
+    "Sidewinder",
+    "Faulcon DeLacy"
+  ],
+  "eagle": [
+    "Eagle",
+    "Core Dynamics"
+  ],
+  "hauler": [
+    "Hauler",
+    "Zorgon Peterson"
+  ],
+  "adder": [
+    "Adder",
+    "Zorgon Peterson"
+  ],
+  "viper": [
+    "Viper Mk III",
+    "Faulcon DeLacy"
+  ],
+  "cobramkiii": [
+    "Cobra Mk III",
+    "Faulcon DeLacy"
+  ],
+  "type6": [
+    "Type-6 Transporter",
+    "Lakon Spaceways"
+  ],
+  "dolphin": [
+    "Dolphin",
+    "Saud Kruger"
+  ],
+  "type7": [
+    "Type-7 Transporter",
+    "Lakon Spaceways"
+  ],
+  "asp": [
+    "Asp Explorer",
+    "Lakon Spaceways"
+  ],
+  "vulture": [
+    "Vulture",
+    "Core Dynamics"
+  ],
+  "empire_trader": [
+    "Imperial Clipper",
+    "Gutamaya"
+  ],
+  "federation_dropship": [
+    "Federal Dropship",
+    "Core Dynamics"
+  ],
+  "orca": [
+    "Orca",
+    "Saud Kruger"
+  ],
+  "type9": [
+    "Type-9 Heavy",
+    "Lakon Spaceways"
+  ],
+  "python": [
+    "Python",
+    "Faulcon DeLacy"
+  ],
+  "belugaliner": [
+    "Beluga Liner",
+    "Saud Kruger"
+  ],
+  "ferdelance": [
+    "Fer-de-Lance",
+    "Zorgon Peterson"
+  ],
+  "anaconda": [
+    "Anaconda",
+    "Faulcon DeLacy"
+  ],
+  "federation_corvette": [
+    "Federal Corvette",
+    "Core Dynamics"
+  ],
+  "cutter": [
+    "Imperial Cutter",
+    "Gutamaya"
+  ],
+  "diamondback": [
+    "Diamondback Scout",
+    "Lakon Spaceways"
+  ],
+  "empire_courier": [
+    "Imperial Courier",
+    "Gutamaya"
+  ],
+  "diamondbackxl": [
+    "Diamondback Explorer",
+    "Lakon Spaceways"
+  ],
+  "empire_eagle": [
+    "Imperial Eagle",
+    "Gutamaya"
+  ],
+  "federation_dropship_mkii": [
+    "Federal Assault Ship",
+    "Core Dynamics"
+  ],
+  "federation_gunship": [
+    "Federal Gunship",
+    "Core Dynamics"
+  ],
+  "viper_mkiv": [
+    "Viper Mk IV",
+    "Faulcon DeLacy"
+  ],
+  "cobramkiv": [
+    "Cobra Mk IV",
+    "Faulcon DeLacy"
+  ],
+  "independant_trader": [
+    "Keelback",
+    "Lakon Spaceways"
+  ],
+  "asp_scout": [
+    "Asp Scout",
+    "Lakon Spaceways"
+  ],
+  "type9_military": [
+    "Type-10 Defender",
+    "Lakon Spaceways"
+  ],
+  "krait_mkii": [
+    "Krait Mk II",
+    "Faulcon DeLacy"
+  ],
+  "typex": [
+    "Alliance Chieftain",
+    "Lakon Spaceways"
+  ],
+  "typex_2": [
+    "Alliance Crusader",
+    "Lakon Spaceways"
+  ],
+  "typex_3": [
+    "Alliance Challenger",
+    "Lakon Spaceways"
+  ],
+  "krait_light": [
+    "Krait Phantom",
+    "Faulcon DeLacy"
+  ],
+  "mamba": [
+    "Mamba",
+    "Zorgon Peterson"
+  ],
+  "python_nx": [
+    "Python Mk II",
+    "Faulcon DeLacy"
+  ],
+  "type8": [
+    "Type-8 Transporter",
+    "Lakon Spaceways"
+  ],
+  "mandalay": [
+    "Mandalay",
+    "Zorgon Peterson"
+  ],
+  "cobramkv": [
+    "Cobra Mk V",
+    "Faulcon DeLacy"
+  ],
+  "corsair": [
+    "Corsair",
+    "Gutamaya"
+  ],
+  "panthermkii": [
+    "Panther Clipper Mk II",
+    "Zorgon Peterson"
+  ],
+  "lakonminer": [
+    "Type-11 Prospector",
+    "Lakon Spaceways"
+  ],
+  "explorer_nx": [
+    "Caspian Explorer",
+    "Zorgon Peterson"
+  ],
+  "smallcombat01_nx": [
+    "Kestrel Mk II",
+    "Core Dynamics"
+  ],
+  "mediumtransport01": [
+    "Lynx Highliner",
+    "Zorgon Peterson"
+  ],
+  "anacondamkii": [
+    "Anaconda Mk II",
+    "Faulcon DeLacy"
+  ]
+}

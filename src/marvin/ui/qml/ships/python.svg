@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 100">
+  <title>Python</title>
+  <polygon points="64,5 66,5 77,23 92,53 105,69 97,81 85,80 82,90 71,86 64,86 57,86 46,90 43,80 31,81 23,69 36,53 51,23 62,5" fill="#28424a" stroke="#a9dad6" stroke-width="1.25" stroke-linejoin="round"/>
+  <path d="M64 8 L59 25 L61 72 L64 82 L67 72 L69 25 Z" fill="#46646c" stroke="#8eb9bc" stroke-width=".75"/>
+  <path d="M59 25 L25 69 L61 72 M69 25 L103 69 L67 72" fill="none" stroke="#719699" stroke-width=".85"/>
+  <path d="M64 14 l-3 9 3 3 3 -3z" fill="#f3c28b"/>
+</svg>

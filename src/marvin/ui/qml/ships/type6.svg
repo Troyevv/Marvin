@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 100">
+  <title>Type-6 Transporter</title>
+  <polygon points="64,13 76,13 87,25 89,58 94,64 91,87 81,86 77,90 64,90 51,90 47,86 37,87 34,64 39,58 41,25 52,13" fill="#28424a" stroke="#a9dad6" stroke-width="1.25" stroke-linejoin="round"/>
+  <path d="M64 16 L59 33 L61 76 L64 86 L67 76 L69 33 Z" fill="#46646c" stroke="#8eb9bc" stroke-width=".75"/>
+  <path d="M59 33 L36 64 L61 76 M69 33 L92 64 L67 76" fill="none" stroke="#719699" stroke-width=".85"/>
+  <path d="M64 22 l-3 9 3 3 3 -3z" fill="#f3c28b"/>
+</svg>

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 100">
+  <title>Adder</title>
+  <polygon points="64,13 69,13 83,28 92,56 103,62 103,77 87,76 83,89 72,93 64,93 56,93 45,89 41,76 25,77 25,62 36,56 45,28 59,13" fill="#28424a" stroke="#a9dad6" stroke-width="1.25" stroke-linejoin="round"/>
+  <path d="M64 16 L59 33 L61 79 L64 89 L67 79 L69 33 Z" fill="#46646c" stroke="#8eb9bc" stroke-width=".75"/>
+  <path d="M59 33 L27 62 L61 79 M69 33 L101 62 L67 79" fill="none" stroke="#719699" stroke-width=".85"/>
+  <path d="M64 22 l-3 9 3 3 3 -3z" fill="#f3c28b"/>
+</svg>

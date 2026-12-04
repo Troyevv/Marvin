@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 100">
+  <title>Viper Mk III</title>
+  <polygon points="64,6 67,6 83,37 95,60 96,81 83,87 78,80 72,88 64,88 56,88 50,80 45,87 32,81 33,60 45,37 61,6" fill="#28424a" stroke="#a9dad6" stroke-width="1.25" stroke-linejoin="round"/>
+  <path d="M64 9 L59 26 L61 74 L64 84 L67 74 L69 26 Z" fill="#46646c" stroke="#8eb9bc" stroke-width=".75"/>
+  <path d="M59 26 L34 81 L61 74 M69 26 L94 81 L67 74" fill="none" stroke="#719699" stroke-width=".85"/>
+  <path d="M64 15 l-3 9 3 3 3 -3z" fill="#f3c28b"/>
+</svg>

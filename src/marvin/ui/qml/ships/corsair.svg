@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 100">
+  <title>Corsair</title>
+  <polygon points="64,5 67,5 77,25 81,44 100,53 105,38 111,45 112,68 102,83 95,72 78,69 73,91 64,91 55,91 50,69 33,72 26,83 16,68 17,45 23,38 28,53 47,44 51,25 61,5" fill="#28424a" stroke="#a9dad6" stroke-width="1.25" stroke-linejoin="round"/>
+  <path d="M64 8 L59 25 L61 77 L64 87 L67 77 L69 25 Z" fill="#46646c" stroke="#8eb9bc" stroke-width=".75"/>
+  <path d="M59 25 L18 68 L61 77 M69 25 L110 68 L67 77" fill="none" stroke="#719699" stroke-width=".85"/>
+  <path d="M64 14 l-3 9 3 3 3 -3z" fill="#f3c28b"/>
+</svg>

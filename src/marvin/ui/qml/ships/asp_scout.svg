@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 100">
+  <title>Asp Scout</title>
+  <polygon points="64,13 69,13 87,22 97,39 103,64 95,80 81,85 76,78 64,78 52,78 47,85 33,80 25,64 31,39 41,22 59,13" fill="#28424a" stroke="#a9dad6" stroke-width="1.25" stroke-linejoin="round"/>
+  <path d="M64 16 L59 33 L61 64 L64 74 L67 64 L69 33 Z" fill="#46646c" stroke="#8eb9bc" stroke-width=".75"/>
+  <path d="M59 33 L27 64 L61 64 M69 33 L101 64 L67 64" fill="none" stroke="#719699" stroke-width=".85"/>
+  <path d="M64 22 l-3 9 3 3 3 -3z" fill="#f3c28b"/>
+</svg>

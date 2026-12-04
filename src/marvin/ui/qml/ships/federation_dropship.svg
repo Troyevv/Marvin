@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 100">
+  <title>Federal Dropship</title>
+  <polygon points="64,9 72,9 82,27 81,39 93,41 99,68 92,77 82,72 79,92 64,92 49,92 46,72 36,77 29,68 35,41 47,39 46,27 56,9" fill="#28424a" stroke="#a9dad6" stroke-width="1.25" stroke-linejoin="round"/>
+  <path d="M64 12 L59 29 L61 78 L64 88 L67 78 L69 29 Z" fill="#46646c" stroke="#8eb9bc" stroke-width=".75"/>
+  <path d="M59 29 L31 68 L61 78 M69 29 L97 68 L67 78" fill="none" stroke="#719699" stroke-width=".85"/>
+  <path d="M64 18 l-3 9 3 3 3 -3z" fill="#f3c28b"/>
+</svg>

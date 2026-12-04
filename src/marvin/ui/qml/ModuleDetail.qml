@@ -135,6 +135,12 @@ ColumnLayout {
             detail.projection.error ? Theme.error(detail.projection.error) : detail.projection.state==="empty" ? "Архив ещё не содержит сессии командира. Проверьте папку в источниках." :
             detail.projection.state==="ready" ? (detail.projection.last_known?"Последнее известное состояние":"Наблюдаемая сессия")+" · "+Theme.observationTime(detail.projection.observed_at) : "Чтение игровых проекций…"
     }
+    Loader {
+        Layout.fillWidth: true
+        active: detail.ed && detail.tab === 1 && detail.canReadGame && detail.projection.state === "ready"
+        visible: active
+        sourceComponent: ShipCard { ship: detail.observation("loadout") }
+    }
     RowLayout {visible:detail.ed && detail.tab===4;Layout.fillWidth:true
         Txt {text:"Период";color:Theme.muted}
         Choice {model:["7 дней","30 дней"];onActivated:index=>{detail.period=index===0?7:30;detail.gameOffset=0;detail.readGame()}}

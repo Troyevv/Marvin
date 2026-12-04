@@ -114,6 +114,31 @@ class PublicQueries(unittest.IsolatedAsyncioTestCase):
         while self.module.store.run(advance):
             pass
 
+    async def test_ship_panel_retains_confirmed_readings_per_vessel_after_shutdown(self):
+        from marvin.edgpt.panel import project
+
+        def card():
+            return project(self.module.game, 1)["sections"]["loadout"]
+
+        self.append_events([
+            ("Loadout", {"ShipID": 42, "Ship": "Anaconda", "ShipName": "Argo", "ShipIdent": "QA-42",
+                         "FuelCapacity": {"Main": 32}, "CargoCapacity": 64, "HullHealth": 0.72}),
+            ("FSDJump", {"StarSystem": "A", "FuelLevel": 17.5}),
+            ("Cargo", {"Vessel": "Ship", "Count": 0, "Inventory": []}),
+            ("FSDJump", {"StarSystem": "B", "Taxi": True, "FuelLevel": 1}),
+            ("Shutdown", {})], 30)
+        ship = card()
+        self.assertEqual((ship["model"], ship["manufacturer"], ship["callsign"], ship["ident"]),
+                         ("Anaconda", "Faulcon DeLacy", "Argo", "QA-42"))
+        self.assertEqual((ship["fuel"], ship["fuel_capacity"], ship["cargo"], ship["hull"]),
+                         (17.5, 32, 0, 72.0))
+        self.assertIsNone(ship["shields"])
+        self.assertTrue(project(self.module.game, 1)["last_known"])
+        self.append_events([("LoadGame", {"FID": "F-TEST", "Commander": "Pilot",
+                                         "ShipID": 45, "Ship": "future-model"})], 60)
+        self.assertEqual(card()["silhouette"], "unknown")
+        self.assertIsNone(card()["fuel"])
+
     async def test_legacy_location_follows_journal_order_across_types(self):
         for kind, name in [
             ("FSDJump", "A"),

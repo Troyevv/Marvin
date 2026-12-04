@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 100">
+  <title>Federal Assault Ship</title>
+  <polygon points="64,8 70,8 80,27 81,41 99,48 101,69 96,78 81,70 78,92 64,92 50,92 47,70 32,78 27,69 29,48 47,41 48,27 58,8" fill="#28424a" stroke="#a9dad6" stroke-width="1.25" stroke-linejoin="round"/>
+  <path d="M64 11 L59 28 L61 78 L64 88 L67 78 L69 28 Z" fill="#46646c" stroke="#8eb9bc" stroke-width=".75"/>
+  <path d="M59 28 L29 69 L61 78 M69 28 L99 69 L67 78" fill="none" stroke="#719699" stroke-width=".85"/>
+  <path d="M64 17 l-3 9 3 3 3 -3z" fill="#f3c28b"/>
+</svg>

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 100">
+  <title>Anaconda</title>
+  <polygon points="64,3 67,3 74,14 81,36 87,45 91,62 88,69 94,78 86,85 80,82 76,95 64,95 52,95 48,82 42,85 34,78 40,69 37,62 41,45 47,36 54,14 61,3" fill="#28424a" stroke="#a9dad6" stroke-width="1.25" stroke-linejoin="round"/>
+  <path d="M64 6 L59 23 L61 81 L64 91 L67 81 L69 23 Z" fill="#46646c" stroke="#8eb9bc" stroke-width=".75"/>
+  <path d="M59 23 L36 78 L61 81 M69 23 L92 78 L67 81" fill="none" stroke="#719699" stroke-width=".85"/>
+  <path d="M64 12 l-3 9 3 3 3 -3z" fill="#f3c28b"/>
+</svg>

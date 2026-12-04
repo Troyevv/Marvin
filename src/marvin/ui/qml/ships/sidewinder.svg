@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 100">
+  <title>Sidewinder</title>
+  <polygon points="64,28 71,28 106,44 120,60 109,76 80,77 74,73 64,73 54,73 48,77 19,76 8,60 22,44 57,28" fill="#28424a" stroke="#a9dad6" stroke-width="1.25" stroke-linejoin="round"/>
+  <path d="M64 31 L59 48 L61 59 L64 69 L67 59 L69 48 Z" fill="#46646c" stroke="#8eb9bc" stroke-width=".75"/>
+  <path d="M59 48 L10 60 L61 59 M69 48 L118 60 L67 59" fill="none" stroke="#719699" stroke-width=".85"/>
+  <path d="M64 37 l-3 9 3 3 3 -3z" fill="#f3c28b"/>
+</svg>

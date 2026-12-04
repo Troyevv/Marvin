@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 100">
+  <title>Diamondback Scout</title>
+  <polygon points="64,9 68,9 77,23 81,36 95,46 99,62 92,72 88,63 81,66 78,91 64,91 50,91 47,66 40,63 36,72 29,62 33,46 47,36 51,23 60,9" fill="#28424a" stroke="#a9dad6" stroke-width="1.25" stroke-linejoin="round"/>
+  <path d="M64 12 L59 29 L61 77 L64 87 L67 77 L69 29 Z" fill="#46646c" stroke="#8eb9bc" stroke-width=".75"/>
+  <path d="M59 29 L31 62 L61 77 M69 29 L97 62 L67 77" fill="none" stroke="#719699" stroke-width=".85"/>
+  <path d="M64 18 l-3 9 3 3 3 -3z" fill="#f3c28b"/>
+</svg>

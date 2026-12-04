@@ -10,7 +10,7 @@ from .projection_schema import TABLES
 from .reducers import GameEvent, reduce_event
 from .values import select
 
-VERSION = 1
+VERSION = 2
 MARKERS = {name[:-5]: name for name in SIDECARS}
 MARKERS["Location"] = "Status.json"
 MARKERS["ModuleInfo"] = "ModulesInfo.json"
@@ -158,6 +158,15 @@ def apply(db, edition, row, target):
             ),
             event.session,
         )
+        flags = status.get("Flags")
+        if event.ship and event.vehicle == "Ship" and type(flags) is int and flags & (1 << 24):
+            instruments = {"ShieldsUp": bool(flags & 8)}
+            fuel = status.get("Fuel")
+            if isinstance(fuel, dict) and isinstance(fuel.get("FuelMain"), (float, int)):
+                instruments["FuelLevel"] = fuel["FuelMain"]
+            if type(status.get("Cargo")) is int:
+                instruments["Cargo"] = status["Cargo"]
+            event.put("instruments", instruments, key=event.ship, merge=True)
         event.seq = event.marker
     elif supplement:
         event.seq = supplement[0]["seq"]

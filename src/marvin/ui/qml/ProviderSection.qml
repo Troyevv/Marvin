@@ -251,7 +251,7 @@ Card {
                     }
                 }
                 Bar {
-                    visible: section.spec.id === "condition"
+                    visible: section.spec.id === "condition" && typeof propertyRow.field.percent === "number"
                     Layout.fillWidth: true
                     value: propertyRow.field.percent || 0
                     ink: Theme.green

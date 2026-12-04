@@ -11,7 +11,7 @@ import time
 import traceback
 from unittest.mock import patch
 
-from PySide6.QtCore import QCoreApplication
+from PySide6.QtCore import QCoreApplication, QPointF
 from PySide6.QtWidgets import QApplication
 from marvin import runtime
 from marvin.core.config import prepare_profile
@@ -127,7 +127,7 @@ def operate(channel, access, profile, focus, shutdown, token, opened=None):
             heading = visual_item(w, "fileScopeHeading")
             scroll = visual_item(w, "pageScroll")
             scroll.setProperty("contentY", min(max(0, scroll.property("contentHeight") - scroll.height()),
-                                               max(0, scroll.property("contentY") + heading.mapToScene(0,0).y() - 150)))
+                                               max(0, scroll.property("contentY") + heading.mapToScene(QPointF(0,0)).y() - 150)))
             capture(theme + "-file-access")
         if journal:
             # Resume the same authentic stream while its overview stays open.

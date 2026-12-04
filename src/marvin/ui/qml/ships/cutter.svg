@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 100">
+  <title>Imperial Cutter</title>
+  <polygon points="64,2 66,2 73,17 78,47 99,57 105,32 111,44 111,76 105,89 98,74 77,65 74,94 64,94 54,94 51,65 30,74 23,89 17,76 17,44 23,32 29,57 50,47 55,17 62,2" fill="#28424a" stroke="#a9dad6" stroke-width="1.25" stroke-linejoin="round"/>
+  <path d="M64 5 L59 22 L61 80 L64 90 L67 80 L69 22 Z" fill="#46646c" stroke="#8eb9bc" stroke-width=".75"/>
+  <path d="M59 22 L19 44 L61 80 M69 22 L109 44 L67 80" fill="none" stroke="#719699" stroke-width=".85"/>
+  <path d="M64 11 l-3 9 3 3 3 -3z" fill="#f3c28b"/>
+</svg>

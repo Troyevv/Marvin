@@ -96,6 +96,9 @@ def travel(e, d, previous_system):
         d,
         "StarSystem SystemAddress StarPos JumpDist FuelUsed FuelLevel BoostUsed Taxi Multicrew",
     )
+    if (e.ship and e.vehicle == "Ship" and not d.get("Taxi") and not d.get("Multicrew")
+            and isinstance(d.get("FuelLevel"), (int, float))):
+        e.put("instruments", {"FuelLevel": d["FuelLevel"]}, key=e.ship, merge=True)
     jump.update(from_system=previous_system, ship_id=e.ship, revision_id=revision)
     e.remove("navigation", e.session, "target")
     index = route.get("jump_index")

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 100">
+  <title>Type-11 Prospector</title>
+  <polygon points="64,9 72,9 82,16 86,29 101,32 104,48 98,59 105,77 98,90 87,84 78,90 64,90 50,90 41,84 30,90 23,77 30,59 24,48 27,32 42,29 46,16 56,9" fill="#28424a" stroke="#a9dad6" stroke-width="1.25" stroke-linejoin="round"/>
+  <path d="M64 12 L59 29 L61 76 L64 86 L67 76 L69 29 Z" fill="#46646c" stroke="#8eb9bc" stroke-width=".75"/>
+  <path d="M59 29 L25 77 L61 76 M69 29 L103 77 L67 76" fill="none" stroke="#719699" stroke-width=".85"/>
+  <path d="M64 18 l-3 9 3 3 3 -3z" fill="#f3c28b"/>
+</svg>
