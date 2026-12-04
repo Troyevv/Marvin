@@ -101,9 +101,7 @@ def build(folder, output, assets):
     add("Media", [(1,len(files),None,"#sensors.cab",None,None)])
     db.Commit()
     del db
-    with dest.open("rb") as f:
-        manifest = dict(size=dest.stat().st_size, sha256=hashlib.file_digest(f,"sha256").hexdigest())
-    (output/"package.json").write_text(json.dumps(manifest),encoding="ascii")
+
 
 
 if __name__ == "__main__":

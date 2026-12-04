@@ -1,7 +1,6 @@
 """Local-only management of the optional, machine-wide System sensor package."""
 import asyncio
 import ctypes
-import json
 import os
 from pathlib import Path
 
@@ -65,11 +64,10 @@ def change(action):
                 raise ComponentError("component_incompatible")
             code = api.MsiConfigureProductExW(present[1], 0, 2, "REBOOT=ReallySuppress")
         elif action == "install":
-            manifest = json.loads((BUNDLE/"package.json").read_bytes())
-            size = manifest["size"]
-            if not isinstance(size, int) or not 0 < size <= 32 * 1024**2:
+            from ._sensor_digest import SHA256, SIZE
+            if not 0 < SIZE <= 32 * 1024**2:
                 raise ComponentError("package_invalid")
-            with verified_msi(BUNDLE/(SERVICE+".msi"), size, manifest["sha256"]) as path:
+            with verified_msi(BUNDLE/(SERVICE+".msi"), SIZE, SHA256) as path:
                 code = api.MsiInstallProductW(str(path), "REBOOT=ReallySuppress")
         else:
             raise ValueError("invalid_argument")
@@ -97,7 +95,7 @@ class SensorPackage:
 
     def allowed(self):
         from marvin.updates import transaction as tx
-        return tx.installed() and self.module.jobs.profile.resolve() == tx.PROFILE.resolve() and (BUNDLE/"package.json").is_file()
+        return tx.installed() and self.module.jobs.profile.resolve() == tx.PROFILE.resolve() and (BUNDLE/(SERVICE+".msi")).is_file()
 
     async def command(self, action):
         if action != "status":

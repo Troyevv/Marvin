@@ -48,6 +48,11 @@ try {
         (Get-AuthenticodeSignature $driver).Status -ne 'Valid') { throw 'Unexpected PawnIO setup signature or digest' }
     & $python -I "$sensors/build_package.py" $hostFiles "$site/marvin/system/components" "$sensors/obj/project.assets.json"
 
+    # Windows Installer finalises compound storage when the builder process releases its handles.
+    $sensorMsi = Get-Item -LiteralPath "$site/marvin/system/components/MarvinSystemSensors.msi"
+    $sensorDigest = (Get-FileHash -LiteralPath $sensorMsi.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+    "SIZE = $($sensorMsi.Length)`nSHA256 = '$sensorDigest'" | Set-Content -LiteralPath "$site/marvin/system/_sensor_digest.py" -Encoding ascii
+
     $sdk = Join-Path $build 'velopack'
     $sdkArchive = "$sdk.zip"
     $sdkHashes = @{
