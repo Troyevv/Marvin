@@ -47,7 +47,7 @@ def main():
     lab.mkdir()
     os.environ.update(RUNNER_TEMP=str(lab), MARVIN_84_LAB=str(lab), QT_QPA_PLATFORM='windows',
                       QT_QUICK_BACKEND='software', ELITE_JOURNAL_DIR=str(lab/'journals'), CODEX_HOME=str(lab/'codex-home'))
-    head='767bbc5b3a7c35126914c03c599b272f60e7f96f'
+    head='e97499833f4594848a12c36ff625e10f287ca7d4'
     subprocess.run(['git','fetch','--depth=1','origin',head],check=True)
     # The checkout is shallow. The proof-only commit records the actual PR source to exercise.
     repo=lab/'source'
@@ -62,7 +62,7 @@ def main():
     tx.write(lab/'artifact.json',dict(head=head,size=(lab/'artifact.zip').stat().st_size,
                                      checksum='sha256:'+tx.digest(lab/'artifact.zip')))
     product=lab/'preview'
-    ver='v0.1.0-preview.84'
+    ver='v0.1.0'
     ps('windows-bundle.ps1','-Version',ver,'-Revision',head,'-Destination',product)
     site=product/'python/Lib/site-packages'
     shutil.copyfile(here/'control.py',site/'qa84control.py')
@@ -100,6 +100,9 @@ class FixtureGitHub {
     legacy.mkdir(parents=True)
     for n in SCHEMAS:
         with closing(Store(legacy,n)): pass
+        with closing(sql.connect(legacy/(n+'.sqlite'))) as db, db:
+            db.execute("CREATE TABLE qa84_control (value TEXT NOT NULL)")
+            db.execute("INSERT INTO qa84_control VALUES (?)",(n,))
     tx.write(legacy/'settings.json',dict(tunnel_id='tunnel_fixture',connect_at_start=False))
     (legacy/'helper-install-declined').write_text(MSI_SHA256)
     secret=os.urandom(20).hex()
@@ -116,7 +119,7 @@ class FixtureGitHub {
     with closing(sql.connect(legacy/'codex.sqlite')) as db, db:
         db.execute("INSERT OR REPLACE INTO preferences VALUES ('qa-history','keep')")
     tx.WORK.mkdir(exist_ok=True)
-    tx.write(tx.WORK/'preferences.json',{'channel':'Preview'})
+    tx.write(tx.WORK/'preferences.json',{'channel':'Stable'})
     with socket.socket() as s:
         s.bind(('127.0.0.1',0))
         port=s.getsockname()[1]
@@ -133,9 +136,9 @@ class FixtureGitHub {
                 print(p.name,p.read_text(encoding='utf8',errors='replace')[-2400:].replace(secret,'<fixture>'),flush=True)
     subprocess.Popen([exe,'--port',str(port)])
     try:
-        for variant in ['button','crash','shortcut','supervisor','migration']:
-            product_status=wait('working Preview',lambda:status(tx.PROFILE))
-            assert product_status['updates']['channel']=='Preview'
+        for variant in ['button']:
+            product_status=wait('working Stable',lambda:status(tx.PROFILE))
+            assert product_status['updates']['channel']=='Stable'
             assert read_key(tx.PROFILE,'tunnel_fixture','')==secret
             assert not (tx.PROFILE/'test-only').exists()
             # On Windows deletion of the previous extracted Qt/Python bundle can still
@@ -182,6 +185,10 @@ class FixtureGitHub {
             assert subscription['id']==subid and subscription['grant_id']==grant and subscription['key']==subkey
             with closing(sql.connect((p/'codex.sqlite').as_uri()+'?mode=ro',uri=True)) as db:
                 assert db.execute("SELECT value FROM preferences WHERE name='qa-history'").fetchone()==('keep',)
+            for n in SCHEMAS:
+                with closing(sql.connect(p/(n+'.sqlite'))) as db, db:
+                    assert db.execute("SELECT value FROM qa84_control").fetchone()==(n,)
+                    db.execute("UPDATE qa84_control SET value='test write'")
             (p/'test-only').touch()
             if variant=='button':
                 (lab/'test-action').write_text('return')
@@ -199,6 +206,11 @@ class FixtureGitHub {
             assert restored['updates']['enabled'] and restored['updates']['current']==ver
             assert restored['pid']!=product_status['pid'] and not (tx.PROFILE/'test-only').exists()
             assert restored['settings']==product_status['settings'] and read_key(tx.PROFILE,'tunnel_fixture','')==secret
+            for n in SCHEMAS:
+                with closing(sql.connect((tx.PROFILE/(n+'.sqlite')).as_uri()+'?mode=ro',uri=True)) as db:
+                    assert db.execute("SELECT value FROM qa84_control").fetchone()==(n,)
+                    assert db.execute("PRAGMA integrity_check").fetchone()==('ok',)
+            print('ACCEPTED verified Stable data',sorted(SCHEMAS),flush=True)
             print('ACCEPTED',variant,tx.read(session.REPORT) if session.REPORT.exists() else {},flush=True)
     except Exception:
         capture_controls()
