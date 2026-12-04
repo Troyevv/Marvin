@@ -114,32 +114,9 @@ def gpu(thermal):
         nv.nvmlShutdown()
 
 
-def lhm():
-    """Read the optional local WMI publisher in the bounded collector process."""
-    import pythoncom
-    from win32com.client import GetObject
-
-    try:
-        namespace = GetObject(r"winmgmts:\\.\root\LibreHardwareMonitor")
-        for sensor in namespace.ExecQuery("SELECT Name,Parent,Value FROM Sensor WHERE SensorType='Temperature'", "WQL", 48):
-            value = sensor.Properties_("Value").Value
-            emit(dict(kind="sensor", name=sensor.Properties_("Name").Value,
-                      sensor_group=sensor.Properties_("Parent").Value, metrics=[
-                          dict(name="temperature", unit="celsius", value=value,
-                               reason="not_reported" if value is None else None)]))
-    except pythoncom.com_error as exc:
-        detail = exc.excepinfo
-        code = (detail[5] if detail and detail[5] else exc.hresult) & 0xffffffff
-        reason = {0x8004100E: "namespace_missing", 0x80041010: "class_missing",
-                  0x80041003: "access_denied", 0x80070005: "access_denied"}.get(code, "source_unavailable")
-        print(json.dumps(dict(issue=reason, native_code=f"0x{code:08X}")), flush=True)
-
-
 if __name__ == "__main__":
     if sys.argv[1] == "resources":
         resources()
-    elif sys.argv[1] == "lhm":
-        lhm()
     elif sys.argv[1] == "dxgi":
         from marvin.system.dxgi import capacities
 

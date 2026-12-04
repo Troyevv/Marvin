@@ -140,6 +140,11 @@ class MonitorRead(RetryComponent):
     query: str = Field("", max_length=128)
 
 
+class SensorComponent(RetryComponent):
+    op: Literal["system_sensor_component"]
+    action: Literal["status", "install", "remove"] = "status"
+
+
 class MonitorSetting(RetryComponent):
     op: Literal["system_monitor_setting"]
     category: Literal["resources", "gpu", "temperatures", "processes", "network", "services", "applications", "disks"]
@@ -315,6 +320,7 @@ Command = Annotated[
     | FileIndexView
     | MonitorRead
     | MonitorSetting
+    | SensorComponent
     | SystemInspection
     | LocalFileAction
     | GameProjection

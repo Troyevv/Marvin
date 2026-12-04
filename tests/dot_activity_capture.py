@@ -66,7 +66,7 @@ def operate(channel, access, profile, focus, shutdown, token, opened=None):
             "модуль Dot",
             lambda: any(
                 m["state"] == "running" and m["name"] == "dot"
-                for m in panel.snapshot["modules"]
+                for m in panel.snapshot.get("modules", [])
             ),
         )
         panel.grantPolicy("dot_events", "session")

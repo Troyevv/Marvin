@@ -35,7 +35,9 @@ class SystemDiagnostics(System):
         if self.jobs and self.probe:
             from .file_service import Files
             from .monitor import Monitor
+            from .sensor_package import SensorPackage
             self.monitor = Monitor(self)
+            self.sensor_package = SensorPackage(self)
             from .lifecycle import Lifecycle
             self.files = Files(self)
             from .file_index import FileIndex
@@ -65,6 +67,8 @@ class SystemDiagnostics(System):
         if hasattr(self, "monitor"):
             await self.index.stop()
             await self.monitor.stop()
+            if self.sensor_package.task:
+                await self.sensor_package.task
         await super().stop()
         self.changed.set()
         if self.delivery:

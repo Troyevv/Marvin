@@ -26,7 +26,7 @@ Category = Literal[
 Id = Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")]
 Name = Annotated[str, Field(max_length=512)]
 Unit = Literal[
-    "bytes", "percent", "celsius", "seconds", "count", "MHz", "ms", "Mbps", "hours"
+    "bytes", "percent", "celsius", "seconds", "count", "MHz", "ms", "Mbps", "hours", "volts", "rpm", "watts"
 ]
 Reason = Literal[
     "not_reported",
@@ -39,6 +39,9 @@ Reason = Literal[
     "no_sensor",
     "namespace_missing",
     "class_missing",
+    "component_missing",
+    "component_incompatible",
+    "driver_unavailable",
 ]
 
 
@@ -91,6 +94,9 @@ class Metric(Model):
         "vram_total",
         "vram_used",
         "temperature",
+        "voltage",
+        "fan_speed",
+        "power",
         "capacity",
         "free",
         "working_set",
@@ -198,6 +204,9 @@ Row = Annotated[
 class UnavailableField(Model):
     field: Literal[
         "temperature",
+        "voltage",
+        "fan_speed",
+        "power",
         "vram_total",
         "vram_used",
         "gpu_load",

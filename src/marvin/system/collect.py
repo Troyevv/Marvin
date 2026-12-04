@@ -23,7 +23,7 @@ HERE = Path(__file__).parent
 def command(source, options):
     system32 = Path(os.environ["SystemRoot"]) / "System32"
     env = os.environ.copy()
-    if source in {"resources", "nvml", "nvtemp", "dxgi", "lhm"}:
+    if source in {"resources", "nvml", "nvtemp", "dxgi"}:
         return [sys.executable, "-I", str(HERE / "counters.py"), source], env
     ps = system32 / "WindowsPowerShell" / "v1.0"
     # Exclude profile/user modules and never interpolate request data into the program.
@@ -72,6 +72,15 @@ async def collect(source, options, timeout=None):
     key = source.key
     if sys.platform != "win32":
         issues.add("unsupported")
+    elif key == "lhm":
+        from .sensor_client import observe
+        try:
+            page = await asyncio.to_thread(observe)
+            if page.get("issue"):
+                issues.add(ISSUE.validate_python(page["issue"]))
+            rows.extend(ROW.validate_python(dict(r, source="lhm")) for r in page.get("rows", []))
+        except (OSError, ValueError, TypeError):
+            issues.add("invalid_source_data")
     else:
         proc = None
         try:

@@ -512,7 +512,10 @@
                       "invalid_source_data",
                       "no_sensor",
                       "namespace_missing",
-                      "class_missing"
+                      "class_missing",
+                      "component_missing",
+                      "component_incompatible",
+                      "driver_unavailable"
                     ],
                     "type": "string"
                   },
@@ -767,6 +770,9 @@
                   "vram_total",
                   "vram_used",
                   "temperature",
+                  "voltage",
+                  "fan_speed",
+                  "power",
                   "capacity",
                   "free",
                   "working_set",
@@ -809,7 +815,10 @@
                   "MHz",
                   "ms",
                   "Mbps",
-                  "hours"
+                  "hours",
+                  "volts",
+                  "rpm",
+                  "watts"
                 ],
                 "title": "Unit",
                 "type": "string"
@@ -827,7 +836,10 @@
                       "invalid_source_data",
                       "no_sensor",
                       "namespace_missing",
-                      "class_missing"
+                      "class_missing",
+                      "component_missing",
+                      "component_incompatible",
+                      "driver_unavailable"
                     ],
                     "type": "string"
                   },
@@ -1341,7 +1353,10 @@
                     "invalid_source_data",
                     "no_sensor",
                     "namespace_missing",
-                    "class_missing"
+                    "class_missing",
+                    "component_missing",
+                    "component_incompatible",
+                    "driver_unavailable"
                   ],
                   "type": "string"
                 },
@@ -1372,6 +1387,9 @@
               "field": {
                 "enum": [
                   "temperature",
+                  "voltage",
+                  "fan_speed",
+                  "power",
                   "vram_total",
                   "vram_used",
                   "gpu_load",
@@ -1401,7 +1419,10 @@
                       "MHz",
                       "ms",
                       "Mbps",
-                      "hours"
+                      "hours",
+                      "volts",
+                      "rpm",
+                      "watts"
                     ],
                     "type": "string"
                   },
@@ -1422,7 +1443,10 @@
                   "invalid_source_data",
                   "no_sensor",
                   "namespace_missing",
-                  "class_missing"
+                  "class_missing",
+                  "component_missing",
+                  "component_incompatible",
+                  "driver_unavailable"
                 ],
                 "title": "Reason",
                 "type": "string"
@@ -1749,7 +1773,10 @@
                     "invalid_source_data",
                     "no_sensor",
                     "namespace_missing",
-                    "class_missing"
+                    "class_missing",
+                    "component_missing",
+                    "component_incompatible",
+                    "driver_unavailable"
                   ],
                   "type": "string"
                 },
@@ -1780,6 +1807,9 @@
               "field": {
                 "enum": [
                   "temperature",
+                  "voltage",
+                  "fan_speed",
+                  "power",
                   "vram_total",
                   "vram_used",
                   "gpu_load",
@@ -1809,7 +1839,10 @@
                       "MHz",
                       "ms",
                       "Mbps",
-                      "hours"
+                      "hours",
+                      "volts",
+                      "rpm",
+                      "watts"
                     ],
                     "type": "string"
                   },
@@ -1830,7 +1863,10 @@
                   "invalid_source_data",
                   "no_sensor",
                   "namespace_missing",
-                  "class_missing"
+                  "class_missing",
+                  "component_missing",
+                  "component_incompatible",
+                  "driver_unavailable"
                 ],
                 "title": "Reason",
                 "type": "string"
@@ -2309,7 +2345,10 @@
                     "invalid_source_data",
                     "no_sensor",
                     "namespace_missing",
-                    "class_missing"
+                    "class_missing",
+                    "component_missing",
+                    "component_incompatible",
+                    "driver_unavailable"
                   ],
                   "type": "string"
                 },
@@ -2340,6 +2379,9 @@
               "field": {
                 "enum": [
                   "temperature",
+                  "voltage",
+                  "fan_speed",
+                  "power",
                   "vram_total",
                   "vram_used",
                   "gpu_load",
@@ -2369,7 +2411,10 @@
                       "MHz",
                       "ms",
                       "Mbps",
-                      "hours"
+                      "hours",
+                      "volts",
+                      "rpm",
+                      "watts"
                     ],
                     "type": "string"
                   },
@@ -2390,7 +2435,10 @@
                   "invalid_source_data",
                   "no_sensor",
                   "namespace_missing",
-                  "class_missing"
+                  "class_missing",
+                  "component_missing",
+                  "component_incompatible",
+                  "driver_unavailable"
                 ],
                 "title": "Reason",
                 "type": "string"

@@ -44,7 +44,7 @@ SOURCES = {
     ),
     "temperatures": (
         Source("nvtemp", "NVIDIA NVML: GPU die sensors"),
-        Source("lhm", "LibreHardwareMonitor WMI: published temperature sensors"),
+        Source("lhm", "Marvin System Sensors: local read-only CPU and motherboard hardware observations via LibreHardwareMonitorLib"),
     ),
     "storage": (
         Source(

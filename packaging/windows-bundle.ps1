@@ -29,7 +29,7 @@ try {
     # Edits and untracked profile files in the build account never enter the wheel.
     $clean = Join-Path $build 'source'
     $projectArchive = Join-Path $build 'source.zip'
-    git archive --format=zip "--output=$projectArchive" $Revision -- src/marvin docs/design/r1.4/identity/approved pyproject.toml
+    git archive --format=zip "--output=$projectArchive" $Revision -- src/marvin native/system-sensors docs/design/r1.4/identity/approved pyproject.toml
     Expand-Archive -LiteralPath $projectArchive -DestinationPath $clean
     uv build $clean --wheel --out-dir "$build/wheel"
     $wheel = (Get-ChildItem "$build/wheel" -Filter '*.whl').FullName
@@ -37,6 +37,16 @@ try {
     uv pip install --python $python --break-system-packages --no-deps $wheel
     $site = & $python -I -c "import sysconfig; print(sysconfig.get_path('purelib'))"
     $Version | Set-Content -LiteralPath "$site/marvin/VERSION.txt" -Encoding ascii
+
+    $sensors = Join-Path $clean 'native/system-sensors'
+    $hostFiles = Join-Path $build 'sensor-host'
+    dotnet restore "$sensors/MarvinSystemSensors.csproj" --locked-mode
+    dotnet build "$sensors/MarvinSystemSensors.csproj" -c Release --no-restore -o $hostFiles
+    $driver = Join-Path $hostFiles 'PawnIO_setup.exe'
+    Invoke-WebRequest 'https://github.com/namazso/PawnIO.Setup/releases/download/2.2.0/PawnIO_setup.exe' -OutFile $driver
+    if ((Get-FileHash $driver).Hash -ine '1f519a22e47187f70a1379a48ca604981c4fcf694f4e65b734aaa74a9fba3032' -or
+        (Get-AuthenticodeSignature $driver).Status -ne 'Valid') { throw 'Unexpected PawnIO setup signature or digest' }
+    & $python -I "$sensors/build_package.py" $hostFiles "$site/marvin/system/components" "$sensors/obj/project.assets.json"
 
     $sdk = Join-Path $build 'velopack'
     $sdkArchive = "$sdk.zip"

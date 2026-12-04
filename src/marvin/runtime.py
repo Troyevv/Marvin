@@ -394,6 +394,9 @@ class Management:
             return "требуется перезапуск для завершения сохранения подключения"
         if self.components.worker and self.components.worker.is_alive():
             return "установка машинного компонента"
+        sensors = getattr(self.registry.modules.get("system"), "sensor_package", None)
+        if sensors and sensors.task and not sensors.task.done():
+            return "установка компонента аппаратных датчиков"
         if self.requests:
             owners = (self.requests, self.requests.briefings, self.requests.proactive)
             briefing = self.requests.briefings.snapshot()
@@ -539,6 +542,13 @@ class Management:
                 if cmd.action != "read":
                     system.index.command(cmd.scope_id, cmd.action)
                 return await asyncio.to_thread(system.index.report, cmd.scope_id, cmd.hours)
+            case "system_sensor_component":
+                system = self.registry.modules.get("system")
+                if not system or system.state != "running":
+                    raise ValueError("source_unavailable")
+                if cmd.action != "status":
+                    system.check("temperatures")
+                return await system.sensor_package.command(cmd.action)
             case "system_monitor" | "system_monitor_setting":
                 module = self.registry.modules.get("system")
                 if not module or module.state != "running":

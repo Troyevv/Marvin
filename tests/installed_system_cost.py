@@ -41,7 +41,8 @@ class ProcessFamily:
         import win32con
         import win32job
 
-        self.handle = win32job.CreateJobObject(None, None)
+        from uuid import uuid4
+        self.handle = win32job.CreateJobObject(None, "Marvin-QA-" + uuid4().hex)
         for process in processes:
             rights = win32con.PROCESS_SET_QUOTA | win32con.PROCESS_TERMINATE | win32con.PROCESS_QUERY_INFORMATION
             handle = win32api.OpenProcess(rights, False, process.pid)
@@ -268,3 +269,5 @@ def operate(channel, access, profile, focus, shutdown, token, opened=None):
 if __name__ == "__main__":
     with patch.object(audit, "operate", operate):
         audit.main()
+    from installed_sensor_component import exercise
+    exercise(Path(sys.argv[1]))

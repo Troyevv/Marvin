@@ -10,7 +10,7 @@ ColumnLayout {
     readonly property var sources: inspection.result.failed_attempt?.sources || snapshot.sources || []
     readonly property var h: panel.hardware
     readonly property var labels: ({physical:"Физические накопители", reliability:"Показатели надёжности", volumes:"Логические разделы",
-        lhm:"LibreHardwareMonitor", nvtemp:"Датчик NVIDIA", iphelper:"Таблица подключений Windows", adapter:"Сетевые адаптеры",
+        lhm:"Датчики Marvin · LibreHardwareMonitorLib", nvtemp:"Датчик NVIDIA", iphelper:"Таблица подключений Windows", adapter:"Сетевые адаптеры",
         os:"Windows",computer:"Система",processor:"Процессор",display:"Видеоадаптеры",dxgi:"Видеопамять",service:"Службы",
         scheduled:"Планировщик",event:"Системный журнал",startup:"Автозагрузка",ping:"Проверка связи",tcp:"TCP",udp:"UDP"})
     readonly property var states: ({up:"Подключён",down:"Отключён",disconnected:"Отключён",notpresent:"Отсутствует",disabled:"Выключен",
@@ -32,10 +32,11 @@ ColumnLayout {
     }
     function sensorReason() {
         let reason = sources.find(s=>s.source==="lhm")?.issues?.[0]
-        if (reason==="namespace_missing" || reason==="class_missing") return "LibreHardwareMonitor не опубликовал WMI-датчики. Запустите издатель с включённой поддержкой WMI."
-        if (reason==="access_denied") return "Windows запретила чтение датчиков LibreHardwareMonitor."
-        if (reason==="no_sensor") return "Издатель WMI доступен, но не сообщил температуру CPU."
-        return reason ? "Температура CPU недоступна. Подробности проверки WMI приведены ниже." : "Температура CPU пока не получена."
+        if (reason==="component_missing") return "Для датчиков процессора и платы установите компонент Marvin."
+        if (reason==="driver_unavailable") return "Windows не запустила подписанный драйвер PawnIO."
+        if (reason==="access_denied") return "Windows запретила чтение аппаратных показаний."
+        if (reason==="no_sensor") return "Компонент не получил температуру CPU от этого оборудования."
+        return reason ? "Температура CPU недоступна. Причина указана в диагностике." : "Ожидаем температуру CPU."
     }
     function startupOrigin(location) {
         const s = String(location||"").toLowerCase()
@@ -46,7 +47,7 @@ ColumnLayout {
     function role(r) { return ({system:"Windows",user:"Пользовательский",recovery:"Восстановление",service:"Служебный"})[r.volume_role] || "Назначение неизвестно" }
     function inkRole(r) { return ({system:Theme.blue,user:Theme.green,recovery:Theme.amber})[r.volume_role] || Theme.muted }
     function endpoint(addr,port) { return addr ? (addr.includes(":") ? "["+addr+"]" : addr) + (port==null?"":":"+port) : "—" }
-    readonly property var cpuSensor: rows.find(r=>group(r)==="Процессор" && /package|tctl|tdie|cpu core average/i.test(r.name))
+    readonly property var cpuSensor: rows.find(r=>metric(r,"temperature")!=null && group(r)==="Процессор" && /package|tctl|tdie|cpu core average/i.test(r.name))
     readonly property var cpuTemp: metric(cpuSensor,"temperature") ?? h.cpuTemp
     readonly property var gpuTemp: h.gpuTemp ?? metric(rows.find(r=>group(r)==="Видеокарта"),"temperature")
     readonly property bool disk: category==="storage"
@@ -66,6 +67,7 @@ ColumnLayout {
             SummaryCard { required property var modelData; Layout.fillWidth:true; title:modelData[0];value:modelData[1];glyph:modelData[2] }
         }
     }
+    Loader { active:page.thermal;visible:active;Layout.fillWidth:true;sourceComponent:SensorComponent {} }
     Notice { Layout.fillWidth:true; visible:page.thermal && page.cpuTemp==null; message:page.sensorReason() }
     Repeater {
         model: page.thermal ? [...new Set(page.rows.map(r=>page.group(r)))] : []
@@ -78,7 +80,7 @@ ColumnLayout {
                 model:page.rows.filter(r=>page.group(r)===sensorGroup.modelData)
                 RowLayout { required property var modelData; Layout.fillWidth:true
                     Txt { Layout.fillWidth:true; text:modelData.name; color:Theme.muted }
-                    Txt { text:page.metric(modelData,"temperature")==null?"—":page.metric(modelData,"temperature")+" °C";strong:true }
+                    Txt { text:(modelData.metrics||[]).map(inspection.measurement).join(" · ");strong:true }
                 }
             }
         }

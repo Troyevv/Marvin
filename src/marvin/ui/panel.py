@@ -789,7 +789,7 @@ class RuntimePanel(QObject):
 
     @Slot(str, "QVariantMap", result=str)
     def inspectPage(self, command, fields):
-        if command not in {"file_index", "system_monitor", "system_monitor_setting", "system_inspection", "game_projection", "local_file_action"}:
+        if command not in {"file_index", "system_sensor_component", "system_monitor", "system_monitor_setting", "system_inspection", "game_projection", "local_file_action"}:
             raise ValueError("invalid_argument")
         ticket = "inspect-" + uuid4().hex
         if command in {"system_inspection", "local_file_action"}:

@@ -152,7 +152,18 @@ async def run(monitor):
                     continue  # NVML utilization and memory are already sampled by Telemetry.
                 authorize()
                 options = EventFilter().bounds() if category == "events" else {}
-                report, batch = await collect(src, options)
+                if src.key == "nvtemp" and monitor.settings.get("resources", True):
+                    from .contracts import Hardware, SourceReport
+                    from marvin.core.models import now as utc_now
+                    at = utc_now()
+                    temp = monitor.hardware.get("gpuTemp")
+                    batch = [Hardware(kind="sensor", name=monitor.hardware.get("gpuName") or "NVIDIA",
+                                      observed_at=at, source=src.key,
+                                      metrics=[dict(name="temperature", unit="celsius", value=temp)])] if temp is not None else []
+                    report = SourceReport(source=src.key, coverage=src.coverage, observed_at=at,
+                                          rows=len(batch), issues=[] if batch else ["no_sensor"])
+                else:
+                    report, batch = await collect(src, options)
                 reports.append(report)
                 rows.extend(batch)
             authorize()
@@ -161,7 +172,7 @@ async def run(monitor):
                 for row in rows:
                     if row.source != "lhm":
                         continue
-                    interval = 5 if focus == "temperatures" else 15
+                    interval = 5
                     location = (row.sensor_group or "").casefold()
                     name = row.name.casefold()
                     if "cpu" in location and any(label in name for label in ("package", "tctl", "tdie", "core average")):
