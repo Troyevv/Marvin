@@ -55,6 +55,38 @@ class Diagnostics(unittest.IsolatedAsyncioTestCase):
                 await asyncio.sleep(0.03)
         return task
 
+    async def test_panel_reads_existing_observation_without_job_and_honors_revocation(self):
+        from marvin.core.ipc import SystemInspection
+        from marvin.system.panel import inspect
+
+        self.access.set_grant("jobs", False)
+        identifier = "a" * 32
+        row = Hardware(kind="cpu", source="processor", observed_at=datetime.now(UTC), name="CPU")
+        self.system.store.run(history.save, identifier, "hardware", [], [row], lambda: None)
+        cmd = SystemInspection(op="system_inspection", panel_token="0"*64, key="1"*32, category="hardware")
+        page = await inspect(self.system, cmd)
+        self.assertEqual((page["snapshot_id"], page["items"][0]["name"]), (identifier, "CPU"))
+        same = cmd.model_copy(update={"known": identifier})
+        self.assertTrue((await inspect(self.system, same))["unchanged"])
+        self.access.set_grant("system_inventory", False)
+        with self.assertRaisesRegex(ValueError, "permission_denied"):
+            await inspect(self.system, same)
+
+    async def test_connection_page_cannot_replay_previous_grant_session(self):
+        from marvin.core.ipc import SystemInspection
+        from marvin.system.panel import inspect
+
+        cmd = SystemInspection(op="system_inspection", panel_token="0"*64, key="2"*32, category="connections")
+        epoch = self.system.check("connections")
+        self.system.monitor.connections = (epoch, time.monotonic(), dict(snapshot_id="a"*32,
+            items=[dict(name="TCP", pid=42, local_port=3080)]))
+        self.assertEqual((await inspect(self.system, cmd))["items"][0]["local_port"], 3080)
+        self.access.set_grant("system_network", False)
+        with self.assertRaisesRegex(ValueError, "permission_denied"):
+            await inspect(self.system, cmd)
+        self.access.set_grant("system_network", True)
+        self.assertFalse((await inspect(self.system, cmd))["items"])
+
     async def test_live_gateway_catalog_and_retries(self):
         catalog = {t.name: t for t in await self.gateway.list_tools()}
         for name in (

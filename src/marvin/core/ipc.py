@@ -147,9 +147,10 @@ class MonitorSetting(RetryComponent):
 
 
 class SystemInspection(RetryComponent):
+    known: Id | None = None
     scope_id: Id | None = None
     op: Literal["system_inspection"]
-    category: Literal["hardware","resources","gpu","temperatures","storage","processes","applications","services","scheduler","adapters","connections","reachability","events","files"]
+    category: Literal["hardware","resources","gpu","temperatures","storage","processes","applications","services","scheduler","startup","adapters","connections","reachability","events","files"]
     action: Literal["read","collect"] = "read"
     key: Id
     drive: str = Field("", max_length=2048)

@@ -36,8 +36,15 @@ ColumnLayout {
         if (targets.count > rows.length) targets.remove(rows.length,targets.count-rows.length)
         list.contentY = Math.max(list.originY, Math.min(y,list.originY+Math.max(0,list.contentHeight-list.height)))
     }
-    Timer { interval: 1800; running: view.processes && view.readable && view.visible && view.Window.window?.active === true
-        repeat: true; onTriggered: if (!view.ticket) view.loadPage(view.offset, true) }
+    Connections {
+        target: panel
+        function onInspectionPulse() {
+            if (!view.readable || !view.visible || view.ticket || poll.running) return
+            if (view.processes) view.loadPage(view.offset, true)
+            else if (panel.hardware.applicationRevision && panel.hardware.applicationRevision !== view.page.snapshot)
+                view.ticket = panel.systemTargets(view.kind, search.text, view.offset, panel.hardware.applicationRevision, "")
+        }
+    }
 
     readonly property var row: page.items?.[selected] || ({})
     readonly property bool narrow: width < 780
@@ -59,7 +66,11 @@ ColumnLayout {
     function reset() {
         poll.stop()
         ticket = ""; page = ({}); chosen = ""; targets.clear(); offset = 0
-        if (readable) loadPage(0, true)
+        if (readable) {
+            const revision = processes ? "" : panel.hardware.applicationRevision
+            if (revision) ticket = panel.systemTargets(kind, search.text, 0, revision, order)
+            else loadPage(0, true)
+        }
     }
     onReadableChanged: Qt.callLater(reset)
     onKindChanged: { search.clear(); Qt.callLater(reset) }

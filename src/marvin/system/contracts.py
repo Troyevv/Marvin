@@ -17,6 +17,7 @@ Category = Literal[
     "applications",
     "services",
     "scheduler",
+    "startup",
     "adapters",
     "connections",
     "reachability",
@@ -36,6 +37,8 @@ Reason = Literal[
     "size_limit",
     "invalid_source_data",
     "no_sensor",
+    "namespace_missing",
+    "class_missing",
 ]
 
 
@@ -124,6 +127,7 @@ class Observation(Model):
 
 
 class Hardware(Observation):
+    sensor_group: Name | None = None
     kind: Literal["os", "computer", "cpu", "memory", "graphics", "sensor"]
     version: Name | None = None
     manufacturer: Name | None = None
@@ -134,6 +138,7 @@ DriveLetter = Annotated[str, Field(pattern=r"^[A-Z]:$")]
 
 
 class Disk(Observation):
+    disk_number: int | None = None
     drive_letter: DriveLetter | None = None
     volume_role: VolumeRole = "unknown"
     kind: Literal["disk", "volume"]
@@ -157,12 +162,15 @@ class Application(Observation):
 
 
 class Service(Observation):
-    kind: Literal["service", "scheduled_task"]
+    kind: Literal["service", "scheduled_task", "startup"]
+    location: Name | None = None
     state: Name | None
     start_mode: Name | None = None
 
 
 class Network(Observation):
+    medium: Literal["ethernet", "wifi", "bluetooth", "other"] | None = None
+    virtual: bool | None = None
     kind: Literal["adapter", "tcp", "udp", "ping"]
     state: Name | None = None
     local_address: Name | None = None
@@ -204,6 +212,7 @@ class UnavailableField(Model):
 
 
 class SourceReport(Model):
+    native_codes: list[Annotated[str, Field(pattern=r"^0x[0-9A-F]{8}$")]] = Field(default_factory=list, max_length=8)
     source: str
     coverage: str
     observed_at: AwareDatetime

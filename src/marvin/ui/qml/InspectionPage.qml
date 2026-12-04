@@ -19,6 +19,7 @@ ColumnLayout {
     property string snapshot: ""
     property string query: ""
     property bool candidates: false
+    readonly property bool extended: ["resources","processes","applications"].includes(category)
     readonly property bool files: category === "files"
     readonly property var summary: result.summary || ({})
     readonly property bool pendingJob: ["queued","running","cancelling"].includes(result.state)
@@ -28,13 +29,14 @@ ColumnLayout {
         && (!["adapters","connections","reachability"].includes(category) || allowed("system_network"))
         && (category!=="events" || allowed("system_event_metadata"))
     readonly property bool canStart: readable && allowed("jobs") && (!files || scoped)
-    function fetch(action) {
+    function fetch(action, pulse) {
         if (!visible || !readable || !category) return
         let payload = {category:category,action:action,drive:drive,offset:offset,query:query,candidates:candidates}
         if(category==="events" && eventLevel.currentIndex>0) payload.events={level:[0,2,1,3,4,5][eventLevel.currentIndex]}
         if(files && scope.id)payload.scope_id=scope.id
         if (job && action==="read") payload.job=job
-        if (snapshot && action==="read") payload.snapshot=snapshot
+        if (snapshot && action==="read" && files) payload.snapshot=snapshot
+        if (snapshot && pulse && !files) payload.known=snapshot
         ticket=panel.inspectPage("system_inspection",payload)
     }
     function reset() { poll.stop(); job=""; snapshot=""; offset=0; result=({}); ticket=""; if(visible && readable) fetch("read") }
@@ -50,9 +52,19 @@ ColumnLayout {
     Component.onCompleted: Qt.callLater(reset)
     Connections {
         target: panel
+        function onInspectionPulse() {
+            if (view.visible && view.readable && !view.files && !view.ticket && !view.pendingJob)
+                view.fetch("read", true)
+        }
         function onInspectionReady(id, data) {
             if(id!==view.ticket || !view.readable || !view.visible) return
-            view.ticket=""; view.result=data
+            view.ticket=""
+            if (data.unchanged) {
+                if (data.monitoring!==undefined && (data.monitoring!==view.result.monitoring || data.stale!==view.result.stale))
+                    view.result=Object.assign({},view.result,{monitoring:data.monitoring,stale:data.stale})
+                return
+            }
+            view.result=data
             if (data.job) view.job=data.job
             if(data.snapshot_id) {view.snapshot=data.snapshot_id; view.job=""}
             if(view.pendingJob) poll.restart()
@@ -72,7 +84,7 @@ ColumnLayout {
     }
     Flow {
         Layout.fillWidth:true; Layout.preferredHeight:childrenRect.height; spacing:8
-        MarvinButton { objectName:"collect-"+view.category; text:view.files ? (view.folder && view.scoped && view.folder.replace(/[\\/]+$/,"").toLowerCase() !== view.drive.replace(/[\\/]+$/,"").toLowerCase() ? "Сканировать папку":"Сканировать диск") : "Собрать данные"
+        MarvinButton { objectName:"collect-"+view.category; text:view.files ? (view.folder && view.scoped && view.folder.replace(/[\\/]+$/,"").toLowerCase() !== view.drive.replace(/[\\/]+$/,"").toLowerCase() ? "Сканировать папку":"Сканировать диск")  : view.extended ? "Подробная диагностика" : "Обновить"
             glyph:"arrows-clockwise"; enabled:view.canStart && !view.ticket && !view.pendingJob; onClicked:view.refresh() }
         MarvinButton { visible:view.files; text:"Выбрать папку или диск"; glyph:"folder"; enabled:view.running; onClicked:panel.chooseFiles() }
         MarvinButton { visible:view.pendingJob; text:"Отменить"; enabled:!!view.job; onClicked:panel.cancelJob(view.job) }
@@ -86,12 +98,15 @@ ColumnLayout {
             : view.result.error ? Theme.error(view.result.error)
             : view.files && !view.scoped ? "Для этого тома выберите локальную папку или корень диска. Область поиска задаёт пользователь."
             : view.pendingJob ? Theme.status(view.result.state)+" · "+(view.result.progress_entries!=null ? "проверено имён: "+view.result.progress_entries : "источники: "+(view.result.current||0)+" / "+(view.result.total||"—"))
-            : !view.allowed("jobs") ? "Для нового сбора включите разрешение на задачи."
-            : view.ticket ? "Чтение данных…" : view.result.state==="empty" ? (view.files ? "Ручной отчёт ещё не создан." : "В этой области ещё нет завершённого сбора.")
+            : view.files && !view.allowed("jobs") ? "Для нового сбора включите разрешение на задачи."
+            : view.result.monitoring === false ? "Фоновый сбор этой категории выключен."
+            : view.result.stale ? "Последнее наблюдение устарело. Показаны сохранённые данные."
+            : view.result.state==="empty" ? (view.files ? "Ручной отчёт ещё не создан." : view.extended ? "" : "Ожидаем первое наблюдение Windows.")
+            : view.ticket && !view.snapshot ? "Чтение данных…"
             : view.result.state==="cancelled" ? "Сбор отменён." : view.summary.partial ? "Часть путей исключена: "+Object.entries(view.summary.skipped||{}).map(x=>view.reason(x[0])+" · "+x[1]).join(", ") : ""
     }
     function reason(code) {
-        return ({access_denied:"отказ Windows",no_sensor:"датчик отсутствует",not_reported:"источник не сообщил значение",unsupported:"провайдер недоступен",source_unavailable:"источник недоступен",timeout:"истекло время",size_limit:"лимит выдачи",invalid_source_data:"некорректные данные",protected:"защищённые пути",entry_unavailable:"файл недоступен",directory_unavailable:"папка недоступна",reparse_point:"точки повторной обработки",different_volume:"другой том"})[code]||code
+        return ({namespace_missing:"пространство WMI не зарегистрировано",class_missing:"класс датчиков WMI отсутствует",access_denied:"отказ Windows",no_sensor:"датчик отсутствует",not_reported:"источник не сообщил значение",unsupported:"провайдер недоступен",source_unavailable:"источник недоступен",timeout:"истекло время",size_limit:"лимит выдачи",invalid_source_data:"некорректные данные",protected:"защищённые пути",entry_unavailable:"файл недоступен",directory_unavailable:"папка недоступна",reparse_point:"точки повторной обработки",different_volume:"другой том"})[code]||code
     }
     function bytes(n) { if(n==null)return "—"; if(n<1024)return n+" Б"; if(n<1048576)return (n/1024).toFixed(1)+" КиБ"; if(n<1073741824)return (n/1048576).toFixed(1)+" МиБ";return (n/1073741824).toFixed(2)+" ГиБ" }
     function measurement(m) {
@@ -108,9 +123,17 @@ ColumnLayout {
         if(r.event_id!=null)values.push("Событие "+r.event_id,["","Критическое","Ошибка","Предупреждение","Информация","Подробно"][r.level],Theme.observationTime(r.event_time))
         return values.concat((r.metrics||[]).map(measurement)).filter(Boolean).join("   ·   ")
     }
-    Repeater {
-        model:(view.result.snapshot?.sources||[]).filter(s=>s.issues.length)
-        Txt {required property var modelData; Layout.fillWidth:true; wrapMode:Text.Wrap; color:Theme.amber; text:modelData.source+" · "+modelData.issues.map(view.reason).join(", ")}
+    RowLayout {
+        visible:view.readable && !!view.snapshot; Layout.fillWidth:true
+        Choice { id:eventLevel; objectName:"levelFilter"; visible:view.category==="events"; model:["Все уровни","Ошибка","Критическое","Предупреждение","Информация","Подробно"]; onActivated:view.filter() }
+        Entry { id:search; objectName:"filter-"+view.category; onTextEdited:searchDelay.restart(); Layout.fillWidth:true; maximumLength:128; placeholderText:"Поиск по названию"; onAccepted:view.filter() }
+        MarvinButton { glyph:"magnifying-glass"; hint:"Найти"; onClicked:view.filter() }
+        MarvinButton {visible:view.files; text:"Кандидаты"; selected:view.candidates; onClicked:{view.candidates=!view.candidates;view.filter()}}
+    }
+    Loader {
+        active: !view.files && view.readable
+        visible: active; Layout.fillWidth: true
+        sourceComponent: SystemObservations { inspection: view }
     }
     Card {
         visible:view.files && !!view.result.summary; Layout.fillWidth:true; spacing:10
@@ -124,22 +147,15 @@ ColumnLayout {
             }
         }
     }
-    RowLayout {
-        visible:view.readable && !!view.snapshot; Layout.fillWidth:true
-        Choice { id:eventLevel; objectName:"levelFilter"; visible:view.category==="events"; model:["Все уровни","Ошибка","Критическое","Предупреждение","Информация","Подробно"]; onActivated:view.filter() }
-        Entry { id:search; objectName:"filter-"+view.category; onTextEdited:searchDelay.restart(); Layout.fillWidth:true; maximumLength:128; placeholderText:"Поиск по названию"; onAccepted:view.filter() }
-        MarvinButton { glyph:"magnifying-glass"; hint:"Найти"; onClicked:view.filter() }
-        MarvinButton {visible:view.files; text:"Кандидаты"; selected:view.candidates; onClicked:{view.candidates=!view.candidates;view.filter()}}
-    }
     Card {
-        Layout.fillWidth:true; visible:!!view.snapshot; spacing:7
+        Layout.fillWidth:true; visible:view.files && !!view.snapshot; spacing:7
         Txt {visible:!(view.result.items||[]).length; text:"По выбранным условиям записей нет."; color:Theme.muted}
         Repeater {
-            model:view.result.items||[]
+            model:view.files ? view.result.items||[] : []
             ColumnLayout {required property var modelData; Layout.fillWidth:true; spacing:2
                 Txt { Layout.fillWidth:true; text:modelData.name||modelData.path||"—"; strong:true; wrapMode:Text.WrapAnywhere }
                 Txt { Layout.fillWidth:true; text:view.details(modelData); visible:!!text; wrapMode:Text.WrapAnywhere; color:Theme.muted; size:13 }
-                Txt { visible:!view.files; text:modelData.source||""; color:Theme.muted; size:12 }
+
                 Rectangle {Layout.fillWidth:true;implicitHeight:1;color:Theme.border}
             }
         }

@@ -98,6 +98,7 @@ def operate(channel, access, profile, focus, shutdown, token, opened=None):
             "jobs",
             "system_inventory",
             "system_network",
+            "system_event_metadata",
             "system_file_metadata",
             "system_app_inventory",
         ):
@@ -176,6 +177,42 @@ def operate(channel, access, profile, focus, shutdown, token, opened=None):
                     str(out / (theme + "-index" + suffix + ".png"))
                 )
             w.resize(1920, 1080)
+        # Visit the normal pages without creating a diagnostics job, even on an empty profile.
+        proof["automatic"] = {}
+        for theme in ("marvin", "covas"):
+            panel.preference("assistant", theme)
+            for tab, sub, category in ((0,0,"hardware"), (0,1,"resources"), (0,2,"gpu"), (0,3,"temperatures"),
+                    (1,1,"storage"), (2,0,"processes"), (3,0,"startup"), (4,0,"services"), (4,1,"scheduler"),
+                    (5,0,"applications"), (6,0,"adapters"), (6,1,"connections"), (6,2,"reachability"), (7,0,"events")):
+                detail.setProperty("tab", tab)
+                detail.setProperty("categoryIndex", sub)
+                wait_ms(200)
+                if category in {"applications", "processes"}:
+                    view = visual_item(w, "lifecyclePage")
+                    until(lambda: variant(view, "page").get("items"), category)
+                else:
+                    view = visual_item(w,"observations-"+category)
+                    inspection = visual_item(w,"section-"+category)
+                    if category == "resources":
+                        until(lambda: panel.hardware.get("ramTotal"), category)
+                    else:
+                        until(lambda: variant(inspection,"result").get("snapshot",{}).get("completed_at"), category, 150)
+                        result = variant(inspection,"result")
+                        proof["automatic"][category] = [len(result["items"]), result["snapshot"]["status"]]
+                        if category in {"hardware", "services", "adapters", "storage", "connections", "reachability"}:
+                            assert result["items"], category
+                        if category == "connections" and theme == "marvin":
+                            revision = result["snapshot_id"]
+                            until(lambda: variant(inspection,"result").get("snapshot_id") not in {None, revision}, "live connections")
+                for width,height,suffix in ((1920,1080,""), (470,350,"-compact")):
+                    w.resize(width,height)
+                    wait_ms(250)
+                    scroll = visual_item(w, "pageScroll")
+                    pos = scroll.property("contentY") + view.mapToScene(QPointF()).y() - 64
+                    scroll.setProperty("contentY",max(0,min(pos,scroll.property("contentHeight")-scroll.height())))
+                    wait_ms(250)
+                    assert w.grabWindow().save(str(out/f"{theme}-{category}{suffix}.png"))
+                w.resize(1920,1080)
         (out / "verified.json").write_text(json.dumps(proof, indent=2))
     except Exception:
         (out / "failure.txt").write_text(traceback.format_exc(), encoding="utf-8")

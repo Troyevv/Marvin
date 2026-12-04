@@ -47,6 +47,10 @@ def attach():
         original(self, data)
         update = data.get("updates", {})
         phase = update.get("phase")
+        if self.window.property("returnedFromUpdate") and self.window.isVisible() and update.get("current"):
+            receipt = evidence / ("resumed-" + str(os.getpid()) + ".json")
+            if not receipt.exists():
+                receipt.write_text(json.dumps(dict(version=update["current"], visible=True)), encoding="utf-8")
         if phase in {"download", "verify", "prepare", "waiting", "error"} and self.window.property("page") == "settings":
             path = evidence / (self.prefs.assistant + "-" + phase + "-" + update["current"] + ".png")
             if not path.exists() and (phase != "download" or update.get("received")):
@@ -77,6 +81,9 @@ def attach():
             command.unlink()
             return
         if action in {"postpone-restart","restart-package"} and phase == "ready":
+            if not self.window.isVisible():
+                self.reveal()  # Explicit user action from the tray after choosing Later.
+                return
             if action == "postpone-restart":
                 if not self.window.isActive():
                     self.reveal()
@@ -98,12 +105,12 @@ def attach():
                 self._qa_news_action = action
                 self.preference("assistant", theme)
                 self.window.resize(1440, 900)
-                # Equivalent to returning to the panel from the taskbar.
-                self.reveal()
+                # The installed application itself must return from the accepted update.
+                # No taskbar activation, window.show() or new process in this test.
                 return
             receipt = update.get("whatsNew") or {}
             button = visible(self.window.contentItem(), "continueAfterUpdate")
-            if not button or not receipt.get("rows") or receipt.get("pending"):
+            if not self.window.isVisible() or not button or not receipt.get("rows") or receipt.get("pending"):
                 return
             assert self.window.grabWindow().save(str(evidence / (action + ".png")))
             (evidence / (action + ".json")).write_text(json.dumps(receipt), encoding="utf-8")
@@ -151,6 +158,7 @@ def attach():
                 self.window.setMaximumWidth(8192)
                 self.window.setMaximumHeight(8192)
                 self.window.resize(1920, 1080)
+                self.preference("startHidden", True)
                 theme = "marvin" if update["target"] in {"v0.1.0", "v0.1.1-preview.2"} else "covas"
                 self.preference("assistant", theme)
                 def confirm():

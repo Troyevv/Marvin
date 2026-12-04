@@ -40,8 +40,22 @@ async def inspect(module, cmd):
             ).fetchone()
             return entry[0] if entry else None
         page = history.history(db, cmd.category, None, 1)
-        return page.items[0].snapshot_id if page.items else None
+        return page.items[0] if page.items else None
 
+    from .slow_monitor import INTERVALS, SETTINGS
+    enabled = disk or module.monitor.settings.get(SETTINGS.get(cmd.category, cmd.category), True)
+    if not disk and not cmd.job and not cmd.snapshot:
+        module.monitor.observe_page(cmd.category)
+        if cmd.category == "connections" and enabled:
+            cached = module.monitor.connections
+            if cached and cached[0] == epoch:
+                page = cached[2]
+                if cmd.known == page["snapshot_id"]:
+                    return {"unchanged": True}
+                query = cmd.query.casefold()
+                rows = [r for r in page["items"] if query in " ".join(str(v) for v in r.values() if v is not None).casefold()]
+                return dict(page, state="ready", items=rows[cmd.offset:cmd.offset+15],
+                            next_offset=cmd.offset+15 if cmd.offset+15 < len(rows) else None)
     identifier = cmd.snapshot
     if cmd.job:
         files.check("jobs", epoch)
@@ -69,14 +83,25 @@ async def inspect(module, cmd):
                 items=[],
             )
         identifier = task["result"]["scan_id" if disk else "snapshot_id"]
-    identifier = identifier or await asyncio.to_thread(module.store.run, latest)
+    stale = False
+    if not identifier:
+        current = await asyncio.to_thread(module.store.run, latest)
+        if not disk and current:
+            from datetime import UTC, datetime
+            age = (datetime.now(UTC) - current.completed_at).total_seconds()
+            stale = cmd.category in INTERVALS and age > INTERVALS[cmd.category] * 2 + 60
+            identifier = current.snapshot_id
+        else:
+            identifier = current
     if disk:
         files.check("system_file_metadata", epoch)
         files.scope.current(selection)
     else:
         module.check(cmd.category, epoch)
+    if not disk and cmd.known and identifier == cmd.known:
+        return {"unchanged": True, "monitoring": enabled, "stale": stale}
     if not identifier:
-        return {"state": "empty", "items": []}
+        return {"state": "empty", "items": [], "monitoring": True if disk else enabled}
     if disk:
         result = await asyncio.to_thread(
             files.find,
@@ -108,7 +133,7 @@ async def inspect(module, cmd):
         cmd.query,
         cmd.events.get("level") if cmd.events else None,
     )
-    return dict(result.model_dump(mode="json"), state="ready", snapshot_id=identifier)
+    return dict(result.model_dump(mode="json"), state="ready", snapshot_id=identifier, monitoring=enabled, stale=stale)
 
 
 async def file_action(module, cmd):

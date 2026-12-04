@@ -16,6 +16,7 @@
               "applications",
               "services",
               "scheduler",
+              "startup",
               "adapters",
               "connections",
               "reachability",
@@ -260,6 +261,7 @@
               "applications",
               "services",
               "scheduler",
+              "startup",
               "adapters",
               "connections",
               "reachability",
@@ -408,6 +410,18 @@
                 "title": "Metrics",
                 "type": "array"
               },
+              "disk_number": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Disk Number"
+              },
               "drive_letter": {
                 "anyOf": [
                   {
@@ -496,7 +510,9 @@
                       "timeout",
                       "size_limit",
                       "invalid_source_data",
-                      "no_sensor"
+                      "no_sensor",
+                      "namespace_missing",
+                      "class_missing"
                     ],
                     "type": "string"
                   },
@@ -602,6 +618,19 @@
                 "maxItems": 20,
                 "title": "Metrics",
                 "type": "array"
+              },
+              "sensor_group": {
+                "anyOf": [
+                  {
+                    "maxLength": 512,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Sensor Group"
               },
               "kind": {
                 "enum": [
@@ -796,7 +825,9 @@
                       "timeout",
                       "size_limit",
                       "invalid_source_data",
-                      "no_sensor"
+                      "no_sensor",
+                      "namespace_missing",
+                      "class_missing"
                     ],
                     "type": "string"
                   },
@@ -840,6 +871,36 @@
                 "maxItems": 20,
                 "title": "Metrics",
                 "type": "array"
+              },
+              "medium": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "ethernet",
+                      "wifi",
+                      "bluetooth",
+                      "other"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Medium"
+              },
+              "virtual": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Virtual"
               },
               "kind": {
                 "enum": [
@@ -960,6 +1021,7 @@
                       "scheduled_task": "#/$defs/Service",
                       "sensor": "#/$defs/Hardware",
                       "service": "#/$defs/Service",
+                      "startup": "#/$defs/Service",
                       "tcp": "#/$defs/Network",
                       "udp": "#/$defs/Network",
                       "volume": "#/$defs/Disk"
@@ -1099,10 +1161,24 @@
               "kind": {
                 "enum": [
                   "service",
-                  "scheduled_task"
+                  "scheduled_task",
+                  "startup"
                 ],
                 "title": "Kind",
                 "type": "string"
+              },
+              "location": {
+                "anyOf": [
+                  {
+                    "maxLength": 512,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Location"
               },
               "state": {
                 "anyOf": [
@@ -1165,6 +1241,7 @@
                   "applications",
                   "services",
                   "scheduler",
+                  "startup",
                   "adapters",
                   "connections",
                   "reachability",
@@ -1213,6 +1290,15 @@
           "SourceReport": {
             "additionalProperties": false,
             "properties": {
+              "native_codes": {
+                "items": {
+                  "pattern": "^0x[0-9A-F]{8}$",
+                  "type": "string"
+                },
+                "maxItems": 8,
+                "title": "Native Codes",
+                "type": "array"
+              },
               "source": {
                 "title": "Source",
                 "type": "string"
@@ -1240,7 +1326,9 @@
                     "timeout",
                     "size_limit",
                     "invalid_source_data",
-                    "no_sensor"
+                    "no_sensor",
+                    "namespace_missing",
+                    "class_missing"
                   ],
                   "type": "string"
                 },
@@ -1319,7 +1407,9 @@
                   "timeout",
                   "size_limit",
                   "invalid_source_data",
-                  "no_sensor"
+                  "no_sensor",
+                  "namespace_missing",
+                  "class_missing"
                 ],
                 "title": "Reason",
                 "type": "string"
@@ -1394,6 +1484,7 @@
               "applications",
               "services",
               "scheduler",
+              "startup",
               "adapters",
               "connections",
               "reachability",
@@ -1558,6 +1649,7 @@
                   "applications",
                   "services",
                   "scheduler",
+                  "startup",
                   "adapters",
                   "connections",
                   "reachability",
@@ -1606,6 +1698,15 @@
           "SourceReport": {
             "additionalProperties": false,
             "properties": {
+              "native_codes": {
+                "items": {
+                  "pattern": "^0x[0-9A-F]{8}$",
+                  "type": "string"
+                },
+                "maxItems": 8,
+                "title": "Native Codes",
+                "type": "array"
+              },
               "source": {
                 "title": "Source",
                 "type": "string"
@@ -1633,7 +1734,9 @@
                     "timeout",
                     "size_limit",
                     "invalid_source_data",
-                    "no_sensor"
+                    "no_sensor",
+                    "namespace_missing",
+                    "class_missing"
                   ],
                   "type": "string"
                 },
@@ -1712,7 +1815,9 @@
                   "timeout",
                   "size_limit",
                   "invalid_source_data",
-                  "no_sensor"
+                  "no_sensor",
+                  "namespace_missing",
+                  "class_missing"
                 ],
                 "title": "Reason",
                 "type": "string"
@@ -1787,6 +1892,7 @@
               "applications",
               "services",
               "scheduler",
+              "startup",
               "adapters",
               "connections",
               "reachability",
@@ -2103,6 +2209,7 @@
                   "applications",
                   "services",
                   "scheduler",
+                  "startup",
                   "adapters",
                   "connections",
                   "reachability",
@@ -2151,6 +2258,15 @@
           "SourceReport": {
             "additionalProperties": false,
             "properties": {
+              "native_codes": {
+                "items": {
+                  "pattern": "^0x[0-9A-F]{8}$",
+                  "type": "string"
+                },
+                "maxItems": 8,
+                "title": "Native Codes",
+                "type": "array"
+              },
               "source": {
                 "title": "Source",
                 "type": "string"
@@ -2178,7 +2294,9 @@
                     "timeout",
                     "size_limit",
                     "invalid_source_data",
-                    "no_sensor"
+                    "no_sensor",
+                    "namespace_missing",
+                    "class_missing"
                   ],
                   "type": "string"
                 },
@@ -2257,7 +2375,9 @@
                   "timeout",
                   "size_limit",
                   "invalid_source_data",
-                  "no_sensor"
+                  "no_sensor",
+                  "namespace_missing",
+                  "class_missing"
                 ],
                 "title": "Reason",
                 "type": "string"

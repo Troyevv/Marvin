@@ -8,6 +8,7 @@ from uuid import uuid4
 from . import history
 from .collect import collect
 from .sources import SOURCES
+from .contracts import EventFilter
 
 
 def application_stamp():
@@ -28,107 +29,153 @@ def application_stamp():
     return tuple(signature)
 
 
-async def run(monitor):
-    module = monitor.module
-    last_apps = None
-    next_services = next_volumes = next_apps = 0.0
-    volume_samples = {}
-    while not monitor.stopped:
+def inventory_stamp(category):
+    """Cheap invalidation hints; periodic collection also covers missed notifications."""
+    import os
+    import winreg
+    from pathlib import Path
+
+    if category == "adapters":
+        import psutil
+        return tuple(sorted((name, s.isup, s.speed) for name, s in psutil.net_if_stats().items()))
+    signature = []
+    if category == "hardware":
+        keys = [(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Enum", 0)]
+    else:
+        run = r"Software\Microsoft\Windows\CurrentVersion"
+        keys = [(hive, run + "\\" + suffix, view) for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE)
+                for suffix in ("Run", "RunOnce") for view in (winreg.KEY_WOW64_32KEY, winreg.KEY_WOW64_64KEY)]
+        for env in ("APPDATA", "PROGRAMDATA"):
+            try:
+                folder = Path(os.environ[env]) / "Microsoft/Windows/Start Menu/Programs/Startup"
+                signature.append(folder.stat().st_mtime_ns)
+            except (KeyError, OSError):
+                signature.append(None)
+    for hive, path, view in keys:
         try:
-            now = time.monotonic()
-            busy = (monitor.hardware.get("cpu") or 0) > 85
-            inventory = monitor.permission("system_inventory")
-            if inventory is not None:
+            with winreg.OpenKey(hive, path, 0, winreg.KEY_READ | view) as key:
+                signature.append(winreg.QueryInfoKey(key))
+                if category == "hardware":
+                    for index in range(signature[-1][0]):
+                        bus = winreg.EnumKey(key, index)
+                        with winreg.OpenKey(key, bus) as devices:
+                            signature.append((bus, winreg.QueryInfoKey(devices)))
+        except OSError:
+            signature.append(None)
+    return tuple(signature)
 
-                def authorize():
-                    if monitor.stopped:
-                        raise ValueError("unavailable")
-                    module.probe.access.require("system_inventory", inventory)
 
-                if now >= next_services and monitor.settings.get("services", True):
-                    next_services = now + (60 if busy else 45)
-                    (src,) = SOURCES["services"]
-                    report, rows = await collect(src, {})
-                    if monitor.settings.get("services", True):
-                        seq = await asyncio.to_thread(
-                            module.store.run,
-                            history.save,
-                            uuid4().hex,
-                            "services",
-                            [report],
-                            rows,
-                            authorize,
-                        )
-                        module.bus.publish("system", seq)
-                if now >= next_volumes and monitor.settings.get("disks", True):
-                    next_volumes = now + 60
-                    src = next(s for s in SOURCES["storage"] if s.key == "volumes")
-                    _, rows = await collect(src, {})
-                    authorize()
-                    for row in rows:
-                        item = history.evidence(row)
-                        if (
-                            not item
-                            or row.volume_role not in ("system", "user")
-                            or not monitor.settings.get("disks", True)
-                        ):
-                            continue
-                        await asyncio.to_thread(
-                            module.store.run, publish_space, item, authorize
-                        )
-                        key = item.subject_id
-                        free = item.facts["free_bytes"]
-                        previous = volume_samples.get(key)
-                        if (
-                            previous
-                            and previous[0] == inventory
-                            and 0 < now - previous[1] <= 180
-                        ):
-                            loss = previous[2] - free
-                            threshold = max(
-                                2 * 1024**3, int(0.05 * item.facts["capacity_bytes"])
-                            )
-                            if loss >= threshold:
-                                await asyncio.to_thread(
-                                    module.store.run,
-                                    publish_loss,
-                                    item,
-                                    loss,
-                                    now - previous[1],
-                                    authorize,
-                                )
-                        volume_samples[key] = (inventory, now, free)
-                    module.changed.set()
-            else:
-                volume_samples.clear()
-            epoch = monitor.permission("system_app_inventory")
-            if (
-                epoch is not None
-                and monitor.settings.get("applications", True)
-                and now >= next_apps
-            ):
-                next_apps = now + (60 if busy else 30)
-                stamp = (epoch, await asyncio.to_thread(application_stamp))
-                snap = module.lifecycle.snapshots.get("applications")
-                if monitor.stopped or not monitor.settings.get("applications", True) or monitor.permission("system_app_inventory") != epoch:
+# One serial lane serves all inventory views. Fast changing counters stay in Monitor.
+INTERVALS = {"hardware": 1800, "temperatures": 30, "storage": 60, "services": 45,
+             "startup": 300, "scheduler": 600, "adapters": 120, "reachability": 120,
+             "events": 60, "gpu": 600}
+SETTINGS = {"storage": "disks", "scheduler": "services", "adapters": "network",
+            "reachability": "network", "connections": "network", "hardware": "resources",
+            "startup": "applications"}
+
+
+async def run(monitor):
+    from .module import grant_for
+    module = monitor.module
+
+    def permission(category, epoch=None):
+        access = module.probe.access
+        if category == "applications":
+            return access.require("system_app_inventory", epoch)
+        epoch = access.require("system_inventory", epoch)
+        return access.require(grant_for(category), epoch)
+
+    deadlines = {}
+    previous_space = {}
+    last_apps = None
+    checked = {}
+    stamps = {}
+    while not monitor.stopped:
+        monitor.inventory_wake.clear()
+        now = time.monotonic()
+        busy = (monitor.hardware.get("cpu") or 0) > 85
+        focus = monitor.inspecting if now < monitor.focus_until else None
+        selected = None
+        try:
+            candidates = list(INTERVALS) + ["applications"]
+            if focus in candidates:
+                candidates.remove(focus)
+                candidates.insert(0, focus)
+            for category in candidates:
+                if not monitor.settings.get(SETTINGS.get(category, category), True):
                     continue
-                if stamp != last_apps or not snap or now - snap.collected > 240:
-                    await module.lifecycle.refresh("applications")
+                try:
+                    epoch = permission(category)
+                except ValueError:
+                    deadlines.pop(category, None)
+                    continue
+                old_epoch, due = deadlines.get(category, (None, 0))
+                if category in {"startup", "hardware", "adapters"} and now >= checked.get(category, 0):
+                    checked[category] = now + (60 if busy else 20)
+                    stamp = await asyncio.to_thread(inventory_stamp, category)
+                    if stamp != stamps.get(category):
+                        due = 0
+                    stamps[category] = stamp
+                    deadlines[category] = old_epoch, due
+                if epoch != old_epoch or now >= due:
+                    selected = category
+                    break
+            if selected is None:
+                try:
+                    await asyncio.wait_for(monitor.inventory_wake.wait(), 2)
+                except TimeoutError:
+                    pass
+                continue
+            category = selected
+            interval = INTERVALS.get(category, 30)
+            deadlines[category] = epoch, now + interval * (2 if busy else 1)
+            if category == "applications":
+                stamp = (epoch, await asyncio.to_thread(application_stamp))
+                snap = module.lifecycle.snapshots.get(category)
+                if stamp != last_apps or not snap or now - snap.collected >= 240:
+                    await module.lifecycle.refresh(category)
                     last_apps = stamp
+                continue
+
+            def authorize():
+                if monitor.stopped or not monitor.settings.get(SETTINGS.get(category, category), True):
+                    raise ValueError("unavailable")
+                permission(category, epoch)
+
+            reports, rows = [], []
+            for src in SOURCES[category]:
+                if category == "gpu" and src.key not in {"display", "dxgi"}:
+                    continue  # NVML utilization and memory are already sampled by Telemetry.
+                authorize()
+                options = EventFilter().bounds() if category == "events" else {}
+                report, batch = await collect(src, options)
+                reports.append(report)
+                rows.extend(batch)
+            authorize()
+            if category == "temperatures" and any(r.source == "lhm" for r in rows):
+                interval = 5 if focus == "temperatures" else 15
+            if category == "adapters":
+                rows.sort(key=lambda r: (r.state != "Up", bool(r.virtual), r.name.casefold()))
+            if category == "storage":
+                for row in rows:
+                    if row.kind != "volume" or row.volume_role not in {"system", "user"}:
+                        continue
+                    item = history.evidence(row)
+                    if not item:
+                        continue
+                    key, free = item.subject_id, item.facts["free_bytes"]
+                    previous = previous_space.get(key)
+                    if previous and previous[0] == epoch and 0 < now - previous[1] <= 180:
+                        loss = previous[2] - free
+                        if loss >= max(2 * 1024**3, int(.05 * item.facts["capacity_bytes"])):
+                            await asyncio.to_thread(module.store.run, publish_loss, item, loss, now - previous[1], authorize)
+                    previous_space[key] = epoch, now, free
+            seq = await asyncio.to_thread(module.store.run, history.save, uuid4().hex, category, reports, rows, authorize)
+            module.bus.publish("system", seq)
+            module.changed.set()
+            deadlines[category] = epoch, time.monotonic() + interval * (2 if busy else 1)
         except Exception as exc:
-            logging.getLogger(__name__).warning(
-                "System background inventory: %s", type(exc).__name__
-            )
-        await asyncio.sleep(5)
-
-
-def publish_space(db, item, authorize):
-    from marvin.core.observations import Observation, enqueue
-
-    authorize()
-    db.execute("BEGIN IMMEDIATE")
-    enqueue(db, Observation.model_validate(item.model_dump(mode="json")))
-    authorize()
+            logging.getLogger(__name__).warning("System inventory %s: %s", selected, type(exc).__name__)
 
 
 def publish_loss(db, item, lost, elapsed, authorize):

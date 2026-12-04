@@ -86,6 +86,7 @@ class RuntimePanel(QObject):
     consentPainted = Signal()
     messageChanged = Signal()
     inspectionReady = Signal(str, "QVariantMap")
+    inspectionPulse = Signal()
     systemTargetsReady = Signal(str, "QVariantMap")
     notebookPage = Signal(str, "QVariantMap")
     taskPage = Signal("QVariantMap")
@@ -222,9 +223,10 @@ class RuntimePanel(QObject):
         if self.tray:
             self.tray.show()
         updating = bool(os.environ.get("MARVIN_UPDATE_PROBE"))
-        if updating:
+        self.return_after_update = updating or os.environ.get("MARVIN_UPDATE_RETURN") in {"recovered", "committed"}
+        if self.return_after_update:
             self.window.setProperty("_q_showWithoutActivating", True)
-        if not (self.tray and self.prefs.startHidden) and not (updating and defer_update_panel()):
+        if not self.return_after_update and not (self.tray and self.prefs.startHidden):
             self.window.show()
             if opened is not None and opened.is_set():
                 QTimer.singleShot(0,self.window.afterStartup)
@@ -541,6 +543,14 @@ class RuntimePanel(QObject):
         if "nonce" in data and "modules" not in data:
             return
         update = data.get("updates", {})
+        if self.window and self.return_after_update and "modules" in data:
+            playing = any(m.get("game_running") for m in data["modules"] if m.get("name") == "edgpt")
+            if self.window.isVisible() or not (self.prefs.dnd or playing or defer_update_panel()):
+                self.return_after_update = False
+                self.window.show()
+                self.window.setProperty("returnedFromUpdate", True)
+                import logging
+                logging.getLogger(__name__).info("Update panel resumed in original profile, visible=%s", self.window.isVisible())
         if (self.tray and not self.prefs.dnd and update.get("phase") == "available" and update.get("target")
                 and update["target"] not in {update.get("notified"), getattr(self, "notified_version", "")}):
             self.notified_version = update["target"]
@@ -577,6 +587,7 @@ class RuntimePanel(QObject):
     def update_metrics(self, data):
         self.metrics = data if self.system_on() else {}
         self.metricsChanged.emit()
+        self.inspectionPulse.emit()
 
     @Slot(bool, int)
     def monitor(self, enabled, period):

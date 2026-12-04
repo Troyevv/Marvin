@@ -8,7 +8,7 @@ Popup {
     required property var window
     readonly property var receipt: panel.state.updates?.whatsNew || ({})
     readonly property bool playing: window.modules.some(m => m.name === "edgpt" && m.game_running === true)
-    readonly property bool eligible: !!receipt.pending && window.visible && window.active && !window.booting &&
+    readonly property bool eligible: !!receipt.pending && window.visible && (window.active || window.returnedFromUpdate) && !window.booting &&
                                      !playing && !panel.preferences.dnd && !panel.decision.kind
     property string painted: ""
     parent: Overlay.overlay

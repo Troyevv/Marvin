@@ -14,6 +14,22 @@ function Metric($name, $value, $unit) {
 function Stamp($value) {
     if ($null -ne $value) { return $value.ToUniversalTime().ToString('o') }
 }
+function ReportFailure($record) {
+    $code = '0x{0:X8}' -f $record.Exception.HResult
+    $status = [string]$record.Exception.StatusCode
+    if ($code -in '0x8004100E','0x80041010','0x80041003','0x80070005') {
+        $status = @{'0x8004100E'='InvalidNamespace'; '0x80041010'='InvalidClass';
+                    '0x80041003'='AccessDenied'; '0x80070005'='AccessDenied'}[$code]
+    }
+    $reason = switch ($status) {
+        'InvalidNamespace' { 'namespace_missing' }
+        'InvalidClass' { 'class_missing' }
+        'AccessDenied' { 'access_denied' }
+        'NotSupported' { 'unsupported' }
+        default { Failure $record }
+    }
+    [Console]::WriteLine((ConvertTo-Json -Compress @{issue=$reason; native_code=$code}))
+}
 function Failure($record) {
     if ($record.CategoryInfo.Category -in 'PermissionDenied','SecurityError' -or
         $record.Exception -is [UnauthorizedAccessException] -or $record.Exception.HResult -eq -2147024891) { return 'access_denied' }
@@ -37,7 +53,7 @@ function Applications($hive, $view) {
                         if ($options.control_targets -eq $true) { $row.registry_key = $key }
                         Emit $row
                     }
-                } catch { Issue (Failure $_) }
+                } catch { ReportFailure $_ }
                 finally { if ($app) { $app.Dispose() } }
             }
         } finally { $root.Dispose() }
@@ -83,17 +99,19 @@ try {
                 }
             }
         }
-        '^lhm$' {
-            Get-CimInstance -Namespace root/LibreHardwareMonitor -ClassName Sensor -Filter "SensorType='Temperature'" | ForEach-Object {
-                Emit @{kind='sensor';name=$_.Identifier;metrics=@((Metric temperature $_.Value celsius))}
-            }
-        }
         '^physical$' {
+            $numbers = @{}
+            try {
+                foreach ($d in Get-Disk) {
+                    if ($d.UniqueId) { $numbers[$d.UniqueId] = @($numbers[$d.UniqueId] | Where-Object { $null -ne $_ }) + $d.Number }
+                }
+            } catch { ReportFailure $_ }
             Get-PhysicalDisk | ForEach-Object {
                 $health = [string]$_.HealthStatus
                 $reason = $null
                 if ($health -notin 'Healthy','Warning','Unhealthy') { $health=$null; $reason='not_reported' }
-                Emit @{kind='disk';device_id=$_.UniqueId;name=$_.FriendlyName;health=$health;health_reason=$reason;metrics=@((Metric capacity $_.Size bytes))}
+                $number = if ($_.UniqueId -and $numbers.ContainsKey($_.UniqueId) -and $numbers[$_.UniqueId].Count -eq 1) { $numbers[$_.UniqueId][0] }
+                Emit @{kind='disk';disk_number=$number;device_id=$_.UniqueId;name=$_.FriendlyName;health=$health;health_reason=$reason;metrics=@((Metric capacity $_.Size bytes))}
             }
         }
         '^reliability$' {
@@ -108,7 +126,7 @@ try {
                         (Metric power_on $counter.PowerOnHours hours)
                         (Metric read_uncorrected $counter.ReadErrorsUncorrected count)
                         (Metric write_uncorrected $counter.WriteErrorsUncorrected count))}
-                } catch { Issue (Failure $_) }
+                } catch { ReportFailure $_ }
             }
         }
         '^volumes$' {
@@ -118,7 +136,7 @@ try {
                     foreach ($mount in $part.AccessPaths) { if ($mount) { $partitions[$mount] = $part } }
                     if ($part.DriveLetter) { $partitions[("$($part.DriveLetter):")] = $part }
                 }
-            } catch { Issue (Failure $_) }
+            } catch { ReportFailure $_ }
             Get-Volume | ForEach-Object {
                 $letter = $null
                 if ([string]$_.DriveLetter -match '^[A-Za-z]$') { $letter = "$($_.DriveLetter):".ToUpperInvariant() }
@@ -133,7 +151,7 @@ try {
                     elseif ($part.IsBoot -or ($letter -and $letter -eq $env:SystemDrive)) { $role = 'system' }
                     elseif ($letter -and ($part.Type -in @('Basic','IFS','FAT32','FAT16') -or $gpt -eq 'ebd0a0a2-b9e5-4433-87c0-68b6b72699c7')) { $role = 'user' }
                 } elseif ($letter -and $letter -eq $env:SystemDrive) { $role = 'system' }
-                Emit @{kind='volume';device_id=$_.UniqueId;name=$name;filesystem=$_.FileSystem;drive_letter=$letter;volume_role=$role;metrics=@(
+                Emit @{kind='volume';disk_number=$part.DiskNumber;device_id=$_.UniqueId;name=$name;filesystem=$_.FileSystem;drive_letter=$letter;volume_role=$role;metrics=@(
                     (Metric capacity $_.Size bytes)
                     (Metric free $_.SizeRemaining bytes))}
             }
@@ -167,10 +185,18 @@ try {
                 Emit @{kind='scheduled_task';name=($_.TaskPath + $_.TaskName);state=[string]$_.State}
             }
         }
+        '^startup$' {
+            Get-CimInstance Win32_StartupCommand -Property Name,Location | ForEach-Object {
+                Emit @{kind='startup';name=$_.Name;location=$_.Location;state=$null}
+            }
+        }
         '^adapter$' {
             Get-NetAdapter | ForEach-Object {
                 $speed = if ($null -ne $_.TransmitLinkSpeed) { $_.TransmitLinkSpeed / 1000000 }
-                Emit @{kind='adapter';name=$_.Name;state=[string]$_.Status;metrics=@((Metric link_speed $speed Mbps))}
+                $medium = switch ([int]$_.NdisPhysicalMedium) { 1 {'wifi'} 9 {'wifi'} 10 {'bluetooth'} 14 {'ethernet'} default {'other'} }
+                $metrics = @()
+                if ($_.Status -eq 'Up') { $metrics = @((Metric link_speed $speed Mbps)) }
+                Emit @{kind='adapter';name=$_.Name;virtual=$_.Virtual;medium=$medium;state=[string]$_.Status;metrics=$metrics}
             }
         }
         '^tcp$' {
@@ -196,7 +222,7 @@ try {
                         $reply = $ping.Send([ipaddress]$address, 1000)
                         $ms = if ($reply.Status -eq 'Success') { $reply.RoundtripTime }
                         Emit @{kind='ping';name=$address;state=[string]$reply.Status;metrics=@((Metric latency $ms ms))}
-                    } catch { Issue (Failure $_) }
+                    } catch { ReportFailure $_ }
                 }
             } finally { $ping.Dispose() }
         }
@@ -214,4 +240,4 @@ try {
             }
         }
     }
-} catch { Issue (Failure $_) }
+} catch { ReportFailure $_ }

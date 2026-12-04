@@ -580,6 +580,7 @@ def execute(txn, state):
     replace_engine(txn / "new-update.exe")
     if current_version() != release.version:
         raise UpdateError("Установлена неожиданная версия")
+    show_phase("migrate")
     previous_databases = database_files(txn / "stage")
     subprocess.run([str(CURRENT / "python/python.exe"), "-I", "-m", "marvin.updates.transaction", "migrate", str(txn / "stage")],
                    check=True, creationflags=CREATE_FLAGS)
@@ -683,7 +684,8 @@ def worker():
             if read(JOURNAL)["phase"] == "commit":
                 finish_commit(txn, state)
                 if state["phase"] == "commit":
-                    subprocess.Popen([str(CURRENT / "Marvin.exe"), "--port", str(state["port"])], cwd=ROOT)
+                    subprocess.Popen([str(CURRENT / "Marvin.exe"), "--port", str(state["port"])], cwd=ROOT,
+                                     env={**os.environ, "MARVIN_UPDATE_RETURN": "committed"})
                 return
         except Exception as error:
             write(WORK / "error.json", dict(message=str(error)))
@@ -694,7 +696,8 @@ def worker():
                 pass
         show_phase("recovery")
         rollback(txn, state)
-        subprocess.Popen([str(CURRENT / "Marvin.exe"), "--port", str(state["port"])], cwd=ROOT)
+        subprocess.Popen([str(CURRENT / "Marvin.exe"), "--port", str(state["port"])], cwd=ROOT,
+                         env={**os.environ, "MARVIN_UPDATE_RETURN": "recovered"})
     finally:
         if _progress:
             try:

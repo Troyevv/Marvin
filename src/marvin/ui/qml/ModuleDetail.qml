@@ -110,13 +110,12 @@ ColumnLayout {
         selected: detail.drive
         onChoose: path => detail.selectedDisk = path
     }
-    readonly property var categories: [["hardware","resources","gpu","temperatures"],["files","storage"],["processes"],[],["services","scheduler"],["applications"],["adapters","connections","reachability"],["events"]]
-    readonly property var names: ({hardware:"Конфигурация",resources:"Ресурсы",gpu:"Графика",temperatures:"Датчики",files:"Анализ файлов",storage:"Накопители",processes:"Диагностика процессов",services:"Службы",scheduler:"Планировщик",applications:"Источники установки",adapters:"Адаптеры",connections:"Соединения",reachability:"Доступность сети",events:"Журнал System"})
+    readonly property var categories: [["hardware","resources","gpu","temperatures"],["files","storage"],["processes"],["startup"],["services","scheduler"],["applications"],["adapters","connections","reachability"],["events"]]
+    readonly property var names: ({startup:"При входе в Windows",hardware:"Конфигурация",resources:"Ресурсы",gpu:"Графика",temperatures:"Датчики",files:"Анализ файлов",storage:"Накопители",processes:"Диагностика процессов",services:"Службы",scheduler:"Планировщик",applications:"Источники установки",adapters:"Адаптеры",connections:"Соединения",reachability:"Доступность сети",events:"Журнал System"})
     property int categoryIndex: 0
     readonly property var availableCategories: categories[tab] || []
     readonly property string activeCategory: availableCategories[categoryIndex] || availableCategories[0] || ""
     Connections {target:detail;function onTabChanged(){detail.categoryIndex=0}}
-    Notice {visible:detail.system && detail.tab===3; Layout.fillWidth:true;message:"В этой версии System не содержит провайдера записей автозагрузки. Зарегистрированные задания доступны во вкладке «Службы»."}
     readonly property bool lifecycleTab: system && (tab === 2 || tab === 5)
     Loader {
         active: detail.lifecycleTab
@@ -129,10 +128,12 @@ ColumnLayout {
         visible: active; Layout.fillWidth: true
         sourceComponent: MonitorHistory {}
     }
-    Loader {
-        active: detail.system && detail.tab === 0 && detail.m.state === "running"
-        visible: active; Layout.fillWidth: true
-        sourceComponent: MonitorSettings {}
+    GridLayout {
+        visible: detail.system && detail.tab === 0 && detail.m.state === "running"
+        Layout.fillWidth: true; columns: width < 610 ? 1 : 3; uniformCellWidths: true
+        Repeater { model: parent.visible ? 3 : 0
+            MetricCard { Layout.fillWidth: true; spark: true }
+        }
     }
     Tabs {visible:detail.system && detail.availableCategories.length>1;Layout.fillWidth:true
         labels:detail.availableCategories.map(k=>detail.names[k]);selected:detail.categoryIndex;onPick:index=>detail.categoryIndex=index}
@@ -140,6 +141,10 @@ ColumnLayout {
         active:detail.system && !!detail.activeCategory; visible:active;Layout.fillWidth:true
         sourceComponent:InspectionPage {objectName:files?"section-storage":"section-"+category;category:detail.activeCategory;title:detail.names[category]||"";
             drive:detail.drive;scopes:detail.m.file_scopes||[];running:detail.m.state==="running"}
+    }
+    Loader {
+        active: detail.system && detail.tab === 0 && detail.m.state === "running"
+        visible: active; Layout.fillWidth: true; sourceComponent: MonitorSettings {}
     }
     Notice {
         visible:detail.ed && detail.tab<5;Layout.fillWidth:true
@@ -158,7 +163,7 @@ ColumnLayout {
         Choice {model:["7 дней","30 дней"];onActivated:index=>{detail.period=index===0?7:30;detail.gameOffset=0;detail.readGame()}}
     }
     Repeater {
-        model: (system && tab===0 || ed && tab<5) ? Pages.groups(shell.moduleId, detail.tab) : []
+        model: (ed && tab<5) ? Pages.groups(shell.moduleId, detail.tab) : []
         GridLayout {
             required property var modelData
             Layout.fillWidth: true

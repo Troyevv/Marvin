@@ -351,6 +351,11 @@ def main():
                     assert panel["message"] == result["message"], (panel, result)
                 return True
             wait("native update / recovery " + candidate, completed)
+            def automatically_visible():
+                current = status(allow_error=should_fail)
+                receipt = evidence / ("resumed-" + str(current.get("ui_pid")) + ".json")
+                return receipt.is_file() and tx.read(receipt) == dict(version=expected, visible=True)
+            wait("original profile returned with visible panel " + expected, automatically_visible, 90)
             if candidate != stable:
                 assert populated_index() == observed
             if should_fail:

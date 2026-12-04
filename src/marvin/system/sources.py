@@ -73,6 +73,7 @@ SOURCES = {
     "services": (
         Source("service", "Win32_Service: installed services, state and startup mode"),
     ),
+    "startup": (Source("startup", "Win32_StartupCommand: visible logon entries, names and locations only"),),
     "scheduler": (
         Source(
             "scheduled", "Get-ScheduledTask: accessible task folders, names and state"

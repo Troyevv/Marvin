@@ -147,6 +147,10 @@ class Monitor:
     def __init__(self, module):
         self.module = module
         self.sampler = None
+        self.inventory_wake = asyncio.Event()
+        self.inspecting = None
+        self.focus_until = 0.0
+        self.connections = None
         self.worker = self.task = self.inventory_task = None
         self.wake = asyncio.Event()
         self.want_dashboard = self.want_processes = self.sampled = self.last_process = (
@@ -200,6 +204,7 @@ class Monitor:
             self.worker.shutdown()
             self.worker = None
         self.hardware = {}
+        self.connections = None
         self.reset_processes()
 
     def reset_processes(self):
@@ -215,13 +220,24 @@ class Monitor:
         except ValueError:
             return None
 
+    def observe_page(self, category):
+        if category != self.inspecting or time.monotonic() >= self.focus_until:
+            self.inventory_wake.set()
+            self.wake.set()
+        self.inspecting = category
+        self.focus_until = time.monotonic() + 8
+
     def dashboard(self, period):
         self.period = period
         self.want_dashboard = time.monotonic() + 5
         if not self.hardware:
             self.wake.set()
         result = dict(self.hardware)
+        apps = self.module.lifecycle.snapshots.get("applications")
+        if apps and self.permission("system_app_inventory") == apps.epoch:
+            result["applicationRevision"] = apps.identifier
         if self.permission("system_network") is None:
+            result.pop("interfaces", None)
             result.pop("netRx", None)
             result.pop("netTx", None)
         return result
@@ -269,6 +285,17 @@ class Monitor:
                 elif self.hardware:
                     self.hardware = {}
                     await self.work(self.sampler.close)
+                network_epoch = self.permission("system_network")
+                if os.name == "nt" and allowed and network_epoch is not None and self.settings.get("network", True):
+                    focused = self.inspecting == "connections" and now < self.focus_until
+                    delay = (5 if (self.hardware.get("cpu") or 0) > 85 else 3) if focused else 45
+                    if not self.connections or self.connections[0] != network_epoch or now - self.connections[1] >= delay:
+                        from .live_connections import sample
+                        page = await self.work(sample)
+                        if self.permission("system_network") == network_epoch and self.permission("system_inventory") == network_epoch:
+                            self.connections = network_epoch, now, page
+                else:
+                    self.connections = None
                 epoch = self.permission("system_app_inventory")
                 if self.process_epoch != epoch or not self.settings.get(
                     "processes", True
@@ -525,4 +552,5 @@ class Monitor:
             )
         )
         self.settings[category] = enabled
+        self.inventory_wake.set()
         self.wake.set()

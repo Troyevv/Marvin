@@ -177,6 +177,15 @@ class Telemetry:
             data["diskRead"] = self.rate("diskRead", lambda: disk.read_bytes, timestamp)
             data["diskWrite"] = self.rate("diskWrite", lambda: disk.write_bytes, timestamp)
         if network:
+            interfaces = psutil.net_io_counters(pernic=True)
+            data["interfaces"] = {
+                name: {"rx": self.rate(("rx", name), lambda: stats.bytes_recv, timestamp),
+                       "tx": self.rate(("tx", name), lambda: stats.bytes_sent, timestamp)}
+                for name, stats in interfaces.items()
+            }
+            for key in list(self.previous_io):
+                if isinstance(key, tuple) and key[1] not in interfaces:
+                    del self.previous_io[key]
             net = psutil.net_io_counters()
             if net:
                 data["netRx"] = self.rate("rx", lambda: net.bytes_recv, timestamp)

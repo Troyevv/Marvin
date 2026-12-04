@@ -40,7 +40,7 @@ def defer_update_panel():
 
     state = ctypes.c_int()
     result = ctypes.windll.shell32.SHQueryUserNotificationState(ctypes.byref(state))
-    return result != 0 or state.value != 5  # QUNS_ACCEPTS_NOTIFICATIONS
+    return result != 0 or state.value not in {5, 6}  # Quiet time alone does not indicate a fullscreen app.
 
 
 def foreground_screen(app):
