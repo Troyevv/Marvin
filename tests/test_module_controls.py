@@ -29,7 +29,7 @@ class ModuleControlTests(unittest.TestCase):
 def check():
     from unittest.mock import Mock, patch
     from PySide6.QtCore import Qt, QTimer
-    from PySide6.QtTest import QTest
+    from PySide6.QtTest import QSignalSpy, QTest
     from PySide6.QtGui import QImage
     from PySide6.QtWidgets import QApplication
     from control_center_capture import visual_item, click
@@ -209,8 +209,12 @@ def check():
                 "Справочник",
                 "Полёт",
             ]
+            frame = QSignalSpy(w.frameSwapped)
             click(w, "tab-6")
+            assert frame.count() or frame.wait(2000), "Справочник не отрисован"
+            assert detail.property("tab") == 6 and "Личный справочник" in visible_text(w.contentItem())
             click(w, "tab-5")
+            assert detail.property("tab") == 5
             w.resize(768, 650)
             QTest.qWait(300)
             section = visual_item(w, "section-collection")

@@ -180,10 +180,11 @@ def project(game, tab, offset=0, period=7, query="", material_type=""):
             ranks = first(pilot, "commander", "Rank")
             progress = first(pilot, "commander", "Progress")
             coverage = [
-                {"label": label, "detail": rank_name(key, ranks[key]), "glyph": rank_badge(key, ranks[key]),
+                {"kind": "rank", "category": key, "label": label, "detail": rank_name(key, ranks[key]),
+                 "progress": progress.get(key), "glyph": rank_badge(key, ranks[key]),
                  "foot": number(progress[key], " %") if key in progress else "Звание"}
                 for key, label in (("Combat","Бой"),("Trade","Торговля"),("Explore","Исследования"),
-                                   ("CQC","CQC"),("Soldier","Наёмник"),("Exobiologist","Экзобиология"),("Empire","Империя"),("Federation","Федерация"))
+                                   ("CQC","CQC"),("Soldier","Наёмничество"),("Exobiologist","Экзобиология"),("Empire","Империя"),("Federation","Федерация"))
                 if key in ranks
             ]
             for group, field, caption, unit in (
@@ -196,7 +197,7 @@ def project(game, tab, offset=0, period=7, query="", material_type=""):
             ):
                 value = first(pilot, "statistics", group).get(field)
                 if type(value) in (int, float):
-                    coverage.append({"label": caption, "detail": number(value, unit), "foot": "Статистика пилота"})
+                    coverage.append({"kind": "stat", "category": field, "label": caption, "detail": number(value, unit)})
             sections["commander"] = {
                 "cards": coverage,
                 "title": commander.get("Commander")

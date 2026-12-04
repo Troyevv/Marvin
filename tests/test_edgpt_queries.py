@@ -156,7 +156,7 @@ class PublicQueries(unittest.IsolatedAsyncioTestCase):
         cards = {row["label"]: row["glyph"] for row in
                  project(self.module.game, 0)["sections"]["commander"]["cards"] if "glyph" in row}
         self.assertEqual(cards, {"Бой": "pilot-rank-1", "Торговля": "pilot-rank-9", "Исследования": "",
-                                 "Империя": "", "Наёмник": ""})
+                                 "Империя": "", "Наёмничество": ""})
         self.append_events([loadout("int_fueltank_size3_class3")], 90)
         self.assertIsNone(project(self.module.game, 1)["sections"]["loadout"]["fuel_capacity"])
 

@@ -340,46 +340,6 @@ Card {
             }
         }
     }
-    GridLayout {
-        visible: section.kind === "coverage"
-        columns: section.width < 660 ? 1 : section.width < 820 ? 2 : 3
-        uniformCellWidths: true
-        Layout.fillWidth: true
-        Layout.margins: 20
-        rowSpacing: 14
-        columnSpacing: 15
-        Txt { visible: section.kind === "coverage" && !section.observed.cards?.length
-            Layout.fillWidth: true; Layout.columnSpan: parent.columns; size: 13; color: Theme.muted
-            text: "Архив пока не содержит званий и статистики пилота" }
-        Repeater {
-            model: section.kind === "coverage" ? section.observed.cards || [] : []
-            Card {
-                required property var modelData
-                readonly property var record: modelData
-                Layout.fillWidth: true
-                Layout.minimumHeight: 78
-                pad: 12
-                color: Theme.bg
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 12
-                    Glyph {
-                        visible: !!record.glyph; symbol: record.glyph || ""; color: Theme.amber
-                        Layout.preferredWidth: 46; Layout.preferredHeight: 42
-                        Accessible.role: Accessible.Graphic
-                        Accessible.name: "Знак ступени Федерации пилотов"
-                    }
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 3
-                        Txt { Layout.fillWidth: true; text: record.label; size: 14; color: Theme.muted }
-                        Txt { Layout.fillWidth: true; text: record.detail || "—"; size: 16; strong: true }
-                        Badge { text: record.foot || section.unavailable }
-                    }
-                }
-            }
-        }
-    }
     Inset {
         visible: !!section.spec.actions || !!section.spec.rowAction && !section.shownRows.length
         Flow {

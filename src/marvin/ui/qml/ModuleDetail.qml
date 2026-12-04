@@ -206,6 +206,12 @@ ColumnLayout {
         }
     }
     Loader {
+        Layout.fillWidth: true
+        active: detail.ed && detail.tab === 0 && detail.canReadGame && detail.projection.state === "ready"
+        visible: active
+        sourceComponent: CommanderProfile { profile: detail.observation("commander") }
+    }
+    Loader {
         Layout.fillWidth: true; active: detail.ed && detail.tab === 4 && detail.canReadGame; visible: active
         sourceComponent: FlightSessions { rows: detail.observation("sessions").chart || []; activity: detail.observation("sessions").activity || [] }
     }

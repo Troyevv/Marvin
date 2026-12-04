@@ -100,5 +100,5 @@ Rectangle {
             }
         }
     }
-    Component { id:generic; Txt { text:instrument.module.description || instrument.module.title; color:instrument.ink } }
+    Component { id:generic; Txt { text:instrument.module.description || instrument.module.title || ""; color:instrument.ink } }
 }

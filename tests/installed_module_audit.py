@@ -9,6 +9,7 @@ import sys
 import tempfile
 import time
 import traceback
+from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
 from PySide6.QtCore import QCoreApplication, QPointF
@@ -69,6 +70,41 @@ def operate(channel, access, profile, focus, shutdown, token, opened=None):
         for grant in ("jobs", "system_inventory", "system_network", "system_event_metadata",
                       "system_file_metadata", "system_app_inventory", "edgpt_read", "edgpt_game"):
             panel.grantPolicy(grant, "session")
+        if os.environ.get("MARVIN_AUDIT_COMMANDER") == "1":
+            w.go("modules", "edgpt", 0)
+            spin(.3)
+            detail = visual_item(w, "moduleDetail")
+            def cards():
+                return data(detail, "projection").get("sections", {}).get("commander", {}).get("cards", [])
+            wait("звания командира", lambda: any(r.get("kind") == "rank" for r in cards()))
+            assert not any(r.get("kind") == "stat" for r in cards())
+            # Append the actual Statistics observation while the overview remains open.
+            with Path(os.environ["ELITE_JOURNAL_DIR"], "Journal.audit.log").open("ab") as stream:
+                stream.write(Path(journal).read_bytes().splitlines(keepends=True)[-1])
+            wait("статистика в открытом профиле", lambda: any(r.get("kind") == "stat" for r in cards()))
+            commander = visual_item(w, "section-commander")
+            displayed = labels(commander)
+            for row in cards():
+                assert row["detail"] in displayed, row["kind"]
+                if row.get("progress") is not None:
+                    assert row["foot"] in displayed
+            assert displayed.count("Статистика пилота") == 1
+            for theme in ("marvin", "covas"):
+                panel.preference("assistant", theme)
+                for width, height in ((1090, 780), (1440, 1000)):
+                    w.resize(width, height)
+                    spin(.2)
+                    scroll = visual_item(w, "pageScroll")
+                    start = scroll.property("contentY") + commander.mapToScene(QPointF(0, 0)).y() - 85
+                    scroll.setProperty("contentY", min(start, max(0, scroll.property("contentHeight") - scroll.height())))
+                    capture(f"{theme}-commander-{width}")
+                    if width == 1090:
+                        scroll.setProperty("contentY", max(0, scroll.property("contentHeight") - scroll.height()))
+                        capture(f"{theme}-commander-stats-{width}")
+            proof.update(scenario="commander", ranks=sum(r["kind"] == "rank" for r in cards()),
+                         stats=sum(r["kind"] == "stat" for r in cards()), live_refresh=True)
+            (out / "verified.json").write_text(json.dumps(proof), encoding="utf-8")
+            return
         if os.name == "nt":
             # The Start menu contains real installed application shortcuts and is outside Marvin's profile.
             folder = Path(os.environ["APPDATA"]) / "Microsoft/Windows/Start Menu"
@@ -189,6 +225,22 @@ def main():
         if options.journal:
             source = options.journal.resolve()
             lines = source.read_bytes().splitlines(keepends=True)
+            # A separately authorised minimal capture contains just these three event
+            # types and no identity or timestamps. The disposable profile supplies
+            # its own stream identity and clock. Displayed values remain verbatim.
+            observations = [json.loads(line) for line in lines]
+            if [r.get("event") for r in observations] == ["Rank", "Progress", "Statistics"]:
+                context = [
+                    {"event": "Fileheader", "part": 1, "gameversion": "4.0", "Odyssey": True},
+                    {"event": "Commander", "FID": "QA-LOCAL", "Name": "Локальный профиль"},
+                    {"event": "LoadGame", "FID": "QA-LOCAL", "Commander": "Локальный профиль"},
+                ]
+                start = datetime.now(UTC) - timedelta(minutes=1)
+                lines = [(json.dumps(dict(row, timestamp=(start + timedelta(seconds=i)).isoformat())) + "\n").encode()
+                         for i, row in enumerate(context + observations)]
+                source = base / "commander-stream.jsonl"
+                source.write_bytes(b"".join(lines))
+                os.environ["MARVIN_AUDIT_COMMANDER"] = "1"
             (logs / "Journal.audit.log").write_bytes(b"".join(lines[:-1]))
             os.environ["MARVIN_AUDIT_JOURNAL"] = str(source)
         with socket.socket() as sock:
