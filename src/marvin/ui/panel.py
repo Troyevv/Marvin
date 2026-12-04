@@ -491,6 +491,8 @@ class RuntimePanel(QObject):
                 "panel_events", dict(watch_id=watch, review_id=self.review_id, revision=stream.get("revision", 0), state=stream.get("state", ""), resume=self.resume_stream and not self.prefs.dnd), callback=self.events, key="events", trusted=True
             )
         if t - self.last_status >= (
+            .65 if self.window.isVisible() and self.snapshot.get("updates", {}).get("phase") in
+                  {"preflight", "download", "verify", "prepare", "install"} else
             3 if self.window.isVisible() or self.follow_id else 12
         ):
             self.last_status = t

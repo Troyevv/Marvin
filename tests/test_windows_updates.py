@@ -49,6 +49,37 @@ class UpdateSchedule(unittest.IsolatedAsyncioTestCase):
             updater.check.assert_not_called()
             self.assertAlmostEqual(delays[0], expected, delta=2)
 
+    async def test_staged_package_needs_a_separate_restart_and_idle_host(self):
+        from types import SimpleNamespace
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        host = SimpleNamespace(maintenance=False, closing=False, update_blocker=Mock(return_value="активная задача"),
+                               jobs=SimpleNamespace(stores={}), registry=SimpleNamespace(modules={}),
+                               server=SimpleNamespace(should_exit=False))
+        with patch.object(service.tx, "installed", return_value=False):
+            updater = service.Updates(host, 8765)
+        updater.enabled = True
+        updater.path = root / "settings.json"
+        release = SimpleNamespace(version="v0.2.0", sha256="f"*64,size=2048)
+        state = dict(nonce="a"*32)
+        with patch.object(service.tx, "prepare", return_value=(root,state)), patch.object(service.tx, "begin") as begin:
+            await updater.stage(release, False)
+            self.assertEqual(updater.view["phase"], "ready")
+            updater.action("later", "")
+            self.assertTrue(service.tx.read(updater.path)["prepared"]["later"])
+            self.assertFalse(updater.view["readyPrompt"])
+            with self.assertRaises(feed.UpdateError):
+                updater.action("restart","another")
+            updater.action("restart",release.sha256)
+            await updater.task
+            self.assertFalse(host.maintenance or host.closing)
+            self.assertIn("активная задача",updater.view["message"])
+            begin.assert_not_called()
+            host.update_blocker.return_value = ""
+            updater.action("restart",release.sha256)
+            await updater.task
+            begin.assert_called_once_with(root,state)
+            self.assertTrue(host.closing and host.server.should_exit)
+
     async def test_confirmation_during_refresh_requests_fresh_consent(self):
         with patch.object(service.tx, "installed", return_value=False):
             updater = service.Updates(Mock(), 8765)

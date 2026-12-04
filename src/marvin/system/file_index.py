@@ -4,7 +4,6 @@ import asyncio
 from collections import deque
 from contextlib import closing, suppress
 from itertools import islice
-import json
 import logging
 import os
 from pathlib import Path
@@ -201,11 +200,7 @@ class FileIndex:
                 )
                 return False
             if ids:
-                joined = db.execute(
-                    """SELECT DISTINCT parent,path,directory FROM nodes
-                    WHERE scope=? AND fid IN (SELECT value FROM json_each(?))""",
-                    (token, json.dumps(list(ids))),
-                )
+                joined = store.changed_nodes(db, token, ids)
                 dirty = {
                     p
                     for parent, path, directory in joined

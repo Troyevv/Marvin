@@ -130,7 +130,7 @@ def discover(http, current, channel, key, cache=None):
     return release, raw, sig
 
 
-def download(http, release, directory, progress, cancelled):
+def download(http, release, directory, progress, cancelled, *, verifying=None):
     check_space(directory, release.size + release.unpacked)
     target = directory / release.filename
     partial = target.with_suffix(".part")
@@ -146,6 +146,8 @@ def download(http, release, directory, progress, cancelled):
                     raise UpdateError("Размер пакета отличается от подписанного")
                 stream.write(chunk)
                 progress(received)
+        if verifying:
+            verifying()
         if received != release.size or digest(partial) != release.sha256:
             raise UpdateError("SHA-256 или размер пакета не совпадает")
         partial.replace(target)

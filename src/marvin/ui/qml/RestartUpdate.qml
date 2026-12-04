@@ -1,0 +1,36 @@
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Layouts
+
+Popup {
+    id: prompt
+    required property var window
+    readonly property var update: panel.state.updates || ({})
+    readonly property bool eligible: update.phase === "ready" && !!update.readyPrompt && window.visible && window.active &&
+        !window.booting && !panel.preferences.dnd && !panel.decision.kind &&
+        !window.modules.some(m => m.name === "edgpt" && m.game_running === true)
+    parent: Overlay.overlay
+    anchors.centerIn: parent
+    width: Math.min(490, window.width - 30)
+    padding: 21
+    modal: false
+    focus: false
+    closePolicy: Popup.NoAutoClose
+    onEligibleChanged: eligible ? open() : close()
+    Component.onCompleted: if (eligible) open()
+    background: Rectangle { radius: 12; color: Theme.surface; border.color: Theme.highlight }
+    contentItem: ColumnLayout {
+        spacing: 14
+        RowLayout {
+            Layout.fillWidth: true
+            Tile { glyph: "check-circle"; ink: Theme.green }
+            SectionTitle { Layout.fillWidth: true; title: "Обновление готово"; subtitle: prompt.update.target || "" }
+        }
+        Txt { Layout.fillWidth: true; text: "Перезапустить Marvin для установки? Пакет сохранён на компьютере." }
+        RowLayout {
+            MarvinButton { objectName: "acceptUpdateRestart"; text: "Перезапустить"; glyph: "arrows-clockwise"; variant: "primary"
+                onClicked: panel.updateAction("restart", prompt.update.consent) }
+            MarvinButton { objectName: "deferUpdateRestart"; text: "Позже"; onClicked: panel.updateAction("later", "") }
+        }
+    }
+}

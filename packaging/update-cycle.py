@@ -270,6 +270,35 @@ def main():
                 assert not tx.JOURNAL.exists() and tx.current_version() == initial_version
                 with closing(sql.connect(tx.PROFILE / "core.sqlite")) as db, db:
                     db.execute("UPDATE jobs SET state='succeeded' WHERE id='qa-active'")
+            if candidate != stable:
+                wait("package prepared without restarting", lambda: status()["updates"]["phase"] == "ready")
+                assert not tx.JOURNAL.exists() and tx.current_version() == stable
+                if candidate == broken:
+                    control.write_text("postpone-restart")
+                    wait("Later retained the verified package", lambda: not control.exists() and
+                         not status()["updates"].get("readyPrompt",True))
+                    assert not tx.JOURNAL.exists() and list(tx.CACHE.glob("*.nupkg"))
+                    runtime_before = psutil.Process(status()["pid"])
+                    ipc.request(tx.PROFILE, "shutdown")
+                    runtime_before.wait(60)
+                    (lab / "offline").touch()
+                    try:
+                        subprocess.Popen([str(tx.CURRENT / "Marvin.exe"), "--port", str(port)])
+                        wait("prepared offer survives an ordinary offline restart",
+                             lambda: status()["updates"]["phase"] == "ready" and status()["updates"]["consent"] == checksum)
+                        assert not tx.JOURNAL.exists() and not status()["updates"]["readyPrompt"]
+                    finally:
+                        (lab / "offline").unlink(missing_ok=True)
+                    with closing(sql.connect(tx.PROFILE / "core.sqlite")) as db, db:
+                        db.execute("""INSERT INTO jobs(id,owner,kind,params,state,created,updated)
+                                   VALUES('qa-restart','user','qa-restart','{}','running',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)""")
+                    control.write_text("restart-package")
+                    wait("busy task protected at final consent", lambda: not control.exists() and "qa-restart" in status()["updates"]["message"])
+                    assert not tx.JOURNAL.exists()
+                    with closing(sql.connect(tx.PROFILE / "core.sqlite")) as db, db:
+                        db.execute("UPDATE jobs SET state='succeeded' WHERE id='qa-restart'")
+                control.write_text("restart-package")
+                wait("explicit restart consent", lambda: not control.exists(), 45)
             last_phase = None
             def completed():
                 nonlocal last_phase

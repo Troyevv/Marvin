@@ -67,6 +67,22 @@ def attach():
                 command.unlink()
                 self.setupStep("account", "pause")
             return
+        if action in {"postpone-restart","restart-package"} and phase == "ready":
+            if action == "postpone-restart":
+                if not self.window.isActive():
+                    self.reveal()
+                    return
+                button = visible(self.window.contentItem(), "deferUpdateRestart")
+            else:
+                button = visible(self.window.contentItem(), "acceptUpdateRestart")
+                if not button:
+                    self.window.go("settings", "", 4)
+                    button = visible(self.window.contentItem(), "restartPreparedUpdate")
+            if button is not None and button.isEnabled():
+                self.window.grabWindow().save(str(evidence / (self.prefs.assistant + "-" + action + ".png")))
+                button.click()
+                command.unlink()
+            return
         if action.startswith("news-"):
             theme = action.removeprefix("news-")
             if getattr(self, "_qa_news_action", "") != action:
@@ -199,6 +215,19 @@ def instrument_worker(namespace):
     namespace.update(move=move, rollback=rollback)
 
 
+def capture_install_progress(progress, engine):
+    from PySide6.QtCore import QTimer
+    out = Path(os.environ["MARVIN_QA_EVIDENCE"])
+    def observe():
+        phase = progress.phase
+        def capture():
+            if progress.phase == phase and engine.rootObjects():
+                engine.rootObjects()[0].grabWindow().save(str(out / ("worker-" + progress.theme + "-" + phase + ".png")))
+        QTimer.singleShot(200,capture)
+    progress.changed.connect(observe)
+    observe()
+
+
 if __name__ == "__main__":
     # Only the lab packages receive instrumentation. The ordinary release never
     # imports the fixture or accepts a barrier controlled by an environment flag.
@@ -208,3 +237,11 @@ if __name__ == "__main__":
     assert source.count(entry) == 1
     path.write_text(source.replace(entry, entry + "\n    from marvin_update_qa import instrument_worker\n    instrument_worker(globals())"),
                     encoding="utf-8")
+    viewer = path.with_name("progress.py")
+    if viewer.exists():
+        original = viewer.read_text(encoding="utf-8")
+        place = "    progress.finished.connect(app.quit)"
+        assert place in original
+        viewer.write_text(original.replace(place,
+            "    from marvin_update_qa import capture_install_progress\n"
+            "    capture_install_progress(progress, engine)\n" + place), encoding="utf-8")

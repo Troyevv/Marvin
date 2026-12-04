@@ -6,8 +6,8 @@ Card {
     objectName: "windowsUpdateCard"
     property var update: panel.state.updates || ({})
     readonly property bool fetching: update.phase === "download"
-    readonly property bool waiting: update.phase === "waiting"
-    readonly property bool busy: fetching || waiting || ["prepare", "checking"].includes(update.phase)
+    readonly property bool prepared: update.phase === "ready"
+    readonly property bool busy: fetching || ["preflight", "verify", "prepare", "install", "checking"].includes(update.phase)
     function mib(n) { return ((n || 0) / 1048576).toLocaleString(Qt.locale(), 'f', 1) + " МиБ" }
     SectionTitle {
         Layout.fillWidth: true
@@ -54,24 +54,51 @@ Card {
         MarvinButton { visible: !!card.update.target || !!card.update.offerStory?.rows?.length; objectName: "openOfferHistory"; text: "Все изменения"; glyph: "list-checks"; onClicked: card.showHistory("offer") }
         MarvinButton { objectName: "openInstalledHistory"; variant: "link"; text: "История версий"; glyph: "clock"; onClicked: card.showHistory("installed") }
     }
-    Bar { Layout.fillWidth: true; visible: card.fetching; value: card.update.total ? 100 * card.update.received / card.update.total : 0 }
-    Txt {
-        Layout.fillWidth: true
-        text: card.fetching ? card.mib(card.update.received) + " / " + card.mib(card.update.total)
-                            : card.update.message || "Проверка выполняется автоматически"
-        textFormat: Text.PlainText
-        color: card.update.phase === "error" ? Theme.amber : Theme.muted
+    readonly property var stages: [
+        {label:"Проверка",icon:"magnifying-glass"}, {label:"Загрузка",icon:"download-simple"},
+        {label:"Подпись и файл",icon:"shield-check"}, {label:"Подготовка",icon:"package"},
+        {label:"Перезапуск",icon:"power"}, {label:"Установка",icon:"hard-drives"}]
+    readonly property int stage: ({checking:0, available:0, deferred:0, preflight:0, download:1, verify:2, prepare:3, ready:4, install:5})[update.phase] ?? -1
+    GridLayout {
+        Layout.fillWidth: true; visible: card.stage >= 0
+        columns: width < 380 ? 2 : width < 700 ? 3 : 6
+        uniformCellWidths: true; rowSpacing: 7; columnSpacing: 8
+        Repeater {
+            model: card.stages
+            ColumnLayout {
+                required property int index
+                required property var modelData
+                readonly property color ink: index === card.stage ? Theme.blue : index < card.stage ? Theme.green : Theme.muted
+                Layout.fillWidth: true; spacing: 5
+                Rectangle { Layout.fillWidth: true; implicitHeight: 3; color: index <= card.stage ? parent.ink : Theme.border; radius: 1 }
+                StatusLabel { Layout.fillWidth: true; label: modelData.label; glyph: modelData.icon; ink: parent.ink }
+            }
+        }
     }
+    RowLayout {
+        visible: card.fetching; Layout.fillWidth: true
+        Txt { Layout.fillWidth: true; color: Theme.muted; text: card.mib(card.update.received) +
+            (card.update.total > 0 ? " из " + card.mib(card.update.total) : " загружено") }
+        Txt { visible: card.update.total > 0; strong: true; size: 22
+            text: Math.floor(100*(card.update.received || 0)/Math.max(1,card.update.total || 0))+"%" }
+    }
+    Bar { Layout.fillWidth: true; visible: card.fetching && card.update.total > 0
+        value: card.update.total > 0 ? 100*card.update.received/card.update.total : 0 }
+    StatusLabel { Layout.fillWidth: true; label: card.update.message || "Автоматическая проверка включена"
+        glyph: card.prepared ? "check-circle" : card.update.phase === "error" ? "warning" : "info"
+        ink: card.prepared ? Theme.green : card.update.phase === "error" ? Theme.amber : Theme.muted }
     Flow {
         Layout.fillWidth: true
         spacing: 8
         MarvinButton {
-            visible: !!card.update.consent && !card.busy
+            visible: !!card.update.consent && !card.busy && !card.prepared
             variant: "primary"
             objectName: "confirmMarvinUpdate"
-            text: "Обновить"
+            text: "Скачать и подготовить"
             onClicked: panel.updateAction("install", card.update.consent)
         }
+        MarvinButton { visible: card.prepared; objectName: "restartPreparedUpdate"; variant: "primary"
+            text: "Перезапустить"; glyph: "arrows-clockwise"; onClicked: panel.updateAction("restart", card.update.consent) }
         MarvinButton {
             visible: !card.busy
             objectName: "checkMarvinUpdate"
@@ -84,8 +111,8 @@ Card {
             onClicked: panel.updateAction("later", "")
         }
         MarvinButton {
-            visible: card.fetching || card.waiting
-            text: card.fetching ? "Отменить" : "Позже"
+            visible: card.fetching || card.prepared
+            text: card.fetching ? "Отменить загрузку" : "Отменить подготовленное"
             onClicked: panel.updateAction("cancel", "")
         }
     }

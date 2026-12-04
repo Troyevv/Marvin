@@ -175,3 +175,30 @@ class ScanCost(unittest.IsolatedAsyncioTestCase):
             ),
             flush=True,
         )
+
+        # Replay the same identifiers against the very same completed index.
+        from contextlib import closing
+        import pysqlite3 as sqlite
+        with closing(sqlite.connect(index.path.resolve().as_uri() + "?mode=ro", uri=True)) as reader:
+            ids = [r[0] for r in reader.execute("SELECT fid FROM nodes WHERE scope=? AND directory=0 LIMIT 64", (token,))]
+            queries = {
+                "previous": lambda: reader.execute("""SELECT DISTINCT parent,path,directory FROM nodes
+                        WHERE scope=? AND fid IN (SELECT value FROM json_each(?))""", (token,json.dumps(ids))),
+                "identity": lambda: index_store.changed_nodes(reader,token,ids),
+            }
+            samples = {}
+            rows = {}
+            for name,query in queries.items():
+                instructions = [0]
+                def progress():
+                    instructions[0] += 100
+                    return 0
+                reader.set_progress_handler(progress,100)
+                start = time.perf_counter()
+                for _ in range(5):
+                    rows[name] = set(query())
+                samples[name] = dict(ms_per_page=1000*(time.perf_counter()-start)/5, approx_vm_steps=instructions[0]//5)
+                reader.set_progress_handler(None,0)
+            self.assertEqual(rows["previous"],rows["identity"])
+            self.assertEqual(len(rows["identity"]),64)
+            print("JOURNAL_LOOKUP", json.dumps(samples), flush=True)

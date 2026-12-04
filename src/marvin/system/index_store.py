@@ -115,6 +115,16 @@ def open_index(path):
         raise
 
 
+def changed_nodes(db, scope, file_ids):
+    # A path is unique within a scope. DISTINCT can make SQLite scan the entire
+    # primary key to avoid a sort even when a journal page names a single file.
+    return db.execute(
+        """SELECT parent,path,directory FROM nodes INDEXED BY identity
+           WHERE scope=? AND fid IN (SELECT value FROM json_each(?))""",
+        (scope, json.dumps(list(file_ids))),
+    )
+
+
 def queue(db, scope, path, deep=False):
     db.execute(
         """INSERT INTO pending(scope,path,deep) VALUES(?,?,?)

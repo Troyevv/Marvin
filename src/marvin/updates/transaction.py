@@ -65,10 +65,24 @@ def read(path):
     return json.loads(path.read_bytes())
 
 
+# The optional viewer only consumes milestones. Closing it cannot affect Velopack.
+_progress = None
+
+
+def show_phase(phase):
+    if _progress is not None:
+        try:
+            _progress.stdin.write((phase + "\n").encode("ascii"))
+            _progress.stdin.flush()
+        except (OSError, ValueError):
+            pass
+
+
 def record(phase, **fields):
     state = read(JOURNAL)
     state.update(fields, phase=phase)
     write(JOURNAL, state)
+    show_phase(phase)
     return state
 
 
@@ -642,6 +656,14 @@ def worker():
         txn = WORK / state["id"]
         if txn.resolve() != Path(sys.executable).resolve().parents[2]:
             raise UpdateError("Несовместимый координатор восстановления")
+        global _progress
+        try:
+            preferences = PROFILE / "appearance.json"
+            theme = "covas" if preferences.exists() and read(preferences).get("assistant") == "covas" else "marvin"
+            _progress = subprocess.Popen([str(Path(sys.executable).with_name("python.exe")), "-I", "-m",
+                                          "marvin.updates.progress", theme], stdin=subprocess.PIPE, cwd=WORK, creationflags=CREATE_FLAGS)
+        except (OSError, ValueError, AttributeError):
+            _progress = None
         try:
             if state["phase"] == "waiting":
                 execute(txn, state)
@@ -657,9 +679,16 @@ def worker():
         if PROFILE.exists():
             with lock_profile():
                 pass
+        show_phase("recovery")
         rollback(txn, state)
         subprocess.Popen([str(CURRENT / "Marvin.exe"), "--port", str(state["port"])], cwd=ROOT)
     finally:
+        if _progress:
+            try:
+                _progress.stdin.close()
+            except OSError:
+                pass
+            _progress = None
         lock.unlock()
 
 
