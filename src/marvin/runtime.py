@@ -103,6 +103,7 @@ class Management:
         self.maintenance = False
         self.active_requests = 0
         self.probe_nonce = None
+        self.pr_exit = None
         self.update_exit = None
         self.active = asyncio.Lock()
         self.transitions = {}
@@ -384,8 +385,8 @@ class Management:
                 raise ValueError("runtime_stopping")
             return await self.dispatch(cmd)
 
-    def update_blocker(self):
-        if self.active.locked() or self.transitions or self.active_requests:
+    def update_blocker(self, *, owns_request=False):
+        if (self.active.locked() and not owns_request) or self.transitions or self.active_requests:
             return "активный запрос Marvin"
         if self.trial and not self.trial.done():
             return "проверка подключения Marvin"
@@ -445,6 +446,18 @@ class Management:
             if not hasattr(codex, "connection_view"):
                 raise ValueError("source_unavailable")
         match cmd.op:
+            case "pr_handoff":
+                from .pr_testing.session import ACTIVE, ROOT
+
+                if not self.updates.enabled or not ACTIVE.exists() or update_tx.read(ACTIVE)["id"] != cmd.session:
+                    raise ValueError("Нет активного сеанса приёмки")
+                busy = self.update_blocker(owns_request=True)
+                if busy or self.updates.view["phase"] in {"download", "prepare", "waiting"} or update_tx.JOURNAL.exists():
+                    raise ValueError("Переключение отложено: " + (busy or "идёт обновление"))
+                self.pr_exit = (ROOT / (cmd.session + ".stopped"),
+                                {k: v.error for k, v in self.registry.modules.items() if v.state == "running"})
+                self.maintenance = self.closing = self.server.should_exit = True
+                return {"port": self.tunnel.port, "stores": list(self.jobs.stores)}
             case "update_action":
                 self.updates.action(cmd.action, cmd.value)
                 return {}
@@ -907,6 +920,11 @@ async def run(profile, headless, port):
 
     # AsyncExitStack has completed all provider stops, worker joins and Store.close.
     # A process exit or an expired PID alone cannot authorize switching packages.
+    if management.pr_exit:
+        marker, previous = management.pr_exit
+        if all(registry.modules[name].state == "stopped" and registry.modules[name].error in {None, error}
+               for name, error in previous.items()):
+            marker.touch()
     if management.update_exit:
         transaction, nonce, previous = management.update_exit
         stopped = all(registry.modules[name].state == "stopped"
@@ -1037,6 +1055,10 @@ def main():
                 if state["phase"] != "probe" or state["nonce"] != os.environ["MARVIN_UPDATE_PROBE"]:
                     raise ValueError("Неизвестный сеанс проверки")
                 update_tx.require_databases(profile, state["databases"])
+            if not (args.status or args.stop or args.audit is not None or args.module or os.environ.get("MARVIN_UPDATE_PROBE")):
+                from .pr_testing.session import installed_entry
+                if installed_entry():
+                    return
             update_tx.first_profile(default_profile(False))
         prepare_profile(profile)
         lock = QLockFile(str(profile / "runtime.lock"))
