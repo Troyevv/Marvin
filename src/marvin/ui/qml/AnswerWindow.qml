@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Window
-import QtQuick.Layouts
 
 Window {
     id: overlay
@@ -11,6 +10,18 @@ Window {
     visible: false
     color: "transparent"
     property int availableHeight: 510
+    property Item box: null
+    function prepareCard() {
+        if (!box) {
+            const component = Qt.createComponent(Qt.resolvedUrl("AnswerOverlayCard.qml"), Component.PreferSynchronous, overlay)
+            if (component.status === Component.Ready)
+                box = component.createObject(overlay.contentItem, { host: overlay })
+            if (!box)
+                console.error("Could not create the answer card:", component.errorString())
+            component.destroy()
+        }
+        return !!box
+    }
     property bool pinned: !!panel.answer.persistent
     property int targetWidth: 490
     width: 490
@@ -19,8 +30,8 @@ Window {
         enabled: overlay.contentResize && overlay.visible && panel.preferences.animations
         NumberAnimation { duration: Theme.transition; easing.type: Easing.InOutSine }
     }
-    readonly property int controlMinimum: box.controlMinimum
-    property int presentedHeight: box.boundedHeight(availableHeight)
+    readonly property int controlMinimum: box ? box.controlMinimum : 0
+    property int presentedHeight: box ? box.boundedHeight(availableHeight) : availableHeight
     opacity: panel.preferences.opacity / 100
     property bool contentResize: false
     Behavior on presentedHeight {
@@ -42,19 +53,23 @@ Window {
         target: box
         property: "opacity"
         to: 0
-        duration: Theme.motion(box)
+        duration: box ? Theme.motion(box) : 0
         onFinished: panel.closeAnswer(overlay.closeReason)
     }
     onVisibleChanged: {
-        if (visible && panel.answer.title) {
-            anim.restart();
-        } else if (!visible) {
+        if (visible) {
+            if (!prepareCard()) {
+                overlay.hide();
+                return;
+            }
+            if (panel.answer.title) anim.restart();
+        } else {
             presented = false;
             anim.stop();
             fadeOut.stop();
             resizeEnd.stop();
             contentResize = false;
-            box.opacity = 1;
+            if (box) box.opacity = 1;
         }
     }
     onClosing: function (event) {
@@ -68,6 +83,7 @@ Window {
             if (overlay.visible && mid === overlay.showingId) overlay.contentResize = true;
         }
         function onMessageChanged() {
+            if (panel.answer.title || panel.answer.id) overlay.prepareCard();
             overlay.contentResize=overlay.visible && !!panel.answer.title;
             if (overlay.contentResize) resizeEnd.restart();
 
@@ -95,18 +111,7 @@ Window {
     Timer {
         objectName: "answerTimer"
         interval: panel.preferences.duration * 1000
-        running: overlay.visible && overlay.presented && !box.revealing && panel.answer.stream?.state !== "open" && !overlay.pinned && !box.hovered && !box.interacting
+        running: !!box && overlay.visible && overlay.presented && !box.revealing && panel.answer.stream?.state !== "open" && !overlay.pinned && !box.hovered && !box.interacting
         onTriggered: overlay.finish("expired")
-    }
-    AnswerCard {
-        id: box
-        anchors.fill: parent
-        transform: PopupOffset { exposure: box.opacity }
-        realOverlay: true
-        presented: overlay.presented
-        message: panel.answer
-        pinned: overlay.pinned
-        onPinRequested: overlay.pinned = !overlay.pinned
-        onCloseRequested: reason => overlay.finish(reason)
     }
 }

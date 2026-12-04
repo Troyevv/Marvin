@@ -27,6 +27,8 @@ import win32api
 import win32con as wc
 import win32gui
 from pywinauto import Desktop
+from pywinauto import win32functions, win32structures
+from pywinauto.keyboard import INPUT_KEYBOARD, KEYEVENTF_SCANCODE
 
 from PySide6.QtCore import QCoreApplication
 from marvin.core import ipc
@@ -53,19 +55,42 @@ def chord(first, second):
     for key in (first, second):
         win32api.keybd_event(key, 0, 0, 0)
     win32api.keybd_event(second, 0, wc.KEYEVENTF_KEYUP, 0)
+    win32api.keybd_event(first, 0, wc.KEYEVENTF_KEYUP, 0)
+
+
+def alt_tab(origin, destination, evidence):
+    # Test one quick physical LAlt+Tab. Holding Alt until an asynchronous XAML
+    # host appears instead makes the timing of the gesture depend on Explorer.
+    assert win32gui.GetForegroundWindow() == origin, "Unexpected Alt+Tab origin"
+    keys = {"Alt": wc.VK_MENU, "Tab": wc.VK_TAB, "Ctrl": wc.VK_CONTROL,
+            "Shift": wc.VK_SHIFT, "LWin": wc.VK_LWIN, "RWin": wc.VK_RWIN}
+    def pressed():
+        return [name for name, key in keys.items() if win32api.GetAsyncKeyState(key) & 0x8000]
+
+    evidence["pressed_before"] = pressed()
+    assert not evidence["pressed_before"], evidence
+    inputs = (win32structures.INPUT * 4)()
+    keys_in_order = ((wc.VK_LMENU, 0), (wc.VK_TAB, 0),
+                     (wc.VK_TAB, wc.KEYEVENTF_KEYUP), (wc.VK_LMENU, wc.KEYEVENTF_KEYUP))
+    for event, (key, release) in zip(inputs, keys_in_order):
+        event.type = INPUT_KEYBOARD
+        event.ki.wScan = win32functions.MapVirtualKeyW(key, 0)
+        assert event.ki.wScan, key
+        event.ki.dwFlags = KEYEVENTF_SCANCODE | release
+    count = win32functions.SendInput(len(inputs), ctypes.byref(inputs), ctypes.sizeof(inputs[0]))
+    evidence["inserted"] = count
+    if 0 < count < len(inputs):
+        # Leave the disposable desktop usable for the other theme. Release
+        # only keys we pressed, and still report the incomplete gesture.
+        releases = inputs[2:] if count == 2 else inputs[3:]
+        cleanup = (win32structures.INPUT * len(releases))(*releases)
+        win32functions.SendInput(len(cleanup), ctypes.byref(cleanup), ctypes.sizeof(cleanup[0]))
+    assert count == len(inputs), evidence
     try:
-        if (first, second) == (wc.VK_MENU, wc.VK_TAB):
-            # Explorer opens the XAML switcher asynchronously on Windows 11.
-            # Release Alt after it has consumed Tab, as in a single held gesture.
-            def switcher_visible():
-                front = win32gui.GetForegroundWindow()
-                return front and win32gui.GetClassName(front) in {"XamlExplorerHostIslandWindow", "MultitaskingViewFrame", "TaskSwitcherWnd"}
-            # Some shells commit a quick switch only on release without opening a flyout.
-            deadline = time.monotonic() + 2
-            while not switcher_visible() and time.monotonic() < deadline:
-                time.sleep(.025)
+        until(lambda: win32gui.GetForegroundWindow() == destination)
     finally:
-        win32api.keybd_event(first, 0, wc.KEYEVENTF_KEYUP, 0)
+        evidence["pressed_after"] = pressed()
+    assert not evidence["pressed_after"], evidence
 
 
 def visible_windows():
@@ -343,11 +368,11 @@ def record(profile, output, assistant, peer_hwnd):
         else:
             raise AssertionError("Taskbar could not restore and activate Marvin")
         info["taskbar_restore"] = True
-        chord(wc.VK_MENU, wc.VK_TAB)
-        until(lambda: win32gui.GetForegroundWindow() == peer_hwnd)
+        info["switch_to_peer"] = {}
+        alt_tab(hwnd, peer_hwnd, info["switch_to_peer"])
         time.sleep(.65)
-        chord(wc.VK_MENU, wc.VK_TAB)
-        until(lambda: win32gui.GetForegroundWindow() == hwnd)
+        info["switch_to_marvin"] = {}
+        alt_tab(peer_hwnd, hwnd, info["switch_to_marvin"])
         info["alt_tab"] = True
         click(maximize)
         until(lambda: win32gui.GetWindowPlacement(hwnd)[1] == wc.SW_SHOWMAXIMIZED)

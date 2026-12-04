@@ -107,8 +107,12 @@ def exercise(stage, directory):
         QTest.mouseRelease(w, button, modifier, position(key, fractions[-1]))
 
     try:
+        assert not any(child.property("realOverlay") for child in pop.contentItem().childItems()), (
+            "An unused answer card blocked the initial control center"
+        )
         click(w, "previewOverlay")
         QTest.qWait(170)
+        assert sum(bool(child.property("realOverlay")) for child in pop.contentItem().childItems()) == 1
         assert pop.isVisible()
         markdown = visual_item(pop, "answerMarkdown")
         inline = visual_item(w, "inlineAnswerPreview")

@@ -699,7 +699,11 @@ ApplicationWindow {
     NoticeWindow {}
     readonly property size liveAnswerSize: answerPopup.visible ? Qt.size(answerPopup.presentedWidth, answerPopup.presentedHeight) : Qt.size(0, 0)
     AnswerWindow { id: answerPopup }
-    DecisionWindow {}
+    Loader {
+        objectName: "decisionLoader"
+        active: false
+        source: "DecisionWindow.qml"
+    }
     Window {
         id: fixtureWindow
         objectName: "probeFixture"

@@ -189,12 +189,7 @@ class RuntimePanel(QObject):
         self.overlay = self.window.findChild(QQuickWindow, "answerWindow")
         self.notification = self.window.findChild(QQuickWindow, "notificationWindow")
         self.fixture = self.window.findChild(QQuickWindow, "probeFixture")
-        self.consent = self.window.findChild(QQuickWindow, "decisionWindow")
-        self.consent.screenChanged.connect(self.request_dialog_fit)
-        self.consent.afterAnimating.connect(self.before_consent_frame)
-        self.consent.frameSwapped.connect(
-            self.after_consent_frame, Qt.ConnectionType.QueuedConnection
-        )
+        self._consent = None
         self.fixture.setProperty("code", secrets.token_hex(3).upper())
         self.fixture_id = uuid4().hex
         self.challenge = None
@@ -325,8 +320,10 @@ class RuntimePanel(QObject):
         icon = QIcon(str(QML.parent / "art" / (name + ".ico")))
         self.app.setWindowIcon(icon)
         self.app.setApplicationDisplayName(name.upper())
-        for window in (self.window, self.overlay, self.notification, self.consent):
+        for window in (self.window, self.overlay, self.notification):
             window.setIcon(icon)
+        if self._consent is not None:
+            self._consent.setIcon(icon)
         if self.tray:
             self.tray.setIcon(icon)
             self.tray.setToolTip(name.upper() + " · " + self.window.property("connectionLabel"))
@@ -1108,6 +1105,23 @@ class RuntimePanel(QObject):
         ):
             self.show_message(msg)
 
+    @property
+    def consent(self):
+        if self._consent is None:
+            loader = self.window.findChild(QObject, "decisionLoader")
+            loader.setProperty("active", True)
+            window = loader.property("item")
+            if not isinstance(window, QQuickWindow):
+                loader.setProperty("active", False)
+                self.error("Не удалось открыть окно локального решения.")
+                raise ValueError("source_unavailable")
+            window.setIcon(self.window.icon())
+            window.screenChanged.connect(self.request_dialog_fit)
+            window.afterAnimating.connect(self.before_consent_frame)
+            window.frameSwapped.connect(self.after_consent_frame, Qt.ConnectionType.QueuedConnection)
+            self._consent = window
+        return self._consent
+
     def consent_id(self):
         return (
             self.dialog.get("digest", "")
@@ -1137,19 +1151,34 @@ class RuntimePanel(QObject):
             data = file_decision_view(data)
         if self.consent_id() and data and data.get("kind") not in {"plan", "capture"}:
             return
+        if data:
+            try:
+                window = self.consent
+                # Loading a first decision can take time. Its original permit
+                # and deadline must still be valid before its data is published.
+                if self.capture_request:
+                    self.check_consent(self.capture_request)
+            except ValueError as exc:
+                if self.capture_request:
+                    req, self.capture_request = self.capture_request, None
+                    self.reply_capture(req, error=str(exc))
+                    self.clear_capture_view(req)
+                return
+        else:
+            window = self._consent
         fresh = data.get("kind") in {"plan", "capture"} and data != self.dialog
         if fresh or not data:
             self.presented = self.paint_candidate = ""
             self.consentPainted.emit()
         self.dialog = data
         self.dialogChanged.emit()
-        if data and (fresh or not self.consent.isVisible()):
-            self.consent.show()
-            self.consent.raise_()
-            self.consent.requestActivate()
-            self.consent.alert(0)
-        elif not data:
-            self.consent.hide()
+        if data and (fresh or not window.isVisible()):
+            window.show()
+            window.raise_()
+            window.requestActivate()
+            window.alert(0)
+        elif not data and window is not None:
+            window.hide()
 
     @Slot(str, str, bool)
     def decide(self, oid, digest, allow):
@@ -1338,11 +1367,14 @@ class RuntimePanel(QObject):
         except ValueError as exc:
             self.reply_capture(req, error=str(exc))
         finally:
-            if req.grant in {"image", "dot_image"}:
-                self.fixture.hide()
-                self.fixture.setProperty("challengeImage", "")
-                self.challenge = None
-            self.set_dialog({})
+            self.clear_capture_view(req)
+
+    def clear_capture_view(self, req):
+        if req.grant in {"image", "dot_image"}:
+            self.fixture.hide()
+            self.fixture.setProperty("challengeImage", "")
+            self.challenge = None
+        self.set_dialog({})
 
     @Slot(str, bool, str, str)
     def readNotebook(self, request_id, archived, text, cursor):
@@ -1674,8 +1706,8 @@ class RuntimePanel(QObject):
         self.access.invalidate_capture()
 
     def request_dialog_fit(self, *_):
-        if self.consent.isVisible():
-            QTimer.singleShot(0, self.consent.fitContent)
+        if self._consent is not None and self._consent.isVisible():
+            QTimer.singleShot(0, self._consent.fitContent)
 
     @Slot(int, int)
     def fitDecision(self, preferred_width, natural_height):
