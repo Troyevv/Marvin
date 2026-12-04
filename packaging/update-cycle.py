@@ -253,7 +253,11 @@ def main():
                                   VALUES ('qa-active','user','qa-active','{}','running',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)""")
             control.write_text("confirm")
             wait("local consent", lambda: not control.exists(), 40)
-            wait("confirmed package download", lambda: status()["updates"]["phase"] == "download", 30)
+            def downloading_candidate():
+                panel = status()["updates"]
+                return (panel["phase"] == "download" and panel["target"] == candidate
+                        and panel["consent"] == checksum)
+            wait("confirmed package download " + candidate, downloading_candidate, 30)
             if candidate == stable:
                 wait("active task drains before install", lambda: "qa-active" in status()["updates"]["message"])
                 assert not tx.JOURNAL.exists() and tx.current_version() == initial_version
@@ -321,8 +325,12 @@ def main():
             print(candidate, tx.read(tx.WORK / "result.json"), flush=True)
         assert (lab / "profile-gap-continue").exists() and (lab / "partial-install-continue").exists()
         assert len(list(tx.WORK.glob("*/profile"))) == 1
+        installed = tx.read(tx.WORK / "installed.json")
+        assert installed["version"] == tx.current_version() == final
+        assert installed["sha256"] == checksum
         (evidence / "cycle.json").write_text(json.dumps(dict(installed=initial_version, updated=stable,
-                                                              automatic_rollback=broken, interrupted_rollback=interrupted, restored=stable, next_update=tx.current_version())))
+                                                              automatic_rollback=broken, interrupted_rollback=interrupted, restored=stable, next_update=installed["version"],
+                                                              next_update_sha256=installed["sha256"])))
     finally:
         marker = lab / "firewall-transaction"
         if marker.exists():
