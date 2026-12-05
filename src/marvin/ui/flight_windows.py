@@ -12,7 +12,8 @@ import win32api
 import win32gui as gui
 import win32process
 import pywintypes
-from PySide6.QtCore import QAbstractNativeEventFilter, QRect, QTimer
+from PySide6.QtCore import QAbstractNativeEventFilter, QEvent, QObject, QRect, QTimer
+from PySide6.QtGui import QPlatformSurfaceEvent
 
 from .flight_hotkey import chord_keys, parse_hotkey
 from .placement import screen_for_monitor
@@ -102,6 +103,24 @@ _DOWN = {0x201: 1, 0x203: 1, 0x204: 2, 0x206: 2, 0x207: 4, 0x209: 4}
 _UP = {0x202: 1, 0x205: 2, 0x208: 4}
 
 
+class CommandSurface(QObject):
+    """Cache only an existing platform surface, never create one from Win32."""
+
+    def __init__(self, window, native):
+        super().__init__(window)
+        self.native = native
+
+    def eventFilter(self, window, event):
+        if not self.native.disposed and event.type() == QEvent.Type.PlatformSurface:
+            if event.surfaceEventType() == QPlatformSurfaceEvent.SurfaceEventType.SurfaceCreated:
+                self.native.command_hwnd = int(window.winId())
+            else:
+                self.native.command_hwnd = 0
+                self.native.cancel_context()
+                self.native.host.close_intent = None
+        return False
+
+
 class FlightNative(QAbstractNativeEventFilter):
     def __init__(self, host):
         super().__init__()
@@ -124,6 +143,11 @@ class FlightNative(QAbstractNativeEventFilter):
         self.timer = QTimer(host)
         self.timer.setInterval(16)
         self.timer.timeout.connect(self.poll)
+        # winId() creates a platform window. Complete that creation before our
+        # native filter can receive its WM_NCCREATE / WM_CREATE callbacks.
+        self.command_hwnd = int(host.command.winId())
+        self.command_surface = CommandSurface(host.command, self)
+        host.command.installEventFilter(self.command_surface)
         host.panel.app.installNativeEventFilter(self)
         # This observes foreground changes; it never intercepts input.
         self.event_type = ctypes.WINFUNCTYPE(None, wintypes.HANDLE, wintypes.DWORD, wintypes.HWND,
@@ -177,7 +201,7 @@ class FlightNative(QAbstractNativeEventFilter):
     def foreground_changed(self):
         if self.disposed:
             return
-        if gui.GetForegroundWindow() != int(self.host.command.winId()):
+        if gui.GetForegroundWindow() != self.command_hwnd:
             self.keys.clear()
             self.buttons.clear()
         self.host.sync()
@@ -208,7 +232,7 @@ class FlightNative(QAbstractNativeEventFilter):
     def cancel_context(self):
         self.pending_toggle = None
         self.cancel_close()
-        if gui.GetForegroundWindow() != int(self.host.command.winId()):
+        if gui.GetForegroundWindow() != self.command_hwnd:
             self.keys.clear()
             self.buttons.clear()
 
@@ -227,7 +251,7 @@ class FlightNative(QAbstractNativeEventFilter):
                 self.pending_toggle = None
                 self.host.toggle(expected=context)
         if self.waiting_close:
-            if not self.host.command.isVisible() or foreground != int(self.host.command.winId()):
+            if not self.host.command.isVisible() or foreground != self.command_hwnd:
                 self.waiting_close = False
                 self.host.close_intent = None
                 self.host.sync()
@@ -251,7 +275,7 @@ class FlightNative(QAbstractNativeEventFilter):
             else:
                 self.queue_toggle()
             return True, 0
-        if event.hWnd != int(self.host.command.winId()):
+        if event.hWnd != self.command_hwnd:
             return False, 0
         if event.message in _DOWN:
             self.buttons.add(_DOWN[event.message])
@@ -275,6 +299,8 @@ class FlightNative(QAbstractNativeEventFilter):
         return False, 0
 
     def close(self):
+        if self.disposed:
+            return
         self.disposed = True
         self.timer.stop()
         self.pending_toggle = None
@@ -285,3 +311,5 @@ class FlightNative(QAbstractNativeEventFilter):
         if self.foreground_hook:
             self.api.UnhookWinEvent(self.foreground_hook)
         self.host.panel.app.removeNativeEventFilter(self)
+        self.host.command.removeEventFilter(self.command_surface)
+        self.command_surface.deleteLater()

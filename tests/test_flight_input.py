@@ -13,6 +13,9 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, call, patch
 
+from PySide6.QtCore import QEvent, QObject
+from PySide6.QtGui import QPlatformSurfaceEvent
+
 from marvin.ui.flight_hotkey import chord_keys, normalize_hotkey, parse_hotkey
 
 
@@ -38,8 +41,9 @@ class Timer:
         callback()
 
 
-class Window:
+class Window(QObject):
     def __init__(self, hwnd):
+        super().__init__()
         self.hwnd, self.visible = hwnd, False
 
     def winId(self):
@@ -331,6 +335,71 @@ class FlightInputTests(unittest.TestCase):
         self.user32.UnregisterHotKey.assert_called_with(None, identifier)
         self.assertFalse(self.native.timer.isActive())
         self.assertIsNone(self.native.pending_toggle)
+
+    def test_command_native_creation_finishes_before_filter_admission(self):
+        self.native.close()
+        installed = None
+        order = []
+
+        class CreatingWindow(Window):
+            creating = created = False
+
+            def winId(window):
+                if not window.created:
+                    self.assertFalse(window.creating, "winId recursively creates Command from its own Win32 callback")
+                    window.creating = True
+                    order.append("create")
+                    if installed is not None:
+                        event = wintypes.MSG()
+                        event.hWnd, event.message = window.hwnd, 0x81  # WM_NCCREATE
+                        installed.nativeEventFilter(b"windows_generic_MSG", ctypes.addressof(event))
+                    window.created = True
+                    window.creating = False
+                return window.hwnd
+
+        def install(value):
+            nonlocal installed
+            installed = value
+            order.append("install")
+            event = wintypes.MSG()
+            event.hWnd, event.message = 77, 0x18  # An unrelated window message.
+            value.nativeEventFilter(b"windows_generic_MSG", ctypes.addressof(event))
+
+        self.host.command = CreatingWindow(33)
+        self.host.panel.app.installNativeEventFilter.side_effect = install
+        self.native = self.module.FlightNative(self.host)
+        self.assertEqual(order, ["create", "install"])
+
+    def test_native_messages_never_query_a_potentially_creating_winid(self):
+        self.host.command.winId = MagicMock(side_effect=AssertionError("Creating accessor in native callback"))
+        self.assertEqual(self.message(0x18, hwnd=77), (False, 0))
+        self.assertEqual(self.message(0x100, hwnd=33, wparam=0x41), (False, 0))
+        self.assertIn(0x41, self.native.keys)
+        self.native.cancel_context()
+        self.native.foreground_changed()
+        self.host.command.winId.assert_not_called()
+
+    def test_platform_surface_recreation_revokes_old_handle_and_rebinds_new(self):
+        self.native.pending_toggle = self.context, (0x11, 0x79)
+        self.native.waiting_close = True
+        destroyed = SimpleNamespace(type=lambda: QEvent.Type.PlatformSurface,
+                                    surfaceEventType=lambda: QPlatformSurfaceEvent.SurfaceEventType.SurfaceAboutToBeDestroyed)
+        self.native.command_surface.eventFilter(self.host.command, destroyed)
+        self.assertEqual(self.native.command_hwnd, 0)
+        self.assertIsNone(self.native.pending_toggle)
+        self.assertIsNone(self.host.close_intent)
+        self.assertFalse(self.native.waiting_close)
+        self.message(0x100, hwnd=33, wparam=0x41)
+        self.assertEqual(self.native.keys, set())
+        self.host.command.hwnd = 44
+        created = SimpleNamespace(type=lambda: QEvent.Type.PlatformSurface,
+                                  surfaceEventType=lambda: QPlatformSurfaceEvent.SurfaceEventType.SurfaceCreated)
+        self.native.command_surface.eventFilter(self.host.command, created)
+        self.assertEqual(self.native.command_hwnd, 44)
+        self.message(0x100, hwnd=33, wparam=0x41)
+        self.assertEqual(self.native.keys, set())
+        self.message(0x100, hwnd=44, wparam=0x41)
+        self.assertEqual(self.native.keys, {0x41})
 
 
 if __name__ == "__main__":
