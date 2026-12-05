@@ -57,6 +57,39 @@ def start_diagnostics(output, role):
     diagnostic("process.begin", role=role)
 
 
+def reveal_hotkey_setting(window):
+    """Scroll the existing page without clicking or changing product state."""
+    from PySide6.QtCore import QPointF, QRectF
+    from control_center_capture import visual_item
+
+    setting = visual_item(window, "flightHotkeyCapture")
+    while setting is not None and not setting.metaObject().className().startswith("FlightHotkeySetting"):
+        setting = setting.parentItem()
+    if setting is None:
+        raise AssertionError("The hotkey control has no settings card")
+    parent = setting.parentItem()
+    while parent is not None:
+        if parent.clip() and parent.metaObject().indexOfProperty("contentY") >= 0:
+            top = setting.mapToItem(parent, QPointF(0, 0)).y()
+            bottom = setting.mapToItem(parent, QPointF(0, setting.height())).y()
+            if top < 8 or bottom > parent.height() - 8:
+                delta = (top + bottom - parent.height()) / 2
+                limit = max(0, parent.property("contentHeight") - parent.height())
+                parent.setProperty("contentY", min(limit, max(0, parent.property("contentY") + delta)))
+        parent = parent.parentItem()
+    rectangle = setting.mapRectToScene(QRectF(0, 0, setting.width(), setting.height()))
+    clips = []
+    parent = setting.parentItem()
+    while parent is not None:
+        if parent.clip():
+            viewport = parent.mapRectToScene(QRectF(0, 0, parent.width(), parent.height()))
+            clips.append({"rect_qt": [viewport.x(), viewport.y(), viewport.width(), viewport.height()],
+                          "contains_setting": viewport.contains(rectangle)})
+        parent = parent.parentItem()
+    return {"setting_rect_qt": [rectangle.x(), rectangle.y(), rectangle.width(), rectangle.height()],
+            "clips": clips, "fully_visible": all(clip["contains_setting"] for clip in clips)}
+
+
 def reservation(modifiers, key, marker):
     diagnostic("owner.imports.begin")
     from PySide6.QtWidgets import QApplication, QWidget
@@ -120,12 +153,25 @@ def settings(profile_name, output, profile, restart=False):
     api = ctypes.WinDLL("user32", use_last_error=True)
     api.SetThreadDpiAwarenessContext.argtypes = [ctypes.c_void_p]
     api.SetThreadDpiAwarenessContext.restype = ctypes.c_void_p
+    api.GetDpiForWindow.argtypes = [wintypes.HWND]
+    api.GetDpiForWindow.restype = wintypes.UINT
+    api.GetKeyState.argtypes = [ctypes.c_int]
+    api.GetKeyState.restype = ctypes.c_short
+    api.GetAsyncKeyState.argtypes = [ctypes.c_int]
+    api.GetAsyncKeyState.restype = ctypes.c_short
     if not api.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4)):
         raise OSError(ctypes.get_last_error(), "Cannot establish fixture DPI coordinate space")
     diagnostic("settings.application.begin")
     app = QApplication([])
     diagnostic("settings.application.ready")
     app.setQuitOnLastWindowClosed(False)
+    display = {"qt_platform": app.platformName(), "screens": [
+        {"name": screen.name(), "geometry_qt": [screen.geometry().x(), screen.geometry().y(),
+                                                screen.geometry().width(), screen.geometry().height()],
+         "available_geometry_qt": [screen.availableGeometry().x(), screen.availableGeometry().y(),
+                                   screen.availableGeometry().width(), screen.availableGeometry().height()],
+         "dpr": screen.devicePixelRatio(), "logical_dpi": screen.logicalDotsPerInch(),
+         "physical_dpi": screen.physicalDotsPerInch()} for screen in app.screens()]}
     trace, owners, checks, screenshots = [], [], [], []
     panel = None
     keys = NativeKeys()
@@ -233,9 +279,17 @@ def settings(profile_name, output, profile, restart=False):
 
     def snap(name):
         diagnostic("screenshot.begin", name=name)
+        viewport = reveal_hotkey_setting(panel.window)
         QTest.qWait(80)
         filename = f"{profile_name}-settings-{name}-native.png"
-        ImageGrab.grab(bbox=gui.GetWindowRect(int(panel.window.winId())), all_screens=True).save(output / filename)
+        hwnd = int(panel.window.winId())
+        rect = gui.GetWindowRect(hwnd)
+        image = ImageGrab.grab(bbox=rect, all_screens=True)
+        image.save(output / filename)
+        trace.append({"screenshot": filename, "viewport": viewport,
+                      "window_rect_physical": list(rect), "image_pixels": list(image.size),
+                      "window_dpr": panel.window.devicePixelRatio(), "window_dpi": api.GetDpiForWindow(hwnd),
+                      "window_geometry_qt": [panel.window.x(), panel.window.y(), panel.window.width(), panel.window.height()]})
         screenshots.append(filename)
         diagnostic("screenshot.saved", name=name)
 
@@ -247,6 +301,11 @@ def settings(profile_name, output, profile, restart=False):
                         and message.message in names and int(message.wParam) in allowed):
                     trace.append({"raw": names[message.message], "vk": int(message.wParam),
                                   "repeat": bool(message.lParam & (1 << 30))})
+                    if message.message in (0x0101, 0x0105) and int(message.wParam) == 0x78:
+                        modifiers = {"shift": 0x10, "ctrl": 0x11, "alt": 0x12, "left_win": 0x5B, "right_win": 0x5C}
+                        trace.append({"modifier_state_on_f9_up": names[message.message],
+                                      "queue_GetKeyState": {name: api.GetKeyState(vk) for name, vk in modifiers.items()},
+                                      "async_GetAsyncKeyState": {name: api.GetAsyncKeyState(vk) for name, vk in modifiers.items()}})
             return False, 0
 
     class QtTrace(QObject):
@@ -391,7 +450,7 @@ def settings(profile_name, output, profile, restart=False):
                       "scope": "actual RuntimePanel and Win32 registration; IPC/collectors disabled; declared synthetic input only",
                       "registration": "separate process + hidden owner HWND; not mocked",
                       "capture": "real focused QML control + Win32 SendInput; no direct settings setter",
-                      "checks": checks, "screenshots": screenshots, "trace": trace}
+                      "display": display, "checks": checks, "screenshots": screenshots, "trace": trace}
             suffix = "restart" if restart else "journey"
             (output / f"{profile_name}-hotkey-{suffix}.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
             diagnostic("settings.result.saved", complete=success)

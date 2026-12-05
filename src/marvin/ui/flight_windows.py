@@ -15,7 +15,7 @@ import pywintypes
 from PySide6.QtCore import QAbstractNativeEventFilter, QEvent, QObject, QRect, QTimer
 from PySide6.QtGui import QPlatformSurfaceEvent
 
-from .flight_hotkey import chord_keys, parse_hotkey
+from .flight_hotkey import KEYS, chord_keys, parse_hotkey
 from .placement import screen_for_monitor
 
 
@@ -103,21 +103,25 @@ _DOWN = {0x201: 1, 0x203: 1, 0x204: 2, 0x206: 2, 0x207: 4, 0x209: 4}
 _UP = {0x202: 1, 0x205: 2, 0x208: 4}
 
 
-class CommandSurface(QObject):
+class FlightSurface(QObject):
     """Cache only an existing platform surface, never create one from Win32."""
 
-    def __init__(self, window, native):
+    def __init__(self, window, native, attribute):
         super().__init__(window)
-        self.native = native
+        self.native, self.attribute = native, attribute
 
     def eventFilter(self, window, event):
         if not self.native.disposed and event.type() == QEvent.Type.PlatformSurface:
             if event.surfaceEventType() == QPlatformSurfaceEvent.SurfaceEventType.SurfaceCreated:
-                self.native.command_hwnd = int(window.winId())
+                setattr(self.native, self.attribute, int(window.winId()))
             else:
-                self.native.command_hwnd = 0
-                self.native.cancel_context()
-                self.native.host.close_intent = None
+                setattr(self.native, self.attribute, 0)
+                if self.attribute == "command_hwnd":
+                    self.native.cancel_context()
+                    self.native.host.close_intent = None
+                else:
+                    self.native.clear_capture()
+                    self.native.host.panel.cancelFlightHotkeyCapture()
         return False
 
 
@@ -139,6 +143,7 @@ class FlightNative(QAbstractNativeEventFilter):
         self.waiting_close = False
         self.close_keys = ()
         self.buttons, self.keys = set(), set()
+        self.capture_keys = set()
         self.disposed = False
         self.timer = QTimer(host)
         self.timer.setInterval(16)
@@ -146,8 +151,12 @@ class FlightNative(QAbstractNativeEventFilter):
         # winId() creates a platform window. Complete that creation before our
         # native filter can receive its WM_NCCREATE / WM_CREATE callbacks.
         self.command_hwnd = int(host.command.winId())
-        self.command_surface = CommandSurface(host.command, self)
+        self.main_hwnd = int(host.panel.window.winId())
+        self.command_surface = FlightSurface(host.command, self, "command_hwnd")
+        self.main_surface = FlightSurface(host.panel.window, self, "main_hwnd")
         host.command.installEventFilter(self.command_surface)
+        host.panel.window.installEventFilter(self.main_surface)
+        host.panel.flightHotkeyCapturingChanged.connect(self.clear_capture)
         host.panel.app.installNativeEventFilter(self)
         # This observes foreground changes; it never intercepts input.
         self.event_type = ctypes.WINFUNCTYPE(None, wintypes.HANDLE, wintypes.DWORD, wintypes.HWND,
@@ -260,6 +269,36 @@ class FlightNative(QAbstractNativeEventFilter):
                 self.host.complete_close()
         self._schedule()
 
+    def clear_capture(self):
+        self.capture_keys.clear()
+
+    def capture_key(self, event):
+        if (not self.main_hwnd or event.hWnd != self.main_hwnd
+                or not getattr(self.host.panel, "flightHotkeyCapturing", False)
+                or gui.GetForegroundWindow() != self.main_hwnd):
+            return False
+        if event.message in (0x100, 0x104):
+            self.capture_keys.add(event.wParam)
+        elif event.message in (0x101, 0x105):
+            seen_down = event.wParam in self.capture_keys
+            self.capture_keys.discard(event.wParam)
+            key = next((name for name, code in KEYS.items() if code == event.wParam), None)
+            if key and not seen_down:
+                # RegisterHotKey can consume DOWN. Qt then drops the orphan UP,
+                # so complete this explicit local edit before its key mapper.
+                # Queue state survives even when physical keys are already up.
+                names = [name for name, vk in (("Ctrl", 0x11), ("Alt", 0x12), ("Shift", 0x10))
+                         if win32api.GetKeyState(vk) & 0x8000]
+                if any(win32api.GetKeyState(vk) & 0x8000 for vk in (0x5B, 0x5C)):
+                    names.append("Win")
+                try:
+                    _, _, candidate = parse_hotkey("+".join((*names, key)))
+                except ValueError:
+                    return False
+                self.host.panel.captureRegisteredFlightHotkey(candidate)
+                return True
+        return False
+
     def nativeEventFilter(self, kind, pointer):
         if not bytes(kind).startswith(b"windows") or self.disposed:
             return False, 0
@@ -274,6 +313,8 @@ class FlightNative(QAbstractNativeEventFilter):
                 self.host.panel.captureRegisteredFlightHotkey(self.active_hotkey)
             else:
                 self.queue_toggle()
+            return True, 0
+        if self.capture_key(event):
             return True, 0
         if event.hWnd != self.command_hwnd:
             return False, 0
@@ -313,3 +354,7 @@ class FlightNative(QAbstractNativeEventFilter):
         self.host.panel.app.removeNativeEventFilter(self)
         self.host.command.removeEventFilter(self.command_surface)
         self.command_surface.deleteLater()
+        self.host.panel.window.removeEventFilter(self.main_surface)
+        self.main_surface.deleteLater()
+        self.host.panel.flightHotkeyCapturingChanged.disconnect(self.clear_capture)
+        self.clear_capture()

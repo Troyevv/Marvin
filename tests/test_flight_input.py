@@ -90,6 +90,8 @@ class FlightInputTests(unittest.TestCase):
         self.api.reset_mock()
         self.held, self.foreground = set(), 22
         self.api.GetAsyncKeyState.side_effect = lambda key: 0x8000 if key in self.held else 0
+        self.queued_modifiers = set()
+        self.api.GetKeyState.side_effect = lambda key: 0x8000 if key in self.queued_modifiers else 0
         self.gui.GetForegroundWindow.side_effect = lambda: self.foreground
         self.user32 = MagicMock()
         self.user32.RegisterHotKey.return_value = True
@@ -106,7 +108,8 @@ class FlightInputTests(unittest.TestCase):
         self.context = ("game", (22, 222, 333), ("scope", "session"))
         self.host = SimpleNamespace(
             command=Window(33), state=SimpleNamespace(scope=("scope", "session")),
-            panel=SimpleNamespace(app=MagicMock(), flightHotkeyCapturing=False,
+            panel=SimpleNamespace(app=MagicMock(), window=Window(11), flightHotkeyCapturing=False,
+                                  flightHotkeyCapturingChanged=MagicMock(), cancelFlightHotkeyCapture=MagicMock(),
                                   captureRegisteredFlightHotkey=MagicMock()),
             toggle_context=MagicMock(side_effect=lambda: self.context if self.foreground in (22, 33) else None),
             toggle=MagicMock(), complete_close=MagicMock(), sync=MagicMock(), close_intent=object(),
@@ -257,6 +260,40 @@ class FlightInputTests(unittest.TestCase):
         self.native.poll()
         self.assertFalse(self.native.timer.isActive())
 
+    def test_foreign_hotkey_release_without_down_completes_only_local_capture(self):
+        self.configure()
+        self.foreground = 11
+        self.host.panel.flightHotkeyCapturing = True
+        self.queued_modifiers.update((0x11, 0x12))
+        # Actual run 47565856559: Ctrl/Alt DOWN reach Main, F9 DOWN goes to
+        # another owner's WM_HOTKEY, raw F9 UP reaches Main but Qt drops it.
+        self.message(0x100, hwnd=11, wparam=0x11)
+        self.message(0x100, hwnd=11, wparam=0x12)
+        self.assertEqual(self.message(0x101, hwnd=11, wparam=0x78), (True, 0))
+        self.host.panel.captureRegisteredFlightHotkey.assert_called_once_with("Ctrl+Alt+F9")
+        self.assertEqual(self.native.active_hotkey, "Ctrl+F10")
+        self.host.toggle.assert_not_called()
+        self.assertFalse(self.native.timer.isActive())
+
+    def test_orphan_release_ignores_foreign_window_focus_and_closed_capture(self):
+        self.configure()
+        self.queued_modifiers.update((0x11, 0x12))
+        for capturing, foreground, hwnd in ((False, 11, 11), (True, 99, 11), (True, 11, 99)):
+            with self.subTest(capturing=capturing, foreground=foreground, hwnd=hwnd):
+                self.host.panel.flightHotkeyCapturing = capturing
+                self.foreground = foreground
+                self.assertEqual(self.message(0x101, hwnd=hwnd, wparam=0x78), (False, 0))
+        self.host.panel.captureRegisteredFlightHotkey.assert_not_called()
+
+    def test_release_does_not_reinterpret_a_down_that_qt_already_received(self):
+        self.foreground = 11
+        self.host.panel.flightHotkeyCapturing = True
+        self.message(0x100, hwnd=11, wparam=0x78)
+        # A rejected plain F9 DOWN must not become Ctrl+Alt+F9 on release.
+        self.queued_modifiers.update((0x11, 0x12))
+        self.assertEqual(self.message(0x101, hwnd=11, wparam=0x78), (False, 0))
+        self.host.panel.captureRegisteredFlightHotkey.assert_not_called()
+
     def test_configuration_held_keys_cannot_activate_the_new_assignment(self):
         self.held.update((0x12, 0x77))
         self.configure("Alt+F8")
@@ -372,12 +409,34 @@ class FlightInputTests(unittest.TestCase):
 
     def test_native_messages_never_query_a_potentially_creating_winid(self):
         self.host.command.winId = MagicMock(side_effect=AssertionError("Creating accessor in native callback"))
+        self.host.panel.window.winId = MagicMock(side_effect=AssertionError("Creating Main accessor in native callback"))
         self.assertEqual(self.message(0x18, hwnd=77), (False, 0))
+        self.assertEqual(self.message(0x18, hwnd=11), (False, 0))
         self.assertEqual(self.message(0x100, hwnd=33, wparam=0x41), (False, 0))
         self.assertIn(0x41, self.native.keys)
         self.native.cancel_context()
         self.native.foreground_changed()
         self.host.command.winId.assert_not_called()
+        self.host.panel.window.winId.assert_not_called()
+
+    def test_main_surface_recreation_cancels_capture_and_rebinds_cached_handle(self):
+        self.native.capture_keys.add(0x41)
+        destroyed = SimpleNamespace(type=lambda: QEvent.Type.PlatformSurface,
+                                    surfaceEventType=lambda: QPlatformSurfaceEvent.SurfaceEventType.SurfaceAboutToBeDestroyed)
+        self.native.main_surface.eventFilter(self.host.panel.window, destroyed)
+        self.assertEqual(self.native.main_hwnd, 0)
+        self.assertEqual(self.native.capture_keys, set())
+        self.host.panel.cancelFlightHotkeyCapture.assert_called_once()
+        self.host.panel.window.hwnd = 55
+        created = SimpleNamespace(type=lambda: QEvent.Type.PlatformSurface,
+                                  surfaceEventType=lambda: QPlatformSurfaceEvent.SurfaceEventType.SurfaceCreated)
+        self.native.main_surface.eventFilter(self.host.panel.window, created)
+        self.assertEqual(self.native.main_hwnd, 55)
+        self.foreground = 55
+        self.host.panel.flightHotkeyCapturing = True
+        self.queued_modifiers.update((0x11, 0x12))
+        self.assertEqual(self.message(0x101, hwnd=11, wparam=0x78), (False, 0))
+        self.assertEqual(self.message(0x101, hwnd=55, wparam=0x78), (True, 0))
 
     def test_platform_surface_recreation_revokes_old_handle_and_rebinds_new(self):
         self.native.pending_toggle = self.context, (0x11, 0x79)

@@ -226,6 +226,33 @@ def exercise(scenario, profile, directory):
         assert value("flightHotkeyCurrent") == value("flightHotkeyHint") == "Ctrl+F10"
         assert panel.prefs.gameplayHotkey == host.active_hotkey == "Ctrl+F10" and stored() == baseline
 
+        # Replay the real Windows edge loss through production native filtering
+        # and the real QML setting. Only Win32 delivery/registration are fixtures.
+        from test_flight_input import FlightInputTests
+        FlightInputTests.setUpClass()
+        replay = FlightInputTests()
+        replay.setUp()
+        fake_panel = replay.host.panel
+        try:
+            replay.host.panel = panel
+            replay.native.main_hwnd = int(window.winId())
+            replay.foreground = replay.native.main_hwnd
+            replay.configure()
+            replay.queued_modifiers.update((0x11, 0x12))
+            click(window, "flightHotkeyCapture")
+            replay.message(0x100, hwnd=replay.foreground, wparam=0x11)
+            replay.message(0x100, hwnd=replay.foreground, wparam=0x12)
+            assert replay.message(0x101, hwnd=replay.foreground, wparam=0x78) == (True, 0)
+            assert not panel.flightHotkeyCapturing
+            assert value("flightHotkeyCandidate") == "Не назначено: Ctrl+Alt+F9"
+            assert "1409" in value("flightHotkeyError")
+            assert replay.native.active_hotkey == host.active_hotkey == panel.prefs.gameplayHotkey == "Ctrl+F10"
+            assert stored() == baseline
+        finally:
+            replay.host.panel = fake_panel
+            replay.native.close()
+            replay.doCleanups()
+
         capture(Qt.Key.Key_F8, Qt.KeyboardModifier.AltModifier)
         assert host.calls[-1] == ("Alt+F8", "Ctrl+F10", "Ctrl+F10"), host.calls
         assert panel.prefs.gameplayHotkey == host.active_hotkey == "Alt+F8"
