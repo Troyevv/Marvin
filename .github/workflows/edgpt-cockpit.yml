@@ -35,9 +35,21 @@ jobs:
             uv run --no-sync --with pillow python tests/cockpit_visual.py $name "$env:RUNNER_TEMP/cockpit"
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
+      - name: Capture native QML Command, HUD, reduced motion and minimum geometry
+        run: |
+          foreach ($name in @("marvin","covas")) {
+            uv run --no-sync --with pillow python tests/covas_visual.py $name "$env:RUNNER_TEMP/cockpit"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+      - name: Compare baseline and native shell UI cost on the same runner
+        shell: pwsh
+        run: |
+          git fetch --no-tags origin 15cf43a626ca082a7f250ae638ef5fb7da454d2f
+          git worktree add --detach "$env:RUNNER_TEMP/covas-baseline" 15cf43a626ca082a7f250ae638ef5fb7da454d2f
+          uv run --no-sync python tests/covas_performance.py --root "$env:GITHUB_WORKSPACE" --output "$env:RUNNER_TEMP/cockpit/performance" --baseline "$env:RUNNER_TEMP/covas-baseline"
       - if: always()
         uses: actions/upload-artifact@v4
         with:
           name: EDGPT-cockpit-Windows
-          path: ${{ runner.temp }}/cockpit/*.png
+          path: ${{ runner.temp }}/cockpit/
           if-no-files-found: warn

@@ -36,10 +36,11 @@ from PySide6.QtCore import (
     QSize,
     QByteArray,
     QIODevice,
+    QEvent,
     QTextBoundaryFinder,
     QThreadPool,
 )
-from PySide6.QtGui import QDesktopServices, QIcon, QTextDocument
+from PySide6.QtGui import QDesktopServices, QIcon, QKeySequence, QTextDocument
 from shiboken6 import delete
 from PySide6.QtQuick import QQuickWindow
 from PySide6.QtQml import QQmlApplicationEngine
@@ -56,6 +57,9 @@ from .hotkey import EmergencyKey
 from .placement import defer_update_panel, anchor_point, display_keys, foreground_screen, game_client_area, notification_point
 from .preferences import Preferences
 from .gameplay import Gameplay
+from .flight_state import FlightState
+from .flight import FlightHost
+from .flight_hotkey import normalize_hotkey
 from .vision_probe import render_challenge
 
 startup_trace.mark("panel.import.end")
@@ -83,6 +87,12 @@ class RuntimePanel(QObject):
     metricsChanged = Signal()
     desktopChanged = Signal()
     gameplayChanged = Signal()
+    flightChanged = Signal()
+    flightUiChanged = Signal()
+    flightHotkeyErrorChanged = Signal()
+    flightHotkeyActiveChanged = Signal()
+    flightHotkeyCapturingChanged = Signal()
+    flightHotkeyCaptured = Signal(str)
     preferencesChanged = Signal()
     overlayGeometryChanged = Signal()
     accessChanged = Signal()
@@ -133,7 +143,12 @@ class RuntimePanel(QObject):
         self.dot_sending = False
         self.last_briefing_notice = ""
         self.submitted_briefing_frames = set()
+        self.flight = FlightState()
+        self.flight_host = None
+        self.flight_hotkey_capturing = False
+        self.flight_hotkey_capture_error = ""
         self.gameplay = Gameplay(self)
+        self.gameplay_detail_section = 0
         self.snapshot, self.metrics, self.recent = {}, {}, []
         self.dialog, self.message, self.capture_request = {}, {}, None
         self.resume_stream = True
@@ -210,6 +225,9 @@ class RuntimePanel(QObject):
         self.notification.heightChanged.connect(self.position_popups)
         self.overlay.visibleChanged.connect(self.position_popups)
         self.info.connect(self.present_notification)
+        self.flight_host = FlightHost(self)
+        self.flightHotkeyActiveChanged.emit()
+        self.flightHotkeyErrorChanged.emit()
         self.app.primaryScreenChanged.connect(self.screen_changed)
         self.app.screenAdded.connect(self.screen_changed)
         self.app.screenRemoved.connect(self.screen_changed)
@@ -534,6 +552,7 @@ class RuntimePanel(QObject):
             and self.dialog.get("kind") == "plan"
         ):
             self.set_dialog({})
+        self.flight_host.update()
         self.gameplay.poll(t)
         stream = self.message.get("stream", {})
         if t - self.last_events >= (0.22 if stream.get("state") == "open" else 0.8):
@@ -1594,6 +1613,9 @@ class RuntimePanel(QObject):
 
     @Slot(str, "QVariant")
     def preference(self, key, value):
+        if key == "gameplayHotkey":
+            self.setFlightHotkey(value)
+            return
         try:
             changes = {key: value}
             if key == "gameplayCorner":
@@ -1607,6 +1629,153 @@ class RuntimePanel(QObject):
         self.apply_preferences(updated)
 
     gameplayView = Property("QVariantMap", lambda s: s.gameplay.dashboard, notify=gameplayChanged)
+    gameplayDetailSection = Property(int, lambda s: s.gameplay_detail_section, notify=gameplayChanged)
+    flightView = Property("QVariantMap", lambda s: s.flight.view(), notify=flightChanged)
+    flightUi = Property("QVariantMap", lambda s: s.flight.ui, notify=flightUiChanged)
+    flightHotkeyActive = Property(str, lambda s: s.flight_host.active_hotkey if s.flight_host else "",
+                                 notify=flightHotkeyActiveChanged)
+    flightHotkeyError = Property(str, lambda s: s.flight_hotkey_capture_error or
+                                (s.flight_host.hotkey_error if s.flight_host else ""),
+                                notify=flightHotkeyErrorChanged)
+    flightHotkeyCapturing = Property(bool, lambda s: s.flight_hotkey_capturing,
+                                    notify=flightHotkeyCapturingChanged)
+
+    def _flight_capture_error(self, message=""):
+        if self.flight_hotkey_capture_error != message:
+            self.flight_hotkey_capture_error = message
+            self.flightHotkeyErrorChanged.emit()
+
+    @Slot()
+    def beginFlightHotkeyCapture(self):
+        self._flight_capture_error()
+        if not self.flight_hotkey_capturing:
+            self.flight_hotkey_capturing = True
+            self.window.installEventFilter(self)
+            self.flightHotkeyCapturingChanged.emit()
+
+    @Slot()
+    def cancelFlightHotkeyCapture(self):
+        if self.flight_hotkey_capturing:
+            self.flight_hotkey_capturing = False
+            self.window.removeEventFilter(self)
+            self.flightHotkeyCapturingChanged.emit()
+
+    def eventFilter(self, watched, event):
+        # Only the focused local settings window is observed, during assignment.
+        # Win32 VK retains the physical letter when Qt reports a Cyrillic key.
+        if watched is self.window and self.flight_hotkey_capturing:
+            if event.type() in (QEvent.Type.ShortcutOverride, QEvent.Type.KeyRelease):
+                event.accept()
+                return True
+            if event.type() == QEvent.Type.KeyPress:
+                if not event.isAutoRepeat():
+                    native, key = event.nativeVirtualKey(), event.key()
+                    if 0x30 <= native <= 0x39 or 0x41 <= native <= 0x5A:
+                        key = native
+                    value = self.captureFlightHotkey(key, event.modifiers().value)
+                    if value:
+                        self.flightHotkeyCaptured.emit(value)
+                event.accept()
+                return True
+        return super().eventFilter(watched, event)
+
+    @Slot(int, int, result=str)
+    def captureFlightHotkey(self, key, modifiers):
+        if not self.flight_hotkey_capturing:
+            return ""
+        if key == Qt.Key.Key_Escape:
+            self.cancelFlightHotkeyCapture()
+            return ""
+        if key in {Qt.Key.Key_Control, Qt.Key.Key_Alt, Qt.Key.Key_Shift,
+                   Qt.Key.Key_Meta, Qt.Key.Key_AltGr}:
+            return ""
+        try:
+            value = normalize_hotkey(QKeySequence(key | modifiers).toString(QKeySequence.SequenceFormat.PortableText))
+        except ValueError as exc:
+            self._flight_capture_error(str(exc))
+            return ""
+        self.cancelFlightHotkeyCapture()
+        self._flight_capture_error()
+        return value
+
+    @Slot(str)
+    def captureRegisteredFlightHotkey(self, value):
+        """WM_HOTKEY consumes the active chord before Qt can deliver KeyPress."""
+        if self.flight_hotkey_capturing:
+            self.cancelFlightHotkeyCapture()
+            self._flight_capture_error()
+            self.flightHotkeyCaptured.emit(value)
+
+    def _try_flight_hotkey(self, value):
+        self.cancelFlightHotkeyCapture()
+        self._flight_capture_error()
+        if self.flight_host is None:
+            self._flight_capture_error("Игровое сочетание пока недоступно. Повторите назначение.")
+            return False
+        return self.flight_host.try_hotkey(value)
+
+    @Slot(str, result=bool)
+    def setFlightHotkey(self, candidate):
+        try:
+            value = normalize_hotkey(candidate)
+        except (TypeError, ValueError) as exc:
+            self._flight_capture_error(str(exc))
+            return False
+        if value == self.prefs.gameplayHotkey:
+            return self._try_flight_hotkey(value)
+        updated = Preferences.model_validate(self.prefs.model_dump() | {"gameplayHotkey": value})
+        return self.apply_preferences(updated)
+
+    @Slot()
+    def openFlightCommand(self):
+        self.flight_host.open()
+
+    @Slot()
+    def closeFlightCommand(self):
+        self.flight_host.close_command()
+
+    @Slot()
+    def cancelFlightCommand(self):
+        self.flight_host.close_command(keyboard=True)
+
+    @Slot(str)
+    def selectFlightSection(self, key):
+        self.flight.select_section(key)
+        self.flight_host.publish()
+
+    @Slot(str)
+    def selectFlightNode(self, key):
+        self.flight.select_node(key)
+        self.flight_host.publish()
+
+    @Slot(float)
+    def setFlightZoom(self, value):
+        self.flight.zoom(value)
+        self.flight_host.publish()
+
+    @Slot(float)
+    def setFlightRouteScroll(self, value):
+        self.flight.scroll(value)
+        self.flight_host.publish()
+
+    @Slot(str)
+    def openFlightSectionDetail(self, key):
+        tab = {"navigation": 7, "missions": 3, "research": 7, "port": 7,
+               "ship": 1, "combat": 7, "advice": 6}.get(key)
+        if tab is None:
+            return
+        def handoff():
+            self.gameplay_detail_section = 1 if key in {"research", "port", "combat"} else 0
+            self.window.go("modules", "edgpt", tab)
+            detail = self.window.findChild(QObject, "moduleDetail")
+            if detail is not None:
+                detail.setProperty("tab", tab)
+            page = self.window.findChild(QObject, "gameplayPage")
+            if page is not None:
+                page.setProperty("section", self.gameplay_detail_section)
+            self.reveal()
+
+        self.flight_host.close_command(on_closed=handoff)
 
     @Slot(bool)
     def watchGameplay(self, active):
@@ -1633,10 +1802,12 @@ class RuntimePanel(QObject):
     def apply_preferences(self, updated):
         old = self.prefs
         if old == updated:
-            return
+            return True
+        if old.gameplayHotkey != updated.gameplayHotkey and not self._try_flight_hotkey(updated.gameplayHotkey):
+            return False
         self.prefs = updated
         if updated.dnd or any(getattr(old, k) != getattr(updated, k)
-                              for k in type(old).model_fields if k.startswith("gameplay")):
+                              for k in type(old).model_fields if k.startswith("gameplay") and k != "gameplayHotkey"):
             self.gameplay.clear()
         if old.assistant != updated.assistant:
             self.apply_identity()
@@ -1653,6 +1824,7 @@ class RuntimePanel(QObject):
         self.place_overlay()
         self.preference_timer.start()
         self.last_events = 0
+        return True
 
     def persist_preferences(self):
         snapshot = self.prefs.model_dump_json(indent=2).encode()
@@ -1741,6 +1913,8 @@ class RuntimePanel(QObject):
                 screen.logicalDotsPerInchChanged.connect(self.place_overlay)
         self.preferencesChanged.emit()
         self.place_overlay()
+        if self.flight_host:
+            self.flight_host.sync()
         # Some platforms migrate native windows after emitting screenRemoved.
         QTimer.singleShot(0, self, self.place_overlay)
 
@@ -1834,6 +2008,8 @@ class RuntimePanel(QObject):
         self.place_overlay()
         self.notification.present(message)
         self.position_popups()
+        if self.flight_host:
+            self.flight_host.sync()
 
     def place_overlay(self, *_):
         if self.closed:
@@ -2072,6 +2248,9 @@ class RuntimePanel(QObject):
         self.request("shutdown")
 
     def close(self):
+        self.cancelFlightHotkeyCapture()
+        if self.flight_host:
+            self.flight_host.close()
         self.flush_preferences()
         self.preference_worker.shutdown(wait=True)
         self.closed = True

@@ -15,9 +15,12 @@ CONSUMERS = {
     "codex": {"dot", "desktop"}, "dot": {"codex"},
 }
 UI_TESTS = {"test_dot_ui", "test_dot_companion", "test_overlay_geometry",
-            "test_desktop_visual_geometry", "test_control_center", "test_startup_landing"}
+            "test_desktop_visual_geometry", "test_control_center", "test_startup_landing",
+            "test_flight_host", "test_flight_input", "test_flight_hotkey_settings"}
 DOMAIN_TESTS = {
-    "edgpt": {"test_edgpt", "test_edgpt_queries", "test_game_projections", "test_edgpt_cockpit"},
+    "edgpt": {"test_edgpt", "test_edgpt_queries", "test_game_projections", "test_edgpt_cockpit",
+              "test_edgpt_session_events", "test_flight_state", "test_flight_host", "test_flight_input",
+              "test_flight_hotkey_settings"},
     "system": {"test_system_diagnostics", "test_system_files", "test_system_lifecycle", "test_system_scan_cost",
                "test_file_analytics", "test_native_file_snapshot", "test_native_directory_scan",
                "test_snapshot_visibility", "test_snapshot_visibility_windows", "test_file_analytics_migration",
@@ -82,7 +85,7 @@ def plan(paths, protected=()):
                 domains.add(domain)
                 wire |= path.stem in {"tools", "events", "subscriptions", "transport"}
                 cockpit |= domain == "edgpt" and (
-                    path.stem in {"live", "live_cards", "tracking", "player_labels", "page_views"}
+                    path.stem in {"live", "live_cards", "tracking", "player_labels", "page_views", "flight_state"}
                     or "locales" in path.parts
                 )
                 if (path.stem in {"contracts", "descriptor", "file_scope", "app_server", "proxy",
@@ -109,7 +112,8 @@ def plan(paths, protected=()):
                 domains.update(owners)
                 if path.stem in UI_TESTS:
                     visuals.update(owners)
-                cockpit |= path.stem == "test_edgpt_cockpit"
+                cockpit |= path.stem in {"test_edgpt_cockpit", "test_flight_host", "test_flight_input",
+                                        "test_flight_hotkey_settings"}
                 continue
         full = True
     if full or packaging:

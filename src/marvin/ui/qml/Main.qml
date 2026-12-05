@@ -697,6 +697,8 @@ ApplicationWindow {
         }
     }
     NoticeWindow {}
+    FlightHud {}
+    FlightCommand {}
     readonly property size liveAnswerSize: answerPopup.visible ? Qt.size(answerPopup.presentedWidth, answerPopup.presentedHeight) : Qt.size(0, 0)
     AnswerWindow { id: answerPopup }
     Loader {

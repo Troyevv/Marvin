@@ -18,6 +18,7 @@ from uuid import uuid4
 import pysqlite3
 from PySide6.QtCore import QCoreApplication
 from PySide6.QtNetwork import QLocalSocket
+from proxy_observer import confirm_proxy_connect
 from tunnel_loopback import forward
 
 from marvin.core import ipc, tunnel
@@ -318,17 +319,6 @@ class BootstrapTest(unittest.TestCase):
                 route=Route(mode="http", port=observer.getsockname()[1]),
             )
 
-            def confirm_route():
-                # A diagnostic TCP probe carries no bytes. Only the real client sends CONNECT.
-                for _ in range(12):
-                    with observer.accept()[0] as conn:
-                        conn.settimeout(2)
-                        if conn.recv(512).startswith(
-                            b"CONNECT api.openai.com:443 HTTP/1."
-                        ):
-                            return
-                self.fail("No CONNECT from the configured tunnel-client")
-
             def wait_for_client():
                 def running():
                     state = self.ready()
@@ -340,7 +330,7 @@ class BootstrapTest(unittest.TestCase):
             launch()
             ipc.request(self.profile, "configure", settings=settings.model_dump())
             wait_for_client()
-            confirm_route()
+            confirm_proxy_connect(observer)
             self.stop()
             # Discard pending connections from the first process before restarting it.
             observer.settimeout(0.1)
@@ -353,7 +343,7 @@ class BootstrapTest(unittest.TestCase):
             state = launch()
             self.assertEqual(state["settings"], settings.model_dump())
             state = wait_for_client()
-            confirm_route()
+            confirm_proxy_connect(observer)
             if os.name == "nt":
                 import win32api
                 import win32con

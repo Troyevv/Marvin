@@ -263,6 +263,10 @@ class SignificantEvents(EventSubscription):
             allowed = (
                 live and expires > now and permitted(cfg, kind.category, priority, now)
             )
+            # This transition closes the pending start above; ending a flight
+            # does not itself ask Dot to send a farewell or start new work.
+            if obs.kind == "edgpt.session" and transition == "cleared":
+                allowed = False
             grant = source_grant = receiver = None
             if allowed:
                 try:
