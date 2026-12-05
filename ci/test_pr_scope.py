@@ -29,7 +29,8 @@ class RoutingTests(unittest.TestCase):
         self.assertFalse(route["ui"])
         self.assertTrue(plan(["src/marvin/edgpt/live.py"])["cockpit"])
         self.assertTrue(plan(["src/marvin/edgpt/flight_state.py"])["cockpit"])
-        for path in ("src/marvin/ui/flight.py", "src/marvin/ui/qml/FlightCommand.qml"):
+        for path in ("src/marvin/ui/flight.py", "src/marvin/ui/qml/FlightCommand.qml",
+                     "tests/test_flight_host.py", "tests/test_flight_input.py"):
             self.assertTrue(plan([path])["ui"])
             self.assertTrue(plan([path])["cockpit"])
         self.assertTrue(plan(["src/marvin/ui/qml/ConnectionPage.qml"])["ui"])

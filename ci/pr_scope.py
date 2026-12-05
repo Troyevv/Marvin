@@ -15,10 +15,11 @@ CONSUMERS = {
     "codex": {"dot", "desktop"}, "dot": {"codex"},
 }
 UI_TESTS = {"test_dot_ui", "test_dot_companion", "test_overlay_geometry",
-            "test_desktop_visual_geometry", "test_control_center", "test_startup_landing"}
+            "test_desktop_visual_geometry", "test_control_center", "test_startup_landing",
+            "test_flight_host", "test_flight_input"}
 DOMAIN_TESTS = {
     "edgpt": {"test_edgpt", "test_edgpt_queries", "test_game_projections", "test_edgpt_cockpit",
-              "test_edgpt_session_events", "test_flight_state", "test_flight_host"},
+              "test_edgpt_session_events", "test_flight_state", "test_flight_host", "test_flight_input"},
     "system": {"test_system_diagnostics", "test_system_files"},
     "desktop": {"test_desktop_capture", "test_desktop_visual_geometry"},
     "dot": {"test_dot", "test_dot_runtime", "test_dot_ui", "test_dot_companion",
@@ -102,7 +103,7 @@ def plan(paths, protected=()):
                 domains.update(owners)
                 if path.stem in UI_TESTS:
                     visuals.update(owners)
-                cockpit |= path.stem == "test_edgpt_cockpit"
+                cockpit |= path.stem in {"test_edgpt_cockpit", "test_flight_host", "test_flight_input"}
                 continue
         full = True
     if full or packaging:

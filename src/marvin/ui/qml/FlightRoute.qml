@@ -12,13 +12,18 @@ FocusScope {
     signal nodeSelected(string key)
     signal zoomRequested(real value)
     readonly property int margin: compact ? 15 : 38
+    readonly property int leftInset: interactive ? 52 : 0
+    readonly property real plotWidth: Math.max(0,width-leftInset)
     Accessible.role: Accessible.Graphic
     Accessible.name: mode === "spatial" ? "Проекция маршрута по координатам систем" : "Схема маршрута: координаты неизвестны"
     Accessible.description: interactive ? "Выбор системы доступен также в списке этапов справа. Стрелки меняют выбор, плюс и минус меняют масштаб." : ""
     function point(node) {
         // The EDGPT owner supplies one stable, full-route projection. Only viewport scale is applied here.
-        return Qt.point(width/2 + (node.x-.5)*Math.max(1,width-2*margin)*zoom,
+        return Qt.point(leftInset+plotWidth/2 + (node.x-.5)*Math.max(1,plotWidth-2*margin)*zoom,
                         height/2 + (.5-node.y)*Math.max(1,height-2*margin)*zoom);
+    }
+    function inPlot(point) {
+        return point.x>=leftInset && point.x<=width && point.y>=0 && point.y<=height;
     }
     function repaint() { if (visible && Window.window && Window.window.visible) glass.requestPaint(); }
     function step(direction) {
@@ -32,6 +37,7 @@ FocusScope {
     onModeChanged: repaint()
     onZoomChanged: repaint()
     onCompactChanged: repaint()
+    onInteractiveChanged: repaint()
     onCurrentChanged: repaint()
     onWidthChanged: repaint()
     onHeightChanged: repaint()
@@ -48,29 +54,32 @@ FocusScope {
     Canvas {
         id: glass; anchors.fill:parent; antialiasing:true
         onPaint: {
-            const c=getContext("2d"), w=width, h=height, ns=map.nodes;
+            const c=getContext("2d"), w=width, h=height, left=map.leftInset, pw=map.plotWidth, ns=map.nodes;
             if(w<1 || h<1) return;
             c.reset();
+            // The toolbar owns the left rail. Clip all plotting, including
+            // labels and glow, so zoom cannot paint beneath its controls.
+            if(map.interactive) { c.save();c.beginPath();c.rect(left,0,pw,h);c.clip(); }
             const ink=FlightTheme.ink.toString(), bright=FlightTheme.bright.toString(), dim=FlightTheme.edge.toString();
-            const cx=w*.52,cy=h*.55;
+            const cx=left+pw*.52,cy=h*.55;
             function line(a,b,color,width) { c.beginPath();c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);c.strokeStyle=color;c.lineWidth=width;c.stroke(); }
             function ring(x,y,r,color,weight) { c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.strokeStyle=color;c.lineWidth=weight;c.stroke(); }
             function disc(x,y,r,color) { c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fillStyle=color;c.fill(); }
-            const halo=c.createRadialGradient(cx,cy,0,cx,cy,w*.55);
+            const halo=c.createRadialGradient(cx,cy,0,cx,cy,pw*.55);
             halo.addColorStop(0,Theme.warm ? "#182b3a" : "#19354a"); halo.addColorStop(1,FlightTheme.well.toString());
-            c.fillStyle=halo;c.fillRect(0,0,w,h);
+            c.fillStyle=halo;c.fillRect(left,0,pw,h);
             c.globalAlpha=.28;c.strokeStyle=dim;c.lineWidth=.7;
             // Perspective datum grid, without fabricated stars or bodies.
             if(map.mode==="spatial") {
                 for(let i=1;i<=5;i++) {
-                    c.save();c.translate(cx,cy);c.scale(1,.46);c.beginPath();c.arc(0,0,i*w/8,0,2*Math.PI);c.stroke();c.restore();
+                    c.save();c.translate(cx,cy);c.scale(1,.46);c.beginPath();c.arc(0,0,i*pw/8,0,2*Math.PI);c.stroke();c.restore();
                 }
                 for(let i=0;i<12;i++) {
                     const a=i*Math.PI/6;
-                    line(Qt.point(cx,cy),Qt.point(cx+Math.cos(a)*w*.8,cy+Math.sin(a)*w*.35),dim,.6);
+                    line(Qt.point(cx,cy),Qt.point(cx+Math.cos(a)*pw*.8,cy+Math.sin(a)*pw*.35),dim,.6);
                 }
             } else {
-                for(let x=20;x<w;x+=32) for(let y=20;y<h;y+=32) disc(x,y,.8,dim);
+                for(let x=left+20;x<w;x+=32) for(let y=20;y<h;y+=32) disc(x,y,.8,dim);
             }
             c.globalAlpha=map.current?1:.55;
             for(let i=1;i<ns.length;i++) {
@@ -83,7 +92,7 @@ FocusScope {
             }
             for(let i=0;i<ns.length;i++) {
                 const n=ns[i],p=map.point(n),selected=n.key===map.selectedKey;
-                if(p.x<0 || p.y<0 || p.x>w || p.y>h) continue;
+                if(!map.inPlot(p)) continue;
                 if(n.current || n.final || selected) {
                     const glow=c.createRadialGradient(p.x,p.y,0,p.x,p.y,map.compact?14:24);
                     glow.addColorStop(0,Theme.warm?"rgba(255,157,38,.20)":"rgba(166,212,255,.20)");glow.addColorStop(1,"transparent");
@@ -105,29 +114,34 @@ FocusScope {
                 const label=!map.compact && (ns.length<=10 || n.current || n.next || n.final || selected);
                 if(label) {
                     c.font=(selected || n.current ? "600 " : "")+"13px '"+Theme.family+"'";
-                    const max=Math.max(55,Math.min(w*.34,180));
+                    const max=Math.max(55,Math.min(pw*.34,180));
                     let name=n.name || "Неизвестная система";
                     while(c.measureText(name).width>max && name.length>3) name=name.slice(0,-2)+"…";
                     const tw=c.measureText(name).width;
-                    const tx=Math.max(8,Math.min(w-tw-8,p.x-tw/2));
+                    const tx=Math.max(left+8,Math.min(w-tw-8,p.x-tw/2));
                     const ty=p.y>h-45 ? p.y-17 : p.y+27;
                     c.fillStyle=FlightTheme.well.toString();c.fillRect(tx-4,ty-14,tw+8,18);
                     c.fillStyle=selected?bright:FlightTheme.paper.toString();c.fillText(name,tx,ty);
                 }
             }
             c.globalAlpha=1;
+            if(map.interactive) c.restore();
         }
         Connections { target: FlightTheme; function onInkChanged() { map.repaint() } }
     }
     Rectangle { anchors.fill:parent; color:"transparent"; border.color:FlightTheme.bright; border.width:map.activeFocus?1:0 }
     MouseArea {
-        anchors.fill:parent; enabled:map.interactive; hoverEnabled:true
+        id:routeInput
+        anchors.fill:parent;anchors.leftMargin:map.leftInset;enabled:map.interactive;hoverEnabled:true
         cursorShape:Qt.PointingHandCursor
         onClicked: mouse => {
             map.forceActiveFocus();
+            const position=map.mapFromItem(routeInput,mouse.x,mouse.y);
             let nearest=null,best=22*22;
             for(const n of map.nodes) {
-                const p=map.point(n),d=(p.x-mouse.x)**2+(p.y-mouse.y)**2;
+                const p=map.point(n);
+                if(!map.inPlot(p)) continue;
+                const d=(p.x-position.x)**2+(p.y-position.y)**2;
                 if(d<best) {best=d;nearest=n;}
             }
             if(nearest) map.nodeSelected(nearest.key);

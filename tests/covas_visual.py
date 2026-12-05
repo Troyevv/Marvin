@@ -12,10 +12,10 @@ import json
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QObject, Property, QPoint, QUrl, Signal, Slot, Qt, qInstallMessageHandler, QCoreApplication, QEvent
+from PySide6.QtCore import QObject, Property, QPoint, QPointF, QUrl, Signal, Slot, Qt, qInstallMessageHandler, QCoreApplication, QEvent
 from PySide6.QtQml import QQmlApplicationEngine, QQmlComponent
 from PySide6.QtQuick import QQuickItem, QQuickWindow
-from PySide6.QtTest import QTest
+from PySide6.QtTest import QSignalSpy, QTest
 from PySide6.QtWidgets import QApplication
 
 
@@ -175,6 +175,64 @@ def capture(profile, output):
     start = time.perf_counter()
     snap(command, "navigation")
     timings["first_show_with_100ms_settle_and_capture_ms"] = round((time.perf_counter() - start) * 1000, 3)
+    # Regression: the full-route x=0 current node used to sit beneath the zoom
+    # buttons. Exercise the real component at the Windows failure geometry.
+    saved_view, saved_ui = copy.deepcopy(panel.view), dict(panel.ui)
+    saved_size = command.property("availableWidth"), command.property("availableHeight")
+    nodes = [dict(saved_view["route"]["nodes"][index], x=x, y=y, index=number,
+                  current=number == 0, next=number == 1, final=number == 2,
+                  state="current" if number == 0 else "next" if number == 1 else "future")
+             for number, (index, x, y) in enumerate(((0, 0., .5), (2, .43, .55), (5, 1., .56)))]
+    panel.view = copy.deepcopy(saved_view)
+    panel.view.update(system="Sol")
+    panel.view["route"].update(nodes=nodes, node_count=3, remaining_jumps=2, total_jumps=2,
+                               jump_index=0, next_system="Sirius")
+    panel.ui = dict(panel.ui, selected_node="sol", zoom=1.0)
+    panel.flightChanged.emit()
+    panel.flightUiChanged.emit()
+    unchanged_nodes = copy.deepcopy(nodes)
+    for size, width, height in (("minimum", 914, 600), ("normal", 1320, 740)):
+        command.setProperty("availableWidth", width)
+        command.setProperty("availableHeight", height)
+        QTest.qWait(100)
+        click(command, "flightZoomReset")
+        for zoom in (1, 3):
+            if zoom == 3:
+                for _ in range(8):
+                    click(command, "flightZoomIn")
+            assert panel.ui["zoom"] == zoom
+            snap(command, f"route-viewport-{size}-zoom-{zoom}")
+            chart = item(command, "flightRouteMap")
+            control = item(command, "flightZoomIn")
+            rail_right = control.mapToItem(chart, QPointF(control.width(), 0)).x()
+            if zoom == 1:
+                assert chart.point(nodes[0]).x() - 15 > rail_right, "Current node overlaps the zoom controls"
+            position = chart.mapToScene(chart.point(nodes[1])).toPoint()
+            QTest.mouseClick(command, Qt.LeftButton, Qt.NoModifier, position)
+            assert panel.ui["selected_node"] == "sirius", "Visible route point cannot be selected"
+            panel.selectFlightNode("sol")
+            # Grab only the chart, excluding the sibling toolbar. Its covered
+            # strip must contain no grid, route, node glow or labels at any zoom.
+            grab = chart.grabToImage()
+            assert grab is not None
+            if grab.image().isNull():
+                assert QSignalSpy(grab.ready).wait(1000), "Route chart capture timed out"
+            raster = grab.image()
+            assert not raster.isNull()
+            ratio = raster.width() / chart.width()
+            margin = max(2, round(2 * ratio))
+            right = round(rail_right * ratio)
+            background = raster.pixel(margin, margin)
+            assert all(raster.pixel(x, y) == background
+                       for x in range(margin, right)
+                       for y in range(margin, raster.height() - margin)), "Route drawing enters the control strip"
+            assert panel.view["route"]["nodes"] == unchanged_nodes, "Viewport changed source geometry"
+    panel.view, panel.ui = saved_view, saved_ui
+    command.setProperty("availableWidth", saved_size[0])
+    command.setProperty("availableHeight", saved_size[1])
+    panel.flightChanged.emit()
+    panel.flightUiChanged.emit()
+    QTest.qWait(40)
     click(command, "flightZoomIn")
     assert panel.ui["zoom"] == 1.25
     click(command, "flightZoomReset")
@@ -258,7 +316,7 @@ def capture(profile, output):
     QTest.qWait(50)
     failures = [message for message in messages if any(word in message for word in ("Error", "Unable", "Binding loop", "Cannot assign", "ReferenceError", "TypeError"))]
     result = {"profile": profile, "qml": "real Qt Quick", "facts": "synthetic fixture only", "timings": timings,
-              "checks": ["create", "zoom", "stable selection", "section round trip", "minimum", "short window", "150% scroll", "source disclosure", "unknown", "arrived", "entry", "escape", "finite motion"],
+              "checks": ["create", "route viewport excludes toolbar at zoom 1/3 and normal/minimum size", "zoom", "stable selection", "section round trip", "minimum", "short window", "150% scroll", "source disclosure", "unknown", "arrived", "entry", "escape", "finite motion"],
               "messages": messages}
     (output / f"{profile}-qml.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
     engine.deleteLater()

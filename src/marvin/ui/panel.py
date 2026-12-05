@@ -1659,13 +1659,15 @@ class RuntimePanel(QObject):
                "ship": 1, "combat": 7, "advice": 6}.get(key)
         if tab is None:
             return
-        self.flight_host.close_command()
-        self.gameplay_detail_section = 1 if key in {"research", "port", "combat"} else 0
-        self.window.go("modules", "edgpt", tab)
-        page = self.window.findChild(QObject, "gameplayPage")
-        if page is not None:
-            page.setProperty("section", self.gameplay_detail_section)
-        self.reveal()
+        def handoff():
+            self.gameplay_detail_section = 1 if key in {"research", "port", "combat"} else 0
+            self.window.go("modules", "edgpt", tab)
+            page = self.window.findChild(QObject, "gameplayPage")
+            if page is not None:
+                page.setProperty("section", self.gameplay_detail_section)
+            self.reveal()
+
+        self.flight_host.close_command(on_closed=handoff)
 
     @Slot(bool)
     def watchGameplay(self, active):

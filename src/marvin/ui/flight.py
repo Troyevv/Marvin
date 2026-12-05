@@ -27,6 +27,7 @@ class FlightHost(QObject):
         self.last_ui = None
         self.layout_key = None
         self.hud_allowed = False
+        self.close_intent = None
         if desktop is None and os.name == "nt" and panel.app.platformName() == "windows":
             from .flight_windows import NativeDesktop, FlightNative
             self.desktop = NativeDesktop(panel.app)
@@ -56,10 +57,19 @@ class FlightHost(QObject):
         self.publish()
         self.sync()
 
-    def _hide(self, *, command=True):
-        self.cancel()
+    def hide_entry(self):
+        if self.native:
+            self.native.hide_entry()
+        else:
+            self.entry.hide()
+
+    def _hide(self, *, command=True, preserve_close=False):
+        self.close_intent = None
+        if self.native:
+            self.native.cancel_close()
+        self.cancel(context=True, preserve_close=preserve_close)
         self.hud.hide()
-        self.entry.hide()
+        self.hide_entry()
         if command:
             self.command.hide()
             self.state.ui["mode"] = "hud"
@@ -82,11 +92,11 @@ class FlightHost(QObject):
         self.entry.setProperty("nativePressed", True)
         return True
 
-    def cancel(self):
+    def cancel(self, *, context=False, preserve_close=False):
         self.state.cancel_press()
         self.entry.setProperty("nativePressed", False)
-        if self.native and self.native.guard.phase == "held":
-            self.native.guard.cancelled = True
+        if self.native:
+            self.native.cancel(context=context, preserve_close=preserve_close)
 
     def end(self, inside):
         target = self.state.end_press(inside and self.can_open())
@@ -98,6 +108,9 @@ class FlightHost(QObject):
     def open(self, *, section=None, from_game=False):
         if from_game and not self.can_open():
             return False
+        self.close_intent = None
+        if self.native:
+            self.native.cancel_close()
         if section:
             self.state.select_section(section)
         # Explicit main-window access also works offline; it never claims a live game.
@@ -110,12 +123,27 @@ class FlightHost(QObject):
         self.command.raise_()
         self.command.requestActivate()
         self.hud.hide()
-        self.entry.hide()
+        self.hide_entry()
         return True
 
-    def close_command(self, *, keyboard=False):
-        if self.native and not keyboard:
-            self.native.closing_fence()
+    def close_command(self, *, keyboard=False, on_closed=None):
+        if not self.command.isVisible():
+            return
+        self.close_intent = (self.state.target(), self.target.identity if self.opened_from_game and self.target else None, on_closed)
+        if self.native and self.native.closing_fence(keyboard=keyboard):
+            return
+        self.complete_close()
+
+    def complete_close(self):
+        intent, self.close_intent = self.close_intent, None
+        if intent is None or not self.command.isVisible():
+            return
+        target = self.desktop.game(self.target.hwnd) if intent[1] and self.desktop and self.target else None
+        if intent[1] and (target is None or target.identity != intent[1]):
+            self._hide()
+            return
+        continuation = (intent[0] == self.state.target()
+                        and (self.desktop is None or self.desktop.foreground() == int(self.command.winId())))
         if self.opened_from_game and self.desktop:
             self.desktop.restore(self.target, self.command)
         self.command.hide()
@@ -123,6 +151,8 @@ class FlightHost(QObject):
         self.state.ui["mode"] = "hud"
         self.publish()
         self.sync()
+        if continuation and intent[2] is not None and not self.panel.closed:
+            intent[2]()
 
     def sync(self, *_):
         if self._syncing or self.panel.closed:
@@ -153,7 +183,12 @@ class FlightHost(QObject):
                 self._hide()
                 return
             game = self.desktop.game()
-            if not game or not self.state.view().get("active") or p.gameplayQuiet or p.dnd:
+            if not game:
+                # A completed detail handoff keeps only its finite close-click
+                # fence in the destination Main window. Other app input passes.
+                self._hide(preserve_close=foreground == int(self.panel.window.winId()))
+                return
+            if not self.state.view().get("active") or p.gameplayQuiet or p.dnd:
                 self._hide()
                 return
             if self.command.isVisible():
@@ -162,15 +197,18 @@ class FlightHost(QObject):
             self.target = game
             # A button appearing under an unrelated held mouse gesture must not
             # take that gesture's release away from the game.
-            owned = self.native and self.native.guard.phase in {"held", "releasing"}
+            owned = self.native and self.native.guard.phase == "held"
             foreign_hold = not owned and getattr(self.desktop, "button_down", lambda: False)()
             was_visible, previous_layout = self.entry.isVisible(), self.layout_key
             if self.layout():
                 # Admission protects a newly appearing/moved hit zone. Do not
-                # destroy an existing stable button while it is receiving input:
-                # a consumed low-level up can trail the async-key-state sample.
+                # destroy an existing stable button while a gesture resolves.
                 new_zone = not was_visible or previous_layout != self.layout_key
-                self.entry.setVisible(not (foreign_hold and new_zone))
+                allowed = not (foreign_hold and new_zone)
+                if self.native:
+                    self.native.present_entry(allowed)
+                else:
+                    self.entry.setVisible(allowed)
                 self.hud.setVisible(self.hud_allowed)
         finally:
             self._syncing = False
@@ -190,7 +228,7 @@ class FlightHost(QObject):
                 # Revoke the old hit area before moving it to another DPI space.
                 self.cancel()
                 if win == self.entry:
-                    win.hide()
+                    self.hide_entry()
                 win.setScreen(screen)
             win.setProperty("contentScale", scale)
         if command:
@@ -222,13 +260,13 @@ class FlightHost(QObject):
         if occupied is not None and QRect(point, total).intersects(occupied):
             # A user-requested answer keeps its reading space; no overlapping hit box.
             self.hud.hide()
-            self.entry.hide()
+            self.hide_entry()
             return False
         entry_point = point + QPoint(max(0, total.width() - self.entry.width()), total.height() - self.entry.height())
         key = (screen.name(), screen.devicePixelRatio(), point.x(), point.y(), entry_point.x(), entry_point.y(), total.width(), total.height())
         if self.layout_key != key:
             self.cancel()
-            self.entry.hide()
+            self.hide_entry()
             self.layout_key = key
         self.hud.setPosition(point)
         self.entry.setPosition(entry_point)

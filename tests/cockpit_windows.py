@@ -361,7 +361,7 @@ def exercise(root, profile_name, mode, output):
                 gui.PostMessage(source, FOCUS_FIXTURE, destination, pid)
                 until(lambda: gui.GetForegroundWindow() == destination, 3)
 
-            def measure_processes(state, expected):
+            def measure_processes(state, expected, *, pointer_load=False):
                 """Current-build cost of the unchanged live UI/runtime lifecycle.
 
                 The observer and declared fixture are separate processes. This
@@ -372,16 +372,33 @@ def exercise(root, profile_name, mode, output):
                     return
                 assert expected(), f"Wrong state before CPU/RSS sample: {state}"
                 time.sleep(.6)  # Finite opening and double-click tail have settled.
+                traffic = None
+                if pointer_load:
+                    from covas_pointer_load import PointerLoad
+                    foreground = gui.GetForegroundWindow()
+                    assert foreground in (hwnd, other_hwnd)
+                    left, top, right, bottom = gui.GetWindowRect(foreground)
+                    point = ((left + right) // 2, (top + bottom) // 2)
+                    assert fixture_contains(foreground, point)
+                    win32api.SetCursorPos(point)
+                    traffic = PointerLoad()
                 processes = {"runtime": psutil.Process(runtime_pid), "ui": psutil.Process(panel_pid)}
                 logical_cpus = psutil.cpu_count(logical=True) or 1
                 initial = {name: process.cpu_times() for name, process in processes.items()}
                 rss = {name: [] for name in processes}
                 started = time.perf_counter()
-                while time.perf_counter() - started < 8.0:
-                    assert expected(), f"Foreground/visibility changed during sample: {state}"
-                    for name, process in processes.items():
-                        rss[name].append(process.memory_info().rss)
-                    time.sleep(.5)
+                if traffic:
+                    traffic.start()
+                input_sample = None
+                try:
+                    while time.perf_counter() - started < 8.0:
+                        assert expected(), f"Foreground/visibility changed during sample: {state}"
+                        for name, process in processes.items():
+                            rss[name].append(process.memory_info().rss)
+                        time.sleep(.5)
+                finally:
+                    if traffic:
+                        input_sample = traffic.stop()
                 elapsed = time.perf_counter() - started
                 assert expected(), f"Wrong state at end of CPU/RSS sample: {state}"
                 values = {}
@@ -403,6 +420,7 @@ def exercise(root, profile_name, mode, output):
                     "state": state, "duration_seconds": round(elapsed, 3),
                     "samples": len(rss["ui"]), "sample_interval_seconds": .5,
                     "logical_cpus": logical_cpus, "processes": values,
+                    "pointer_load": input_sample,
                     "pair": {"cpu_percent_one_core": round(total_seconds / elapsed * 100, 3),
                              "cpu_percent_machine": round(total_seconds / elapsed / logical_cpus * 100, 3),
                              "rss_bytes_peak_sampled": max(sum(v) for v in zip(rss["runtime"], rss["ui"]))},
@@ -428,6 +446,7 @@ def exercise(root, profile_name, mode, output):
                 output / f"{profile_name}-{mode}-native.png"
             )
             measure_processes("hud", lambda: gui.GetForegroundWindow() == hwnd and gui.IsWindowVisible(window))
+            measure_processes("hud_pointer_traffic", lambda: gui.GetForegroundWindow() == hwnd and gui.IsWindowVisible(window), pointer_load=True)
             x, y = (box[0] + box[2]) // 2, (box[1] + box[3]) // 2
             left, top, right, bottom = gui.GetWindowRect(hwnd)
             assert (
@@ -437,7 +456,11 @@ def exercise(root, profile_name, mode, output):
             )
             win32api.SetCursorPos((x, y))
             left_button(True)
+            time.sleep(.05)
+            assert win32api.GetAsyncKeyState(win32con.VK_LBUTTON) & 0x8000, "Foreign down was suppressed"
+            trace("foreign_down_through_hud")
             left_button(False)
+            until(lambda: not (win32api.GetAsyncKeyState(win32con.VK_LBUTTON) & 0x8000), 3)
             until(marker.exists, 3)
             assert gui.GetForegroundWindow() == hwnd
             until(lambda: marker.read_text().splitlines() == ["down", "up"], 3)
@@ -453,11 +476,14 @@ def exercise(root, profile_name, mode, output):
             win32api.SetCursorPos((ex, ey))
             left_button(True)
             time.sleep(.1)
+            assert not (win32api.GetAsyncKeyState(win32con.VK_LBUTTON) & 0x8000), "Entry down reached global async state"
+            trace("owned_entry_down")
             win32api.SetCursorPos((ex, ebox[3] + 25))
             left_button(False)
             time.sleep(.15)
             assert gui.GetForegroundWindow() == hwnd
             assert marker.read_text().splitlines() == ["down", "up"]
+            assert not (win32api.GetAsyncKeyState(win32con.VK_LBUTTON) & 0x8000), "Cancelled release left async down"
             trace("drag_cancel")
             # The cut corner belongs to the bounding rectangle, but not to the
             # native Entry hit region. Releasing there must cancel the gesture.
@@ -473,6 +499,7 @@ def exercise(root, profile_name, mode, output):
             time.sleep(.15)
             assert gui.GetForegroundWindow() == hwnd and not named(" · Command")
             assert events(marker) == ["down", "up"] and not events(other_marker)
+            assert not (win32api.GetAsyncKeyState(win32con.VK_LBUTTON) & 0x8000)
             trace("cut_corner_release_cancel")
             # Opening is on completed release; the initial down never activates it.
             # A normal click immediately after the corner cancellation still works.
@@ -486,6 +513,7 @@ def exercise(root, profile_name, mode, output):
             until(lambda: gui.GetForegroundWindow() == command, 3)
             opening_ms = (time.perf_counter() - began) * 1000
             assert marker.read_text().splitlines() == ["down", "up"]
+            assert not (win32api.GetAsyncKeyState(win32con.VK_LBUTTON) & 0x8000), "Opening release left async down"
             trace("command_open_on_release")
             cb = gui.GetWindowRect(command)
             time.sleep(.25)
@@ -512,18 +540,50 @@ def exercise(root, profile_name, mode, output):
             ex, ey = (ebox[0] + ebox[2]) // 2, (ebox[1] + ebox[3]) // 2
             assert fixture_contains(hwnd, (ex, ey)) and gui.GetForegroundWindow() == hwnd
             win32api.SetCursorPos((ex, ey))
+            trace("fast_entry_before", entry_hwnd=entry, entry_rect=ebox)
             left_button(True)
             left_button(False)
+            trace("fast_entry_sent")
             command = until(lambda: named(" · Command"), 3)
             until(lambda: gui.GetForegroundWindow() == command, 3)
             assert win32process.GetWindowThreadProcessId(command)[1] == panel_pid
+            assert not (win32api.GetAsyncKeyState(win32con.VK_LBUTTON) & 0x8000)
+            trace("fast_entry_opened")
             win32api.keybd_event(win32con.VK_ESCAPE, 0, 0, 0)
             win32api.keybd_event(win32con.VK_ESCAPE, 0, win32con.KEYEVENTF_KEYUP, 0)
             until(lambda: not gui.IsWindowVisible(command), 3)
             assert gui.GetForegroundWindow() == hwnd
             assert events(marker) == ["down", "up"] and not events(other_marker)
+            until(lambda: named(" · Открыть Command"), 3)
+            assert not (win32api.GetAsyncKeyState(win32con.VK_LBUTTON) & 0x8000)
             trace("escape_close")
             time.sleep(user32.GetDoubleClickTime() / 1000 + .08)
+
+            # Escape during a normal window-owned Command press must wait for
+            # that Command's own UP before returning the foreground to the game.
+            entry = until(lambda: named(" · Открыть Command"), 3)
+            ebox = gui.GetWindowRect(entry)
+            win32api.SetCursorPos(((ebox[0] + ebox[2]) // 2, (ebox[1] + ebox[3]) // 2))
+            left_button(True)
+            left_button(False)
+            command = until(lambda: named(" · Command"), 3)
+            until(lambda: gui.GetForegroundWindow() == command, 3)
+            cb = gui.GetWindowRect(command)
+            win32api.SetCursorPos(((cb[0] + cb[2]) // 2, (cb[1] + cb[3]) // 2))
+            left_button(True)
+            time.sleep(.08)
+            assert win32api.GetAsyncKeyState(win32con.VK_LBUTTON) & 0x8000
+            win32api.keybd_event(win32con.VK_ESCAPE, 0, 0, 0)
+            win32api.keybd_event(win32con.VK_ESCAPE, 0, win32con.KEYEVENTF_KEYUP, 0)
+            time.sleep(.15)
+            assert gui.IsWindowVisible(command) and gui.GetForegroundWindow() == command
+            trace("escape_waiting_command_up")
+            left_button(False)
+            until(lambda: not gui.IsWindowVisible(command), 3)
+            assert gui.GetForegroundWindow() == hwnd
+            assert not (win32api.GetAsyncKeyState(win32con.VK_LBUTTON) & 0x8000)
+            assert events(marker) == ["down", "up"] and not events(other_marker)
+            trace("escape_held_command_no_orphan_up")
 
             # A real foreground transition during the held entry gesture must
             # hide every flight surface and absorb its release in the other app.
@@ -547,9 +607,11 @@ def exercise(root, profile_name, mode, output):
             assert gui.GetForegroundWindow() == other_hwnd, "Cancelled Command stole another app's focus"
             assert not named(" · Command") and not named(" · Открыть Command")
             assert events(marker) == ["down", "up"] and not events(other_marker), input_trace
+            assert not (win32api.GetAsyncKeyState(win32con.VK_LBUTTON) & 0x8000), "Foreign cancellation left async down"
             trace("foreground_cancel_no_orphan_up")
             time.sleep(user32.GetDoubleClickTime() / 1000 + .08)
             measure_processes("hidden_other_foreground", lambda: gui.GetForegroundWindow() == other_hwnd and not any(named(suffix) for suffix in (" · HUD", " · Открыть Command", " · Command")))
+            measure_processes("hidden_pointer_traffic", lambda: gui.GetForegroundWindow() == other_hwnd and not any(named(suffix) for suffix in (" · HUD", " · Открыть Command", " · Command")), pointer_load=True)
             focus_fixture(other_hwnd, hwnd)
 
             # Disabling the owner through its real IPC command while a button is
@@ -583,10 +645,11 @@ def exercise(root, profile_name, mode, output):
             (output / f"{profile_name}-{mode}-input.json").write_text(json.dumps({
                 "fixture": "declared stand-in, not Elite Dangerous", "profile": profile_name, "mode": mode,
                 "click_through": True, "drag_cancel": True, "cut_corner_cancel": True,
-                "activation_after_release": True,
+                "activation_after_release": True, "owned_async_state_unchanged": True, "fast_click": True,
                 "close_double_click_no_leak": True, "return_focus": True, "open_ms": opening_ms,
                 "open_measurement": "release to observed visible foreground; polling interval 100 ms",
-                "escape_close": True, "foreground_cancel_no_orphan_up": True,
+                "escape_close": True, "escape_held_command_no_orphan_up": True,
+                "foreground_cancel_no_orphan_up": True,
                 "module_disable_cancel_no_orphan_up": True, "disabled_hit_zones_released": True,
                 "foreground_transition": "real SetForegroundWindow between declared fixtures; not Alt-Tab key injection",
                 "mixed_dpi_tested": False,

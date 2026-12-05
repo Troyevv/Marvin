@@ -37,6 +37,7 @@ class FlightHostTests(unittest.TestCase):
                                 "QT_QPA_PLATFORM": "offscreen:configfile=screens.json",
                                 "QT_QUICK_BACKEND": "software", "QT_SCALE_FACTOR": "1",
                                 "PYTHONFAULTHANDLER": "1",
+                                "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src"),
                             },
                         )
                         self.assertEqual(process.returncode, 0, process.stdout + process.stderr)
@@ -323,6 +324,16 @@ def exercise(scenario, profile, directory):
             feed(dict(value, revision="changed-during-press", data_revision=2))
             assert not host.end(True), "Press on a replaced semantic view opened Command"
             assert panel.flight.press is None and not command.isVisible()
+            open_by_mouse()
+            handoff = Mock()
+            with patch.object(host, "native", Mock(closing_fence=Mock(return_value=True))):
+                host.close_command(on_closed=handoff)
+            assert command.isVisible(), "Close skipped the pending native barrier"
+            feed(dict(value, revision="changed-during-close", data_revision=3))
+            host.complete_close()
+            assert not command.isVisible() and desktop.foreground_id == desktop.target.hwnd
+            assert desktop.restores == [desktop.target.identity]
+            handoff.assert_not_called()
 
         elif scenario == "geometry":
             feed(value)

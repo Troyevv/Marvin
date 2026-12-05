@@ -10,6 +10,7 @@ import unittest
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
 
 import pysqlite3
@@ -18,6 +19,7 @@ from marvin.core.catalog import CATALOG
 from marvin.core.modules import EventBus
 from marvin.core.observations import Receipt
 from marvin.core.storage import Outbox, Store
+from marvin.edgpt import module as edgpt_module
 from marvin.edgpt.descriptor import SCHEMA
 from marvin.edgpt.module import EDGPT
 from marvin.edgpt.projections import rebuild
@@ -27,6 +29,14 @@ from marvin.mcp.probe import Probe
 
 class JournalFixture:
     def setup_game(self):
+        # The journal and the external process observation belong to the same
+        # synthetic session. Exercise the real Windows observe_game/cache path
+        # on every host, without changing global os.name or psutil consumers.
+        self.process = SimpleNamespace(running=True, started=time.time() - 60)
+        self.process_iter = Mock(side_effect=self.processes)
+        self.enterContext(patch.object(edgpt_module, "os", SimpleNamespace(name="nt")))
+        self.enterContext(patch.object(edgpt_module, "psutil", SimpleNamespace(
+            Error=edgpt_module.psutil.Error, process_iter=self.process_iter)))
         self.path = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.logs = self.path / "journal"
         self.logs.mkdir()
@@ -57,10 +67,17 @@ class JournalFixture:
         # missing production publication is a reproducible failing regression.
         module = EDGPT(self.game_store, EventBus(), self.logs, interval=0)
         module.probe = self.probe
-        module.game_running = True
-        module.game.game_started = time.time() - 60
+        module.game_running = self.process.running
+        module.game.game_started = self.process.started
         module.state = "running"
         return module
+
+    def processes(self, attrs):
+        self.assertEqual(attrs, ["name"])
+        if not self.process.running:
+            return []
+        return [SimpleNamespace(info={"name": "EliteDangerous64.exe"},
+                                create_time=lambda: self.process.started)]
 
     def append(self, *events, stamp=None):
         current = stamp or datetime.now(UTC).isoformat()
@@ -220,18 +237,19 @@ class SessionProducerTests(JournalFixture, unittest.TestCase):
         self.assertEqual(self.outbox()[-1]["status"], "revoked")
 
     def test_live_login_waits_for_confirmed_process_and_expires_without_it(self):
-        self.module.game_running = False
-        self.module.game.game_started = None
+        self.process.running = False
+        self.process.started = None
         self.login()
         self.assertEqual(self.received, [])
         self.assertEqual(self.outbox()[0]["status"], "pending")
-        self.module.game_running = True
-        self.module.game.game_started = time.time() - 60
+        self.process.running = True
+        self.process.started = time.time() - 60
+        self.module.game_checked = 0  # Allow the next periodic process refresh.
         self.module.session_events.next_attempt = 0
         self.scan()
         self.assertEqual(len(self.received), 1)
         # A different, later process cannot authenticate an old LoadGame.
-        self.module.game.game_started = time.time() + 30
+        self.process.started = time.time() + 30
         self.login()
         self.assertEqual(len(self.received), 1)
         self.assertEqual(self.outbox()[-1]["status"], "expired")
@@ -240,19 +258,18 @@ class SessionProducerTests(JournalFixture, unittest.TestCase):
         self.file = self.logs / "Journal.new.log"
         self.module.game_running = False
         self.module.game.game_started = None
+        self.module.game_checked = time.monotonic()
         self.append(("Fileheader", {"part": 1, "gameversion": "4.4.0.3"}),
                     ("LoadGame", {"FID": "F-SYNTHETIC"}))
         # The runtime's real path asks for a fresh process observation after
         # staging this boundary. A cached menu/launcher-only negative is not
         # used as a reason to discard a real LoadGame.
-        process_started = time.time()
-        def process(force=False):
-            if force:
-                self.module.game_running = True
-                self.module.game.game_started = process_started
-        with patch.object(self.module, "observe_game", side_effect=process) as observe:
+        self.process.started = time.time()
+        self.process_iter.reset_mock()
+        with patch.object(self.module, "observe_game", wraps=self.module.observe_game) as observe:
             self.scan()
         self.assertIn(call(force=True), observe.call_args_list)
+        self.process_iter.assert_called_once_with(["name"])
         self.assertEqual(len(self.received), 1)
         self.assertEqual(self.received[0].transition, "entered")
 
@@ -260,6 +277,7 @@ class SessionProducerTests(JournalFixture, unittest.TestCase):
         self.access.set_grant("edgpt_game", False)
         self.module.game_running = False
         self.module.game.game_started = None
+        self.module.game_checked = time.monotonic()
         self.file = self.logs / "Journal.local-only.log"
         timestamp = datetime.now(UTC).isoformat()
         (self.logs / "Status.json").write_text(json.dumps({
@@ -269,16 +287,12 @@ class SessionProducerTests(JournalFixture, unittest.TestCase):
                     ("LoadGame", {"FID": "F-SYNTHETIC", "Ship": "python", "ShipID": 42}),
                     ("Location", {"StarSystem": "Synthetic System", "SystemAddress": 123,
                                   "StarPos": [0, 0, 0]}), stamp=timestamp)
-        process_started = time.time()
-
-        def process(force=False):
-            if force:
-                self.module.game_running = True
-                self.module.game.game_started = process_started
-
-        with patch.object(self.module, "observe_game", side_effect=process) as observe:
+        self.process.started = time.time()
+        self.process_iter.reset_mock()
+        with patch.object(self.module, "observe_game", wraps=self.module.observe_game) as observe:
             self.scan()
         self.assertEqual(observe.call_args_list.count(call(force=True)), 1)
+        self.process_iter.assert_called_once_with(["name"])
         self.assertTrue(self.module.game_running)
         self.assertEqual(self.received, [])
         self.assertEqual([(row["status"], row["observation"]) for row in self.outbox()],
@@ -296,7 +310,7 @@ class SessionProducerTests(JournalFixture, unittest.TestCase):
         # event or turn the accepted boundary into repeated process polling.
         self.access.set_grant("edgpt_game", True)
         rebuild(self.game_store)
-        with patch.object(self.module, "observe_game") as observe:
+        with patch.object(self.module, "observe_game", wraps=self.module.observe_game) as observe:
             self.scan()
             self.scan()
         self.assertNotIn(call(force=True), observe.call_args_list)
