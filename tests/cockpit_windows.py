@@ -339,7 +339,11 @@ def exercise(root, profile_name, mode, output):
                         and win32process.GetWindowThreadProcessId(handle)[1]
                         == panel_pid
                     ):
-                        windows[handle] = gui.GetWindowText(handle)
+                        # Qt's Windows platform appends the application display
+                        # name to some exposed top-level titles. Keep the exact
+                        # surface title after only this known decoration; PID,
+                        # visibility and foreground checks remain mandatory.
+                        windows[handle] = gui.GetWindowText(handle).removesuffix(" - " + profile_name.upper())
 
                 gui.EnumWindows(collect, None)
                 return windows
