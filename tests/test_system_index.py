@@ -161,7 +161,7 @@ class FileIndexScenario(unittest.IsolatedAsyncioTestCase):
         self.index.start()
         await self.wait(lambda r: r["state"] == "ready")
         self.index.command(self.token, "pause")
-        await self.wait(lambda r: r["state"] == "pause")
+        await self.wait(lambda r: r["state"] == "paused")
         (self.root / "more.txt").write_bytes(b"12345")
         self.index.command(self.token, "reconcile")
         await self.wait(lambda r: r["state"] == "ready" and len(r["files"]) == 2)
@@ -257,3 +257,36 @@ class FileIndexScenario(unittest.IsolatedAsyncioTestCase):
             ),
             flush=True,
         )
+
+
+class RevokedIndexCleanup(unittest.TestCase):
+    def test_gc_is_bounded_restartable_and_does_not_touch_another_scope(self):
+        from contextlib import closing
+        from marvin.system import index_store
+
+        profile = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        path = profile / "file-index.sqlite"
+        with closing(index_store.open_index(path)) as db, db:
+            for scope in ("retired", "active"):
+                db.execute("INSERT INTO roots(scope,mechanism,state) VALUES(?,'usn','ready')", (scope,))
+                rows = [(f"{i}.txt", str(i), False, 10, 16, 0, 0, "Документы", False)
+                        for i in range(1025)]
+                index_store.update(db, scope, ".", rows, 1, False, False)
+            index_store.revoke(db, "retired")
+            remaining = db.execute("SELECT count(*) FROM nodes WHERE scope='retired'").fetchone()[0]
+            self.assertGreater(remaining, 0)
+            self.assertLess(remaining, len(rows))
+        # A new worker uses the retained roots row even if the process stopped between pages.
+        with closing(index_store.open_index(path)) as db:
+            for _ in range(10):
+                with db:
+                    index_store.revoke(db, "retired")
+                if not db.execute("SELECT 1 FROM roots WHERE scope='retired'").fetchone():
+                    break
+            else:
+                self.fail("Garbage collection did not finish")
+            for table in ("nodes", "objects", "totals", "folders", "space"):
+                self.assertFalse(db.execute(f"SELECT 1 FROM {table} WHERE scope='retired'").fetchone())
+        active = index_store.report(path, "active", 24)
+        self.assertEqual(active["categories"][0]["count"], 1025)
+        self.assertEqual(active["physical"]["bytes"], 1025 * 16)

@@ -1,12 +1,15 @@
 """Read the same bounded System projections as the local control centre."""
 
 import asyncio
+from datetime import UTC, datetime
 from typing import Annotated, Literal
 
 from pydantic import Field
 from marvin.core.config import Model
 from marvin.core.file_plan import Identifier
 from marvin.mcp.probe import READ, Result, result
+
+from .index_status import IndexAnalytics
 
 
 class Peak(Model):
@@ -47,52 +50,6 @@ class CounterReading(Model):
     diskWrite: float | None = None
 
 
-class RankedPath(Model):
-    path: str
-    bytes: int
-    allocated: int | None = None
-
-
-class Category(Model):
-    category: str
-    bytes: int
-    count: int
-
-
-class Space(Model):
-    bytes: int
-    unknown: int
-
-
-class Hour(Model):
-    hour: int
-    used: int
-    free: int
-
-
-class SpaceSample(Model):
-    observed: float
-    used: int
-    free: int
-
-
-class IndexAnalytics(Model):
-    latest: SpaceSample | None = None
-    state: str
-    mechanism: str | None = None
-    updated: float | None = None
-    error: str | None = None
-    processed: int | None = None
-    skipped: int | None = None
-    physical: Space | None = None
-    categories: list[Category] = Field(default_factory=list)
-    folders: list[RankedPath] = Field(default_factory=list)
-    files: list[RankedPath] = Field(default_factory=list)
-    temporary_files: list[RankedPath] = Field(default_factory=list)
-    growth: list[RankedPath] = Field(default_factory=list)
-    history: list[Hour] = Field(default_factory=list)
-
-
 def register(gateway, module):
     @gateway.guarded("system_inventory", annotations=READ)
     async def system_get_current_load() -> Result[CounterReading]:
@@ -128,16 +85,24 @@ def register(gateway, module):
     async def system_get_file_index(
         scope_id: Identifier, hours: Annotated[int, Field(ge=1, le=720)] = 24
     ) -> Result[IndexAnalytics]:
-        """Read cached aggregates for exactly one ID from system_list_file_scopes, without initiating a scan.
-        Logical bytes are counted per name, physical bytes once per known identity in this scope;
-        unknown is the number without an allocation reading. Hours are Unix hours, updated is Unix seconds.
-        Returns up to 10 largest files, directories and growing directories at any depth, plus the largest age-eligible temporary files. Only ready indicates a
-        completed pass. skipped indicates incomplete directory coverage. Revoked scope: permission_denied.
-        Requires system_file_metadata. No contents, cleanup authorization or changes to the index."""
-        data = await asyncio.to_thread(module.index.report, scope_id, hours)
-        fields = {k: v for k, v in data.items() if k in IndexAnalytics.model_fields}
-        fields["categories"] = [
-            {k: v for k, v in row.items() if k in Category.model_fields}
-            for row in data.get("categories", [])
-        ]
-        return result(IndexAnalytics.model_validate(fields), "system_file_index")
+        """Read the cached index for one scope_id from system_list_file_scopes. Requires system_file_metadata.
+        hours is the growth/history lookback (1–720, default 24). The call is read-only and repeatable.
+        data.schema_version=2. Only ready indicates full directory coverage. Paused preserves user intent.
+        Check stage, reason, system_code and retry_at for progress or recovery. updated is the last successful
+        reconciliation in Unix seconds. processed counts visits, file_count and directory_count count names.
+        Categories count logical bytes per name; physical.bytes counts known allocations once per identity
+        within this scope, physical.unknown counts identities without an allocation reading. Nested scopes overlap.
+        Up to 10 scope-relative paths per ranking (largest files/folders, growth, age-eligible temporary files).
+        Revoked scope or grant: permission_denied. No fresh traversal, file contents, approval or cleanup action."""
+        data = IndexAnalytics.model_validate(await asyncio.to_thread(module.index.report, scope_id, hours))
+        observed = datetime.fromtimestamp(data.updated, UTC).isoformat() if data.updated is not None else None
+        reply = result(data, "system_file_index", observed)
+        if data.state != "ready" or data.withheld_paths or (data.physical and data.physical.unknown):
+            reply.meta.completeness = "partial"
+            if data.state != "ready":
+                reply.meta.limitations.append("index_" + data.state)
+            if data.withheld_paths:
+                reply.meta.limitations.append("ranking_paths_withheld")
+            if data.physical and data.physical.unknown:
+                reply.meta.limitations.append("allocation_unknown")
+        return reply

@@ -3077,7 +3077,7 @@
     },
     "system_get_file_index": {
       "name": "system_get_file_index",
-      "description": "Read cached aggregates for exactly one ID from system_list_file_scopes, without initiating a scan.\n        Logical bytes are counted per name, physical bytes once per known identity in this scope;\n        unknown is the number without an allocation reading. Hours are Unix hours, updated is Unix seconds.\n        Returns up to 10 largest files, directories and growing directories at any depth, plus the largest age-eligible temporary files. Only ready indicates a\n        completed pass. skipped indicates incomplete directory coverage. Revoked scope: permission_denied.\n        Requires system_file_metadata. No contents, cleanup authorization or changes to the index.",
+      "description": "Read the cached index for one scope_id from system_list_file_scopes. Requires system_file_metadata.\n        hours is the growth/history lookback (1–720, default 24). The call is read-only and repeatable.\n        data.schema_version=2. Only ready indicates full directory coverage. Paused preserves user intent.\n        Check stage, reason, system_code and retry_at for progress or recovery. updated is the last successful\n        reconciliation in Unix seconds. processed counts visits, file_count and directory_count count names.\n        Categories count logical bytes per name; physical.bytes counts known allocations once per identity\n        within this scope, physical.unknown counts identities without an allocation reading. Nested scopes overlap.\n        Up to 10 scope-relative paths per ranking (largest files/folders, growth, age-eligible temporary files).\n        Revoked scope or grant: permission_denied. No fresh traversal, file contents, approval or cleanup action.",
       "inputSchema": {
         "properties": {
           "scope_id": {
@@ -3153,20 +3153,63 @@
           "IndexAnalytics": {
             "additionalProperties": false,
             "properties": {
-              "latest": {
+              "schema_version": {
+                "const": 2,
+                "default": 2,
+                "title": "Schema Version",
+                "type": "integer"
+              },
+              "state": {
+                "enum": [
+                  "waiting",
+                  "indexing",
+                  "ready",
+                  "partial",
+                  "paused",
+                  "unavailable",
+                  "error"
+                ],
+                "title": "State",
+                "type": "string"
+              },
+              "stage": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/SpaceSample"
+                    "type": "string"
                   },
                   {
                     "type": "null"
                   }
                 ],
-                "default": null
+                "default": null,
+                "description": "Current operation, e.g. attach, enumerate, journal, reconcile or prune.",
+                "title": "Stage"
               },
-              "state": {
-                "title": "State",
-                "type": "string"
+              "reason": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Path-free reason for the last state transition.",
+                "title": "Reason"
+              },
+              "system_code": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Numeric OS or SQLite error code when supplied by the failing operation.",
+                "title": "System Code"
               },
               "mechanism": {
                 "anyOf": [
@@ -3180,17 +3223,16 @@
                 "default": null,
                 "title": "Mechanism"
               },
-              "updated": {
-                "anyOf": [
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "title": "Updated"
+              "paused": {
+                "default": false,
+                "description": "Locally requested pause, retained across restarts.",
+                "title": "Paused",
+                "type": "boolean"
+              },
+              "rebuilt_after_damage": {
+                "default": false,
+                "title": "Rebuilt After Damage",
+                "type": "boolean"
               },
               "error": {
                 "anyOf": [
@@ -3204,9 +3246,50 @@
                 "default": null,
                 "title": "Error"
               },
+              "updated": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Unix seconds of the last successful reconciliation.",
+                "title": "Updated"
+              },
+              "retry_at": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Unix seconds of the next automatic retry.",
+                "title": "Retry At"
+              },
+              "entries_per_second": {
+                "anyOf": [
+                  {
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Observed processing rate in directory entries per second.",
+                "title": "Entries Per Second"
+              },
               "processed": {
                 "anyOf": [
                   {
+                    "minimum": 0,
                     "type": "integer"
                   },
                   {
@@ -3214,11 +3297,13 @@
                   }
                 ],
                 "default": null,
+                "description": "Entries visited, including revisits. This is a work counter.",
                 "title": "Processed"
               },
               "skipped": {
                 "anyOf": [
                   {
+                    "minimum": 0,
                     "type": "integer"
                   },
                   {
@@ -3226,7 +3311,57 @@
                   }
                 ],
                 "default": null,
+                "description": "Directories currently known to have incomplete coverage.",
                 "title": "Skipped"
+              },
+              "file_count": {
+                "anyOf": [
+                  {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Unique indexed file names in this scope.",
+                "title": "File Count"
+              },
+              "directory_count": {
+                "anyOf": [
+                  {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Unique indexed directory names below the selected root.",
+                "title": "Directory Count"
+              },
+              "logical_bytes": {
+                "anyOf": [
+                  {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Logical length in bytes, counted per file name.",
+                "title": "Logical Bytes"
+              },
+              "withheld_paths": {
+                "default": 0,
+                "description": "Ranking rows suppressed because metadata access could not be confirmed at read time.",
+                "minimum": 0,
+                "title": "Withheld Paths",
+                "type": "integer"
               },
               "physical": {
                 "anyOf": [
@@ -3248,7 +3383,7 @@
               },
               "folders": {
                 "items": {
-                  "$ref": "#/$defs/RankedPath"
+                  "$ref": "#/$defs/RankedDirectory"
                 },
                 "title": "Folders",
                 "type": "array"
@@ -3269,10 +3404,21 @@
               },
               "growth": {
                 "items": {
-                  "$ref": "#/$defs/RankedPath"
+                  "$ref": "#/$defs/RankedDirectory"
                 },
                 "title": "Growth",
                 "type": "array"
+              },
+              "latest": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/SpaceSample"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
               },
               "history": {
                 "items": {
@@ -3357,6 +3503,25 @@
               "limitations"
             ],
             "title": "Metadata",
+            "type": "object"
+          },
+          "RankedDirectory": {
+            "additionalProperties": false,
+            "properties": {
+              "path": {
+                "title": "Path",
+                "type": "string"
+              },
+              "bytes": {
+                "title": "Bytes",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "path",
+              "bytes"
+            ],
+            "title": "RankedDirectory",
             "type": "object"
           },
           "RankedPath": {

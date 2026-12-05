@@ -1,6 +1,7 @@
 """Disposable, bounded index database. Actions never consume these rows as approvals."""
 
 import json
+import os
 from collections import Counter
 from pathlib import Path
 import time
@@ -62,7 +63,7 @@ CATEGORIES = {
 BY_EXT = {ext: group for group, values in CATEGORIES.items() for ext in values.split()}
 
 
-def open_index(path):
+def open_index(path, *, migration_backup=True):
     db = sql.connect(path, timeout=1)
     try:
         version = db.execute("PRAGMA user_version").fetchone()[0]
@@ -75,41 +76,74 @@ def open_index(path):
                 + SCHEMA
                 + f"PRAGMA application_id={INDEX_DATABASE[1]}; PRAGMA user_version={INDEX_DATABASE[2]}; COMMIT;"
             )
+        elif ident == INDEX_DATABASE[1] and version == 1:
+            if migration_backup:
+                from marvin.core.storage import snapshot
+
+                location = Path(path)
+                snapshot(db, location.parent / "backups" / "before-v1" / location.name)
         elif (ident, version) != INDEX_DATABASE[1:]:
             raise ValueError("incompatible_file_index")
         db.execute("PRAGMA journal_mode=WAL")
         db.execute("PRAGMA synchronous=NORMAL")
         db.execute("PRAGMA max_page_count=262144")
         db.execute("PRAGMA journal_size_limit=8388608")
-        db.execute("PRAGMA cache_size=-4096")
-        db.execute(
-            "CREATE INDEX IF NOT EXISTS temporary_files ON nodes(scope,bytes DESC) WHERE temp=1"
-        )
+        # One writer shares this budget across all granted volumes. Large identity and
+        # hard-link trees otherwise reread cold index pages in every metadata batch.
+        db.execute("PRAGMA cache_size=-16384")
         # Connection-local windows are discarded on restart or any gap in observation.
-        db.execute(
-            "CREATE TABLE IF NOT EXISTS latest(scope TEXT PRIMARY KEY, observed REAL, used INTEGER, free INTEGER) WITHOUT ROWID"
-        )
         db.execute(
             "CREATE TEMP TABLE live_growth(scope TEXT,path TEXT,bytes INTEGER,PRIMARY KEY(scope,path)) WITHOUT ROWID"
         )
-        # Existing profiles need one count from the directory index. Subsequent
-        # reports read the counter in the same snapshot as the file totals.
         with db:
-            if "directory_count" not in {
-                r[1] for r in db.execute("PRAGMA table_info(roots)")
-            }:
-                db.execute("BEGIN IMMEDIATE")
+            db.execute("BEGIN IMMEDIATE")
+            db.execute(
+                "CREATE INDEX IF NOT EXISTS temporary_files ON nodes(scope,bytes DESC) WHERE temp=1"
+            )
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS latest(scope TEXT PRIMARY KEY, observed REAL, used INTEGER, free INTEGER) WITHOUT ROWID"
+            )
+            columns = {row[1] for row in db.execute("PRAGMA table_info(roots)")}
+            if "directory_count" not in columns:
                 db.execute(
                     "ALTER TABLE roots ADD COLUMN directory_count INTEGER NOT NULL DEFAULT 0"
                 )
                 db.execute("""UPDATE roots SET directory_count=(
                     SELECT count(*) FROM nodes WHERE scope=roots.scope AND directory=1)""")
+            for name, definition in (
+                ("stage", "TEXT"),
+                ("reason", "TEXT"),
+                ("system_code", "INTEGER"),
+                ("entries_per_second", "REAL"),
+            ):
+                if name not in columns:
+                    db.execute(f"ALTER TABLE roots ADD COLUMN {name} {definition}")
+            # The cursor and the aggregate deltas advance in the same transaction.
+            # Filesystem names are opaque here, never LIKE patterns or subtree prefixes.
+            db.execute("""CREATE TABLE IF NOT EXISTS sweeps(
+                scope TEXT, path TEXT, generation INTEGER, history TEXT, cursor TEXT NOT NULL,
+                PRIMARY KEY(scope,path)) WITHOUT ROWID""")
+            db.execute("""CREATE TABLE IF NOT EXISTS inaccessible(
+                scope TEXT, path TEXT, PRIMARY KEY(scope,path)) WITHOUT ROWID""")
             db.execute("""CREATE TRIGGER IF NOT EXISTS count_directory AFTER INSERT ON nodes
                           WHEN new.directory=1 BEGIN
                           UPDATE roots SET directory_count=directory_count+1 WHERE scope=new.scope; END""")
             db.execute("""CREATE TRIGGER IF NOT EXISTS forget_directory AFTER DELETE ON nodes
                           WHEN old.directory=1 BEGIN
                           UPDATE roots SET directory_count=directory_count-1 WHERE scope=old.scope; END""")
+            if version == 1:
+                # Preserve a legacy count until a fresh pass can attribute skips to paths.
+                db.execute("""INSERT INTO pending(scope,path,deep)
+                    SELECT scope,'.',1 FROM roots WHERE skipped>0
+                    ON CONFLICT(scope,path) DO UPDATE SET deep=1,serial=serial+1""")
+                db.execute("""UPDATE roots SET state='indexing',stage='enumerate'
+                    WHERE state IN ('building','checking','reconciling')""")
+                db.execute("""UPDATE roots SET state=CASE WHEN paused=1 THEN state ELSE 'indexing' END,
+                    stage='reconcile',updated=NULL WHERE skipped>0""")
+                db.execute("""UPDATE roots SET state='paused',stage='idle',
+                    reason=CASE WHEN state='cancel' THEN 'manual_cancel' ELSE 'manual_pause' END,
+                    error=NULL WHERE paused=1""")
+                db.execute(f"PRAGMA user_version={INDEX_DATABASE[2]}")
         db.row_factory = sql.Row
         return db
     except BaseException:
@@ -146,6 +180,10 @@ def folder_delta(db, scope, parent, change, history):
                       DO UPDATE SET bytes=bytes+excluded.bytes""",
             args,
         )
+        if change < 0:
+            db.execute(
+                "DELETE FROM folders WHERE scope=? AND path=? AND bytes=0", args[:2]
+            )
         if history and folder.parts:
             db.execute(
                 """INSERT INTO growth VALUES(?,?,?,?) ON CONFLICT(scope,hour,path)
@@ -161,33 +199,69 @@ def folder_delta(db, scope, parent, change, history):
             )
 
 
+def sweep(db, scope, folder, generation, history):
+    """Queue a child comparison. NULL generation withdraws every former child."""
+    db.execute(
+        """INSERT INTO sweeps(scope,path,generation,history,cursor) VALUES(?,?,?,?,'')
+           ON CONFLICT(scope,path) DO UPDATE SET generation=excluded.generation,
+               history=excluded.history,cursor='' """,
+        (scope, folder, generation, history or ""),
+    )
+
+
+def _forget_directory(db, scope, path, history):
+    # The old name can be replaced immediately. Its old children must be withdrawn
+    # before enumeration at that path resumes, including after a worker restart.
+    db.execute("DELETE FROM pending WHERE scope=? AND path=?", (scope, path))
+    db.execute("DELETE FROM inaccessible WHERE scope=? AND path=?", (scope, path))
+    sweep(db, scope, path, None, history)
+
+
 def discard(db, scope, path, history):
-    # Directory contents are removed with their metadata aggregates, including nested hard links.
-    stack = [(path, False)]
-    while stack:
-        current, finished = stack.pop()
-        if finished:
-            db.execute("DELETE FROM folders WHERE scope=? AND path=?", (scope, current))
-            continue
-        row = db.execute(
-            "SELECT directory,bytes,parent FROM nodes WHERE scope=? AND path=?",
-            (scope, current),
-        ).fetchone()
-        if not row:
-            continue
+    row = db.execute(
+        "SELECT directory,bytes,parent FROM nodes WHERE scope=? AND path=?", (scope, path)
+    ).fetchone()
+    if row is None:
+        return
+    if row["directory"]:
+        _forget_directory(db, scope, path, history)
+    else:
+        folder_delta(db, scope, row["parent"], -row["bytes"], history)
+    db.execute("DELETE FROM nodes WHERE scope=? AND path=?", (scope, path))
+
+
+def drain(db, scope, limit=128):
+    """Compare one indexed keyset page. A caller must give sweeps priority over enumeration."""
+    task = db.execute(
+        "SELECT path,generation,history,cursor FROM sweeps WHERE scope=? ORDER BY path LIMIT 1",
+        (scope,),
+    ).fetchone()
+    if task is None:
+        return False
+    parent, generation, history, cursor = task
+    children = db.execute(
+        """SELECT path,seen,directory,bytes FROM nodes INDEXED BY children
+           WHERE scope=? AND parent=? AND path>? ORDER BY path LIMIT ?""",
+        (scope, parent, cursor, limit),
+    ).fetchall()
+    stale = [row for row in children if generation is None or row["seen"] != generation]
+    for row in stale:
         if row["directory"]:
-            stack.append((current, True))
-            stack.extend(
-                (r[0], False)
-                for r in db.execute(
-                    "SELECT path FROM nodes INDEXED BY children WHERE scope=? AND parent=?",
-                    (scope, current),
-                )
-            )
-            db.execute("DELETE FROM pending WHERE scope=? AND path=?", (scope, current))
-        else:
-            folder_delta(db, scope, row["parent"], -row["bytes"], history)
-        db.execute("DELETE FROM nodes WHERE scope=? AND path=?", (scope, current))
+            _forget_directory(db, scope, row["path"], history)
+    db.executemany(
+        "DELETE FROM nodes WHERE scope=? AND path=?",
+        ((scope, row["path"]) for row in stale),
+    )
+    # One subtree adjustment per ancestor of this page, including live growth.
+    folder_delta(db, scope, parent, -sum(row["bytes"] for row in stale), history)
+    if len(children) == limit:
+        db.execute(
+            "UPDATE sweeps SET cursor=? WHERE scope=? AND path=?",
+            (children[-1]["path"], scope, parent),
+        )
+    else:
+        db.execute("DELETE FROM sweeps WHERE scope=? AND path=?", (scope, parent))
+    return True
 
 
 def refresh_link_sizes(db, grants, token, folder, batch, history, measure):
@@ -204,10 +278,10 @@ def refresh_link_sizes(db, grants, token, folder, batch, history, measure):
     measured = {}
     for i, row in enumerate(batch):
         name, fid, directory = row[:3]
-        path = str(Path(folder) / name)
-        if directory or (
-            counts[fid] < 2 and not locations.get(fid, set()).difference({path})
-        ):
+        if directory or (counts[fid] < 2 and fid not in locations):
+            continue
+        path = name if folder == "." else os.path.join(folder, name)
+        if counts[fid] < 2 and locations[fid] == {path}:
             continue
         if fid not in measured:
             try:
@@ -237,7 +311,7 @@ def refresh_link_sizes(db, grants, token, folder, batch, history, measure):
 
 
 def update(db, scope, parent, rows, generation, deep, history):
-    paths = [str(Path(parent) / r[0]) for r in rows]
+    paths = [r[0] if parent == "." else os.path.join(parent, r[0]) for r in rows]
     old = {
         r["path"]: r
         for r in db.execute(
@@ -281,25 +355,41 @@ def update(db, scope, parent, rows, generation, deep, history):
     )
 
 
-def revoke(db, scope):
-    # Readers check the live permission even if the worker has not pruned the cache yet.
-    for table in (
-        "nodes",
-        "pending",
-        "live_growth",
-        "objects",
-        "totals",
-        "folders",
-        "growth",
-        "trend",
-        "latest",
-        "space",
-        "roots",
-    ):
-        db.execute("DELETE FROM " + table + " WHERE scope=?", (scope,))
+# Keep roots last: its presence is the durable cleanup ticket. Every key below
+# uses the table's scope-prefixed primary index, including WITHOUT ROWID tables.
+_REVOKE_KEYS = (
+    ("nodes", "path"), ("pending", "path"), ("sweeps", "path"), ("inaccessible", "path"),
+    ("live_growth", "path"), ("objects", "fid"), ("totals", "category"),
+    ("folders", "path"), ("growth", "hour,path"), ("trend", "hour"),
+)
+
+
+def revoke(db, scope, limit=256):
+    """Erase one page of a revoked scope. Live permission checks deny reads immediately."""
+    for table, columns in _REVOKE_KEYS:
+        keys = db.execute(
+            f"SELECT {columns} FROM {table} WHERE scope=? LIMIT ?", (scope, limit)
+        ).fetchall()
+        if keys:
+            predicates = " AND ".join(f"{key}=?" for key in columns.split(","))
+            db.executemany(f"DELETE FROM {table} WHERE scope=? AND {predicates}",
+                           ((scope, *key) for key in keys))
+            limit -= len(keys)
+            if not limit:
+                return
+    for table in ("latest", "space", "roots"):
+        db.execute(f"DELETE FROM {table} WHERE scope=?", (scope,))
+
+
+def status(path, scope):
+    return _read_snapshot(path, scope, hours=None)
 
 
 def report(path, scope, hours):
+    return _read_snapshot(path, scope, hours)
+
+
+def _read_snapshot(path, scope, hours):
     if not path.exists():
         return {"state": "waiting"}
     db = sql.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=0.5)
@@ -313,8 +403,7 @@ def report(path, scope, hours):
         def select(query, *args):
             return [dict(r) for r in db.execute(query, (scope, *args))]
 
-        cutoff = int(time.time() // 3600) - hours + 1
-        return dict(
+        result = dict(
             state=root["state"],
             mechanism=root["mechanism"],
             error=root["error"],
@@ -323,11 +412,25 @@ def report(path, scope, hours):
             processed=root["processed"],
             directory_count=root["directory_count"],
             skipped=root["skipped"],
+            stage=root["stage"],
+            reason=root["reason"],
+            system_code=root["system_code"],
+            entries_per_second=root["entries_per_second"],
+        )
+        if hours is None:
+            counts = db.execute(
+                "SELECT coalesce(sum(count),0),coalesce(sum(bytes),0) FROM totals WHERE scope=?",
+                (scope,),
+            ).fetchone()
+            result.update(file_count=counts[0], logical_bytes=counts[1])
+            return result
+        cutoff = int(time.time() // 3600) - hours + 1
+        result.update(
             physical=next(
                 iter(select("SELECT bytes,unknown FROM space WHERE scope=?")),
                 {"bytes": 0, "unknown": 0},
             ),
-            categories=select("SELECT * FROM totals WHERE scope=? ORDER BY bytes DESC"),
+            categories=select("SELECT category,bytes,count FROM totals WHERE scope=? ORDER BY bytes DESC"),
             folders=select(
                 "SELECT path,bytes FROM folders WHERE scope=? AND path!='.' AND bytes>0 ORDER BY bytes DESC LIMIT 10"
             ),
@@ -350,5 +453,6 @@ def report(path, scope, hours):
                 cutoff,
             ),
         )
+        return result
     finally:
         db.close()

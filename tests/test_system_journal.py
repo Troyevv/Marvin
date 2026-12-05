@@ -170,3 +170,84 @@ class JournalCapabilities(unittest.TestCase):
                     "query_error" in v or "open_error" in v for v in fixture.values()
                 )
             )
+
+
+class DirectoryEnumeration(unittest.TestCase):
+    def test_extended_ntfs_page_retains_128bit_identity_and_unknown_timestamps(self):
+        from marvin.system.directory_metadata import directory_page
+
+        def entry(name, fid, attrs, *, more):
+            encoded = name.encode("utf-16le")
+            length = 88 + len(encoded)
+            stride = (length + 7) & ~7
+            wire = bytearray(stride)
+            struct.pack_into("<II6qII", wire, 0, stride if more else 0, 0,
+                             0, 0, 116444736000000001, 0, 100, 16, attrs, len(encoded))
+            wire[72:88] = fid.to_bytes(16, "little")
+            wire[88:length] = encoded
+            return wire
+
+        fid = (1 << 102) + 3
+        junction = entry("junction", 1, 0x410, more=True)
+        leaf = entry("данные.bin", fid, 0x200, more=False)
+        self.assertEqual(list(directory_page(junction + leaf)),
+                         [("данные.bin", fid, False, 100, 16, 100, None, True)])
+        for bad in (leaf[:87], leaf[:89], bytes([8]) + leaf[1:]):
+            with self.subTest(size=len(bad)), self.assertRaises(OSError):
+                list(directory_page(bad))
+
+    def test_protected_children_and_old_temp_candidates_under_either_provider(self):
+        import time
+        from unittest.mock import patch
+        from marvin.system.directory_metadata import records
+        from marvin.system.file_scope import FileScope
+
+        with tempfile.TemporaryDirectory(dir=os.environ.get("MARVIN_TEST_NTFS_ROOT")) as root:
+            root = Path(root).resolve()
+            scope = FileScope(root / "private-profile")
+            folder = root / "CrashDumps"
+            folder.mkdir()
+            token = scope.select(root)
+            scope.protected.add(folder / "private")
+            for name in ("private", ".hidden", "Startup", "keep.txt", "old.TMP", "old.dmp"):
+                path = folder / name
+                path.write_bytes(b"x")
+                old = time.time() - 9 * 86400
+                os.utime(path, (old, old))
+            with patch.object(tempfile, "tempdir", str(folder)), patch.dict(os.environ, LOCALAPPDATA=str(root)):
+                rows = list(records(scope, token, folder.name, lambda: None))
+            self.assertEqual({row[0]: (row[7], row[8]) for row in rows}, {
+                "keep.txt": ("Документы", False),
+                "old.TMP": ("Временные файлы", True),
+                "old.dmp": ("Временные файлы", True),
+            })
+
+    @unittest.skipUnless(os.name == "nt", "Native fallback needs Windows filesystem IDs")
+    def test_unsupported_driver_falls_back_with_real_ids_but_access_denied_stops(self):
+        import ctypes
+        from unittest.mock import patch
+        from marvin.system import directory_metadata as metadata
+        from marvin.system.file_scope import FileScope
+
+        with tempfile.TemporaryDirectory(dir=os.environ.get("MARVIN_TEST_NTFS_ROOT")) as root:
+            root = Path(root).resolve()
+            scope = FileScope(root / "profile")
+            token = scope.select(root)
+            leaf = root / "fixture.txt"
+            leaf.write_bytes(b"ab")
+
+            def unsupported(*_):
+                ctypes.set_last_error(50)
+                return 0
+
+            def denied(*_):
+                ctypes.set_last_error(5)
+                return 0
+
+            with patch.object(metadata, "_directory_query", return_value=unsupported):
+                rows = list(metadata.records(scope, token, ".", lambda: None))
+                self.assertEqual([(r[0], r[1], r[3]) for r in rows],
+                                 [(leaf.name, str(leaf.stat().st_ino), 2)])
+            with patch.object(metadata, "_directory_query", return_value=denied):
+                with self.assertRaises(PermissionError):
+                    list(metadata.records(scope, token, ".", lambda: None))

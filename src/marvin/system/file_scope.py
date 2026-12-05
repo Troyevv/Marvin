@@ -1,6 +1,7 @@
 """Locally selected volume boundary and handle checks shared by every file provider."""
 
 from contextlib import contextmanager, ExitStack
+from functools import cache
 import json
 import os
 from pathlib import Path, PureWindowsPath
@@ -82,16 +83,27 @@ def local_path(path):
     return path
 
 
-def require_normalized_handle(handle, path):
-    """Compare the normalized DOS name of the opened object, including its leaf."""
+@cache
+def _final_name_api():
     import ctypes
     from ctypes import wintypes
 
     fn = ctypes.WinDLL("kernel32", use_last_error=True).GetFinalPathNameByHandleW
     fn.argtypes = [wintypes.HANDLE, wintypes.LPWSTR, wintypes.DWORD, wintypes.DWORD]
     fn.restype = wintypes.DWORD
-    buffer = ctypes.create_unicode_buffer(32768)
+    return fn
+
+
+def require_normalized_handle(handle, path):
+    """Compare the normalized DOS name of the opened object, including its leaf."""
+    import ctypes
+
+    fn = _final_name_api()
+    buffer = ctypes.create_unicode_buffer(512)
     length = fn(int(handle), buffer, len(buffer), 0)
+    if len(buffer) <= length <= 32768:
+        buffer = ctypes.create_unicode_buffer(length)
+        length = fn(int(handle), buffer, len(buffer), 0)
     if not length:
         raise ctypes.WinError(ctypes.get_last_error())
     if length >= len(buffer):
@@ -110,7 +122,7 @@ def require_normalized_handle(handle, path):
 
 
 @contextmanager
-def directory_lock(path):
+def directory_lock(path, *, list_contents=False):
     if os.name != "nt":
         yield
         return
@@ -120,14 +132,14 @@ def directory_lock(path):
     # Open the directory entry itself and exclude FILE_SHARE_DELETE so an ancestor
     # cannot be renamed or replaced while a child is inspected or mutated.
     h = win32file.CreateFile(
-        str(path), 0x80, 3, None, wc.OPEN_EXISTING, 0x02200000, None
+        str(path), 0x81 if list_contents else 0x80, 3, None, wc.OPEN_EXISTING, 0x02200000, None
     )
     try:
         require_normalized_handle(h, path)
         attrs = win32file.GetFileInformationByHandle(h)[0]
         if attrs & 0x400 or not attrs & 0x10:
             raise ValueError("permission_denied")
-        yield
+        yield h
     finally:
         h.Close()
 
@@ -270,11 +282,10 @@ class FileScope:
 
     reserved_names = frozenset({"$recycle.bin", "system volume information", "startup", "winsxs"})
 
-    def blocked_child(self, folder, name):
-        # Caller holds the entire already-authorized parent chain. This name was
-        # returned by directory enumeration, never by an IPC or MCP request.
-        return (name.startswith(".") or name.casefold() in self.reserved_names
-                or folder / name in self.protected)
+    def excluded_children(self, folder):
+        # A pinned, already-authorized parent excludes all its protected ancestors.
+        # Compare child names using the host filesystem's path case convention.
+        return {os.path.normcase(p.name) for p in self.protected if p.parent == folder}
 
     def blocked(self, path):
         return any(path.is_relative_to(p) for p in self.protected) or any(
@@ -406,6 +417,15 @@ class FileScope:
 
     @contextmanager
     def pinned(self, rel, selection, directory=False, inventory=False):
+        with self._pin(rel, selection, directory, inventory, listing=False) as (path, _):
+            yield path
+
+    def pinned_listing(self, rel, selection):
+        """Return the pinned directory and its ACL-authorized listing handle (Windows)."""
+        return self._pin(rel, selection, directory=True, inventory=False, listing=True)
+
+    @contextmanager
+    def _pin(self, rel, selection, directory, inventory, *, listing):
         with ExitStack() as stack:
             stack.enter_context(filesystem_errors())
             with self.lock:
@@ -417,24 +437,25 @@ class FileScope:
                 if not parent.is_relative_to(root):
                     raise ValueError("permission_denied")
                 for p in directories(parent):
-                    stack.enter_context(directory_lock(p))
+                    handle = stack.enter_context(directory_lock(p, list_contents=listing and p == parent))
                     st = p.stat(follow_symlinks=False)
                     if is_link(st) or not stat.S_ISDIR(st.st_mode):
                         raise ValueError("permission_denied")
+                    # The Windows lock already compared the kernel's normalized
+                    # path to p and prevents renaming each pinned component.
+                    normalized = p if os.name == "nt" or not p.is_relative_to(root) else p.resolve(strict=True)
                     if (
                         self.profile_directory(p)
                         or p.is_relative_to(root)
-                        and self.blocked(p.resolve(strict=True))
-                        and not (
-                            inventory and self.aggregate_only(p.resolve(strict=True))
-                        )
+                        and self.blocked(normalized)
+                        and not (inventory and self.aggregate_only(normalized))
                     ):
                         raise ValueError("permission_denied")
                     if p == root and (st.st_dev, st.st_ino) != identity:
                         raise ValueError("stale_target")
                     if p.is_relative_to(root) and st.st_dev != identity[0]:
                         raise ValueError("permission_denied")
-            yield path
+            yield path, handle
 
 
 def native_stamp(handle):
@@ -502,19 +523,20 @@ def file_info(path):
     return stamp(st)
 
 
+def temp_provider_directory(folder):
+    providers = {}
+    if folder == Path(tempfile.gettempdir()):
+        providers[".tmp"] = "user_temp"
+    local = os.environ.get("LOCALAPPDATA")
+    if local and folder == Path(local) / "CrashDumps":
+        providers[".dmp"] = "user_crash_dumps"
+    return providers
+
+
 def temp_provider(path, modified, now):
     if now - modified < 7 * 86400:
         return None
-    if path.parent == Path(tempfile.gettempdir()) and path.suffix.casefold() == ".tmp":
-        return "user_temp"
-    local = os.environ.get("LOCALAPPDATA")
-    if (
-        local
-        and path.parent == Path(local) / "CrashDumps"
-        and path.suffix.casefold() == ".dmp"
-    ):
-        return "user_crash_dumps"
-    return None
+    return temp_provider_directory(path.parent).get(path.suffix.casefold())
 
 
 @contextmanager

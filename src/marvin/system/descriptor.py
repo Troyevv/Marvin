@@ -3,7 +3,7 @@ from marvin.core.contract import Manifest, Permission
 from marvin.core.observations import OUTBOX_SCHEMA, EventKind
 from .contracts import ErrorFacts, FolderGrowthFacts, FreeSpaceDropFacts, HealthFacts, LoadFacts, ResourceFacts, VolumeFacts
 
-INDEX_DATABASE = ("file-index", 1297500473, 1)
+INDEX_DATABASE = ("file-index", 1297500473, 2)
 
 SYSTEM_SCHEMA = (
     0x4D5603,

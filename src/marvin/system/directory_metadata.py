@@ -1,12 +1,12 @@
 """Enumerate a pinned, ACL-readable directory. Never open a file stream for reading."""
 
+from functools import cache
 import os
-from pathlib import Path
 import stat
 import struct
 import time
 
-from .file_scope import is_link, require_normalized_handle, temp_provider
+from .file_scope import is_link, require_normalized_handle, temp_provider_directory
 from .index_store import BY_EXT
 
 
@@ -70,67 +70,80 @@ def link_sizes(scope, token, relative, fid):
             h.Close()
 
 
-def windows(folder):
+# FILE_ID_EXTD_DIR_INFO is aligned to eight bytes; FileName starts at offset 88.
+_HEADER = struct.Struct("<II6qII8x16s")
+_FILETIME_EPOCH = 116444736000000000
+
+
+def _unix_ns(filetime):
+    # FILETIME can describe years outside SQLite's signed nanosecond range.
+    ns = (filetime - _FILETIME_EPOCH) * 100
+    return ns if -(1 << 63) <= ns < (1 << 63) else None
+
+
+def directory_page(raw):
+    pos = 0
+    while len(raw) - pos >= _HEADER.size:
+        following, _, created, _, modified, _, size, allocated, attrs, length, file_id = (
+            _HEADER.unpack_from(raw, pos)
+        )
+        end = pos + _HEADER.size + length
+        if not length or length % 2 or end > len(raw):
+            raise OSError("invalid_directory_record")
+        if following and (
+            following % 8 or pos + following < end or pos + following + _HEADER.size > len(raw)
+        ):
+            raise OSError("invalid_directory_offset")
+        name = bytes(raw[pos + _HEADER.size:end]).decode("utf-16le")
+        # Never use or expose a link target, including junctions and mount points.
+        if name not in {".", ".."} and not attrs & 0x400:
+            yield (
+                name, int.from_bytes(file_id, "little"), bool(attrs & 0x10),
+                size, allocated, _unix_ns(modified), _unix_ns(created),
+                bool(attrs & (0x200 | 0x800)),
+            )
+        if not following:
+            return
+        pos += following
+    raise OSError("invalid_directory_record")
+
+
+@cache
+def _directory_query():
     import ctypes as c
     from ctypes import wintypes as w
-    import win32file
 
-    h = win32file.CreateFile(str(folder), 1, 7, None, 3, 0x02200000, None)
-    try:
-        require_normalized_handle(h, folder)
-        api = c.WinDLL("kernel32", use_last_error=True)
-        buffer = c.create_string_buffer(64 * 1024)
-        mode = 20  # FileIdExtdDirectoryRestartInfo followed by FileIdExtdDirectoryInfo.
-        while api.GetFileInformationByHandleEx(
-            w.HANDLE(int(h)), mode, buffer, len(buffer)
-        ):
-            mode = 19
-            raw, pos = buffer.raw, 0
-            while True:
-                (
-                    following,
-                    _,
-                    created,
-                    _,
-                    modified,
-                    _,
-                    logical,
-                    allocated,
-                    attrs,
-                    length,
-                ) = struct.unpack_from("<II6qII", raw, pos)
-                if length % 2 or pos + 88 + length > len(raw):
-                    raise OSError("invalid_directory_record")
-                name = raw[pos + 88 : pos + 88 + length].decode("utf-16le")
-                fid = int.from_bytes(raw[pos + 72 : pos + 88], "little")
-                if name not in {".", ".."} and not attrs & 0x400:
-                    yield (
-                        name,
-                        fid,
-                        bool(attrs & 0x10),
-                        logical,
-                        allocated,
-                        (modified - 116444736000000000) * 100,
-                        (created - 116444736000000000) * 100,
-                        bool(attrs & (0x200 | 0x800)),
-                    )
-                if not following:
-                    break
-                if following < 88 + length or pos + following + 88 > len(raw):
-                    raise OSError("invalid_directory_offset")
-                pos += following
-        code = c.get_last_error()
-        if code not in (18, 38):  # ERROR_NO_MORE_FILES or ERROR_HANDLE_EOF
-            raise c.WinError(code)
-    finally:
-        h.Close()
+    api = c.WinDLL("kernel32", use_last_error=True).GetFileInformationByHandleEx
+    api.argtypes = [w.HANDLE, c.c_int, w.LPVOID, w.DWORD]
+    api.restype = w.BOOL
+    return api
+
+
+def windows(folder, handle):
+    import ctypes as c
+
+    query = _directory_query()
+    buffer = c.create_string_buffer(64 * 1024)
+    # One pinned LIST_DIRECTORY handle covers both ACL checks and every page.
+    mode = 20  # FileIdExtdDirectoryRestartInfo, then FileIdExtdDirectoryInfo.
+    while query(int(handle), mode, buffer, len(buffer)):
+        mode = 19
+        yield from directory_page(memoryview(buffer).cast("B"))
+    code = c.get_last_error()
+    if mode == 20 and code in (1, 50, 87):
+        # An unsupported information class on a driver/FS. Never replay a
+        # partially emitted listing or reinterpret an ACL denial as unsupported.
+        yield from portable(folder)
+    elif code not in (18, 38):
+        raise c.WinError(code)
 
 
 def portable(folder):
     with os.scandir(folder) as listing:
         for entry in listing:
             try:
-                info = entry.stat(follow_symlinks=False)
+                # Windows DirEntry.stat() returns zero for st_ino/st_dev.
+                info = os.lstat(entry.path) if os.name == "nt" else entry.stat(follow_symlinks=False)
             except FileNotFoundError:
                 continue
             if is_link(info) or not (
@@ -146,24 +159,16 @@ def portable(folder):
                 physical,
                 info.st_mtime_ns,
                 getattr(info, "st_birthtime_ns", None),
-                False,
+                bool(getattr(info, "st_file_attributes", 0) & (0x200 | 0x800)),
             )
 
 
 def records(scope, token, rel, authorize):
-    with scope.pinned(rel, token, directory=True) as folder:
+    with scope.pinned_listing(rel, token) as (folder, handle):
         observed = time.time()
-
-        def entries():
-            if os.name == "nt":
-                try:
-                    yield from windows(folder)
-                    return
-                except OSError as exc:
-                    if exc.winerror not in (1, 50, 87):
-                        raise
-            yield from portable(folder)
-
+        excluded = scope.excluded_children(folder)
+        providers = temp_provider_directory(folder)
+        entries = windows(folder, handle) if handle is not None else portable(folder)
         for k, (
             name,
             fid,
@@ -173,23 +178,26 @@ def records(scope, token, rel, authorize):
             modified,
             created,
             special,
-        ) in enumerate(entries()):
+        ) in enumerate(entries):
             if k % 128 == 0:
                 authorize()
-            path = folder / name
-            if not fid or scope.blocked_child(folder,name):
+            if name.startswith(".") or name.casefold() in scope.reserved_names or os.path.normcase(name) in excluded:
                 continue
+            if not fid:
+                # Some filesystems expose no stable ID. Never label a dropped
+                # directory as fully indexed or deduplicate unrelated files.
+                raise OSError("file_identity_unavailable")
             if special and not directory:
-                allocated = allocated_special(path, fid)
+                allocated = allocated_special(folder / name, fid)
+            _, dot, ext = name.rpartition(".")
+            suffix = (dot + ext).casefold() if dot and ext else ""
             temp = (
                 not directory
-                and temp_provider(path, modified / 1e9, observed) is not None
+                and modified is not None
+                and suffix in providers
+                and observed - modified / 1e9 >= 7 * 86400
             )
-            category = (
-                "Временные файлы"
-                if temp
-                else BY_EXT.get(path.suffix[1:].casefold(), "Прочее")
-            )
+            category = "Временные файлы" if temp else BY_EXT.get(suffix[1:], "Прочее")
             yield (
                 name,
                 str(fid),

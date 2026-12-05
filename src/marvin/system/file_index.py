@@ -1,25 +1,63 @@
 """Incremental, read-only analytics for independently granted directories."""
 
 import asyncio
-from collections import deque
-from contextlib import closing, suppress
-from itertools import islice
+import errno
 import logging
 import os
-from pathlib import Path
 import shutil
-import threading
 import tempfile
+import threading
 import time
+from collections import deque
+from contextlib import suppress
+from itertools import islice
+from pathlib import Path
 
 import pysqlite3 as sql
-from . import index_store as store, ntfs_journal as usn
+
+from . import index_store as store
+from . import ntfs_journal as usn
 from .directory_metadata import link_sizes, records
 from .directory_watch import DirectoryWatch
+from .index_status import snapshot
+from .index_visibility import redact_unreadable_paths
 
-
+COVERAGE_RETRY_SECONDS = 30
 GROWTH_WINDOW = 300
 GROWTH_THRESHOLD = 512 * 1024**2
+
+
+def failure(exc):
+    """Only stable operation categories and numeric codes may leave the worker."""
+    if isinstance(exc, sql.DatabaseError):
+        code = getattr(exc, "sqlite_errorcode", None)
+        primary = (code or 0) & 255
+        return (
+            "error",
+            {5: "sqlite_busy", 6: "sqlite_busy", 13: "sqlite_full"}.get(
+                primary, "sqlite_error"
+            ),
+            code,
+        )
+    code = getattr(exc, "winerror", None)
+    if code is None:
+        code = getattr(exc, "errno", None)
+    if isinstance(exc, PermissionError) or str(exc) == "permission_denied":
+        return "unavailable", "access_denied", code
+    if str(exc) == "stale_target":
+        return "unavailable", "stale_volume", code
+    if isinstance(exc, FileNotFoundError) or (
+        getattr(exc, "winerror", None) in (3, 15, 21, 55, 1167)
+        or getattr(exc, "errno", None) in (errno.ENODEV, errno.ENXIO)
+    ):
+        return "unavailable", "volume_offline", code
+    if str(exc) in ("source_unavailable", "incompatible_file_index"):
+        return "error", str(exc), code
+    return (
+        "error",
+        "filesystem_error" if isinstance(exc, OSError) else "index_worker_error",
+        code,
+    )
 
 
 class FileIndex:
@@ -41,23 +79,36 @@ class FileIndex:
         self.trended = {}
         self.growth_windows = {}
         self.growth_alerts = {}
-        self.error = ""
+        self.error = None
         self.repaired = False
+        self.failures = {}
+        self.retry = {}
+        self.operations = {}
+        self.rate_windows = {}
+        self.completed = {}
+        self.coverage_retry = {}
+        self.lifecycle_lock = threading.Lock()
 
     def start(self):
-        if self.thread is None:
-            self.stopping.clear()
-            self.thread = threading.Thread(
-                target=self.run, name="system-file-index", daemon=True
-            )
-            self.thread.start()
+        with self.lifecycle_lock:
+            if not self.thread or not self.thread.is_alive():
+                self.stopping.clear()
+                self.thread = threading.Thread(
+                    target=self.run, name="system-file-index", daemon=True
+                )
+                self.thread.start()
 
     async def stop(self):
-        if self.thread:
-            self.stopping.set()
-            self.wake.set()
-            await asyncio.to_thread(self.thread.join)
-            self.thread = None
+        with self.lifecycle_lock:
+            thread = self.thread
+            if thread:
+                self.stopping.set()
+                self.wake.set()
+        if thread:
+            await asyncio.to_thread(thread.join)
+            with self.lifecycle_lock:
+                if self.thread is thread:
+                    self.thread = None
 
     def permit(self, token, epoch=None):
         if self.stopping.is_set() or self.module.state != "running":
@@ -70,19 +121,62 @@ class FileIndex:
 
     def report(self, token, hours):
         epoch = self.permit(token)
-        # Reconnects or a different directory at the old mount point must not expose the cache.
-        if not self.database_ready.is_set() and not self.error:
-            return {"state": "waiting"}
-        with self.scope.pinned(".", token, directory=True):
-            result = (
-                store.report(self.path, token, hours)
-                if not self.error
-                else {"state": "unavailable", "error": self.error}
-            )
+        result = {"state": "waiting"}
+        try:
+            if self.database_ready.is_set():
+                result = store.status(self.path, token)
+            if self.error:
+                result.update(self.error)
+            elif self.database_ready.is_set():
+                # Never return cached paths from a different volume, a revoked
+                # grant, a partially pruned tree or a suspended reader.
+                with self.scope.pinned(".", token, directory=True):
+                    failed = self.failures.get(token)
+                    if failed and not result.get("paused"):
+                        result.update(failed)
+                    elif result.get("state") in ("ready", "partial"):
+                        if self.validated.get(token) == epoch:
+                            result = store.report(self.path, token, hours)
+                            # The worker may have committed a different state between reads.
+                            if result["state"] not in ("ready", "partial"):
+                                result = store.status(self.path, token)
+                            else:
+                                result = redact_unreadable_paths(
+                                    self.scope, token, result
+                                )
+                        else:
+                            result.update(state="indexing", stage="attach")
+        except (ValueError, OSError, sql.DatabaseError) as exc:
+            for key in (
+                "files",
+                "temporary_files",
+                "folders",
+                "growth",
+                "categories",
+                "physical",
+                "history",
+                "latest",
+                "file_count",
+                "directory_count",
+                "logical_bytes",
+            ):
+                result.pop(key, None)
+            if not result.get("paused"):
+                state, reason, code = failure(exc)
+                result.update(
+                    state=state,
+                    error=reason,
+                    reason=reason,
+                    system_code=code,
+                    stage="open_index"
+                    if isinstance(exc, sql.DatabaseError)
+                    else "attach",
+                )
         self.permit(token, epoch)
-        if result.get("state") == "ready" and self.validated.get(token) != epoch:
-            result["state"] = "checking"
-        return dict(result, rebuilt_after_damage=self.repaired)
+        retry = self.retry.get(token)
+        if retry and not result.get("paused"):
+            result["retry_at"] = time.time() + max(0, retry[1] - time.monotonic())
+        return snapshot(dict(result, rebuilt_after_damage=self.repaired))
 
     def command(self, token, action):
         epoch = self.permit(token)
@@ -95,52 +189,61 @@ class FileIndex:
     def close_reader(self, token):
         task = self.readers.pop(token, None)
         if task:
-            task[-1].close()
+            with suppress(OSError, ValueError):
+                task[-1].close()
 
     def detach(self, token):
         self.close_reader(token)
         watch = self.opened.pop(token, None)
         if watch:
-            watch.close()
+            with suppress(OSError, ValueError):
+                watch.close()
         self.growth_alerts.pop(token, None)
         self.growth_windows.pop(token, None)
         self.latest.pop(token, None)
         self.trended.pop(token, None)
         self.checked.pop(token, None)
         self.validated.pop(token, None)
+        self.rate_windows.pop(token, None)
+        self.completed.pop(token, None)
+        self.coverage_retry.pop(token, None)
+
+    @staticmethod
+    def change_source(root):
+        if os.name == "nt":
+            from .file_scope import filesystem_errors
+
+            try:
+                with filesystem_errors():
+                    return usn.tail(root), None
+            except (OSError, ValueError):
+                pass
+            try:
+                with filesystem_errors():
+                    return None, DirectoryWatch(root)
+            except (OSError, ValueError):
+                pass
+        return None, None
 
     def attach(self, db, token, root):
         row = db.execute("SELECT * FROM roots WHERE scope=?", (token,)).fetchone()
         if row and row["paused"]:
             return
         with self.scope.pinned(".", token, directory=True):
-            cursor = None
-            if os.name == "nt":
-                from .file_scope import filesystem_errors
-
-                try:
-                    with filesystem_errors():
-                        cursor = usn.tail(root)
-                except (OSError, ValueError):
-                    pass
-            watch = None
-            if cursor is None and os.name == "nt":
-                try:
-                    with filesystem_errors():
-                        watch = DirectoryWatch(root)
-                except (OSError, ValueError):
-                    pass
+            cursor, watch = self.change_source(root)
         mechanism = "usn" if cursor else "directory_changes" if watch else "reconcile"
         self.opened[token] = watch
         # The first pass has a cut before enumeration. Subsequent startups resume
         # that cut only when the journal identity and retained range still agree.
-        if not row:
+        if not row or row["mechanism"] == "pending":
             db.execute(
-                "INSERT INTO roots(scope,mechanism,state,journal,position) VALUES(?,?,?,?,?)",
+                """INSERT INTO roots(scope,mechanism,state,journal,position,stage)
+                   VALUES(?,?,'indexing',?,?,'enumerate') ON CONFLICT(scope) DO UPDATE SET
+                   mechanism=excluded.mechanism,state=excluded.state,journal=excluded.journal,
+                   position=excluded.position,stage=excluded.stage,error=NULL""",
                 (
                     token,
                     mechanism,
-                    "building",
                     str(cursor.journal) if cursor else None,
                     cursor.position if cursor else None,
                 ),
@@ -150,30 +253,38 @@ class FileIndex:
             not cursor
             or row["mechanism"] != mechanism
             or str(cursor.journal) != row["journal"]
+            or row["position"] is None
         ):
-            self.reconcile(db, token, mechanism, cursor)
+            reason = (
+                "journal_changed" if cursor and row["journal"] is not None else None
+            )
+            self.reconcile(db, token, mechanism, cursor, reason)
         else:
             db.execute(
-                "UPDATE roots SET state='checking',error=NULL WHERE scope=?", (token,)
+                "UPDATE roots SET state='indexing',stage='journal',error=NULL,system_code=NULL WHERE scope=?",
+                (token,),
             )
         self.checked[token] = 0
 
-    def reconcile(self, db, token, mechanism, cursor=None):
+    def reconcile(self, db, token, mechanism, cursor=None, reason=None):
         self.growth_alerts.pop(token, None)
         self.growth_windows.pop(token, None)
         self.close_reader(token)
+        self.rate_windows.pop(token, None)
         db.execute(
-            """UPDATE roots SET mechanism=?,state='reconciling',error=NULL,processed=0,skipped=0,
+            """UPDATE roots SET mechanism=?,state='indexing',stage='reconcile',reason=?,system_code=NULL,
+                      error=NULL,entries_per_second=NULL,
                       journal=?,position=? WHERE scope=?""",
             (
                 mechanism,
+                reason,
                 str(cursor.journal) if cursor else None,
                 cursor.position if cursor else None,
                 token,
             ),
         )
-        # Immediately keep previous results available as incomplete. Bounded work
-        # checks unchanged directories too, since an in-place write need not touch the parent mtime.
+        # Previously accumulated counters remain visible while the deep walk
+        # checks in-place writes, which need not change the parent directory mtime.
         store.queue(db, token, ".", True)
 
     def hints(self, db, token, root, row):
@@ -187,7 +298,7 @@ class FileIndex:
                     )
             except usn.Discontinuity:
                 with filesystem_errors():
-                    self.reconcile(db, token, "usn", usn.tail(root))
+                    self.reconcile(db, token, "usn", usn.tail(root), "journal_gap")
                 return False
             except OSError as exc:
                 if getattr(exc, "winerror", None) not in (1, 5, 50, 87, 1178, 1179):
@@ -226,7 +337,7 @@ class FileIndex:
             with filesystem_errors():
                 dirs = watch.changes()
             if dirs is None:
-                self.reconcile(db, token, "directory_changes")
+                self.reconcile(db, token, "directory_changes", reason="watch_gap")
             else:
                 for directory in dirs:
                     # Only enumerate a known, permitted parent. A newly moved-in
@@ -270,23 +381,65 @@ class FileIndex:
             self.growth_alerts[token] = (epoch, delta, max(0.001, now - started))
             self.growth_windows[token] = (started, epoch, True)
 
+    def retry_inaccessible(self, db, token, now):
+        # An I/O error may clear without a journal record. Page over only the
+        # missing directories and back off after each complete unsuccessful round.
+        deadline, attempts, cursor = self.coverage_retry.setdefault(
+            token, (now + COVERAGE_RETRY_SECONDS, 0, "")
+        )
+        if now < deadline:
+            return False
+        page = db.execute(
+            "SELECT path FROM inaccessible WHERE scope=? AND path>? ORDER BY path LIMIT 8",
+            (token, cursor),
+        ).fetchall()
+        for (folder,) in page:
+            store.queue(db, token, folder, True)
+        if len(page) == 8:
+            self.coverage_retry[token] = (now + 2, attempts, page[-1][0])
+        else:
+            attempts = min(5, attempts + 1)
+            self.coverage_retry[token] = (
+                now + min(900, COVERAGE_RETRY_SECONDS * 2**attempts),
+                attempts,
+                "",
+            )
+        return bool(page)
+
     def advance(self, db, token, root, epoch):
         if token not in self.opened:
+            self.operations[token] = "attach"
             self.attach(db, token, root)
         row = db.execute("SELECT * FROM roots WHERE scope=?", (token,)).fetchone()
         if row["paused"]:
             self.detach(token)
             return False
+        self.operations[token] = "prune"
+        if store.drain(db, token):
+            db.execute(
+                "UPDATE roots SET state='indexing',stage='prune',entries_per_second=NULL WHERE scope=?",
+                (token,),
+            )
+            return True
         now = time.monotonic()
         caught = True
-        if now - self.checked.get(token, 0) >= 2:
+        if (
+            token not in self.checked
+            or not self.checked[token]
+            or now - self.checked[token] >= 2
+        ):
+            self.operations[token] = "journal"
             with self.scope.pinned(".", token, directory=True):
                 caught = self.hints(db, token, root, row)
             if caught:
                 self.checked[token] = now
             else:
-                db.execute("UPDATE roots SET state='checking' WHERE scope=?", (token,))
+                db.execute(
+                    "UPDATE roots SET state='indexing',stage='journal' WHERE scope=?",
+                    (token,),
+                )
                 # Drain a bounded directory batch even when the journal has a backlog.
+        self.operations[token] = "enumerate"
         if token not in self.readers:
             work = db.execute(
                 "SELECT path,serial,deep FROM pending WHERE scope=? ORDER BY path LIMIT 1",
@@ -295,20 +448,41 @@ class FileIndex:
             if not work:
                 if not caught:
                     return True
-                if row["state"] != "ready":
+                if row["state"] == "partial" and self.retry_inaccessible(
+                    db, token, now
+                ):
                     db.execute(
-                        "UPDATE roots SET state='ready',updated=?,error=NULL WHERE scope=?",
-                        (time.time(), token),
+                        "UPDATE roots SET state='indexing',stage='reconcile' WHERE scope=?",
+                        (token,),
                     )
+                    return True
+                finished = row["state"] not in ("ready", "partial")
+                if finished:
+                    skipped = db.execute(
+                        "SELECT count(*) FROM inaccessible WHERE scope=?", (token,)
+                    ).fetchone()[0]
+                    db.execute(
+                        """UPDATE roots SET state=?,skipped=?,updated=CASE WHEN ?=0 THEN ?
+                           ELSE updated END,stage='idle',reason=?,error=NULL,system_code=NULL,
+                           entries_per_second=NULL WHERE scope=?""",
+                        (
+                            "partial" if skipped else "ready",
+                            skipped,
+                            skipped,
+                            time.time(),
+                            "inaccessible_directories" if skipped else None,
+                            token,
+                        ),
+                    )
+                    if not skipped:
+                        self.coverage_retry.pop(token, None)
+                    self.completed[token] = now
+                    self.rate_windows.pop(token, None)
                 if row["mechanism"] != "reconcile":
-                    self.growth_sample(db, token, epoch, now, row["state"] != "ready")
+                    self.growth_sample(db, token, epoch, now, finished)
                 hour = int(time.time() // 3600)
                 first = self.trended.get(token) != hour
-                if (
-                    first
-                    or row["state"] != "ready"
-                    or now - self.latest.get(token, 0) >= 60
-                ):
+                if first or finished or now - self.latest.get(token, 0) >= 60:
                     used = db.execute(
                         "SELECT coalesce(sum(bytes),0) FROM totals WHERE scope=?",
                         (token,),
@@ -352,8 +526,7 @@ class FileIndex:
                     self.trended[token] = hour
                 if (
                     row["mechanism"] == "reconcile"
-                    and row["state"] == "ready"
-                    and time.time() - (row["updated"] or 0) > 300
+                    and now - self.completed.get(token, now) > 300
                 ):
                     self.reconcile(db, token, "reconcile")
                 return False
@@ -362,22 +535,42 @@ class FileIndex:
             iterator = records(
                 self.scope, token, folder, lambda: self.permit(token, epoch)
             )
-            self.readers[token] = folder, serial, deep, generation, iterator
-        folder, serial, deep, generation, iterator = self.readers[token]
+            had_children = (
+                db.execute(
+                    "SELECT 1 FROM nodes INDEXED BY children WHERE scope=? AND parent=? LIMIT 1",
+                    (token, folder),
+                ).fetchone()
+                is not None
+            )
+            self.readers[token] = (
+                folder,
+                serial,
+                deep,
+                generation,
+                had_children,
+                iterator,
+            )
+        folder, serial, deep, generation, had_children, iterator = self.readers[token]
         try:
             batch = list(islice(iterator, 256))
-        except (OSError, ValueError):
+        except (OSError, ValueError) as exc:
             self.permit(token, epoch)
             self.close_reader(token)
-            db.execute("UPDATE roots SET skipped=skipped+1 WHERE scope=?", (token,))
             if folder == ".":
                 raise
-            # A formerly visible directory may now forbid listing. Withdraw its rows.
-            for (child,) in db.execute(
-                "SELECT path FROM nodes INDEXED BY children WHERE scope=? AND parent=?",
-                (token, folder),
-            ).fetchall():
-                store.discard(db, token, child, False)
+            if isinstance(exc, FileNotFoundError):
+                store.queue(db, token, str(Path(folder).parent))
+            else:
+                db.execute(
+                    "INSERT OR IGNORE INTO inaccessible(scope,path) VALUES(?,?)",
+                    (token, folder),
+                )
+            db.execute(
+                """UPDATE roots SET state='indexing',stage='prune',
+                          skipped=(SELECT count(*) FROM inaccessible WHERE scope=?) WHERE scope=?""",
+                (token, token),
+            )
+            store.sweep(db, token, folder, None, False)
             db.execute(
                 "DELETE FROM pending WHERE scope=? AND path=? AND serial=?",
                 (token, folder, serial),
@@ -400,50 +593,92 @@ class FileIndex:
         store.update(db, token, folder, batch, generation, deep, historical)
         if len(batch) < 256:
             self.close_reader(token)
-            for (child,) in db.execute(
-                "SELECT path FROM nodes INDEXED BY children WHERE scope=? AND parent=? AND seen!=?",
-                (token, folder, generation),
-            ).fetchall():
-                store.discard(db, token, child, historical)
+            db.execute(
+                "DELETE FROM inaccessible WHERE scope=? AND path=?", (token, folder)
+            )
+            if had_children:
+                store.sweep(db, token, folder, generation, historical)
             db.execute(
                 "DELETE FROM pending WHERE scope=? AND path=? AND serial=?",
                 (token, folder, serial),
             )
-        if row["state"] == "ready":
-            db.execute("UPDATE roots SET state='checking' WHERE scope=?", (token,))
+        start, count = self.rate_windows.get(token, (now, 0))
+        count += len(batch)
+        self.rate_windows[token] = start, count
+        if now - start >= 0.5:
+            db.execute(
+                "UPDATE roots SET entries_per_second=? WHERE scope=?",
+                (count / (now - start), token),
+            )
+            self.rate_windows[token] = now, 0
+        if row["state"] != "indexing" or row["stage"] != "enumerate":
+            db.execute(
+                "UPDATE roots SET state='indexing',stage='enumerate',error=NULL WHERE scope=?",
+                (token,),
+            )
         self.permit(token, epoch)
         return True
 
     def apply_commands(self, db):
         with self.lock:
             commands = list(self.commands)
-            self.commands.clear()
-        for token, epoch, action in commands:
+        # Keep a command in the bounded FIFO until it commits. A busy writer
+        # must not lose an accepted pause; later commands for that scope wait.
+        deferred = set()
+        for command in commands:
+            token, epoch, action = command
+            retry = self.retry.get(token)
+            if token in deferred or (
+                retry
+                and self.failures.get(token, {}).get("stage") == "command"
+                and time.monotonic() < retry[1]
+            ):
+                deferred.add(token)
+                continue
             try:
                 self.permit(token, epoch)
             except ValueError:
+                with self.lock:
+                    self.commands.remove(command)
                 continue
-            root, _ = self.scope.current(token)
-            if not db.execute("SELECT 1 FROM roots WHERE scope=?", (token,)).fetchone():
-                self.attach(db, token, root)
-            self.detach(token)
-            if action in ("pause", "cancel"):
-                db.execute(
-                    "UPDATE roots SET paused=1,state=? WHERE scope=?", (action, token)
-                )
-                if action == "cancel":
-                    db.execute("DELETE FROM pending WHERE scope=?", (token,))
-            else:
-                db.execute(
-                    "UPDATE roots SET paused=0,state='checking' WHERE scope=?", (token,)
-                )
-                if (
-                    action == "reconcile"
-                    or not db.execute(
-                        "SELECT 1 FROM pending WHERE scope=?", (token,)
-                    ).fetchone()
-                ):
-                    store.queue(db, token, ".", True)
+            try:
+                self.detach(token)
+                with db:
+                    # Persist intent even if the disk was unplugged before first use.
+                    db.execute(
+                        """INSERT OR IGNORE INTO roots(scope,mechanism,state)
+                                  VALUES(?,'pending','waiting')""",
+                        (token,),
+                    )
+                    if action in ("pause", "cancel"):
+                        db.execute(
+                            """UPDATE roots SET paused=1,state='paused',stage='idle',reason=?,
+                               error=NULL,system_code=NULL,entries_per_second=NULL WHERE scope=?""",
+                            ("manual_" + action, token),
+                        )
+                        if action == "cancel":
+                            db.execute("DELETE FROM pending WHERE scope=?", (token,))
+                            db.execute(
+                                "UPDATE roots SET journal=NULL WHERE scope=?", (token,)
+                            )
+                    else:
+                        db.execute(
+                            """UPDATE roots SET paused=0,state='indexing',stage='attach',
+                               error=NULL,reason=NULL,system_code=NULL WHERE scope=?""",
+                            (token,),
+                        )
+                        if action == "reconcile":
+                            store.queue(db, token, ".", True)
+                    self.permit(token, epoch)
+                self.failures.pop(token, None)
+                self.retry.pop(token, None)
+                with self.lock:
+                    self.commands.remove(command)
+            except Exception as exc:
+                if self.is_corrupt(exc):
+                    raise
+                self.remember_failure(db, token, "command", exc)
+                deferred.add(token)
 
     @staticmethod
     def is_corrupt(exc):
@@ -465,90 +700,153 @@ class FileIndex:
         self.database_ready.clear()
         self.repaired = True
 
+    def remember_failure(self, db, token, operation, exc):
+        self.detach(token)
+        state, reason, code = failure(exc)
+        # SQLite can itself be locked/full. Keep a diagnostic available to readers
+        # even when its transaction cannot commit; retry from the last commit.
+        details = {
+            "state": state,
+            "stage": operation,
+            "reason": reason,
+            "error": reason,
+            "system_code": code,
+            "entries_per_second": None,
+        }
+        self.failures[token] = details
+        attempts = min(self.retry.get(token, (0, 0))[0] + 1, 7)
+        self.retry[token] = (
+            attempts,
+            time.monotonic() + min(60, 0.5 * 2 ** (attempts - 1)),
+        )
+        try:
+            with db:
+                db.execute(
+                    """INSERT INTO roots(scope,mechanism,state,stage,error,reason,system_code)
+                              VALUES(?,'pending',?,?,?,?,?) ON CONFLICT(scope) DO UPDATE SET
+                              state=excluded.state,stage=excluded.stage,error=excluded.error,
+                              reason=excluded.reason,system_code=excluded.system_code,
+                              entries_per_second=NULL WHERE paused=0""",
+                    (token, state, operation, reason, reason, code),
+                )
+        except sql.DatabaseError as write_error:
+            if self.is_corrupt(write_error):
+                raise
+
+    def service(self, db, token):
+        retry = self.retry.get(token)
+        if retry and retry[1] > time.monotonic():
+            return retry[1] - time.monotonic()
+        try:
+            epoch = self.permit(token)
+            root, _ = self.scope.current(token)
+            if token in self.validated and self.validated[token] != epoch:
+                self.detach(token)
+            with db:
+                deadline = time.monotonic() + 0.045
+                for _ in range(16):
+                    active = self.advance(db, token, root, epoch)
+                    if not active or self.wake.is_set() or time.monotonic() >= deadline:
+                        break
+                self.permit(token, epoch)
+            self.validated[token] = epoch
+            self.failures.pop(token, None)
+            self.retry.pop(token, None)
+            if alert := self.growth_alerts.pop(token, None):
+                self.module.record_folder_growth(token, *alert)
+            if active:
+                return (
+                    0.12
+                    if (self.module.monitor.hardware.get("cpu") or 0) > 85
+                    else 0.008
+                )
+        except Exception as exc:
+            if self.is_corrupt(exc):
+                raise
+            if self.stopping.is_set():
+                return 0
+            operation = self.operations.get(token, "attach")
+            self.remember_failure(db, token, operation, exc)
+            if self.failures[token]["reason"] in ("stale_volume", "volume_offline"):
+                with suppress(ValueError, OSError):
+                    self.permit(token)
+                    if self.scope.reconnect(token):
+                        self.retry.pop(token, None)
+                        return 0
+            return max(0, self.retry[token][1] - time.monotonic())
+        return 2.0
+
     def run(self):
         db = None
-        try:
-            while not self.stopping.is_set():
-                self.wake.clear()
+        crashes = 0
+        while not self.stopping.is_set():
+            self.wake.clear()
+            operation = "open_index"
+            try:
                 grants = self.scope.list()
                 if not db and (grants or self.path.exists()):
-                    try:
-                        db = store.open_index(self.path)
-                        self.database_ready.set()
-                        self.error = ""
-                    except (sql.DatabaseError, ValueError) as exc:
-                        self.error = "file_index_unreadable"
-                        if self.is_corrupt(exc):
-                            self.quarantine()
-                            continue
+                    db = store.open_index(self.path)
+                    self.database_ready.set()
+                    self.error = None
                 delay = 2.0
                 if db:
+                    operation = "command"
                     tokens = {r["id"] for r in grants}
-                    with db:
-                        for (token,) in db.execute(
-                            "SELECT scope FROM roots"
-                        ).fetchall():
-                            if token not in tokens:
-                                self.detach(token)
-                                store.revoke(db, token)
-                        self.apply_commands(db)
+                    self.apply_commands(db)
+                    retired = [
+                        r[0]
+                        for r in db.execute("SELECT scope FROM roots")
+                        if r[0] not in tokens
+                    ]
+                    for token in retired:
+                        self.detach(token)
+                        self.failures.pop(token, None)
+                        self.retry.pop(token, None)
+                        self.operations.pop(token, None)
+                    if retired:
+                        # Historical rows cannot authorize a read. Amortize erasure
+                        # across ticks so surviving scopes and pause stay responsive.
+                        with db:
+                            store.revoke(db, retired[0])
+                        delay = 0.008
                     for token in tokens:
-                        try:
-                            epoch = self.permit(token)
-                            root, _ = self.scope.current(token)
-                            with db:
-                                deadline = time.monotonic() + 0.045
-                                for _ in range(16):
-                                    active = self.advance(db, token, root, epoch)
-                                    if (
-                                        not active
-                                        or self.wake.is_set()
-                                        or time.monotonic() >= deadline
-                                    ):
-                                        break
-                                self.permit(token, epoch)
-                            if alert := self.growth_alerts.pop(token, None):
-                                self.module.record_folder_growth(token, *alert)
-                            self.validated[token] = epoch
-                            if active:
-                                delay = (
-                                    0.12
-                                    if (self.module.monitor.hardware.get("cpu") or 0)
-                                    > 85
-                                    else 0.008
-                                )
-                        except (OSError, ValueError, sql.DatabaseError) as exc:
-                            self.detach(token)
-                            if isinstance(exc, (ValueError, OSError)):
-                                with suppress(ValueError, OSError):
-                                    self.permit(token)
-                                    if self.scope.reconnect(token):
-                                        continue
-                            if self.is_corrupt(exc):
-                                db.close()
-                                db = None
-                                self.quarantine()
-                                break
-                            if not self.stopping.is_set():
-                                with db:
-                                    db.execute(
-                                        "UPDATE roots SET state='unavailable',error=? WHERE scope=? AND state!='unavailable'",
-                                        (
-                                            "storage_limit"
-                                            if isinstance(exc, sql.DatabaseError)
-                                            else "access_or_volume_unavailable",
-                                            token,
-                                        ),
-                                    )
-                self.wake.wait(delay)
-        except Exception as exc:
-            self.error = "file_index_unavailable"
-            logging.getLogger(__name__).warning(
-                "File index stopped: %s", type(exc).__name__
-            )
-        finally:
-            for token in list(self.opened):
-                self.detach(token)
-            self.database_ready.clear()
-            if db:
-                db.close()
+                        if self.stopping.is_set():
+                            break
+                        operation = self.operations.get(token, "attach")
+                        delay = min(delay, self.service(db, token))
+                        if self.wake.is_set():
+                            break
+                crashes = 0
+            except Exception as exc:  # noqa: BLE001 - restart the worker after internal failures.
+                for token in list(self.opened):
+                    self.detach(token)
+                self.database_ready.clear()
+                if db:
+                    db.close()
+                    db = None
+                state, reason, code = failure(exc)
+                self.error = {
+                    "state": state,
+                    "stage": operation,
+                    "error": reason,
+                    "reason": reason,
+                    "system_code": code,
+                }
+                if self.is_corrupt(exc):
+                    try:
+                        self.quarantine()
+                    except OSError as backup_error:
+                        logging.getLogger(__name__).warning(
+                            "Cannot quarantine index: %s", type(backup_error).__name__
+                        )
+                logging.getLogger(__name__).warning(
+                    "Index worker retry after %s", type(exc).__name__
+                )
+                crashes = min(crashes + 1, 7)
+                delay = min(60, 0.5 * 2 ** (crashes - 1))
+            self.wake.wait(max(0, delay))
+        for token in list(self.opened):
+            self.detach(token)
+        self.database_ready.clear()
+        if db:
+            db.close()
