@@ -3,6 +3,8 @@
 import time
 from datetime import datetime
 
+from .flight_state import FlightState
+
 
 class Gameplay:
     def __init__(self, panel):
@@ -21,6 +23,8 @@ class Gameplay:
     def clear(self):
         self.generation += 1
         self.pending.clear()
+        if isinstance(getattr(self.panel, "flight", None), FlightState):
+            self.panel.flight.disconnect()
         if self.panel.notification.property("isGame"):
             self.panel.notification.hide()
 
@@ -53,6 +57,8 @@ class Gameplay:
         generation, offsets = self.generation, self.offsets[:]
 
         def accept(result):
+            if generation != self.generation:
+                return  # A retired request cannot replace a newer context.
             if result["reset"]:
                 self.clear()
                 if self.context != result["context"]:
@@ -62,6 +68,8 @@ class Gameplay:
                     p.gameplayChanged.emit()
             self.revision, self.context = result["revision"], result["context"]
             self.checked_ms = result.get("checked_ms", 0)
+            if isinstance(getattr(p, "flight", None), FlightState):
+                p.flight.accept(result.get("flight"))
             if dashboard and self.offsets == offsets:
                 self.last_dashboard = t
                 value = result.get("dashboard", {})
@@ -98,6 +106,12 @@ class Gameplay:
             return False
 
     def enqueue(self, cards):
+        if isinstance(getattr(self.panel, "flight", None), FlightState):
+            self.panel.flight.admit(
+                [card for card in cards if self.eligible(card)],
+                duration=self.panel.prefs.gameplaySeconds,
+            )
+            return
         for card in sorted(cards, key=lambda x: x["revision"]):
             if not self.eligible(card) or any(
                 row["id"] == card["id"] for row in self.pending
@@ -141,6 +155,10 @@ class Gameplay:
 
     def show_next(self):
         p = self.panel
+        if isinstance(getattr(p, "flight", None), FlightState):
+            if p.flight_host:
+                p.flight_host.update()
+            return
         if p.notification.isVisible():
             return
         while self.pending:

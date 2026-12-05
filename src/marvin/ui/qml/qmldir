@@ -1,2 +1,4 @@
 singleton Theme 1.0 Theme.qml
 singleton IdentityAudio 1.0 IdentityAudio.qml
+
+singleton FlightTheme 1.0 FlightTheme.qml

@@ -1,8 +1,10 @@
 from marvin.core.contract import Manifest, Permission
+from marvin.core.observations import EventKind, Facts
 
 from .projection_schema import MIGRATION as GAME_PROJECTIONS
 from .query_schema import MIGRATION as GAME_QUERIES
 from .schema import MIGRATION
+from .session_events import MIGRATION as SESSION_EVENTS
 
 SCHEMA = (
     0x4D5602,
@@ -13,21 +15,24 @@ SCHEMA = (
         MIGRATION,
         GAME_PROJECTIONS,
         GAME_QUERIES,
+        SESSION_EVENTS,
     ),
 )
 
 DESCRIPTOR = Manifest(
     "edgpt",
-    4,
+    5,
     (
         "journal_source_health",
         "journal_ingest",
         "game_projections",
         "game_queries",
         "commander_knowledge",
+        "session_events",
     ),
     schema=SCHEMA,
     provider="marvin.edgpt.module",
+    event_kinds=(EventKind("edgpt.session", "games", "edgpt_game", ("entered", "cleared"), Facts),),
     permissions=(
         Permission("edgpt_read", "Чтение состояния источника EDGPT", "read"),
         Permission("edgpt_game", "Чтение игровых данных и отчётов EDGPT", "read"),

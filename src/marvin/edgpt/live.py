@@ -5,6 +5,7 @@ import json
 import os
 from datetime import UTC, datetime
 
+from .flight_state import empty_flight, fit_reply, snapshot, stale_plan
 from .live_cards import (
     Card,
     Instrument,
@@ -160,19 +161,6 @@ def warning(db, base, c, threshold):
         [fact("Остаток", number(val, " т") if fuel else number(val * 100, "%"))],
         priority=3,
         instrument=hud,
-    )
-
-
-def stale_plan(db, seq):
-    row = db.execute(
-        """SELECT s.status,s.latest,o.kind FROM observations o LEFT JOIN sidecars s
-            ON s.source=o.source AND s.name=o.filename WHERE o.seq=?""",
-        (seq,),
-    ).fetchone()
-    return bool(
-        row
-        and row["kind"] == "snapshot"
-        and (row["status"] != "ok" or row["latest"] != seq)
     )
 
 
@@ -362,6 +350,7 @@ class Cockpit:
             "context": "",
             "cards": [],
             "reset": True,
+            "flight": empty_flight("module_unavailable"),
         }
         if not self.module.store:
             return result
@@ -374,6 +363,7 @@ class Cockpit:
                 (c["active"], directory),
             ).fetchone()
             result["revision"] = c["revision"]
+            result["flight"] = snapshot(self.module, db, c, session, directory)
             if not session:
                 return result
             scope = session["scope"]
@@ -402,7 +392,7 @@ class Cockpit:
                 or cmd.after < 0
                 or cmd.after >= c["revision"]
             ):
-                return result
+                return fit_reply(result)
             floor = max(cmd.after, c["replay_revision"])
             rows = db.execute(
                 game.change_select()
@@ -430,7 +420,7 @@ class Cockpit:
                 # The overlay reads instrument data. Full evidence remains on history pages.
                 for card in result["cards"]:
                     card["facts"] = []
-            return result
+            return fit_reply(result)
 
     def dashboard(self, db, base, session, cmd, now, control):
         rows = db.execute(

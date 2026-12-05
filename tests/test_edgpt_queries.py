@@ -537,10 +537,15 @@ class PublicQueries(unittest.IsolatedAsyncioTestCase):
                 load(fake, folder / "logs")
             finally:
                 old.close()
+        database = folder / "edgpt.sqlite"
+        original = database.read_bytes()
         result = await asyncio.to_thread(
-            verify_copy, folder / "edgpt.sqlite", folder / "logs"
+            verify_copy, database, folder / "logs"
         )
-        self.assertEqual((result["original_schema"], result["copy_schema"]), (3, 4))
+        self.assertEqual((result["original_schema"], result["copy_schema"]), (3, len(migrations)))
+        self.assertEqual(database.read_bytes(), original)
+        self.assertTrue(result["replay_equal"])
+        self.assertEqual(result["duplicate_positions"], 0)
         directory = self.module.source.parent
         shutil.copy(directory / "Journal.test.log", directory / "Journal.copy.log")
         collector = Collector(self.module.store, directory)

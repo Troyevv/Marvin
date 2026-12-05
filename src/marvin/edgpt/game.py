@@ -648,7 +648,7 @@ class GameData:
         return page
 
     def session_observations(self, after_revision=0, limit=100):
-        """Provider payloads for Observation v1 (#58), before binding to the merged runtime sink."""
+        """Session boundary payloads; runtime admission lives in session_events."""
         page = self.changes(after_revision, limit, significant_only=True)
         observations = []
         for change in page.pop("changes"):
@@ -677,7 +677,9 @@ class GameData:
                     "kind": "edgpt.session",
                     "source_event_id": "journal." + source["prefix_hash"].lower(),
                     "subject_id": hashlib.sha256(subject.encode()).hexdigest(),
-                    "position": source["position"],
+                    # A session has one start and one close. Byte offsets reset
+                    # at Continued and must not be used as its watermark.
+                    "position": 0 if action == "LoadGame" else 1,
                     "historical": not change["live_eligible"],
                     "transition": "entered" if action == "LoadGame" else "cleared",
                     "observed_at": observed.isoformat(),

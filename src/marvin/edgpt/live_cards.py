@@ -91,10 +91,15 @@ class Card:
         return {**asdict(self), "category_name": LABELS[self.category]}
 
     def wire(self, change):
+        semantic_key = change["id"] + "/" + self.category
         return {
             **self.view(),
             "version": 1,
-            "id": change["id"] + "/" + self.category,
+            "id": semantic_key,
+            "semantic_key": semantic_key,
+            # Keep the legacy priority contract. P0 is reserved for a proven
+            # immediate risk; the existing configurable fuel/hull threshold is P1.
+            "level": 1 if self.priority >= 3 else 2 if self.priority == 2 else 3,
             "scope": change["scope"],
             "session": change["session"],
             "revision": change["revision"],

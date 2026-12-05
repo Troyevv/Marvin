@@ -69,6 +69,204 @@ class Flight(unittest.TestCase):
         )
         return reply
 
+    @staticmethod
+    def route_stops(size=8):
+        return [
+            {"StarSystem": chr(65 + i) if i < 26 else f"System {i}",
+             "SystemAddress": i + 1, "StarPos": [i * 3, (i % 4) * 2, i / 2],
+             "StarClass": "K" if i % 2 else "M"}
+            for i in range(size)
+        ]
+
+    def test_flight_snapshot_restores_route_without_replaying_notifications(self):
+        stops = self.route_stops()
+        self.append(("NavRoute", {"Route": stops}))
+        original = self.page(dashboard=False)
+        flight = original["flight"]
+        self.assertTrue(flight["active"])
+        self.assertEqual(flight["status"], "current")
+        self.assertEqual(flight["route"]["remaining_jumps"], 7)
+        self.assertEqual(flight["primary"]["instrument"]["value"], "7")
+        self.assertEqual(flight["primary"]["instrument"]["unit"], "прыжков")
+        self.assertEqual(flight["primary"]["level"], 2)
+        self.assertEqual(flight["route"]["next_system"], "B")
+        restored = self.page(after=-1, context="", dashboard=False)
+        self.assertFalse(restored["cards"])
+        self.assertEqual(restored["flight"], flight)
+        self.clock += timedelta(minutes=5)
+        later = self.page(dashboard=False)["flight"]
+        self.assertEqual(later["revision"], flight["revision"])
+        self.assertEqual(later["source_time"], flight["source_time"])
+        self.assertEqual(later["observed_at"], flight["observed_at"])
+        self.append(("MaterialCollected", {"Name": "iron", "Count": 1}))
+        unrelated = self.page(dashboard=False)["flight"]
+        self.assertGreater(unrelated["data_revision"], flight["data_revision"])
+        self.assertEqual(unrelated["revision"], flight["revision"])
+        rebuild(self.store)
+        replay = self.page(after=-1, context="", dashboard=False)
+        self.assertFalse(replay["cards"])
+        self.assertEqual(replay["flight"]["revision"], flight["revision"])
+
+    def test_flight_progress_and_map_frame_use_confirmed_full_route(self):
+        stops = self.route_stops(12)
+        self.append(("NavRoute", {"Route": stops}))
+        first = self.page()["flight"]
+        points = {n["key"]: (n["x"], n["y"]) for n in first["route"]["nodes"]}
+        self.append(("StartJump", {**stops[1], "JumpType": "Hyperspace"}))
+        intent = self.page()["flight"]
+        self.assertEqual(intent["revision"], first["revision"])
+        self.assertEqual(intent["route"]["remaining_jumps"], 11)
+        self.append(("FSDJump", {**stops[1], "JumpDist": 4}))
+        second = self.page()["flight"]
+        self.assertEqual(second["route"]["remaining_jumps"], 10)
+        self.assertEqual(second["route"]["jump_index"], 1)
+        self.assertEqual(second["route"]["source_time"], first["route"]["source_time"])
+        self.assertNotEqual(second["route"]["progress_time"], first["route"]["progress_time"])
+        self.assertEqual(second["route"]["geometry_revision"], first["route"]["geometry_revision"])
+        for node in second["route"]["nodes"]:
+            self.assertEqual((node["x"], node["y"]), points[node["key"]])
+        for node in second["primary"]["instrument"]["nodes"]:
+            self.assertEqual((node["x"], node["y"]), points[node["key"]])
+        self.assertEqual([n["index"] for n in second["route"]["nodes"] if n["current"]], [1])
+        self.assertEqual([n["index"] for n in second["route"]["nodes"] if n["next"]], [2])
+        # A replacement is a different subject, including its selected node keys.
+        self.append(("NavRoute", {"Route": stops[1:]}))
+        replacement = self.page()["flight"]
+        self.assertNotEqual(replacement["route"]["revision"], first["route"]["revision"])
+        self.assertTrue(set(points).isdisjoint(n["key"] for n in replacement["route"]["nodes"]))
+
+    def test_flight_missing_coordinates_are_schematic_and_unknown_is_not_zero(self):
+        stops = [{"StarSystem": "Elsewhere", "SystemAddress": 99},
+                 {"StarSystem": "B", "SystemAddress": 2}]
+        self.append(("NavRoute", {"Route": stops}))
+        flight = self.page()["flight"]
+        self.assertEqual(flight["route"]["map_mode"], "schematic")
+        self.assertIsNone(flight["route"]["remaining_jumps"])
+        self.assertEqual(flight["primary"]["instrument"]["value"], "—")
+        self.assertEqual(flight["route"]["reason_text"], "Начало маршрута не подтверждено")
+        self.assertTrue(all(n["state"] == "unconfirmed" for n in flight["route"]["nodes"]))
+        self.assertTrue(all(n["leg_ly"] is None for n in flight["route"]["nodes"]))
+        self.append(("NavRoute", {"Route": self.route_stops(2)}),
+                    ("FSDJump", {**self.route_stops(2)[1], "JumpDist": 4}))
+        arrived = self.page()["flight"]
+        self.assertEqual(arrived["route"]["remaining_jumps"], 0)
+        self.assertEqual(arrived["primary"]["instrument"]["value"], "0")
+        self.assertEqual(arrived["route"]["status"], "arrived")
+
+    def test_flight_game_and_source_health_fail_closed_but_keep_dated_command(self):
+        self.append(("NavRoute", {"Route": self.route_stops()}))
+        first = self.page()["flight"]
+        for field, value, reason in (("game_running", None, "game_unknown"),
+                                     ("game_running", False, "game_stopped"),
+                                     ("available", False, "source_unavailable"),
+                                     ("available", None, "source_unknown"),
+                                     ("state", "stopped", "module_stopped")):
+            previous = getattr(self.module, field)
+            setattr(self.module, field, value)
+            view = self.page()["flight"]
+            self.assertFalse(view["active"])
+            self.assertEqual(view["status"], "last_known")
+            self.assertEqual(view["reason"], reason)
+            self.assertIsNone(view["primary"])
+            self.assertEqual(view["route"], first["route"])
+            setattr(self.module, field, previous)
+        self.module.game.game_started = self.clock.timestamp() + 60
+        self.assertEqual(self.page()["flight"]["reason"], "session_mismatch")
+        self.module.game.game_started = None
+        self.append(("Shutdown", {}))
+        self.assertEqual(self.page()["flight"]["reason"], "session_closed")
+
+    def test_flight_scope_and_absent_route_never_reuse_previous_subject(self):
+        quiet = self.page()["flight"]
+        self.assertTrue(quiet["active"])
+        self.assertIsNone(quiet["route"])
+        self.assertIsNone(quiet["primary"])
+        self.append(("NavRoute", {"Route": self.route_stops()}))
+        first = self.page()["flight"]
+        self.append(("NewCommander", {"FID": "F-OTHER", "Name": "Other"}),
+                    ("LoadGame", {"FID": "F-OTHER", "Commander": "Other", "ShipID": 19}))
+        other = self.page()["flight"]
+        self.assertNotEqual(other["context"], first["context"])
+        self.assertIsNone(other["route"])
+        self.assertIsNone(other["primary"])
+        self.assertEqual(other["commander"], "Other")
+        self.module.source = self.logs.parent / "other" / "Status.json"
+        absent = self.page()["flight"]
+        self.assertEqual(absent["status"], "no_session")
+        self.assertIsNone(absent["scope"])
+        self.assertIsNone(absent["route"])
+
+    def test_flight_projection_lag_and_unavailable_module_are_explicit(self):
+        self.append(("NavRoute", {"Route": self.route_stops()}))
+        before = self.page()["flight"]
+        with self.file.open("a", encoding="utf-8") as out:
+            out.write(json.dumps({"timestamp": self.clock.isoformat(), "event": "MaterialCollected",
+                                  "Name": "iron", "Count": 1}) + "\n")
+        while self.collector.tick(0):
+            pass
+        lag = self.page()["flight"]
+        self.assertFalse(lag["active"])
+        self.assertEqual(lag["reason"], "projection_pending")
+        self.assertEqual(lag["data_revision"], before["data_revision"])
+        self.scan()
+        self.assertTrue(self.page()["flight"]["active"])
+        self.module.store = None
+        missing = self.page()["flight"]
+        self.assertEqual(missing["status"], "unavailable")
+        self.assertIsNone(missing["route"])
+
+    def test_flight_journal_count_does_not_fabricate_geometry_or_next_leg(self):
+        self.append(("NavRoute", {}),
+                    ("FSDTarget", {"Name": "B", "SystemAddress": 2, "RemainingJumpsInRoute": 2}))
+        first = self.page()["flight"]
+        self.assertEqual(first["route"]["remaining_jumps"], 2)
+        self.assertEqual(first["route"]["reason"], "missing_route_geometry")
+        self.assertFalse(first["route"]["nodes"])
+        self.append(("StartJump", {"StarSystem": "B", "SystemAddress": 2, "JumpType": "Hyperspace"}),
+                    ("FSDTarget", {"Name": "C", "SystemAddress": 3, "RemainingJumpsInRoute": 1}))
+        in_jump = self.page()["flight"]
+        self.assertEqual(in_jump["route"]["remaining_jumps"], 2)
+        self.assertIsNone(in_jump["route"]["next_system"])
+
+    def test_flight_stale_route_keeps_evidence_without_current_jump_claim(self):
+        side = self.logs / "NavRoute.json"
+        stamp = (self.clock + timedelta(seconds=1)).isoformat()
+        side.write_text(json.dumps({"timestamp": stamp, "event": "NavRoute",
+                                    "Route": self.route_stops()}), encoding="utf-8")
+        self.collector.last_sidecars = float("-inf")
+        self.append(("NavRoute", {}))
+        before = self.page()["flight"]
+        # A partial sidecar write makes the existing plan unavailable without
+        # creating a replacement observation or reattributing old coordinates.
+        side.write_text('{"timestamp":', encoding="utf-8")
+        self.collector.last_sidecars = float("-inf")
+        self.scan()
+        stale = self.page()["flight"]
+        self.assertEqual(stale["route"]["status"], "stale_plan")
+        self.assertIsNone(stale["route"]["remaining_jumps"])
+        self.assertEqual(stale["primary"]["instrument"]["value"], "—")
+        self.assertEqual(stale["route"]["source_time"], before["route"]["source_time"])
+        self.assertFalse(any(n["current"] or n["next"] for n in stale["route"]["nodes"]))
+
+    def test_flight_overview_is_bounded_and_cannot_displace_risk(self):
+        from marvin.core.ipc import REPLY_LIMIT, Reply
+
+        stops = self.route_stops(2000)
+        self.append(("NavRoute", {"Route": stops}),
+                    ("FSDJump", {**stops[1], "JumpDist": 4, "FuelLevel": 1}),
+                    *(("MissionAccepted", {"MissionID": i, "LocalisedName": "Задание " * 40,
+                                            "DestinationSystem": "Система " * 30,
+                                            "Reward": 123456789}) for i in range(20)))
+        result = self.page()
+        route = result["flight"]["route"]
+        self.assertTrue(route["truncated"])
+        self.assertEqual(route["node_count"], 2000)
+        self.assertLessEqual(route["returned_count"], 96)
+        self.assertEqual(route["returned_count"], len(route["nodes"]))
+        self.assertTrue({0, 1, 2, 1999} <= {n["index"] for n in route["nodes"]})
+        self.assertTrue(any(c["category"] == "warnings" and c["level"] == 1 for c in result["cards"]))
+        self.assertLess(len(Reply(version=1, id="a" * 32, result=result).model_dump_json().encode()), REPLY_LIMIT)
+
     def test_pirates_parallel_cargo_and_lifecycle(self):
         for mission in (7, 8):
             self.append(

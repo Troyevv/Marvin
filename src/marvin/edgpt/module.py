@@ -23,7 +23,7 @@ class EDGPT(Module):
         register_edgpt(gateway, self)
         register(gateway, self)
 
-    def __init__(self, store, bus, source, interval=1, jobs=None):
+    def __init__(self, store, bus, source, interval=1, jobs=None, probe=None):
         super().__init__(
             DESCRIPTOR, {"interval": interval}
         )
@@ -41,6 +41,10 @@ class EDGPT(Module):
         self.reported = False
         self.last_report = 0
         self.next_scan = 0
+        self.probe = probe
+        from .session_events import SessionEvents
+        self.session_events = SessionEvents(store, self.session_authority) if store else None
+        self.session_delivery = {"counts": {}, "error": None}
 
     def read_sources(self):
         # The collector publishes a new immutable metrics snapshot after each completed read.
@@ -52,8 +56,14 @@ class EDGPT(Module):
             raise ValueError("source_unavailable")
         return Notebook(self.store).search({"text": text or None}, archived, cursor, 20)
 
-    def observe(self):
-        if os.name == "nt" and time.monotonic() - self.game_checked > 30:
+    def session_authority(self):
+        if self.probe is None:
+            raise ValueError("permission_denied")
+        self.probe.check("edgpt_game")
+        return self.probe.access.grant_identity("edgpt_game")
+
+    def observe_game(self, force=False):
+        if os.name == "nt" and (force or time.monotonic() - self.game_checked > 30):
             self.game_checked = time.monotonic()
             try:
                 games = [p for p in psutil.process_iter(["name"])
@@ -62,17 +72,33 @@ class EDGPT(Module):
                 self.game_running = bool(games)
             except psutil.Error:
                 self.game.game_started = self.game_running = None
+
+    def observe(self):
+        self.observe_game()
         if self.collector is None:
             from marvin.edgpt.collector import Collector
             self.collector = Collector(self.store, self.source.parent)
             self.next_scan = 0
         c = self.collector
+        watch_since = c.watch_since
         more = False
         if c.iteration is not None or time.monotonic() >= self.next_scan:
             more = c.tick(self.settings["interval"])
             if not more:
                 self.next_scan = time.monotonic() + self.settings["interval"]
         projecting = self.store.run(advance)
+        staged = self.session_events.stage(watch_since=watch_since)
+        if staged["fresh_login"]:
+            # Local game freshness cannot depend on external Dot permissions.
+            # A valid new login bypasses the cached negative even when its
+            # notification is terminally denied by the source grant.
+            self.observe_game(force=True)
+        if not staged["more"]:
+            self.session_events.drain(
+                self.publish_observation, source=c.source, game_running=self.game_running,
+                game_started=self.game.game_started, force=bool(staged["queued"]),
+            )
+        self.session_delivery = self.session_events.health()
         if (not more and not projecting) or time.monotonic() - self.last_report >= 0.5:
             metrics = self.store.run(c.metrics)
             metrics["projection_revision"] = self.store.run(lambda db: db.execute(
@@ -92,7 +118,7 @@ class EDGPT(Module):
             self.available, self.revision, self.last_observation = c.status_health
             self.metrics = metrics
             self.last_report = time.monotonic()
-        return more or projecting
+        return more or projecting or staged["more"]
 
     async def collect(self):
         while not self.stopping.is_set():
@@ -141,6 +167,8 @@ class EDGPT(Module):
             raise RuntimeError("storage_unavailable")
         if self.task is None:
             await super().start()
+            from .session_events import SessionEvents
+            self.session_events = SessionEvents(self.store, self.session_authority)
             self.stopping = asyncio.Event()
             self.task = asyncio.create_task(self.collect())
 
@@ -211,6 +239,7 @@ class EDGPT(Module):
             **self.telemetry(),
             "game_running": self.game_running if self.state == "running" else None,
             "revision": self.revision,
+            "session_events": self.session_delivery,
         }
 
 
@@ -245,7 +274,7 @@ class EDGPT(Module):
 
 
 def build(context):
-    module = EDGPT(context.stores.get("edgpt"), context.bus, journal_directory(), jobs=context.jobs)
+    module = EDGPT(context.stores.get("edgpt"), context.bus, journal_directory(), jobs=context.jobs, probe=context.probe)
     if context.jobs and context.probe:
         from .reports import Reports
         module.reports = Reports(module, context.probe)
