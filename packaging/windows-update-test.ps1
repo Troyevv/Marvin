@@ -60,13 +60,10 @@ $env:USERPROFILE = [Environment]::ExpandEnvironmentVariables($hive.ProfileImageP
 $profilePath = [IO.Path]::GetFullPath($env:USERPROFILE)
 $env:LOCALAPPDATA = Join-Path $profilePath 'AppData\Local'
 $env:APPDATA = Join-Path $profilePath 'AppData\Roaming'
-$programs = [Environment]::GetFolderPath('Programs', 'DoNotVerify')
-if ([Environment]::GetFolderPath('UserProfile') -ne $profilePath -or
-    [Environment]::GetFolderPath('LocalApplicationData') -ne $env:LOCALAPPDATA -or
-    [Environment]::GetFolderPath('ApplicationData') -ne $env:APPDATA -or
-    !$programs.StartsWith($profilePath + '\', [StringComparison]::OrdinalIgnoreCase)) {
-    throw 'Windows known folders do not belong to the disposable profile'
-}
+# A fresh secondary logon need not have materialized the Start menu or
+# roaming folders. The cycle checks the real local known folder in its new
+# process and exercises the installed shortcut after Setup creates it.
+[IO.Directory]::CreateDirectory($env:APPDATA) | Out-Null
 $env:TEMP = $env:TMP = Join-Path $env:LOCALAPPDATA 'Temp'
 [IO.Directory]::CreateDirectory($env:TEMP) | Out-Null
 $env:MARVIN_QA_RELEASES = $Packages
