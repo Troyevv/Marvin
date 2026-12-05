@@ -1,9 +1,22 @@
 # CI only: exercise the packaged runtime on a disposable, non-administrator account.
-param([Parameter(Mandatory)][string]$Python, [switch]$VolumeScan)
+param([Parameter(Mandatory)][string]$Python, [switch]$VolumeScan, [switch]$MillionIndex)
+if ($MillionIndex -and ($VolumeScan -or !$env:MARVIN_INDEX_BASELINE_SRC)) {
+    throw 'Paired million-file testing requires a PR baseline and the disposable VHDX scenario'
+}
 $ErrorActionPreference = 'Stop'
 $work = Join-Path $env:RUNNER_TEMP ('r31-' + [guid]::NewGuid().ToString('N'))
 New-Item -Type Directory $work | Out-Null
 Copy-Item tests/test_system_diagnostics.py, tests/test_system_files.py, tests/test_system_lifecycle.py, tests/test_system_journal.py, tests/test_system_index.py, tests/test_system_scan_cost.py $work
+Copy-Item tests/index_cost95.py, tests/test_index_worker_recovery95.py, tests/test_index_storage95.py, tests/test_system_index_status.py $work
+Copy-Item tests/index_status_capture.py, tests/system_scan_panel.py, tests/control_center_capture.py, tests/test_operations.py $work
+$baseDir = $null
+if (!$VolumeScan -and $env:MARVIN_INDEX_BASELINE_SRC) {
+    # A different account runs the actual benchmark. Copy only the immutable source
+    # package, outside the writable test output and outside the installed runtime.
+    $baseDir = Join-Path $env:RUNNER_TEMP ('index95-base-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory $baseDir | Out-Null
+    Copy-Item (Join-Path $env:MARVIN_INDEX_BASELINE_SRC 'marvin') $baseDir -Recurse
+}
 $aliasRoot = Join-Path ([IO.Path]::GetPathRoot($env:SystemRoot)) ('marvin-r32-fixture-' + [guid]::NewGuid().ToString('N'))
 New-Item -Type Directory $aliasRoot | Out-Null
 $pattern = 'test_system*.py'
@@ -17,12 +30,13 @@ if ($VolumeScan) {
 # Formatting is restricted to the disk returned for this newly created VHDX.
 $image = Join-Path $env:RUNNER_TEMP ('journal-' + [guid]::NewGuid().ToString('N') + '.vhdx')
 $diskpart = Join-Path $work 'attach.txt'
-@("create vdisk file=`"$image`" maximum=320 type=expandable", "attach vdisk") | Set-Content $diskpart -Encoding ascii
+$sizeMiB = if ($MillionIndex) { 3072 } else { 320 }
+@("create vdisk file=`"$image`" maximum=$sizeMiB type=expandable", "attach vdisk") | Set-Content $diskpart -Encoding ascii
 & diskpart.exe /s $diskpart | Out-Null
 if ($LASTEXITCODE) { throw 'Isolated VHDX attach failed' }
 $disk = Get-DiskImage -ImagePath $image | Get-Disk
 if (!$disk -or $disk.IsBoot -or $disk.IsSystem -or $disk.PartitionStyle -ne 'RAW' -or
-    $disk.Size -gt 340MB -or $disk.Size -lt 310MB) { throw 'Unexpected scratch disk' }
+    $disk.Size -lt ($sizeMiB * 1MB) -or $disk.Size -gt (($sizeMiB + 1) * 1MB)) { throw 'Unexpected scratch disk' }
 Initialize-Disk -InputObject $disk -PartitionStyle GPT
 $part = New-Partition -DiskNumber $disk.Number -UseMaximumSize -AssignDriveLetter
 $volume = Format-Volume -Partition $part -FileSystem NTFS -NewFileSystemLabel 'Marvin journal QA' -Confirm:$false
@@ -33,22 +47,44 @@ if ($LASTEXITCODE) { throw 'Scratch journal setup failed' }
 $journalRoot = New-Item -ItemType Directory -Path (Join-Path ($drive + '\') 'permitted')
 $log = Join-Path $work 'native.log'
 $script = Join-Path $work 'smoke.ps1'
+$fixture = Join-Path $journalRoot.FullName 'index-cost95'
+$captures = Join-Path $work 'index-ui'
+$evidence = Join-Path $env:RUNNER_TEMP 'system-index-evidence'
+$metrics = Join-Path $evidence 'measurements.txt'
+$costCommand = ''
+if (!$VolumeScan) {
+    $baseArg = if ($baseDir) { "--baseline-src '$baseDir'" } else { '' }
+    $costCommand = @"
+& '$Python' -I -m unittest discover -s '$work' -p 'test_index_*95.py' -v *>> '$log'
+if (`$LASTEXITCODE) { exit `$LASTEXITCODE }
+`$env:MARVIN_MFT_FIXTURE = '$fixture'
+& '$Python' -I '$work/index_cost95.py' --files 98304 --trials 3 $baseArg *>> '$log'
+if (`$LASTEXITCODE) { exit `$LASTEXITCODE }
+"@
+}
 @"
 `$env:MARVIN_TEST_LIFECYCLE = '1'
 `$env:MARVIN_REQUIRE_STANDARD_DIAGNOSTICS = '1'
 `$env:PYTHONUTF8 = '1'
+`$env:MARVIN_95_CAPTURE_DIR = '$captures'
 `$env:TEMP = '$work'
 `$env:TMP = '$work'
 `$env:MARVIN_TEST_NTFS_ROOT = '$journalRoot'
 `$env:MARVIN_SHORTNAME_FIXTURE_PARENT = '$aliasRoot'
 & '$Python' -I -m unittest discover -s '$work' -p '$pattern' -v *> '$log'
-exit `$LASTEXITCODE
+if (`$LASTEXITCODE) { exit `$LASTEXITCODE }
+$costCommand
+exit 0
 "@ | Set-Content $script -Encoding utf8BOM
 $user = 'mrv' + [guid]::NewGuid().ToString('N').Substring(0,12)
 $secret = ConvertTo-SecureString ([guid]::NewGuid().ToString('N') + 'aA1!') -AsPlainText -Force
 $account = New-LocalUser -Name $user -Password $secret
 try {
     $sid = '*' + $account.SID.Value
+    if ($baseDir) {
+        icacls $baseDir /grant ("${sid}:(OI)(CI)RX") | Out-Null
+        if ($LASTEXITCODE) { throw 'Baseline source ACL failed' }
+    }
     icacls (Split-Path -Parent $Python) /grant ("${sid}:(OI)(CI)RX") | Out-Null
     if ($LASTEXITCODE) { throw 'Package ACL failed' }
     icacls $journalRoot /grant ("${sid}:(OI)(CI)M") | Out-Null
@@ -59,10 +95,66 @@ try {
     if ($LASTEXITCODE) { throw 'Test output ACL failed' }
     Start-Service seclogon
     $creds = [pscredential]::new("$env:COMPUTERNAME\$user", $secret)
-    $child = Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Credential $creds -LoadUserProfile -WorkingDirectory $work -ArgumentList "-NoProfile -NonInteractive -File `"$script`"" -PassThru
-    if (!$child.WaitForExit($waitMs)) { $child.Kill(); throw 'Native acceptance timeout' }
+    function Invoke-StandardProcess([string]$scriptPath, [int]$timeout) {
+        $child = Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Credential $creds -LoadUserProfile -WorkingDirectory $work -ArgumentList "-NoProfile -NonInteractive -File `"$scriptPath`"" -PassThru
+        if (!$child.WaitForExit($timeout)) { $child.Kill($true); throw 'Native acceptance timeout' }
+        return $child.ExitCode
+    }
+    $smokeExit = Invoke-StandardProcess $script $waitMs
     if (Test-Path $log) { Get-Content $log }
-    if ($child.ExitCode -ne 0) { throw 'Standard-token smoke failed' }
+    if (!$VolumeScan) {
+        New-Item -ItemType Directory -Path $evidence -Force | Out-Null
+        if (Test-Path -LiteralPath $captures) {
+            Get-ChildItem -LiteralPath $captures -File |
+                Where-Object { $_.Extension -in '.png', '.webp' } |
+                Copy-Item -Destination $evidence
+        }
+        if ($env:MARVIN_INDEX_BASELINE_SHA) {
+            "INDEX_COST95_BASE_SHA $env:MARVIN_INDEX_BASELINE_SHA" | Set-Content $metrics -Encoding utf8
+        }
+        if (Test-Path $log) {
+            Get-Content $log | Where-Object { $_ -match '^INDEX_COST95(?:_REVISION)? ' } |
+                Add-Content $metrics -Encoding utf8
+        }
+    }
+    if ($smokeExit -ne 0) { throw 'Standard-token smoke failed' }
+    if (!$VolumeScan -and $env:GITHUB_ACTIONS -eq 'true') {
+        # Compare the privileged capability only on the VHDX this job itself created.
+        $scratchDisk = Get-DiskImage -ImagePath $image | Get-Disk
+        $scratchPartition = Get-Partition -DriveLetter $volume.DriveLetter
+        if (!$scratchDisk -or !$scratchPartition -or $scratchDisk.IsBoot -or $scratchDisk.IsSystem -or
+            $scratchPartition.DiskNumber -ne $scratchDisk.Number -or
+            !(Test-Path -LiteralPath (Join-Path $fixture '.index95-fixture'))) {
+            throw 'Scratch NTFS identity changed'
+        }
+        $mftOutput = & $Python -I tests/index_mft_cost95.py $drive
+        $mftExit = $LASTEXITCODE
+        $mftOutput
+        $mftOutput | Where-Object { $_ -match '^MFT_COST95 ' } | Add-Content $metrics -Encoding utf8
+        if ($mftExit) { throw 'Scratch MFT comparison failed' }
+    }
+    if ($MillionIndex) {
+        # Keep the 98k MFT comparison uncontaminated. Generate the second tree
+        # AFTER it, on the same virtual volume and under the same standard token.
+        $largeScript = Join-Path $work 'million.ps1'
+        $largeLog = Join-Path $work 'million.log'
+        @"
+`$env:PYTHONUTF8 = '1'
+`$env:TEMP = '$work'
+`$env:TMP = '$work'
+`$env:MARVIN_TEST_NTFS_ROOT = '$journalRoot'
+Remove-Item Env:MARVIN_MFT_FIXTURE -ErrorAction SilentlyContinue
+& '$Python' -I '$work/index_cost95.py' --files 1000000 --trials 0 $baseArg *> '$largeLog'
+exit `$LASTEXITCODE
+"@ | Set-Content $largeScript -Encoding utf8BOM
+        $largeExit = Invoke-StandardProcess $largeScript 2400000
+        if (Test-Path -LiteralPath $largeLog) {
+            Get-Content $largeLog
+            Get-Content $largeLog | Where-Object { $_ -match '^INDEX_COST95(?:_REVISION)? ' } |
+                Add-Content $metrics -Encoding utf8
+        }
+        if ($largeExit -ne 0) { throw 'Paired million-file NTFS benchmark failed' }
+    }
 } finally {
     Dismount-DiskImage -ImagePath $image
     Remove-LocalUser -Name $user

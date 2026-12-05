@@ -531,7 +531,7 @@ class FileIndex:
                     self.reconcile(db, token, "reconcile")
                 return False
             folder, serial, deep = work
-            generation = time.time_ns()
+            generation = store.next_generation(db, token)
             iterator = records(
                 self.scope, token, folder, lambda: self.permit(token, epoch)
             )
@@ -767,7 +767,14 @@ class FileIndex:
                 return 0
             operation = self.operations.get(token, "attach")
             self.remember_failure(db, token, operation, exc)
-            if self.failures[token]["reason"] in ("stale_volume", "volume_offline"):
+            # A removed drive letter can be rejected by the fixed-drive policy
+            # before Win32 returns a missing-path error. The reconnect adapter
+            # still requires the saved volume GUID and directory identity.
+            if self.failures[token]["reason"] in (
+                "stale_volume",
+                "volume_offline",
+                "access_denied",
+            ):
                 with suppress(ValueError, OSError):
                     self.permit(token)
                     if self.scope.reconnect(token):
@@ -779,6 +786,7 @@ class FileIndex:
     def run(self):
         db = None
         crashes = 0
+        next_budget_check = 0.0
         while not self.stopping.is_set():
             self.wake.clear()
             operation = "open_index"
@@ -786,8 +794,14 @@ class FileIndex:
                 grants = self.scope.list()
                 if not db and (grants or self.path.exists()):
                     db = store.open_index(self.path)
+                    next_budget_check = time.monotonic() + 60
                     self.database_ready.set()
                     self.error = None
+                elif db and time.monotonic() >= next_budget_check:
+                    # The file index lives on the profile disk, irrespective of
+                    # which source volumes are being processed on this connection.
+                    store.refresh_budget(db, self.path)
+                    next_budget_check = time.monotonic() + 60
                 delay = 2.0
                 if db:
                     operation = "command"

@@ -437,20 +437,22 @@ class FileScope:
                 if not parent.is_relative_to(root):
                     raise ValueError("permission_denied")
                 for p in directories(parent):
-                    handle = stack.enter_context(directory_lock(p, list_contents=listing and p == parent))
+                    handle = stack.enter_context(
+                        directory_lock(p, list_contents=listing and p == parent)
+                    )
                     st = p.stat(follow_symlinks=False)
                     if is_link(st) or not stat.S_ISDIR(st.st_mode):
                         raise ValueError("permission_denied")
                     # The Windows lock already compared the kernel's normalized
                     # path to p and prevents renaming each pinned component.
-                    normalized = p if os.name == "nt" or not p.is_relative_to(root) else p.resolve(strict=True)
-                    if (
-                        self.profile_directory(p)
-                        or p.is_relative_to(root)
-                        and self.blocked(normalized)
-                        and not (inventory and self.aggregate_only(normalized))
-                    ):
+                    if self.profile_directory(p):
                         raise ValueError("permission_denied")
+                    if p.is_relative_to(root):
+                        normalized = p if listing and os.name == "nt" else p.resolve(strict=True)
+                        if self.blocked(normalized) and not (
+                            inventory and self.aggregate_only(normalized)
+                        ):
+                            raise ValueError("permission_denied")
                     if p == root and (st.st_dev, st.st_ino) != identity:
                         raise ValueError("stale_target")
                     if p.is_relative_to(root) and st.st_dev != identity[0]:

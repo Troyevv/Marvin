@@ -124,6 +124,84 @@ class FileTests(unittest.IsolatedAsyncioTestCase):
         )
         return identifier
 
+    def test_qt_panel_reopens_live_manual_scan(self):
+        import subprocess
+        import sys
+
+        result = subprocess.run(
+            [sys.executable, str(Path(__file__).with_name("system_scan_panel.py"))],
+            env=os.environ | {"QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+            capture_output=True, text=True, timeout=40,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    async def test_panel_reconnects_to_scoped_scan_and_keeps_published_report(self):
+        from marvin.core.ipc import SystemInspection
+        from marvin.system.panel import inspect
+
+        module = self.files.module
+        module.files = self.files
+        scope = self.files.scope.selection
+        command = SystemInspection(
+            op="system_inspection", panel_token="0" * 64, key="1" * 32,
+            category="files", drive=str(self.root), scope_id=scope,
+        )
+
+        async def inspect_page(**updates):
+            return await inspect(module, command.model_copy(update=updates))
+
+        # Publish one real scan, then leave the next scan running while the panel detaches.
+        (self.root / "reference.txt").write_text("abc")
+        previous = await self.files.submit(".", "previous", scope)
+        claimed = module.jobs.core.run(module.jobs.claim)
+        await module.jobs.run_provider(claimed[0], claimed[1], claimed[3])
+        current = await self.files.submit(".", "current", scope)
+        module.jobs.core.run(module.jobs.claim)
+        module.store.run(lambda db: db.execute(
+            "INSERT INTO file_scan_progress VALUES(?,?,?)", (current, scope, 42)
+        ))
+
+        connected = await inspect_page()
+        self.assertEqual((connected.get("job"), connected["state"]), (current, "running"))
+        self.assertEqual(connected["progress_entries"], 42)
+        self.assertEqual(connected["snapshot_id"], previous)
+        self.assertTrue(connected["completed_at"])
+        self.assertEqual([r["path"] for r in connected["items"]], ["reference.txt"])
+        reused = await asyncio.gather(*(
+            inspect_page(action="collect", key=str(i) * 32) for i in (2, 3)
+        ))
+        self.assertEqual([r["job"] for r in reused], [current, current])
+        self.assertEqual(len(module.jobs.recent()), 2)
+        with self.assertRaisesRegex(ValueError, "source_unavailable"):
+            await inspect_page(job="f" * 32)
+        child = self.root / "child"
+        child.mkdir()
+        nested = self.files.scope.select(str(child))
+        different = await self.files.submit(".", "nested", nested)
+        self.assertEqual((await inspect_page(scope_id=nested))["job"], different)
+        with self.assertRaisesRegex(ValueError, "source_unavailable"):
+            await inspect_page(job=different)
+        # A report for a subdirectory of the very same grant is a different target.
+        await self.files.submit("child", "subdirectory", scope)
+        module.jobs.cancel(current)
+        self.assertEqual((await inspect_page())["state"], "cancelling")
+        self.access.set_grant("jobs", False)
+        read_only = await inspect_page()
+        self.assertEqual(read_only["snapshot_id"], previous)
+        self.assertNotIn("job", read_only)
+        self.access.set_grant("jobs", True)
+        # A regrant must never reuse the pre-revocation job. Simultaneous panel
+        # starts have different keys but only one can create this new plan.
+        fresh = await asyncio.gather(*(
+            inspect_page(action="collect", key=str(i) * 32) for i in (4, 5)
+        ))
+        self.assertNotEqual(fresh[0]["job"], current)
+        self.assertEqual(fresh[0]["job"], fresh[1]["job"])
+        self.assertEqual(len(module.jobs.recent()), 5)
+        self.files.scope.revoke(scope)
+        with self.assertRaisesRegex(ValueError, "permission_denied"):
+            await inspect_page()
+
     async def test_batch_one_decision_exact_manifest_and_paging(self):
         from marvin.system import cleanup_batch
 

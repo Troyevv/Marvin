@@ -46,10 +46,10 @@ class Jobs:
                 return False
         return True
 
-    def submit_provider(self, kind, key, plan, authorize):
+    def submit_provider(self, kind, key, plan, authorize, *, reuse_active=False):
         if kind not in self.handlers or not isinstance(plan, list) or not plan:
             raise ValueError("unsupported")
-        return self._submit(kind, key, plan, authorize)
+        return self._submit(kind, key, plan, authorize, reuse_active=reuse_active)
 
     def cancel_provider(self, kind):
         """Withdraw queued and running reads when their trusted provider stops."""
@@ -71,7 +71,39 @@ class Jobs:
 
         return self._submit(kind, key, self.databases, authorize)
 
-    def _submit(self, kind, key, plan, authorize):
+    def _active_provider(self, db, kind, params):
+        # A profile has one writer. An opt-in panel submit claims or reuses work
+        # under that same Store lock, including two overlapping panel requests.
+        return db.execute(
+            """SELECT id FROM jobs WHERE owner=? AND kind=? AND params=?
+               AND state IN ('running','queued') ORDER BY rowid DESC LIMIT 1""",
+            (self.owner, kind, params),
+        ).fetchone()
+
+    def provider_status(self, kind, plan, identifier=None):
+        """Private local projection, confined to the same owner and complete provider plan."""
+        params = json.dumps(plan, sort_keys=True)
+
+        def read(db):
+            target = identifier
+            if not target:
+                active = self._active_provider(db, kind, params)
+                if not active:
+                    return None
+                target = active["id"]
+            row = db.execute(
+                """SELECT id AS job, CASE WHEN cancel_requested AND state='running'
+                       THEN 'cancelling' ELSE state END AS state, error
+                   FROM jobs WHERE id=? AND owner=? AND kind=? AND params=?""",
+                (target, self.owner, kind, params),
+            ).fetchone()
+            if row is None:
+                raise ValueError("source_unavailable")
+            return dict(row)
+
+        return self.core.run(read)
+
+    def _submit(self, kind, key, plan, authorize, *, reuse_active=False):
         params = json.dumps(plan, sort_keys=True)
         def insert(db):
             if authorize:
@@ -84,6 +116,10 @@ class Jobs:
                 if old["kind"] != kind or (kind in self.handlers and old["params"] != params):
                     raise ValueError("conflict")
                 return old["id"]
+            if reuse_active:
+                active = self._active_provider(db, kind, params)
+                if active:
+                    return active["id"]
             if (
                 db.execute(
                     "SELECT count(*) FROM jobs WHERE kind<>'edgpt_import' AND state IN ('running','queued')"

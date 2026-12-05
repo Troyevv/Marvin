@@ -211,6 +211,49 @@ class WorkerRecovery(unittest.IsolatedAsyncioTestCase):
         await self.wait(lambda v: v["state"] == "paused")
         self.assertEqual(journal.call_count, before)
 
+    async def test_reconnect_is_attempted_when_drive_type_policy_rejects_old_letter(
+        self,
+    ):
+        # GetDriveTypeW on an absent DOS root can surface as permission_denied
+        # before a path operation returns FILE_NOT_FOUND. The reconnect adapter
+        # owns the identity checks; only invoke it with a live metadata grant.
+        attached = self.index.attach
+        offline = True
+
+        def attach(db, token, root):
+            if offline:
+                raise ValueError("permission_denied")
+            return attached(db, token, root)
+
+        def reconnect(token):
+            nonlocal offline
+            self.assertEqual(token, self.token)
+            offline = False
+            return True
+
+        with (
+            patch.object(self.index, "attach", attach),
+            patch.object(self.scope, "reconnect", reconnect),
+        ):
+            self.index.start()
+            await self.wait(lambda v: v["state"] == "ready")
+        self.assertFalse(offline)
+
+    async def test_frozen_wall_clock_does_not_preserve_removed_name(self):
+        self.fake_journal()
+        leaf = self.root / "gone.txt"
+        leaf.write_bytes(b"old")
+        (self.root / "kept.txt").write_bytes(b"keep")
+        self.enterContext(patch.object(file_index.time, "time_ns", return_value=123456))
+        self.index.start()
+        await self.wait(lambda v: v["state"] == "ready" and v["file_count"] == 2)
+        leaf.unlink()
+        self.index.command(self.token, "reconcile")
+        remaining = await self.wait(
+            lambda v: v["state"] == "ready" and v["file_count"] == 1
+        )
+        self.assertEqual([row["path"] for row in remaining["files"]], ["kept.txt"])
+
     async def test_journal_gap_schedules_deep_work_and_rebases_cursor_atomically(self):
         journal = self.fake_journal()
         self.index.start()

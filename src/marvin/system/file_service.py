@@ -43,9 +43,15 @@ class Files:
             raise ValueError("source_unavailable")
         return self.module.probe.check(grant, epoch)
 
-    async def submit(self, directory, key, scope_id=None):
-        root, token = self.scope.current(scope_id)
+    def scan_plan(self, directory, token):
         epoch = self.module.probe.access.generation("system_file_metadata", "jobs")
+        return [dict(directory=directory, selection=token, epoch=epoch,
+                     session=self.module.probe.access.session_id)]
+
+    async def submit(self, directory, key, scope_id=None, *, reuse_active=False):
+        _, token = self.scope.current(scope_id)
+        plan = self.scan_plan(directory, token)
+        epoch = plan[0]["epoch"]
         self.check("system_file_metadata", epoch)
 
         def authorize():
@@ -58,16 +64,9 @@ class Files:
                 authorize()
 
         await asyncio.to_thread(verify)
-        plan = [
-            dict(
-                directory=directory,
-                selection=token,
-                epoch=epoch,
-                session=self.module.probe.access.session_id,
-            )
-        ]
         identifier = await asyncio.to_thread(
-            self.jobs.submit_provider, SCAN, "mcp-disk-" + key, plan, authorize
+            self.jobs.submit_provider, SCAN, "mcp-disk-" + key, plan, authorize,
+            reuse_active=reuse_active,
         )
         self.jobs.wake.set()
         return identifier

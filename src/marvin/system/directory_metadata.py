@@ -91,10 +91,12 @@ def directory_page(raw):
         if not length or length % 2 or end > len(raw):
             raise OSError("invalid_directory_record")
         if following and (
-            following % 8 or pos + following < end or pos + following + _HEADER.size > len(raw)
+            following % 8
+            or pos + following < end
+            or pos + following + _HEADER.size > len(raw)
         ):
             raise OSError("invalid_directory_offset")
-        name = bytes(raw[pos + _HEADER.size:end]).decode("utf-16le")
+        name = bytes(raw[pos + _HEADER.size : end]).decode("utf-16le")
         # Never use or expose a link target, including junctions and mount points.
         if name not in {".", ".."} and not attrs & 0x400:
             yield (
@@ -143,7 +145,11 @@ def portable(folder):
         for entry in listing:
             try:
                 # Windows DirEntry.stat() returns zero for st_ino/st_dev.
-                info = os.lstat(entry.path) if os.name == "nt" else entry.stat(follow_symlinks=False)
+                info = (
+                    os.lstat(entry.path)
+                    if os.name == "nt"
+                    else entry.stat(follow_symlinks=False)
+                )
             except FileNotFoundError:
                 continue
             if is_link(info) or not (
@@ -181,7 +187,11 @@ def records(scope, token, rel, authorize):
         ) in enumerate(entries):
             if k % 128 == 0:
                 authorize()
-            if name.startswith(".") or name.casefold() in scope.reserved_names or os.path.normcase(name) in excluded:
+            if (
+                name.startswith(".")
+                or name.casefold() in scope.reserved_names
+                or os.path.normcase(name) in excluded
+            ):
                 continue
             if not fid:
                 # Some filesystems expose no stable ID. Never label a dropped

@@ -2,7 +2,7 @@ import json
 import unittest
 
 from gate import verify
-from pr_scope import plan
+from pr_scope import DOMAIN_TESTS, plan
 
 
 class RoutingTests(unittest.TestCase):
@@ -22,6 +22,13 @@ class RoutingTests(unittest.TestCase):
         self.assertFalse(plan(["src/marvin/ui/qml/DotRequests.qml"])["updater"])
         self.assertTrue(plan([])["full"])
         self.assertTrue(plan(["src/marvin/system/files.py", "docs/moved.md"])["system"])
+
+    def test_system_changes_include_index_recovery_and_presentation(self):
+        for suite in ("test_system_index_status", "test_index_storage95", "test_index_worker_recovery95"):
+            self.assertIn(suite, DOMAIN_TESTS["system"])
+            selected = plan([f"tests/{suite}.py"])
+            self.assertTrue(selected["system"])
+            self.assertFalse(selected["full"])
 
     def test_module_consumers_and_risk_expansion(self):
         route = plan(["src/marvin/edgpt/collector.py"])

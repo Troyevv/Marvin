@@ -23,7 +23,7 @@ permissions:
 jobs:
   package:
     runs-on: windows-latest
-    timeout-minutes: ${{ inputs.scan_system_volume && 130 || 20 }}
+    timeout-minutes: ${{ inputs.scan_system_volume && 130 || inputs.system && 60 || 20 }}
     outputs:
       sha256: ${{ steps.digest.outputs.sha256 }}
       archive: ${{ steps.upload.outputs.artifact-id }}
@@ -37,10 +37,39 @@ jobs:
       - name: Build and start the portable Windows distribution
         shell: pwsh
         run: ./packaging/windows-acceptance.ps1
+      - name: Check out the PR base for the NTFS comparison
+        if: github.event_name == 'pull_request' && inputs.system && !inputs.scan_system_volume
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: .index-benchmark-base
+          sparse-checkout: src/marvin
+          persist-credentials: false
       - name: Test the packaged providers with a standard Windows token
         if: ${{ inputs.system && !inputs.scan_system_volume }}
         shell: pwsh
-        run: ./tests/system_standard_windows.ps1 -Python "$env:RUNNER_TEMP/Приёмка Marvin x64/python/python.exe"
+        env:
+          MARVIN_INDEX_BASELINE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          $million = $false
+          if ($env:MARVIN_INDEX_BASELINE_SHA) {
+            $env:MARVIN_INDEX_BASELINE_SRC = (Resolve-Path '.index-benchmark-base/src').Path
+            foreach ($file in 'file_index.py','index_store.py','directory_metadata.py') {
+              $old = Join-Path $env:MARVIN_INDEX_BASELINE_SRC "marvin/system/$file"
+              if (!(Test-Path $old) -or (Get-FileHash $old).Hash -ne (Get-FileHash "src/marvin/system/$file").Hash) {
+                $million = $true
+                break
+              }
+            }
+          }
+          ./tests/system_standard_windows.ps1 -Python "$env:RUNNER_TEMP/Приёмка Marvin x64/python/python.exe" -MillionIndex:$million
+      - name: Publish file index measurements and System UI in both profiles
+        if: always() && inputs.system && !inputs.scan_system_volume
+        uses: actions/upload-artifact@v4
+        with:
+          name: System-index-acceptance
+          path: ${{ runner.temp }}/system-index-evidence
+          if-no-files-found: warn
       - name: Exercise local file approval through the packaged Windows UI
         if: ${{ inputs.system && !inputs.scan_system_volume }}
         shell: pwsh

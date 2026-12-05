@@ -9,6 +9,7 @@ import pysqlite3 as sqlite3
 from contextlib import closing
 import time
 
+from marvin.core.models import now
 from .file_scope import file_info, is_link, temp_provider
 
 
@@ -172,7 +173,7 @@ def save_scan(db, identifier, selection, summary, entries, authorize):
     authorize()
     db.execute(
         "INSERT INTO file_scans(id,selection,summary) VALUES(?,?,?)",
-        (identifier, selection, json.dumps(summary)),
+        (identifier, selection, json.dumps(dict(summary, published_at=now()))),
     )
     db.executemany(
         "INSERT INTO file_entries VALUES(?,?,?,?,?)",
@@ -201,8 +202,10 @@ def page(db, scan_id, selection, name, minimum, candidates, offset, limit):
         ORDER BY bytes DESC,path LIMIT ? OFFSET ?""",
         (scan_id, minimum, name.casefold(), candidates, limit + 1, offset),
     ).fetchall()
+    summary = json.loads(scan[0])
+    summary.pop("published_at", None)  # Local publication metadata; the public scan contract is unchanged.
     return dict(
-        summary=json.loads(scan[0]),
+        summary=summary,
         items=[
             dict(
                 path=r[0],

@@ -222,6 +222,52 @@ class FileIndexScenario(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(recovered["rebuilt_after_damage"])
         self.assertTrue(list(self.profile.glob("damaged-file-index-*")))
 
+    @unittest.skipUnless(
+        os.name == "nt" and os.environ.get("MARVIN_TEST_NTFS_ROOT"),
+        "Requires a real disposable NTFS journal",
+    )
+    async def test_same_ntfs_journal_reconciles_restored_directory_acl(self):
+        import win32security as security
+        from marvin.system import ntfs_journal
+
+        child = self.root / "restricted"
+        child.mkdir()
+        hidden = child / "ranked-name.bin"
+        hidden.write_bytes(b"x" * 100)
+        (self.root / "visible.bin").write_bytes(b"ok")
+        self.index.start()
+        initial = await self.wait(lambda v: v["state"] == "ready" and v["file_count"] == 2)
+        self.assertEqual((initial["mechanism"], initial["skipped"]), ("usn", 0))
+        journal = ntfs_journal.tail(self.root).journal
+
+        flags = security.DACL_SECURITY_INFORMATION
+        original = security.GetFileSecurity(str(child), flags).GetSecurityDescriptorDacl()
+        try:
+            security.SetNamedSecurityInfo(
+                str(child), security.SE_FILE_OBJECT,
+                flags | security.PROTECTED_DACL_SECURITY_INFORMATION,
+                None, None, security.ACL(), None,
+            )
+            with self.assertRaises(PermissionError):
+                list(child.iterdir())
+            # Returning a cached ranking also rechecks the actual session token.
+            self.assertNotIn(hidden.name, str(self.index.report(self.token, 24)["files"]))
+            self.index.command(self.token, "reconcile")
+            partial = await self.wait(
+                lambda v: v["state"] == "partial" and v["skipped"] == 1 and v["file_count"] == 1
+            )
+            self.assertEqual([r["path"] for r in partial["files"]], ["visible.bin"])
+        finally:
+            security.SetNamedSecurityInfo(
+                str(child), security.SE_FILE_OBJECT, flags, None, None, original, None
+            )
+        self.index.command(self.token, "reconcile")
+        ready = await self.wait(
+            lambda v: v["state"] == "ready" and v["file_count"] == 2 and v["skipped"] == 0
+        )
+        self.assertEqual(ready["files"][0]["path"], str(hidden.relative_to(self.root)))
+        self.assertEqual(ntfs_journal.tail(self.root).journal, journal)
+
     async def test_real_ntfs_incremental_burst(self):
         if not os.environ.get("MARVIN_TEST_NTFS_ROOT"):
             self.skipTest("Disposable NTFS benchmark volume required")

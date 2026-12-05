@@ -4,6 +4,8 @@ from contextlib import closing
 from pathlib import Path
 import tempfile
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 
 import pysqlite3 as sql
 
@@ -62,6 +64,52 @@ class IndexStorage(unittest.TestCase):
                 duplicate_profile(self.profile, Path(work) / "future")
             with self.assertRaisesRegex(ValueError, "incompatible"):
                 store.open_index(self.path)
+
+    def test_directory_generation_is_unique_across_restart_and_clock_rollback(self):
+        with patch.object(store.time, "time_ns", return_value=111):
+            with closing(store.open_index(self.path)) as db, db:
+                db.execute("INSERT INTO roots(scope,mechanism,state) VALUES('a','usn','indexing')")
+                first = store.next_generation(db, "a")
+                store.update(db, "a", ".", [metadata("gone", 3, 7, 0)], first, True, False)
+            with closing(store.open_index(self.path)) as db, db:
+                second = store.next_generation(db, "a")
+                self.assertLess(second, first)
+                self.assertLess(first, 0)
+                store.sweep(db, "a", ".", second, False)
+                while store.drain(db, "a"):
+                    pass
+        self.assertEqual(store.status(self.path, "a")["file_count"], 0)
+
+    def test_low_space_stops_growth_and_recovers_without_losing_index(self):
+        with closing(store.open_index(self.path)) as db:
+            with db:
+                db.execute("INSERT INTO roots(scope,mechanism,state) VALUES('a','usn','ready')")
+                store.update(db, "a", ".", [metadata("known", 1, 9, 4096)], 1, False, False)
+            pages = db.execute("PRAGMA page_count").fetchone()[0]
+            page_size = db.execute("PRAGMA page_size").fetchone()[0]
+
+            def budget(free):
+                with patch.object(store.shutil, "disk_usage", return_value=SimpleNamespace(free=free)):
+                    store.refresh_budget(db, self.path)
+                return db.execute("PRAGMA max_page_count").fetchone()[0]
+
+            self.assertEqual(budget(store.PROFILE_RESERVE_BYTES - 1), pages)
+            more = [metadata(f"new-{i}", i + 5, 7, 4096) for i in range(500)]
+            with self.assertRaises(sql.OperationalError) as failure, db:
+                store.update(db, "a", ".", more, 2, False, False)
+            self.assertEqual(failure.exception.sqlite_errorcode, sql.SQLITE_FULL)
+            self.assertEqual(store.status(self.path, "a")["file_count"], 1)
+            self.assertEqual(budget(store.PROFILE_RESERVE_BYTES + 512 * page_size), pages + 256)
+            self.assertEqual(budget(100 * 1024**3), store.MAX_INDEX_BYTES // page_size)
+            with db:
+                store.update(db, "a", ".", more, 2, False, False)
+            used = db.execute("PRAGMA page_count").fetchone()[0]
+            with patch.object(store, "MAX_INDEX_BYTES", page_size):
+                self.assertEqual(budget(100 * 1024**3), used)
+            with patch.object(store.shutil, "disk_usage", side_effect=OSError()):
+                store.refresh_budget(db, self.path)
+            self.assertEqual(db.execute("PRAGMA max_page_count").fetchone()[0], used)
+            self.assertEqual(store.status(self.path, "a")["file_count"], 501)
 
     def test_sweep_is_bounded_replayable_and_keeps_other_links_and_scopes(self):
         with closing(store.open_index(self.path)) as db, db:

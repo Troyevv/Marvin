@@ -4,6 +4,7 @@ import json
 import os
 from collections import Counter
 from pathlib import Path
+import shutil
 import time
 
 import pysqlite3 as sql
@@ -63,6 +64,25 @@ CATEGORIES = {
 BY_EXT = {ext: group for group, values in CATEGORIES.items() for ext in values.split()}
 
 
+# All granted scopes share one writer on the profile volume.
+MAX_INDEX_BYTES = 8 * 1024**3
+PROFILE_RESERVE_BYTES = 2 * 1024**3
+
+
+def refresh_budget(db, path):
+    """Limit growth of the main DB. Existing pages and committed data are never truncated."""
+    page_size = db.execute("PRAGMA page_size").fetchone()[0]
+    pages = db.execute("PRAGMA page_count").fetchone()[0]
+    try:
+        free = shutil.disk_usage(Path(path).parent).free
+    except OSError:
+        free = 0
+    # Leave room above the reserve for WAL, concurrent writes and the other profile DBs.
+    extra_pages = max(0, free - PROFILE_RESERVE_BYTES) // (2 * page_size)
+    limit = max(pages, min(MAX_INDEX_BYTES // page_size, pages + extra_pages))
+    db.execute(f"PRAGMA max_page_count={max(1, limit)}")
+
+
 def open_index(path, *, migration_backup=True):
     db = sql.connect(path, timeout=1)
     try:
@@ -86,7 +106,7 @@ def open_index(path, *, migration_backup=True):
             raise ValueError("incompatible_file_index")
         db.execute("PRAGMA journal_mode=WAL")
         db.execute("PRAGMA synchronous=NORMAL")
-        db.execute("PRAGMA max_page_count=262144")
+        refresh_budget(db, path)
         db.execute("PRAGMA journal_size_limit=8388608")
         # One writer shares this budget across all granted volumes. Large identity and
         # hard-link trees otherwise reread cold index pages in every metadata batch.
@@ -115,6 +135,7 @@ def open_index(path, *, migration_backup=True):
                 ("reason", "TEXT"),
                 ("system_code", "INTEGER"),
                 ("entries_per_second", "REAL"),
+                ("generation", "INTEGER NOT NULL DEFAULT 0"),
             ):
                 if name not in columns:
                     db.execute(f"ALTER TABLE roots ADD COLUMN {name} {definition}")
@@ -197,6 +218,15 @@ def folder_delta(db, scope, parent, change, history):
                        DO UPDATE SET bytes=bytes+excluded.bytes""",
                 args,
             )
+
+
+def next_generation(db, scope):
+    # Persist the marker with the first directory page. Negative values cannot
+    # collide with timestamps written by previous releases or after a clock jump.
+    return db.execute(
+        "UPDATE roots SET generation=generation-1 WHERE scope=? RETURNING generation",
+        (scope,),
+    ).fetchone()[0]
 
 
 def sweep(db, scope, folder, generation, history):

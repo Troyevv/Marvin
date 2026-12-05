@@ -9,8 +9,13 @@ ColumnLayout {
     required property string drive
     required property var scopes
     readonly property var matching:scopes.filter(s=>drive && s.path.replace(/\\/g,"/").toLowerCase().split("/")[0]===drive.replace(/\\/g,"/").toLowerCase().split("/")[0])
-    readonly property var scope:matching[scopeChoice.currentIndex]||matching[0]||({})
+    required property string savedScope
+    signal scopeChosen(string token)
+    readonly property int selectedScope: Math.max(0, matching.findIndex(s => s.id === savedScope))
+    readonly property var scope: matching[selectedScope] || ({})
     readonly property string folder:scope.path||""
+    readonly property string scopeToken: scope.id || ""
+    readonly property bool shown: visible && !!Window.window && Window.window.visible && Window.window.visibility !== Window.Minimized
     required property bool running
     property var result: ({})
     property string ticket: ""
@@ -30,50 +35,69 @@ ColumnLayout {
         && (category!=="events" || allowed("system_event_metadata"))
     readonly property bool canStart: readable && allowed("jobs") && (!files || scoped)
     function fetch(action, pulse) {
-        if (!visible || !readable || !category) return
+        if (!shown || !readable || !category) return
         let payload = {category:category,action:action,drive:drive,offset:offset,query:query,candidates:candidates}
         if(category==="events" && eventLevel.currentIndex>0) payload.events={level:[0,2,1,3,4,5][eventLevel.currentIndex]}
         if(files && scope.id)payload.scope_id=scope.id
         if (job && action==="read") payload.job=job
         if (snapshot && action==="read" && files) payload.snapshot=snapshot
-        if (snapshot && pulse && !files) payload.known=snapshot
+        if (snapshot && pulse) payload.known=snapshot
         ticket=panel.inspectPage("system_inspection",payload)
     }
-    function reset() { poll.stop(); job=""; snapshot=""; offset=0; result=({}); ticket=""; if(visible && readable) fetch("read") }
+    Timer { id: readSelection; interval: 0; onTriggered: view.fetch("read") }
+    function reset() {
+        readSelection.stop(); poll.stop(); searchDelay.stop(); ticket=""; job=""; snapshot=""; offset=0; result=({})
+        if (shown && readable) readSelection.restart()
+    }
     function refresh() { offset=0; job=""; snapshot=""; fetch("collect") }
     function filter() { offset=0; query=search.text; fetch("read") }
     Timer { id:searchDelay; interval:150; onTriggered:view.filter() }
-    Timer { id: poll; interval: 800; onTriggered: view.fetch("read") }
-    onCategoryChanged: Qt.callLater(reset)
-    onReadableChanged: Qt.callLater(reset)
-    onFolderChanged: if(files) Qt.callLater(reset)
-    onDriveChanged: if(files) Qt.callLater(reset)
-    onVisibleChanged: Qt.callLater(reset)
-    Component.onCompleted: Qt.callLater(reset)
+    Timer { id: poll; interval: 800; onTriggered: if (!view.ticket) view.fetch("read", true) }
+    onCategoryChanged: reset()
+    onReadableChanged: reset()
+    onFolderChanged: if(files) reset()
+    onScopeTokenChanged: if(files) reset()
+    onDriveChanged: if(files) reset()
+    onShownChanged: reset()
+    Component.onCompleted: reset()
     Connections {
         target: panel
+        function onAccessChanged() { if (view.files) view.reset() }
         function onInspectionPulse() {
-            if (view.visible && view.readable && !view.files && !view.ticket && !view.pendingJob)
+            if (view.shown && view.readable && !view.files && !view.ticket && !view.pendingJob)
                 view.fetch("read", true)
         }
         function onInspectionReady(id, data) {
-            if(id!==view.ticket || !view.readable || !view.visible) return
+            if(id!==view.ticket || !view.readable || !view.shown) return
             view.ticket=""
             if (data.unchanged) {
                 if (data.monitoring!==undefined && (data.monitoring!==view.result.monitoring || data.stale!==view.result.stale))
                     view.result=Object.assign({},view.result,{monitoring:data.monitoring,stale:data.stale})
                 return
             }
-            view.result=data
-            if (data.job) view.job=data.job
-            if(data.snapshot_id) {view.snapshot=data.snapshot_id; view.job=""}
+            view.result = data.report_unchanged
+                ? Object.assign({}, view.result, {job:"", error:"", progress_entries:null}, data)
+                : data
+            if (view.files) {
+                view.snapshot = data.snapshot_id || ""
+                view.job = view.pendingJob ? (data.job || "") : ""
+            } else {
+                if (data.job) view.job=data.job
+                if (data.snapshot_id) {view.snapshot=data.snapshot_id; view.job=""}
+            }
             if(view.pendingJob) poll.restart()
         }
     }
     spacing: 12
     SectionTitle { Layout.fillWidth:true; title:view.title; subtitle:view.files ? (view.scoped ? "Область анализа · "+view.folder : "Логический размер доступных файлов") :
         view.result.snapshot?.completed_at ? "Наблюдение · "+Theme.observationTime(view.result.snapshot.completed_at) : "Сохранённые наблюдения Windows" }
-    Choice { id:scopeChoice;visible:view.files && view.matching.length>0;Layout.fillWidth:true;model:view.matching.map(s=>s.path) }
+    Choice {
+        id: scopeChoice; objectName: "fileScopeChoice"
+        visible: view.files && view.matching.length > 0; Layout.fillWidth: true
+        model: view.matching.map(s => s.path)
+        currentIndex: view.selectedScope
+        onActivated: index => view.scopeChosen(view.matching[index].id)
+    }
     Loader { active:view.files && view.readable && !!view.scope.id; visible:active; Layout.fillWidth:true
         sourceComponent:FileIndexView { selection:view.scope.id || "" }
     }
@@ -87,7 +111,7 @@ ColumnLayout {
         MarvinButton { objectName:"collect-"+view.category; text:view.files ? (view.folder && view.scoped && view.folder.replace(/[\\/]+$/,"").toLowerCase() !== view.drive.replace(/[\\/]+$/,"").toLowerCase() ? "Сканировать папку":"Сканировать диск")  : view.extended ? "Подробная диагностика" : "Обновить"
             glyph:"arrows-clockwise"; enabled:view.canStart && !view.ticket && !view.pendingJob; onClicked:view.refresh() }
         MarvinButton { visible:view.files; text:"Выбрать папку или диск"; glyph:"folder"; enabled:view.running; onClicked:panel.chooseFiles() }
-        MarvinButton { visible:view.pendingJob; text:"Отменить"; enabled:!!view.job; onClicked:panel.cancelJob(view.job) }
+        MarvinButton { objectName:"cancel-inspection"; visible:view.pendingJob; text:"Отменить"; enabled:!!view.job && view.result.state!=="cancelling"; onClicked:panel.cancelJob(view.job) }
     }
     Notice {
         Layout.fillWidth:true
@@ -97,7 +121,10 @@ ColumnLayout {
             (view.files?"анализ файлов в выбранной папке":view.category==="events"?"диагностику и метаданные журнала событий": ["adapters","connections","reachability"].includes(view.category)?"диагностику и сетевые сведения":"диагностику оборудования и программ")+"."
             : view.result.error ? Theme.error(view.result.error)
             : view.files && !view.scoped ? "Для этого тома выберите локальную папку или корень диска. Область поиска задаёт пользователь."
-            : view.pendingJob ? Theme.status(view.result.state)+" · "+(view.result.progress_entries!=null ? "проверено имён: "+view.result.progress_entries : "источники: "+(view.result.current||0)+" / "+(view.result.total||"—"))
+            : view.pendingJob && view.files ? (view.result.state==="cancelling" ? "Отмена сканирования" : Theme.status(view.result.state))
+                + (view.result.progress_entries==null ? "" : " · проверено имён: "+view.result.progress_entries)
+                + "\nЗадача "+view.job
+            : view.pendingJob ? Theme.status(view.result.state)+" · источники: "+(view.result.current||0)+" / "+(view.result.total||"—")
             : view.files && !view.allowed("jobs") ? "Для нового сбора включите разрешение на задачи."
             : view.result.monitoring === false ? "Фоновый сбор этой категории выключен."
             : view.result.failed_attempt ? "Сбор "+Theme.observationTime(view.result.failed_attempt.completed_at)+" завершился ошибкой. Показано последнее доступное наблюдение."
@@ -138,7 +165,10 @@ ColumnLayout {
     }
     Card {
         visible:view.files && !!view.result.summary; Layout.fillWidth:true; spacing:10
-        SectionTitle { Layout.fillWidth:true; title:"Распределение места"; subtitle:"По папкам верхнего уровня · "+view.bytes(view.summary.logical_bytes)+" · файлов "+(view.summary.entries??"—") }
+        SectionTitle { Layout.fillWidth:true; title:"Последний готовый отчёт"
+            subtitle: (view.result.completed_at ? Theme.observationTime(view.result.completed_at)
+                : view.result.measured_at ? "Измерено "+Theme.observationTime(view.result.measured_at) : "Время снимка неизвестно")
+                +" · "+view.bytes(view.summary.logical_bytes)+" · файлов "+(view.summary.entries??"—") }
         Repeater {
             model:Object.entries(view.summary.groups||{}).sort((a,b)=>b[1]-a[1])
             RowLayout {required property var modelData; Layout.fillWidth:true

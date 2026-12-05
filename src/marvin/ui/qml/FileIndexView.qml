@@ -11,9 +11,41 @@ Card {
     property var result: ({})
     property int range: 24
     readonly property bool paused: !!result.paused
-    readonly property string phase: ({waiting:"Ожидание построения", building:"Первичная индексация",
-        checking:"Актуализация", reconciling:"Сверка файловой системы", ready:"Индекс доступен",
-        pause:"На паузе", cancel:"Построение отменено", unavailable:"Источник недоступен"})[result.state] || "Чтение индекса"
+    readonly property string phase: ({
+        waiting: "Ожидание построения", indexing: "Идёт индексация", ready: "Индекс готов",
+        partial: "Неполный индекс", paused: result.reason === "manual_cancel" ? "Построение остановлено" : "На паузе",
+        unavailable: "Область недоступна", error: "Ошибка индекса"
+    })[result.state] || (result.error ? "Ошибка чтения" : "Чтение индекса")
+    readonly property string stageText: ({
+        attach: "Проверка области", enumerate: "Перечисление файлов", reconcile: "Сверка каталогов",
+        journal: "Чтение изменений", prune: "Обновление удалённых записей", command: "Применение команды",
+        open_index: "Открытие базы", idle: "", mft: "Перечисление MFT", enrichment: "Чтение метаданных"
+    })[result.stage] || ""
+    readonly property var reasons: ({
+        access_denied: "Windows отказала в доступе к области.",
+        stale_volume: "По выбранному пути подключён другой том или каталог.",
+        volume_offline: "Том или выбранный каталог недоступен.",
+        sqlite_busy: "База индекса занята.",
+        sqlite_full: "SQLite не хватает места для записи индекса.",
+        sqlite_error: "SQLite сообщила об ошибке при работе с индексом.",
+        journal_gap: "Часть изменений уже отсутствует в журнале. Выполняется полная сверка.",
+        journal_changed: "Журнал тома сменился. Выполняется полная сверка.",
+        watch_gap: "Часть уведомлений пропущена. Выполняется полная сверка.",
+        filesystem_error: "Не удалось прочитать метаданные файловой системы.",
+        index_worker_error: "Операция индексатора завершилась ошибкой.",
+        file_index_unreadable: "Не удалось открыть базу индекса.",
+        incompatible_file_index: "Версия базы индекса несовместима с этой сборкой.",
+        source_unavailable: "Служба индекса недоступна.",
+        permission_denied: "Разрешение на чтение файловых метаданных отозвано."
+    })
+    readonly property string issueText: {
+        const reason = result.error || result.reason
+        let message = reasons[reason] || (result.error ? Theme.error(result.error) : "")
+        if (result.system_code != null) message += " Код " + result.system_code + "."
+        if (result.retry_at != null)
+            message += " Следующая попытка · " + Theme.observationTime(new Date(result.retry_at * 1000))
+        return message
+    }
     function bytes(n) {
         if(typeof n!=="number") return "Нет данных"
         let unit=0, size=n
@@ -31,10 +63,10 @@ Card {
     readonly property var categories: result.categories || []
     // All three metrics come from the same authorized read transaction.
     readonly property bool measured: result.directory_count != null
-    readonly property real logicalBytes: categories.reduce((sum, item) => sum + item.bytes, 0)
-    readonly property real fileCount: categories.reduce((sum, item) => sum + item.count, 0)
-    readonly property bool complete: result.state === "ready" && !result.skipped
-    readonly property bool working: ["building","checking","reconciling"].includes(result.state)
+    readonly property real logicalBytes: result.logical_bytes ?? 0
+    readonly property bool complete: result.state === "ready"
+    readonly property bool working: result.state === "indexing"
+    readonly property bool hasAnalytics: ["ready", "partial"].includes(result.state)
     readonly property var categoryPalette: ({
         "Изображения": ["camera", Theme.moduleStyles.desktop.ink],
         "Видео": ["play", Theme.moduleStyles.system.ink],
@@ -53,41 +85,56 @@ Card {
         Layout.fillWidth: true
         columns: width < 360 ? 1 : 2
         SectionTitle { Layout.fillWidth: true; title: "Файловый индекс"; glyph: "database"; titleSize: 21 }
-        Badge { text: view.phase; ink: view.result.error ? Theme.danger : view.complete ? Theme.green : Theme.amber }
+        Badge { objectName: "indexPhase"; text: view.phase; ink: view.result.error ? Theme.danger : view.complete ? Theme.green : Theme.amber }
     }
     RowLayout {
         Layout.fillWidth: true; spacing: 6
         Glyph { symbol: "clock"; color: Theme.muted; Layout.preferredWidth: 15; Layout.preferredHeight: 15 }
         Txt { Layout.fillWidth: true; size: 13; color: Theme.muted
-            text: view.result.updated ? "Последняя сверка · " + Theme.observationTime(new Date(view.result.updated*1000))
+            text: view.result.updated != null ? "Последняя успешная сверка · " + Theme.observationTime(new Date(view.result.updated*1000))
                                       : "Полная сверка ещё не завершена" }
     }
     RowLayout {
-        visible: view.measured && !view.complete
+        visible: view.working || (!!view.stageText && !!view.result.error)
         Layout.fillWidth: true
         BusyIndicator { running: view.working && visible && view.Window.window?.visible === true
             visible: view.working; Layout.preferredWidth: 22; Layout.preferredHeight: 22 }
         Txt { Layout.fillWidth: true; color: Theme.amber; size: 14
-            text: "Данные неполные" + (view.working && view.result.processed != null ? " · обработано записей: " + view.number(view.result.processed) : "") }
+            objectName: "indexProgress"
+            text: [view.stageText || "Индексация",
+                   view.result.processed != null ? "обработано записей: " + view.number(view.result.processed) : "",
+                   view.result.entries_per_second != null ? view.number(view.result.entries_per_second) + " записей/с" : ""
+                  ].filter(Boolean).join(" · ") }
     }
+    Notice {
+        objectName: "indexDiagnosis"
+        visible: !!view.issueText || !!view.result.skipped || !!view.result.withheld_paths
+        Layout.fillWidth: true; warning: true
+        message: [view.issueText,
+                  view.result.skipped ? "Недоступных каталогов: " + view.number(view.result.skipped) : "",
+                  view.result.withheld_paths ? "Строк исключено из рейтингов после проверки доступа: " + view.number(view.result.withheld_paths) : ""
+                 ].filter(Boolean).join("  ")
+    }
+    Txt { Layout.fillWidth: true; visible: !!view.result.rebuilt_after_damage; color: Theme.amber
+        text: "Повреждённая копия сохранена. System восстанавливает индекс." }
     GridLayout {
         Layout.fillWidth: true; columns: width < 505 ? 1 : 3
         columnSpacing: 8; rowSpacing: 6; uniformCellWidths: true
         SummaryCard { objectName: "indexAreaSize"; Layout.fillWidth: true; Layout.fillHeight: true
             glyph: "hard-drives"; ink: Theme.blue; title: "Размер области"
-            value: view.measured ? view.bytes(view.logicalBytes) : "—" }
+            value: view.result.logical_bytes != null ? view.bytes(view.logicalBytes) : "—" }
         SummaryCard { objectName: "indexFiles"; Layout.fillWidth: true; Layout.fillHeight: true
             glyph: "file-text"; ink: Theme.green; title: "Файлов"
-            value: view.measured ? view.number(view.fileCount) : "—" }
+            value: view.result.file_count != null ? view.number(view.result.file_count) : "—" }
         SummaryCard { objectName: "indexFolders"; Layout.fillWidth: true; Layout.fillHeight: true
             glyph: "folder"; ink: Theme.amber; title: "Каталогов"
             value: view.measured ? view.number(view.result.directory_count) : "—" }
     }
 
-    SectionTitle { Layout.fillWidth: true; title: "По категориям"; glyph: "squares-four" }
+    SectionTitle { visible: view.hasAnalytics; Layout.fillWidth: true; title: "По категориям"; glyph: "squares-four" }
     Row {
         id: segments
-        visible: view.logicalBytes > 0
+        visible: view.hasAnalytics && view.logicalBytes > 0
         Layout.fillWidth: true; Layout.preferredHeight: 10
         Repeater {
             model: view.categories
@@ -113,7 +160,7 @@ Card {
             }
         }
     }
-    Txt { visible: view.measured && !view.categories.length; Layout.fillWidth: true
+    Txt { visible: view.hasAnalytics && view.measured && !view.categories.length; Layout.fillWidth: true
         color: Theme.muted; text: "В доступной части области файлов пока нет." }
 
     component Ranking: ColumnLayout {
@@ -144,22 +191,17 @@ Card {
         Txt { visible: !ranking.entries.length; text: "Нет данных для сравнения"; size: 13; color: Theme.muted }
     }
     GridLayout {
-        Layout.fillWidth: true; columns: width < 600 ? 1 : 2
+        visible: view.hasAnalytics; Layout.fillWidth: true; columns: width < 600 ? 1 : 2
         uniformCellWidths: true; columnSpacing: 24; rowSpacing: 12
         Ranking { heading: "Крупнейшие каталоги"; symbol: "folder-open"; accent: Theme.amber; entries: view.result.folders || [] }
         Ranking { heading: "Крупнейшие файлы"; symbol: "file-text"; accent: Theme.blue; entries: view.result.files || [] }
     }
-    Notice { visible: !!view.result.error || !!view.result.skipped; Layout.fillWidth: true; warning: true
-        message: view.result.error ? ({"file_index_unreadable":"Не удалось открыть базу индекса. Данные профиля сохранены.","storage_limit":"Достигнут предел размера индекса.","access_or_volume_unavailable":"Диск отключён, изменился или доступ к области закрыт."})[view.result.error] || Theme.error(view.result.error)
-            : "Пропущено недоступных каталогов: " + (view.result.skipped || 0) }
-    Txt { Layout.fillWidth: true; visible: !!view.result.rebuilt_after_damage; color: Theme.amber
-        text: "Повреждённая копия сохранена. System восстанавливает индекс." }
     Flow {
         Layout.fillWidth: true; Layout.preferredHeight: childrenRect.height; spacing: 7
-        MarvinButton { text: "Сверить индекс"; glyph: "arrows-clockwise"; enabled: !view.ticket; onClicked: view.fetch("reconcile")
+        MarvinButton { text: "Сверить индекс"; glyph: "arrows-clockwise"; enabled: !!view.selection && !view.ticket && !view.paused && !view.working; onClicked: view.fetch("reconcile")
             hint: "Проверить изменения в выбранной области" }
-        MarvinButton { text: view.paused ? "Продолжить" : "Пауза"; enabled: !view.ticket; onClicked: view.fetch(view.paused ? "resume" : "pause") }
-        MarvinButton { visible: ["building","reconciling"].includes(view.result.state); text: "Отменить"; onClicked: view.fetch("cancel") }
+        MarvinButton { objectName: "indexPause"; text: view.paused ? "Продолжить" : "Пауза"; enabled: !!view.selection && !view.ticket; onClicked: view.fetch(view.paused ? "resume" : "pause") }
+        MarvinButton { visible: view.working; enabled: !view.ticket; text: "Отменить"; onClicked: view.fetch("cancel") }
     }
     Disclosure {
         Layout.fillWidth: true; title: "Сведения об индексе"
@@ -172,7 +214,7 @@ Card {
             text: "Размер области суммирует логические размеры файлов. Защищённые каталоги и точки повторной обработки исключены." }
     }
     Disclosure {
-        Layout.fillWidth: true; title: "Временные файлы"
+        visible: view.hasAnalytics; Layout.fillWidth: true; title: "Временные файлы"
         id: temporary
         readonly property var summary: (view.result.categories || []).find(c => c.category === "Временные файлы")
         Txt { Layout.fillWidth:true; color:Theme.muted
@@ -183,7 +225,7 @@ Card {
             text: "Учитываются поддерживаемые временные файлы и дампы старше семи суток. Очистка требует отдельного плана." }
     }
     Disclosure {
-        Layout.fillWidth:true; title:"Динамика занятого места"
+        visible: view.hasAnalytics; Layout.fillWidth:true; title:"Динамика занятого места"
         Choice { model:["24 часа","7 дней","30 дней"]; onActivated:index=>{view.range=[24,168,720][index];view.fetch("read")} }
         Repeater { model:(view.result.growth || []).slice(0,6)
             Pair { required property var modelData; Layout.fillWidth:true; label:modelData.path; value:"+"+view.bytes(modelData.bytes) } }

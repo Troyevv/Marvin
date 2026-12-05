@@ -350,6 +350,9 @@ class RuntimePanel(QObject):
             self.tray.setToolTip(name.upper() + " · " + self.window.property("connectionLabel"))
 
     state = Property("QVariantMap", lambda s: s.snapshot, notify=changed)
+    systemNavigationLocation = Property(
+        QUrl, lambda s: QUrl.fromLocalFile(str(s.profile / "system-navigation.ini")), constant=True
+    )
     hardware = Property("QVariantMap", lambda s: s.metrics, notify=metricsChanged)
     preferences = Property(
         "QVariantMap", lambda s: s.prefs.model_dump(), notify=preferencesChanged

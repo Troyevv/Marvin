@@ -61,14 +61,17 @@ def redact_unreadable_paths(grants, token, result):
         return checked[key]
 
     withheld = 0
+    current_rows_changed = False
     for field, directory in (("files", False), ("temporary_files", False),
                               ("folders", True), ("growth", True)):
         rows = result.get(field, [])
         if rows:
             visible = [row for row in rows if can_read(row["path"], directory)]
             withheld += len(rows) - len(visible)
+            if len(visible) != len(rows) and field != "growth":
+                current_rows_changed = True
             result[field] = visible
     result["withheld_paths"] = withheld
-    if withheld and result["state"] == "ready":
+    if current_rows_changed and result["state"] == "ready":
         result.update(state="partial", reason="ranking_changed")
     return result

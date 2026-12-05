@@ -18,7 +18,9 @@ UI_TESTS = {"test_dot_ui", "test_dot_companion", "test_overlay_geometry",
             "test_desktop_visual_geometry", "test_control_center", "test_startup_landing"}
 DOMAIN_TESTS = {
     "edgpt": {"test_edgpt", "test_edgpt_queries", "test_game_projections", "test_edgpt_cockpit"},
-    "system": {"test_system_diagnostics", "test_system_files"},
+    "system": {"test_system_diagnostics", "test_system_files", "test_system_index",
+               "test_system_index_status", "test_index_storage95", "test_index_worker_recovery95",
+               "test_system_journal"},
     "desktop": {"test_desktop_capture", "test_desktop_visual_geometry"},
     "dot": {"test_dot", "test_dot_runtime", "test_dot_ui", "test_dot_companion",
             "test_dot_dev_profiles", "test_dot_lifecycle", "test_dot_local_monitor",
