@@ -45,10 +45,14 @@ jobs:
           path: .index-benchmark-base
           sparse-checkout: src/marvin
           persist-credentials: false
-      - name: Build the protected NTFS broker for the disposable VHDX test
-        if: ${{ inputs.system && !inputs.scan_system_volume }}
-        shell: pwsh
-        run: ./packaging/windows-index-helper.ps1 -Destination "$env:RUNNER_TEMP/index-helper-qa" -Revision (git rev-parse HEAD)
+      - name: Check out the deployed acceptance.429 ordinary scanner for paired measurements
+        if: github.event_name == 'pull_request' && inputs.system && !inputs.scan_system_volume
+        uses: actions/checkout@v6
+        with:
+          ref: f844808a7627c2c7cc94d739765c5b26c9d2967d
+          path: .index-ordinary-before
+          sparse-checkout: src/marvin
+          persist-credentials: false
       - name: Test the packaged providers with a standard Windows token
         if: ${{ inputs.system && !inputs.scan_system_volume }}
         shell: pwsh
@@ -57,6 +61,7 @@ jobs:
         run: |
           $million = $false
           if ($env:MARVIN_INDEX_BASELINE_SHA) {
+            $env:MARVIN_ORDINARY_BEFORE_SRC = (Resolve-Path '.index-ordinary-before/src').Path
             $env:MARVIN_INDEX_BASELINE_SRC = (Resolve-Path '.index-benchmark-base/src').Path
             foreach ($file in 'file_index.py','index_store.py','directory_metadata.py') {
               $old = Join-Path $env:MARVIN_INDEX_BASELINE_SRC "marvin/system/$file"

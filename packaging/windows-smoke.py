@@ -1,6 +1,7 @@
 """Validate the unpacked distribution from a disposable native Windows desktop."""
 
 import hashlib
+import ctypes
 import os
 import shutil
 import socket
@@ -38,6 +39,11 @@ def check_bundle(root, version, revision):
     assert {"core", "system", "desktop", "edgpt", "dot", "codex"} <= set(CATALOG.modules)
     assert hashlib.sha256(PACKAGE.read_bytes()).hexdigest() == MSI_SHA256
     assert pysqlite3.sqlite_version
+    # Load only the library shipped with this installed System package. The full
+    # VHDX acceptance exercises its scan API with an ordinary account.
+    scanner_path = Path(marvin.__file__).parent / "system" / "MarvinDirectoryScan.dll"
+    scanner = ctypes.WinDLL(str(scanner_path), winmode=0x800)
+    assert scanner.marvin_scan_abi() == 1
     for profile in ("marvin", "covas"):
         for asset in ("icon", "wordmark"):
             assert QSvgRenderer(str(ASSETS / f"{profile}-{asset}.svg")).isValid()

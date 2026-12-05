@@ -60,7 +60,7 @@ Card {
     Component.onCompleted: Qt.callLater(fetch,"read")
     Connections { target:panel; function onInspectionReady(id,data){ if(id===view.ticket){ view.ticket="";view.result=data } } }
     Timer {
-        interval: view.complete && !["awaiting_uac", "scanning"].includes(view.acceleration?.state) ? 5000 : 1200
+        interval: view.complete ? 5000 : 1200
         repeat: true
         running: view.visible && !!view.selection && view.Window.window?.visible === true
             && view.Window.window.visibility !== Window.Minimized
@@ -75,24 +75,17 @@ Card {
         && result.reason !== "ranking_changed" && result.logical_bytes != null
     readonly property var sample: (working || result.state === "partial")
         && result.preliminary?.coverage === "verified_sample" ? result.preliminary : null
-    readonly property var acceleration: result.acceleration || null
-    readonly property bool canAccelerate: !paused && ["available", "finished", "declined"].includes(acceleration?.state)
-    readonly property string fastStatus: ({
-        available: "Ускоренная сводка запрашивает доступ только к чтению метаданных NTFS. Windows покажет запрос UAC.",
-        not_installed: "Компонент ускоренного чтения NTFS не установлен. Доступен обычный индекс.",
-        awaiting_uac: "Ожидание подтверждения Windows (UAC) для чтения метаданных NTFS.",
-        scanning: "Выполняется ускоренное чтение метаданных NTFS.",
-        finished: "Ускоренное чтение NTFS завершено.",
-        declined: "Запрос UAC отклонён. Доступен обычный индекс.",
-        unavailable: "Ускоренное чтение NTFS недоступно. Доступен обычный индекс."
-    })[acceleration?.state] || ""
-    readonly property var timings: !acceleration ? [] : [
-        {label: "До первого отчёта", value: acceleration.first_report_seconds},
-        {label: "До первой полностью проверенной папки", value: acceleration.first_folder_seconds},
-        {label: "Перечисление записей", value: acceleration.enumerate_seconds},
-        {label: "Чтение размеров", value: acceleration.size_seconds},
-        {label: "Проверка доступа и идентичности", value: acceleration.verify_seconds},
-        {label: "Подсчёт итогов", value: acceleration.aggregate_seconds}
+    readonly property var ordinary: result.ordinary || null
+    readonly property var liveFolders: ["waiting", "indexing", "partial", "ready"].includes(result.state)
+        ? (result.live_folders || []).map(r => ({path:r.path, bytes:r.logical_bytes, file_count:r.file_count, coverage:r.coverage})) : []
+    readonly property string modeText: !ordinary ? "" : ordinary.mode === "requested" ? "Приоритет анализа выбранной области"
+        : ordinary.mode_reason === "fullscreen_direct3d" ? "Тихий фон · полноэкранное приложение Direct3D"
+        : ordinary.mode === "game" ? "Тихий фон для игр" : "Фоновая индексация"
+    readonly property var timings: !ordinary ? [] : [
+        {label: "До первого рейтинга каталогов", value: ordinary.first_ranking_seconds},
+        {label: "До завершения обхода", value: ordinary.traversal_seconds},
+        {label: "До сохранения и сверки индекса", value: ordinary.durable_seconds},
+        {label: "Прошло с начала замера", value: ordinary.elapsed_seconds}
     ].filter(row => typeof row.value === "number")
     readonly property bool sampleOnly: !!sample && !hasTotals
     readonly property bool sampleRanks: !!sample && !(hasAnalytics && hasTotals)
@@ -179,6 +172,9 @@ Card {
     }
     Txt { Layout.fillWidth: true; visible: !!view.result.rebuilt_after_damage; color: Theme.amber
         text: "Повреждённая копия сохранена. System восстанавливает индекс." }
+    Ranking { objectName: "indexLiveFolders"; visible: entries.length > 0
+        heading: "Крупные каталоги области"; symbol: "folder-open"; accent: Theme.amber; entries: view.liveFolders
+        description: "Каталоги верхнего уровня по учтённому логическому объёму." }
     Txt { objectName: "indexCoverage"; Layout.fillWidth: true; strong: true
         text: view.coverageText; color: view.complete && view.hasTotals ? Theme.green : Theme.muted }
     GridLayout {
@@ -263,6 +259,8 @@ Card {
                         text: (modelData.file_count != null ? "Файлов: " + view.number(modelData.file_count) + " · " : "")
                             + view.bytes(modelData.bytes) }
                 }
+                Txt { objectName: ranking.objectName + "Coverage"; visible: !!modelData.coverage
+                    size: 13; color: Theme.muted; text: modelData.coverage === "complete" ? "Проверено целиком" : "Учтена часть файлов" }
                 Bar { Layout.fillWidth: true; implicitHeight: 3; ink: ranking.accent
                     value: 100 * modelData.bytes / Math.max(1, ranking.entries[0].bytes) }
             }
@@ -302,14 +300,15 @@ Card {
                   view.result.withheld_paths ? "Строк исключено из рейтингов после проверки доступа: " + view.number(view.result.withheld_paths) : ""
                  ].filter(Boolean).join("  ")
     }
-    Txt { objectName: "indexFastStatus"; visible: !!view.fastStatus && !(view.paused && view.acceleration?.state === "available"); Layout.fillWidth: true
-        size: 14; color: Theme.muted; text: view.fastStatus }
+    Txt { objectName: "indexMode"; visible: !!view.ordinary; Layout.fillWidth: true; size: 14; color: Theme.muted
+        text: view.modeText }
     Flow {
         Layout.fillWidth: true; Layout.preferredHeight: childrenRect.height; spacing: 7
-        MarvinButton { objectName: "indexAccelerate"; text: "Ускоренная сводка NTFS"; glyph: "shield-check"
-            visible: view.canAccelerate; enabled: !!view.selection && !view.ticket
-            hint: "Прочитать метаданные для выбранной области после локального подтверждения Windows"
-            onClicked: view.fetch("accelerate") }
+        MarvinButton { objectName: "indexAnalyze"; text: "Анализировать сейчас"; glyph: "hard-drives"
+            visible: !!view.ordinary && !view.paused
+            enabled: !!view.selection && !view.ticket && view.ordinary?.mode !== "requested"
+            hint: "Повысить приоритет обычного обхода выбранной области до завершения анализа"
+            onClicked: view.fetch("analyze") }
         MarvinButton { text: "Сверить индекс"; glyph: "arrows-clockwise"; enabled: !!view.selection && !view.ticket && !view.paused && !view.working; onClicked: view.fetch("reconcile")
             hint: "Проверить изменения в выбранной области" }
         MarvinButton { objectName: "indexPause"; text: view.paused ? "Продолжить" : "Пауза"; enabled: !!view.selection && !view.ticket; onClicked: view.fetch(view.paused ? "resume" : "pause") }
@@ -319,6 +318,13 @@ Card {
         objectName: "indexDetails"; Layout.fillWidth: true; title: "Сведения об индексе"
         Txt { objectName: "indexChangeSource"; Layout.fillWidth: true; color: Theme.muted
             text: ({"usn":"NTFS · журнал изменений","directory_changes":"Уведомления Windows · сверка после перезапуска","reconcile":"Периодическая сверка каталогов"})[view.result.mechanism] || "Источник уточняется" }
+        MarvinButton { objectName: "indexGamePolicy"; visible: !!view.ordinary
+            text: view.ordinary?.background_mode === "game" ? "Тихий фон для игр включён" : "Включить тихий фон для игр"
+            selected: view.ordinary?.background_mode === "game"; enabled: !!view.selection && !view.ticket
+            hint: "Ограничить фоновые чтения для всех областей. Явный анализ получает повышенный приоритет."
+            onClicked: view.fetch(selected ? "background" : "game") }
+        Txt { visible: !!view.ordinary?.origin; Layout.fillWidth: true; strong: true; size: 14
+            text: view.ordinary?.origin === "requested" ? "Замер запрошенного анализа" : "Замер фонового обхода" }
         Repeater {
             model: view.timings
             Pair { required property var modelData; objectName: "indexTime-" + index

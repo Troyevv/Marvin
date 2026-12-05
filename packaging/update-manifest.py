@@ -46,20 +46,6 @@ def main():
         raise ValueError("Release notes exceed the client manifest limit")
     (args.directory / "marvin-update.json").write_bytes(raw)
     (args.directory / "marvin-update.json.sig").write_bytes(base64.b64encode(key.sign(raw)))
-    # Optional independently installed MSI. Sign only the receipt of the exact
-    # artifact tested by the trusted release workflow, outside the app ZIP.
-    helper = args.directory / "MarvinFileIndex-manifest.json"
-    if helper.exists():
-        receipt = helper.read_bytes()
-        info = json.loads(receipt)
-        msi = args.directory / "MarvinFileIndex-x64.msi"
-        with msi.open("rb") as stream:
-            file_digest = hashlib.file_digest(stream, "sha256").hexdigest()
-        if (info["product"], info["protocol"], info["revision"], info["filename"], info["size"], info["sha256"]) != (
-            "MarvinFileIndex", 1, args.revision, msi.name, msi.stat().st_size, file_digest
-        ):
-            raise ValueError("Independent component does not match the tested revision")
-        helper.with_suffix(".json.sig").write_bytes(base64.b64encode(key.sign(receipt)))
     history["manifest"] = hashlib.sha256(raw).hexdigest()
     content = notes.encode(history)
     (args.directory / notes.ASSET).write_bytes(content)

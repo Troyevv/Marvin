@@ -311,15 +311,7 @@ def main():
         print("INDEX_COST95 " + json.dumps(measure(args.lab, args.files, args.trials, peer)), flush=True)
         return
     with ExitStack() as cleanup:
-        if path := os.getenv("MARVIN_MFT_FIXTURE"):
-            # Leave this new disposable directory for the separate VHDX-only MFT
-            # comparison after the standard-account process has released all handles.
-            lab = Path(path)
-            lab.mkdir(exist_ok=False)
-        else:
-            lab = Path(cleanup.enter_context(tempfile.TemporaryDirectory(
-                dir=os.getenv("MARVIN_TEST_NTFS_ROOT")
-            )))
+        lab = Path(cleanup.enter_context(tempfile.TemporaryDirectory(dir=os.getenv("MARVIN_TEST_NTFS_ROOT"))))
         lab = lab.resolve(strict=True)
         (lab / ".index95-fixture").touch()
         # The native CI puts the main scope on the VHDX and the independent peer

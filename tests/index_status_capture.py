@@ -40,12 +40,12 @@ def capture(directory):
         window = panel.window
         try:
             data = snapshot({"state": "waiting"})
-            acceleration_requests = []
+            control_requests = []
 
             def request(command, fields=None, callback=None, **kwargs):
                 if callback and command in ("file_index", "system_inspection"):
-                    if command == "file_index" and fields.get("action") == "accelerate":
-                        acceleration_requests.append(fields.copy())
+                    if command == "file_index" and fields.get("action") != "read":
+                        control_requests.append(fields.copy())
                     response = data if command == "file_index" else {"state": "empty"}
                     QTimer.singleShot(0, lambda: callback(response))
 
@@ -74,41 +74,45 @@ def capture(directory):
                         inaccessible_directories=1, new_names=4, changed_names=5, unchanged_names=1000,
                         enumerate_seconds=1.2, apply_seconds=2.5, prune_seconds=.9, checkpoint_present=True)
             disk = dict(used=170 * 2**30, free=86 * 2**30, total=256 * 2**30)
+            bg = dict(background_mode="background", mode="background", mode_reason="setting", workers=2)
+            live = [dict(path="projects", logical_bytes=1080, file_count=4, coverage="verified_subtotal"),
+                    dict(path="backups", logical_bytes=730, file_count=3, coverage="complete")]
             states = [
                 ("waiting", {"state": "waiting", "volume_space": disk}, "Ожидание построения"),
                 ("indexing", {"state": "indexing", "stage": "enumerate", "processed": 4898684,
                   "entries_per_second": 28.0, "file_count": 278626, "logical_bytes": 64170844,
-                  "directory_count": 39693, "work": work, "preliminary": sample, "volume_space": disk,
-                  "mechanism": "directory_changes", "acceleration": {"state": "available"}}, "Идёт индексация"),
+                  "directory_count": 39693, "work": work, "preliminary": sample, "live_folders": live, "volume_space": disk,
+                  "mechanism": "directory_changes", "ordinary": bg}, "Идёт индексация"),
                 ("partial", {"state": "partial", "skipped": 2, "stage": "idle", "directory_count": 45,
-                  "acceleration": {"state": "not_installed"},
+                  "ordinary": dict(bg, mode="game", background_mode="game", workers=1),
                   "categories": [{"category": "Архивы", "bytes": 51412586, "count": 120}],
                   "files": [{"path": "reports.zip", "bytes": 51412586}]}, "Неполный индекс"),
                 ("verified-sample", {"state": "partial", "reason": "ranking_changed", "withheld_paths": 2,
                                      "verified_folders": [{"path": "reports", "bytes": 520, "file_count": 4}],
                                      "files": [{"path": "root.txt", "bytes": 20}] + [
                                          {"path": f"independent-{i}.txt", "bytes": i} for i in range(1, 9)],
-                                     "volume_space": disk, "preliminary": sample, "acceleration": {
-                                         "state": "finished", "first_report_seconds": 1.25,
-                                         "first_folder_seconds": 2.5, "size_seconds": 0}},
+                                     "volume_space": disk, "preliminary": sample, "ordinary": dict(
+                                         bg, first_ranking_seconds=1.25, traversal_seconds=2.5,
+                                         durable_seconds=4.0, elapsed_seconds=4.0)},
                  "Неполный индекс"),
                 ("verified-zero", {"state": "indexing", "stage": "journal",
-                                   "acceleration": {"state": "scanning"}, "preliminary": {
+                                   "preliminary": {
                     "coverage": "verified_sample", "verified_files": 1, "logical_bytes": 0,
                     "files": [{"path": "empty", "bytes": 0}], "folders": [{"path": ".", "bytes": 0}]}},
                  "Идёт индексация"),
                 ("individual", {"state": "partial", "reason": "ranking_changed", "withheld_paths": 1,
-                                "acceleration": {"state": "declined"},
+                                "ordinary": bg,
                                 "verified_folders": [{"path": "archive", "bytes": 0, "file_count": 0}],
                                 "files": [{"path": "visible.txt", "bytes": 42}]}, "Неполный индекс"),
-                ("awaiting", {"state": "indexing", "stage": "enumerate", "acceleration": {"state": "awaiting_uac"}},
+                ("requested", {"state": "indexing", "stage": "enumerate",
+                               "ordinary": dict(bg, mode="requested", mode_reason="user", workers=4)},
                  "Идёт индексация"),
                 ("unavailable", {"state": "unavailable", "stage": "attach", "reason": "access_denied"},
                  "Область недоступна"),
                 ("error", {"state": "error", "reason": "sqlite_busy", "error": "sqlite_busy",
                   "stage": "open_index", "system_code": 5, "retry_at": 1796512200}, "Ошибка индекса"),
                 ("paused", {"state": "paused", "paused": True, "reason": "manual_pause",
-                            "acceleration": {"state": "available"}}, "На паузе"),
+                            "ordinary": bg}, "На паузе"),
                 ("ready", {"state": "ready", "updated": 1796512200, "directory_count": 5,
                   "categories": [{"category": "Документы", "bytes": 6200000, "count": 54}],
                   "files": [{"path": "analysis.pdf", "bytes": 5120000, "allocated": 5124096}],
@@ -119,7 +123,7 @@ def capture(directory):
                 for width, height in ((1920, 1080), (470, 350)):
                     window.resize(width, height)
                     for case, fields, phase in states:
-                        before = len(acceleration_requests)
+                        before = len(control_requests)
                         data = snapshot(fields)
                         view.fetch("read")
                         wait_for(lambda: not view.property("ticket")
@@ -130,8 +134,7 @@ def capture(directory):
                             assert volume.property("text") == (
                                 "Том Windows · занято 170,0 ГиБ из 256,0 ГиБ · свободно 86,0 ГиБ")
                         assert volume.isVisible() == bool(fields.get("volume_space"))
-                        assert len(acceleration_requests) == before
-                        assert view.property("canAccelerate") == (case in ("indexing", "verified-sample", "individual"))
+                        assert len(control_requests) == before
                         if case in ("waiting", "unavailable", "individual"):
                             assert coverage == "Объём файлов области пока недоступен"
                         if case in ("indexing", "partial"):
@@ -145,11 +148,13 @@ def capture(directory):
                             assert visual_item(window, "indexQueue").property("text") == (
                                 "Каталогов в очереди: 150 · сверка прежних записей: 2")
                             assert "120 Б" in visual_item(window, "indexSampleCoverage").property("text")
-                            fast_status = visual_item(window, "indexFastStatus")
-                            assert "UAC" in fast_status.property("text")
-                            click(window, "indexAccelerate")
-                            wait_for(lambda: len(acceleration_requests) == before + 1, "local accelerate request")
-                            assert acceleration_requests[-1] == {"scope_id": "a"*32, "action": "accelerate", "hours": 24}
+                            assert visual_item(window, "indexLiveFoldersName").property("text") == "projects"
+                            assert visual_item(window, "indexLiveFoldersCoverage").property("text") == "Учтена часть файлов"
+                            analyze = visual_item(window, "indexAnalyze")
+                            assert analyze.isEnabled()
+                            click(window, "indexAnalyze")
+                            wait_for(lambda: len(control_requests) == before + 1, "ordinary scan request")
+                            assert control_requests[-1] == {"scope_id": "a"*32, "action": "analyze", "hours": 24}
                             details = visual_item(window, "indexDetails")
                             details.setProperty("expanded", True)
                             source = wait_for(lambda: visual_item(window, "indexChangeSource"), "change source")
@@ -189,16 +194,28 @@ def capture(directory):
                                 details = visual_item(window, "indexDetails")
                                 details.setProperty("expanded", True)
                                 first = wait_for(lambda: visual_item(window, "indexTime-0"), "first report duration")
-                                assert first.property("label") == "До первого отчёта" and first.property("value") == "1,25 с"
+                                assert first.property("label") == "До первого рейтинга каталогов" and first.property("value") == "1,25 с"
                                 folder_time = visual_item(window, "indexTime-1")
-                                assert folder_time.property("label") == "До первой полностью проверенной папки"
+                                assert folder_time.property("label") == "До завершения обхода"
                                 assert folder_time.property("value") == "2,50 с"
-                                assert visual_item(window, "indexTime-2").property("value") == "0,00 с"
+                                durable = visual_item(window, "indexTime-2")
+                                assert durable.property("label") == "До сохранения и сверки индекса"
+                                assert durable.property("value") == "4,00 с"
                                 details.setProperty("expanded", False)
                         if case == "partial":
-                            assert "обычный индекс" in visual_item(window, "indexFastStatus").property("text")
-                        if case == "awaiting":
-                            assert "Ожидание подтверждения" in visual_item(window, "indexFastStatus").property("text")
+                            assert visual_item(window, "indexMode").property("text") == "Тихий фон для игр"
+                            details = visual_item(window, "indexDetails")
+                            details.setProperty("expanded", True)
+                            game = wait_for(lambda: visual_item(window, "indexGamePolicy"), "quiet policy control")
+                            assert game.property("selected")
+                            QTest.qWait(150)
+                            click(window, "indexGamePolicy")
+                            wait_for(lambda: len(control_requests) == before + 1, "restore background policy")
+                            assert control_requests[-1]["action"] == "background"
+                            details.setProperty("expanded", False)
+                        if case == "requested":
+                            assert "Приоритет анализа" in visual_item(window, "indexMode").property("text")
+                            assert not analyze.isEnabled()
                         if case == "individual":
                             assert not fields.get("preliminary")
                             assert visual_item(window, "indexVerifiedFoldersSize").property("text") == "Файлов: 0 · 0 Б"
@@ -210,12 +227,12 @@ def capture(directory):
                             assert "Код 5" in visual_item(window, "indexDiagnosis").property("message")
                         if fields["state"] == "paused":
                             assert visual_item(window, "indexPause").property("text") == "Продолжить"
-                            assert not fast_status.isVisible()
+                            assert not analyze.isVisible()
                             assert not rate.isVisible()
                         if fields["state"] == "ready":
                             assert coverage == "Полная сверка доступной области"
                             assert visual_item(window, "indexFiles").property("value") == "54"
-                        assert len(acceleration_requests) == before + int(case == "indexing")
+                        assert len(control_requests) == before + int(case in ("indexing", "partial"))
                         scroll = visual_item(window, "pageScroll")
                         scroll.setProperty("contentY", min(max(0, scroll.property("contentHeight") - scroll.height()),
                             max(0, scroll.property("contentY") + view.mapToScene(QPointF()).y()

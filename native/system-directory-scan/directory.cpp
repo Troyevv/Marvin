@@ -1,0 +1,303 @@
+#include "directory.h"
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cstddef>
+#include <cwchar>
+#include <limits>
+#include <optional>
+
+namespace marvin_scan {
+namespace {
+struct Measure {
+    U64& total;
+    Clock::time_point start = Clock::now();
+    ~Measure() { total += static_cast<U64>(std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count()); }
+};
+constexpr DWORD pin_flags = FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS;
+constexpr DWORD shares = FILE_SHARE_READ | FILE_SHARE_WRITE;
+constexpr DWORD list_access = FILE_READ_ATTRIBUTES | FILE_LIST_DIRECTORY;
+bool equal_ci(const std::wstring& a, const std::wstring& b) {
+    return CompareStringOrdinal(a.c_str(), -1, b.c_str(), -1, TRUE) == CSTR_EQUAL;
+}
+bool dos_drive(const std::wstring& path) {
+    return path.size() >= 3 && ((path[0] >= L'A' && path[0] <= L'Z') || (path[0] >= L'a' && path[0] <= L'z')) &&
+           path[1] == L':' && path[2] == L'\\';
+}
+bool allowed_name(const std::wstring& s) {
+    if (s.empty() || s.size() > 255 || s.front() == L'.' || s.back() == L'.' || s.back() == L' ') return false;
+    for (size_t i = 0; i < s.size(); ++i) {
+        wchar_t c = s[i];
+        if (c < 32 || wcschr(L"<>:\"/\\|?*", c) || (c >= 0xdc00 && c <= 0xdfff)) return false;
+        if (c >= 0xd800 && c <= 0xdbff && (++i == s.size() || s[i] < 0xdc00 || s[i] > 0xdfff)) return false;
+    }
+    for (auto policy : {L"$Recycle.Bin", L"System Volume Information", L"Startup", L"WinSxS"})
+        if (equal_ci(s, policy)) return false;
+    auto base = s.substr(0, s.find(L'.'));
+    for (auto dev : {L"CON", L"PRN", L"AUX", L"NUL", L"CONIN$", L"CONOUT$", L"CLOCK$"})
+        if (equal_ci(base, dev)) return false;
+    if (base.size() == 4 && (equal_ci(base.substr(0, 3), L"COM") || equal_ci(base.substr(0, 3), L"LPT"))) {
+        const auto c = base.back();
+        if ((c >= L'0' && c <= L'9') || c == 0xb9 || c == 0xb2 || c == 0xb3) return false;
+    }
+    return true;
+}
+bool denied(const Grant& grant, const std::wstring& path) {
+    return std::any_of(grant.deny.begin(), grant.deny.end(), [&](const auto& p){ return equal_ci(p, path); });
+}
+std::wstring join(const std::wstring& dir, const std::wstring& name) {
+    return dir + (dir.back() == L'\\' ? L"" : L"\\") + name;
+}
+std::wstring physical(const Grant& g, const std::wstring& dos) { return g.guid + dos.substr(3); }
+bool marker(const std::wstring& dir, const wchar_t* name) {
+    if (GetFileAttributesW(join(dir, name).c_str()) != INVALID_FILE_ATTRIBUTES) return true;
+    DWORD code = GetLastError();
+    return code != ERROR_FILE_NOT_FOUND && code != ERROR_PATH_NOT_FOUND;
+}
+bool profile(const std::wstring& dir) {
+    return marker(dir, L"core.sqlite") && (marker(dir, L"settings.json") || marker(dir, L"instance.json") || marker(dir, L"system.sqlite"));
+}
+bool normalized(HANDLE handle, const std::wstring& dos) {
+    std::wstring value(dos.size() + 8, L'\0');
+    DWORD count = GetFinalPathNameByHandleW(handle, value.data(), static_cast<DWORD>(value.size()), FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+    if (!count || count >= value.size()) return false;
+    value.resize(count);
+    return value.size() == dos.size() + 4 && value.compare(0, 4, L"\\\\?\\") == 0 &&
+           value.substr(5) == dos.substr(1) && equal_ci(value.substr(4, 1), dos.substr(0, 1));
+}
+Opened open_entry(const Grant& grant, const std::wstring& dos, Id expected, bool directory) {
+    if (denied(grant, dos) || dos.size() > 32000) throw Error{ERROR_ACCESS_DENIED};
+    const auto path = physical(grant, dos);
+    Handle h(CreateFileW(path.c_str(), directory ? list_access : FILE_READ_ATTRIBUTES, shares, nullptr, OPEN_EXISTING, pin_flags, nullptr));
+    if (!h) throw Error{GetLastError()};
+    BY_HANDLE_FILE_INFORMATION attr{};
+    FILE_ID_INFO info{};
+    checked(GetFileInformationByHandle(h.get(), &attr) != FALSE);
+    checked(GetFileInformationByHandleEx(h.get(), FileIdInfo, &info, sizeof(info)) != FALSE);
+    Id id{};
+    std::memcpy(&id, info.FileId.Identifier, 16);
+    if (info.VolumeSerialNumber != grant.volume || id == Id{} || (!(expected == Id{}) && !(expected == id)) ||
+        !normalized(h.get(), dos) || GetFileType(h.get()) != FILE_TYPE_DISK ||
+        (attr.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) || bool(attr.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != directory)
+        throw Error{ERROR_FILE_INVALID};
+    if (directory && profile(path)) throw Error{ERROR_ACCESS_DISABLED_BY_POLICY};
+    return {std::move(h), id, attr};
+}
+struct Part { size_t end; Id id; };
+class Chain {
+    const Grant& g;
+    std::vector<Part> parts;
+public:
+    std::wstring path;
+    Chain(const Grant& grant, const Task& task) : g(grant), path(task.relative == L"." ? grant.root : join(grant.root, task.relative)) {
+        if (path.size() > 32000 || !dos_drive(path)) throw Error{ERROR_INVALID_NAME};
+        size_t end = 3;
+        for (;;) {
+            parts.push_back({end, end == g.root.size() ? g.root_id : Id{}});
+            if (end == path.size()) break;
+            size_t start = end == 3 ? end : end + 1;
+            end = path.find(L'\\', start);
+            if (end == std::wstring::npos) end = path.size();
+            if (!allowed_name(path.substr(start, end - start)) || parts.size() >= 256) throw Error{ERROR_ACCESS_DENIED};
+        }
+        if (!(parts.back().id == Id{}) && !(parts.back().id == task.id)) throw Error{ERROR_FILE_INVALID};
+        parts.back().id = task.id;
+    }
+    std::vector<std::shared_ptr<Opened>> pin(Ancestors* cache, Work& work) {
+        std::vector<std::shared_ptr<Opened>> result;
+        result.reserve(parts.size());
+        if (cache) {
+            Measure measure{work.cache};
+            const auto parent = parts.size() > 1 ? path.substr(0, parts[parts.size()-2].end) : path;
+            if (parent != cache->sibling_parent || Clock::now() >= cache->expires || cache->tickets >= 8) {
+                cache->clear(); cache->sibling_parent = parent;
+                cache->expires = Clock::now() + std::chrono::milliseconds(250);
+            }
+            ++cache->tickets;
+        }
+        for (size_t i = 0; i < parts.size(); ++i) {
+            auto& part = parts[i];
+            auto name = path.substr(0, part.end);
+            bool reusable = cache && i + 1 < parts.size() && i < 32;
+            std::shared_ptr<Opened> held;
+            if (reusable) {
+                Measure measure{work.cache};
+                if (i < cache->prefix.size() && cache->prefix[i].name == name) {
+                    held = cache->prefix[i].pin;
+                    if (!(part.id == Id{}) && !(held->id == part.id)) throw Error{ERROR_FILE_INVALID};
+                    ++work.hits;
+                } else {
+                    cache->prefix.resize(i); ++work.misses;
+                }
+            }
+            if (!held) {
+                Measure measure{cache ? work.pin : work.acl};
+                held = std::make_shared<Opened>(open_entry(g, name, part.id, true));
+                if (reusable) cache->prefix.push_back({name, held});
+            }
+            part.id = held->id;
+            result.push_back(std::move(held));
+        }
+        return result;
+    }
+};
+struct Name {
+    std::wstring value;
+    Id id;
+    bool directory;
+    std::int64_t size, allocated, modified, created;
+};
+struct Row { const Name* name; std::int64_t logical, allocated, modified, created; unsigned flags; };
+std::optional<std::int64_t> unix_ns(std::int64_t t) {
+    constexpr std::int64_t epoch = 116444736000000000LL;
+    if (t < epoch + INT64_MIN / 100 || t > epoch + INT64_MAX / 100) return {};
+    return (t - epoch) * 100;
+}
+std::int64_t ticks(FILETIME t) {
+    return static_cast<std::int64_t>((U64(t.dwHighDateTime) << 32) | t.dwLowDateTime);
+}
+Row facts(const Grant& g, const std::wstring& parent, const Name& n, const Opened& e, Work& work) {
+    const auto& h = e.info;
+    auto modified = unix_ns(ticks(h.ftLastWriteTime)), created = unix_ns(ticks(h.ftCreationTime));
+    Row r{&n, 0, -1, modified.value_or(0), created.value_or(0), unsigned(n.directory) | (modified ? 2u : 0) | (created ? 4u : 0)};
+    if (n.directory) return r;
+    U64 held_size = (U64(h.nFileSizeHigh) << 32) | h.nFileSizeLow;
+    bool special = (h.dwFileAttributes & (FILE_ATTRIBUTE_SPARSE_FILE | FILE_ATTRIBUTE_COMPRESSED)) != 0;
+    if (!special && h.nNumberOfLinks == 1 && n.size >= 0 && n.allocated >= 0 &&
+        held_size == static_cast<U64>(n.size) && n.modified == ticks(h.ftLastWriteTime) && n.created == ticks(h.ftCreationTime)) {
+        r.logical = n.size; r.allocated = n.allocated; ++work.page_facts;
+        return r;
+    }
+    Measure elapsed{work.size};
+    ++work.live_size_reads;
+    FILE_STANDARD_INFO s{};
+    checked(GetFileInformationByHandleEx(e.handle.get(), FileStandardInfo, &s, sizeof(s)) != FALSE);
+    if (s.DeletePending || s.Directory || s.EndOfFile.QuadPart < 0) throw Error{ERROR_FILE_INVALID};
+    r.logical = s.EndOfFile.QuadPart;
+    if (special) {
+        DWORD high{};
+        SetLastError(ERROR_SUCCESS);
+        auto low = GetCompressedFileSizeW(physical(g, join(parent, n.value)).c_str(), &high);
+        U64 size = (U64(high) << 32) | low;
+        if ((low != INVALID_FILE_SIZE || GetLastError() == ERROR_SUCCESS) && size <= INT64_MAX) r.allocated = static_cast<std::int64_t>(size);
+    } else if (s.AllocationSize.QuadPart >= 0) r.allocated = s.AllocationSize.QuadPart;
+    return r;
+}
+void encode(Bytes& bytes, const Row& r) {
+    append(bytes, static_cast<std::uint16_t>(r.name->value.size()));
+    append(bytes, static_cast<std::uint16_t>(r.flags));
+    append(bytes, r.name->id.lo); append(bytes, r.name->id.hi);
+    append(bytes, r.logical); append(bytes, r.allocated); append(bytes, r.modified); append(bytes, r.created);
+    const auto* start = reinterpret_cast<const unsigned char*>(r.name->value.data());
+    bytes.insert(bytes.end(), start, start + r.name->value.size() * sizeof(wchar_t));
+}
+std::vector<Name> names(const Grant& g, const std::wstring& parent, const unsigned char* raw, size_t size) {
+    std::vector<Name> result;
+    constexpr size_t prefix = offsetof(FILE_ID_EXTD_DIR_INFO, FileName);
+    static_assert(prefix == 88);
+    for (size_t at = 0;;) {
+        if (size - at < prefix) throw Error{ERROR_INVALID_DATA};
+        const auto* row = reinterpret_cast<const FILE_ID_EXTD_DIR_INFO*>(raw + at);
+        DWORD length = row->FileNameLength, next = row->NextEntryOffset;
+        if (!length || length > 510 || length % 2 || length > size - at - prefix ||
+            (next && (next % 8 || next < prefix + length || next > size - at - prefix))) throw Error{ERROR_INVALID_DATA};
+        std::wstring name(row->FileName, length / sizeof(wchar_t));
+        bool dir = (row->FileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+        if (!(row->FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) && allowed_name(name) && !denied(g, join(parent, name))) {
+            Id id{};
+            std::memcpy(&id, row->FileId.Identifier, 16);
+            if (id == Id{}) throw Error{ERROR_FILE_INVALID};
+            result.push_back({std::move(name), id, dir, row->EndOfFile.QuadPart, row->AllocationSize.QuadPart,
+                              row->LastWriteTime.QuadPart, row->CreationTime.QuadPart});
+        }
+        if (!next) return result;
+        at += next;
+    }
+}
+}
+
+void validate(Grant& g) {
+    if (!dos_drive(g.root) || g.root.size() > 32000 || g.root_id == Id{} || !g.volume) throw Error{ERROR_INVALID_PARAMETER};
+    const auto anchor = g.root.substr(0, 3);
+    if (GetDriveTypeW(anchor.c_str()) != DRIVE_FIXED) throw Error{ERROR_NOT_SUPPORTED};
+    wchar_t guid[MAX_PATH]{};
+    checked(GetVolumeNameForVolumeMountPointW(anchor.c_str(), guid, MAX_PATH) != FALSE);
+    if (!g.guid.empty() && !equal_ci(g.guid, guid)) throw Error{ERROR_FILE_INVALID};
+    g.guid = guid;
+    if (g.guid.compare(0, 11, L"\\\\?\\Volume{") || g.guid.size() != 49 || g.guid.substr(47) != L"}\\") throw Error{ERROR_NOT_SUPPORTED};
+    Chain root(g, Task{0, L".", g.root_id});
+    Work work{};
+    auto pins = root.pin(nullptr, work);
+    wchar_t fs[32]{};
+    checked(GetVolumeInformationByHandleW(pins.back()->handle.get(), nullptr, 0, nullptr, nullptr, nullptr, fs, 32) != FALSE);
+    if (!equal_ci(fs, L"NTFS")) throw Error{ERROR_NOT_SUPPORTED};
+}
+
+void enumerate(const Grant& g, const Task& task, Ancestors& cache, const Check& check, const Reserve& reserve, const Output& output) {
+    Chain chain(g, task);
+    Work work{};
+    auto started = Clock::now();
+    auto initial = chain.pin(&cache, work);
+    auto directory = std::move(initial.back());
+    initial.clear();
+    alignas(FILE_ID_EXTD_DIR_INFO) std::array<unsigned char, 64 * 1024> raw{};
+    auto mode = FileIdExtdDirectoryRestartInfo;
+    unsigned skips = 0;
+    auto read = [&]() -> std::optional<std::vector<Name>> {
+        Measure elapsed{work.page};
+        check();
+        if (!GetFileInformationByHandleEx(directory->handle.get(), mode, raw.data(), static_cast<DWORD>(raw.size()))) {
+            DWORD code = GetLastError();
+            if (code == ERROR_NO_MORE_FILES || code == ERROR_HANDLE_EOF) return std::nullopt;
+            throw Error{code};
+        }
+        mode = FileIdExtdDirectoryInfo;
+        return names(g, chain.path, raw.data(), raw.size());
+    };
+    auto current = read();
+    for (;;) {
+        auto next = current ? read() : std::nullopt;
+        const size_t count = current ? current->size() : 0;
+        for (size_t first = 0; first < count || (first == 0 && !count && !next); first += max_rows) {
+            { Measure pause{work.backpressure}; reserve(); }
+            cache.expire();
+            const size_t end = (std::min)(first + max_rows, count);
+            const bool done = !next && end == count;
+            Page page{task.job, 0, 0, 0, 0, done, {}};
+            std::vector<Handle> leaves;
+            // The cursor's physical directory is pinned. Raw directory metadata
+            // is private until its leaves and their whole ancestry pass this batch gate.
+            for (size_t i = first; i < end; ++i) {
+                check();
+                const auto& n = (*current)[i];
+                try {
+                    auto leaf = [&] {
+                        Measure elapsed{work.acl};
+                        return open_entry(g, join(chain.path, n.value), n.id, n.directory);
+                    }();
+                    auto row = facts(g, chain.path, n, leaf, work);
+                    encode(page.data, row);
+                    leaves.emplace_back(std::move(leaf.handle));
+                    ++page.rows;
+                } catch (const Error& e) {
+                    if (e.code == ERROR_ACCESS_DISABLED_BY_POLICY) continue;
+                    if (e.code != ERROR_ACCESS_DENIED && e.code != ERROR_SHARING_VIOLATION) throw;
+                    ++skips;
+                }
+            }
+            // Fresh identity/LIST/marker/normalized checks, even on a cache hit.
+            // Only one such chain per delivered sibling batch, including its EOF.
+            auto final_ancestors = chain.pin(nullptr, work);
+            check();
+            page.work = work;
+            auto span = std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - started).count();
+            page.elapsed_ns = static_cast<U64>(span) - work.backpressure;
+            page.skipped = done ? skips : 0;
+            output(std::move(page));
+            if (done) return;
+            started = Clock::now(); work = {};
+        }
+        current = std::move(next);
+    }
+}
+}

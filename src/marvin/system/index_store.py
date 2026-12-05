@@ -212,6 +212,16 @@ def queue(db, scope, path, deep=False):
     db.execute(_QUEUE, (scope, path, deep))
 
 
+def pending_batch(db, scope, limit):
+    """Snapshot a bounded FIFO dispatch page and each directory's current identity."""
+    return db.execute(
+        """SELECT p.rowid,p.path,p.serial,p.deep,n.fid
+           FROM pending p INDEXED BY pending_fifo
+           LEFT JOIN nodes n ON n.scope=p.scope AND n.path=p.path AND n.directory=1
+           WHERE p.scope=? ORDER BY p.rowid LIMIT ?""", (scope, limit)
+    ).fetchall()
+
+
 def finish_directory(db, scope, path, serial):
     # Keep the original row as the crash checkpoint throughout enumeration.
     # Replace it at the TAIL if notifications arrived while the handle was open.

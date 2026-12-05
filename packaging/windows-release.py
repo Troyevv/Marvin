@@ -1,7 +1,6 @@
 """Plan and publish verified Windows prereleases from merged main PRs."""
 
 import argparse
-import base64
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -238,27 +237,6 @@ def verified_assets(directory, version, revision):
     return [archive, revision_file, sums]
 
 
-def file_index_assets(directory, revision):
-    """Separate machine package: it is never a member of the per-user update."""
-    manifest = directory / "MarvinFileIndex-manifest.json"
-    package = directory / "MarvinFileIndex-x64.msi"
-    signature = directory / (manifest.name + ".sig")
-    if not any(path.exists() for path in (manifest, package, signature)):
-        return []  # historical releases
-    info = json.loads(manifest.read_bytes())
-    if not (info["product"] == "MarvinFileIndex" and info["protocol"] == 1
-            and info["filename"] == package.name and info["revision"] == revision
-            and info["size"] == package.stat().st_size and info["sha256"] == digest(package)
-            and signature.is_file()):
-        raise ValueError("The signed file index component does not match the tested build")
-    # The publish runner receives the independently configured public key;
-    # never take the verification key from the candidate or its receipt.
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-    verifier = Ed25519PublicKey.from_public_bytes(base64.b64decode(os.environ["MARVIN_UPDATE_PUBLIC_KEY"], validate=True))
-    verifier.verify(base64.b64decode(signature.read_bytes(), validate=True), manifest.read_bytes())
-    return [manifest, signature, package]
-
-
 def find_release(repo, version):
     releases = api_items(f"repos/{repo}/releases?per_page=100")
     matches = [release for release in releases if release["tag_name"] == version]
@@ -285,7 +263,7 @@ def publish(repo, version, revision, notes_file, directory):
     marker = f"<!-- marvin-windows-release {revision} -->"
     if not notes_file.read_text(encoding="utf-8").startswith(marker + "\n"):
         raise ValueError("Release notes do not match the merge SHA")
-    assets = verified_assets(directory, version, revision) + file_index_assets(directory, revision)
+    assets = verified_assets(directory, version, revision)
     history_file = directory / notes.ASSET
     doc = notes.document(notes.decode(history_file.read_bytes()), "marvin", version)
     notes.require(doc["revision"] == revision)

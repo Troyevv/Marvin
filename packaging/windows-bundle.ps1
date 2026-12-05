@@ -29,7 +29,7 @@ try {
     # Edits and untracked profile files in the build account never enter the wheel.
     $clean = Join-Path $build 'source'
     $projectArchive = Join-Path $build 'source.zip'
-    git archive --format=zip "--output=$projectArchive" $Revision -- src/marvin native/system-sensors docs/design/r1.4/identity/approved pyproject.toml
+    git archive --format=zip "--output=$projectArchive" $Revision -- src/marvin native/system-sensors native/system-directory-scan packaging/directory-scan-wheel.py docs/design/r1.4/identity/approved pyproject.toml
     Expand-Archive -LiteralPath $projectArchive -DestinationPath $clean
     uv build $clean --wheel --out-dir "$build/wheel"
     $wheel = (Get-ChildItem "$build/wheel" -Filter '*.whl').FullName

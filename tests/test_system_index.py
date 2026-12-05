@@ -70,13 +70,13 @@ class FileIndexScenario(unittest.IsolatedAsyncioTestCase):
         with leaf.open("ab") as target:
             target.write(b"bc")
         enumerated = []
-        records = file_index.records
+        update = file_index.store.update
 
-        def track(scope, token, directory, authorize):
+        def track(db, token, directory, *args):
             enumerated.append(directory)
-            return records(scope, token, directory, authorize)
+            return update(db, token, directory, *args)
 
-        with patch.object(file_index, "records", track):
+        with patch.object(file_index.store, "update", track):
             self.index.start()
             restored = await self.wait(lambda r: r["state"] == "ready"
                                        and r["logical_bytes"] == 6)

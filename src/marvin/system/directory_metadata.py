@@ -6,7 +6,7 @@ import stat
 import struct
 import time
 
-from .file_scope import is_link, require_normalized_handle, temp_provider_directory
+from .file_scope import _directory_identity, is_link, require_normalized_handle, temp_provider_directory
 from .index_store import BY_EXT
 
 
@@ -169,8 +169,23 @@ def portable(folder):
             )
 
 
-def records(scope, token, rel, authorize):
+def classification(name, directory, modified, providers, observed):
+    _, dot, ext = name.rpartition(".")
+    suffix = (dot + ext).casefold() if dot and ext else ""
+    temp = (
+        not directory
+        and modified is not None
+        and suffix in providers
+        and observed - modified / 1e9 >= 7 * 86400
+    )
+    category = "Временные файлы" if temp else BY_EXT.get(suffix[1:], "Прочее")
+    return category, temp
+
+
+def records(scope, token, rel, authorize, expected_fid=None):
     with scope.pinned_listing(rel, token) as (folder, handle):
+        if expected_fid is not None and str(_directory_identity(folder, handle)[1]) != str(expected_fid):
+            raise FileNotFoundError("directory_identity_changed")
         observed = time.time()
         excluded = scope.excluded_children(folder)
         providers = temp_provider_directory(folder)
@@ -199,15 +214,7 @@ def records(scope, token, rel, authorize):
                 raise OSError("file_identity_unavailable")
             if special and not directory:
                 allocated = allocated_special(folder / name, fid)
-            _, dot, ext = name.rpartition(".")
-            suffix = (dot + ext).casefold() if dot and ext else ""
-            temp = (
-                not directory
-                and modified is not None
-                and suffix in providers
-                and observed - modified / 1e9 >= 7 * 86400
-            )
-            category = "Временные файлы" if temp else BY_EXT.get(suffix[1:], "Прочее")
+            category, temp = classification(name, directory, modified, providers, observed)
             yield (
                 name,
                 str(fid),

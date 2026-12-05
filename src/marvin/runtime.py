@@ -575,7 +575,11 @@ class Management:
                 system = self.registry.modules.get("system")
                 if not system or system.state != "running":
                     raise ValueError("source_unavailable")
-                if cmd.action != "read":
+                if cmd.action in ("background", "game"):
+                    system.index.permit(cmd.scope_id)
+                    system.monitor.configure("file_index_quiet", cmd.action == "game")
+                    system.index.wake.set()
+                elif cmd.action != "read":
                     await asyncio.to_thread(system.index.command, cmd.scope_id, cmd.action)
                 return await asyncio.to_thread(system.index.report, cmd.scope_id, cmd.hours)
             case "system_sensor_component":

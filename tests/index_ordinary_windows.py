@@ -1,0 +1,372 @@
+"""Paired ordinary-token NTFS acceptance in the packaged Windows interpreter."""
+import argparse
+import asyncio
+from collections import Counter
+from contextlib import closing, ExitStack
+import ctypes
+from ctypes import wintypes
+import json
+import math
+import os
+from pathlib import Path
+import statistics
+import subprocess
+import sys
+import tempfile
+import time
+from types import SimpleNamespace
+
+
+def require(ok, message):
+    if not ok:
+        raise AssertionError(message)
+
+
+def percentile(values, quantile):
+    return sorted(values)[math.ceil(quantile * len(values)) - 1]
+
+
+def populate(root):
+    """Record a ground truth from the construction recipe, without using the index."""
+    root.mkdir()
+    sizes, depths, children = {}, [], Counter()
+
+    def directory(path):
+        path.mkdir()
+        depths.append(len(path.relative_to(root).parts))
+        children[path] += 0
+        children[path.parent] += 1
+
+    def file(path, size):
+        with path.open("xb") as stream:
+            stream.write(bytes(size))
+        sizes[path] = size
+        children[path.parent] += 1
+
+    for stem in range(24):
+        top = root / f"group-{stem:02}"
+        directory(top)
+        if stem < 3:
+            for i in (1, 2):
+                file(top / f"rank-{i}.bin", (3 - stem) * 65536 + i)
+        level = [top]
+        for depth in range(2, 16):
+            count = 2 if depth in (5, 8, 10) else 1
+            level = [parent / f"n{i}" for parent in level for i in range(count)]
+            for i, path in enumerate(level):
+                directory(path)
+                if depth in (4, 8, 12) or (depth == 15 and (i + stem) % 2):
+                    file(path / "payload.bin", 11 + depth)
+    edit = root / "group-00" / "active.bin"
+    file(edit, 73)
+    alias = root / "group-01" / "linked.bin"
+    os.link(edit, alias)
+    sizes[alias] = sizes[edit]
+    children[alias.parent] += 1
+    sizes0 = list(children.values())
+    shape = dict(directories=len(depths), depth_p50=statistics.median(depths),
+                 depth_p95=percentile(depths, .95), children_p50=statistics.median(sizes0),
+                 children_p95=percentile(sizes0, .95), empty_directories=sizes0.count(0))
+    require(shape["depth_p50"] == 11 and shape["depth_p95"] == 15 and shape["children_p50"] <= 2
+            and shape["children_p95"] <= 20, "fixture lost the migrated-volume tree shape")
+    return sizes, shape, edit, alias
+
+
+def totals(root, sizes):
+    groups = Counter()
+    for path, size in sizes.items():
+        groups[path.relative_to(root).parts[0]] += size
+    return groups
+
+
+def owner(root, profile, peer=None):
+    from marvin.mcp.access import LocalAccess
+    from marvin.system.file_index import FileIndex
+    from marvin.system.file_scope import FileScope
+
+    scope = FileScope(profile, persist=True)
+    token = scope.select(root)
+    other = scope.select(peer) if peer else None
+    access = LocalAccess()
+    access.module("system", True)
+    access.configure({"system_file_metadata"})
+    module = SimpleNamespace(files=SimpleNamespace(scope=scope), jobs=SimpleNamespace(profile=profile),
+                            probe=SimpleNamespace(access=access), state="running",
+                            monitor=SimpleNamespace(hardware={}))
+    return FileIndex(module), token, other
+
+
+def read_only(path):
+    import pysqlite3
+    return closing(pysqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=.5))
+
+
+def checkpoint(path, token):
+    with read_only(path) as db:
+        return db.execute("SELECT journal,position FROM roots WHERE scope=?", (token,)).fetchone()
+
+
+def ranking(report, expected):
+    if report["state"] == "ready":
+        groups = {row["path"]: row["bytes"] for row in report["folders"] if row["path"] in expected}
+        return "complete" if all(groups.get(path) == size for path, size in expected.most_common(3)) else None
+    qualified = set()
+    for row in report.get("live_folders", []):
+        path = row["path"]
+        if path not in expected or not row["logical_bytes"]:
+            continue
+        require(row["logical_bytes"] <= expected[path], "regional subtotal exceeds independently known bytes")
+        if row["coverage"] == "complete":
+            require(row["logical_bytes"] == expected[path], "folder marked complete with wrong total")
+        if row["coverage"] == "complete" or (row["file_count"] >= 2 and row["logical_bytes"] >= expected[path] / 2):
+            qualified.add(path)
+    return "verified_subtotal" if len(qualified.intersection(dict(expected.most_common(3)))) >= 2 else None
+
+
+def assert_native_loaded():
+    target = Path(sys.modules["marvin.system.native_directory_scan"].__file__).with_name("MarvinDirectoryScan.dll")
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True, winmode=0x800)
+    kernel.GetModuleHandleW.argtypes = (wintypes.LPCWSTR,)
+    kernel.GetModuleHandleW.restype = wintypes.HMODULE
+    handle = kernel.GetModuleHandleW(target.name)
+    require(handle, "product did not load the packaged ordinary directory DLL")
+    name = ctypes.create_unicode_buffer(32768)
+    kernel.GetModuleFileNameW.argtypes = (wintypes.HMODULE, wintypes.LPWSTR, wintypes.DWORD)
+    require(0 < kernel.GetModuleFileNameW(handle, name, len(name)) < len(name), "could not identify loaded DLL")
+    require(target.samefile(name.value), "ordinary backend loaded from another location")
+
+
+def wait_report(index, token, condition, timeout=45):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        value = index.report(token, 24)
+        if condition(value):
+            return value
+        time.sleep(.05)
+    raise AssertionError(f"index timed out at {value['state']}/{value.get('stage')}")
+
+
+def seed_paused_peer(peer, profile):
+    (peer / "existing.bin").write_bytes(b"seed")
+    index, token, _ = owner(peer, profile)
+    try:
+        index.start()
+        ready = wait_report(index, token, lambda r: r["state"] == "ready" and r["file_count"] == 1)
+        index.command(token, "pause")
+        wait_report(index, token, lambda r: r["state"] == "paused")
+        return ready["processed"], checkpoint(index.path, token)
+    finally:
+        asyncio.run(index.stop())
+
+
+def paired_pass(root, peer, profile, candidate, requested=False):
+    from marvin.system import ntfs_journal
+    sizes, shape, edit, alias = populate(root)
+    peer_processed, peer_cursor = seed_paused_peer(peer, profile)
+    index, token, other = owner(root, profile, peer)
+    edit_cut = None
+    first = first_coverage = durable = comparable = None
+    expected = totals(root, sizes)
+    started = time.monotonic()
+    try:
+        if requested:
+            # A pre-existing DB contains only the already paused second scope.
+            index.command(token, "analyze")
+        index.start()
+        while time.monotonic() - started < 240:
+            report = index.report(token, 24)
+            if first is None and (coverage := ranking(report, expected)):
+                first, first_coverage = time.monotonic() - started, coverage
+            if report["state"] == "indexing" and edit_cut is None and index.database_ready.is_set():
+                with read_only(index.path) as db:
+                    seen = db.execute("SELECT bytes FROM nodes WHERE scope=? AND path=?",
+                                      (token, str(edit.relative_to(root)))).fetchone()
+                    pending = db.execute("SELECT 1 FROM pending WHERE scope=? LIMIT 1", (token,)).fetchone()
+                if seen and pending:
+                    # Append only after this name is indexed, while initial work remains.
+                    # Its second link must converge even though we write through the first.
+                    with edit.open("ab") as stream:
+                        stream.write(b"updated")
+                    sizes[alias] = sizes[edit] = 80
+                    expected = totals(root, sizes)
+                    edit_cut = ntfs_journal.tail(root)
+            if (report.get("file_count") == len(sizes) and report.get("directory_count") == shape["directories"]
+                    and report.get("mechanism") == "usn"):
+                work = report.get("work") or {}
+                drained = all(work.get(k) == 0 for k in ("pending_deep", "pending_shallow", "sweeps_pending"))
+                if comparable is None and drained:
+                    comparable = time.monotonic() - started
+                if (edit_cut and report["state"] == "ready" and report["logical_bytes"] == sum(sizes.values())
+                        and ranking(report, expected)):
+                    journal, position = checkpoint(index.path, token)
+                    if str(edit_cut.journal) == journal and position >= edit_cut.position:
+                        durable = time.monotonic() - started
+                        break
+            time.sleep(.05)
+        require(all(x is not None for x in (first, comparable, durable)), "one of three acceptance milestones missing")
+        paused = index.report(other, 24)
+        require(paused["state"] == "paused" and paused["processed"] == peer_processed
+                and checkpoint(index.path, other) == peer_cursor, "second volume advanced despite its manual pause")
+        ordinary = report.get("ordinary")
+        if candidate:
+            require(ordinary and ordinary["backend"] == "native_directory", "packaged backend not observed")
+            require(ordinary["enumerated"] > 0 and ordinary["committed"] > 0, "native work was not accounted")
+            assert_native_loaded()
+        with read_only(index.path) as db:
+            rows = db.execute("SELECT fid,bytes FROM nodes WHERE scope=? AND path IN (?,?)",
+                              (token, str(edit.relative_to(root)), str(alias.relative_to(root)))).fetchall()
+            require(len(rows) == 2 and rows[0] == rows[1] and rows[0][1] == sizes[edit],
+                    "persisted hard-link identities or updated sizes disagree")
+        result = dict(shape=shape, files=len(sizes), logical_bytes=sum(sizes.values()),
+                      requested=requested, paused_peer_processed=peer_processed,
+                      first_ranking_seconds=first, first_ranking_coverage=first_coverage,
+                      comparable_seconds=comparable, durable_usn_seconds=durable,
+                      stages=ordinary, work=report.get("work"))
+    finally:
+        asyncio.run(index.stop())
+
+    # Reopen the same profile with a new product object and compare restored on-disk results.
+    restored, same_token, same_other = owner(root, profile, peer)
+    require((same_token, same_other) == (token, other), "saved scope identities changed on restart")
+    try:
+        restored.start()
+        again = wait_report(restored, token, lambda r: r["state"] == "ready" and r["file_count"] == len(sizes)
+                            and r["logical_bytes"] == sum(sizes.values()) and ranking(r, expected) == "complete")
+        require(restored.report(other, 24)["state"] == "paused" and checkpoint(restored.path, other) == peer_cursor,
+                "paused peer advanced after restart")
+        new_journal, new_position = checkpoint(restored.path, token)
+        require(new_journal == journal and new_position >= position, "journal reset after restart")
+        result.update(reopened=True, reopen_verified_seconds=time.monotonic() - started,
+                      restored_processed=again["processed"])
+        if requested:
+            # Interrupt an explicit, real second traversal. The pending deep
+            # tickets and both volumes' cursors must survive the next process.
+            restored.command(token, "reconcile")
+            wait_report(restored, token, lambda r: r["state"] == "indexing" and
+                        (r.get("work") or {}).get("pending_deep", 0) > 0)
+            restored.command(token, "pause")
+            paused = wait_report(restored, token, lambda r: r["state"] == "paused")
+            retained = (paused.get("work") or {}).get("pending_deep", 0)
+            require(retained > 0, "pause did not retain any interrupted work")
+            paused_position = checkpoint(restored.path, token)
+    finally:
+        asyncio.run(restored.stop())
+    if requested:
+        resumed, _, _ = owner(root, profile, peer)
+        try:
+            resumed.start()
+            wait_report(resumed, token, lambda r: r["state"] == "paused")
+            require(checkpoint(resumed.path, token) == paused_position, "paused cursor moved on warm restart")
+            resumed.command(token, "resume")
+            wait_report(resumed, token, lambda r: r["state"] == "ready" and r["logical_bytes"] == sum(sizes.values()),
+                        timeout=180)
+            require(checkpoint(resumed.path, other) == peer_cursor, "resume affected the second volume")
+            result["interrupted_deep_tickets_restored"] = retained
+        finally:
+            asyncio.run(resumed.stop())
+    return result
+
+
+def check_scope_lifecycle(scratch):
+    """Ordinary NTFS listings, reparse filtering, persisted identity and live grant revocation."""
+    from _winapi import CreateJunction
+    import win32api
+    import win32security as sec
+    from marvin.system.file_index import FileIndex
+
+    with ExitStack() as cleanup:
+        lab = Path(cleanup.enter_context(tempfile.TemporaryDirectory(dir=scratch)))
+        profile = Path(cleanup.enter_context(tempfile.TemporaryDirectory())).resolve()
+        root = lab / "permitted-tree"
+        root.mkdir()
+        visible = root / "visible.bin"
+        visible.write_bytes(b"visible")
+        protected = root / "private-profile"
+        protected.mkdir()
+        (protected / "core.sqlite").touch()
+        (protected / "settings.json").touch()
+        denied = root / "denied"
+        denied.mkdir()
+        (denied / "restricted.bin").touch()
+        outside = lab / "outside"
+        outside.mkdir()
+        (outside / "outside.bin").touch()
+        CreateJunction(str(outside), str(root / "junction"))
+        token_handle = sec.OpenProcessToken(win32api.GetCurrentProcess(), 8)
+        try:
+            sid = "*" + sec.ConvertSidToStringSid(sec.GetTokenInformation(token_handle, sec.TokenUser)[0])
+        finally:
+            token_handle.Close()
+        acl = str(Path(os.environ["SystemRoot"]) / "System32" / "icacls.exe")
+        subprocess.run([acl, str(denied), "/deny", f"{sid}:(RD)"], check=True, stdout=subprocess.DEVNULL)
+        try:
+            index, token, _ = owner(root, profile)
+            try:
+                index.start()
+                wait_report(index, token, lambda r: r["state"] == "partial" and r["stage"] == "idle")
+                with read_only(index.path) as db:
+                    paths = [Path(row[0]) for row in db.execute("SELECT path FROM nodes WHERE scope=?", (token,))]
+                require(visible.relative_to(root) in paths, "accessible sibling missing from index")
+                require(all("junction" not in p.parts and not (len(p.parts) > 1 and p.parts[0] in
+                            ("private-profile", "denied")) for p in paths), "restricted branch was retained")
+            finally:
+                asyncio.run(index.stop())
+        finally:
+            subprocess.run([acl, str(denied), "/remove:d", sid], check=True, stdout=subprocess.DEVNULL)
+
+        # End the old runtime, rename the selected directory and create a different
+        # ordinary directory in its place. Reopen the saved grant unchanged.
+        root.rename(lab / "previous")
+        root.mkdir()
+        (root / "replacement.bin").touch()
+        restarted = FileIndex(index.module)
+        try:
+            restarted.start()
+            report = wait_report(restarted, token, lambda r: r.get("reason") == "stale_volume")
+            require(not any(report.get(k) for k in ("folders", "files", "live_folders", "preliminary")),
+                    "replaced root yielded cached rows")
+            fresh = restarted.scope.select(root)
+            require(fresh != token, "independent directory reused the old grant")
+            wait_report(restarted, fresh, lambda r: r["state"] == "ready" and r["file_count"] == 1)
+            restarted.scope.revoke(fresh)
+            try:
+                restarted.report(fresh, 24)
+            except ValueError as exc:
+                require(str(exc) == "permission_denied", "unexpected revoked-grant response")
+            else:
+                raise AssertionError("revoked grant retained an accessible report")
+        finally:
+            asyncio.run(restarted.stop())
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--before-source", type=Path)
+    parser.add_argument("--requested", action="store_true")
+    parser.add_argument("--paired", action="store_true")
+    args = parser.parse_args()
+    require(os.name == "nt" and not ctypes.windll.shell32.IsUserAnAdmin(),
+            "ordinary Windows account required")
+    import win32api
+    scratch = Path(os.environ["MARVIN_TEST_NTFS_ROOT"]).resolve(strict=True)
+    label, *_, fs = win32api.GetVolumeInformation(scratch.anchor)
+    require(scratch.name == "permitted" and label == "Marvin journal QA" and fs == "NTFS",
+            "disposable NTFS test volume required")
+    if args.before_source:
+        sys.path.insert(0, str(args.before_source.resolve(strict=True)))
+    with ExitStack() as cleanup:
+        root = Path(cleanup.enter_context(tempfile.TemporaryDirectory(dir=scratch))) / "scope"
+        profile = Path(cleanup.enter_context(tempfile.TemporaryDirectory())).resolve()
+        peer = Path(cleanup.enter_context(tempfile.TemporaryDirectory())).resolve()
+        require(root.drive != peer.drive, "paused control scope must be on a second volume")
+        result = paired_pass(root, peer, profile, not args.before_source, args.requested)
+        if args.requested:
+            check_scope_lifecycle(scratch)
+            result["scope_lifecycle"] = "acl_reparse_identity_and_revoke_verified"
+        print("INDEX_ORDINARY95", json.dumps(dict(revision="acceptance.429" if args.before_source else "candidate",
+              standard_token=True, order="baseline_background_requested" if args.paired else "background_requested",
+              os_cache="retained", **result)), flush=True)
+
+
+if __name__ == "__main__":
+    main()

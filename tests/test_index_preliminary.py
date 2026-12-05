@@ -85,7 +85,7 @@ class PreliminaryIndexReport(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "permission_denied"):
             self.read()
 
-    def test_accelerated_candidates_cannot_publish_stale_size_or_double_count(self):
+    def test_producer_candidates_cannot_publish_stale_size_or_double_count(self):
         # Use the real grant and handle checks for each of the second source's hints.
         self.populate({"ordinary/cached": 8, "ordinary/second": 14})
         helper_only = self.root / "new" / "fresh"
@@ -97,7 +97,8 @@ class PreliminaryIndexReport(unittest.TestCase):
             {"path": str(helper_only.relative_to(self.root)), "_fid": str(helper_only.stat().st_ino), "bytes": 92307},
             {"path": "absent", "_fid": "456", "bytes": 88423},
         ]
-        self.index.accelerator = SimpleNamespace(status=lambda *_: None, candidates=lambda *_: list(rows), published=lambda *args, **kw: None, folder_candidates=lambda *_: [])
+        self.index.analytics = SimpleNamespace(candidates=lambda *_: list(rows), folder_candidates=lambda *_: [],
+                                               evidence=lambda *_: ())
         evidence = self.read()["preliminary"]
         self.assertEqual((evidence["verified_files"], evidence["logical_bytes"]), (3, 27))
         self.assertEqual(evidence["folders"], [{"path": "ordinary", "bytes": 22}, {"path": "new", "bytes": 5}])
@@ -117,7 +118,8 @@ class PreliminaryIndexReport(unittest.TestCase):
         target.rename(self.root / "held")
         target.write_bytes(b"four")
         rows = [{"path": str(target.relative_to(self.root)), "_fid": str(target.stat().st_ino), "bytes": 19}]
-        self.index.accelerator = SimpleNamespace(status=lambda *_: None, candidates=lambda *_: list(rows), published=lambda *args, **kw: None, folder_candidates=lambda *_: [])
+        self.index.analytics = SimpleNamespace(candidates=lambda *_: list(rows), folder_candidates=lambda *_: [],
+                                               evidence=lambda *_: ())
         result = self.read()
         self.assertEqual((result["state"], result["reason"]), ("partial", "ranking_changed"))
         self.assertEqual(result["preliminary"]["logical_bytes"], 13)
@@ -301,27 +303,23 @@ class PreliminaryIndexReport(unittest.TestCase):
             db.set_progress_handler(None, 0)
             self.assertEqual([r["path"] for r in candidates], ["small"])
 
-    def test_helper_folder_requires_full_ordinary_listing_without_preliminary_files(self):
+    def test_producer_folder_requires_full_ordinary_listing_without_preliminary_files(self):
         def directory(name):
             path = self.root / name
             path.mkdir()
             return dict(path=name, _fid=str(path.stat().st_ino), bytes=9876543)
-        measurements = []
         empty = directory("empty")
         mixed = directory("mixed")
         (self.root / "mixed" / "subdirectory").mkdir()
         full = directory("full")
         for i in range(65):
             (self.root / "full" / str(i)).write_bytes(b"a")
-        self.index.accelerator = SimpleNamespace(status=lambda *_: None,
-            candidates=lambda *_: [], folder_candidates=lambda *_: [empty, mixed, full],
-            published=lambda *args, **kw: measurements.append(kw))
+        self.index.analytics = SimpleNamespace(candidates=lambda *_: [], evidence=lambda *_: (),
+            folder_candidates=lambda *_: [empty, mixed, full])
         data = self.read()
         self.assertIsNone(data["preliminary"])
         self.assertEqual(data["verified_folders"], [dict(path="empty", bytes=0, file_count=0)])
         self.assertNotIn("9876543", json.dumps(data))
-        self.assertEqual(measurements[-1]["folder_paths"], {"empty"})
-        self.assertGreaterEqual(measurements[-1]["aggregate_seconds"], 0)
         empty["_fid"] = "other_identity"
         self.assertFalse(self.read()["verified_folders"])
 
@@ -349,6 +347,18 @@ class PreliminaryIndexReport(unittest.TestCase):
                                                               [dict(path="stable", _fid="0")], 0, {"aggregate_seconds": 0.0}, set())
             self.assertEqual(rows, [])
 
+    def test_regrant_during_whole_folder_check_blocks_the_response(self):
+        self.populate({"folder/a": 5, "folder/b": 4})
+        read = index_visibility._check_metadata
+        def change_epoch(path, directory, **kw):
+            if kw.get("simple_file"):
+                self.access.set_grant("system_file_metadata", False)
+                self.access.set_grant("system_file_metadata", True)
+            return read(path, directory, **kw)
+        with (patch.object(index_visibility, "_check_metadata", side_effect=change_epoch),
+              self.assertRaisesRegex(ValueError, "permission_denied")):
+            self.read()
+
     def test_ready_and_pause_keep_their_existing_coverage(self):
         self.populate({"small/a": 8}, state="ready")
         with patch.object(index_visibility, "_verify_leaf_folder", side_effect=AssertionError("unexpected listing")):
@@ -356,6 +366,94 @@ class PreliminaryIndexReport(unittest.TestCase):
             with closing(index_store.open_index(self.index.path)) as db, db:
                 db.execute("UPDATE roots SET state='paused',paused=1")
             self.assertFalse(self.read()["verified_folders"])
+
+    def observe_tree(self, entries):
+        """Feed native-shaped ordinary pages while SQLite is still empty."""
+        for relative, size in entries.items():
+            path = self.root / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"x" * size)
+        for ticket, (folder, dirs, files) in enumerate(os.walk(self.root), 1):
+            path = Path(folder)
+            rows = []
+            for name in dirs + files:
+                st = (path / name).stat(follow_symlinks=False)
+                directory = stat.S_ISDIR(st.st_mode)
+                rows.append((name, str(st.st_ino), directory, 0 if directory else st.st_size,
+                             None, st.st_mtime_ns, None, "other", False))
+            self.index.analytics.observe(self.token, self.index.validated[self.token], ticket,
+                str(path.relative_to(self.root)), rows, True, sequence=0, folder_fid=str(path.stat().st_ino))
+
+    def test_whole_independent_multilevel_branches_are_available_before_sqlite(self):
+        self.enterContext(patch.object(index_visibility, "time", SimpleNamespace(monotonic=lambda: 0, perf_counter=perf_counter)))
+        self.observe_tree({**{f"games/shared/files/{n}": 9 for n in range(130)},
+                           **{f"games/local/{n}": 5 for n in range(50)},
+                           **{f"photos/backups/{n}": 7 for n in range(100)}})
+        data = self.read()
+        self.assertFalse(self.index.path.exists())
+        self.assertEqual(data["live_folders"], [
+            dict(path="games", logical_bytes=1420, file_count=180, coverage="complete"),
+            dict(path="photos", logical_bytes=700, file_count=100, coverage="complete")])
+        self.assertLessEqual(data["preliminary"]["verified_files"], 32)
+        self.assertIsNone(data["logical_bytes"])
+        for row in data["live_folders"]:
+            self.assertNotIn("_fid", row)
+
+    def test_unreadable_descendant_loses_its_contribution_without_hiding_other_branches(self):
+        self.enterContext(patch.object(index_visibility, "time", SimpleNamespace(monotonic=lambda: 0, perf_counter=perf_counter)))
+        self.observe_tree({"build/hidden/confidential": 19187, "build/public/readme": 11, "media/clip": 23})
+        self.scope.protected.add(self.root / "build" / "hidden")
+        data = self.read()
+        self.assertEqual(data["live_folders"], [
+            dict(path="media", logical_bytes=23, file_count=1, coverage="complete"),
+            dict(path="build", logical_bytes=11, file_count=1, coverage="verified_subtotal"),
+        ])
+        self.assertNotIn("19187", json.dumps(data))
+        self.assertNotIn("hidden", json.dumps(data))
+        self.assertIsNone(data["logical_bytes"])
+        self.assertEqual(data["reason"], "ranking_changed")
+
+    def test_names_that_arrive_after_eof_prevent_complete_branch_claim(self):
+        self.observe_tree({"game/pack/first": 31, "game/pack/second": 4})
+        (self.root / "game" / "pack" / "after").write_bytes(b"later")
+        self.assertEqual(self.read()["live_folders"], [
+            dict(path="game", logical_bytes=35, file_count=2, coverage="verified_subtotal")])
+        self.index.analytics.discard(self.token)
+        self.assertEqual(self.read()["live_folders"], [])
+
+    def test_ram_page_identity_and_report_budgets_survive_retries(self):
+        from marvin.system.directory_analytics import MAX_DIRECTORY_MEMBERS
+        self.enterContext(patch.object(index_visibility, "time", SimpleNamespace(monotonic=lambda: 0, perf_counter=perf_counter)))
+        self.observe_tree({f"many/f-{n:03}": 2 for n in range(MAX_DIRECTORY_MEMBERS+40)})
+        data = self.read()["live_folders"]
+        self.assertEqual(len(data), 1)
+        self.assertEqual(data[0]["coverage"], "verified_subtotal")
+        self.assertLessEqual(data[0]["file_count"], MAX_DIRECTORY_MEMBERS + 12)
+        self.assertEqual(data[0]["logical_bytes"], 2 * data[0]["file_count"])
+        analytics = self.index.analytics
+        epoch = self.index.validated[self.token]
+        folder = self.root / "many"
+        proof = ("f-000", str((folder / "f-000").stat().st_ino), False, 2, None, 0, None, "other", False)
+        for ticket, sequence in [(100, 0), (100, 0), (90, 0), (100, 2)]:
+            analytics.observe(self.token, epoch, ticket, "many", [proof], False, sequence=sequence,
+                              folder_fid=str(folder.stat().st_ino))
+        row, = self.read()["live_folders"]
+        self.assertEqual((row["file_count"], row["logical_bytes"], row["coverage"]), (1, 2, "verified_subtotal"))
+        self.access.set_grant("system_file_metadata", False)
+        self.access.set_grant("system_file_metadata", True)
+        self.assertEqual(self.read()["live_folders"], [])
+
+    def test_durable_fifo_dispatch_page_contains_only_selected_scope_directory_fids(self):
+        self.populate({"folder/one": 1})
+        with closing(index_store.open_index(self.index.path)) as db, db:
+            db.execute("DELETE FROM pending")
+            for name in (".", "folder", "removed"):
+                index_store.queue(db, self.token, name, True)
+            index_store.queue(db, "other", "folder")
+            rows = index_store.pending_batch(db, self.token, 2)
+            self.assertEqual([r[1] for r in rows], [".", "folder"])
+            self.assertEqual([r[4] for r in rows], [None, str((self.root / "folder").stat().st_ino)])
+            self.assertEqual(rows[0][2:4], (1, 1))
 
     def test_candidates_are_bounded_and_revocation_during_read_blocks_response(self):
         self.populate({f"file-{i:03}": i for i in range(100)})

@@ -88,7 +88,7 @@ class IntegratedProfile(unittest.TestCase):
                           "dot_get_latest_briefing","dot_update_briefing_for_event"}
             self.assertTrue(initiative <= catalogue.keys())
             diagnostics = {"system_collect_snapshot", "system_get_snapshot",
-                           "system_list_snapshots", "system_get_observations", "system_get_current_load", "system_get_process_history", "system_get_file_index"}
+                           "system_list_snapshots", "system_get_observations", "system_get_current_load", "system_get_process_history", "system_get_file_index", "system_request_file_index_analysis"}
             from jsonschema import validate
             published = json.loads((self.source.parent / "docs/integration/system-tools.json").read_text(encoding="utf8"))
             self.assertEqual(diagnostics, set(published["tools"]))

@@ -50,6 +50,23 @@ class IndexStatusTests(unittest.IsolatedAsyncioTestCase):
     async def read_tool(self):
         return await self.gateway.call_tool("system_get_file_index", {"scope_id": self.token})
 
+    async def test_analysis_is_explicit_and_preserves_manual_pause(self):
+        self.index.module.monitor = SimpleNamespace(hardware={}, settings={})
+        self.index.start()
+        await self.until("ready")
+        receipt = await self.gateway.call_tool("system_request_file_index_analysis", {"scope_id": self.token})
+        self.assertEqual(receipt[1]["data"], {"scope_id": self.token, "status": "requested"})
+        self.index.command(self.token, "pause")
+        await self.until("paused")
+        refused = await self.gateway.call_tool("system_request_file_index_analysis", {"scope_id": self.token})
+        self.assertTrue(refused.isError)
+        self.assertEqual(refused.structuredContent["code"], "index_paused")
+        self.assertTrue((await self.read_tool())[1]["data"]["paused"])
+        self.scope.revoke(self.token)
+        denied = await self.gateway.call_tool("system_request_file_index_analysis", {"scope_id": self.token})
+        self.assertTrue(denied.isError)
+        self.assertEqual(denied.structuredContent["code"], "permission_denied")
+
     async def test_live_rate_during_reconciliation_of_a_populated_index(self):
         from contextlib import closing
         from unittest.mock import patch
@@ -149,6 +166,11 @@ class IndexStatusTests(unittest.IsolatedAsyncioTestCase):
             catalogue = (await rpc("tools/list", {}))["tools"]
             schema = next(item for item in catalogue if item["name"] == tool)
             self.assertEqual(schema, published["tools"][tool])
+            request_tool = "system_request_file_index_analysis"
+            request_schema = next(item for item in catalogue if item["name"] == request_tool)
+            self.assertEqual(request_schema, published["tools"][request_tool])
+            validate(published["examples"][request_tool], request_schema["inputSchema"])
+            self.assertFalse(request_schema["annotations"]["readOnlyHint"])
             validate(published["examples"][tool], schema["inputSchema"])
             reply = (await rpc("tools/call", {"name": tool, "arguments": {"scope_id": self.token}}))["structuredContent"]
             validate(reply, schema["outputSchema"])

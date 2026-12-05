@@ -10,7 +10,7 @@ import threading
 import time
 from collections import deque
 from contextlib import suppress
-from itertools import islice
+from itertools import count
 from pathlib import Path
 
 import pysqlite3 as sql
@@ -19,7 +19,9 @@ from . import index_store as store
 from . import ntfs_journal as usn
 from .directory_metadata import link_sizes, records
 from .directory_watch import DirectoryWatch
-from .index_listing import apply_listing_hint
+from .directory_pipeline import DirectoryPipeline, Ticket
+from .directory_analytics import DirectoryAnalytics
+from .index_activity import IndexActivity
 from .index_status import snapshot
 from .index_visibility import redact_unreadable_paths, volume_reading, volume_still_authorized
 
@@ -64,13 +66,20 @@ def failure(exc):
 
 class FileIndex:
     def __init__(self, module):
-        from .index_acceleration import IndexAcceleration
         self.module = module
-        self.accelerator = IndexAcceleration(self)
+        self.activity = IndexActivity(module)
+        self.analytics = DirectoryAnalytics()
+        self.ticket_ids = count(1)
+        self.pipeline_db = None
+        self.native_unsupported = set()
+        self.waiting_pages = set()
+        self.next_slice = {}
+        self.final_poll = set()
         self.scope = module.files.scope
         self.path = module.jobs.profile / "file-index.sqlite"
         self.thread = None
         self.wake = threading.Event()
+        self.sleeping = threading.Event()
         self.stopping = threading.Event()
         self.database_ready = threading.Event()
         self.commands = deque(maxlen=256)
@@ -92,6 +101,8 @@ class FileIndex:
         self.completed = {}
         self.coverage_retry = {}
         self.lifecycle_lock = threading.Lock()
+        self.publication_lock = threading.Lock()
+        self.admission = {}
 
     def start(self):
         with self.lifecycle_lock:
@@ -103,7 +114,6 @@ class FileIndex:
                 self.thread.start()
 
     async def stop(self):
-        preview = self.accelerator.cancel()
         with self.lifecycle_lock:
             thread = self.thread
             if thread:
@@ -114,12 +124,13 @@ class FileIndex:
             with self.lifecycle_lock:
                 if self.thread is thread:
                     self.thread = None
-        if preview:
-            await asyncio.to_thread(preview.join)
 
     def permit(self, token, epoch=None):
         if self.stopping.is_set() or self.module.state != "running":
             raise ValueError("source_unavailable")
+        if os.name == "nt":
+            from .native_directory_scan import require_ordinary_token
+            require_ordinary_token()
         self.scope.current(token)
         access = self.module.probe.access
         if epoch is None:
@@ -129,6 +140,8 @@ class FileIndex:
     def report(self, token, hours):
         epoch = self.permit(token)
         result = {"state": "waiting"}
+        report_started = time.perf_counter_ns()
+        deadline = time.monotonic() + 0.2
         verified_hints = set()
         verified_folder_hints = set()
         timing = {}
@@ -154,24 +167,14 @@ class FileIndex:
                                 result.update(state="indexing", stage="attach")
                         else:
                             result = store.report(self.path, token, hours, volume_root=root == root.parent)
-                    # While a previous index is still opening, its persisted pause is
-                    # unknown. A fresh scope without a DB can already have verified hints.
-                    can_sample = ready or not self.path.exists()
-                    if not failed and result["state"] in ("waiting", "indexing", "partial", "ready"):
-                        result["acceleration"] = self.accelerator.status(token, epoch)
-                        if can_sample:
-                            hints = self.accelerator.candidates(token, epoch)
-                            result = redact_unreadable_paths(
-                                self.scope, token, result, hints, verified_hints=verified_hints,
-                                folder_hints=self.accelerator.folder_candidates(token, epoch),
-                                verified_folder_hints=verified_folder_hints, timing=timing,
-                            )
-                            if verified_hints or verified_folder_hints:
-                                self.permit(token, epoch)
-                                self.accelerator.published(token, epoch, verified_hints,
-                                                           folder_paths=verified_folder_hints,
-                                                           aggregate_seconds=timing["aggregate_seconds"])
-                                result["acceleration"] = self.accelerator.status(token, epoch)
+                    if (ready and not failed and not result.get("paused")
+                            and result["state"] in ("waiting", "indexing", "partial", "ready")):
+                        result = redact_unreadable_paths(
+                            self.scope, token, result, self.analytics.candidates(token, epoch),
+                            verified_hints=verified_hints, folder_hints=self.analytics.folder_candidates(token, epoch),
+                            verified_folder_hints=verified_folder_hints, timing=timing, deadline=deadline,
+                            live_evidence=self.analytics.evidence(token, epoch),
+                        )
         except (ValueError, OSError, sql.DatabaseError) as exc:
             if not isinstance(exc, sql.DatabaseError):
                 volume = None
@@ -184,7 +187,7 @@ class FileIndex:
                 "_candidates",
                 "_folder_candidates",
                 "verified_folders",
-                "acceleration",
+                "live_folders",
                 "preliminary",
                 "files",
                 "temporary_files",
@@ -221,6 +224,11 @@ class FileIndex:
             self.current_rate(token, result.get("processed"))
             if result["state"] == "indexing" and self.validated.get(token) == epoch else None
         )
+        self.permit(token, epoch)
+        with self.publication_lock:
+            self.activity.report_cost(token, time.perf_counter_ns() - report_started)
+            self.activity.observe_report(token, result)
+            result["ordinary"] = self.activity.snapshot(token)
         data = snapshot(dict(result, rebuilt_after_damage=self.repaired))
         if volume is not None and not volume_still_authorized(
             self.scope, token, ticket, guid, self.module.probe.access
@@ -256,25 +264,34 @@ class FileIndex:
 
     def command(self, token, action):
         epoch = self.permit(token)
-        if action == "accelerate":
-            return self.accelerator.start(token)
+        if action == "analyze":
+            with self.lock:
+                will_pause = any(item[0] == token and item[2] in ("pause", "cancel") for item in self.commands)
+                if will_pause or (self.path.exists() and store.status(self.path, token).get("paused")):
+                    raise ValueError("index_paused")
+                self.activity.start(token)
+                self.next_slice.pop(token, None)
+            self.wake.set()
+            return
         with self.lock:
             if len(self.commands) >= self.commands.maxlen:
                 raise ValueError("queue_full")
-            if action in ("pause", "cancel", "reconcile"):
-                self.accelerator.cancel(token)
             self.commands.append((token, epoch, action))
         self.wake.set()
 
     def close_reader(self, token):
-        task = self.readers.pop(token, None)
-        if task:
-            with suppress(OSError, ValueError):
-                task[-1].close()
+        pipeline = self.readers.pop(token, None)
+        if pipeline is not None:
+            pipeline.close()
 
     def detach(self, token):
-        self.accelerator.invalidate_listings(token)
         self.close_reader(token)
+        self.analytics.discard(token)
+        self.activity.discard(token)
+        self.native_unsupported.discard(token)
+        self.next_slice.pop(token, None)
+        self.final_poll.discard(token)
+        self.waiting_pages.discard(token)
         watch = self.opened.pop(token, None)
         if watch:
             with suppress(OSError, ValueError):
@@ -348,10 +365,10 @@ class FileIndex:
         self.checked[token] = 0
 
     def reconcile(self, db, token, mechanism, cursor=None, reason=None):
-        self.accelerator.invalidate_listings(token)
+        self.close_reader(token)
+        self.analytics.discard(token)
         self.growth_alerts.pop(token, None)
         self.growth_windows.pop(token, None)
-        self.close_reader(token)
         db.execute(
             """UPDATE roots SET mechanism=?,state='indexing',stage='reconcile',reason=?,system_code=NULL,
                       error=NULL,
@@ -500,8 +517,78 @@ class FileIndex:
             )
         return bool(page)
 
+    def page_available(self):
+        if self.sleeping.is_set():
+            self.wake.set()
+
+    def schedule(self, db, token, epoch):
+        pipeline = self.readers.get(token)
+        budget = self.activity.budget(token)
+        occupied = {t.folder for t in pipeline.jobs.values()} if pipeline else set()
+        slots = min(budget.workers, pipeline.capacity if pipeline else budget.workers) - len(occupied)
+        if slots <= 0:
+            return bool(occupied)
+        work = store.pending_batch(db, token, len(occupied) + slots)
+        if not work:
+            return False
+        if self.pipeline_db is not db:
+            # Pending's ROWID may be reused after pruning a directory. Keep the
+            # exact lifetime of every issued ticket without changing the index schema.
+            db.execute("""CREATE TEMP TABLE IF NOT EXISTS index_directory_tickets(
+                       scope TEXT,path TEXT,job INTEGER,PRIMARY KEY(scope,path)) WITHOUT ROWID""")
+            db.execute("""CREATE TEMP TRIGGER IF NOT EXISTS index_directory_retired AFTER DELETE ON main.pending
+                       BEGIN DELETE FROM index_directory_tickets WHERE scope=old.scope AND path=old.path; END""")
+            self.pipeline_db = db
+        if pipeline is None:
+            def observe(task, page, sequence):
+                self.analytics.observe(token, epoch, task.job, task.folder, page.rows, page.done and not page.skipped,
+                                       sequence=sequence, folder_fid=task.fid)
+                self.activity.step(token, enumerated=len(page.rows), worker_ns=page.enumerate_ns,
+                                   worker_timing_ns=getattr(page, "worker_timing_ns", None),
+                                   cache_hits=getattr(page, "cache_hits", 0),
+                                   cache_misses=getattr(page, "cache_misses", 0),
+                                   page_facts=getattr(page, "page_facts", 0),
+                                   live_size_reads=getattr(page, "live_size_reads", 0))
+            pipeline = DirectoryPipeline(
+                self.scope, token, lambda: self.permit(token, epoch), records, observe, self.page_available,
+                workers=4, use_native=token not in self.native_unsupported,
+            )
+            self.readers[token] = pipeline
+        self.final_poll.add(token)
+        self.activity.step(token, backend=pipeline.backend, active=True)
+        for rowid, folder, serial, deep, fid in work:
+            if folder in occupied:
+                continue
+            if folder == ".":
+                fid = self.scope.identity_for(token)[1]
+            if not fid:
+                store.finish_directory(db, token, folder, serial)
+                store.queue(db, token, str(Path(folder).parent))
+                continue
+            # Assign independent seen markers so simultaneous wide directories
+            # may span many committed writer slices in any arrival order.
+            has_children = db.execute(
+                "SELECT 1 FROM nodes INDEXED BY children WHERE scope=? AND parent=? LIMIT 1",
+                (token, folder),
+            ).fetchone() is not None
+            task = Ticket(next(self.ticket_ids), folder, serial, deep, str(fid),
+                          store.next_generation(db, token), has_children)
+            db.execute("INSERT OR REPLACE INTO temp.index_directory_tickets VALUES(?,?,?)",
+                       (token, folder, task.job))
+            if not pipeline.submit(task):
+                break
+            slots -= 1
+            if not slots:
+                break
+        return True
+
     def advance(self, db, token, root, epoch):
         if token not in self.opened:
+            # Bind persisted pause before creating a read pool or starting an analysis clock.
+            saved = db.execute("SELECT paused FROM roots WHERE scope=?", (token,)).fetchone()
+            admitted = self.admission.pop(token, None)
+            if not saved or not saved[0]:
+                self.activity.step(token, active=True, started_at_ns=admitted)
             self.operations[token] = "attach"
             self.attach(db, token, root)
         row = db.execute("SELECT * FROM roots WHERE scope=?", (token,)).fetchone()
@@ -515,6 +602,7 @@ class FileIndex:
         self.operations[token] = "prune"
         prune_started = time.perf_counter_ns()
         if store.drain(db, token):
+            self.activity.step(token, stage="prune", elapsed_ns=time.perf_counter_ns()-prune_started)
             db.execute(
                 """UPDATE roots SET state='indexing',stage='prune',
                    work_prune_ns=work_prune_ns+? WHERE scope=?""",
@@ -529,8 +617,12 @@ class FileIndex:
             or now - self.checked[token] >= 2
         ):
             self.operations[token] = "journal"
+            pin_started = time.perf_counter_ns()
             with self.scope.pinned(".", token, directory=True):
+                journal_started = time.perf_counter_ns()
+                self.activity.step(token, stage="pin", elapsed_ns=journal_started - pin_started)
                 caught = self.hints(db, token, root, row)
+            self.activity.step(token, stage="journal", elapsed_ns=time.perf_counter_ns()-journal_started)
             if caught:
                 self.checked[token] = now
             else:
@@ -549,16 +641,20 @@ class FileIndex:
             else row["updated"] is not None
         )
         self.operations[token] = "enumerate"
-        if token not in self.readers:
-            if caught and self.accelerator.apply_empty(db, token, epoch):
-                # Replay journal changes that occurred during the proof before
-                # allowing the scope to transition to a completed state.
-                return True
-            work = db.execute(
-                "SELECT path,serial,deep FROM pending INDEXED BY pending_fifo WHERE scope=? ORDER BY rowid LIMIT 1",
-                (token,),
-            ).fetchone()
-            if not work:
+        pipeline = self.readers.get(token)
+        if pipeline is None or len(pipeline.jobs) < pipeline.capacity:
+            scheduling = time.perf_counter_ns()
+            available = self.schedule(db, token, epoch)
+            self.activity.step(token, stage="schedule", elapsed_ns=time.perf_counter_ns() - scheduling)
+            pipeline = self.readers.get(token)
+            if not available and (pipeline is None or not pipeline.jobs):
+                self.activity.milestone(token, "traversal")
+                self.close_reader(token)
+                if token in self.final_poll:
+                    self.final_poll.discard(token)
+                    if row["mechanism"] != "reconcile":
+                        self.checked[token] = 0
+                        return True
                 if not caught:
                     return True
                 if row["state"] == "partial" and self.retry_inaccessible(
@@ -641,43 +737,45 @@ class FileIndex:
                 ):
                     self.reconcile(db, token, "reconcile")
                 return False
-            folder, serial, deep = work
-            if caught and row["mechanism"] == "usn":
-                proof = self.accelerator.take_listing(token, epoch, folder)
-                if proof and apply_listing_hint(self, db, token, epoch, folder, proof, historical):
-                    # Changes since the pre-listing watermark still belong to the
-                    # ordinary journal reader. Poll before another completion check.
-                    self.checked[token] = 0
-                    return True
-            generation = store.next_generation(db, token)
-            iterator = records(
-                self.scope, token, folder, lambda: self.permit(token, epoch)
-            )
-            had_children = (
-                db.execute(
-                    "SELECT 1 FROM nodes INDEXED BY children WHERE scope=? AND parent=? LIMIT 1",
-                    (token, folder),
-                ).fetchone()
-                is not None
-            )
-            self.readers[token] = (
-                folder,
-                serial,
-                deep,
-                generation,
-                had_children,
-                iterator,
-            )
-        folder, serial, deep, generation, had_children, iterator = self.readers[token]
-        try:
-            enumerate_started = time.perf_counter_ns()
-            batch = list(islice(iterator, 256))
-            enumerate_ns = time.perf_counter_ns() - enumerate_started
-        except (OSError, ValueError) as exc:
+        if pipeline is None:
+            return True
+        started = time.perf_counter_ns()
+        page = pipeline.poll()
+        self.activity.step(token, stage="wait" if pipeline.native is not None else "enumerate",
+                           elapsed_ns=time.perf_counter_ns()-started)
+        if page is None:
+            self.waiting_pages.add(token)
+            return True
+        self.waiting_pages.discard(token)
+        task = pipeline.jobs.get(page.job)
+        if task is None:
+            return True
+        folder, serial = task.folder, task.serial
+        current = db.execute("SELECT job FROM temp.index_directory_tickets WHERE scope=? AND path=?",
+                             (token, folder)).fetchone()
+        if current is None or current[0] != task.job:
+            # Removed/recreated pending rows, including ROWID reuse, cannot
+            # authorize an old in-flight directory page.
+            pipeline.finish(task.job)
+            self.analytics.discard_folder(token, epoch, folder, task.job)
+            return True
+        if page.error or (page.skipped and not page.done):
+            if pipeline.native is not None and page.error in (1, 50, 87):
+                # Restart all outstanding original tickets from their beginning.
+                # Every page uses a new seen generation, including partial replays.
+                self.native_unsupported.add(token)
+                self.close_reader(token)
+                self.analytics.discard(token)
+                return True
+            exc = page.error
+            if not isinstance(exc, Exception):
+                import ctypes
+                exc = ctypes.WinError(exc or 5)
             self.permit(token, epoch)
-            self.close_reader(token)
+            pipeline.finish(task.job)
+            self.analytics.discard_folder(token, epoch, folder, task.job)
             if folder == ".":
-                raise
+                raise exc
             if isinstance(exc, FileNotFoundError):
                 store.queue(db, token, str(Path(folder).parent))
             else:
@@ -694,24 +792,28 @@ class FileIndex:
             store.finish_directory(db, token, folder, serial)
             return True
         self.permit(token, epoch)
+        batch, last_batch = page.rows, page.done
         apply_started = time.perf_counter_ns()
         if os.name == "nt" and batch:
             store.refresh_link_sizes(
                 db, self.scope, token, folder, batch, historical, link_sizes
             )
-        last_batch = len(batch) < 256
         covered = store.update(
-            db, token, folder, batch, generation, deep, historical,
-            had_children and last_batch, enumerate_ns, apply_started,
+            db, token, folder, batch, task.generation, task.deep, historical,
+            task.had_children and last_batch, page.enumerate_ns, apply_started,
         )
         if last_batch:
-            self.close_reader(token)
-            db.execute(
-                "DELETE FROM inaccessible WHERE scope=? AND path=?", (token, folder)
-            )
-            if had_children and not covered:
-                store.sweep(db, token, folder, generation, historical)
+            pipeline.finish(task.job)
+            if page.skipped:
+                # EOF is proven but some individual leaves were inaccessible. Keep
+                # the authorized siblings and retry this directory's missing coverage.
+                db.execute("INSERT OR IGNORE INTO inaccessible(scope,path) VALUES(?,?)", (token, folder))
+            else:
+                db.execute("DELETE FROM inaccessible WHERE scope=? AND path=?", (token, folder))
+            if task.had_children and not covered:
+                store.sweep(db, token, folder, task.generation, historical)
             store.finish_directory(db, token, folder, serial)
+        self.activity.step(token, stage="sql_apply", elapsed_ns=time.perf_counter_ns()-apply_started)
         if row["state"] != "indexing" or row["stage"] != "enumerate":
             db.execute(
                 "UPDATE roots SET state='indexing',stage='enumerate',error=NULL WHERE scope=?",
@@ -802,6 +904,7 @@ class FileIndex:
         self.repaired = True
 
     def remember_failure(self, db, token, operation, exc):
+        self.pipeline_db = None
         self.detach(token)
         state, reason, code = failure(exc)
         # SQLite can itself be locked/full. Keep a diagnostic available to readers
@@ -841,32 +944,48 @@ class FileIndex:
             root, _ = self.scope.current(token)
             if token in self.validated and self.validated[token] != epoch:
                 self.detach(token)
+            budget = self.activity.budget(token)
+            delay = self.next_slice.get(token, 0) - time.monotonic()
+            if delay > 0 and not self.activity.requested(token):
+                return delay
+            self.waiting_pages.discard(token)
+            self.activity.service_enter(token)
             with db:
-                deadline = time.monotonic() + 0.045
-                for _ in range(16):
+                deadline = time.monotonic() + budget.batch_seconds
+                before = db.execute("SELECT processed FROM roots WHERE scope=?", (token,)).fetchone()
+                for _ in range(budget.pages):
                     active = self.advance(db, token, root, epoch)
-                    if not active or self.wake.is_set() or time.monotonic() >= deadline:
+                    if not active or self.wake.is_set() or token in self.waiting_pages or time.monotonic() >= deadline:
                         break
-                if active:
-                    processed = db.execute(
-                        "SELECT processed FROM roots WHERE scope=?", (token,)
-                    ).fetchone()[0]
+                row = db.execute("SELECT processed,state FROM roots WHERE scope=?", (token,)).fetchone()
                 self.permit(token, epoch)
-            if active:
-                self.record_rate_sample(token, processed)
-            else:
-                self.rate_windows.pop(token, None)
-            self.validated[token] = epoch
+                # Reader reports may already have opened a fresh WAL snapshot.
+                # Publish the durable milestone and rate sample on this same commit edge.
+                with self.publication_lock:
+                    commit_started = time.perf_counter_ns()
+                    db.commit()
+                    self.activity.step(token, stage="sql_commit", elapsed_ns=time.perf_counter_ns() - commit_started,
+                                       committed=max(0, row[0] - (before[0] if before else 0)))
+                    if active:
+                        self.record_rate_sample(token, row[0])
+                    else:
+                        self.rate_windows.pop(token, None)
+                        if row[1] in ("ready", "partial"):
+                            self.activity.milestone(token, "durable")
+                    self.validated[token] = epoch
             self.failures.pop(token, None)
             self.retry.pop(token, None)
             if alert := self.growth_alerts.pop(token, None):
                 self.module.record_folder_growth(token, *alert)
             if active:
-                return (
-                    0.12
-                    if (self.module.monitor.hardware.get("cpu") or 0) > 85
-                    else 0.008
-                )
+                # New reader pages wake the shared loop. Preserve the quiet-mode
+                # slice spacing even while a producer is filling its mailbox.
+                self.next_slice[token] = time.monotonic() + budget.delay
+                if token in self.waiting_pages:
+                    self.activity.park(token, "wait")
+                    return max(0.02, budget.delay)
+                self.activity.park(token, "idle")
+                return budget.delay
         except Exception as exc:
             if self.is_corrupt(exc):
                 raise
@@ -888,6 +1007,8 @@ class FileIndex:
                         self.retry.pop(token, None)
                         return 0
             return max(0, self.retry[token][1] - time.monotonic())
+        finally:
+            self.activity.service_exit(token)
         return 2.0
 
     def run(self):
@@ -898,7 +1019,11 @@ class FileIndex:
             self.wake.clear()
             operation = "open_index"
             try:
+                admission = time.monotonic_ns()
                 grants = self.scope.list()
+                for grant in grants:
+                    if grant["id"] not in self.opened:
+                        self.admission.setdefault(grant["id"], admission)
                 if not db and (grants or self.path.exists()):
                     db = store.open_index(self.path)
                     next_budget_check = time.monotonic() + 60
@@ -926,18 +1051,19 @@ class FileIndex:
                         self.failures.pop(token, None)
                         self.retry.pop(token, None)
                         self.operations.pop(token, None)
+                        self.admission.pop(token, None)
                     if retired:
                         # Historical rows cannot authorize a read. Amortize erasure
                         # across ticks so surviving scopes and pause stay responsive.
                         with db:
                             store.revoke(db, retired[0])
                         delay = 0.008
-                    for token in tokens:
+                    for token in sorted(tokens, key=self.activity.requested, reverse=True):
                         if self.stopping.is_set():
                             break
                         operation = self.operations.get(token, "attach")
                         delay = min(delay, self.service(db, token))
-                        if self.wake.is_set():
+                        if self.commands:
                             break
                 crashes = 0
             except Exception as exc:  # noqa: BLE001 - restart the worker after internal failures.
@@ -967,7 +1093,9 @@ class FileIndex:
                 )
                 crashes = min(crashes + 1, 7)
                 delay = min(60, 0.5 * 2 ** (crashes - 1))
+            self.sleeping.set()
             self.wake.wait(max(0, delay))
+            self.sleeping.clear()
         for token in list(self.opened):
             self.detach(token)
         self.database_ready.clear()

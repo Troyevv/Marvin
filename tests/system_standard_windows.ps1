@@ -8,8 +8,14 @@ $work = Join-Path $env:RUNNER_TEMP ('r31-' + [guid]::NewGuid().ToString('N'))
 New-Item -Type Directory $work | Out-Null
 Copy-Item tests/test_system_diagnostics.py, tests/test_system_files.py, tests/test_system_lifecycle.py, tests/test_system_journal.py, tests/test_system_index.py, tests/test_system_scan_cost.py $work
 Copy-Item tests/index_cost95.py, tests/test_index_worker_recovery95.py, tests/test_index_storage95.py, tests/test_system_index_status.py $work
-Copy-Item tests/test_index_preliminary.py, tests/test_index_acceleration.py, tests/test_index_helper_target.py, tests/test_index_listing.py $work
+Copy-Item tests/test_index_preliminary.py, tests/index_ordinary_windows.py $work
 Copy-Item tests/index_status_capture.py, tests/system_scan_panel.py, tests/control_center_capture.py, tests/test_operations.py, docs/integration/system-tools.json $work
+$beforeDir = $null
+if (!$VolumeScan -and $env:MARVIN_ORDINARY_BEFORE_SRC) {
+    $beforeDir = Join-Path $env:RUNNER_TEMP ('index95-ordinary-before-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory $beforeDir | Out-Null
+    Copy-Item (Join-Path $env:MARVIN_ORDINARY_BEFORE_SRC 'marvin') $beforeDir -Recurse
+}
 $baseDir = $null
 if (!$VolumeScan -and $env:MARVIN_INDEX_BASELINE_SRC) {
     # A different account runs the actual benchmark. Copy only the immutable source
@@ -49,7 +55,6 @@ if ($LASTEXITCODE) { throw 'Scratch journal setup failed' }
 $journalRoot = New-Item -ItemType Directory -Path (Join-Path ($drive + '\') 'permitted')
 $log = Join-Path $work 'native.log'
 $script = Join-Path $work 'smoke.ps1'
-$fixture = Join-Path $journalRoot.FullName 'index-cost95'
 $captures = Join-Path $work 'index-ui'
 $evidence = Join-Path $env:RUNNER_TEMP 'system-index-evidence'
 $metrics = Join-Path $evidence 'measurements.txt'
@@ -60,7 +65,6 @@ if (!$VolumeScan) {
     $costCommand = @"
 & '$Python' -I -m unittest discover -s '$work' -p 'test_index_*.py' -v *>> '$log'
 if (`$LASTEXITCODE) { exit `$LASTEXITCODE }
-`$env:MARVIN_MFT_FIXTURE = '$fixture'
 & '$Python' -I '$work/index_cost95.py' --files 100000 --trials $trials $baseArg *>> '$log'
 if (`$LASTEXITCODE) { exit `$LASTEXITCODE }
 "@
@@ -84,8 +88,9 @@ $secret = ConvertTo-SecureString ([guid]::NewGuid().ToString('N') + 'aA1!') -AsP
 $account = New-LocalUser -Name $user -Password $secret
 try {
     $sid = '*' + $account.SID.Value
-    if ($baseDir) {
-        icacls $baseDir /grant ("${sid}:(OI)(CI)RX") | Out-Null
+    foreach ($sourceDir in @($baseDir, $beforeDir)) {
+        if (!$sourceDir) { continue }
+        icacls $sourceDir /grant ("${sid}:(OI)(CI)RX") | Out-Null
         if ($LASTEXITCODE) { throw 'Baseline source ACL failed' }
     }
     icacls (Split-Path -Parent $Python) /grant ("${sid}:(OI)(CI)RX") | Out-Null
@@ -103,8 +108,37 @@ try {
         if (!$child.WaitForExit($timeout)) { $child.Kill($true); throw 'Native acceptance timeout' }
         return $child.ExitCode
     }
-    if (!$VolumeScan -and $env:GITHUB_ACTIONS -eq 'true') {
-        ./tests/index_preview_windows.ps1 -Python $Python -Drive $drive -Sid $sid -Credentials $creds -Work $work
+    if (!$VolumeScan) {
+        $ordinaryScript = Join-Path $work 'ordinary.ps1'
+        $ordinaryLog = Join-Path $work 'ordinary.log'
+        $pairedArg = ''
+        $beforeCommand = ''
+        if ($beforeDir) {
+            $pairedArg = '--paired'
+            $beforeCommand = @"
+& '$Python' -I '$work/index_ordinary_windows.py' --paired --before-source '$beforeDir' *>> '$ordinaryLog'
+if (`$LASTEXITCODE) { exit `$LASTEXITCODE }
+"@
+        }
+        @"
+`$env:TEMP = '$work'
+`$env:TMP = '$work'
+`$env:PYTHONUTF8 = '1'
+`$env:MARVIN_TEST_NTFS_ROOT = '$journalRoot'
+$beforeCommand
+& '$Python' -I '$work/index_ordinary_windows.py' $pairedArg *>> '$ordinaryLog'
+if (`$LASTEXITCODE) { exit `$LASTEXITCODE }
+& '$Python' -I '$work/index_ordinary_windows.py' $pairedArg --requested *>> '$ordinaryLog'
+exit `$LASTEXITCODE
+"@ | Set-Content $ordinaryScript -Encoding utf8BOM
+        $ordinaryExit = Invoke-StandardProcess $ordinaryScript 900000
+        if (Test-Path -LiteralPath $ordinaryLog) {
+            Get-Content -LiteralPath $ordinaryLog
+            New-Item -ItemType Directory -Path $evidence -Force | Out-Null
+            Get-Content -LiteralPath $ordinaryLog | Where-Object { $_ -match '^INDEX_ORDINARY95 ' } |
+                Set-Content -LiteralPath (Join-Path $evidence 'ordinary-deep.txt') -Encoding utf8
+        }
+        if ($ordinaryExit -ne 0) { throw 'Ordinary NTFS acceptance failed' }
     }
     $smokeExit = Invoke-StandardProcess $script $waitMs
     if (Test-Path $log) { Get-Content $log }
@@ -124,24 +158,8 @@ try {
         }
     }
     if ($smokeExit -ne 0) { throw 'Standard-token smoke failed' }
-    if (!$VolumeScan -and $env:GITHUB_ACTIONS -eq 'true') {
-        # Compare the privileged capability only on the VHDX this job itself created.
-        $scratchDisk = Get-DiskImage -ImagePath $image | Get-Disk
-        $scratchPartition = Get-Partition -DriveLetter $volume.DriveLetter
-        if (!$scratchDisk -or !$scratchPartition -or $scratchDisk.IsBoot -or $scratchDisk.IsSystem -or
-            $scratchPartition.DiskNumber -ne $scratchDisk.Number -or
-            !(Test-Path -LiteralPath (Join-Path $fixture '.index95-fixture'))) {
-            throw 'Scratch NTFS identity changed'
-        }
-        $mftOutput = & $Python -I tests/index_mft_cost95.py $drive
-        $mftExit = $LASTEXITCODE
-        $mftOutput
-        $mftOutput | Where-Object { $_ -match '^MFT_COST95 ' } | Add-Content $metrics -Encoding utf8
-        if ($mftExit) { throw 'Scratch MFT comparison failed' }
-    }
     if ($MillionIndex) {
-        # Keep the 100k MFT comparison uncontaminated. Generate the second tree
-        # AFTER it, on the same virtual volume and under the same standard token.
+        # Build the million-name tree separately, under the same standard account.
         $largeScript = Join-Path $work 'million.ps1'
         $largeLog = Join-Path $work 'million.log'
         @"
@@ -149,7 +167,6 @@ try {
 `$env:TEMP = '$work'
 `$env:TMP = '$work'
 `$env:MARVIN_TEST_NTFS_ROOT = '$journalRoot'
-Remove-Item Env:MARVIN_MFT_FIXTURE -ErrorAction SilentlyContinue
 & '$Python' -I '$work/index_cost95.py' --files 1000000 --trials 0 $baseArg *> '$largeLog'
 exit `$LASTEXITCODE
 "@ | Set-Content $largeScript -Encoding utf8BOM

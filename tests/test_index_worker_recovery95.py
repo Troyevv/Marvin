@@ -169,14 +169,14 @@ class WorkerRecovery(unittest.IsolatedAsyncioTestCase):
         delivered = 0
         change_pending = False
 
-        def listing(scope, token, folder, authorize):
+        def listing(scope, token, folder, authorize, expected_fid):
             nonlocal change_pending
             visits.append(folder)
             if folder == hot.name and delivered < 4:
                 signal.write_bytes(bytes(delivered + 1))
                 change_pending = True
                 self.index.checked.pop(token, None)  # Next turn polls the journal.
-            yield from original_records(scope, token, folder, authorize)
+            yield from original_records(scope, token, folder, authorize, expected_fid)
 
         def read(root, cursor):
             nonlocal change_pending, delivered
@@ -194,6 +194,7 @@ class WorkerRecovery(unittest.IsolatedAsyncioTestCase):
             return usn.Cursor(cursor.journal, tail), ids, True
 
         journal.side_effect = read
+        self.enterContext(patch("marvin.system.directory_pipeline.open_native", return_value=None))
         with patch.object(file_index, "records", listing):
             self.index.start()
             result = await self.wait(
@@ -269,11 +270,12 @@ class WorkerRecovery(unittest.IsolatedAsyncioTestCase):
         deny = False
         original = file_index.records
 
-        def listing(scope, token, folder, authorize):
+        def listing(scope, token, folder, authorize, expected_fid):
             if deny and folder == "restricted":
                 raise PermissionError(errno.EACCES, "deliberately denied")
-            yield from original(scope, token, folder, authorize)
+            yield from original(scope, token, folder, authorize, expected_fid)
 
+        self.enterContext(patch("marvin.system.directory_pipeline.open_native", return_value=None))
         self.enterContext(patch.object(file_index, "records", listing))
         self.index.start()
         ready = await self.wait(lambda v: v["state"] == "ready")
@@ -348,13 +350,14 @@ class WorkerRecovery(unittest.IsolatedAsyncioTestCase):
         original = file_index.records
         failed = False
 
-        def listing(scope, token, folder, authorize):
+        def listing(scope, token, folder, authorize, expected_fid):
             nonlocal failed
             if folder == "unstable" and not failed:
                 failed = True
                 raise OSError(errno.EIO, "test read failure")
-            yield from original(scope, token, folder, authorize)
+            yield from original(scope, token, folder, authorize, expected_fid)
 
+        self.enterContext(patch("marvin.system.directory_pipeline.open_native", return_value=None))
         self.enterContext(patch.object(file_index, "records", listing))
         self.enterContext(patch.object(file_index, "COVERAGE_RETRY_SECONDS", 0))
         self.index.start()

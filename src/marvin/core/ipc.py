@@ -134,7 +134,7 @@ class CockpitRead(RetryComponent):
 
 class FileIndexView(RetryComponent):
     op: Literal["file_index"]
-    action: Literal["read","pause","cancel","resume","reconcile","accelerate"] = "read"
+    action: Literal["read","pause","cancel","resume","reconcile","analyze","background","game"] = "read"
     scope_id: Id
     hours: int = Field(24, ge=1, le=720)
 

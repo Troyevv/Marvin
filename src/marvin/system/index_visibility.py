@@ -1,6 +1,7 @@
 """Check current metadata access for the bounded set of names in a ranked report."""
 
 from collections import Counter
+from contextlib import contextmanager
 from itertools import islice, zip_longest
 import os
 import shutil
@@ -106,7 +107,7 @@ def _verify_leaf_folder(grants, token, root, relative, expected, prior, deadline
         for ancestor in reversed(folder.parents):
             if ancestor.is_relative_to(root):
                 _check_metadata(ancestor, True)
-        if _check_metadata(folder, True)[0] != expected:
+        if not expected or expected == "0" or _check_metadata(folder, True)[0] != expected:
             raise ValueError("stale_target")
         before = folder.stat(follow_symlinks=False)
         remaining = dict(prior)
@@ -115,13 +116,13 @@ def _verify_leaf_folder(grants, token, root, relative, expected, prior, deadline
         paths = []
         with os.scandir(folder) as listing:
             for entry in listing:
-                if time.monotonic() >= deadline or len(paths) >= 64:
+                if time.monotonic() >= deadline:
                     return None
+                if len(paths) >= 64:
+                    raise ValueError("stale_target")
                 path = grants.path(str(Path(relative) / entry.name), token)
                 if entry.is_dir(follow_symlinks=False) or entry.is_symlink():
-                    if entry.name in remaining:
-                        raise ValueError("stale_target")
-                    return None
+                    raise ValueError("stale_target")
                 paths.append(path)
         lengths = []
         identities = set()
@@ -131,8 +132,8 @@ def _verify_leaf_folder(grants, token, root, relative, expected, prior, deadline
             fid, logical = _check_metadata(path, False, simple_file=True)
             if remaining.pop(path.name, fid) != fid:
                 raise ValueError("stale_target")
-            if not fid or fid in identities:
-                return None
+            if not fid or fid == "0" or fid in identities:
+                raise ValueError("stale_target")
             identities.add(fid)
             lengths.append(logical)
         if remaining:
@@ -182,11 +183,141 @@ def _verified_directories(grants, token, root, indexed, accelerated, deadline, t
     return verified, changed
 
 
+@contextmanager
+def _live_directory(grants, token, root, relative, expected):
+    with grants.pinned_listing(relative, token) as (path, _):
+        for ancestor in reversed(path.parents):
+            if ancestor.is_relative_to(root):
+                _check_metadata(ancestor, True)
+        identity = _check_metadata(path, True)[0]
+        if not expected or identity != expected or identity == "0":
+            raise ValueError("stale_target")
+        yield path
+
+
+def _directory_stamp(path):
+    info = path.stat(follow_symlinks=False)
+    return info.st_dev, info.st_ino, info.st_mtime_ns, info.st_ctime_ns
+
+
+def _observed_folder(grants, token, root, folder, deadline):
+    # Use a single pinned parent for a batch of ordinary metadata opens.
+    # Source sizes select candidate branches only; every numeric contribution
+    # comes from a currently accessible file of the expected identity.
+    members = {name: (fid, directory, size) for name, fid, directory, size in folder.members}
+    complete = folder.complete
+    changed = False
+    with _live_directory(grants, token, root, folder.path, folder.fid) as path:
+        stamp = _directory_stamp(path)
+        if complete:
+            observed = set()
+            with os.scandir(path) as listing:
+                for entry in listing:
+                    if time.monotonic() >= deadline:
+                        complete = False
+                        break
+                    row = members.get(entry.name)
+                    if (row is None or entry.name in observed or entry.is_symlink()
+                            or entry.is_dir(follow_symlinks=False) != row[1]):
+                        complete = False
+                        changed = True
+                        break
+                    observed.add(entry.name)
+            if complete and len(observed) != len(members):
+                changed = True
+                complete = False
+    return stamp, complete, changed
+
+
+def _live_branches(grants, token, root, evidence, deadline, timing):
+    results = []
+    changed = False
+    for n, branch in enumerate(evidence):
+        now = time.monotonic()
+        if now >= deadline:
+            break
+        # Leave time for another independent tree and for its final access
+        # checks. A large first folder cannot consume the whole report budget.
+        stop = now + (deadline - now) / (len(evidence) - n)
+        read_until = now + (stop - now) * 0.35
+        observed = []
+        for folder in branch.folders[:16]:
+            if time.monotonic() >= read_until:
+                break
+            try:
+                stamp, complete, stale = _observed_folder(
+                    grants, token, root, folder, read_until)
+            except (OSError, ValueError):
+                changed = True
+                continue
+            changed |= stale
+            observed.append((folder, stamp, complete))
+        verified = {}
+        required = {}
+        total = count = 0
+        complete = True
+        for folder, stamp, whole in observed:
+            if time.monotonic() >= stop:
+                complete = False
+                break
+            try:
+                # An earlier open handle can survive changed ACLs. Recheck the
+                # ordinary LIST chain at publication before counting this folder.
+                with _live_directory(grants, token, root, folder.path, folder.fid) as path:
+                    sizes = []
+                    children = {}
+                    for name, expected, directory, previous in folder.members:
+                        if time.monotonic() >= stop:
+                            whole = False
+                            break
+                        relative = os.path.join(folder.path, name)
+                        try:
+                            child = grants.path(relative, token)
+                            if directory:
+                                children[relative] = expected
+                                continue
+                            fid, size = _check_metadata(child, False)
+                            if not fid or fid == "0" or fid != expected:
+                                raise ValueError("stale_target")
+                        except (OSError, ValueError):
+                            changed = True
+                            whole = False
+                            continue
+                        changed |= size != previous
+                        sizes.append(size)
+                    if _directory_stamp(path) != stamp:
+                        changed = True
+                        continue
+            except (OSError, ValueError):
+                changed = True
+                continue
+            start = time.perf_counter()
+            total += sum(sizes)
+            count += len(sizes)
+            verified[folder.path] = folder.fid
+            required.update(children)
+            complete &= whole
+            timing["aggregate_seconds"] += time.perf_counter() - start
+        # Every directory in the actual namespace must have had its membership
+        # enumerated to EOF, and the exact child identity must form one tree.
+        complete &= (branch.path in verified and len(verified) == len(required) + 1
+                     and all(verified.get(path) == fid for path, fid in required.items()))
+        if count or complete:
+            results.append(dict(path=branch.path, logical_bytes=total, file_count=count,
+                                coverage="complete" if complete else "verified_subtotal"))
+    start = time.perf_counter()
+    results.sort(key=lambda row: (-row["logical_bytes"], row["path"]))
+    timing["aggregate_seconds"] += time.perf_counter() - start
+    return results, changed
+
+
 def redact_unreadable_paths(grants, token, result, accelerated=(), *, verified_hints=None,
-                            folder_hints=(), verified_folder_hints=None, timing=None):
+                            folder_hints=(), verified_folder_hints=None, timing=None, deadline=None, live_evidence=()):
     """Withhold cached names that are no longer visible under the selected scope."""
     root, _ = grants.current(token)
     checked = {}
+    if deadline is None:
+        deadline = time.monotonic() + 0.2
     if timing is None:
         timing = {}
     timing["aggregate_seconds"] = 0.0
@@ -238,8 +369,8 @@ def redact_unreadable_paths(grants, token, result, accelerated=(), *, verified_h
     if result["state"] in ("waiting", "indexing", "partial") or hide_totals:
         # No persisted sizes, allocation or folder aggregates enter the sample.
         # The bounded SQL page and time budget keep a report independent of disk size.
-        deadline = time.monotonic() + 0.2
-        sample_deadline = deadline - 0.08 if indexed_folders or folder_hints else deadline
+        sample_deadline = deadline - (0.14 if live_evidence else 0.08) if (
+            indexed_folders or folder_hints or live_evidence) else deadline
         observations = []
         for relative, group, cached, hint in _sample_page(candidates, accelerated):
             if time.monotonic() >= sample_deadline and (relative, False) not in checked:
@@ -267,6 +398,13 @@ def redact_unreadable_paths(grants, token, result, accelerated=(), *, verified_h
                 folders=[dict(path=path, bytes=size) for path, size in sorted(groups.items(), key=lambda item: (-item[1], item[0]))],
             )
             timing["aggregate_seconds"] += time.perf_counter() - started
+
+        if live_evidence:
+            until = deadline - 0.025 if indexed_folders or folder_hints else deadline
+            branches, changed = _live_branches(grants, token, root, live_evidence, until, timing)
+            if branches:
+                result["live_folders"] = branches
+            hide_totals |= changed
 
         folders, changed = _verified_directories(grants, token, root, indexed_folders, folder_hints,
                                                 deadline, timing, verified_folder_hints)

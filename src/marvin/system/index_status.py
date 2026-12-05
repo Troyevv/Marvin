@@ -6,7 +6,6 @@ from pydantic import Field
 
 from marvin.core.config import Model
 
-from .index_acceleration_status import IndexAccelerationStatus
 
 
 class RankedDirectory(Model):
@@ -89,6 +88,68 @@ class IndexWork(Model):
     journal_sample_at: float | None = Field(None, description="Unix seconds of the last cursor advance or tail-state transition.")
 
 
+class LiveFolder(Model):
+    path: str = Field(description="Disjoint first-level folder, relative to the selected scope.")
+    logical_bytes: int = Field(ge=0, description="Logical bytes covered by this observation.")
+    file_count: int = Field(ge=0)
+    coverage: Literal["verified_subtotal", "complete"]
+
+
+class WallSeconds(Model):
+    """Exclusive elapsed seconds on this scope's scheduler/writer timeline."""
+    admission: float = Field(ge=0, description="From first local observation of a granted scope to its writer turn, including any index startup or migration.")
+    schedule: float = Field(ge=0, description="Queue selection, ticket assignment and ordinary reader scheduling.")
+    dispatch: float = Field(ge=0, description="Remainder inside measured scheduler service turns after the named stages.")
+    pin: float = Field(ge=0)
+    enumerate: float = Field(ge=0)
+    wait: float = Field(ge=0)
+    sql_apply: float = Field(ge=0)
+    sql_commit: float = Field(ge=0)
+    prune: float = Field(ge=0)
+    publish: float = Field(ge=0)
+    journal: float = Field(ge=0)
+    idle: float = Field(ge=0)
+    unattributed: float = Field(ge=0, description="Actual elapsed time outside independently measured owner spans.")
+
+
+class ReaderSeconds(Model):
+    """Sums across native readers. Backpressure is excluded from worker_seconds."""
+    pin: float = Field(ge=0)
+    page: float = Field(ge=0)
+    size: float = Field(ge=0)
+    acl: float = Field(ge=0)
+    cache: float = Field(ge=0)
+    backpressure: float = Field(ge=0)
+
+
+class ReaderCounts(Model):
+    cache_hits: int = Field(ge=0)
+    cache_misses: int = Field(ge=0)
+    page_facts: int = Field(ge=0)
+    live_size_reads: int = Field(ge=0)
+
+
+class OrdinaryScan(Model):
+    """Policy and measurements for this process's current or most recently completed ordinary scan."""
+    background_mode: Literal["background", "game"]
+    mode: Literal["background", "game", "requested"]
+    mode_reason: Literal["setting", "user", "fullscreen_direct3d"]
+    workers: int = Field(ge=1, le=4, description="Reader concurrency budget.")
+    backend: str | None = None
+    origin: Literal["background", "requested"] | None = Field(None, description="A completed explicit measurement is retained through later background work, until another explicit analysis or lifecycle reset.")
+    elapsed_seconds: float | None = Field(None, ge=0, description="Measured wall seconds from accepted explicit request or observed background backlog.")
+    enumerated: int | None = Field(None, ge=0, description="Entries enumerated during this observation.")
+    committed: int | None = Field(None, ge=0, description="Entries committed during this observation.")
+    worker_seconds: float | None = Field(None, ge=0, description="Sum of reader service times, overlapping with the owner and other readers.")
+    reader_seconds: ReaderSeconds | None = None
+    reader_counts: ReaderCounts | None = None
+    last_report_seconds: float | None = Field(None, ge=0, description="Duration of the latest authorized report sampled while this scan was active. Report and writer can run concurrently.")
+    wall_seconds: WallSeconds | None = None
+    first_ranking_seconds: float | None = Field(None, ge=0, description="First observed useful ranking of distinct positive-size folders. Includes report polling latency.")
+    traversal_seconds: float | None = Field(None, ge=0, description="Elapsed time until the ordinary directory traversal finished.")
+    durable_seconds: float | None = Field(None, ge=0, description="Elapsed time until the reconciled index and applicable change cursor committed.")
+
+
 class IndexAnalytics(Model):
     schema_version: Literal[2] = 2
     state: Literal["waiting", "indexing", "ready", "partial", "paused", "unavailable", "error"]
@@ -109,7 +170,8 @@ class IndexAnalytics(Model):
     directory_count: int | None = Field(None, ge=0, description="Unique indexed directory names below the selected root.")
     logical_bytes: int | None = Field(None, ge=0, description="Logical length in bytes, counted per file name.")
     withheld_paths: int = Field(0, ge=0, description="Ranking rows suppressed because metadata access could not be confirmed at read time.")
-    acceleration: IndexAccelerationStatus | None = Field(None, description="Availability and timings of the explicitly requested NTFS accelerator for this authorized volume.")
+    ordinary: OrdinaryScan | None = None
+    live_folders: list[LiveFolder] = Field(default_factory=list, description="Largest independently checked first-level branches, largest observed logical subtotal first. Coverage applies per row.")
     preliminary: PreliminaryReport | None = Field(None, description="Bounded read-time sample while indexing or partial. Null when no authorized sample is available.")
     verified_folders: list[VerifiedFolder] = Field(default_factory=list, max_length=3, description="Complete direct listings of accessible leaf directories with up to 64 regular single-link files. Subdirectories, protected members, reparse points, unsupported metadata or incomplete checks exclude the folder. Returned while indexing or partial, independently of the sampled file ranking.")
     volume_space: VolumeSpace | None = Field(None, description="Current whole-volume occupancy in bytes. Requires both metadata and inventory grants. Null for directory scopes.")
