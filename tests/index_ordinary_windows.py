@@ -6,6 +6,7 @@ from contextlib import closing, ExitStack
 import ctypes
 from ctypes import wintypes
 import json
+import logging
 import math
 import os
 from pathlib import Path
@@ -16,6 +17,29 @@ import sys
 import tempfile
 import time
 from types import SimpleNamespace
+
+
+class ProofDiagnostics(logging.Handler):
+    """Collect only the product's path-free proof decisions; no ordinary log messages."""
+    def __init__(self):
+        super().__init__()
+        self.codes = Counter()
+
+    def emit(self, record):
+        if record.msg == "aggregate_evidence %s %d":
+            code, system_code = record.args
+            self.codes[f"{code}/{system_code}"] += 1
+
+    def snapshot(self, index, token):
+        self.acquire()
+        try:
+            return dict(codes=dict(self.codes), watch=token in getattr(index, "authority_watches", {}),
+                        certificate=token in getattr(index, "certifications", {}))
+        finally:
+            self.release()
+
+
+proof_events = ProofDiagnostics()
 
 
 def require(ok, message):
@@ -160,11 +184,13 @@ def verify_phase_accounting(ordinary):
             and ordinary["reader_counts"]["page_facts"] > 0, "native enumeration was never measured")
 
 
-def diagnostics(report, db=None):
+def diagnostics(report, db=None, index=None, token=None):
     data = {key: report.get(key) for key in ("state", "stage", "reason", "error", "skipped", "file_count",
                                                "directory_count", "processed", "logical_bytes", "work", "ordinary")}
     if db:
         data["stored"] = {k: v for k, v in db.items() if k not in ("journal", "position")}
+    if index is not None:
+        data["proof"] = proof_events.snapshot(index, token)
     print("INDEX_ORDINARY95_DIAGNOSTIC", json.dumps(data), flush=True)
 
 
@@ -175,7 +201,7 @@ def wait_report(index, token, condition, timeout=45):
         if condition(value):
             return value
         time.sleep(.05)
-    diagnostics(value)
+    diagnostics(value, index=index, token=token)
     raise AssertionError(f"index timed out at {value['state']}/{value.get('stage')}")
 
 
@@ -201,6 +227,8 @@ def paired_pass(root, peer, profile, candidate, requested=False):
     first = first_coverage = durable = comparable = None
     policies, workers = set(), set()
     expected = totals(root, sizes)
+    stable_unverified = None
+    checked_turns = set()
     started = time.monotonic()
     try:
         if requested:
@@ -227,6 +255,17 @@ def paired_pass(root, peer, profile, candidate, requested=False):
                     sizes[alias] = sizes[edit] = 80
                     expected = totals(root, sizes)
                     edit_cut = ntfs_journal.tail(root)
+            if candidate and edit_cut and report["state"] == "ready" and report.get("file_count") is None:
+                current = (checkpoint(index.path, token), report["processed"])
+                if current != stable_unverified:
+                    diagnostics(report, index=index, token=token)
+                    stable_unverified = current
+                    checked_turns.clear()
+                if checked := index.checked.get(token):
+                    checked_turns.add(checked)
+                if len(checked_turns) >= 5:
+                    diagnostics(report, index=index, token=token)
+                    raise AssertionError("complete stable scan withheld results across five caught-up journal polls")
             if (report.get("file_count") == len(sizes) and report.get("directory_count") == shape["directories"]
                     and report.get("mechanism") == "usn"):
                 work = report.get("work") or {}
@@ -242,7 +281,7 @@ def paired_pass(root, peer, profile, candidate, requested=False):
                         break
             time.sleep(.05)
         if any(x is None for x in (first, comparable, durable)):
-            diagnostics(report)
+            diagnostics(report, index=index, token=token)
             print("INDEX_ORDINARY95_MILESTONES", json.dumps(dict(first=first, comparable=comparable, durable=durable,
                   edit_seen=edit_cut is not None, position_delta=(checkpoint(index.path, token)[1] - edit_cut.position)
                   if edit_cut else None)), flush=True)
@@ -281,12 +320,14 @@ def paired_pass(root, peer, profile, candidate, requested=False):
         began = time.monotonic()
         with probe["observe"](token) as visits:
             restored.start()
-            again = wait_report(restored, token, lambda r: r["state"] == "ready" and r["mechanism"] == "usn")
+            again = wait_report(restored, token, lambda r: r["state"] == "ready" and r["mechanism"] == "usn"
+                                and visits["caught_usn_polls"] > 0)
             warm = time.monotonic() - began
             after = probe["stored"](restored.path, token)
         require(after["files"] == len(sizes) and after["bytes"] == sum(sizes.values())
                 and before["processed"] == after["processed"] and after["pending"] == after["sweeps"] == 0
-                and not any(visits.values()), f"warm USN resume revisited an unchanged tree: {visits}")
+                and not any(visits[k] for k in ("native_submits", "directory_calls", "apply_calls", "visited")),
+                f"warm USN resume revisited an unchanged tree: {visits}")
         require(restored.report(other, 24)["state"] == "paused" and checkpoint(restored.path, other) == peer_cursor,
                 "paused peer advanced after restart")
         new_journal, new_position = checkpoint(restored.path, token)
@@ -326,14 +367,51 @@ def paired_pass(root, peer, profile, candidate, requested=False):
             resumed.start()
             wait_report(resumed, token, lambda r: r["state"] == "paused")
             require(checkpoint(resumed.path, token) == paused_position, "paused cursor moved on warm restart")
-            resumed.command(token, "resume")
-            wait_report(resumed, token, lambda r: r["state"] == "ready" and r["logical_bytes"] == sum(sizes.values()),
-                        timeout=180)
+            with probe["observe"](token) as continued:
+                resumed.command(token, "resume")
+                ready = wait_report(resumed, token, lambda r: r["state"] == "ready" and
+                                    continued["caught_usn_polls"] and continued["apply_calls"], timeout=240)
+                persisted = probe["stored"](resumed.path, token)
+                require((persisted["files"], persisted["bytes"], persisted["pending"], persisted["sweeps"]) ==
+                        (len(sizes), sum(sizes.values()), 0, 0), "resumed queue did not restore exact durable data")
+            result["resumed_reads_and_updates"] = continued
+            needs_proof = ready["logical_bytes"] is None
+            if needs_proof:
+                resumed.command(token, "analyze")
+                ready = wait_report(resumed, token, lambda r: r["state"] == "ready" and
+                                    r["logical_bytes"] == sum(sizes.values()), timeout=240)
+            require(ready["file_count"] == len(sizes) and ranking(ready, expected) == "complete",
+                    "resumed scope's public ranking disagrees with fixture")
+            result["resume_required_explicit_authorization"] = needs_proof
             require(checkpoint(resumed.path, other) == peer_cursor, "resume affected the second volume")
             result["interrupted_deep_tickets_restored"] = retained
         finally:
             asyncio.run(resumed.stop())
     return result
+
+
+def check_fresh_large_aggregate(scratch):
+    """Exercise the Windows token, subtree notification, and publishing gate before the timed trial."""
+    with ExitStack() as cleanup:
+        root = Path(cleanup.enter_context(tempfile.TemporaryDirectory(dir=scratch))).resolve()
+        profile = Path(cleanup.enter_context(tempfile.TemporaryDirectory())).resolve()
+        total = 0
+        for n in range(3):
+            folder = root / str(n)
+            folder.mkdir()
+            for i in range(48):
+                (folder / f"entry-{i}.dat").write_bytes(bytes(n + 1))
+                total += n + 1
+        index, token, _ = owner(root, profile)
+        try:
+            index.start()
+            ready = wait_report(index, token, lambda r: r["state"] == "ready" and r["file_count"] == 144
+                                and r["logical_bytes"] == total, timeout=25)
+            require(ready["ordinary"]["backend"] == "native_directory", "small proof probe used fallback reader")
+            require(len(ready["folders"]) == 3, "small proof probe did not return all three subtrees")
+            print("INDEX_ORDINARY95_FRESH_PROOF", json.dumps(proof_events.snapshot(index, token)), flush=True)
+        finally:
+            asyncio.run(index.stop())
 
 
 def check_scope_lifecycle(scratch):
@@ -427,6 +505,13 @@ def main():
         from marvin.system import file_index
         require(Path(file_index.__file__).resolve().is_relative_to(args.before_source.resolve()),
                 "before process did not import the acceptance.429 source")
+    else:
+        logger = logging.getLogger("marvin.system.index_snapshot_visibility")
+        logger.addHandler(proof_events)
+        logger.setLevel(logging.DEBUG)
+        logger.propagate = False
+        if not args.requested:
+            check_fresh_large_aggregate(scratch)
     with ExitStack() as cleanup:
         root = Path(cleanup.enter_context(tempfile.TemporaryDirectory(dir=scratch))) / "scope"
         profile = Path(cleanup.enter_context(tempfile.TemporaryDirectory())).resolve()

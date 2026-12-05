@@ -287,7 +287,8 @@ def measure(lab, size, trials, peer_root):
             with probe["observe"](primary) as calls:
                 began = perf_counter()
                 index.start()
-                restored = wait_for(index, primary, lambda r: r["state"] == "ready")
+                restored = wait_for(index, primary, lambda r: r["state"] == "ready" and
+                                    (r["mechanism"] != "usn" or calls["caught_usn_polls"] > 0))
                 result["warm_restart_s"] = round(perf_counter() - began, 3)
                 result["warm_restart_visited"] = calls["visited"]
                 result["warm_reads_and_updates"] = calls
@@ -295,7 +296,8 @@ def measure(lab, size, trials, peer_root):
                 if (saved["files"], saved["bytes"], saved["pending"], saved["sweeps"]) != (
                         size, before["bytes"], 0, 0):
                     raise RuntimeError("warm snapshot lost persisted rows or retained unfinished work")
-                if ready["mechanism"] == "usn" and (any(calls.values()) or
+                if ready["mechanism"] == "usn" and (not calls["caught_usn_polls"]
+                        or any(calls[k] for k in ("native_submits", "directory_calls", "apply_calls", "visited")) or
                         (saved["journal"], saved["processed"]) != (before["journal"], before["processed"]) or
                         saved["position"] < before["position"]):
                     raise RuntimeError(f"unchanged NTFS scope replayed its ordinary enumeration: {calls}")

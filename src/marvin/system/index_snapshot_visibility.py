@@ -3,6 +3,7 @@ from collections import Counter, defaultdict
 from contextlib import closing
 from dataclasses import dataclass
 import json
+import logging
 import os
 from pathlib import Path, PureWindowsPath
 import stat
@@ -15,6 +16,14 @@ from .file_scope import filesystem_errors, is_link, temp_provider_directory, vol
 MAX_MANIFEST = 128
 MAX_NOTICES = 4096
 FENCE_KEYS = ("journal", "position", "root_generation", "processed", "updated")
+_events = logging.getLogger(__name__)
+
+
+def evidence_event(code, error=None):
+    """Bounded reason codes only; no token, path, journal position or exception text."""
+    _events.debug("aggregate_evidence %s %d", code,
+                  (getattr(error, "winerror", None) or getattr(error, "errno", None) or 0))
+    return False
 
 
 class _Incomplete(Exception):
@@ -80,18 +89,21 @@ class AggregateWatch:
             return
         size = win32file.GetOverlappedResult(watch.handle, watch.overlapped, False)
         if not size:
+            evidence_event("notify_overflow")
             self.gap = True
             return
         root = self.binding[0]
         for _, name in win32file.FILE_NOTIFY_INFORMATION(watch.buffer, size):
             rel = PureWindowsPath(name)
             if rel.is_absolute() or rel.drive or not rel.parts or ".." in rel.parts:
+                evidence_event("notify_invalid")
                 self.gap = True
                 return
             if not self.grants.blocked(root / rel):
                 self.notices.add(str(rel))
                 self.sequence += 1
                 if len(self.notices) > MAX_NOTICES:
+                    evidence_event("notify_budget")
                     self.gap = True
                     return
         watch.arm()
@@ -102,7 +114,8 @@ class AggregateWatch:
             try:
                 with filesystem_errors():
                     self._collect()
-            except (OSError, ValueError):
+            except (OSError, ValueError) as exc:
+                evidence_event("notify_error", exc)
                 self.gap = True
             if self.gap or self.watcher is None:
                 return None
@@ -110,37 +123,39 @@ class AggregateWatch:
             return result
 
     def _unchanged(self, fence):
-        if self.gap or self.watcher is None or self.binding != _binding(self.grants, self.token):
-            return False
+        if self.gap or self.watcher is None:
+            return evidence_event("watch_closed")
+        if self.binding != _binding(self.grants, self.token):
+            return evidence_event("binding_changed")
         with self.grants.pinned_listing(".", self.token) as (root, _):
             if volume_guid(root) != self.binding[2]:
-                return False
+                return evidence_event("volume_changed")
             end = ntfs_journal.tail(root)
             if str(end.journal) != fence[0] or end.position < fence[1]:
-                return False
+                return evidence_event("journal_changed")
             if end.position != fence[1] and not self._external_changes(root, fence, end):
                 return False
             self._collect()
-            return not self.gap and not self.notices
+            return (not self.gap and not self.notices) or evidence_event("notify_pending")
 
     def _external_changes(self, root, fence, end):
         # Writes to the profile's own WAL can advance the volume USN. Accept
         # a bounded range only if neither file nor parent intersects coverage.
         if self.database is None:
-            return False
+            return evidence_event("journal_no_database")
         import pysqlite3
         limit = time.monotonic() + .04
         cursor = ntfs_journal.Cursor(end.journal, fence[1])
         ids = set()
         for _ in range(2):
             if time.monotonic() >= limit:
-                return False
+                return evidence_event("journal_budget")
             cursor, changes, _ = ntfs_journal.read(root, cursor)
             ids.update(value for change in changes for value in change)
             if cursor.position >= end.position:
                 break
         if cursor.position < end.position or str(self.binding[1][1]) in ids:
-            return False
+            return evidence_event("journal_unresolved")
         try:
             with closing(pysqlite3.connect(self.database.as_uri() + "?mode=ro", uri=True, timeout=.02)) as db:
                 db.execute("BEGIN")
@@ -148,14 +163,16 @@ class AggregateWatch:
                     "SELECT journal,position,generation,processed,updated FROM roots WHERE scope=?", (self.token,)
                 ).fetchone()
                 if tuple(current or ()) != fence:
-                    return False
+                    return evidence_event("journal_snapshot_changed")
                 present = db.execute(
                     "SELECT 1 FROM nodes INDEXED BY identity WHERE scope=? AND fid IN "
                     "(SELECT value FROM json_each(?)) LIMIT 1", (self.token, json.dumps(list(ids)))
                 ).fetchone()
-                return present is None and time.monotonic() < limit
-        except pysqlite3.DatabaseError:
-            return False
+                if present is not None:
+                    return evidence_event("journal_scope_changed")
+                return time.monotonic() < limit or evidence_event("journal_budget")
+        except pysqlite3.DatabaseError as exc:
+            return evidence_event("journal_database_error", exc)
 
     def certify(self, fence):
         """Called only after the writer commits complete native coverage and all changes."""
@@ -163,8 +180,10 @@ class AggregateWatch:
             with self.lock, filesystem_errors():
                 values = tuple(fence[key] for key in FENCE_KEYS)
                 if values[0] is not None and values[1] is not None and self._unchanged(values):
+                    evidence_event("certified")
                     return AggregateCertificate(self, self.sequence, values)
-        except (OSError, ValueError, KeyError, TypeError):
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            evidence_event("certify_error", exc)
             return None
         return None
 
@@ -187,15 +206,15 @@ class AggregateCertificate:
         guard = self.watch
         if (grants is not guard.grants or token != guard.token or epoch != guard.epoch
                 or snapshot.get("state") != "ready" or snapshot.get("skipped") != 0):
-            return False
+            return evidence_event("report_scope_or_state")
         work = snapshot.get("work") or {}
         if any(work.get(key) != 0 for key in ("pending_deep", "pending_shallow", "sweeps_pending", "inaccessible_directories")):
-            return False
+            return evidence_event("report_pending")
         candidate = snapshot.get("_aggregate_fence") or {}
         if self.fence != tuple(candidate.get(key) for key in FENCE_KEYS):
-            return False
+            return evidence_event("report_snapshot_changed")
         with guard.lock, filesystem_errors():
-            return guard._unchanged(self.fence) and guard.sequence == self.sequence
+            return guard._unchanged(self.fence) and (guard.sequence == self.sequence or evidence_event("report_new_notice"))
 
     def close(self):
         self.watch.close()
@@ -206,14 +225,21 @@ def start_aggregate_watch(grants, token, epoch, database=None):
     if os.name != "nt":
         return None
     from .directory_watch import DirectoryWatch
+    phase = "start_pin"
     try:
         with filesystem_errors(), grants.pinned_listing(".", token) as (root, _):
+            phase = "start_binding"
             binding = _binding(grants, token)
             if not binding[2] or binding[2] != volume_guid(root):
+                evidence_event("start_volume")
                 return None
+            phase = "start_watch"
             path = Path(database).resolve() if database is not None else None
-            return AggregateWatch(grants, token, epoch, binding, DirectoryWatch(root), path)
-    except (OSError, ValueError, KeyError, TypeError):
+            guard = AggregateWatch(grants, token, epoch, binding, DirectoryWatch(root), path)
+            evidence_event("armed")
+            return guard
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        evidence_event(phase, exc)
         return None
 
 
@@ -329,8 +355,8 @@ def authorize_aggregates(grants, token, epoch, snapshot, certification, deadline
         try:
             if certification.allows(grants, token, epoch, snapshot):
                 return True
-        except (OSError, ValueError, KeyError, TypeError):
-            pass  # A missing journal never suppresses the small-scope fallback.
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            evidence_event("report_error", exc)
     try:
         rows = snapshot.get("_aggregate_manifest")
         if rows is None or len(rows) > MAX_MANIFEST or time.monotonic() >= deadline:

@@ -206,11 +206,20 @@ class PipelineTests(unittest.TestCase):
         self.index.activity.start(self.token)
         cursor = file_index.usn.Cursor(58, 10)
         self.enterContext(patch.object(self.index, "change_source", return_value=(cursor, None)))
+        # This case isolates the USN completion fence. Windows can independently
+        # deliver one or more original-user notifications for the same write.
+        self.enterContext(patch("marvin.system.index_snapshot_visibility.start_aggregate_watch", return_value=None))
+        # No periodic 2-second poll can accidentally satisfy the final fence.
+        scheduler = self.enterContext(patch.object(file_index, "time", wraps=time))
+        scheduler.monotonic.return_value = 100
         leaf = self.root / "item"
         leaf.write_bytes(b"x")
         changed = False
+        polls = []
 
         def read(_root, position):
+            saved = self.db.execute("SELECT bytes FROM nodes WHERE scope=? AND path='item'", (self.token,)).fetchone()
+            polls.append((position.position, saved[0] if saved else None))
             if changed and position.position == 10:
                 return file_index.usn.Cursor(58, 11), {
                     (str(leaf.stat().st_ino), str(self.root.stat().st_ino))
@@ -225,11 +234,13 @@ class PipelineTests(unittest.TestCase):
         ns[0] = 2_000_000_000
         self.send(self.jobs(".")[0], old)
         self.drive(lambda: len(self.jobs(".")) == 2)
+        self.assertIn((10, 1), polls)  # changed parent replay comes from the post-enumeration USN read
         self.assertNotIn("traversal_seconds", self.index.activity.snapshot(self.token))
         ns[0] = 6_000_000_000
         self.assertNotEqual(self.db.execute("SELECT state FROM roots").fetchone()[0], "ready")
         self.send(self.jobs(".")[-1], self.rows("."))
         self.drive(lambda: self.db.execute("SELECT state FROM roots").fetchone()[0] == "ready")
+        self.assertEqual(polls[-1], (11, 7))  # drained again after the second EOF
         self.assertEqual(self.index.activity.snapshot(self.token)["traversal_seconds"], 6)
         self.assertEqual(self.db.execute("SELECT position FROM roots").fetchone()[0], 11)
         self.assertEqual(self.db.execute("SELECT bytes FROM nodes").fetchone()[0], 7)
@@ -273,6 +284,84 @@ class PipelineTests(unittest.TestCase):
         self.index.command(self.token, "analyze")
         self.drive(lambda: not self.index.activity.requested(self.token))
         self.assertEqual(len(self.jobs(".")), 1)  # failed certification cannot form a replay loop
+
+    def test_large_cold_and_warm_public_totals_after_two_aliases_change(self):
+        from marvin.system import index_snapshot_visibility as evidence
+
+        for directory in ("left", "right"):
+            (self.root / directory).mkdir()
+            for i in range(66):
+                (self.root / directory / str(i)).write_bytes(b"x")
+        edit = self.root / "left" / "0"
+        alias = self.root / "right" / "alias"
+        os.link(edit, alias)
+        cursor = file_index.usn.Cursor(58, 10)
+        notices = set()
+        windows = self.enterContext(patch.object(file_index, "os", wraps=os))
+        windows.name = "nt"
+        self.enterContext(patch("marvin.system.native_directory_scan.native_available", return_value=True))
+        self.enterContext(patch.object(evidence, "_principal", return_value=(1, 2, 3)))
+        guid = self.scope.volumes.setdefault(self.token, "fixture-volume")
+        self.enterContext(patch.object(evidence, "volume_guid", return_value=guid))
+        self.enterContext(patch.object(file_index.usn, "tail", side_effect=lambda root: cursor))
+        self.enterContext(patch.object(file_index.FileIndex, "change_source", side_effect=lambda root: (cursor, None)))
+        self.enterContext(patch.object(self.index, "change_source", side_effect=lambda root: (cursor, None)))
+        self.enterContext(patch.object(file_index, "link_sizes", side_effect=lambda scope, token, path, fid:
+                                      ((self.root / path).stat().st_size, None)))
+
+        def read(root, after):
+            changes = {(str(edit.stat().st_ino), str(edit.parent.stat().st_ino))} if after != cursor else set()
+            return cursor, changes, True
+
+        def collect(guard):
+            guard.notices.update(notices)
+            guard.sequence += len(notices)
+            notices.clear()
+
+        def arm(scope, token, epoch, database):
+            return evidence.AggregateWatch(scope, token, epoch, evidence._binding(scope, token),
+                                           SimpleNamespace(close=lambda: None), database)
+
+        self.enterContext(patch.object(file_index.usn, "read", side_effect=read))
+        self.enterContext(patch.object(evidence.AggregateWatch, "_collect", collect))
+        self.enterContext(patch.object(evidence, "start_aggregate_watch", side_effect=arm))
+        def scan():
+            nonlocal cursor
+            sent = set()
+            while True:
+                self.drive(lambda: bool(set(self.reader.jobs) - sent)
+                           or self.db.execute("SELECT state FROM roots").fetchone()[0] == "ready")
+                waiting = set(self.reader.jobs) - sent
+                if not waiting:
+                    break
+                for job in sorted(waiting):
+                    folder = self.reader.jobs[job]
+                    self.send(job, self.rows(folder))
+                    sent.add(job)
+                    if folder == "left" and cursor.position == 10:
+                        edit.write_bytes(b"updated")
+                        notices.add(str(edit.relative_to(self.root)))
+                        cursor = file_index.usn.Cursor(58, 11)
+        scan()
+        ready = self.index.report(self.token, 24)
+        self.assertEqual((ready["state"], ready["file_count"], ready["directory_count"], ready["logical_bytes"]),
+                         ("ready", 133, 2, 145))
+        self.assertEqual({x["path"]: x["bytes"] for x in ready["folders"]}, {"left": 72, "right": 73})
+        self.index.detach(self.token)
+        self.index = file_index.FileIndex(self.index.module)
+        self.addCleanup(self.index.detach, self.token)
+        self.index.database_ready.set()
+        self.reader.jobs.clear()
+        scan()
+        warm = self.index.report(self.token, 24)
+        self.assertFalse(self.reader.jobs)
+        self.assertIsNone(warm["logical_bytes"])
+        self.index.command(self.token, "analyze")
+        self.index.wake.clear()
+        scan()
+        restored = self.index.report(self.token, 24)
+        self.assertEqual((restored["file_count"], restored["logical_bytes"], restored["folders"]),
+                         (133, 145, ready["folders"]))
 
     def test_denied_leaf_at_root_preserves_siblings_and_marks_partial(self):
         for name, data in (("one", b"first"), ("two", b"second"), ("denied", b"private")):

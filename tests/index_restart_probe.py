@@ -26,7 +26,14 @@ def stored(path, token):
 @contextmanager
 def observe(token):
     from marvin.system import file_index, index_store
-    counts = dict(native_submits=0, directory_calls=0, apply_calls=0, visited=0)
+    counts = dict(native_submits=0, directory_calls=0, apply_calls=0, visited=0, caught_usn_polls=0)
+    original_hints = file_index.FileIndex.hints
+    def hints(index, db, selected, root, row):
+        caught = original_hints(index, db, selected, root, row)
+        if selected == token and row["mechanism"] == "usn" and caught:
+            counts["caught_usn_polls"] += 1
+        return caught
+
     original_update = index_store.update
     def update(db, selected, folder, rows, *args, **kwargs):
         if selected == token:
@@ -41,6 +48,7 @@ def observe(token):
         return original_records(scope, selected, *args, **kwargs)
 
     with ExitStack() as hooks:
+        hooks.enter_context(patch.object(file_index.FileIndex, "hints", hints))
         hooks.enter_context(patch.object(index_store, "update", update))
         hooks.enter_context(patch.object(file_index, "records", records))
         if os.name == "nt" and find_spec("marvin.system.native_directory_scan"):

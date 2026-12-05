@@ -327,17 +327,19 @@ class FileIndex:
             pipeline.close()
         self.leases.release(token)
 
-    def invalidate_coverage(self, token):
+    def invalidate_coverage(self, token, reason):
         self.certifications.pop(token, None)
         watch = self.authority_watches.pop(token, None)
         if watch is not None:
+            from .index_snapshot_visibility import evidence_event
+            evidence_event("drop_" + reason)
             watch.close()
 
     def begin_coverage(self, token, epoch):
         from .index_snapshot_visibility import start_aggregate_watch
-        self.invalidate_coverage(token)
+        self.invalidate_coverage(token, "new_root")
         if len(self.authority_watches) >= 4:
-            self.invalidate_coverage(next(iter(self.authority_watches)))
+            self.invalidate_coverage(next(iter(self.authority_watches)), "capacity")
         watch = start_aggregate_watch(self.scope, token, epoch, self.path)
         if watch is not None:
             self.authority_watches[token] = watch
@@ -353,19 +355,19 @@ class FileIndex:
         if names is None or len(names) > 128:
             # A visibility proof can be discarded on overload; the ordinary USN
             # checkpoint still owns and drains all filesystem changes.
-            self.invalidate_coverage(token)
+            self.invalidate_coverage(token, "notice_gap")
             return
         if not names:
             return
         if any(len(Path(name).parts) > 128 for name in names):
-            self.invalidate_coverage(token)
+            self.invalidate_coverage(token, "notice_depth")
             return
         self.certifications.pop(token, None)
         dirty = {}
         for name in names:
             path = Path(name)
             if path.is_absolute() or path.drive or ".." in path.parts:
-                self.invalidate_coverage(token)
+                self.invalidate_coverage(token, "notice_path")
                 return
             # The original-user notification is only a routing hint. Resolve
             # existing rows inside this scope; new names need their nearest
@@ -387,7 +389,7 @@ class FileIndex:
                     # Deleted or unresolvable names cannot establish ACL
                     # continuity. The normal scoped journal still reconciles the
                     # parent; a temporary file must not cause a full-volume crawl.
-                    self.invalidate_coverage(token)
+                    self.invalidate_coverage(token, "unresolved_notice")
             elif node[0]:
                 dirty[str(path)] = True  # ACL inheritance may affect this subtree.
             else:
@@ -403,7 +405,7 @@ class FileIndex:
             ).fetchone():
                 parent = parent.parent
             if deep and parent != original_parent:
-                self.invalidate_coverage(token)
+                self.invalidate_coverage(token, "unknown_parent")
                 deep = False
             dirty[str(parent)] = dirty.get(str(parent), False) or deep
         for directory, deep in dirty.items():
@@ -413,7 +415,7 @@ class FileIndex:
         watch = self.authority_watches.get(token)
         if watch is not None:
             if row["state"] != "ready" or row["skipped"] or row["mechanism"] != "usn":
-                self.invalidate_coverage(token)
+                self.invalidate_coverage(token, "partial")
                 return
             fence = dict(journal=row["journal"], position=row["position"], root_generation=row["generation"],
                          processed=row["processed"], updated=row["updated"])
@@ -428,7 +430,7 @@ class FileIndex:
 
     def detach(self, token):
         self.close_reader(token)
-        self.invalidate_coverage(token)
+        self.invalidate_coverage(token, "detach")
         self.analytics.discard(token)
         self.activity.discard(token)
         self.native_unsupported.discard(token)
@@ -531,7 +533,7 @@ class FileIndex:
 
     def reconcile(self, db, token, mechanism, cursor=None, reason=None):
         self.close_reader(token)
-        self.invalidate_coverage(token)
+        self.invalidate_coverage(token, "reconcile")
         self.analytics.discard(token)
         self.growth_alerts.pop(token, None)
         self.growth_windows.pop(token, None)
@@ -773,7 +775,7 @@ class FileIndex:
                     self.begin_coverage(token, epoch)
             if not pipeline.submit(task):
                 if folder == "." and deep:
-                    self.invalidate_coverage(token)
+                    self.invalidate_coverage(token, "admission")
                 break
             self.leases.issued(token)
             slots -= 1
@@ -972,7 +974,7 @@ class FileIndex:
             # Removed/recreated pending rows, including ROWID reuse, cannot
             # authorize an old in-flight directory page.
             pipeline.finish(task.job)
-            self.invalidate_coverage(token)
+            self.invalidate_coverage(token, "stale_ticket")
             self.analytics.discard_folder(token, epoch, folder, task.job)
             return True
         if page.error or (page.skipped and not page.done):
@@ -980,7 +982,7 @@ class FileIndex:
                 # Restart all outstanding original tickets from their beginning.
                 # Every page uses a new seen generation, including partial replays.
                 self.native_unsupported.add(token)
-                self.invalidate_coverage(token)
+                self.invalidate_coverage(token, "fallback")
                 self.close_reader(token)
                 self.analytics.discard(token)
                 return True
@@ -991,7 +993,7 @@ class FileIndex:
             self.writer_permit(token, epoch)
             pipeline.finish(task.job)
             self.analytics.discard_folder(token, epoch, folder, task.job)
-            self.invalidate_coverage(token)
+            self.invalidate_coverage(token, "read_error")
             if folder == ".":
                 raise exc
             relative = Path(folder)
@@ -1032,7 +1034,7 @@ class FileIndex:
         if last_batch:
             pipeline.finish(task.job)
             if page.skipped:
-                self.invalidate_coverage(token)
+                self.invalidate_coverage(token, "skipped")
                 # EOF is proven but some individual leaves were inaccessible. Keep
                 # the authorized siblings and retry this directory's missing coverage.
                 db.execute("INSERT OR IGNORE INTO inaccessible(scope,path) VALUES(?,?)", (token, folder))

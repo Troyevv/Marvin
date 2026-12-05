@@ -71,6 +71,11 @@ class AggregatePublication(unittest.TestCase):
         self.assertFalse(visibility.authorize_aggregates(self.scope, self.token, 1, self.payload, None, 0))
         self.assertNotIn("_aggregate_changed", self.payload)
 
+    def test_watch_diagnostics_expose_only_reason_and_numeric_error(self):
+        with self.assertLogs(visibility.__name__, level="DEBUG") as output:
+            self.assertFalse(visibility.evidence_event("start_watch", PermissionError(13, "private path")))
+        self.assertEqual(output.records[0].getMessage(), "aggregate_evidence start_watch 13")
+
     def test_external_journal_range_checks_both_file_and_parent_against_coverage(self):
         import pysqlite3
         path = self.profile / "index.sqlite"

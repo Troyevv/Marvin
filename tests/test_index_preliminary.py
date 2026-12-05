@@ -259,6 +259,37 @@ class PreliminaryIndexReport(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "permission_denied"):
             self.read()
 
+    def test_completed_directory_scope_passes_its_committed_fence_to_certification(self):
+        from marvin.system import index_snapshot_visibility as security
+        from marvin.system.ntfs_journal import Cursor
+
+        self.populate({f"nested/file-{n}": 2 for n in range(130)}, state="ready")
+        with closing(index_store.open_index(self.index.path)) as db, db:
+            db.execute("DELETE FROM pending WHERE scope=?", (self.token,))
+            db.execute("UPDATE roots SET journal='17',position=84,updated=300 WHERE scope=?", (self.token,))
+            # Construct the certificate exactly as the writer does after commit.
+            row = db.execute("SELECT * FROM roots WHERE scope=?", (self.token,)).fetchone()
+        epoch = self.index.permit(self.token)
+        binding = (self.root, self.scope.identity_for(self.token), "ordinary-volume", "principal")
+        guard = security.AggregateWatch(self.scope, self.token, epoch, binding, object(), self.index.path)
+        self.index.authority_watches[self.token] = guard
+        with (patch.object(security, "_binding", return_value=binding),
+              patch.object(security, "volume_guid", return_value="ordinary-volume"),
+              patch.object(security.ntfs_journal, "tail", return_value=Cursor(17, 84)),
+              patch.object(guard, "_collect")):
+            self.index.certify(self.token, row)
+            ready = self.read()
+            self.assertEqual((ready["state"], ready["reason"], ready["file_count"], ready["logical_bytes"]),
+                             ("ready", None, 130, 260))
+            self.assertIsNone(ready["work"]["journal_at_tail"])
+            # A subsequent committed ticket invalidates the earlier certificate,
+            # even before the SQLite state changes to indexing.
+            with closing(index_store.open_index(self.index.path)) as db, db:
+                index_store.queue(db, self.token, "nested")
+            pending = self.read()
+            self.assertEqual(pending["reason"], "aggregate_visibility_unverified")
+            self.assertIsNone(pending["logical_bytes"])
+
     def test_replaced_file_contributes_no_old_or_new_bytes(self):
         self.populate({"secret/old": 15731, "present/file": 7}, state="ready")
         old = self.root / "secret" / "old"
