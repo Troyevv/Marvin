@@ -128,9 +128,6 @@ def run():
             time.sleep(.02)
 
         stack.enter_context(patch.object(RuntimePanel, "tick", lambda self: None))
-        # Load this checkout's actual QML while Python may use a sibling worktree.
-        qml = Path(__file__).resolve().parents[1] / "src/marvin/ui/qml"
-        stack.enter_context(patch("marvin.ui.panel.QML", qml))
         channel, peer = multiprocessing.Pipe()
         stack.callback(peer.close)
         panel = RuntimePanel(channel, fixture.access, jobs.profile, Mock(), Mock(), "0"*64)
