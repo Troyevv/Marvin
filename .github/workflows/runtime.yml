@@ -1,7 +1,7 @@
 name: PR CI
 on:
   pull_request:
-    types: [opened, reopened, synchronize, edited, ready_for_review]
+    types: [opened, reopened, synchronize]
   merge_group:
   workflow_dispatch:
     inputs:
