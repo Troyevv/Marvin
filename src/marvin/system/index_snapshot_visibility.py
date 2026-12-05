@@ -1,6 +1,6 @@
 """Evidence for publishing whole-index aggregates. SQLite rows alone are not authority."""
 from collections import Counter, defaultdict
-from contextlib import closing
+from contextlib import closing, ExitStack
 from dataclasses import dataclass
 import json
 from itertools import islice
@@ -8,7 +8,7 @@ import logging
 import os
 from pathlib import Path, PureWindowsPath
 import stat
-from threading import RLock
+from threading import RLock, Thread
 import time
 
 from . import directory_metadata, ntfs_journal
@@ -76,61 +76,111 @@ def _binding(grants, token):
 
 class AggregateWatch:
     """One independently armed namespace/security watcher from a fully authorized deep pass."""
-    def __init__(self, grants, token, epoch, binding, watcher, database=None):
+    def __init__(self, grants, token, epoch, binding, watcher, database=None, metadata=None):
         self.grants, self.token, self.epoch = grants, token, epoch
         self.binding, self.watcher = binding, watcher
+        self.metadata = metadata
+        self.stopped = self.pump = None
         self.database = database
         self.lock = RLock()
         self.notices = {}  # First notice wins FIFO position; later duplicates still invalidate the proof.
         self.sequence = 0
         self.gap = False
+        self.kernel_pending = False
 
     def _collect(self):
+        if self.gap or self.watcher is None:
+            return
         try:
             with filesystem_errors():
-                self._collect_completion()
+                self.kernel_pending = self._collect_completion(self.watcher, True)
+                if self.metadata is not None and not self.gap:
+                    self.kernel_pending |= self._collect_completion(self.metadata, False)
         except (OSError, ValueError, TypeError, RuntimeError) as exc:
             evidence_event("notify_error", exc)
             self.gap = True
 
-    def _collect_completion(self):
+    def _collect_completion(self, watch, critical):
         import win32event
         import win32file
-        watch = self.watcher
-        if watch is None or self.gap:
-            return
-        if win32event.WaitForSingleObject(watch.overlapped.hEvent, 0) != win32event.WAIT_OBJECT_0:
-            return
+        status = win32event.WaitForSingleObject(watch.overlapped.hEvent, 0)
+        if status == win32event.WAIT_TIMEOUT:
+            return False
+        if status != win32event.WAIT_OBJECT_0:
+            evidence_event("notify_wait_failed")
+            self.gap = True
+            return False
         size = win32file.GetOverlappedResult(watch.handle, watch.overlapped, False)
         if not size:
             evidence_event("notify_overflow")
+            _notice_count("critical_overflows" if critical else "metadata_overflows", 1)
             self.gap = True
-            return
+            return False
         records = win32file.FILE_NOTIFY_INFORMATION(watch.buffer, size)
         # pywin32 returns independent unicode names. Rearm the native buffer
         # before route/policy checks; pending names below belong to the writer.
         watch.arm()
+        # Even if this whole page was outside the grant, an already completed
+        # next page has not yet been inspected and cannot support publication.
+        pending = win32event.WaitForSingleObject(watch.overlapped.hEvent, 0) != win32event.WAIT_TIMEOUT
         _notice_count("pages", 1)
         _notice_count("records", len(records))
+        _notice_count("critical_records" if critical else "metadata_records", len(records))
         if not records:
             evidence_event("notify_empty_page")
             self.gap = True
-            return
+            return False
         root = self.binding[0]
         for _, name in records:
             rel = PureWindowsPath(name)
             if rel.is_absolute() or rel.drive or not rel.parts or ".." in rel.parts:
                 evidence_event("notify_invalid")
                 self.gap = True
-                return
+                return False
             if not self.grants.blocked(root / rel):
-                self.notices[str(rel)] = None
+                key = str(rel)
+                self.notices[key] = critical or self.notices.get(key, False)
                 self.sequence += 1
                 if len(self.notices) > MAX_NOTICES:
                     evidence_event("notify_budget")
                     self.gap = True
-                    return
+                    return False
         _notice_count("peak_pending", len(self.notices))
+        return pending
+
+    def start_pump(self):
+        """Drain OS completions independently of the writer's USN polling interval."""
+        import win32event
+        self.stopped = win32event.CreateEvent(None, True, False, None)
+        events = (self.stopped, self.watcher.overlapped.hEvent, self.metadata.overlapped.hEvent)
+
+        def run():
+            try:
+                with filesystem_errors():
+                    while True:
+                        selected = win32event.WaitForMultipleObjects(events, False, win32event.INFINITE)
+                        if selected == win32event.WAIT_OBJECT_0:
+                            return
+                        with self.lock:
+                            if self.gap or self.watcher is None:
+                                return
+                            if selected not in (win32event.WAIT_OBJECT_0 + 1, win32event.WAIT_OBJECT_0 + 2):
+                                raise OSError("notification_wait")
+                            self._collect()
+                            if self.gap:
+                                return
+            except (OSError, ValueError, TypeError, RuntimeError) as exc:
+                with self.lock:
+                    evidence_event("notify_pump_error", exc)
+                    self.gap = True
+
+        self.pump = Thread(target=run, name="file-index-notifications", daemon=True)
+        try:
+            self.pump.start()
+        except RuntimeError:
+            self.stopped.Close()
+            self.stopped = self.pump = None
+            raise
 
     def changes(self):
         """Transfer one bounded FIFO page. Report readers never consume its inbox."""
@@ -138,9 +188,7 @@ class AggregateWatch:
             self._collect()
             if self.gap or self.watcher is None:
                 return None
-            result = set(islice(self.notices, NOTICE_PAGE))
-            for name in result:
-                del self.notices[name]
+            result = {name: self.notices.pop(name) for name in list(islice(self.notices, NOTICE_PAGE))}
             if result:
                 _notice_count("drained", len(result))
             return result
@@ -159,7 +207,7 @@ class AggregateWatch:
             if end.position != fence[1] and not self._external_changes(root, fence, end):
                 return False
             self._collect()
-            return (not self.gap and not self.notices) or evidence_event("notify_pending")
+            return (not self.gap and not self.notices and not self.kernel_pending) or evidence_event("notify_pending")
 
     def _external_changes(self, root, fence, end):
         # Writes to the profile's own WAL can advance the volume USN. Accept
@@ -212,11 +260,23 @@ class AggregateWatch:
 
     def close(self):
         with self.lock:
-            if self.watcher is not None:
-                watch, self.watcher = self.watcher, None
-                self.notices.clear()
-                self.gap = True
-                watch.close()
+            if self.watcher is None:
+                return
+            watch, metadata = self.watcher, self.metadata
+            self.watcher = self.metadata = None
+            self.notices.clear()
+            self.gap = True
+            if self.stopped is not None:
+                import win32event
+                win32event.SetEvent(self.stopped)
+        if self.pump is not None:
+            self.pump.join()
+            self.stopped.Close()
+        try:
+            watch.close()
+        finally:
+            if metadata is not None:
+                metadata.close()
 
 
 @dataclass(frozen=True)
@@ -258,10 +318,20 @@ def start_aggregate_watch(grants, token, epoch, database=None):
                 return None
             phase = "start_watch"
             path = Path(database).resolve() if database is not None else None
-            guard = AggregateWatch(grants, token, epoch, binding, DirectoryWatch(root), path)
+            # A generic MODIFIED action does not identify which selected filter
+            # fired. Separate security/name from attributes/size/write/creation
+            # so ordinary timestamp events never imply inherited ACL changes.
+            with ExitStack() as opened:
+                critical = DirectoryWatch(root, mask=0x103, buffer_size=65536)
+                opened.callback(critical.close)
+                metadata = DirectoryWatch(root, mask=0x05C, buffer_size=65536)
+                opened.callback(metadata.close)
+                guard = AggregateWatch(grants, token, epoch, binding, critical, path, metadata)
+                guard.start_pump()
+                opened.pop_all()
             evidence_event("armed")
             return guard
-    except (OSError, ValueError, KeyError, TypeError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
         evidence_event(phase, exc)
         return None
 
@@ -270,6 +340,18 @@ def _stamp(path):
     info = path.stat(follow_symlinks=False)
     return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns,
             info.st_nlink, info.st_mode, getattr(info, "st_file_attributes", None))
+
+
+def _denied_child(grants, token, relative, directory):
+    from .index_visibility import _check_metadata
+    # Pin the authorized parent, then attempt the producer's own leaf access.
+    # A policy rejection, missing name or sharing violation is not ACL evidence.
+    with grants.pinned(relative, token) as path:
+        try:
+            _check_metadata(path, directory)
+        except PermissionError as exc:
+            return getattr(exc, "winerror", None) in (None, 5)
+    return False
 
 
 def _matches_small(grants, token, result, rows, deadline):
@@ -292,11 +374,16 @@ def _matches_small(grants, token, result, rows, deadline):
     unique = {}
     stamps = []
     visited = 0
+    markers = set((result.get("_aggregate_fence") or {}).get("inaccessible", ()))
+    denied = {}
+    confirmed = set()
     # A removed, added, unlistable or replaced directory invalidates coverage,
     # even when every displayed top-10 row is still present and accessible.
-    for relative in folders:
+    for relative in sorted(folders, key=lambda p: len(Path(p).parts)):
         if time.monotonic() >= deadline:
             raise _Incomplete
+        if relative in denied:
+            continue
         with grants.pinned_listing(relative, token) as (folder, _):
             identity, _ = _check_metadata(folder, True)
             required_fid = (grants.identity_for(token)[1] if relative == "." else
@@ -317,11 +404,31 @@ def _matches_small(grants, token, result, rows, deadline):
                     if (name.startswith(".") or name.casefold() in grants.reserved_names
                             or os.path.normcase(name) in excluded):
                         continue
-                    info = entry.stat(follow_symlinks=False)
-                    if is_link(info) or not (stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode)):
+                    try:
+                        info = entry.stat(follow_symlinks=False)
+                    except PermissionError:
+                        if not markers:
+                            raise
+                        # Some providers require extra access for stat. The
+                        # parent can still supply the kind for a denied child.
+                        info = None
+                    if info is not None and (is_link(info) or not (
+                            stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode))):
                         continue
                     row = expected[relative].get(name)
-                    if row is None or name in seen or bool(row["directory"]) != stat.S_ISDIR(info.st_mode):
+                    directory = stat.S_ISDIR(info.st_mode) if info is not None else entry.is_dir(follow_symlinks=False)
+                    child_relative = str(Path(relative) / name)
+                    if ((relative in markers or child_relative in markers) and not expected.get(child_relative)
+                            and (row is None or (row["directory"] and directory))
+                            and _denied_child(grants, token, child_relative, directory)):
+                        # Native can omit a denied child at its parent's EOF, or
+                        # report a denial opening its already indexed directory.
+                        if row is not None:
+                            seen.add(name)
+                        denied[child_relative] = directory
+                        confirmed.update(markers.intersection((relative, child_relative)))
+                        continue
+                    if info is None or row is None or name in seen or bool(row["directory"]) != directory:
                         return False
                     seen.add(name)
                     if row["directory"]:
@@ -358,6 +465,19 @@ def _matches_small(grants, token, result, rows, deadline):
             if _check_metadata(path, directory)[0] != fid or _stamp(path) != previous:
                 return False
     count, total = sum(categories.values()), sum(category_sizes.values())
+    if markers:
+        if markers != confirmed:
+            return False
+        for child_relative, directory in denied.items():
+            if time.monotonic() >= deadline:
+                raise _Incomplete
+            if not _denied_child(grants, token, child_relative, directory):
+                return False
+        # Only the freshly examined, accessible part. Historical totals and
+        # inclusive SQLite summaries keep their separate, stricter boundary.
+        result["_aggregate_fence"]["partial_counts"] = dict(file_count=count, logical_bytes=total,
+                                                            directory_count=len(folders.difference(denied)) - 1)
+        return False
     if result.get("file_count") not in (None, count) or result.get("logical_bytes") not in (None, total):
         return False
     if result.get("directory_count") not in (None, len(folders) - 1):
@@ -386,7 +506,8 @@ def authorize_aggregates(grants, token, epoch, snapshot, certification, deadline
             return False
         with filesystem_errors():
             matched = _matches_small(grants, token, snapshot, rows, deadline)
-        if not matched and snapshot.get("state") in ("ready", "partial"):
+        if (not matched and snapshot.get("state") in ("ready", "partial")
+                and "partial_counts" not in (snapshot.get("_aggregate_fence") or {})):
             snapshot["_aggregate_changed"] = True
         return matched
     except (PermissionError, FileNotFoundError):

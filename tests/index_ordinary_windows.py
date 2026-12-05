@@ -46,6 +46,14 @@ class ProofDiagnostics(logging.Handler):
         finally:
             self.release()
 
+    def reset(self):
+        self.acquire()
+        try:
+            self.codes.clear()
+            self.notifications.clear()
+        finally:
+            self.release()
+
 
 proof_events = ProofDiagnostics()
 
@@ -230,11 +238,15 @@ def paired_pass(root, peer, profile, candidate, requested=False):
     from marvin.system import ntfs_journal
     sizes, shape, edit, alias = populate(root)
     peer_processed, peer_cursor = seed_paused_peer(peer, profile)
+    proof_events.reset()  # Keep the completed control-scope setup out of this scope's measurements.
     index, token, other = owner(root, profile, peer)
     edit_cut = None
     first = first_coverage = durable = comparable = None
     policies, workers = set(), set()
     expected = totals(root, sizes)
+    probe = runpy.run_path(str(Path(__file__).with_name("index_restart_probe.py")))
+    counters = ExitStack()
+    visits = counters.enter_context(probe["observe"](token, count_directories=True))
     stable_unverified = None
     checked_turns = set()
     started = time.monotonic()
@@ -309,6 +321,7 @@ def paired_pass(root, peer, profile, candidate, requested=False):
             require(len(rows) == 2 and rows[0] == rows[1] and rows[0][1] == sizes[edit],
                     "persisted hard-link identities or updated sizes disagree")
         result = dict(shape=shape, files=len(sizes), logical_bytes=sum(sizes.values()),
+                      actual_reads=dict(visits),
                       requested=requested, observed_policies=sorted(policies), worker_budgets=sorted(workers),
                       report_poll_sleep_seconds=.05, paused_peer_processed=peer_processed,
                       first_ranking_seconds=first, first_ranking_coverage=first_coverage,
@@ -318,14 +331,22 @@ def paired_pass(root, peer, profile, candidate, requested=False):
                       stages=ordinary, work=report.get("work"))
         if candidate:
             result["proof"] = proof_events.snapshot(index, token)
+            expected_directories = shape["directories"] + 1
+            print("INDEX_ORDINARY95_READS", json.dumps(dict(expected=expected_directories, proof=result["proof"],
+                                                             **visits)), flush=True)
+            require(visits["distinct_directories"] == expected_directories
+                    and visits["accepted_reads"] < 2 * expected_directories,
+                    "one hard-link write caused a complete additional traversal")
     finally:
-        asyncio.run(index.stop())
+        try:
+            asyncio.run(index.stop())
+        finally:
+            counters.close()
 
     # Reopen the same profile with a new product object and compare restored on-disk results.
     restored, same_token, same_other = owner(root, profile, peer)
     require((same_token, same_other) == (token, other), "saved scope identities changed on restart")
     try:
-        probe = runpy.run_path(str(Path(__file__).with_name("index_restart_probe.py")))
         before = probe["stored"](restored.path, token)
         began = time.monotonic()
         with probe["observe"](token) as visits:
@@ -427,7 +448,10 @@ def check_fresh_large_aggregate(scratch):
                                 and r["logical_bytes"] == total + 144, timeout=35)
             require([r["bytes"] for r in ready["folders"]] == [192, 144, 96],
                     "changed native subtree totals disagree with the independent fixture")
-            print("INDEX_ORDINARY95_FRESH_PROOF", json.dumps(proof_events.snapshot(index, token)), flush=True)
+            evidence = proof_events.snapshot(index, token)
+            require(evidence["notifications"].get("records", 0) and evidence["notifications"].get("drained", 0),
+                    "real NTFS changes did not pass through the subtree notification reader and writer")
+            print("INDEX_ORDINARY95_FRESH_PROOF", json.dumps(evidence), flush=True)
         finally:
             asyncio.run(index.stop())
 

@@ -342,6 +342,78 @@ class PreliminaryIndexReport(unittest.TestCase):
             self.assertIsNone(result["logical_bytes"])
             self.assertIsNone(result["work"])
 
+    def test_partial_counts_only_currently_listable_scope_after_pruning_and_acl_restore(self):
+        self.populate({"restricted/hidden.bin": 173, "visible.bin": 2}, state="ready")
+        denied = self.root / "restricted"
+        with closing(index_store.open_index(self.index.path)) as db, db:
+            db.execute("DELETE FROM pending WHERE scope=?", (self.token,))
+            db.execute("UPDATE roots SET journal='7',position=80 WHERE scope=?", (self.token,))
+        self.assertEqual(self.read()["file_count"], 2)
+        with self.deny_listing(denied):
+            self.assertIsNone(self.read()["file_count"])
+            with closing(index_store.open_index(self.index.path)) as db, db:
+                # The child listing failed after its directory row was admitted.
+                db.execute("INSERT INTO inaccessible VALUES(?,'restricted')", (self.token,))
+                db.execute("UPDATE roots SET state='partial',skipped=1,reason='inaccessible_directories'")
+            self.assertIsNone(self.read()["file_count"])  # retained, inaccessible descendant
+            with closing(index_store.open_index(self.index.path)) as db, db:
+                index_store.discard(db, self.token, str(Path("restricted") / "hidden.bin"), False)
+            known = self.read()
+            self.assertEqual((known["state"], known["reason"], known["file_count"], known["directory_count"],
+                              known["logical_bytes"]), ("partial", "inaccessible_directories", 1, 0, 2))
+            with closing(index_store.open_index(self.index.path)) as db, db:
+                # Native parent EOF can instead omit the denied child entirely.
+                index_store.discard(db, self.token, "restricted", False)
+                while index_store.drain(db, self.token):
+                    pass
+                db.execute("INSERT OR IGNORE INTO inaccessible VALUES(?,'.')", (self.token,))
+            partial = self.read()
+            self.assertEqual((partial["state"], partial["skipped"], partial["file_count"], partial["logical_bytes"]),
+                             ("partial", 1, 1, 2))
+            self.assertEqual([row["path"] for row in partial["files"]], ["visible.bin"])
+            self.assertNotIn("restricted", json.dumps(partial))
+            self.assertFalse(partial["categories"])
+            self.assertIsNone(partial["physical"])
+        # Permission is back but SQLite doesn't yet contain the now-visible member.
+        self.assertIsNone(self.read()["file_count"])
+        with closing(index_store.open_index(self.index.path)) as db, db:
+            for parent in (".", "restricted"):
+                rows = list(directory_metadata.records(self.scope, self.token, parent, lambda: None))
+                index_store.update(db, self.token, parent, rows, 12, False, False)
+            db.execute("DELETE FROM pending WHERE scope=?", (self.token,))
+            db.execute("DELETE FROM inaccessible WHERE scope=?", (self.token,))
+            db.execute("UPDATE roots SET state='ready',skipped=0,reason=NULL")
+            self.assertEqual(db.execute("SELECT journal FROM roots").fetchone()[0], "7")
+        restored = self.read()
+        self.assertEqual((restored["file_count"], restored["logical_bytes"], restored["skipped"]), (2, 175, 0))
+
+    def test_skipped_leaf_requires_current_metadata_denial_even_at_the_final_check(self):
+        self.populate({"parent/denied": 89, "allowed": 3}, state="ready")
+        relative = str(Path("parent") / "denied")
+        with closing(index_store.open_index(self.index.path)) as db, db:
+            index_store.discard(db, self.token, relative, False)
+            db.execute("DELETE FROM pending WHERE scope=?", (self.token,))
+            db.execute("INSERT INTO inaccessible VALUES(?,'parent')", (self.token,))
+            db.execute("UPDATE roots SET state='partial',skipped=1,reason='inaccessible_directories'")
+        original = index_visibility._check_metadata
+        def check(path, directory, **kwargs):
+            if path == self.root / relative:
+                if next(denials):
+                    raise PermissionError
+            return original(path, directory, **kwargs)
+        with patch.object(index_visibility, "_check_metadata", side_effect=check):
+            denials = iter((True, True))
+            partial = self.read()
+            self.assertEqual((partial["state"], partial["file_count"], partial["directory_count"],
+                              partial["logical_bytes"]), ("partial", 1, 1, 3))
+            denials = iter((True, False))
+            self.assertIsNone(self.read()["file_count"])
+        with closing(index_store.open_index(self.index.path)) as db, db:
+            index_store.queue(db, self.token, "parent")
+        with patch.object(index_visibility, "_check_metadata", side_effect=check):
+            denials = iter((True, True))
+            self.assertIsNone(self.read()["file_count"])
+
     def test_inaccessible_leading_page_still_finds_smaller_accessible_group(self):
         entries = {f"private/name-{i}": 11 for i in range(40)}
         self.populate({**entries, "work/visible": 2}, state="ready")

@@ -107,10 +107,77 @@ class AggregatePublication(unittest.TestCase):
                 patch.object(visibility.ntfs_journal, "tail", return_value=Cursor(8, 10)):
             for start in range(0, len(names), visibility.NOTICE_PAGE):
                 self.assertIsNone(guard.certify(fence))
-                self.assertEqual(guard.changes(), set(names[start:start + visibility.NOTICE_PAGE]))
+                self.assertEqual(set(guard.changes()), set(names[start:start + visibility.NOTICE_PAGE]))
             self.assertFalse(guard.gap)
-            self.assertEqual(guard.changes(), set())
+            self.assertEqual(guard.changes(), {})
             self.assertIsNotNone(guard.certify(fence))
+
+    def test_notification_completion_rearms_before_consumption_and_real_overflow_is_a_gap(self):
+        import sys
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        watch = Mock()
+        binding = (self.root, self.scope.identity_for(self.token), "fixture-guid", 1, frozenset(), frozenset())
+        guard = visibility.AggregateWatch(self.scope, self.token, 11, binding, watch)
+        names = [f"file-{i:03}.txt" for i in range(145)]
+        completed = SimpleNamespace(GetOverlappedResult=Mock(side_effect=[8192, 0]),
+                                    FILE_NOTIFY_INFORMATION=Mock(return_value=[(3, name) for name in names]))
+        event = SimpleNamespace(WAIT_OBJECT_0=0, WAIT_TIMEOUT=258,
+                                WaitForSingleObject=Mock(side_effect=[0, 258, 258, 0]))
+        with patch.dict(sys.modules, {"win32file": completed, "win32event": event}):
+            self.assertEqual(guard.changes(), dict.fromkeys(names[:visibility.NOTICE_PAGE], True))
+            watch.arm.assert_called_once_with()
+            self.assertEqual(guard.changes(), dict.fromkeys(names[visibility.NOTICE_PAGE:], True))
+            self.assertFalse(guard.gap)
+            self.assertIsNone(guard.changes())
+            self.assertTrue(guard.gap)
+        completed.FILE_NOTIFY_INFORMATION.assert_called_once_with(watch.buffer, 8192)
+
+    def test_metadata_events_stay_shallow_and_cannot_downgrade_a_security_event(self):
+        import sys
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        critical, metadata = Mock(), Mock()
+        binding = (self.root, self.scope.identity_for(self.token), "fixture-guid", 1, frozenset(), frozenset())
+        guard = visibility.AggregateWatch(self.scope, self.token, 11, binding, critical, metadata=metadata)
+        event = SimpleNamespace(WAIT_OBJECT_0=0, WAIT_TIMEOUT=258,
+                                WaitForSingleObject=Mock(side_effect=[0, 258, 0, 258]))
+        completed = SimpleNamespace(GetOverlappedResult=Mock(return_value=200),
+                FILE_NOTIFY_INFORMATION=Mock(side_effect=[[(3, "existing")], [(3, "existing"), (3, "timestamp")]]))
+        with patch.dict(sys.modules, {"win32file": completed, "win32event": event}):
+            self.assertEqual(guard.changes(), {"existing": True, "timestamp": False})
+        metadata.arm.assert_called_once_with()
+        critical.arm.assert_called_once_with()
+
+    def test_closing_a_guard_wakes_joins_and_then_releases_both_pending_watches(self):
+        import sys
+        import threading
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        critical, metadata = Mock(), Mock()
+        binding = (self.root, self.scope.identity_for(self.token), "fixture-guid", 1, frozenset(), frozenset())
+        guard = visibility.AggregateWatch(self.scope, self.token, 11, binding, critical, metadata=metadata)
+        waiting, stopped = threading.Event(), threading.Event()
+        stop_handle = Mock()
+
+        def wait(*args):
+            waiting.set()
+            if not stopped.wait(2):
+                raise RuntimeError("pump did not receive disconnect")
+            return 0
+
+        event = SimpleNamespace(WAIT_OBJECT_0=0, INFINITE=-1, WaitForMultipleObjects=wait,
+                                CreateEvent=Mock(return_value=stop_handle), SetEvent=lambda _: stopped.set())
+        with patch.dict(sys.modules, {"win32event": event}):
+            guard.start_pump()
+            self.assertTrue(waiting.wait(2))
+            guard.close()
+            guard.close()
+        self.assertFalse(guard.pump.is_alive())
+        self.assertIsNone(guard.changes())
+        critical.close.assert_called_once_with()
+        metadata.close.assert_called_once_with()
+        stop_handle.Close.assert_called_once_with()
 
     def test_large_certificate_is_bound_to_principal_epoch_and_committed_queue(self):
         from unittest.mock import Mock

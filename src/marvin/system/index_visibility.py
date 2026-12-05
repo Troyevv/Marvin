@@ -408,14 +408,18 @@ def redact_unreadable_paths(grants, token, result, accelerated=(), *, verified_h
         return authorize_aggregates(grants, token, epoch, result, certification, deadline)
 
     authorized_aggregates = None
+    partial_fence = (result.get("_aggregate_fence") or {}).get("inaccessible")
     if result["state"] == "ready" and has_aggregates and not hide_totals:
         authorized_aggregates = authorized()
         hide_totals |= result.pop("_aggregate_changed", False)
     if result["state"] in ("waiting", "indexing", "partial") or hide_totals or authorized_aggregates is False:
         # No persisted sizes, allocation or folder aggregates enter the sample.
         # The bounded SQL page and time budget keep a report independent of disk size.
-        sample_deadline = deadline - (0.14 if live_evidence else 0.08) if (
-            indexed_folders or folder_hints or live_evidence) else deadline
+        # For a completed, partial scope leave time to recheck all accessible
+        # members and each ACL boundary after the optional sampling I/O.
+        evidence_deadline = deadline - 0.08 if partial_fence else deadline
+        sample_deadline = evidence_deadline - (0.14 if live_evidence else 0.08) if (
+            indexed_folders or folder_hints or live_evidence) else evidence_deadline
         observations = []
         for relative, group, cached, hint in _sample_page(candidates, accelerated):
             if time.monotonic() >= sample_deadline and (relative, False) not in checked:
@@ -445,19 +449,19 @@ def redact_unreadable_paths(grants, token, result, accelerated=(), *, verified_h
             timing["aggregate_seconds"] += time.perf_counter() - started
 
         if live_evidence:
-            until = deadline - 0.025 if indexed_folders or folder_hints else deadline
+            until = evidence_deadline - 0.025 if indexed_folders or folder_hints else evidence_deadline
             branches, changed = _live_branches(grants, token, root, live_evidence, until, timing)
             if branches:
                 result["live_folders"] = branches
             hide_totals |= changed
 
         folders, changed = _verified_directories(grants, token, root, indexed_folders, folder_hints,
-                                                deadline, timing, verified_folder_hints)
+                                                evidence_deadline, timing, verified_folder_hints)
         if folders:
             result["verified_folders"] = folders
         hide_totals |= changed
 
-    if authorized_aggregates is None and has_aggregates and not hide_totals:
+    if authorized_aggregates is None and has_aggregates and (not hide_totals or partial_fence):
         authorized_aggregates = authorized()
         hide_totals |= result.pop("_aggregate_changed", False)
     result["withheld_paths"] = withheld
@@ -521,7 +525,7 @@ def redact_unreadable_paths(grants, token, result, accelerated=(), *, verified_h
             authorized_aggregates = False
             hide_totals |= result.pop("_aggregate_changed", False)
             result.update(growth=[], history=[], latest=None)
-    result.pop("_aggregate_fence", None)
+    partial_counts = (result.pop("_aggregate_fence", None) or {}).get("partial_counts")
     result.pop("_aggregate_manifest", None)
     if has_aggregates and (hide_totals or not authorized_aggregates):
         result.update(folders=[], categories=[], physical=None, file_count=None,
@@ -538,4 +542,6 @@ def redact_unreadable_paths(grants, token, result, accelerated=(), *, verified_h
         result.update(state=state, reason="ranking_changed", folders=[], categories=[],
                       physical=None, file_count=None, directory_count=None, logical_bytes=None,
                       processed=None, entries_per_second=None, work=None)
+    if partial_counts is not None:
+        result.update(partial_counts, state="partial", reason="inaccessible_directories")
     return result

@@ -584,7 +584,11 @@ def update(db, scope, parent, rows, generation, deep, history, complete_director
             new_names += 1
         inserts.append((scope, path, parent, *facts, generation))
         if directory:
-            pending.append((scope, path, deep))
+            # A shallow parent refresh may discover an entirely new branch
+            # (or a replacement at an old name). Verify that child's subtree
+            # even when part of a simultaneous change has already reached SQL.
+            new_branch = previous is None or not previous["directory"] or previous["fid"] != fid
+            pending.append((scope, path, deep or new_branch))
         else:
             delta += size
             if history and size:
@@ -784,6 +788,15 @@ def _read_snapshot(path, scope, hours, *, volume_root=False):
             result["_aggregate_fence"] = dict(journal=root["journal"], position=root["position"],
                                               root_generation=root["generation"], processed=root["processed"],
                                               updated=root["updated"])
+            if (root["state"] == "partial" and root["reason"] == "inaccessible_directories" and
+                    result["_aggregate_manifest"] is not None and 0 < root["skipped"] <= 128):
+                work = result["work"]
+                if (work["inaccessible_directories"] == root["skipped"] and
+                        not any(work[key] for key in ("pending_deep", "pending_shallow", "sweeps_pending"))):
+                    skipped = [r[0] for r in db.execute(
+                        "SELECT path FROM inaccessible WHERE scope=? LIMIT 129", (scope,))]
+                    if len(skipped) == root["skipped"]:
+                        result["_aggregate_fence"]["inaccessible"] = skipped
             candidates = _ranked_candidates(db, scope)
             result["_candidates"] = candidates
             result["_folder_candidates"] = _folder_candidates(db, scope, candidates)

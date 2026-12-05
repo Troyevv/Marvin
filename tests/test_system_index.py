@@ -313,9 +313,33 @@ class FileIndexScenario(unittest.IsolatedAsyncioTestCase):
     async def test_real_ntfs_incremental_burst(self):
         if not os.environ.get("MARVIN_TEST_NTFS_ROOT"):
             self.skipTest("Disposable NTFS benchmark volume required")
+        import logging
+        import runpy
+        from contextlib import closing
+        import pysqlite3
+
+        probe = runpy.run_path(str(Path(__file__).with_name("index_ordinary_windows.py")))["ProofDiagnostics"]()
+        logger = logging.getLogger("marvin.system.index_snapshot_visibility")
+        old_level, old_propagate = logger.level, logger.propagate
+        logger.addHandler(probe)
+        logger.setLevel(logging.DEBUG)
+        logger.propagate = False
+        self.addCleanup(setattr, logger, "propagate", old_propagate)
+        self.addCleanup(logger.setLevel, old_level)
+        self.addCleanup(logger.removeHandler, probe)
+        def diagnostics(stage):
+            data = probe.snapshot(self.index, self.token)
+            with closing(pysqlite3.connect(self.index.path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+                data["durable"] = db.execute(
+                    "SELECT state,processed,skipped,work_pending_deep,work_pending_shallow,work_sweeps_pending "
+                    "FROM roots WHERE scope=?", (self.token,)
+                ).fetchone()
+            print("INDEX_BURST_PROOF", stage, json.dumps(data), flush=True)
+        self.addCleanup(diagnostics, "final")
         self.index.start()
         before = await self.wait(lambda r: r["state"] == "ready")
         self.assertEqual(before["mechanism"], "usn")
+        diagnostics("empty")
         start = time.perf_counter()
         folder = self.root / "batch"
         folder.mkdir()
@@ -328,6 +352,7 @@ class FileIndexScenario(unittest.IsolatedAsyncioTestCase):
             )
         )
         updated = time.perf_counter()
+        diagnostics("created")
         folder.rename(self.root / "renamed")
         for p in (self.root / "renamed").iterdir():
             p.unlink()

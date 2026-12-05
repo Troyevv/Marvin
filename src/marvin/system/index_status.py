@@ -192,7 +192,8 @@ class IndexAnalytics(Model):
 
 def snapshot(data):
     """Produce the same versioned values for all consumers of FileIndex.report()."""
-    if data.get("directory_count") is not None and "categories" in data:
+    if (data.get("directory_count") is not None and "categories" in data
+            and "file_count" not in data and "logical_bytes" not in data):
         categories = data.get("categories", [])
         data = dict(data, file_count=sum(row["count"] for row in categories),
                     logical_bytes=sum(row["bytes"] for row in categories))

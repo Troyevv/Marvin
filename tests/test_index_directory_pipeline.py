@@ -451,6 +451,113 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(self.db.execute("SELECT journal,position,processed FROM roots").fetchone()[:], ("58", 10, 2))
         self.assertEqual(self.index.report(self.token, 24)["logical_bytes"], len(b"retained"))
 
+    def test_burst_after_certified_empty_scope_rearms_without_revisiting_names(self):
+        from marvin.system import index_snapshot_visibility as evidence
+        cursor = file_index.usn.Cursor(58, 10)
+        windows = self.enterContext(patch.object(file_index, "os", wraps=os))
+        windows.name = "nt"
+        self.enterContext(patch.object(self.index, "change_source", return_value=(cursor, None)))
+        self.enterContext(patch.object(evidence, "_principal", return_value=(1, 2, 3)))
+        guid = self.scope.volumes.setdefault(self.token, "fixture-volume")
+        self.enterContext(patch.object(evidence, "volume_guid", return_value=guid))
+        self.enterContext(patch.object(file_index.usn, "tail", side_effect=lambda root: cursor))
+        self.enterContext(patch.object(evidence.AggregateWatch, "_collect", lambda watch: None))
+        watches = []
+        def arm(scope, token, epoch, database):
+            watch = evidence.AggregateWatch(scope, token, epoch, evidence._binding(scope, token),
+                                            SimpleNamespace(close=lambda: None), database)
+            watches.append(watch)
+            return watch
+        self.enterContext(patch.object(evidence, "start_aggregate_watch", side_effect=arm))
+        def read(root, after):
+            ids = {(str(batch.stat().st_ino), str(root.stat().st_ino))} if after != cursor else set()
+            return cursor, ids, True
+        self.enterContext(patch.object(file_index.usn, "read", side_effect=read))
+        def ready():
+            return self.db.execute("SELECT state FROM roots").fetchone()[0] == "ready"
+        self.drive(lambda: self.jobs("."))
+        self.send(self.jobs(".")[-1], [])
+        self.drive(ready)
+        self.assertIn(self.token, self.index.certifications)
+        batch = self.root / "batch"
+        batch.mkdir()
+        for i in range(500):
+            (batch / f"{i}.txt").write_bytes(b"payload")
+        watches[0].gap = True   # zero-byte completion from the old kernel buffer
+        cursor = file_index.usn.Cursor(58, 11)
+        self.index.checked[self.token] = 0
+        self.drive(lambda: len(self.jobs(".")) == 2)
+        self.send(self.jobs(".")[-1], self.rows("."))
+        self.drive(lambda: self.jobs("batch"))
+        rows = self.rows("batch")
+        job = self.jobs("batch")[0]
+        self.reader.pages.put(pipeline.Page(job, rows[:256], False, None, 1))
+        self.send(job, rows[256:])
+        self.drive(ready)
+        report = self.index.report(self.token, 24)
+        self.assertEqual((report["file_count"], report["directory_count"], report["logical_bytes"]), (500, 1, 3500))
+        self.assertEqual(report["categories"], [{"category": "Документы", "count": 500, "bytes": 3500}])
+        self.assertEqual(report["processed"], 501)
+        self.assertEqual(self.db.execute("SELECT journal,position FROM roots").fetchone()[:], ("58", 11))
+        self.assertEqual(len(watches), 2)
+
+    def test_nested_changes_merge_into_a_future_deep_ticket(self):
+        branch = self.root / "branch"
+        (branch / "nested").mkdir(parents=True)
+        self.drive(lambda: self.jobs("."))
+        self.send(self.jobs(".")[0], self.rows("."))
+        self.drive(lambda: self.jobs("branch"))
+        before = self.rows("branch")
+        changed = str(Path("branch") / "nested" / "deeper")
+        (self.root / changed).mkdir()
+        (self.root / changed / "item").write_bytes(b"new")
+        def pending():
+            return [row[:] for row in self.db.execute("SELECT path,serial,deep FROM pending ORDER BY rowid")]
+        with self.db:
+            index_store.queue(self.db, self.token, "sibling")
+            changes = {"branch": True, str(Path(changed).parent): True, changed: True, "sibling": False}
+            self.index.queue_changes(self.db, self.token, changes)
+            self.assertEqual(pending(), [("branch", 2, 1), ("sibling", 1, 0)])
+            self.index.queue_changes(self.db, self.token, changes)
+            self.assertEqual(pending(), [("branch", 2, 1), ("sibling", 1, 0)])
+            self.db.execute("DELETE FROM pending WHERE path='sibling'")
+        self.send(self.jobs("branch")[0], before)
+        sent = {self.jobs(".")[0], self.jobs("branch")[0]}
+        while True:
+            self.drive(lambda: bool(set(self.reader.jobs) - sent) or
+                       self.db.execute("SELECT state FROM roots").fetchone()[0] == "ready")
+            new = set(self.reader.jobs) - sent
+            if not new:
+                break
+            for job in new:
+                self.send(job, self.rows(self.reader.jobs[job]))
+                sent.add(job)
+        self.assertEqual(len(self.jobs("branch")), 2)
+        self.assertEqual(self.index.report(self.token, 24)["file_count"], 1)
+
+    def test_shallow_parent_refresh_marks_only_new_branch_deep(self):
+        (self.root / "existing").mkdir()
+        self.drive(lambda: self.jobs("."))
+        self.send(self.jobs(".")[0], self.rows("."))
+        self.drive(lambda: self.jobs("existing"))
+        self.send(self.jobs("existing")[0], [])
+        self.drive(lambda: self.db.execute("SELECT state FROM roots").fetchone()[0] == "ready")
+        (self.root / "new" / "child").mkdir(parents=True)
+        (self.root / "new" / "child" / "item").write_bytes(b"new")
+        with self.db:
+            self.index.queue_changes(self.db, self.token, {".": False})
+        self.drive(lambda: len(self.jobs(".")) == 2)
+        self.send(self.jobs(".")[-1], self.rows("."))
+        self.drive(lambda: self.jobs("new"))
+        self.assertEqual(self.db.execute("SELECT path,deep FROM pending").fetchone()[:], ("new", 1))
+        self.send(self.jobs("new")[0], self.rows("new"))
+        child = str(Path("new") / "child")
+        self.drive(lambda: self.jobs(child))
+        self.send(self.jobs(child)[0], self.rows(child))
+        self.drive(lambda: self.db.execute("SELECT state FROM roots").fetchone()[0] == "ready")
+        self.assertEqual(len(self.jobs("existing")), 1)
+        self.assertEqual(self.index.report(self.token, 24)["logical_bytes"], 3)
+
     def test_denied_leaf_at_root_preserves_siblings_and_marks_partial(self):
         for name, data in (("one", b"first"), ("two", b"second"), ("denied", b"private")):
             (self.root / name).write_bytes(data)

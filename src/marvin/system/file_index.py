@@ -348,6 +348,34 @@ class FileIndex:
             self.authority_watches[token] = watch
             self.proof_recovery.setdefault(token, True)
 
+    def queue_changes(self, db, token, dirty):
+        """A change needs a future listing. A not-yet-started covering ticket is sufficient."""
+        if not dirty:
+            return
+        pipeline = self.readers.get(token)
+        active = {task.folder: task.serial for task in pipeline.jobs.values()} if pipeline else {}
+        paths = {Path(folder): deep for folder, deep in dirty.items()}
+        # Query direct requests and their nearest parents by primary key; avoid
+        # walking a volume's entire queue or materializing every possible prefix.
+        keys = set(dirty) | {str(path.parent) for path in paths}
+        pending = {}
+        for name, deep, serial, deep_serial in db.execute(
+            """SELECT path,deep,serial,deep_serial FROM pending
+               WHERE scope=? AND path IN (SELECT value FROM json_each(?))""", (token, json.dumps(list(keys)))
+        ):
+            issued = active.get(name)
+            # An issued deep ticket whose own page predates this notification
+            # only covers the change if another deep pass is already scheduled.
+            pending[Path(name)] = (issued is None or serial > issued, deep if issued is None else deep_serial > issued)
+        deep_roots = {path for path, deep in paths.items() if deep}
+        deep_roots.update(path for path, (_, deep) in pending.items() if deep)
+        for path, deep in paths.items():
+            if any(parent in deep_roots for parent in path.parents):
+                continue
+            future, future_deep = pending.get(path, (False, False))
+            if not future or (deep and not future_deep):
+                store.queue(db, token, str(path), deep)
+
     def coverage_changes(self, db, token):
         from .index_snapshot_visibility import NOTICE_PAGE, evidence_event
         self.notice_backlog.discard(token)
@@ -368,6 +396,15 @@ class FileIndex:
                 self.proof_recovery[token] = False
                 store.queue(db, token, ".", True)
                 evidence_event("retry_full_after_gap")
+            elif token not in self.proof_recovery and db.execute(
+                "SELECT 1 FROM nodes WHERE scope=? LIMIT 1", (token,)
+            ).fetchone() is None:
+                # A previously empty scope has no retained subtree to re-read.
+                # Anchor its next ordinary root listing before accepting the new
+                # names. The same ticket consumes the root's concurrent USN hints.
+                self.proof_recovery[token] = False
+                self.queue_changes(db, token, {".": True})
+                evidence_event("rearm_empty_frontier")
             return
         if len(names) == NOTICE_PAGE:
             # The guard retains any further evidence until another turn. Yield
@@ -382,6 +419,7 @@ class FileIndex:
         dirty = {}
         for name in names:
             path = Path(name)
+            critical = not isinstance(names, dict) or names[name] is not False
             if path.is_absolute() or path.drive or ".." in path.parts:
                 self.invalidate_coverage(token, "notice_path")
                 return
@@ -399,7 +437,7 @@ class FileIndex:
                     matches = list(store.changed_nodes(db, token, {identity}))
                     for parent, known, directory in matches:
                         dirty.setdefault(parent, False)
-                        if directory:
+                        if directory and critical:
                             dirty[known] = True
                 except (OSError, ValueError):
                     # Deleted or unresolvable names cannot establish ACL
@@ -407,7 +445,9 @@ class FileIndex:
                     # parent; a temporary file must not cause a full-volume crawl.
                     self.invalidate_coverage(token, "unresolved_notice")
             elif node[0]:
-                dirty[str(path)] = True  # ACL inheritance may affect this subtree.
+                if critical:
+                    dirty[str(path)] = True  # ACL inheritance may affect this subtree.
+                # Metadata changes are reflected in the parent's listing below.
             else:
                 for parent, _, _ in store.changed_nodes(db, token, {node[1]}):
                     dirty.setdefault(parent, False)
@@ -426,8 +466,7 @@ class FileIndex:
             dirty[str(parent)] = dirty.get(str(parent), False) or deep
         if dirty and (token in self.coverage_attempted or token in self.authority_watches):
             self.coverage_changed.add(token)
-        for directory, deep in dirty.items():
-            store.queue(db, token, directory, deep)
+        self.queue_changes(db, token, dirty)
 
     def certify(self, token, row):
         self.proof_recovery.pop(token, None)
@@ -635,8 +674,7 @@ class FileIndex:
                     dirty.add(".")
                 if dirty and (token in self.coverage_attempted or token in self.authority_watches):
                     self.coverage_changed.add(token)
-                for path in dirty:
-                    store.queue(db, token, path)
+                self.queue_changes(db, token, dict.fromkeys(dirty, False))
             if cursor.position != row["position"]:
                 db.execute(
                     """UPDATE roots SET position=?,work_journal_advances=work_journal_advances+1,

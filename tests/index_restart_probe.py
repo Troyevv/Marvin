@@ -24,9 +24,18 @@ def stored(path, token):
 
 
 @contextmanager
-def observe(token):
+def observe(token, *, count_directories=False):
     from marvin.system import file_index, index_store
     counts = dict(native_submits=0, directory_calls=0, apply_calls=0, visited=0, caught_usn_polls=0)
+    directories = set()
+    if count_directories:
+        counts.update(accepted_reads=0, distinct_directories=0)
+
+    def accepted(folder):
+        if count_directories:
+            directories.add(folder)
+            counts["accepted_reads"] += 1
+            counts["distinct_directories"] = len(directories)
     original_hints = file_index.FileIndex.hints
     def hints(index, db, selected, root, row):
         caught = original_hints(index, db, selected, root, row)
@@ -45,6 +54,7 @@ def observe(token):
     def records(scope, selected, *args, **kwargs):
         if selected == token:
             counts["directory_calls"] += 1
+            accepted(args[0])
         return original_records(scope, selected, *args, **kwargs)
 
     with ExitStack() as hooks:
@@ -55,8 +65,11 @@ def observe(token):
             from marvin.system.native_directory_scan import NativeDirectoryScan
             original_submit = NativeDirectoryScan.submit
             def submit(reader, *args, **kwargs):
+                admitted = original_submit(reader, *args, **kwargs)
                 if reader._token == token:
                     counts["native_submits"] += 1
-                return original_submit(reader, *args, **kwargs)
+                    if admitted:
+                        accepted(args[1])
+                return admitted
             hooks.enter_context(patch.object(NativeDirectoryScan, "submit", submit))
         yield counts
