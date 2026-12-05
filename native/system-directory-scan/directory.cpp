@@ -86,10 +86,12 @@ Opened open_entry(const Grant& grant, const std::wstring& dos, Id expected, bool
 struct Part { size_t end; Id id; };
 class Chain {
     const Grant& g;
+    const U64 job;
     std::vector<Part> parts;
 public:
     std::wstring path;
-    Chain(const Grant& grant, const Task& task) : g(grant), path(task.relative == L"." ? grant.root : join(grant.root, task.relative)) {
+    Chain(const Grant& grant, const Task& task) : g(grant), job(task.job),
+        path(task.relative == L"." ? grant.root : join(grant.root, task.relative)) {
         if (path.size() > 32000 || !dos_drive(path)) throw Error{ERROR_INVALID_NAME};
         size_t end = 3;
         for (;;) {
@@ -108,12 +110,26 @@ public:
         result.reserve(parts.size());
         if (cache) {
             Measure measure{work.cache};
-            const auto parent = parts.size() > 1 ? path.substr(0, parts[parts.size()-2].end) : path;
-            if (parent != cache->sibling_parent || Clock::now() >= cache->expires || cache->tickets >= 8) {
-                cache->clear(); cache->sibling_parent = parent;
-                cache->expires = Clock::now() + std::chrono::milliseconds(250);
+            const auto now = Clock::now();
+            if (!cache->tickets || now >= cache->expires || (cache->last_job != job && cache->tickets >= 8)) {
+                cache->clear();
+                cache->expires = now + std::chrono::milliseconds(250);
+            } else {
+                // A worker serves one immutable grant and one original token.
+                // Keep only whole, identically spelled shared ancestors. A new
+                // branch releases the old suffix without extending its lease.
+                size_t common = 0;
+                while (common < cache->prefix.size() && common + 1 < parts.size()) {
+                    const auto& previous = cache->prefix[common].name;
+                    if (previous.size() != parts[common].end || path.compare(0, previous.size(), previous) != 0) break;
+                    ++common;
+                }
+                cache->prefix.resize(common);
             }
-            ++cache->tickets;
+            if (!cache->tickets || cache->last_job != job) {
+                ++cache->tickets;
+                cache->last_job = job;
+            }
         }
         for (size_t i = 0; i < parts.size(); ++i) {
             auto& part = parts[i];
@@ -122,12 +138,12 @@ public:
             std::shared_ptr<Opened> held;
             if (reusable) {
                 Measure measure{work.cache};
-                if (i < cache->prefix.size() && cache->prefix[i].name == name) {
+                if (i < cache->prefix.size()) {
                     held = cache->prefix[i].pin;
                     if (!(part.id == Id{}) && !(held->id == part.id)) throw Error{ERROR_FILE_INVALID};
                     ++work.hits;
                 } else {
-                    cache->prefix.resize(i); ++work.misses;
+                    ++work.misses;
                 }
             }
             if (!held) {
@@ -281,8 +297,22 @@ void enumerate(const Grant& g, const Task& task, Ancestors& cache, const Check& 
                     ++page.rows;
                 } catch (const Error& e) {
                     if (e.code == ERROR_ACCESS_DISABLED_BY_POLICY) continue;
-                    if (e.code != ERROR_ACCESS_DENIED && e.code != ERROR_SHARING_VIOLATION) throw;
-                    ++skips;
+                    // The page names are an observation, not an atomic snapshot.
+                    // A leaf that vanished, was replaced, or is pending deletion
+                    // has no verified record. Keep its independently checked
+                    // siblings and report partial coverage at a genuine EOF.
+                    switch (e.code) {
+                    case ERROR_FILE_NOT_FOUND:
+                    case ERROR_PATH_NOT_FOUND:
+                    case ERROR_DELETE_PENDING:
+                    case ERROR_FILE_INVALID:
+                    case ERROR_ACCESS_DENIED:
+                    case ERROR_SHARING_VIOLATION:
+                        ++skips;
+                        break;
+                    default:
+                        throw;
+                    }
                 }
             }
             // Fresh identity/LIST/marker/normalized checks, even on a cache hit.

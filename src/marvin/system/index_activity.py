@@ -1,5 +1,6 @@
 """Ordinary scan measurements for the current process and explicit local load policy."""
 
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 import os
 import threading
@@ -19,7 +20,9 @@ BUDGETS = {
     "game": Budget(1, 1, .015, .15),
     "requested": Budget(4, 24, .075, 0.0),
 }
-STAGES = ("admission", "schedule", "dispatch", "pin", "enumerate", "wait", "sql_apply", "sql_commit", "prune", "publish", "journal", "idle")
+STAGES = ("admission", "schedule", "dispatch", "grant", "sql_state", "prune_check", "ticket_check",
+          "publication_lock", "pin", "enumerate", "wait", "sql_apply", "sql_commit", "prune", "publish",
+          "journal", "idle")
 READER_PHASES = ("pin", "page", "size", "acl", "cache", "backpressure")
 
 
@@ -50,6 +53,7 @@ class Scan:
     accounted_until: int = field(init=False)
     phase: str = "unattributed"
     report_ns: int | None = None
+    last_terminal_ns: int | None = None
     reader_ns: dict | None = None
     reader_counts: dict = field(default_factory=dict)
     def __post_init__(self):
@@ -171,6 +175,23 @@ class IndexActivity:
             if scan and scan.measuring:
                 scan.switch(now, "dispatch")
 
+    def owner_span(self, token, stage, started):
+        """Attribute a measured owner interval, excluding any time waiting on telemetry."""
+        ended = self.clock()
+        with self.lock:
+            scan = self.scans.get(token)
+            if scan and scan.measuring:
+                scan.account_to(started)
+                scan.account_to(ended, stage)
+
+    @contextmanager
+    def measure(self, token, stage):
+        started = self.clock()
+        try:
+            yield
+        finally:
+            self.owner_span(token, stage, started)
+
     def service_exit(self, token):
         with self.lock:
             self.owner_turns.pop(token, None)
@@ -198,8 +219,16 @@ class IndexActivity:
         """An independent, possibly concurrent report request; never part of owner wall sums."""
         with self.lock:
             scan = self.scans.get(token)
-            if scan and "durable" not in scan.marks and (not scan.reused or scan.report_ns is None):
+            if scan and (scan.measuring or scan.report_ns is None):
                 scan.report_ns = elapsed_ns
+
+    def accept_terminal(self, token, stamp):
+        """Keep producer time only for a terminal ticket subsequently accepted by its owner."""
+        with self.lock:
+            scan = self.scans.get(token)
+            if scan and scan.measuring and stamp is not None and stamp >= scan.started:
+                if scan.last_terminal_ns is None or stamp > scan.last_terminal_ns:
+                    scan.last_terminal_ns = stamp
 
     def milestone(self, token, name):
         if name not in ("ranking", "traversal", "durable"):
@@ -209,6 +238,12 @@ class IndexActivity:
             if scan is None or scan.reused:
                 return
             now = self.clock()
+            if name == "traversal":
+                # The writer confirms a drained queue and change fence. Never substitute
+                # the time of SQLite consumption, including when no new page was read.
+                if scan.last_terminal_ns is not None:
+                    scan.marks.setdefault(name, scan.last_terminal_ns)
+                return
             if name == "durable" and name not in scan.marks:
                 scan.account_to(now)
                 scan.requested = False

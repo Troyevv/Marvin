@@ -100,6 +100,11 @@ class WallSeconds(Model):
     admission: float = Field(ge=0, description="From first local observation of a granted scope to its writer turn, including any index startup or migration.")
     schedule: float = Field(ge=0, description="Queue selection, ticket assignment and ordinary reader scheduling.")
     dispatch: float = Field(ge=0, description="Remainder inside measured scheduler service turns after the named stages.")
+    grant: float | None = Field(None, ge=0, description="Writer verification of the ordinary user token, scope and metadata grant.")
+    sql_state: float | None = Field(None, ge=0, description="Writer reads of current root state and transaction progress from SQLite.")
+    prune_check: float | None = Field(None, ge=0, description="Writer probing the stale-row queue when no sweep was available.")
+    ticket_check: float | None = Field(None, ge=0, description="Writer checking the SQLite ticket before consuming a reader page.")
+    publication_lock: float | None = Field(None, ge=0, description="Writer waiting to acquire the publication lock before committing.")
     pin: float = Field(ge=0)
     enumerate: float = Field(ge=0)
     wait: float = Field(ge=0)
@@ -143,10 +148,10 @@ class OrdinaryScan(Model):
     worker_seconds: float | None = Field(None, ge=0, description="Sum of reader service times, overlapping with the owner and other readers.")
     reader_seconds: ReaderSeconds | None = None
     reader_counts: ReaderCounts | None = None
-    last_report_seconds: float | None = Field(None, ge=0, description="Duration of an authorized report during the measured run or the first report served after reusing the cache. Report and writer can run concurrently.")
+    last_report_seconds: float | None = Field(None, ge=0, description="Duration through snapshot validation and final authorization of a real report. Updated during scanning, or captured once on the first read of an otherwise unobserved completed/cached result. Report and writer can run concurrently.")
     wall_seconds: WallSeconds | None = None
     first_ranking_seconds: float | None = Field(None, ge=0, description="First observed useful ranking of distinct positive-size folders. Includes report polling latency.")
-    traversal_seconds: float | None = Field(None, ge=0, description="Elapsed time until the ordinary directory traversal finished.")
+    traversal_seconds: float | None = Field(None, ge=0, description="Elapsed to the latest terminal page accepted by the ordinary reader for a valid directory ticket. Published only once the directory queue and applicable change fence are drained. Excludes subsequent SQLite consumption. Null without a terminal page in this run.")
     durable_seconds: float | None = Field(None, ge=0, description="Elapsed time until the reconciled index and applicable change cursor committed.")
 
 

@@ -120,16 +120,40 @@ class SystemDiagnostics(System):
                 await self.changed.wait()
 
     def authorize_observation(self, kind, scope):
+        from .index_visibility import growth_witnesses_visible
         if kind != "system.folder_growth":
             raise ValueError("permission_denied")
-        self.index.permit(scope)
+        epoch = self.index.permit(scope)
+        # The receiver supplies kind and scope, so every still-live event in
+        # this scope must retain access to all its original byte contributors.
+        # Pending and acknowledged outbox keys survive restart; RAM proofs do
+        # not. An unproven event therefore remains withheld until its own TTL.
+        since = int((datetime.now(UTC).timestamp() - 600) * 1_000_000)
+        def witnesses(db):
+            ids = db.execute("SELECT source_id FROM observation_outbox WHERE source_id>=? AND source_id<? LIMIT 9",
+                             (f"{scope}.{since}", scope + "/")).fetchall()
+            if not ids or len(ids) > 8:
+                return None
+            members = set()
+            with self.index.lock:
+                publications = self.index.growth_publications
+            for (source,) in ids:
+                proof = publications.get(source)
+                if proof is None or proof[0] != epoch:
+                    return None
+                members.update(proof[1])
+                if len(members) > 128:
+                    return None
+            return members
         try:
-            with self.files.scope.pinned(".", scope, directory=True):
-                self.index.permit(scope)
+            members = self.store.run(witnesses)
+            if not growth_witnesses_visible(self.files.scope, scope, members):
+                raise ValueError("permission_denied")
+            self.index.permit(scope, epoch)
         except (OSError, ValueError):
             raise ValueError("permission_denied") from None
 
-    def record_folder_growth(self, token, epoch, delta, interval):
+    def record_folder_growth(self, token, epoch, delta, interval, members):
         from datetime import timedelta
         from marvin.core.observations import Observation, enqueue
 
@@ -142,7 +166,14 @@ class SystemDiagnostics(System):
             self.index.permit(token, epoch)
             db.execute("BEGIN IMMEDIATE")
             enqueue(db, observation)
-            self.index.permit(token, epoch)
+            with self.index.lock:
+                self.index.permit(token, epoch)
+                recent = {key: proof for key, proof in self.index.growth_publications.items()
+                          if proof[2] > at.timestamp()}
+                if len(recent) >= 128:
+                    del recent[min(recent, key=lambda key: recent[key][2])]
+                recent[observation.source_event_id] = epoch, frozenset(map(tuple, members)), observation.expires_at.timestamp()
+                self.index.growth_publications = recent
         self.store.run(save)
         self.loop.call_soon_threadsafe(self.changed.set)
 

@@ -178,13 +178,17 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
         from marvin.system.file_scope import FileScope
         from marvin.system.module import SystemDiagnostics
         from marvin.system.file_index import FileIndex
+        from marvin.system.index_store import file_witness
 
         root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         profile = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         scopes = FileScope(profile, persist=True)
         scope = scopes.select(root)
         provider = SimpleNamespace(state="running", files=SimpleNamespace(scope=scopes),
-                                   jobs=SimpleNamespace(profile=profile), probe=self.probe)
+                                   jobs=SimpleNamespace(profile=profile), probe=self.probe,
+                                   store=Store(profile, "system"), loop=asyncio.get_running_loop(),
+                                   changed=asyncio.Event())
+        self.addCleanup(provider.store.close)
         provider.index = FileIndex(provider)
         provider.authorize_observation = lambda kind, subject: SystemDiagnostics.authorize_observation(provider, kind, subject)
         registry = SimpleNamespace(modules={"system":provider})
@@ -192,8 +196,15 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
         self.access.set_grant("system_file_metadata", True)
         await self.subscribe()
         self.engine.configure(dict(categories=["system"]))
-        obs = self.observation(kind="system.folder_growth", subject_id=scope,
-                               facts=dict(scope_id=scope, logical_growth_bytes=600000000, interval_seconds=60.0))
+        leaf = root / "growth.dat"
+        leaf.write_bytes(b"growth")
+        epoch = provider.index.permit(scope)
+        info = leaf.stat()
+        SystemDiagnostics.record_folder_growth(provider, scope, epoch, 6, 60.0,
+            [file_witness(leaf.name, str(info.st_ino), getattr(info, "st_birthtime_ns", None),
+                          info.st_mtime_ns, info.st_size)])
+        obs = Observation.model_validate_json(provider.store.run(lambda db: db.execute(
+            "SELECT observation FROM observation_outbox").fetchone()[0]))
         registry.authorize_observation = self.engine.source_access
         registry.observation_receiver = self.engine.receive
         sink = CATALOG.events.bind("system", lambda *args: Registry.receive_observation(registry, *args))
@@ -213,6 +224,16 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(str(root), json.dumps(message))
         correlation = Correlation(**{k:message["data"][k] for k in Correlation.model_fields})
         self.assertEqual(self.engine.investigate(correlation)["kind"], obs.kind)
+        scopes.protected.add(leaf)
+        for action in (lambda: self.engine.investigate(correlation), lambda:self.engine.check_proposal(receipt.event_id), lambda:sink(obs)):
+            with self.assertRaisesRegex(ValueError, "permission_denied"):
+                action()
+        scopes.protected.remove(leaf)
+        proofs = provider.index.growth_publications
+        provider.index.growth_publications = {}
+        with self.assertRaisesRegex(ValueError, "permission_denied"):
+            self.engine.investigate(correlation)
+        provider.index.growth_publications = proofs
         scopes.revoke(scope)
         scopes.select(root)
         for action in (lambda: self.engine.investigate(correlation), lambda:self.engine.check_proposal(receipt.event_id), lambda:sink(obs)):

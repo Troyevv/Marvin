@@ -99,6 +99,16 @@ def _identity(value):
     return fid & _U64, fid >> 64
 
 
+def native_available():
+    """Probe the ordinary reader ABI without opening a root or starting workers."""
+    require_ordinary_token()
+    try:
+        _library()
+    except NativeUnavailable:
+        return False
+    return True
+
+
 def _decode(raw, classify):
     if not _HEADER.size <= len(raw) <= _CAPACITY:
         raise ValueError("invalid_native_page")
@@ -147,6 +157,8 @@ class NativeDirectoryScan:
         low, high = _identity(self._fid)
         denied = sorted(map(str, scope.protected | scope.private_roots))
         self._cv = threading.Condition()
+        self._poll_lock = threading.Lock()
+        self._poll_buffer = c.create_string_buffer(_CAPACITY)
         self._calls = 0
         self._cancelled = False
         self._tickets = {}
@@ -159,12 +171,15 @@ class NativeDirectoryScan:
         if code:
             raise c.WinError(code)
 
-    @contextmanager
-    def _using(self):
-        require_ordinary_token()
+    def _check_grant(self):
         root, _ = self._scope.current(self._token)
         if root != self._root or self._scope.identity_for(self._token) != (self._device, self._fid):
             raise ValueError("stale_target")
+
+    @contextmanager
+    def _using(self):
+        require_ordinary_token()
+        self._check_grant()
         with self._cv:
             if self._cancelled or not self._handle:
                 raise ValueError("cancelled")
@@ -203,12 +218,24 @@ class NativeDirectoryScan:
             return True
 
     def poll(self, timeout_ms=0):
-        from .directory_metadata import classification
-
         if not 0 <= timeout_ms <= 60000:
             raise ValueError("invalid_timeout")
+        if not self._poll_lock.acquire(blocking=False):
+            deadline = time.monotonic_ns() + timeout_ms * 1_000_000
+            if not self._poll_lock.acquire(timeout=timeout_ms / 1000):
+                return None
+            timeout_ms = max(0, (deadline - time.monotonic_ns()) // 1_000_000)
+        try:
+            return self._read_page(timeout_ms)
+        finally:
+            self._poll_lock.release()
+
+    def _read_page(self, timeout_ms):
+        from .directory_metadata import classification
+
         with self._using() as handle:
-            buf = c.create_string_buffer(_CAPACITY)
+            # Decode into owned Python values before another consumer reuses the buffer.
+            buf = self._poll_buffer
             size = c.c_uint32()
             code = self._lib.marvin_scan_poll(handle, buf, len(buf), timeout_ms, c.byref(size))
             if code == 258:  # WAIT_TIMEOUT
@@ -222,15 +249,36 @@ class NativeDirectoryScan:
             with self._cv:
                 if self._cancelled:
                     raise ValueError("cancelled")
-                relative, providers, observed = self._tickets[job]
-            self._scope.path(relative, self._token)
-            page = _decode(raw, lambda n, d, m: classification(n, d, m, providers, observed))
+                ticket = self._tickets[job]
+            if ticket is not None:
+                relative, providers, observed = ticket
+                try:
+                    self._scope.path(relative, self._token)
+                except ValueError as exc:
+                    if str(exc) != "permission_denied":
+                        raise
+                    self._check_grant()  # a revoked whole scope must still stop the pump
+                else:
+                    page = _decode(raw, lambda n, d, m: classification(n, d, m, providers, observed))
+                    with self._cv:
+                        if self._cancelled:
+                            raise ValueError("cancelled")
+                        if page.done:
+                            self._tickets.pop(job)
+                        return page
+            # Discard denied names without decoding. The owner gets one terminal
+            # failure; consume outstanding frames for this job until native EOF.
+            done = struct.unpack_from("<I", raw, 28)[0]
+            if done not in (0, 1):
+                raise ValueError("invalid_native_page")
             with self._cv:
                 if self._cancelled:
                     raise ValueError("cancelled")
-                if page.done:
+                if done:
                     self._tickets.pop(job)
-                return page
+                else:
+                    self._tickets[job] = None
+            return None if ticket is None else ScanPage(job, [], True, 5, 0)
 
     def cancel(self):
         with self._cv:

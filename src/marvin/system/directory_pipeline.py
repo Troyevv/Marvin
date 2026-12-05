@@ -1,5 +1,6 @@
 """Bounded ordinary-user directory reads. The SQLite owner alone issues and retires tickets."""
 
+from collections import deque
 from dataclasses import dataclass
 from itertools import islice
 import os
@@ -19,6 +20,7 @@ class Ticket:
     had_children: bool
     sequence: int = 0
     comparison: object = None
+    terminal_ns: int | None = None
 
 
 @dataclass
@@ -29,6 +31,49 @@ class Page:
     error: Exception | int | None
     enumerate_ns: int
     skipped: int = 0
+
+
+class DirectoryLeases:
+    """FIFO admission to a process-wide reader budget, owned by the SQLite scheduler."""
+
+    def __init__(self):
+        self.waiters = deque()
+        self.active = {}
+
+    def claim(self, token, requested):
+        if token not in self.waiters:
+            self.waiters.append(token)
+        free = 4 - sum(lease[0] for lease in self.active.values())
+        if self.waiters[0] != token or len(self.active) >= 2 or not free:
+            return 0
+        self.waiters.popleft()
+        workers = min(free, requested)
+        self.active[token] = [workers, 0, time.monotonic()]
+        return workers
+
+    def synchronous(self, token):
+        self.active[token][0] = 1
+
+    def issued(self, token):
+        self.active[token][1] += 1
+
+    def must_yield(self, token):
+        _, count, started = self.active[token]
+        return bool(self.waiters) and (count >= 8 or time.monotonic() - started >= 0.25)
+
+    def release(self, token):
+        self.active.pop(token, None)
+        if token in self.waiters:
+            self.waiters.remove(token)
+
+
+def set_writer_background(enabled):
+    """Change only the owning Windows thread's I/O and scheduler priorities."""
+    if os.name == "nt":
+        import ctypes
+        # THREAD_MODE_BACKGROUND_BEGIN and THREAD_MODE_BACKGROUND_END apply to
+        # the current thread only and restore the prior scheduling priorities.
+        ctypes.windll.kernel32.SetThreadPriority(-2, 0x10000 if enabled else 0x20000)
 
 
 def open_native(scope, token, workers):
@@ -44,11 +89,14 @@ def open_native(scope, token, workers):
 class DirectoryPipeline:
     """A native pool and its consumer, or one streaming iterator on unsupported hosts."""
 
-    def __init__(self, scope, token, authorize, records, observe, wake, workers, use_native=True):
+    def __init__(self, scope, token, authorize, records, observe, wake, workers, use_native=True, clock=time.perf_counter_ns):
         self.scope, self.token = scope, token
         self.authorize, self.records, self.observe, self.wake = authorize, records, observe, wake
         self.jobs = {}
+        self.rejected = deque()
+        self.clock = clock
         self.workers = workers
+        self.requested_workers = workers
         self.closed = threading.Event()
         self.pages = queue.Queue(maxsize=max(2, workers * 2))
         self.native = open_native(scope, token, workers) if use_native else None
@@ -56,10 +104,14 @@ class DirectoryPipeline:
         self.iterator = None
         self.failure = None
         self.guard = threading.Lock()
-        self.backend = 'native_directory' if self.native is not None else 'directory_metadata'
+        self.backend = "native_directory" if self.native is not None else "directory_metadata"
         if self.native is not None:
-            self.thread = threading.Thread(target=self._pump, name='index-directory-pages', daemon=True)
-            self.thread.start()
+            self.thread = threading.Thread(target=self._pump, name="index-directory-pages", daemon=True)
+            try:
+                self.thread.start()
+            except BaseException:
+                self.native.close()
+                raise
 
     @property
     def capacity(self):
@@ -69,8 +121,16 @@ class DirectoryPipeline:
         with self.guard:
             if self.closed.is_set() or len(self.jobs) >= self.capacity:
                 return False
-            if self.native is not None and not self.native.submit(ticket.job, ticket.folder, int(ticket.fid)):
-                return False
+            if self.native is not None:
+                try:
+                    if not self.native.submit(ticket.job, ticket.folder, int(ticket.fid)):
+                        return False
+                except (OSError, ValueError) as exc:
+                    # A retained child can disappear or fall outside today's
+                    # policy before it reaches the native queue. The authorized
+                    # siblings still own valid tickets on the same drive.
+                    self.authorize()
+                    self.rejected.append(Page(ticket.job, [], True, exc, 0))
             self.jobs[ticket.job] = ticket
             return True
 
@@ -80,6 +140,9 @@ class DirectoryPipeline:
             ticket = self.jobs.get(page.job)
             if ticket is None or self.closed.is_set():
                 return False
+            if (page.done or page.error or page.skipped) and ticket.terminal_ns is None:
+                # The reader accepted this ticket's terminal page. SQLite may lag behind.
+                ticket.terminal_ns = self.clock()
             if not page.error:
                 self.observe(ticket, page, ticket.sequence)
                 ticket.sequence += 1
@@ -105,6 +168,8 @@ class DirectoryPipeline:
     def poll(self):
         if self.failure is not None:
             raise self.failure
+        if self.rejected:
+            return self.rejected.popleft()
         if self.native is not None:
             try:
                 return self.pages.get_nowait()

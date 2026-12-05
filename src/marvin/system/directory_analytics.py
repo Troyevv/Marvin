@@ -64,6 +64,8 @@ class DirectoryAnalytics:
 
     def discard_folder(self, token, epoch, folder, ticket=None):
         """Lose this namespace on denial or a superseded ticket, retaining independent trees."""
+        if len(folder) > 2048:
+            return
         with self._lock:
             scope = self._scope(token, epoch)
             if not scope:

@@ -58,6 +58,9 @@ def wait_for(index, token, check, timeout=300, sample=None):
         if check(report):
             return report
         if report.get("state") == "error" or perf_counter() - start > timeout:
+            safe = {key: report.get(key) for key in ("state", "stage", "error", "reason", "processed",
+                                                      "file_count", "directory_count", "work", "ordinary")}
+            print("INDEX_COST95_DIAGNOSTIC", json.dumps(safe), flush=True)
             # Avoid including any paths or names from reports in logs.
             raise RuntimeError(f"index wait: {report.get('state')}, {report.get('error')}, {count(report)}")
         sleep(0.025)
@@ -107,6 +110,9 @@ def stage_costs(index, store, scope):
         for obj, name in ((index, "advance"), (index, "hints"), (store, "update"),
                           (file_index, "islice"), (store, "refresh_link_sizes"),
                           (directory_metadata, "allocated_special")):
+            if name == "islice" and not hasattr(obj, name):
+                # Current pipeline pages have their own native timing.
+                continue
             costs[name] = 0.0
             stack.enter_context(timer(obj, name))
         stack.enter_context(patch.object(scope, pin_method, timed_pin))
@@ -155,7 +161,7 @@ def removals(index, primary, peer, root, peer_root, db_seed, trials):
                             pause_time = perf_counter() - start
                         if peer_time is None:
                             report = index.report(peer, 24)
-                            if report.get("state") == "ready" and report["latest"]["used"] == 7:
+                            if report.get("state") == "ready" and sum(r["bytes"] for r in report.get("categories", ())) == 7:
                                 peer_time = perf_counter() - start
                         if perf_counter() - start > 120:
                             raise RuntimeError("pause or second scope did not commit")
@@ -212,11 +218,24 @@ def measure(lab, size, trials, peer_root):
             nonlocal peak_rss
             peak_rss = max(peak_rss, process.memory_info().rss)
 
+        import runpy
+        probe = runpy.run_path(str(Path(__file__).with_name("index_restart_probe.py")))
+
+        def inventory_committed(report, expected):
+            if report["state"] != "ready":
+                return False
+            if count(report) == expected:
+                return True
+            if not hasattr(index, "activity"):
+                return False
+            saved = probe["stored"](index.path, primary)
+            return saved["files"] == expected and saved["pending"] == saved["sweeps"] == 0
+
         start = perf_counter()
         try:
             with stage_costs(index, index_store, scope) as stages:
                 index.start()
-                ready = wait_for(index, primary, lambda r: r["state"] == "ready",
+                ready = wait_for(index, primary, lambda r: r["state"] == "ready" and count(r) == size,
                                  timeout=900 if size == 1000000 else 300, sample=sample)
             elapsed = perf_counter() - start
             if count(ready) != size or ready["skipped"] != 0:
@@ -250,36 +269,48 @@ def measure(lab, size, trials, peer_root):
             native = ready["mechanism"] != "reconcile"
             if not native:
                 index.command(primary, "reconcile")
-            wait_for(index, primary, lambda r: r["state"] == "ready" and count(r) == size + 500)
+            after_burst = wait_for(index, primary, lambda r: inventory_committed(r, size + 500))
+            result["burst_500_public_exact"] = count(after_burst) == size + 500
             result["burst_500_s"] = round(perf_counter() - began, 3)
             result["burst_mode"] = ready["mechanism"] if native else "explicit_full_reconciliation"
             shutil.rmtree(burst)
             if not native:
                 index.command(primary, "reconcile")
-            wait_for(index, primary, lambda r: r["state"] == "ready" and count(r) == size)
+            wait_for(index, primary, lambda r: inventory_committed(r, size))
         finally:
             asyncio.run(index.stop())
         # An unchanged USN journal with a retained checkpoint should need no replay
         # of the 1M filesystem records. Count actual input rows, independently of
         # cumulative status counters. Fallback has to reconcile after downtime.
-        revisits = 0
-        original_update = index_store.update
-
-        def count_revisits(db, token, folder, rows, *args):
-            nonlocal revisits
-            if token == primary:
-                revisits += len(rows)
-            return original_update(db, token, folder, rows, *args)
-
-        with patch.object(index_store, "update", count_revisits):
-            began = perf_counter()
-            try:
+        before = probe["stored"](index.path, primary)
+        try:
+            with probe["observe"](primary) as calls:
+                began = perf_counter()
                 index.start()
-                wait_for(index, primary, lambda r: r["state"] == "ready" and count(r) == size)
+                restored = wait_for(index, primary, lambda r: r["state"] == "ready")
                 result["warm_restart_s"] = round(perf_counter() - began, 3)
-                result["warm_restart_visited"] = revisits
-            finally:
-                asyncio.run(index.stop())
+                result["warm_restart_visited"] = calls["visited"]
+                result["warm_reads_and_updates"] = calls
+                saved = probe["stored"](index.path, primary)
+                if (saved["files"], saved["bytes"], saved["pending"], saved["sweeps"]) != (
+                        size, before["bytes"], 0, 0):
+                    raise RuntimeError("warm snapshot lost persisted rows or retained unfinished work")
+                if ready["mechanism"] == "usn" and (any(calls.values()) or
+                        (saved["journal"], saved["processed"]) != (before["journal"], before["processed"]) or
+                        saved["position"] < before["position"]):
+                    raise RuntimeError(f"unchanged NTFS scope replayed its ordinary enumeration: {calls}")
+                result["warm_public_reason"] = restored.get("reason")
+            if os.name == "nt" and hasattr(index, "activity"):
+                # A closed root watcher cannot vouch for historic scope-wide bytes.
+                # Verify the public data by explicit local request, timed separately.
+                began = perf_counter()
+                index.command(primary, "analyze")
+                verified = wait_for(index, primary, lambda r: r["state"] == "ready" and count(r) == size,
+                                    timeout=900 if size == 1000000 else 300)
+                result["warm_authorization_s"] = round(perf_counter() - began, 3)
+                result["warm_authorization_stages"] = verified["ordinary"]
+        finally:
+            asyncio.run(index.stop())
         if trials:
             seed = profile / "seed.sqlite"
             with closing(sqlite.connect(index.path)) as src, closing(sqlite.connect(seed)) as dest:

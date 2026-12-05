@@ -141,7 +141,8 @@ class FileIndexScenario(unittest.IsolatedAsyncioTestCase):
         (folder / "initial.bin").write_bytes(b"a" * threshold)
         delivered = []
 
-        def observe(token, epoch, delta, interval):
+        def observe(token, epoch, delta, interval, members):
+            self.assertIn(str(Path("private") / "additional.bin"), {witness[0] for witness in members})
             report = self.index.report(token, 24)
             delivered.append((delta, interval, report["latest"]["used"]))
 

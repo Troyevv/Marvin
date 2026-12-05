@@ -84,6 +84,24 @@ class OrdinaryTelemetry(unittest.TestCase):
         self.assertEqual((status.wall_seconds.wait, status.wall_seconds.idle, status.wall_seconds.unattributed), (1, 3, 0))
         self.assertEqual(sum(status.wall_seconds.model_dump().values()), status.elapsed_seconds)
 
+    def test_owner_probes_leave_actual_dispatch_and_parked_wait_separate(self):
+        self.activity.start("C")
+        self.advance(2)
+        with self.activity.measure("C", "grant"):
+            self.advance(.75)
+        self.activity.service_enter("C")
+        self.advance(.25)
+        for stage in ("sql_state", "prune_check", "ticket_check", "publication_lock"):
+            with self.activity.measure("C", stage):
+                self.advance(.5)
+        self.activity.milestone("C", "durable")
+        self.activity.service_exit("C")
+        wall = self.activity.snapshot("C")["wall_seconds"]
+        self.assertEqual({stage: seconds for stage, seconds in wall.items() if seconds},
+                         {"grant": .75, "sql_state": .5, "prune_check": .5, "ticket_check": .5,
+                          "publication_lock": .5, "wait": 2, "dispatch": .25})
+        self.assertEqual(sum(wall.values()), 5)
+
     def test_startup_turn_and_reader_phases_stay_separate(self):
         admitted = self.ns
         self.advance(2)
@@ -179,6 +197,24 @@ class OrdinaryTelemetry(unittest.TestCase):
             self.assertEqual(sum(data.wall_seconds.model_dump().values()), data.elapsed_seconds)
         self.assertEqual(frozen.durable_seconds, 4)
 
+    def test_ready_without_observed_reads_never_fabricates_traversal_or_report_latency(self):
+        self.activity.start("C")
+        self.advance(2)
+        self.activity.milestone("C", "traversal")
+        self.activity.milestone("C", "durable")
+        initial = OrdinaryScan(**self.activity.snapshot("C"))
+        self.assertIsNone(initial.traversal_seconds)
+        self.assertIsNone(initial.first_ranking_seconds)
+        self.assertIsNone(initial.last_report_seconds)
+        self.advance(3)
+        self.activity.report_cost("C", 14_000_000)
+        self.activity.observe_report("C", {"state": "ready", "folders": [
+            {"path":"documents","bytes":13}, {"path":"games","bytes":10}]})
+        data = OrdinaryScan(**self.activity.snapshot("C"))
+        self.assertEqual(data.first_ranking_seconds, 5)
+        self.assertEqual(data.last_report_seconds, .014)
+        self.assertEqual(data.durable_seconds, 2)
+
     def test_ranked_subtrees_and_three_independent_milestones(self):
         self.activity.start("C")
         def read(*rows):
@@ -190,8 +226,10 @@ class OrdinaryTelemetry(unittest.TestCase):
         self.advance(2)
         read(folder("photos", 2), folder("games", 1, coverage="complete"))
         self.advance(3)
+        self.activity.accept_terminal("C", self.ns)
+        self.advance(2)
         self.activity.milestone("C", "traversal")
-        self.advance(4)
+        self.advance(2)
         self.activity.milestone("C", "durable")
         result = OrdinaryScan(**self.activity.snapshot("C"))
         self.assertEqual((result.first_ranking_seconds, result.traversal_seconds, result.durable_seconds), (2, 5, 9))

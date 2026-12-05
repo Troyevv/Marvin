@@ -7,12 +7,12 @@ from pathlib import Path, PureWindowsPath
 import stat
 import tempfile
 from types import SimpleNamespace
-from time import perf_counter
+from time import perf_counter, time
 import unittest
 from unittest.mock import patch
 
 from marvin.mcp.access import LocalAccess
-from marvin.system import index_store, index_visibility
+from marvin.system import directory_metadata, index_store, index_visibility
 from marvin.system.file_index import FileIndex
 from marvin.system.file_scope import FileScope
 
@@ -40,15 +40,10 @@ class PreliminaryIndexReport(unittest.TestCase):
             path.write_bytes(b"x" * size)
         with closing(index_store.open_index(self.index.path)) as db, db:
             db.execute("INSERT INTO roots(scope,state,mechanism) VALUES(?,?,'usn')", (self.token, state))
-            for folder, dirs, files in os.walk(self.root):
-                parent = Path(folder)
-                batch = []
-                for name in [*dirs, *files]:
-                    info = (parent / name).stat(follow_symlinks=False)
-                    directory = stat.S_ISDIR(info.st_mode)
-                    batch.append((name, str(info.st_ino), directory, 0 if directory else info.st_size,
-                                  None, info.st_mtime_ns, None, "docs", False))
-                index_store.update(db, self.token, str(parent.relative_to(self.root)), batch, 11, False, False)
+            for folder, _, _ in os.walk(self.root):
+                relative = str(Path(folder).relative_to(self.root))
+                batch = list(directory_metadata.records(self.scope, self.token, relative, lambda: None))
+                index_store.update(db, self.token, relative, batch, 11, False, False)
 
     def read(self):
         return self.index.report(self.token, 24)
@@ -104,6 +99,11 @@ class PreliminaryIndexReport(unittest.TestCase):
         self.assertEqual(evidence["folders"], [{"path": "ordinary", "bytes": 22}, {"path": "new", "bytes": 5}])
         with closing(index_store.open_index(self.index.path)) as db, db:
             db.execute("UPDATE roots SET state='ready',updated=123.0")
+        incomplete = self.read()
+        self.assertEqual((incomplete["state"], incomplete["reason"]), ("partial", "ranking_changed"))
+        self.assertIsNone(incomplete["logical_bytes"])
+        helper_only.unlink()
+        helper_only.parent.rmdir()
         ready = self.read()
         self.assertEqual(ready["state"], "ready")
         self.assertEqual(ready["logical_bytes"], 22)
@@ -127,6 +127,137 @@ class PreliminaryIndexReport(unittest.TestCase):
         self.assertEqual(result["files"][0]["path"], str(Path("retained") / "a"))
         self.assertIsNone(result["logical_bytes"])
         self.assertNotIn("18921", json.dumps(result))
+
+    def test_historical_sums_require_current_access_to_original_contributors(self):
+        self.populate({"docs/stays": 2, "docs/former": 13}, state="ready")
+        hour = int(time() // 3600)
+        with closing(index_store.open_index(self.index.path)) as db, db:
+            db.execute("INSERT INTO trend VALUES(?,?,15,123)", (self.token, hour))
+            db.execute("INSERT INTO latest VALUES(?,?,15,123)", (self.token, time()))
+            index_store.record_sample(db, self.token, "trend", hour)
+            index_store.record_sample(db, self.token, "latest", 0)
+            (self.root / "docs" / "new").write_bytes(b"x" * 19)
+            entries = list(directory_metadata.records(self.scope, self.token, "docs", lambda: None))
+            index_store.update(db, self.token, "docs", entries, 12, False, True)
+        initial = self.read()
+        self.assertEqual(initial["logical_bytes"], 34)
+        self.assertEqual((initial["latest"]["used"], initial["history"][0]["used"]), (15, 15))
+        self.assertEqual(initial["growth"], [dict(path="docs", bytes=19)])
+
+        (self.root / "docs" / "former").unlink()
+        with closing(index_store.open_index(self.index.path)) as db, db:
+            index_store.discard(db, self.token, str(Path("docs") / "former"), True)
+            self.assertEqual(db.execute("SELECT delta FROM growth WHERE path='docs'").fetchone()[0], 6)
+        current = self.read()
+        self.assertEqual((current["state"], current["logical_bytes"]), ("ready", 21))
+        self.assertIsNone(current["latest"])
+        self.assertFalse(current["history"])
+        self.assertFalse(current["growth"])
+        self.assertNotIn("former", json.dumps(current))
+
+    def test_legacy_history_kept_on_disk_without_upgrading_missing_provenance(self):
+        self.populate({"docs/stays": 3}, state="ready")
+        hour = int(time() // 3600)
+        with closing(index_store.open_index(self.index.path)) as db, db:
+            db.execute("INSERT INTO growth VALUES(?,?, 'docs',97123)", (self.token, hour))
+            db.execute("INSERT INTO trend VALUES(?,?,97123,0)", (self.token, hour))
+            db.execute("INSERT INTO latest VALUES(?,?,97123,0)", (self.token, time()))
+            (self.root / "docs" / "stays").write_bytes(b"four")
+            entries = list(directory_metadata.records(self.scope, self.token, "docs", lambda: None))
+            index_store.update(db, self.token, "docs", entries, 12, False, True)
+            self.assertIsNone(db.execute("SELECT items FROM index_sample_proofs WHERE kind='growth'").fetchone()[0])
+            self.assertEqual(db.execute("SELECT delta FROM growth WHERE path='docs'").fetchone()[0], 97124)
+        data = self.read()
+        self.assertEqual(data["logical_bytes"], 4)
+        self.assertFalse(data["growth"])
+        self.assertFalse(data["history"])
+        self.assertIsNone(data["latest"])
+        self.assertNotIn("9712", json.dumps(data))
+
+    def test_live_alert_window_requires_every_original_contributor_including_root_files(self):
+        self.populate({"old": 3}, state="ready")
+        epoch = self.index.permit(self.token)
+        new = self.root / "new"
+        with closing(index_store.open_index(self.index.path)) as db, db:
+            self.index.growth_sample(db, self.token, epoch, 1, False)
+            new.write_bytes(b"recently grown")
+            batch = list(directory_metadata.records(self.scope, self.token, ".", lambda: None))
+            index_store.update(db, self.token, ".", batch, 12, False, "live")
+            with patch("marvin.system.file_index.GROWTH_THRESHOLD", 1):
+                self.index.growth_sample(db, self.token, epoch, 2, True)
+            _, delta, _, members = self.index.growth_alerts.pop(self.token)
+            self.assertEqual(delta, 14)
+            self.assertEqual([item[0] for item in members], ["new"])
+            self.assertTrue(index_visibility.growth_witnesses_visible(self.scope, self.token, members))
+            self.scope.protected.add(new)
+            self.assertFalse(index_visibility.growth_witnesses_visible(self.scope, self.token, members))
+
+            self.index.growth_sample(db, self.token, epoch, 400, False)
+            index_store.folder_delta(db, self.token, ".", 7, "live", witnesses=None)
+            index_store.folder_delta(db, self.token, ".", 2, "live", witnesses=members)
+            with patch("marvin.system.file_index.GROWTH_THRESHOLD", 1):
+                self.index.growth_sample(db, self.token, epoch, 401, True)
+            self.assertNotIn(self.token, self.index.growth_alerts)
+
+    def test_large_certification_invalidated_during_historical_member_check(self):
+        self.populate({"old": 7}, state="ready")
+        with closing(index_store.open_index(self.index.path)) as db, db:
+            db.execute("INSERT INTO latest VALUES(?,?,7,9)", (self.token, time()))
+            index_store.record_sample(db, self.token, "latest", 0)
+            for n in range(129):
+                (self.root / str(n)).touch()
+            batch = list(directory_metadata.records(self.scope, self.token, ".", lambda: None))
+            index_store.update(db, self.token, ".", batch, 12, False, False)
+        current = True
+        self.index.certifications[self.token] = SimpleNamespace(allows=lambda *_: current)
+        original = index_visibility._visible_witness
+        def change_security(*args):
+            nonlocal current
+            current = False
+            return original(*args)
+        with patch.object(index_visibility, "_visible_witness", side_effect=change_security) as verify:
+            result = self.read()
+        verify.assert_called_once()
+        self.assertEqual(result["reason"], "aggregate_visibility_unverified")
+        self.assertIsNone(result["logical_bytes"])
+        self.assertIsNone(result["latest"])
+        self.assertFalse(result["categories"])
+        self.assertTrue(result["files"])
+
+    def test_large_sample_requires_the_same_fully_authorized_members(self):
+        self.populate({f"name-{n}": 2 for n in range(130)}, state="ready")
+        hour = int(time() // 3600)
+        with closing(index_store.open_index(self.index.path)) as db, db:
+            db.execute("INSERT INTO latest VALUES(?,?,260,987)", (self.token, time()))
+            db.execute("INSERT INTO trend VALUES(?,?,260,987)", (self.token, hour))
+            index_store.record_sample(db, self.token, "latest", 0)
+            index_store.record_sample(db, self.token, "trend", hour)
+            index_store.expire_sample_proofs(db, self.token, hour - 24 * 30)
+        self.assertIsNone(self.read()["latest"])
+        self.index.certifications[self.token] = SimpleNamespace(allows=lambda *_: True)
+        ready = self.read()
+        self.assertEqual((ready["latest"]["used"], ready["history"][0]["used"]), (260, 260))
+
+        with closing(index_store.open_index(self.index.path)) as db, db:
+            # An older writer withdraws then reinserts a row without touching
+            # this version's worker counters. Cardinality and byte counts match.
+            row = db.execute("SELECT * FROM nodes WHERE scope=? AND path='name-7'", (self.token,)).fetchone()
+            db.execute("DELETE FROM nodes WHERE scope=? AND path='name-7'", (self.token,))
+            db.execute("INSERT INTO nodes VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", tuple(row))
+        changed = self.read()
+        self.assertEqual(changed["logical_bytes"], 260)
+        self.assertEqual(changed["reason"], "history_visibility_unverified")
+        self.assertIsNone(changed["latest"])
+        self.assertFalse(changed["history"])
+
+        with closing(index_store.open_index(self.index.path)) as db, db:
+            index_store.record_sample(db, self.token, "latest", 0)
+            # A pre-provenance version overwrites latest without a replacement proof.
+            db.execute("INSERT OR REPLACE INTO latest VALUES(?,?,123,456)", (self.token, time()))
+        self.assertIsNone(self.read()["latest"])
+        self.scope.revoke(self.token)
+        with self.assertRaisesRegex(ValueError, "permission_denied"):
+            self.read()
 
     def test_replaced_file_contributes_no_old_or_new_bytes(self):
         self.populate({"secret/old": 15731, "present/file": 7}, state="ready")

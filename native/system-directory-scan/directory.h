@@ -35,11 +35,11 @@ struct Work {
 struct Opened { Handle handle; Id id; BY_HANDLE_FILE_INFORMATION info; };
 struct Cached { std::wstring name; std::shared_ptr<Opened> pin; };
 struct Ancestors {
-    std::wstring sibling_parent;
     std::vector<Cached> prefix;
     Clock::time_point expires{};
     unsigned tickets{};
-    void clear() { prefix.clear(); sibling_parent.clear(); tickets = 0; }
+    U64 last_job{};
+    void clear() { prefix.clear(); tickets = 0; last_job = 0; }
     void expire() { if (!prefix.empty() && Clock::now() >= expires) clear(); }
 };
 struct Page { U64 job, elapsed_ns; unsigned error, skipped, rows; bool done; Bytes data; Work work{}; };

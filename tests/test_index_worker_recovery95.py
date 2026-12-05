@@ -76,8 +76,10 @@ class WorkerRecovery(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(self.index.stop)
         self.index.start()
         restored = await self.wait(lambda view: view["state"] == "paused")
-        self.assertEqual(restored["file_count"], 1)
-        self.assertEqual(restored["logical_bytes"], 3)
+        self.assertIsNone(restored["file_count"])
+        self.assertIsNone(restored["logical_bytes"])
+        with closing(sql.connect(self.index.path)) as db:
+            self.assertEqual(db.execute("SELECT count(*),sum(bytes) FROM nodes WHERE directory=0").fetchone(), (1, 3))
 
     def fake_journal(self):
         cursor = usn.Cursor(1234, 100)
@@ -198,9 +200,11 @@ class WorkerRecovery(unittest.IsolatedAsyncioTestCase):
         with patch.object(file_index, "records", listing):
             self.index.start()
             result = await self.wait(
-                lambda r: r["state"] == "ready" and r["file_count"] == count_before + 1
+                lambda r: r["state"] == "ready" and delivered == 4
             )
-        self.assertEqual(result["logical_bytes"], 9)
+        with closing(sql.connect(self.index.path)) as check_db:
+            self.assertEqual(check_db.execute("SELECT count(*),sum(bytes) FROM nodes WHERE scope=? AND directory=0",
+                                              (self.token,)).fetchone(), (count_before + 1, 9))
         self.assertEqual(delivered, 4)
         # Committed cold work runs after at most one pass of the early hot folder.
         self.assertEqual(visits[:visits.index(cold.name)].count(hot.name), 1, visits)
@@ -283,7 +287,10 @@ class WorkerRecovery(unittest.IsolatedAsyncioTestCase):
         self.index.command(self.token, "reconcile")
         partial = await self.wait(lambda v: v["state"] == "partial")
         self.assertEqual(partial["skipped"], 1)
-        self.assertEqual(partial["file_count"], 1)
+        self.assertIsNone(partial["file_count"])
+        with closing(sql.connect(self.index.path)) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM nodes WHERE scope=? AND directory=0",
+                                        (self.token,)).fetchone()[0], 1)
         self.assertEqual(partial["updated"], ready["updated"])
         self.assertEqual([r["path"] for r in partial["files"]], ["visible.txt"])
         deny = False

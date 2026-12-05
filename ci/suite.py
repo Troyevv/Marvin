@@ -2,7 +2,9 @@
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
+import tempfile
 import unittest
 
 from pr_scope import DOMAIN_TESTS
@@ -36,9 +38,32 @@ def cases(suite):
             yield item
 
 
+def ordinary_index_case(test_id):
+    if test_id == "test_system_index_status.IndexStatusTests.test_elevated_index_refusal_keeps_the_public_reason_and_hides_analytics":
+        return False
+    module = test_id.split(".")[0]
+    return (
+        module.startswith("test_index_")
+        or module in {"test_system_index", "test_system_index_status", "test_system_scan_cost", "test_native_directory_scan"}
+        or test_id == "test_proactive.ProactiveTests.test_folder_growth_requires_original_scope_through_delivery_and_research"
+    )
+
+
+def run_ordinary_cases(selected):
+    with tempfile.TemporaryDirectory() as directory:
+        selection = Path(directory, "cases.txt")
+        selection.write_text("\n".join(selected), encoding="utf8")
+        script = Path(__file__).resolve()
+        arguments = ["pwsh", "-NoProfile", "-NonInteractive", "-File", str(script.with_name("index-test-account.ps1")),
+                     "-Python", sys.executable, "-Suite", str(script), "-Selection", str(selection)]
+        return subprocess.run(arguments).returncode
+
+
 if __name__ == "__main__":
     mode = sys.argv[1]
     loader = unittest.defaultTestLoader
+    ordinary_result = 0
+    ordinary_count = 0
     if mode == "legacy-wire":
         suite = loader.loadTestsFromNames(WIRE)
     elif mode == "windows-shard":
@@ -48,6 +73,14 @@ if __name__ == "__main__":
         suite = loader.loadTestsFromNames(sorted(names))
     elif mode == "events":
         suite = loader.loadTestsFromName(WIRE[5])
+    elif mode == "selected-index":
+        import ctypes
+        if os.name != "nt" or ctypes.windll.shell32.IsUserAnAdmin():
+            raise SystemExit("Index integration requires an ordinary Windows test account")
+        names = Path(sys.argv[2]).read_text(encoding="utf8").splitlines()
+        suite = loader.loadTestsFromNames(names)
+        if not names or [case.id() for case in cases(suite)] != names:
+            raise SystemExit("Could not load the exact selected index cases")
     elif mode == "runtime":
         plan = json.loads(os.environ["PR_PLAN"])
         if plan["full"] or "shared" in plan["visuals"]:
@@ -58,6 +91,19 @@ if __name__ == "__main__":
         else:
             files = COMMON.union(*(DOMAIN_TESTS[d] for d in plan["domains"]))
             suite = loader.loadTestsFromNames(sorted(files))
+        if os.name == "nt":
+            import ctypes
+            if ctypes.windll.shell32.IsUserAnAdmin():
+                ordinary, runner = [], unittest.TestSuite()
+                for case in cases(suite):
+                    if ordinary_index_case(case.id()):
+                        ordinary.append(case.id())
+                    else:
+                        runner.addTest(case)
+                if ordinary:
+                    ordinary_count = len(ordinary)
+                    ordinary_result = run_ordinary_cases(ordinary)
+                    suite = runner
     else:
         raise ValueError(mode)
     result = unittest.TextTestRunner(verbosity=2, durations=10).run(suite)
@@ -69,4 +115,4 @@ if __name__ == "__main__":
               if mode in {"events", "legacy-wire"} or reason in unavailable]
     if missed:
         raise SystemExit(f"Mandatory scenarios skipped: {missed}")
-    sys.exit(not result.wasSuccessful() or result.testsRun == 0)
+    sys.exit(bool(ordinary_result) or not result.wasSuccessful() or result.testsRun + ordinary_count == 0)

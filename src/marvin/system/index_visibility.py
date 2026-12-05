@@ -10,6 +10,7 @@ import stat
 import time
 
 from .file_scope import filesystem_errors, handle_identity, is_link, require_normalized_handle, volume_guid
+from .index_store import file_witness
 
 
 def volume_reading(grants, token, root, access):
@@ -75,6 +76,35 @@ def _check_metadata(path, directory, *, simple_file=False):
             return str(fid), ((size_hi & 0xffffffff) << 32) | (size_lo & 0xffffffff)
         finally:
             handle.Close()
+
+
+def _visible_witness(grants, token, root, member):
+    if len(member) != 3:
+        return False
+    relative, fid, _ = member
+    with grants.pinned(relative, token) as path:
+        for folder in reversed(path.parents):
+            if folder.is_relative_to(root):
+                _check_metadata(folder, True)
+        current, size = _check_metadata(path, False)
+        info = path.stat(follow_symlinks=False)
+        return (str(info.st_ino) == fid == current and tuple(member) ==
+                file_witness(relative, current, getattr(info, "st_birthtime_ns", None), info.st_mtime_ns, size))
+
+
+def growth_witnesses_visible(grants, token, members):
+    """Re-open every original byte contributor under today's ordinary token."""
+    if not members or len(members) > 128:
+        return False
+    deadline = time.monotonic() + 0.2
+    try:
+        root, _ = grants.current(token)
+        for member in members:
+            if time.monotonic() >= deadline or not _visible_witness(grants, token, root, member):
+                return False
+        return time.monotonic() < deadline
+    except (OSError, ValueError):
+        return False
 
 
 def _sample_page(indexed, accelerated):
@@ -312,7 +342,8 @@ def _live_branches(grants, token, root, evidence, deadline, timing):
 
 
 def redact_unreadable_paths(grants, token, result, accelerated=(), *, verified_hints=None,
-                            folder_hints=(), verified_folder_hints=None, timing=None, deadline=None, live_evidence=()):
+                            folder_hints=(), verified_folder_hints=None, timing=None, deadline=None,
+                            live_evidence=(), epoch=None, certification=None):
     """Withhold cached names that are no longer visible under the selected scope."""
     root, _ = grants.current(token)
     checked = {}
@@ -366,7 +397,21 @@ def redact_unreadable_paths(grants, token, result, accelerated=(), *, verified_h
                     hide_totals = True
         result[field] = visible
 
-    if result["state"] in ("waiting", "indexing", "partial") or hide_totals:
+    # Top rows authorize only their own names. A restricted file outside every
+    # ranking can still contribute its entire size to a parent, category or scope.
+    has_aggregates = any(result.get(key) is not None for key in
+                         ("logical_bytes", "directory_count", "physical", "latest", "file_count"))
+    manifest = result.get("_aggregate_manifest")
+    proofs = result.pop("_history_proofs", {})
+    def authorized():
+        from .index_snapshot_visibility import authorize_aggregates
+        return authorize_aggregates(grants, token, epoch, result, certification, deadline)
+
+    authorized_aggregates = None
+    if result["state"] == "ready" and has_aggregates and not hide_totals:
+        authorized_aggregates = authorized()
+        hide_totals |= result.pop("_aggregate_changed", False)
+    if result["state"] in ("waiting", "indexing", "partial") or hide_totals or authorized_aggregates is False:
         # No persisted sizes, allocation or folder aggregates enter the sample.
         # The bounded SQL page and time budget keep a report independent of disk size.
         sample_deadline = deadline - (0.14 if live_evidence else 0.08) if (
@@ -412,11 +457,80 @@ def redact_unreadable_paths(grants, token, result, accelerated=(), *, verified_h
             result["verified_folders"] = folders
         hide_totals |= changed
 
+    if authorized_aggregates is None and has_aggregates and not hide_totals:
+        authorized_aggregates = authorized()
+        hide_totals |= result.pop("_aggregate_changed", False)
     result["withheld_paths"] = withheld
-    if withheld or hide_totals:
+
+    if withheld or hide_totals or not authorized_aggregates:
         # A delta or an old sample can disclose a suppressed object's size even
         # after its name disappears. Do not release any part of that series.
         result.update(growth=[], history=[], latest=None)
+    else:
+        # Current membership alone cannot certify history: a deleted object
+        # previously contributed bytes that no current permission check covers.
+        members = ({file_witness(r["path"], r["fid"], r["created"], r["modified"], r["bytes"])
+                    for r in manifest if not r["directory"]}
+                   if manifest is not None else None)
+        checked_history = {}
+        def witnessed(items, used=None):
+            if items is None:
+                return False
+            if isinstance(items, dict):
+                fence = result.get("_aggregate_fence") or {}
+                categories = result.get("categories", ())
+                return (used is not None and items.get("scope") == token and proofs.get("members") is not None
+                        and items.get("members") == proofs["members"]
+                        and items.get("generation") == fence.get("root_generation")
+                        and items.get("processed") == fence.get("processed")
+                        and items.get("count") == sum(row["count"] for row in categories)
+                        and items.get("used") == used == sum(row["bytes"] for row in categories))
+            for item in items:
+                key = tuple(item)
+                if members is not None:
+                    if key not in members:
+                        return False
+                    continue
+                if key not in checked_history:
+                    if len(checked_history) >= 128 or time.monotonic() >= deadline:
+                        return False
+                    try:
+                        checked_history[key] = _visible_witness(grants, token, root, key)
+                    except (ValueError, OSError):
+                        checked_history[key] = False
+                if not checked_history[key]:
+                    return False
+            return True
+        unverified_history = bool(proofs.get("unverified_growth"))
+        if result.get("latest") is not None and not witnessed(proofs.get("latest"), result["latest"]["used"]):
+            result["latest"] = None
+            unverified_history = True
+        if result.get("history"):
+            trend = proofs.get("trend", {})
+            retained = [row for row in result["history"] if witnessed(trend.get(row["hour"]), row["used"])]
+            unverified_history |= len(retained) < len(result["history"])
+            result["history"] = retained
+        if result.get("growth") and not witnessed(proofs.get("growth")):
+            result["growth"] = []
+            unverified_history = True
+        if unverified_history and not result.get("reason"):
+            result["reason"] = "history_visibility_unverified"
+        if checked_history and not authorized():
+            # Resolving an old contributor can block on the filesystem. Recheck
+            # the scope-wide security watcher after this last I/O, before release.
+            authorized_aggregates = False
+            hide_totals |= result.pop("_aggregate_changed", False)
+            result.update(growth=[], history=[], latest=None)
+    result.pop("_aggregate_fence", None)
+    result.pop("_aggregate_manifest", None)
+    if has_aggregates and (hide_totals or not authorized_aggregates):
+        result.update(folders=[], categories=[], physical=None, file_count=None,
+                      directory_count=None, logical_bytes=None)
+        for row in result.get("files", ()):
+            row["allocated"] = None
+        result["temporary_files"] = []
+        if not hide_totals and result["state"] == "ready":
+            result["reason"] = "aggregate_visibility_unverified"
     if hide_totals:
         # Parent totals, including the entire scope, can equal a single hidden
         # file's size. Only individually authorized file rows survive this read.

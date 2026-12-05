@@ -1,6 +1,8 @@
 """The local report and the public MCP result must describe the same observation."""
 
 import asyncio
+from contextlib import nullcontext
+import ctypes
 import json
 import os
 from pathlib import Path
@@ -10,6 +12,7 @@ import tempfile
 import time
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 import httpx
 from jsonschema import validate
@@ -49,6 +52,28 @@ class IndexStatusTests(unittest.IsolatedAsyncioTestCase):
 
     async def read_tool(self):
         return await self.gateway.call_tool("system_get_file_index", {"scope_id": self.token})
+
+    async def test_elevated_index_refusal_keeps_the_public_reason_and_hides_analytics(self):
+        # The primary Windows runner exercises the real rejecting guard. Ordinary
+        # and POSIX jobs inject only the refusal to verify its public mapping.
+        elevated = os.name == "nt" and ctypes.windll.shell32.IsUserAnAdmin()
+        guard = nullcontext() if elevated else patch("marvin.system.file_index.require_ordinary_token",
+                                                    side_effect=PermissionError("ordinary_token_required"))
+        with guard:
+            with self.assertRaisesRegex(ValueError, "^ordinary_token_required$"):
+                self.index.report(self.token, 24)
+            for tool in ("system_get_file_index", "system_request_file_index_analysis"):
+                response = await self.gateway.call_tool(tool, {"scope_id": self.token})
+                self.assertTrue(response.isError)
+                self.assertEqual(response.structuredContent["code"], "ordinary_token_required")
+                self.assertNotIn("data", response.structuredContent)
+            self.assertFalse(self.index.commands)
+            module = self.index.module
+            module.probe.access.set_grant("system_inventory", True)
+            module.check = lambda category, epoch=None: module.probe.access.require("system_inventory", epoch)
+            module.monitor = SimpleNamespace(hardware={"ramUsed": 1024})
+            load = await self.gateway.call_tool("system_get_current_load", {})
+            self.assertEqual(load[1]["data"]["ramUsed"], 1024)
 
     async def test_analysis_is_explicit_and_preserves_manual_pause(self):
         self.index.module.monitor = SimpleNamespace(hardware={}, settings={})
@@ -107,11 +132,30 @@ class IndexStatusTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ordinary["durable_seconds"], ordinary["elapsed_seconds"])
         self.assertAlmostEqual(sum(wall.values()), ordinary["elapsed_seconds"], places=6)
         self.assertLessEqual(wall["unattributed"], max(.05, .05 * ordinary["elapsed_seconds"]))
-        for phase in ("schedule", "sql_apply", "sql_commit", "dispatch"):
+        for phase in ("schedule", "sql_apply", "sql_commit", "dispatch", "sql_state", "prune_check",
+                      "ticket_check", "grant", "publication_lock"):
             self.assertGreater(wall[phase], 0, phase)
         # Read-only polls cannot renew a completed user-priority run.
         self.assertFalse(self.index.activity.requested(self.token))
         self.assertEqual(ordinary["elapsed_seconds"], (await self.read_tool())[1]["data"]["ordinary"]["elapsed_seconds"])
+
+    async def test_last_authorization_denial_does_not_mark_a_returned_report(self):
+        from unittest.mock import patch
+        from marvin.system import file_index
+
+        self.index.activity.start(self.token)
+        original = file_index.snapshot
+        def revoke_before_publication(data):
+            validated = original(data)
+            self.scope.revoke(self.token)
+            return validated
+
+        with patch.object(file_index, "snapshot", side_effect=revoke_before_publication):
+            with self.assertRaisesRegex(ValueError, "permission_denied"):
+                self.index.report(self.token, 24)
+        telemetry = self.index.activity.snapshot(self.token)
+        self.assertNotIn("last_report_seconds", telemetry)
+        self.assertNotIn("first_ranking_seconds", telemetry)
 
     async def test_live_rate_during_reconciliation_of_a_populated_index(self):
         from contextlib import closing
@@ -137,19 +181,38 @@ class IndexStatusTests(unittest.IsolatedAsyncioTestCase):
             self.index.database_ready.set()
             self.index.command(self.token, "reconcile")
             self.index.apply_commands(db)
+            self.index.command(self.token, "analyze")
             with patch.object(file_index, "time", wraps=time) as clock:
-                for second in range(8):
-                    clock.monotonic.return_value = 100.0 + second
-                    self.index.service(db, self.token)
-                    report = self.index.report(self.token, 24)
-                    if second == 0:
-                        self.assertIsNone(report["entries_per_second"])
-                    if report["stage"] == "prune":
+                clock.monotonic.return_value = 100.0
+                self.index.service(db, self.token)
+                self.assertIsNone(self.index.report(self.token, 24)["entries_per_second"])
+
+                # The native producer can take arbitrarily many empty polls before
+                # emitting a page. Drive real transactions at a fixed rate sample
+                # time, with a separate real deadline for asynchronous I/O.
+                clock.monotonic.return_value = 102.0
+                deadline = time.monotonic() + 15
+                while time.monotonic() < deadline:
+                    sweep = db.execute(
+                        """SELECT n.seen IS NOT s.generation FROM sweeps s JOIN nodes n
+                           ON n.scope=s.scope AND n.parent=s.path
+                           WHERE s.scope=? AND s.path='.' AND n.path='0'""", (self.token,),
+                    ).fetchone()
+                    if sweep:
+                        self.assertTrue(sweep[0], "deleted name must be stale in the real sweep")
                         break
+                    self.index.service(db, self.token)
+                    await asyncio.sleep(.002)
+                else:
+                    self.fail("reader did not enqueue the stale-row sweep")
+                self.index.service(db, self.token)
+                report = self.index.report(self.token, 24)
                 self.assertEqual(report["stage"], "prune")
+                self.assertIsNone(db.execute("SELECT 1 FROM nodes WHERE scope=? AND path='0'",
+                                             (self.token,)).fetchone())
                 self.assertEqual(report["processed"], 4_898_684 + 514)
                 self.assertIsNotNone(report["entries_per_second"])
-                self.assertAlmostEqual(report["entries_per_second"], 514 / second)
+                self.assertAlmostEqual(report["entries_per_second"], 514 / 2)
                 self.assertEqual((await self.read_tool())[1]["data"]["entries_per_second"],
                                  report["entries_per_second"])
                 # No visit has committed since the sweep began. A stalled worker

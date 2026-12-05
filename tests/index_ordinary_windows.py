@@ -9,6 +9,7 @@ import json
 import math
 import os
 from pathlib import Path
+import runpy
 import statistics
 import subprocess
 import sys
@@ -147,11 +148,24 @@ def verify_phase_accounting(ordinary):
     elapsed = ordinary["elapsed_seconds"]
     wall = ordinary["wall_seconds"]
     require(elapsed > 0 and abs(sum(wall.values()) - elapsed) < .01, "owner accounting does not close")
+    traversal, durable = ordinary.get("traversal_seconds"), ordinary.get("durable_seconds")
+    require(all(isinstance(value, (float, int)) and math.isfinite(value) for value in (traversal, durable))
+            and 0 <= traversal <= durable <= elapsed + .001,
+            "missing or unordered end-of-reading and durable-commit milestones")
     require(wall["unattributed"] <= max(.05, .05 * elapsed), "excess unattributed owner time")
-    require(all(wall[stage] > 0 for stage in ("sql_apply", "sql_commit", "journal")),
+    require(all(wall[stage] > 0 for stage in ("grant", "sql_state", "prune_check", "ticket_check",
+                                              "publication_lock", "sql_apply", "sql_commit", "journal")),
             "ordinary owner stage was never measured")
     require(ordinary["worker_seconds"] > 0 and ordinary["reader_seconds"]["page"] > 0
             and ordinary["reader_counts"]["page_facts"] > 0, "native enumeration was never measured")
+
+
+def diagnostics(report, db=None):
+    data = {key: report.get(key) for key in ("state", "stage", "reason", "error", "skipped", "file_count",
+                                               "directory_count", "processed", "logical_bytes", "work", "ordinary")}
+    if db:
+        data["stored"] = {k: v for k, v in db.items() if k not in ("journal", "position")}
+    print("INDEX_ORDINARY95_DIAGNOSTIC", json.dumps(data), flush=True)
 
 
 def wait_report(index, token, condition, timeout=45):
@@ -161,6 +175,7 @@ def wait_report(index, token, condition, timeout=45):
         if condition(value):
             return value
         time.sleep(.05)
+    diagnostics(value)
     raise AssertionError(f"index timed out at {value['state']}/{value.get('stage')}")
 
 
@@ -221,11 +236,17 @@ def paired_pass(root, peer, profile, candidate, requested=False):
                 if (edit_cut and report["state"] == "ready" and report["logical_bytes"] == sum(sizes.values())
                         and ranking(report, expected)):
                     journal, position = checkpoint(index.path, token)
-                    if str(edit_cut.journal) == journal and position >= edit_cut.position:
+                    phase_ready = not candidate or (report.get("ordinary") or {}).get("durable_seconds") is not None
+                    if str(edit_cut.journal) == journal and position >= edit_cut.position and phase_ready:
                         durable = time.monotonic() - started
                         break
             time.sleep(.05)
-        require(all(x is not None for x in (first, comparable, durable)), "one of three acceptance milestones missing")
+        if any(x is None for x in (first, comparable, durable)):
+            diagnostics(report)
+            print("INDEX_ORDINARY95_MILESTONES", json.dumps(dict(first=first, comparable=comparable, durable=durable,
+                  edit_seen=edit_cut is not None, position_delta=(checkpoint(index.path, token)[1] - edit_cut.position)
+                  if edit_cut else None)), flush=True)
+            raise AssertionError("one of three acceptance milestones missing")
         paused = index.report(other, 24)
         require(paused["state"] == "paused" and paused["processed"] == peer_processed
                 and checkpoint(index.path, other) == peer_cursor, "second volume advanced despite its manual pause")
@@ -245,6 +266,8 @@ def paired_pass(root, peer, profile, candidate, requested=False):
                       report_poll_sleep_seconds=.05, paused_peer_processed=peer_processed,
                       first_ranking_seconds=first, first_ranking_coverage=first_coverage,
                       comparable_seconds=comparable, durable_usn_seconds=durable,
+                      reader_traversal_seconds=ordinary.get("traversal_seconds") if ordinary else None,
+                      committed_durable_seconds=ordinary.get("durable_seconds") if ordinary else None,
                       stages=ordinary, work=report.get("work"))
     finally:
         asyncio.run(index.stop())
@@ -253,15 +276,37 @@ def paired_pass(root, peer, profile, candidate, requested=False):
     restored, same_token, same_other = owner(root, profile, peer)
     require((same_token, same_other) == (token, other), "saved scope identities changed on restart")
     try:
-        restored.start()
-        again = wait_report(restored, token, lambda r: r["state"] == "ready" and r["file_count"] == len(sizes)
-                            and r["logical_bytes"] == sum(sizes.values()) and ranking(r, expected) == "complete")
+        probe = runpy.run_path(str(Path(__file__).with_name("index_restart_probe.py")))
+        before = probe["stored"](restored.path, token)
+        began = time.monotonic()
+        with probe["observe"](token) as visits:
+            restored.start()
+            again = wait_report(restored, token, lambda r: r["state"] == "ready" and r["mechanism"] == "usn")
+            warm = time.monotonic() - began
+            after = probe["stored"](restored.path, token)
+        require(after["files"] == len(sizes) and after["bytes"] == sum(sizes.values())
+                and before["processed"] == after["processed"] and after["pending"] == after["sweeps"] == 0
+                and not any(visits.values()), f"warm USN resume revisited an unchanged tree: {visits}")
         require(restored.report(other, 24)["state"] == "paused" and checkpoint(restored.path, other) == peer_cursor,
                 "paused peer advanced after restart")
         new_journal, new_position = checkpoint(restored.path, token)
         require(new_journal == journal and new_position >= position, "journal reset after restart")
-        result.update(reopened=True, reopen_verified_seconds=time.monotonic() - started,
-                      restored_processed=again["processed"])
+        result.update(reopened=True, warm_resume_seconds=warm, warm_reads_and_updates=visits,
+                      warm_pending=after["pending"], warm_sweeps=after["sweeps"],
+                      warm_position_delta=new_position - position, warm_public_reason=again.get("reason"))
+        if candidate:
+            require(again.get("file_count") is None and again.get("logical_bytes") is None
+                    and not again.get("folders"), "fresh process trusted a large uncertified cached aggregate")
+            auth_start = time.monotonic()
+            restored.command(token, "analyze")
+            again = wait_report(restored, token, lambda r: r["state"] == "ready" and r["file_count"] == len(sizes)
+                                and r["logical_bytes"] == sum(sizes.values()) and ranking(r, expected) == "complete",
+                                timeout=240)
+            result["warm_authorization_seconds"] = time.monotonic() - auth_start
+            result["warm_authorization_stages"] = again["ordinary"]
+        else:
+            require(again["file_count"] == len(sizes) and ranking(again, expected) == "complete",
+                    "baseline cache result disagrees with the fixture")
         if requested:
             # Interrupt an explicit, real second traversal. The pending deep
             # tickets and both volumes' cursors must survive the next process.

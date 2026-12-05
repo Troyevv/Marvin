@@ -22,7 +22,10 @@ Card {
         open_index: "Открытие базы", idle: "", mft: "Перечисление MFT", enrichment: "Чтение метаданных"
     })[result.stage] || ""
     readonly property var reasons: ({
+        history_visibility_unverified: "Часть истории скрыта, поскольку доступ к исходным файлам этих наблюдений не подтверждён.",
+        aggregate_visibility_unverified: "Сохранённые итоги и история области скрыты, пока не подтверждён доступ к файлам, из которых они рассчитаны.",
         ranking_changed: "Некоторые записи изменились или стали недоступны. Общий размер области сейчас неизвестен.",
+        ordinary_token_required: "Запустите Marvin без повышения прав, чтобы использовать файловый индекс.",
         access_denied: "Windows отказала в доступе к области.",
         stale_volume: "По выбранному пути подключён другой том или каталог.",
         volume_offline: "Том или выбранный каталог недоступен.",
@@ -71,9 +74,10 @@ Card {
     readonly property bool complete: result.state === "ready"
     readonly property bool working: result.state === "indexing"
     readonly property bool hasAnalytics: ["ready", "partial"].includes(result.state)
-    readonly property bool hasTotals: (hasAnalytics || working || paused)
+    readonly property bool limited: result.reason === "aggregate_visibility_unverified"
+    readonly property bool hasTotals: !limited && (hasAnalytics || working || paused)
         && result.reason !== "ranking_changed" && result.logical_bytes != null
-    readonly property var sample: (working || result.state === "partial")
+    readonly property var sample: (working || result.state === "partial" || limited)
         && result.preliminary?.coverage === "verified_sample" ? result.preliminary : null
     readonly property var ordinary: result.ordinary || null
     readonly property var liveFolders: ["waiting", "indexing", "partial", "ready"].includes(result.state)
@@ -103,11 +107,12 @@ Card {
         return sample.files.concat(moreVerifiedFiles).sort((a, b) => b.bytes - a.bytes || a.path.localeCompare(b.path))
     }
     readonly property var rankedFolders: sampleRanks ? sample.folders : (detailed ? result.folders || [] : [])
-    readonly property var verifiedFolders: ["waiting", "indexing", "partial"].includes(result.state) ? result.verified_folders || [] : []
+    readonly property var verifiedFolders: (limited || ["waiting", "indexing", "partial"].includes(result.state)) ? result.verified_folders || [] : []
     readonly property string coverageText: {
         if (complete && hasTotals) return "Полная сверка доступной области"
         if (sampleOnly) return "Предварительный отчёт по проверенной выборке"
         if (hasTotals) return "Предварительный отчёт по учтённой части области"
+        if (limited) return "Доступны только результаты с подтверждённым доступом"
         return "Объём файлов области пока недоступен"
     }
     readonly property var categoryPalette: ({
@@ -290,7 +295,7 @@ Card {
             groupRootFiles: view.sampleRanks
             symbol: "folder-open"; accent: Theme.amber; entries: view.rankedFolders }
         Ranking { objectName: "indexFileRanking"; visible: view.detailed || entries.length > 0
-            heading: view.complete ? "Крупнейшие файлы" : "Крупные проверенные файлы"
+            heading: view.complete && view.hasTotals ? "Крупнейшие файлы" : "Крупные проверенные файлы"
             symbol: "file-text"; accent: Theme.blue; entries: view.rankedFiles }
     }
     Notice {

@@ -17,6 +17,8 @@ class DirectoryScannerHook(BuildHookInterface):
         source = Path(self.root) / "native" / "system-directory-scan"
         subprocess.run(["cmake", "-S", str(source), "-B", str(target), "-A", "x64"], check=True)
         subprocess.run(["cmake", "--build", str(target), "--config", "Release"], check=True)
+        subprocess.run(["ctest", "--test-dir", str(target), "-C", "Release", "--output-on-failure",
+                        "--no-tests=error"], check=True)
         image = target / "Release" / "MarvinDirectoryScan.dll"
         if not image.is_file():
             raise FileNotFoundError(image)

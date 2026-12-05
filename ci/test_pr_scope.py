@@ -3,18 +3,30 @@ import unittest
 
 from gate import verify
 from pr_scope import DOMAIN_TESTS, plan
+from suite import ordinary_index_case
 
 
 class RoutingTests(unittest.TestCase):
     def test_ordinary_index_uses_the_system_runtime_and_packaged_acceptance(self):
         for module in ("test_index_directory_pipeline", "test_directory_analytics", "test_native_directory_scan",
-                       "test_index_activity", "test_index_storage95", "test_index_worker_recovery95"):
+                       "test_index_activity", "test_index_storage95", "test_index_worker_recovery95", "test_index_snapshot_visibility"):
             with self.subTest(module=module):
                 self.assertIn(module, DOMAIN_TESTS["system"])
                 self.assertTrue(plan([f"tests/{module}.py"])["system"])
         workload = plan(["tests/index_ordinary_windows.py"])
         self.assertTrue(workload["system"])
         self.assertFalse(workload["full"])
+
+    def test_index_and_scoped_growth_run_with_ordinary_user_in_windows_runtime(self):
+        for name in ("test_index_preliminary", "test_index_worker_recovery95", "test_system_index_status",
+                     "test_index_directory_pipeline", "test_index_snapshot_visibility"):
+            self.assertTrue(ordinary_index_case(f"{name}.Tests.test_case"))
+        self.assertTrue(ordinary_index_case(
+            "test_proactive.ProactiveTests.test_folder_growth_requires_original_scope_through_delivery_and_research"))
+        self.assertFalse(ordinary_index_case("test_proactive.ProactiveTests.test_measurement_hysteresis_reordering_and_quiet_hours"))
+        self.assertFalse(ordinary_index_case(
+            "test_system_index_status.IndexStatusTests.test_elevated_index_refusal_keeps_the_public_reason_and_hides_analytics"))
+        self.assertFalse(ordinary_index_case("test_windows_updates.Tests.test_case"))
 
     def test_only_text_can_skip_windows(self):
         for files in (["ROADMAP.md", "docs/integration/Onboarding.md"], ["AGENTS.md"], ["README.md", "DEVELOPMENT.md"],

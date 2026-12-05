@@ -116,6 +116,7 @@ def open_index(path, *, migration_backup=True):
         db.execute(
             "CREATE TEMP TABLE live_growth(scope TEXT,path TEXT,bytes INTEGER,PRIMARY KEY(scope,path)) WITHOUT ROWID"
         )
+        db.execute("CREATE TEMP TABLE live_witnesses(scope TEXT PRIMARY KEY,items TEXT) WITHOUT ROWID")
         with db:
             db.execute("BEGIN IMMEDIATE")
             db.execute(
@@ -181,6 +182,20 @@ def open_index(path, *, migration_backup=True):
                     reason=CASE WHEN state='cancel' THEN 'manual_cancel' ELSE 'manual_pause' END,
                     error=NULL WHERE paused=1""")
                 db.execute(f"PRAGMA user_version={INDEX_DATABASE[2]}")
+            db.execute("""CREATE TABLE IF NOT EXISTS index_sample_proofs(
+                scope TEXT, kind TEXT, hour INTEGER, items TEXT, PRIMARY KEY(scope,kind,hour)) WITHOUT ROWID""")
+            # Certificates survive a downgrade only if the old writer preserves
+            # their source members and sample. Pure insertions are detected by
+            # the saved count and writer checkpoint, without a per-insert trigger.
+            for suffix, action in (("delete", "DELETE"), ("identity", "UPDATE OF scope,path,fid,created,directory")):
+                db.execute(f"""CREATE TRIGGER IF NOT EXISTS invalidate_sample_{suffix} AFTER {action} ON nodes
+                    BEGIN DELETE FROM index_sample_proofs WHERE scope=old.scope AND kind='members' AND hour=0; END""")
+            for kind in ("latest", "trend"):
+                hour = "new.hour" if kind == "trend" else "0"
+                for action in ("INSERT", "UPDATE"):
+                    db.execute(f"""CREATE TRIGGER IF NOT EXISTS invalidate_{kind}_{action} AFTER {action} ON {kind}
+                        BEGIN DELETE FROM index_sample_proofs
+                        WHERE scope=new.scope AND kind='{kind}' AND hour={hour}; END""")
             if "work_since" not in columns:
                 index_work.install(db)
         db.row_factory = sql.Row
@@ -233,10 +248,90 @@ def finish_directory(db, scope, path, serial):
         queue(db, scope, path, ticket[1] > serial)
 
 
-def folder_delta(db, scope, parent, change, history):
+# Include provenance only for small contributor sets. NULL explicitly records an
+# unproven window; neither a later event nor a reopening can upgrade old history.
+PROOF_NAMES = 128
+PROOF_BYTES = 16 * 1024
+
+
+def file_witness(path, fid, created, modified, size):
+    # NTFS records contain a birth timestamp. Where birth time is unavailable,
+    # require unchanged observed metadata as well as the (recyclable) inode.
+    stamp = f"b{created}" if created is not None else f"m{modified}/{size}"
+    return path, fid, stamp
+
+
+def _proof_json(items):
+    if len(items) > PROOF_NAMES:
+        return None
+    value = json.dumps(sorted(items), ensure_ascii=True, separators=(",", ":"))
+    return value if len(value) <= PROOF_BYTES else None
+
+
+def record_sample(db, scope, kind, hour):
+    if kind not in ("latest", "trend"):
+        raise ValueError("invalid_sample_kind")
+    rows = db.execute("SELECT path,fid,created,modified,bytes FROM nodes WHERE scope=? AND directory=0 LIMIT ?",
+                      (scope, PROOF_NAMES + 1)).fetchall()
+    sample = (db.execute("SELECT used FROM latest WHERE scope=?", (scope,)) if kind == "latest" else
+              db.execute("SELECT used FROM trend WHERE scope=? AND hour=?", (scope, hour))).fetchone()
+    items = None
+    if sample and len(rows) <= PROOF_NAMES and sum(row[4] for row in rows) == sample[0]:
+        items = _proof_json([file_witness(*row) for row in rows])
+    elif sample and len(rows) > PROOF_NAMES:
+        count, used = db.execute("SELECT sum(count),sum(bytes) FROM totals WHERE scope=?", (scope,)).fetchone()
+        if (count or 0) >= len(rows) and used == sample[0]:
+            db.execute("""INSERT OR IGNORE INTO index_sample_proofs VALUES(?,'members',0,hex(randomblob(16)))""",
+                       (scope,))
+            nonce, generation, processed = db.execute("""SELECT p.items,r.generation,r.processed
+                FROM roots r JOIN index_sample_proofs p ON p.scope=r.scope AND p.kind='members' AND p.hour=0
+                WHERE r.scope=?""", (scope,)).fetchone()
+            items = json.dumps(dict(scope=scope, members=nonce, generation=generation, processed=processed,
+                                    count=count, used=used), separators=(",", ":"))
+    db.execute("INSERT OR REPLACE INTO index_sample_proofs VALUES(?,?,?,?)",
+               (scope, kind, hour, items))
+
+
+def expire_sample_proofs(db, scope, cutoff):
+    db.execute("DELETE FROM index_sample_proofs WHERE scope=? AND kind IN ('trend','growth') AND hour<?",
+               (scope, cutoff))
+
+
+def _record_growth(db, scope, hour, witnesses):
+    row = db.execute("SELECT items FROM index_sample_proofs WHERE scope=? AND kind='growth' AND hour=?",
+                     (scope, hour)).fetchone()
+    if row is not None and row[0] is None:
+        return
+    items = None
+    if witnesses is not None:
+        if row is not None:
+            items = set(map(tuple, json.loads(row[0])))
+        elif not db.execute("SELECT 1 FROM growth WHERE scope=? AND hour=? LIMIT 1", (scope, hour)).fetchone():
+            items = set()
+        if items is not None:
+            items.update(witnesses)
+            items = _proof_json(items)
+    db.execute("INSERT OR REPLACE INTO index_sample_proofs VALUES(?,'growth',?,?)",
+               (scope, hour, items))
+
+
+def folder_delta(db, scope, parent, change, history, witnesses=None):
     if not change:
         return
     path = Path(parent)
+    hour = int(time.time() // 3600)
+    if history == "live":
+        # One original-token time window, including direct children of the root.
+        # Unknown or overflowing contributors keep the window unpublishable.
+        if witnesses is not None:
+            witnesses = tuple(witnesses)
+        previous = db.execute("SELECT items FROM live_witnesses WHERE scope=?", (scope,)).fetchone()
+        if previous is None or previous[0] is not None:
+            items = set(map(tuple, json.loads(previous[0]))) if previous else set()
+            value = _proof_json(items.union(witnesses)) if witnesses is not None else None
+            db.execute("INSERT OR REPLACE INTO live_witnesses VALUES(?,?)", (scope, value))
+    if history and path.parts:
+        _record_growth(db, scope, hour, witnesses)
     for folder in (path, *path.parents):
         args = (scope, str(folder), change)
         db.execute(
@@ -252,7 +347,7 @@ def folder_delta(db, scope, parent, change, history):
             db.execute(
                 """INSERT INTO growth VALUES(?,?,?,?) ON CONFLICT(scope,hour,path)
                           DO UPDATE SET delta=delta+excluded.delta""",
-                (scope, int(time.time() // 3600), str(folder), change),
+                (scope, hour, str(folder), change),
             )
 
         if history == "live":
@@ -292,14 +387,15 @@ def _forget_directory(db, scope, path, history):
 
 def discard(db, scope, path, history):
     row = db.execute(
-        "SELECT directory,bytes,parent FROM nodes WHERE scope=? AND path=?", (scope, path)
+        "SELECT directory,bytes,parent,fid,created,modified FROM nodes WHERE scope=? AND path=?", (scope, path)
     ).fetchone()
     if row is None:
         return
     if row["directory"]:
         _forget_directory(db, scope, path, history)
     else:
-        folder_delta(db, scope, row["parent"], -row["bytes"], history)
+        folder_delta(db, scope, row["parent"], -row["bytes"], history,
+                     [file_witness(path, row["fid"], row["created"], row["modified"], row["bytes"])])
     db.execute("DELETE FROM nodes WHERE scope=? AND path=?", (scope, path))
 
 
@@ -313,7 +409,7 @@ def drain(db, scope, limit=128):
         return False
     parent, generation, history, cursor = task
     children = db.execute(
-        """SELECT path,seen,directory,bytes FROM nodes INDEXED BY children
+        """SELECT path,seen,directory,bytes,fid,created,modified FROM nodes INDEXED BY children
            WHERE scope=? AND parent=? AND path>? ORDER BY path LIMIT ?""",
         (scope, parent, cursor, limit),
     ).fetchall()
@@ -326,7 +422,9 @@ def drain(db, scope, limit=128):
         ((scope, row["path"]) for row in stale),
     )
     # One subtree adjustment per ancestor of this page, including live growth.
-    folder_delta(db, scope, parent, -sum(row["bytes"] for row in stale), history)
+    folder_delta(db, scope, parent, -sum(row["bytes"] for row in stale), history,
+                 (file_witness(row["path"], row["fid"], row["created"], row["modified"], row["bytes"])
+                  for row in stale if row["bytes"]))
     if len(children) == limit:
         db.execute(
             "UPDATE sweeps SET cursor=? WHERE scope=? AND path=?",
@@ -362,8 +460,8 @@ def refresh_link_sizes(db, grants, token, folder, batch, history, measure):
             except (OSError, ValueError):
                 continue
             measured[fid] = size, allocated
-            for other, parent, previous, category in db.execute(
-                "SELECT path,parent,bytes,category FROM nodes WHERE scope=? AND fid=? AND bytes!=?",
+            for other, parent, previous, category, created, modified in db.execute(
+                "SELECT path,parent,bytes,category,created,modified FROM nodes WHERE scope=? AND fid=? AND bytes!=?",
                 (token, fid, size),
             ).fetchall():
                 delta = size - previous
@@ -371,7 +469,8 @@ def refresh_link_sizes(db, grants, token, folder, batch, history, measure):
                     "UPDATE totals SET bytes=bytes+? WHERE scope=? AND category=?",
                     (delta, token, category),
                 )
-                folder_delta(db, token, parent, delta, history)
+                folder_delta(db, token, parent, delta, history,
+                             [file_witness(other, fid, created, modified, previous), file_witness(other, fid, created, modified, size)])
             db.execute(
                 "UPDATE nodes SET bytes=?,allocated=? WHERE scope=? AND fid=? AND (bytes!=? OR allocated IS NOT ?)",
                 (size, allocated, token, fid, size, allocated),
@@ -462,6 +561,7 @@ def update(db, scope, parent, rows, generation, deep, history, complete_director
     ).fetchone() is None
     inserts, seen, pending = [], [], []
     new_names = 0
+    witnesses = []
     delta = 0
     for path, row in zip(paths, rows):
         _, fid, directory, size, *_ = row
@@ -477,6 +577,8 @@ def update(db, scope, parent, rows, generation, deep, history, complete_director
                 discard(db, scope, path, history)
             else:
                 delta -= previous["bytes"]
+                if history and previous["bytes"]:
+                    witnesses.append(file_witness(path, previous["fid"], previous["created"], previous["modified"], previous["bytes"]))
                 db.execute("DELETE FROM nodes WHERE scope=? AND path=?", (scope, path))
         else:
             new_names += 1
@@ -485,11 +587,13 @@ def update(db, scope, parent, rows, generation, deep, history, complete_director
             pending.append((scope, path, deep))
         else:
             delta += size
+            if history and size:
+                witnesses.append(file_witness(path, fid, row[6], row[5], size))
     if not covered and not deferred:
         db.executemany("UPDATE nodes SET seen=? WHERE scope=? AND path=?", seen)
     db.executemany("INSERT INTO nodes VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", inserts)
     db.executemany(_QUEUE, pending)
-    folder_delta(db, scope, parent, delta, history)
+    folder_delta(db, scope, parent, delta, history, witnesses)
     if deferred and complete_directory:
         covered = comparison.finish(db, scope, parent, generation)
     db.execute(
@@ -508,6 +612,7 @@ _REVOKE_KEYS = (
     ("nodes", "path"), ("pending", "path"), ("sweeps", "path"), ("inaccessible", "path"),
     ("live_growth", "path"), ("objects", "fid"), ("totals", "category"),
     ("folders", "path"), ("growth", "hour,path"), ("trend", "hour"),
+    ("index_sample_proofs", "kind,hour"),
 )
 
 
@@ -524,7 +629,7 @@ def revoke(db, scope, limit=256):
             limit -= len(keys)
             if not limit:
                 return
-    for table in ("latest", "space", "roots"):
+    for table in ("latest", "space", "live_witnesses", "roots"):
         db.execute(f"DELETE FROM {table} WHERE scope=?", (scope,))
 
 
@@ -588,6 +693,54 @@ def _folder_candidates(db, scope, files):
     return result
 
 
+def _history_proofs(db, scope, cutoff):
+    # Bound both the number and the serialized size of rows consumed by a report.
+    # Older samples with no proof retain their data on disk.
+    proofs = {"latest": None, "trend": {}, "growth": None}
+    marker = db.execute("SELECT items FROM index_sample_proofs WHERE scope=? AND kind='members' AND hour=0",
+                        (scope,)).fetchone()
+    proofs["members"] = marker[0] if marker else None
+    budget = 64 * 1024
+    def unpack(payload):
+        nonlocal budget
+        if payload is None or len(payload) > min(budget, PROOF_BYTES):
+            return None
+        budget -= len(payload)
+        return json.loads(payload)
+
+    latest = db.execute("SELECT items FROM index_sample_proofs WHERE scope=? AND kind='latest' AND hour=0",
+                        (scope,)).fetchone()
+    if latest:
+        proofs["latest"] = unpack(latest[0])
+    # Seek across active hours only, including those created by earlier versions.
+    # A missing/oversized proof disables this cumulative growth window.
+    cursor = cutoff - 1
+    growth = set()
+    for _ in range(65):
+        row = db.execute("SELECT hour FROM growth WHERE scope=? AND hour>? ORDER BY hour LIMIT 1",
+                         (scope, cursor)).fetchone()
+        if not row:
+            proofs["growth"] = sorted(growth)
+            break
+        cursor = row[0]
+        row = db.execute("SELECT items FROM index_sample_proofs WHERE scope=? AND kind='growth' AND hour=?",
+                         (scope, cursor)).fetchone()
+        members = unpack(row[0]) if row else None
+        if members is None:
+            break
+        growth.update(map(tuple, members))
+        if len(growth) > PROOF_NAMES:
+            break
+    for hour, payload in db.execute("""SELECT hour,items FROM index_sample_proofs
+        WHERE scope=? AND kind='trend' AND hour>=? ORDER BY hour DESC LIMIT 64""", (scope, cutoff)):
+        if budget <= 0:
+            break
+        members = unpack(payload)
+        if members is not None:
+            proofs["trend"][hour] = members
+    return proofs
+
+
 def _read_snapshot(path, scope, hours, *, volume_root=False):
     if not path.exists():
         return {"state": "waiting"}
@@ -625,6 +778,12 @@ def _read_snapshot(path, scope, hours, *, volume_root=False):
         # and order; the preliminary report measures each selected file independently.
         candidates = []
         if hours is not None and root["state"] in ("indexing", "ready", "partial"):
+            manifest = select("""SELECT path,parent,fid,directory,bytes,allocated,modified,created,category,temp
+                               FROM nodes WHERE scope=? LIMIT 129""")
+            result["_aggregate_manifest"] = manifest if len(manifest) <= 128 else None
+            result["_aggregate_fence"] = dict(journal=root["journal"], position=root["position"],
+                                              root_generation=root["generation"], processed=root["processed"],
+                                              updated=root["updated"])
             candidates = _ranked_candidates(db, scope)
             result["_candidates"] = candidates
             result["_folder_candidates"] = _folder_candidates(db, scope, candidates)
@@ -638,6 +797,7 @@ def _read_snapshot(path, scope, hours, *, volume_root=False):
             result.update(file_count=counts[0], logical_bytes=counts[1])
             return result
         cutoff = int(time.time() // 3600) - hours + 1
+        result["_history_proofs"] = _history_proofs(db, scope, cutoff)
         result.update(
             physical=next(
                 iter(select("SELECT bytes,unknown FROM space WHERE scope=?")),
@@ -669,8 +829,10 @@ def _read_snapshot(path, scope, hours, *, volume_root=False):
                    LEFT JOIN nodes n ON n.scope=r.scope AND n.path=r.path AND n.directory=1
                    ORDER BY r.bytes DESC,length(r.path) DESC,r.path""",
                 cutoff,
-            ),
+            ) if result["_history_proofs"]["growth"] is not None else [],
         )
+        if result["_history_proofs"]["growth"] is None:
+            result["_history_proofs"]["unverified_growth"] = True
         return result
     finally:
         db.close()

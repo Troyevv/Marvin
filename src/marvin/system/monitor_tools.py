@@ -87,6 +87,7 @@ def register(gateway, module):
             "system_monitor",
         )
 
+    gateway.errors["ordinary_token_required"] = "Запустите Marvin без повышения прав, чтобы использовать файловый индекс."
     gateway.errors["index_paused"] = "Индекс на ручной паузе. Продолжение доступно в локальной панели."
 
     @gateway.guarded("system_file_metadata", annotations=ToolAnnotations(
@@ -97,7 +98,7 @@ def register(gateway, module):
         Repeating an active request shares the current analysis. A current committed index is reused
         with ordinary.origin=cached; traversal and durable build timings stay null for a cache hit.
         A manually paused scope returns index_paused. The request never resumes it or changes the background
-        policy, grants, or files. This uses the ordinary directory reader under the current Windows user."""
+        policy, grants, or files. An elevated Windows session returns ordinary_token_required."""
         await asyncio.to_thread(module.index.command, scope_id, "analyze")
         return result(IndexAnalysisRequest(scope_id=scope_id), "system_file_index")
 
@@ -117,12 +118,15 @@ def register(gateway, module):
         Up to 10 scope-relative paths per ranking (largest files/folders, growth, age-eligible temporary files).
         Identity and current metadata access are rechecked for ranked names. Withheld rows suppress historical
         series; a changed current object also suppresses directory, category and scope totals until verified.
+        aggregate_visibility_unverified suppresses unproven totals; history_visibility_unverified limits history alone.
         preliminary is a bounded sample: current logical bytes per verified name, its largest files, and
         disjoint first-level directory sums within the sample. A dot groups files directly under the scope.
         live_folders ranks distinct first-level folders by their independently checked logical subtotals.
         Check each row's coverage (verified_subtotal or complete); these branches can materialize before a full scan.
         ordinary reports effective load policy, ordinary reader budget and current-process timings; null timings were
-        not measured. first_ranking_seconds, traversal_seconds and durable_seconds are separate milestones.
+        not measured. first_ranking_seconds records the first authorized usable ranking; traversal_seconds is
+        the last valid reader terminal page, confirmed after draining the queue and change fence. durable_seconds
+        includes the subsequent SQLite writes. These milestones use the same monotonic clock.
         wall_seconds accounts for the owner timeline including unattributed time; worker_seconds adds overlapping
         reader service times and is separate. A warm analysis may return ordinary.origin=cached, with no new
         traversal. Reading status does not request higher priority or start an analysis.
@@ -130,14 +134,17 @@ def register(gateway, module):
         Each item has a scope-relative path, logical bytes and file_count. Empty means no folder was verified.
         volume_space (used/free/total bytes) is independently measured for a whole Windows volume only
         with the additional system_inventory grant; otherwise it is null. It is independent of index coverage.
-        Revoked scope or metadata grant: permission_denied. Live listing is bounded and nonrecursive. File contents and cleanup actions are outside this report."""
+        Elevated Windows session: ordinary_token_required. Revoked scope or metadata grant: permission_denied. Live listing is bounded and nonrecursive. File contents and cleanup actions are outside this report."""
         data = IndexAnalytics.model_validate(await asyncio.to_thread(module.index.report, scope_id, hours))
         observed = datetime.fromtimestamp(data.updated, UTC).isoformat() if data.updated is not None else None
         reply = result(data, "system_file_index", observed)
-        if data.state != "ready" or data.withheld_paths or (data.physical and data.physical.unknown):
+        visibility_limited = data.reason in ("aggregate_visibility_unverified", "history_visibility_unverified")
+        if data.state != "ready" or visibility_limited or data.withheld_paths or (data.physical and data.physical.unknown):
             reply.meta.completeness = "partial"
             if data.state != "ready":
                 reply.meta.limitations.append("index_" + data.state)
+            if visibility_limited:
+                reply.meta.limitations.append(data.reason)
             if data.withheld_paths:
                 reply.meta.limitations.append("ranking_paths_withheld")
             if data.physical and data.physical.unknown:

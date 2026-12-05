@@ -113,7 +113,10 @@ def capture(directory):
                   "stage": "open_index", "system_code": 5, "retry_at": 1796512200}, "Ошибка индекса"),
                 ("paused", {"state": "paused", "paused": True, "reason": "manual_pause",
                             "ordinary": bg}, "На паузе"),
+                ("ready-limited", {"state": "ready", "reason": "aggregate_visibility_unverified",
+                                   "live_folders": live, "files": [{"path": "public.txt", "bytes": 42}]}, "Индекс готов"),
                 ("ready", {"state": "ready", "updated": 1796512200, "directory_count": 5,
+                  "reason": "history_visibility_unverified",
                   "ordinary": dict(bg, origin="cached", enumerated=0, committed=0, last_report_seconds=.012),
                   "categories": [{"category": "Документы", "bytes": 6200000, "count": 54}],
                   "files": [{"path": "analysis.pdf", "bytes": 5120000, "allocated": 5124096}],
@@ -232,7 +235,14 @@ def capture(directory):
                             assert visual_item(window, "indexPause").property("text") == "Продолжить"
                             assert not analyze.isVisible()
                             assert not rate.isVisible()
-                        if fields["state"] == "ready":
+                        if case == "ready-limited":
+                            assert "только результаты с подтверждённым доступом" in coverage
+                            assert "Сохранённые итоги и история области скрыты" in visual_item(window, "indexDiagnosis").property("message")
+                            assert visual_item(window, "indexLiveFoldersName").property("text") == "projects"
+                            assert visual_item(window, "indexFileRanking").property("heading") == "Крупные проверенные файлы"
+                            assert visual_item(window, "indexFileRankingName").property("text") == "public.txt"
+                        if case == "ready":
+                            assert "Часть истории скрыта" in visual_item(window, "indexDiagnosis").property("message")
                             assert visual_item(window, "indexMode").property("text") == "Использован готовый индекс"
                             assert list(view.property("timings").toVariant()) == [{"label": "Чтение отчёта", "value": .012}]
                             assert coverage == "Полная сверка доступной области"
