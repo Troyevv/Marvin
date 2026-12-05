@@ -88,6 +88,7 @@ Card {
     })[acceleration?.state] || ""
     readonly property var timings: !acceleration ? [] : [
         {label: "До первого отчёта", value: acceleration.first_report_seconds},
+        {label: "До первой полностью проверенной папки", value: acceleration.first_folder_seconds},
         {label: "Перечисление записей", value: acceleration.enumerate_seconds},
         {label: "Чтение размеров", value: acceleration.size_seconds},
         {label: "Проверка доступа и идентичности", value: acceleration.verify_seconds},
@@ -107,6 +108,7 @@ Card {
         return sample.files.concat(moreVerifiedFiles).sort((a, b) => b.bytes - a.bytes || a.path.localeCompare(b.path))
     }
     readonly property var rankedFolders: sampleRanks ? sample.folders : (detailed ? result.folders || [] : [])
+    readonly property var verifiedFolders: ["waiting", "indexing", "partial"].includes(result.state) ? result.verified_folders || [] : []
     readonly property string coverageText: {
         if (complete && hasTotals) return "Полная сверка доступной области"
         if (sampleOnly) return "Предварительный отчёт по проверенной выборке"
@@ -237,10 +239,13 @@ Card {
         required property string symbol
         required property color accent
         required property var entries
+        property string description: ""
+        property bool groupRootFiles: false
         property bool expanded: false
         Connections { target: view; function onSelectionChanged() { ranking.expanded = false } }
         Layout.fillWidth: true; Layout.alignment: Qt.AlignTop; spacing: 9
         SectionTitle { Layout.fillWidth: true; title: ranking.heading; glyph: ranking.symbol; ink: ranking.accent; titleSize: 17 }
+        Txt { visible: !!ranking.description; Layout.fillWidth: true; size: 13; color: Theme.muted; text: ranking.description }
         Repeater {
             model: ranking.expanded ? ranking.entries : ranking.entries.slice(0,6)
             ColumnLayout {
@@ -250,11 +255,13 @@ Card {
                     Layout.fillWidth: true
                     Txt { Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.preferredWidth: 1
                         objectName: ranking.objectName + "Name"
-                        text: view.sampleRanks && modelData.path === "." ? "Файлы в корне" : modelData.path
+                        text: ranking.groupRootFiles && modelData.path === "." ? "Файлы в корне" : modelData.path
                         size: 14; maximumLineCount: 1; wrapMode: Text.NoWrap; elide: Text.ElideMiddle
                         HoverHandler { id: hover }
                         ToolTip.visible: hover.hovered && truncated; ToolTip.text: text; ToolTip.delay: 450 }
-                    Txt { text: view.bytes(modelData.bytes); size: 13; strong: true }
+                    Txt { objectName: ranking.objectName + "Size"; size: 13; strong: true
+                        text: (modelData.file_count != null ? "Файлов: " + view.number(modelData.file_count) + " · " : "")
+                            + view.bytes(modelData.bytes) }
                 }
                 Bar { Layout.fillWidth: true; implicitHeight: 3; ink: ranking.accent
                     value: 100 * modelData.bytes / Math.max(1, ranking.entries[0].bytes) }
@@ -267,16 +274,20 @@ Card {
     }
     Txt { objectName: "indexSampleCoverage"; visible: view.sampleRanks; Layout.fillWidth: true
         size: 14; color: Theme.muted
-        text: !view.sampleRanks ? "" : (view.sampleOnly ? "Размеры каталогов ниже относятся к выборке."
-            : "Проверено файлов: " + view.number(view.sample.verified_files)
-                + " (" + view.bytes(view.sample.logical_bytes) + "). Размеры каталогов ниже относятся к выборке.")
+        text: !view.sampleRanks ? "" : (view.sampleOnly ? "" : "Проверено файлов: " + view.number(view.sample.verified_files)
+                + " (" + view.bytes(view.sample.logical_bytes) + "). ")
+            + "В разделе «Каталоги выборки» учтены только файлы выборки."
             + (view.moreVerifiedFiles.length ? " Список файлов дополнен проверенными записями индекса." : "") }
     GridLayout {
-        visible: view.detailed || view.rankedFiles.length > 0 || view.rankedFolders.length > 0
+        visible: view.detailed || view.rankedFiles.length > 0 || view.rankedFolders.length > 0 || view.verifiedFolders.length > 0
         Layout.fillWidth: true; columns: width < 600 ? 1 : 2
         uniformCellWidths: true; columnSpacing: 24; rowSpacing: 12
+        Ranking { objectName: "indexVerifiedFolders"; visible: entries.length > 0
+            heading: "Проверенные каталоги"; description: "Полный логический размер файлов в каждой из этих папок."
+            symbol: "folder-open"; accent: Theme.green; entries: view.verifiedFolders }
         Ranking { objectName: "indexFolderRanking"; visible: view.detailed || entries.length > 0
             heading: view.sampleRanks ? "Каталоги выборки" : view.complete ? "Крупнейшие каталоги" : "Крупные учтённые каталоги"
+            groupRootFiles: view.sampleRanks
             symbol: "folder-open"; accent: Theme.amber; entries: view.rankedFolders }
         Ranking { objectName: "indexFileRanking"; visible: view.detailed || entries.length > 0
             heading: view.complete ? "Крупнейшие файлы" : "Крупные проверенные файлы"

@@ -1,5 +1,7 @@
 #include "reader.h"
 #include "layout_page.h"
+#include "small_listing.h"
+#include "verified_publication.h"
 #include <winioctl.h>
 #include <algorithm>
 #include <array>
@@ -12,7 +14,6 @@
 #include <stdexcept>
 #include <system_error>
 #include <unordered_map>
-#include "small_listing.h"
 
 namespace marvin_index {
 namespace {
@@ -266,14 +267,26 @@ public:
         if (!journal || cut <= 0) return {};
         return {journal, cut};
     }
-    bool recheck_directory(Number volume, Number file, const std::wstring& target,
-                           const std::vector<std::wstring>& deny, std::vector<Handle>& keep) const {
+    Handle checked_entry(const std::wstring& name, Number volume, Number file, bool directory,
+                         const std::vector<std::wstring>& deny, DWORD share, DWORD& attrs) const {
+        if (denied_directory(name, deny)) return Handle();
+        const auto path = physical_path(name);
+        Handle h(CreateFileW(path.c_str(), directory ? directory_access : FILE_READ_ATTRIBUTES,
+                             share, nullptr, OPEN_EXISTING, safe_open, nullptr));
+        if (!h || !identity_of(h.get(), volume, file, directory, attrs) ||
+            normalized(h.get(), VOLUME_NAME_DOS) != L"\\\\?\\" + name ||
+            (directory && private_profile(path))) return Handle();
+        return h;
+    }
+    bool recheck_frame(Number volume, Number file, const std::wstring& target, bool directory,
+                       const std::vector<std::wstring>& deny, std::vector<Handle>& keep) const {
+        DWORD attrs{};
         for (const auto& p : pins) {
-            auto h = checked_directory(dos.substr(0, p.length), volume, p.file, deny);
+            auto h = checked_entry(dos.substr(0, p.length), volume, p.file, true, deny, sharing, attrs);
             if (!h) return false;
             keep.push_back(std::move(h));
         }
-        auto h = checked_directory(target, volume, file, deny);
+        auto h = checked_entry(target, volume, file, directory, deny, sharing, attrs);
         if (!h) return false;
         keep.push_back(std::move(h));
         return true;
@@ -301,18 +314,9 @@ private:
     const std::wstring& volume_guid;
     struct Pin { Handle handle; std::size_t length; Number file; };
     std::vector<Pin> pins;
-    Handle checked_directory(const std::wstring& name, Number volume, Number file,
-                             const std::vector<std::wstring>& deny) const {
-        const std::wstring path = physical_path(name);
-        if (denied_directory(name, deny)) return Handle();
-        Handle h(CreateFileW(path.c_str(), directory_access, sharing, nullptr, OPEN_EXISTING, safe_open, nullptr));
-        DWORD attrs{};
-        if (!h || !identity_of(h.get(), volume, file, true, attrs) ||
-            normalized(h.get(), VOLUME_NAME_DOS) != L"\\\\?\\" + name || private_profile(path)) return Handle();
-        return h;
-    }
     bool pin(Number volume, Number file, const std::vector<std::wstring>& deny) {
-        auto h = checked_directory(dos, volume, file, deny);
+        DWORD attrs{};
+        auto h = checked_entry(dos, volume, file, true, deny, sharing, attrs);
         if (!h) return false;
         pins.push_back({std::move(h), dos.size(), file});
         return true;
@@ -361,14 +365,11 @@ bool verify_listing(const DirectoryChain& chain, const std::wstring& dos, HANDLE
         if (child.size() > 32000 || denied_directory(child, deny)) return false;
         // Refuse a file already open for writing or deletion. Keep every leaf
         // until the single complete-directory frame has been sent.
-        Handle h(CreateFileW(chain.physical_path(child).c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ,
-                             nullptr, OPEN_EXISTING, safe_open, nullptr));
         DWORD attrs{};
+        auto h = chain.checked_entry(child, root.volume, r.id, false, deny, FILE_SHARE_READ, attrs);
         FILE_STANDARD_INFO standard{};
         FILE_BASIC_INFO basic{};
-        if (!h || !identity_of(h.get(), root.volume, r.id, false, attrs) ||
-            (attrs & ~listing::ordinary_attributes) ||
-            normalized(h.get(), VOLUME_NAME_DOS) != L"\\\\?\\" + child) return false;
+        if (!h || (attrs & ~listing::ordinary_attributes)) return false;
         auto started = Clock::now();
         bool known = GetFileInformationByHandleEx(h.get(), FileStandardInfo, &standard, sizeof(standard)) &&
                      GetFileInformationByHandleEx(h.get(), FileBasicInfo, &basic, sizeof(basic));
@@ -436,20 +437,25 @@ bool verify_leaf(const DirectoryChain& chain, const Alias& alias, RootIdentity r
                  const std::function<bool()>& cancelled, Time deadline,
                  const std::function<bool(const Entry&)>& emit, Clock::duration& size_time) {
     const std::wstring dos = chain.dos + (chain.dos.back() == L'\\' ? L"" : L"\\") + alias.name;
-    if (dos.size() > 32000 || denied_directory(dos, deny)) return true;
+    if (dos.size() > 32000) return true;
     const std::wstring path = chain.physical_path(dos);
-    Handle h(CreateFileW(path.c_str(), alias.directory ? directory_access : FILE_READ_ATTRIBUTES,
-                         sharing, nullptr, OPEN_EXISTING, safe_open, nullptr));
     DWORD attrs{};
-    if (!h || !identity_of(h.get(), root.volume, alias.id, alias.directory, attrs) ||
-        normalized(h.get(), VOLUME_NAME_DOS) != L"\\\\?\\" + dos) return true;
+    auto h = chain.checked_entry(dos, root.volume, alias.id, alias.directory, deny, sharing, attrs);
+    if (!h) return true;
     Entry row{dos.substr(3), alias.id, 0, std::nullopt, alias.directory};
     std::vector<Handle> pins;
     if (alias.directory) {
-        if (private_profile(path)) return true;
-        if (!child_hint) row.empty = empty_directory(h.get());
-        else if (child_hint <= listing::maximum_files)
+        if (!child_hint) {
+            // Bind the actual, unfiltered listing to its starting journal tail.
+            const auto cut = chain.journal_cut();
+            if (empty_directory(h.get())) {
+                row.empty = true;
+                row.journal_id = cut.first;
+                row.journal_cut = cut.second;
+            }
+        } else if (child_hint <= listing::maximum_files) {
             verify_listing(chain, dos, h.get(), root, deny, cancelled, deadline, row, pins, size_time);
+        }
     } else {
         auto t = Clock::now();
         FILE_STANDARD_INFO info{};
@@ -462,14 +468,29 @@ bool verify_leaf(const DirectoryChain& chain, const Alias& alias, RootIdentity r
         size_time += Clock::now() - t;
         if (!known) return true;
     }
-    // Failed proof attempts may also have observed a new private marker or ACL.
-    // Recheck before emitting even the directory name in that case.
-    if (alias.directory && child_hint <= listing::maximum_files &&
-        !chain.recheck_directory(root.volume, alias.id, dos, deny, pins)) return true;
-    // Synchronous delivery while the original user's complete open chain is pinned.
-    if (cancelled()) fail(ERROR_CANCELLED);
-    if (Clock::now() >= deadline) return true;
-    return emit(row);
+    // An existing handle survives DACL changes. Reopen each child of this ONE
+    // bounded frame under the original token; if any child is no longer
+    // eligible, publish only the directory via its own fresh authorization.
+    auto check_child = [&](const ListingFile& child) {
+        if (cancelled()) fail(ERROR_CANCELLED);
+        if (Clock::now() >= deadline) return false;
+        auto leaf = chain.checked_entry(dos + L"\\" + child.name, root.volume, child.file_id,
+                                        false, deny, FILE_SHARE_READ, attrs);
+        if (!leaf || (attrs & ~listing::ordinary_attributes)) return false;
+        pins.push_back(std::move(leaf));
+        return true;
+    };
+    // Fresh LIST/marker checks for *every* transfer (also F and ordinary G).
+    // Previously acquired directory handles pin identity but cannot establish
+    // current ACLs. Keep the freshly opened chain until the single write ends.
+    auto check_frame = [&] {
+        if (cancelled()) fail(ERROR_CANCELLED);
+        if (Clock::now() >= deadline || !chain.recheck_frame(root.volume, alias.id, dos, alias.directory, deny, pins))
+            return false;
+        if (cancelled()) fail(ERROR_CANCELLED);
+        return Clock::now() < deadline;
+    };
+    return publish_current(row, check_child, check_frame, emit);
 }
 } // namespace
 

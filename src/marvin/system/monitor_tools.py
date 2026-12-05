@@ -100,9 +100,11 @@ def register(gateway, module):
         preliminary is a bounded sample: current logical bytes per verified name, its largest files, and
         disjoint first-level directory sums within the sample. A dot groups files directly under the scope.
         An explicitly requested NTFS preview may contribute candidates, always rechecked as the current user.
+        verified_folders contains complete live observations of selected leaf folders with at most 64 regular files.
+        Each item has a scope-relative path, logical bytes and file_count. Empty means no folder was verified.
         volume_space (used/free/total bytes) is independently measured for a whole Windows volume only
         with the additional system_inventory grant; otherwise it is null. It is independent of index coverage.
-        Revoked scope or metadata grant: permission_denied. No fresh traversal, file contents, approval or cleanup action."""
+        Revoked scope or metadata grant: permission_denied. Live listing is bounded and nonrecursive. File contents and cleanup actions are outside this report."""
         data = IndexAnalytics.model_validate(await asyncio.to_thread(module.index.report, scope_id, hours))
         observed = datetime.fromtimestamp(data.updated, UTC).isoformat() if data.updated is not None else None
         reply = result(data, "system_file_index", observed)

@@ -491,6 +491,36 @@ def _ranked_candidates(db, scope):
     return leading
 
 
+def _folder_candidates(db, scope, files):
+    # Take a fixed page BEFORE checking eligibility. A filter on the entire
+    # size ranking can otherwise walk millions of ineligible ancestor rows.
+    ranked = db.execute(
+        "SELECT path FROM folders INDEXED BY largest_folder WHERE scope=? ORDER BY bytes DESC LIMIT 16",
+        (scope,),
+    )
+    paths = dict.fromkeys([r[0] for r in ranked] + [str(Path(row["path"]).parent) for row in files])
+    result = []
+    for path in paths:
+        if path == ".":
+            continue
+        identity = db.execute(
+            """SELECT n.fid,f.bytes FROM nodes n LEFT JOIN folders f ON f.scope=n.scope AND f.path=n.path
+               WHERE n.scope=? AND n.path=? AND n.directory=1""", (scope, path)
+        ).fetchone()
+        if identity is None:
+            continue
+        members = db.execute(
+            "SELECT path,fid,directory FROM nodes INDEXED BY children WHERE scope=? AND parent=? LIMIT 65",
+            (scope, path),
+        ).fetchall()
+        if len(members) <= 64 and not any(row[2] for row in members):
+            known = {Path(row[0]).name: row[1] for row in members}
+            result.append(dict(path=path, _fid=identity[0], bytes=identity[1], _members=known))
+            if len(result) == 12:
+                break
+    return result
+
+
 def _read_snapshot(path, scope, hours, *, volume_root=False):
     if not path.exists():
         return {"state": "waiting"}
@@ -530,6 +560,7 @@ def _read_snapshot(path, scope, hours, *, volume_root=False):
         if hours is not None and root["state"] in ("indexing", "ready", "partial"):
             candidates = _ranked_candidates(db, scope)
             result["_candidates"] = candidates
+            result["_folder_candidates"] = _folder_candidates(db, scope, candidates)
         # Decide whether names and final aggregates are publishable in the same
         # read transaction that will supply them; the writer may advance meanwhile.
         if hours is None or root["state"] not in ("ready", "partial"):

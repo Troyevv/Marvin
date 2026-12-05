@@ -47,8 +47,7 @@ def original_user(root):
 
 
 def prepare_fixture(root, sid):
-    import pywintypes
-    import win32file
+    from marvin.system.index_visibility import _check_metadata
 
     lab = root / "permitted" / FIXTURE
     lab.mkdir(exist_ok=False)
@@ -66,16 +65,26 @@ def prepare_fixture(root, sid):
     mixed = lab / "mixed-access"
     mixed.mkdir()
     (mixed / "public.bin").write_bytes(b"public")
-    (mixed / DENIED_LEAF).write_bytes(b"redacted")
-    subprocess.run(["icacls", str(mixed / DENIED_LEAF), "/deny", f"{sid}:(RA)"],
-                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, check=True)
-    try:
-        probe = win32file.CreateFile(str(mixed / DENIED_LEAF), 0x80, 3, None, 3, 0, None)
-    except pywintypes.error as exc:
-        require(exc.winerror == 5, "restricted leaf did not fail its metadata ACL check")
-    else:
-        probe.Close()
-        raise RuntimeError("fixture still allowed file-attribute access")
+    leaf = mixed / DENIED_LEAF
+    leaf.write_bytes(b"redacted")
+
+    def apply_and_probe(mask):
+        subprocess.run(["icacls", str(leaf), "/deny", f"{sid}:({mask})"],
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, check=True)
+        try:
+            _check_metadata(leaf, False)
+        except PermissionError as exc:
+            require(exc.winerror == 5, "unexpected status opening the ACL fixture")
+            return False
+        return True
+
+    # NTFS can grant attributes through LIST_DIRECTORY on the readable parent.
+    # Keep the .435 reproduction, then deny SYNCHRONIZE too. The synchronous
+    # CreateFile used by the broker and normal report requires this on the leaf.
+    attribute_only_readable = apply_and_probe("RA")
+    require(not apply_and_probe("RA,S"), "the normal report still opened the restricted leaf")
+    require(DENIED_LEAF in {p.name for p in mixed.iterdir()} and _check_metadata(mixed / "public.bin", False)[1] == 6,
+            "test ACL unexpectedly restricted the parent listing or its public sibling")
     for i, name in enumerate(sorted(HIDDEN)):
         folder = lab / name
         folder.mkdir()
@@ -99,6 +108,7 @@ def prepare_fixture(root, sid):
         raise RuntimeError("fixture did not deny directory listing")
     require((denied / "not-public.bin").stat().st_size > VISIBLE_BYTES,
             "child-attribute probe failed to distinguish ancestor denial")
+    return attribute_only_readable
 
 
 def wait_handoff(control, name):
@@ -217,15 +227,14 @@ def resume_existing(grants, token, profile, launch, certificate):
 
 def client(root, control, ready, nonce, mode):
     import win32api
-    from marvin.system import index_helper
+    from marvin.system import index_helper, ntfs_journal
     from marvin.system.file_scope import FileScope
     from marvin.system.index_helper_target import verified_helper
 
     root, sid = original_user(root)
     with verified_helper():
         pass  # Use the installed-runtime trust checks as the real requester.
-    if mode == "complete":
-        prepare_fixture(root, sid)
+    attribute_only_readable = prepare_fixture(root, sid) if mode == "complete" else None
     lab = root / "permitted" / FIXTURE
     with contextlib.ExitStack() as stack:
         if mode in ("complete", "resume"):
@@ -262,6 +271,7 @@ def client(root, control, ready, nonce, mode):
         device, identity = grants.identity_for(token)
         target = (root.drive[0].upper(), device, identity + int(mode == "wrong_root"))
         deny = [str(lab / "blocked-by-grant")]
+        journal_before = ntfs_journal.tail(root) if mode == "complete" else None
         ready.touch(exist_ok=False)
         pair = wait_handoff(control, mode + ".json")
         handle = int(pair["handle"])
@@ -270,8 +280,8 @@ def client(root, control, ready, nonce, mode):
         visible = set()
         first = None
         connected = False
-        seen_empty = False
-        seen_certified = False
+        fences = {}
+        incomplete = set()
         started = time.perf_counter()
 
         def authorize():
@@ -280,22 +290,24 @@ def client(root, control, ready, nonce, mode):
                 raise ValueError("preview_paused")
 
         def accept(relative, file_id, logical, allocated, directory, empty=False, children=None, journal_cut=None):
-            nonlocal paused, first, received, seen_empty, seen_certified
+            nonlocal paused, first, received
             received += 1
             require(mode == "complete" or received == 1, "another frame reached consumer after invalidation")
             parts = [part.casefold() for part in Path(relative).parts]
             require(not HIDDEN.intersection(parts) and DENIED_LEAF not in parts, "native frame exposed excluded metadata")
             require(int(file_id) > 0, "invalid file identity")
-            if parts[-1] == "empty-directory":
-                seen_empty |= directory and empty
+            if parts[-1] in ("visible", "mixed-access", FIXTURE):
+                require(directory and not empty and children is None and journal_cut is None,
+                        "incomplete directory received an empty or whole-directory certificate")
+                incomplete.add(parts[-1])
+            if parts[-1] == "empty-directory" and empty:
+                require(directory and children is None, "empty-directory certificate contained children")
+                fences["empty"] = journal_cut
             if children is not None:
-                require(directory and not empty and parts[-1] not in ("visible", "mixed-access", FIXTURE),
-                        "native helper certified a directory with hardlinks, a restricted child or subdirectories")
+                require(directory and not empty, "invalid whole-directory certificate type")
                 require(all(child[0].casefold() not in HIDDEN | {DENIED_LEAF} for child in children),
                         "native whole-directory frame exposed an excluded child")
                 if parts[-1] == "ordinary-files":
-                    require(journal_cut and isinstance(journal_cut[0], str) and isinstance(journal_cut[1], int)
-                            and journal_cut[1] >= 0, "certificate did not carry the user's journal boundary")
                     require(len(children) == len(CLEAN_FILES) and {child[0] for child in children} == CLEAN_FILES.keys(),
                             "whole-directory frame did not contain the exact authorized children")
                     for name, fid, size, physical, modified, created in children:
@@ -304,7 +316,7 @@ def client(root, control, ready, nonce, mode):
                                 (info.st_ino, info.st_size, info.st_mtime_ns, info.st_birthtime_ns)
                                 and isinstance(physical, int) and physical >= 0,
                                 "whole-directory certificate disagrees with original-user file metadata")
-                    seen_certified = True
+                    fences["listing"] = journal_cut
             if not directory and len(parts) >= 4 and parts[-2] == "visible" and parts[-1] in ("alias.bin", "largest.bin"):
                 require(logical == VISIBLE_BYTES, "verified logical length mismatch")
                 if first is None:
@@ -334,20 +346,59 @@ def client(root, control, ready, nonce, mode):
         else:
             require(mode == "complete", "negative fixture unexpectedly completed")
             require(bool(visible), "large authorized file missing from preview")
-            require(seen_empty, "ordinary token never verified the intentionally empty directory")
-            require(seen_certified, "complete small directory never received a verified certificate")
+            require(incomplete == {"visible", "mixed-access", FIXTURE},
+                    "missing ordinary directory marker for a hardlink, ACL-denied child or subdirectory")
+            require(set(fences) == {"empty", "listing"}, "missing directory certificate from the native helper")
+            journal_after = ntfs_journal.tail(root)
+            for fence in fences.values():
+                require(fence and len(fence) == 2 and fence[0] == str(journal_before.journal) == str(journal_after.journal)
+                        and isinstance(fence[1], int) and 0 < fence[1] and journal_before.position <= fence[1] <= journal_after.position,
+                        "native certificate outside the observed original-user journal interval")
             require(result["exhausted"] and first is not None, "fixture was incomplete")
             for field in ("enumerate_seconds", "verify_seconds", "size_seconds"):
                 require(isinstance(result[field], (int, float)) and result[field] >= 0, "missing stage measurement")
             wall_seconds = round(time.perf_counter() - started, 4)
             metrics = {field: result[field] for field in ("enumerate_seconds", "verify_seconds", "size_seconds", "exhausted")}
             metrics.update(first_visible_seconds=round(first, 4), wall_seconds=wall_seconds, wire_rows=received,
-                           ordinary_user=True, denied_rows=0,
+                           ordinary_user=True, denied_rows=0, leaf_open_with_ra_deny=attribute_only_readable,
                            ordinary_full_report_seconds=normal_report(grants, token, profile))
             print("INDEX_PREVIEW95", json.dumps(metrics), flush=True)
         finally:
             win32api.CloseHandle(handle)
     print("INDEX_PREVIEW_CASE", mode, "pass", flush=True)
+
+
+def check_denied_clients(exe, standard_pid):
+    """Neither an elevated caller nor a peer using another process's PID can send a request."""
+    from uuid import uuid4
+    import pywintypes
+    import win32api
+    import win32file
+    from marvin.system import index_helper
+
+    for expected_pid in (os.getpid(), standard_pid):
+        nonce = uuid4().hex
+        broker = subprocess.Popen([str(exe), nonce, str(expected_pid)], cwd=str(exe.parent),
+                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            handle = win32api.OpenProcess(0x1000 | 0x100000, False, broker.pid)
+            try:
+                # Valid frame length, deliberately invalid magic. If authorization
+                # ever accepts this peer, decode() returns INVALID_DATA and an E
+                # frame before any filesystem inspection can take place.
+                with index_helper.connect_pipe(nonce, handle, lambda: None) as pipe:
+                    win32file.WriteFile(pipe, (23).to_bytes(4, "little") + bytes(23))
+                    _, reply = win32file.ReadFile(pipe, 1)
+                    require(not reply, "broker sent a frame to an unauthorized peer")
+            except (pywintypes.error, OSError) as exc:
+                require(exc.winerror in (109, 232, 233), "unexpected pipe failure in peer rejection")
+            finally:
+                handle.Close()
+            require(broker.wait(timeout=10) == 5, "broker did not reject the peer before parsing")
+        finally:
+            if broker.poll() is None:
+                broker.kill()
+            broker.wait()
 
 
 def launch_fixture(nonce, client_pid, control, mode):
@@ -375,6 +426,8 @@ def launch_fixture(nonce, client_pid, control, mode):
     for directory in (program_files, exe.parent):
         check_protection(directory, directory=True)
     check_protection(exe, directory=False)
+    if mode == "complete":
+        check_denied_clients(exe, client_pid)
     with contextlib.ExitStack() as handles:
         peer = win32api.OpenProcess(win32con.PROCESS_DUP_HANDLE | 0x1000, False, client_pid)
         handles.callback(peer.Close)

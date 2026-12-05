@@ -23,6 +23,7 @@ class SnapshotCertificates(unittest.TestCase):
                         index_store.queue(db, scope, path)
             journal, snap = acceleration.select_tickets(db, "c")
             self.assertEqual(len(snap),7)
+            proofs = {p: (*ticket, 800) for p, ticket in snap.items()}
             with self.assertRaisesRegex(ValueError, "scope_not_active"):
                 acceleration.select_tickets(db,"d")
             with db:
@@ -31,9 +32,11 @@ class SnapshotCertificates(unittest.TestCase):
                 db.execute("UPDATE nodes SET fid='88' WHERE scope='c' AND path='replaced'")
                 db.execute("INSERT INTO nodes(scope,path,parent,fid,directory,bytes,category) VALUES('c','child','added-child','child',0,1,'docs')")
                 db.execute("INSERT INTO inaccessible VALUES('c','denied')")
-                acceleration.retire_verified(db,"c","wrong-journal",snap.items())
+                acceleration.retire_verified(db,"c","wrong-journal",proofs.items())
                 self.assertEqual(db.execute("SELECT COUNT(*) FROM pending WHERE scope='c'").fetchone()[0],7)
-                acceleration.retire_verified(db,"c",journal,snap.items())
+                acceleration.retire_verified(db,"c",journal,[(p, (*t[:3], 770)) for p,t in proofs.items()])
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM pending WHERE scope='c'").fetchone()[0],7)
+                acceleration.retire_verified(db,"c",journal,proofs.items())
             self.assertEqual({r[0] for r in db.execute("SELECT path FROM pending WHERE scope='c'")},
                              {"became-deep","changed-ticket","replaced","added-child","denied"})
             self.assertEqual(db.execute("SELECT COUNT(*) FROM pending WHERE scope='d'").fetchone()[0],7)

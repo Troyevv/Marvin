@@ -130,6 +130,8 @@ class FileIndex:
         epoch = self.permit(token)
         result = {"state": "waiting"}
         verified_hints = set()
+        verified_folder_hints = set()
+        timing = {}
         volume = None
         try:
             with self.scope.pinned_listing(".", token) as (root, handle):
@@ -160,11 +162,15 @@ class FileIndex:
                         if can_sample:
                             hints = self.accelerator.candidates(token, epoch)
                             result = redact_unreadable_paths(
-                                self.scope, token, result, hints, verified_hints=verified_hints
+                                self.scope, token, result, hints, verified_hints=verified_hints,
+                                folder_hints=self.accelerator.folder_candidates(token, epoch),
+                                verified_folder_hints=verified_folder_hints, timing=timing,
                             )
-                            if verified_hints:
+                            if verified_hints or verified_folder_hints:
                                 self.permit(token, epoch)
-                                self.accelerator.published(token, epoch, verified_hints)
+                                self.accelerator.published(token, epoch, verified_hints,
+                                                           folder_paths=verified_folder_hints,
+                                                           aggregate_seconds=timing["aggregate_seconds"])
                                 result["acceleration"] = self.accelerator.status(token, epoch)
         except (ValueError, OSError, sql.DatabaseError) as exc:
             if not isinstance(exc, sql.DatabaseError):
@@ -176,6 +182,8 @@ class FileIndex:
                     result = store.status(self.path, token)
             for key in (
                 "_candidates",
+                "_folder_candidates",
+                "verified_folders",
                 "acceleration",
                 "preliminary",
                 "files",
@@ -542,8 +550,10 @@ class FileIndex:
         )
         self.operations[token] = "enumerate"
         if token not in self.readers:
-            if caught:
-                self.accelerator.apply_empty(db, token, epoch)
+            if caught and self.accelerator.apply_empty(db, token, epoch):
+                # Replay journal changes that occurred during the proof before
+                # allowing the scope to transition to a completed state.
+                return True
             work = db.execute(
                 "SELECT path,serial,deep FROM pending INDEXED BY pending_fifo WHERE scope=? ORDER BY rowid LIMIT 1",
                 (token,),

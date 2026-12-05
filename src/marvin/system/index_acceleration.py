@@ -3,8 +3,8 @@
 from dataclasses import dataclass, field
 from contextlib import closing
 from collections import OrderedDict
+from functools import lru_cache
 import os
-from pathlib import Path
 import threading
 import time
 
@@ -12,6 +12,15 @@ import pysqlite3 as sql
 
 from .file_scope import filesystem_errors, volume_guid
 from . import index_helper
+
+
+@lru_cache(maxsize=32)
+def _fixed_ntfs(root, guid):
+    import win32api
+    import win32file
+
+    with filesystem_errors():
+        return win32file.GetDriveType(str(root)) == 3 and win32api.GetVolumeInformation(str(root))[-1].upper() == "NTFS"
 
 
 @dataclass
@@ -26,6 +35,8 @@ class Run:
     timing: dict = field(default_factory=dict)
     candidates: list = field(default_factory=list)
     group_heads: dict = field(default_factory=dict)
+    group_weights: dict = field(default_factory=dict)
+    folders: list = field(default_factory=list)
     pending: dict = field(default_factory=dict)
     empty: dict = field(default_factory=dict)
     listing_tickets: dict = field(default_factory=dict)
@@ -56,11 +67,12 @@ def retire_verified(db, token, journal, empty):
     # Only the ordinary index worker retires tickets. A requeued, dirtied, moved,
     # inaccessible or populated directory always keeps its normal reconciliation.
     db.executemany("""DELETE FROM pending WHERE scope=?1 AND path=?2 AND rowid=?4 AND serial=?5 AND deep=0
-        AND EXISTS(SELECT 1 FROM roots WHERE scope=?1 AND paused=0 AND mechanism='usn' AND journal=?6)
+        AND EXISTS(SELECT 1 FROM roots WHERE scope=?1 AND paused=0 AND mechanism='usn'
+                   AND journal=?6 AND position<=?7)
         AND EXISTS(SELECT 1 FROM nodes WHERE scope=?1 AND path=?2 AND directory=1 AND fid=?3)
         AND NOT EXISTS(SELECT 1 FROM nodes WHERE scope=?1 AND parent=?2)
         AND NOT EXISTS(SELECT 1 FROM inaccessible WHERE scope=?1 AND path=?2)""",
-        [(token, p, fid, rowid, serial, journal) for p, (fid, rowid, serial) in empty])
+        [(token, p, fid, rowid, serial, journal, cut) for p, (fid, rowid, serial, cut) in empty])
 
 
 class IndexAcceleration:
@@ -73,7 +85,13 @@ class IndexAcceleration:
         if os.name != "nt":
             return False
         root, _ = self.index.scope.current(token)
-        return root == root.parent and root.drive.endswith(":") and bool(self.index.scope.volumes.get(token))
+        guid = self.index.scope.volumes.get(token)
+        if root != root.parent or not root.drive.endswith(":") or not guid:
+            return False
+        try:
+            return _fixed_ntfs(root, guid)
+        except (ValueError, OSError):
+            return False
 
     def _current(self, token, epoch):
         r = self.run
@@ -94,14 +112,29 @@ class IndexAcceleration:
                 return []
             # Largest files plus representation from different top-level folders.
             # All paths/sizes are read again under the current token before publication.
-            heads = sorted(r.group_heads.values(), key=lambda x: -x["bytes"])[:16]
+            groups = sorted(r.group_heads, key=r.group_weights.get, reverse=True)[:16]
+            heads = [r.group_heads[group] for group in groups]
             records = [*heads, *r.candidates]
             return list({row["path"]: row for row in records}.values())[:32]
 
-    def published(self, token, epoch, paths):
+    def folder_candidates(self, token, epoch):
         with self.lock:
             r = self._current(token, epoch)
-            if r and paths and "first_report_seconds" not in r.timing:
+            return [dict(path=path, _fid=fid) for _, path, fid in r.folders] if r else []
+
+    def published(self, token, epoch, paths, *, folder_paths=(), aggregate_seconds=0.0):
+        with self.lock:
+            r = self._current(token, epoch)
+            if not r:
+                return
+            if aggregate_seconds:
+                r.timing["aggregate_seconds"] = r.timing.get("aggregate_seconds", 0.0) + aggregate_seconds
+            if folder_paths and "first_folder_seconds" not in r.timing:
+                allowed = {p for _, p, _ in r.folders}
+                if allowed.intersection(folder_paths):
+                    r.timing["first_folder_seconds"] = time.monotonic() - r.requested
+                    r.timing.setdefault("first_report_seconds", r.timing["first_folder_seconds"])
+            if paths and "first_report_seconds" not in r.timing:
                 sent = {c["path"] for c in self.candidates(token, epoch)}
                 if sent.intersection(paths):
                     r.timing["first_report_seconds"] = time.monotonic() - r.requested
@@ -185,10 +218,19 @@ class IndexAcceleration:
                 if r.cancelled.is_set():
                     raise ValueError("cancelled")
                 if empty:
-                    if (ticket := r.pending.pop(relative, None)) and ticket[0] == fid:
-                        r.empty[relative] = ticket
+                    if (ticket := r.pending.pop(relative, None)) and ticket[0] == fid and fence and r.journal and fence[0] == r.journal:
+                        r.empty[relative] = (*ticket, fence[1])
                 elif children is not None:
-                    if not r.journal or not fence or not children:
+                    if not children:
+                        return
+                    # Use the full live directory for selection. Its sum is private:
+                    # the report revalidates the current listing before returning a size.
+                    total = sum(child[2] for child in children)
+                    if len(r.folders) < 16 or total > r.folders[-1][0]:
+                        r.folders.append((total, relative, fid))
+                        r.folders.sort(reverse=True)
+                        del r.folders[16:]
+                    if not r.journal or not fence:
                         return
                     baseline = r.listing_tickets.get(relative)
                     if baseline and baseline[0] != fid:
@@ -210,6 +252,7 @@ class IndexAcceleration:
                         r.candidates.sort(key=lambda x: -x["bytes"])
                         del r.candidates[32:]
                     if group in r.group_heads or len(r.group_heads) < 4096:
+                        r.group_weights[group] = r.group_weights.get(group, 0) + size
                         if group not in r.group_heads or size > r.group_heads[group]["bytes"]:
                             r.group_heads[group] = row
                 r.timing["aggregate_seconds"] = r.timing.get("aggregate_seconds", 0) + time.perf_counter() - start
@@ -237,6 +280,8 @@ class IndexAcceleration:
                 r.listings.clear()
                 r.listed_names = 0
                 r.group_heads.clear()
+                r.group_weights.clear()
+                r.folders.clear()
                 r.candidates.clear()
         finally:
             index.wake.set()
@@ -270,4 +315,18 @@ class IndexAcceleration:
             selected = [r.empty.popitem() for _ in range(min(32, len(r.empty)))]
             journal = r.journal
         self.index.permit(token, epoch)
-        retire_verified(db, token, journal, selected)
+        from . import ntfs_journal
+        root, _ = self.index.scope.current(token)
+        try:
+            with filesystem_errors(), ntfs_journal.root_handle(root) as handle:
+                actual, floor, end = ntfs_journal.bounds(handle)
+            if str(actual) != journal or volume_guid(root) != r.guid:
+                return
+            pos = db.execute("SELECT position FROM roots WHERE scope=?", (token,)).fetchone()[0]
+            if pos is None or pos < floor:
+                return
+            retire_verified(db, token, journal, [(p, t) for p, t in selected if pos <= t[3] <= end])
+            self.index.checked[token] = 0
+            return True
+        except (ValueError, OSError):
+            return

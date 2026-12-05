@@ -3,6 +3,7 @@ import ctypes
 from ctypes import wintypes
 import json
 import os
+import sys
 from xml.etree import ElementTree
 
 from marvin.system.index_helper_target import PRODUCT, helper_available, verified_helper
@@ -46,28 +47,52 @@ def check_uac_manifest(image):
         kernel.FreeLibrary(module)
 
 
-def main():
+def write_open_error(path):
+    """Request write access to an existing file without truncating or writing it."""
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    open_file = kernel.CreateFileW
+    open_file.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
+                          wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE)
+    open_file.restype = wintypes.HANDLE
+    # FILE_WRITE_DATA, share read/write/delete, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL.
+    handle = open_file(str(path), 2, 7, None, 3, 0x80, None)
+    if handle == wintypes.HANDLE(-1).value:
+        return ctypes.get_last_error()
+    kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+    if not kernel.CloseHandle(handle):
+        raise ctypes.WinError(ctypes.get_last_error())
+    return 0
+
+
+def check_write_open(paths, expected):
+    for path in paths:
+        actual = write_open_error(path)
+        if actual != expected:
+            raise AssertionError(f"{path.name}: CreateFileW(FILE_WRITE_DATA) returned {actual}, expected {expected}")
+
+
+def main(standard_user=False):
     if os.name != "nt" or os.environ.get("GITHUB_ACTIONS") != "true":
         raise RuntimeError("Requires the disposable Windows packaging runner")
+    if bool(ctypes.windll.shell32.IsUserAnAdmin()) == standard_user:
+        raise AssertionError("Unexpected Windows account for the write-access check")
     if not helper_available():
         raise AssertionError("The installed helper failed integrity verification")
     with verified_helper() as image:
-        check_uac_manifest(image)
-        receipt = json.loads(image.with_name(PRODUCT + ".identity.json").read_bytes())
+        files = (image, image.with_name(PRODUCT + ".identity.json"))
+        receipt = json.loads(files[1].read_bytes())
         assert image.name == "MarvinFileIndex.exe" and image.stat().st_size == receipt["size"]
-        for file in (image, image.with_name(PRODUCT + ".identity.json")):
-            try:
-                # No write or truncate. Windows sharing must prevent even the
-                # elevated fixture owner from acquiring a write handle during UAC.
-                fd = os.open(file, os.O_RDWR | os.O_BINARY)
-            except OSError as exc:
-                if exc.winerror != 32:
-                    raise
-            else:
-                os.close(fd)
-                raise AssertionError("Unpinned machine file")
-        print("INDEX_HELPER_INSTALLED", receipt["version"], receipt["revision"], receipt["sha256"])
+        if not standard_user:
+            check_uac_manifest(image)
+            check_write_open(files, 32)  # ERROR_SHARING_VIOLATION
+    # With the share lock released, the machine administrator can open both
+    # existing files for writing. The standard account is denied by the DACL.
+    check_write_open(files, 5 if standard_user else 0)  # ERROR_ACCESS_DENIED or success
+    print("INDEX_HELPER_INSTALLED", receipt["version"], receipt["revision"], receipt["sha256"],
+          "standard_write_denied" if standard_user else "admin_write_pinned_then_released")
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:] not in ([], ["--standard-user"]):
+        raise SystemExit("Expected an optional --standard-user")
+    main(standard_user=bool(sys.argv[1:]))

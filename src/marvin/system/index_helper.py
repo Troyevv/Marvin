@@ -125,7 +125,7 @@ def connect_pipe(name, process, authorize):
             raise ValueError("helper_unavailable")
         try:
             pipe = win32file.CreateFile(
-                r"\\.\pipe\Marvin.FileIndex.v1." + name, 0xC0000000, 0, None, 3,
+                r"\\.\pipe\Marvin.FileIndex.v1." + name, 0x80000002, 0, None, 3,  # generic read + write data
                 0x100000 | 0x20000 | 0x80000, None,  # SQOS present, impersonation, effective-only
             )
         except pywintypes.error as exc:
@@ -192,11 +192,16 @@ def exchange(pipe, expected_server_pid, target, deny, authorize, receive, starte
                 started()
             elif kind in (b"F", b"G", b"Z"):
                 authorize()
-                record = decode_record(data)
                 if kind == b"Z":
-                    receive(*record, True, True)
+                    if len(data) < FILE.size + 16:
+                        raise ValueError("invalid_helper_response")
+                    journal, cut = struct.unpack("<Qq", data[-16:])
+                    record = decode_record(data[:-16])
+                    if cut < 0 or (not journal and cut) or record[2:] != (0, None):
+                        raise ValueError("invalid_helper_response")
+                    receive(*record, True, True, None, (str(journal), cut) if journal else (None, None))
                 else:
-                    receive(*record, kind == b"G")
+                    receive(*decode_record(data), kind == b"G")
             elif kind == b"S":
                 authorize()
                 receive(*decode_listing(data))

@@ -29,6 +29,13 @@ try {
     $p = Start-Process -FilePath "$env:SystemRoot\System32\msiexec.exe" -ArgumentList "/i `"$msi`" /qn /norestart" -Wait -PassThru
     if ($p.ExitCode -ne 0) { throw "Could not install the CI broker, MSI exit $($p.ExitCode)" }
     $installed = $true
+    $check = Join-Path $control 'index_helper_install_check.py'
+    Copy-Item -LiteralPath 'tests/index_helper_install_check.py' -Destination $check
+    if ($Sid -eq ('*' + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value)) {
+        throw 'Native acceptance requires different controller and client accounts'
+    }
+    $aclCheck = Start-Process -FilePath $Python -Credential $Credentials -LoadUserProfile -WorkingDirectory $control -ArgumentList "-I `"$check`" --standard-user" -Wait -PassThru
+    if ($aclCheck.ExitCode -ne 0) { throw "Standard-account helper ACL check failed: $($aclCheck.ExitCode)" }
     $evidence = Join-Path $env:RUNNER_TEMP 'system-index-evidence'
     New-Item -ItemType Directory -Path $evidence -Force | Out-Null
     foreach ($case in 'complete','resume','pause','revoke','wrong_root') {

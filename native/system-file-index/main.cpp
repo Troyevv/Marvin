@@ -72,14 +72,16 @@ T token_value(HANDLE token, TOKEN_INFORMATION_CLASS type) {
 bool elevated(HANDLE token) {
     return token_value<TOKEN_ELEVATION>(token, TokenElevation).TokenIsElevated != 0;
 }
-void require_ordinary(HANDLE token) {
+DWORD ordinary_integrity(HANDLE token) {
     if (elevated(token)) fail(ERROR_ACCESS_DENIED);
     const auto data = token_information(token, TokenIntegrityLevel);
     auto sid = reinterpret_cast<const TOKEN_MANDATORY_LABEL*>(data.data())->Label.Sid;
     if (!IsValidSid(sid)) fail(ERROR_INVALID_SID);
     const auto count = *GetSidSubAuthorityCount(sid);
-    if (!count || *GetSidSubAuthority(sid, count - 1) >= SECURITY_MANDATORY_HIGH_RID)
-        fail(ERROR_ACCESS_DENIED);
+    if (!count) fail(ERROR_INVALID_SID);
+    const auto integrity = *GetSidSubAuthority(sid, count - 1);
+    if (integrity >= SECURITY_MANDATORY_HIGH_RID) fail(ERROR_ACCESS_DENIED);
+    return integrity;
 }
 PSID user_sid(const Bytes& data) {
     return reinterpret_cast<const TOKEN_USER*>(data.data())->User.Sid;
@@ -135,39 +137,39 @@ void require_peer(HANDLE pipe, HANDLE expected_process, DWORD expected_pid) {
     if (connected != expected_pid || WaitForSingleObject(expected_process, 0) != WAIT_TIMEOUT)
         fail(ERROR_ACCESS_DENIED);
 }
-Handle original_token(HANDLE pipe, HANDLE expected_process, DWORD expected_pid, HANDLE process_user) {
+Handle original_token(HANDLE pipe, HANDLE expected_process, DWORD expected_pid, DWORD expected_session) {
     require_peer(pipe, expected_process, expected_pid);
     Impersonation caller(pipe, true);
     HANDLE borrowed{};
     require(OpenThreadToken(GetCurrentThread(), TOKEN_QUERY | TOKEN_DUPLICATE, TRUE, &borrowed));
     Handle source(borrowed);
-    require_ordinary(source.get());
     if (token_value<SECURITY_IMPERSONATION_LEVEL>(source.get(), TokenImpersonationLevel) < SecurityImpersonation)
         fail(ERROR_BAD_IMPERSONATION_LEVEL);
+    // Query the original process as its own authenticated user. An alternate
+    // UAC administrator need not be allowed to open that user's access token.
+    const auto process_user = process_token(expected_process);
+    if (ordinary_integrity(source.get()) != ordinary_integrity(process_user.get()) ||
+        token_value<DWORD>(source.get(), TokenSessionId) != expected_session ||
+        token_value<DWORD>(process_user.get(), TokenSessionId) != expected_session) fail(ERROR_ACCESS_DENIED);
     const auto user = token_information(source.get(), TokenUser);
-    const auto process_identity = token_information(process_user, TokenUser);
+    const auto process_identity = token_information(process_user.get(), TokenUser);
     const auto a = token_value<TOKEN_STATISTICS>(source.get(), TokenStatistics).AuthenticationId;
-    const auto b = token_value<TOKEN_STATISTICS>(process_user, TokenStatistics).AuthenticationId;
+    const auto b = token_value<TOKEN_STATISTICS>(process_user.get(), TokenStatistics).AuthenticationId;
     if (!EqualSid(user_sid(user), user_sid(process_identity)) || a.LowPart != b.LowPart ||
-        a.HighPart != b.HighPart || token_value<DWORD>(source.get(), TokenSessionId) !=
-            token_value<DWORD>(process_user, TokenSessionId)) fail(ERROR_ACCESS_DENIED);
+        a.HighPart != b.HighPart) fail(ERROR_ACCESS_DENIED);
     HANDLE duplicate{};
     require(DuplicateTokenEx(source.get(), TOKEN_QUERY | TOKEN_IMPERSONATE | TOKEN_DUPLICATE,
                              nullptr, SecurityImpersonation, TokenImpersonation, &duplicate));
     return Handle(duplicate);
 }
 
-Handle create_pipe(const std::wstring& nonce, HANDLE process_user) {
-    const auto identity = token_information(process_user, TokenUser);
-    LPWSTR sid_str{};
-    require(ConvertSidToStringSidW(user_sid(identity), &sid_str));
-    std::unique_ptr<wchar_t, LocalFreeDeleter> sid(sid_str);
-    // Explicit medium label permits the original desktop token to write even
-    // when UAC was approved using different administrator credentials.
-    std::wstring acl = std::wstring(L"D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;") +
-                       sid.get() + L")S:(ML;;NW;;;ME)";
+Handle create_pipe(const std::wstring& nonce) {
+    // Bootstrap access permits only local authenticated client reads and writes.
+    // FILE_GENERIC_WRITE would also grant FILE_CREATE_PIPE_INSTANCE. A peer
+    // must match the held PID and original user token before any response.
+    constexpr wchar_t acl[] = L"D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x12008b;;;AU)S:(ML;;NW;;;ME)";
     PSECURITY_DESCRIPTOR raw{};
-    require(ConvertStringSecurityDescriptorToSecurityDescriptorW(acl.c_str(), SDDL_REVISION_1,
+    require(ConvertStringSecurityDescriptorToSecurityDescriptorW(acl, SDDL_REVISION_1,
                                                                   &raw, nullptr));
     std::unique_ptr<void, LocalFreeDeleter> descriptor(raw);
     SECURITY_ATTRIBUTES sa{sizeof(sa), descriptor.get(), FALSE};
@@ -293,13 +295,18 @@ void append_name(Bytes& buf, const std::wstring& name) {
     const auto bytes = reinterpret_cast<const unsigned char*>(name.data());
     buf.insert(buf.end(), bytes, bytes + name.size() * sizeof(wchar_t));
 }
+void append_journal_cut(Bytes& buf, const marvin_index::Entry& entry) {
+    if (entry.journal_cut < 0 || (entry.journal_id == 0) != (entry.journal_cut == 0))
+        fail(ERROR_INVALID_DATA);
+    append(buf, entry.journal_id);
+    append(buf, entry.journal_cut);
+}
 
 // The reader supplies children only after an unfiltered live listing reaches EOF.
 // Serialize that proof as one bounded frame. A partial group is never published.
 void append_listing(Bytes& buf, size_t offset, const marvin_index::Entry& entry) {
     if (entry.children.empty()) return;
-    if (!entry.directory || entry.empty || entry.children.size() > 64 || entry.journal_cut < 0 ||
-        (entry.journal_id == 0) != (entry.journal_cut == 0)) fail(ERROR_INVALID_DATA);
+    if (!entry.directory || entry.empty || entry.children.size() > 64) fail(ERROR_INVALID_DATA);
     size_t body_size = buf.size() - offset - sizeof(uint32_t) + sizeof(uint64_t) +
                        sizeof(int64_t) + sizeof(uint16_t);
     for (const auto& child : entry.children) {
@@ -311,8 +318,7 @@ void append_listing(Bytes& buf, size_t offset, const marvin_index::Entry& entry)
     }
     if (body_size > 65536) return; // the normal user enumerates this directory instead
     buf[offset + sizeof(uint32_t)] = 'S';
-    append(buf, entry.journal_id);
-    append(buf, entry.journal_cut);
+    append_journal_cut(buf, entry);
     append(buf, static_cast<uint16_t>(entry.children.size()));
     for (const auto& child : entry.children) {
         append_name(buf, child.name);
@@ -448,16 +454,14 @@ int run(int argc, wchar_t** argv) {
     require(ProcessIdToSessionId(GetCurrentProcessId(), &self_session));
     require(ProcessIdToSessionId(pid, &peer_session));
     if (self_session != peer_session) fail(ERROR_ACCESS_DENIED);
-    const auto process_user = process_token(expected.get());
-    require_ordinary(process_user.get());
-    auto pipe = create_pipe(argv[1], process_user.get());
+    auto pipe = create_pipe(argv[1]);
     Channel channel(pipe.get(), expected.get());
     channel.connect();
     require_peer(pipe.get(), expected.get(), pid);
     // Only a successful read establishes the thread token for pipe impersonation.
     // No request-controlled operation other than a bounded byte read happens first.
     const Bytes wire = channel.request();
-    const auto original = original_token(pipe.get(), expected.get(), pid, process_user.get());
+    const auto original = original_token(pipe.get(), expected.get(), pid, peer_session);
     try {
         auto request = decode(wire);
         add_policy(request, original.get(), image);
@@ -478,6 +482,7 @@ int run(int argc, wchar_t** argv) {
             append(frames, static_cast<uint64_t>(entry.logical));
             append(frames, entry.allocated ? static_cast<int64_t>(*entry.allocated) : int64_t{-1});
             append_name(frames, entry.path);
+            if (entry.empty) append_journal_cut(frames, entry);
             append_listing(frames, mark, entry);
             finish_frame(frames, mark);
             // Complete the write while the reader still holds its checked handles.

@@ -85,10 +85,12 @@ def capture(directory):
                   "categories": [{"category": "Архивы", "bytes": 51412586, "count": 120}],
                   "files": [{"path": "reports.zip", "bytes": 51412586}]}, "Неполный индекс"),
                 ("verified-sample", {"state": "partial", "reason": "ranking_changed", "withheld_paths": 2,
+                                     "verified_folders": [{"path": "reports", "bytes": 520, "file_count": 4}],
                                      "files": [{"path": "root.txt", "bytes": 20}] + [
                                          {"path": f"independent-{i}.txt", "bytes": i} for i in range(1, 9)],
                                      "volume_space": disk, "preliminary": sample, "acceleration": {
-                                         "state": "finished", "first_report_seconds": 1.25, "size_seconds": 0}},
+                                         "state": "finished", "first_report_seconds": 1.25,
+                                         "first_folder_seconds": 2.5, "size_seconds": 0}},
                  "Неполный индекс"),
                 ("verified-zero", {"state": "indexing", "stage": "journal",
                                    "acceleration": {"state": "scanning"}, "preliminary": {
@@ -97,6 +99,7 @@ def capture(directory):
                  "Идёт индексация"),
                 ("individual", {"state": "partial", "reason": "ranking_changed", "withheld_paths": 1,
                                 "acceleration": {"state": "declined"},
+                                "verified_folders": [{"path": "archive", "bytes": 0, "file_count": 0}],
                                 "files": [{"path": "visible.txt", "bytes": 42}]}, "Неполный индекс"),
                 ("awaiting", {"state": "indexing", "stage": "enumerate", "acceleration": {"state": "awaiting_uac"}},
                  "Идёт индексация"),
@@ -171,6 +174,11 @@ def capture(directory):
                             if case == "verified-zero":
                                 assert visual_item(window, "indexFolderRankingName").property("text") == "Файлы в корне"
                             else:
+                                checked_folder = visual_item(window, "indexVerifiedFolders")
+                                assert checked_folder.property("heading") == "Проверенные каталоги"
+                                assert visual_item(window, "indexVerifiedFoldersName").property("text") == "reports"
+                                assert visual_item(window, "indexVerifiedFoldersSize").property("text") == "Файлов: 4 · 520 Б"
+                                assert visual_item(window, "indexFolderRankingSize").property("text") == "100 Б"
                                 ranking = visual_item(window, "indexFileRanking")
                                 assert len(ranking.property("entries").toVariant()) == 10
                                 more = visual_item(window, "indexFileRankingMore")
@@ -182,17 +190,23 @@ def capture(directory):
                                 details.setProperty("expanded", True)
                                 first = wait_for(lambda: visual_item(window, "indexTime-0"), "first report duration")
                                 assert first.property("label") == "До первого отчёта" and first.property("value") == "1,25 с"
-                                assert visual_item(window, "indexTime-1").property("value") == "0,00 с"
+                                folder_time = visual_item(window, "indexTime-1")
+                                assert folder_time.property("label") == "До первой полностью проверенной папки"
+                                assert folder_time.property("value") == "2,50 с"
+                                assert visual_item(window, "indexTime-2").property("value") == "0,00 с"
                                 details.setProperty("expanded", False)
                         if case == "partial":
                             assert "обычный индекс" in visual_item(window, "indexFastStatus").property("text")
                         if case == "awaiting":
                             assert "Ожидание подтверждения" in visual_item(window, "indexFastStatus").property("text")
                         if case == "individual":
+                            assert not fields.get("preliminary")
+                            assert visual_item(window, "indexVerifiedFoldersSize").property("text") == "Файлов: 0 · 0 Б"
                             ranking = visual_item(window, "indexFileRanking")
                             assert ranking.property("heading") == "Крупные проверенные файлы"
                             assert visual_item(window, "indexFileRankingName").property("text") == "visible.txt"
                         if fields["state"] == "error":
+                            assert not checked_folder.isVisible()
                             assert "Код 5" in visual_item(window, "indexDiagnosis").property("message")
                         if fields["state"] == "paused":
                             assert visual_item(window, "indexPause").property("text") == "Продолжить"

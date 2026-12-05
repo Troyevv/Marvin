@@ -3077,7 +3077,7 @@
     },
     "system_get_file_index": {
       "name": "system_get_file_index",
-      "description": "Read the cached index for one scope_id from system_list_file_scopes. Requires system_file_metadata.\n        hours is the growth/history lookback (1–720, default 24). The call is read-only and repeatable.\n        data.schema_version=2. Only ready indicates full directory coverage. Paused preserves user intent.\n        Check stage, reason, system_code and retry_at for progress or recovery. updated is the last successful\n        reconciliation in Unix seconds. processed counts visits, file_count and directory_count count names.\n        work contains committed queue sizes, new/changed/unchanged visits and stage times since work.since.\n        Whole-volume scopes may report checkpoint advances and whether the last sample reached the USN tail.\n        Categories count logical bytes per name; physical.bytes counts known allocations once per identity\n        within this scope, physical.unknown counts identities without an allocation reading. Nested scopes overlap.\n        Up to 10 scope-relative paths per ranking (largest files/folders, growth, age-eligible temporary files).\n        Identity and current metadata access are rechecked for ranked names. Withheld rows suppress historical\n        series; a changed current object also suppresses directory, category and scope totals until verified.\n        preliminary is a bounded sample: current logical bytes per verified name, its largest files, and\n        disjoint first-level directory sums within the sample. A dot groups files directly under the scope.\n        An explicitly requested NTFS preview may contribute candidates, always rechecked as the current user.\n        volume_space (used/free/total bytes) is independently measured for a whole Windows volume only\n        with the additional system_inventory grant; otherwise it is null. It is independent of index coverage.\n        Revoked scope or metadata grant: permission_denied. No fresh traversal, file contents, approval or cleanup action.",
+      "description": "Read the cached index for one scope_id from system_list_file_scopes. Requires system_file_metadata.\n        hours is the growth/history lookback (1–720, default 24). The call is read-only and repeatable.\n        data.schema_version=2. Only ready indicates full directory coverage. Paused preserves user intent.\n        Check stage, reason, system_code and retry_at for progress or recovery. updated is the last successful\n        reconciliation in Unix seconds. processed counts visits, file_count and directory_count count names.\n        work contains committed queue sizes, new/changed/unchanged visits and stage times since work.since.\n        Whole-volume scopes may report checkpoint advances and whether the last sample reached the USN tail.\n        Categories count logical bytes per name; physical.bytes counts known allocations once per identity\n        within this scope, physical.unknown counts identities without an allocation reading. Nested scopes overlap.\n        Up to 10 scope-relative paths per ranking (largest files/folders, growth, age-eligible temporary files).\n        Identity and current metadata access are rechecked for ranked names. Withheld rows suppress historical\n        series; a changed current object also suppresses directory, category and scope totals until verified.\n        preliminary is a bounded sample: current logical bytes per verified name, its largest files, and\n        disjoint first-level directory sums within the sample. A dot groups files directly under the scope.\n        An explicitly requested NTFS preview may contribute candidates, always rechecked as the current user.\n        verified_folders contains complete live observations of selected leaf folders with at most 64 regular files.\n        Each item has a scope-relative path, logical bytes and file_count. Empty means no folder was verified.\n        volume_space (used/free/total bytes) is independently measured for a whole Windows volume only\n        with the additional system_inventory grant; otherwise it is null. It is independent of index coverage.\n        Revoked scope or metadata grant: permission_denied. Live listing is bounded and nonrecursive. File contents and cleanup actions are outside this report.",
       "inputSchema": {
         "properties": {
           "scope_id": {
@@ -3179,6 +3179,20 @@
                 "default": null,
                 "description": "From local request through UAC to the first returned report using a revalidated MFT candidate.",
                 "title": "First Report Seconds"
+              },
+              "first_folder_seconds": {
+                "anyOf": [
+                  {
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "From the local request to the first report containing a complete independently rechecked folder selected by the MFT reader.",
+                "title": "First Folder Seconds"
               },
               "enumerate_seconds": {
                 "anyOf": [
@@ -3504,6 +3518,15 @@
                 ],
                 "default": null,
                 "description": "Bounded read-time sample while indexing or partial. Null when no authorized sample is available."
+              },
+              "verified_folders": {
+                "description": "Complete direct listings of accessible leaf directories with up to 64 regular single-link files. Subdirectories, protected members, reparse points, unsupported metadata or incomplete checks exclude the folder. Returned while indexing or partial, independently of the sampled file ranking.",
+                "items": {
+                  "$ref": "#/$defs/VerifiedFolder"
+                },
+                "maxItems": 3,
+                "title": "Verified Folders",
+                "type": "array"
               },
               "volume_space": {
                 "anyOf": [
@@ -3934,6 +3957,36 @@
               "free"
             ],
             "title": "SpaceSample",
+            "type": "object"
+          },
+          "VerifiedFolder": {
+            "additionalProperties": false,
+            "description": "All ordinary files in a small folder observed directly at report time.",
+            "properties": {
+              "path": {
+                "title": "Path",
+                "type": "string"
+              },
+              "bytes": {
+                "description": "Sum of current logical lengths of all observed files in this folder.",
+                "minimum": 0,
+                "title": "Bytes",
+                "type": "integer"
+              },
+              "file_count": {
+                "description": "Number of directly verified regular, single-link files.",
+                "maximum": 64,
+                "minimum": 0,
+                "title": "File Count",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "path",
+              "bytes",
+              "file_count"
+            ],
+            "title": "VerifiedFolder",
             "type": "object"
           },
           "VerifiedSize": {

@@ -7,6 +7,7 @@ from pathlib import Path, PureWindowsPath
 import stat
 import tempfile
 from types import SimpleNamespace
+from time import perf_counter
 import unittest
 from unittest.mock import patch
 
@@ -96,7 +97,7 @@ class PreliminaryIndexReport(unittest.TestCase):
             {"path": str(helper_only.relative_to(self.root)), "_fid": str(helper_only.stat().st_ino), "bytes": 92307},
             {"path": "absent", "_fid": "456", "bytes": 88423},
         ]
-        self.index.accelerator = SimpleNamespace(status=lambda *_: None, candidates=lambda *_: list(rows), published=lambda *_: None)
+        self.index.accelerator = SimpleNamespace(status=lambda *_: None, candidates=lambda *_: list(rows), published=lambda *args, **kw: None, folder_candidates=lambda *_: [])
         evidence = self.read()["preliminary"]
         self.assertEqual((evidence["verified_files"], evidence["logical_bytes"]), (3, 27))
         self.assertEqual(evidence["folders"], [{"path": "ordinary", "bytes": 22}, {"path": "new", "bytes": 5}])
@@ -116,7 +117,7 @@ class PreliminaryIndexReport(unittest.TestCase):
         target.rename(self.root / "held")
         target.write_bytes(b"four")
         rows = [{"path": str(target.relative_to(self.root)), "_fid": str(target.stat().st_ino), "bytes": 19}]
-        self.index.accelerator = SimpleNamespace(status=lambda *_: None, candidates=lambda *_: list(rows), published=lambda *_: None)
+        self.index.accelerator = SimpleNamespace(status=lambda *_: None, candidates=lambda *_: list(rows), published=lambda *args, **kw: None, folder_candidates=lambda *_: [])
         result = self.read()
         self.assertEqual((result["state"], result["reason"]), ("partial", "ranking_changed"))
         self.assertEqual(result["preliminary"]["logical_bytes"], 13)
@@ -243,6 +244,119 @@ class PreliminaryIndexReport(unittest.TestCase):
         self.access.set_grant("system_inventory", False)
         self.assertIsNone(self.index.report(volume_token, 24)["volume_space"])
 
+    def test_full_leaf_totals_can_exceed_the_top_file_sample_without_inventory(self):
+        self.enterContext(patch.object(index_visibility, "time", SimpleNamespace(monotonic=lambda: 0, perf_counter=perf_counter)))
+        self.populate({**{f"photos/{n}.jpg": 9 for n in range(60)}, "other/large": 24})
+        # One new authorized file is present only in the live directory.
+        (self.root / "photos" / "new.bin").write_bytes(b"extra")
+        data = self.read()
+        self.assertEqual(data["verified_folders"], [
+            dict(path="photos", bytes=60 * 9 + 5, file_count=61),
+            dict(path="other", bytes=24, file_count=1),
+        ])
+        self.assertLess(data["preliminary"]["logical_bytes"], data["verified_folders"][0]["bytes"])
+        self.assertIsNone(data["logical_bytes"])
+        self.assertIsNone(data["volume_space"])
+        self.access.set_grant("system_inventory", True)
+        self.assertEqual(self.read()["verified_folders"], data["verified_folders"])
+        self.access.set_grant("system_inventory", False)
+        self.assertEqual(self.read()["verified_folders"], data["verified_folders"])
+
+    def test_one_unreadable_or_private_child_withholds_whole_directory(self):
+        self.enterContext(patch.object(index_visibility, "time", SimpleNamespace(monotonic=lambda: 0, perf_counter=perf_counter)))
+        self.populate({**{f"mixed/visible-{i}": 11 for i in range(37)}, "mixed/small": 2,
+                       "elsewhere/only": 8})
+        self.scope.protected.add(self.root / "mixed" / "small")
+        data = self.read()
+        self.assertEqual(data["verified_folders"], [dict(path="elsewhere", bytes=8, file_count=1)])
+        self.assertIsNone(data["logical_bytes"])
+        self.assertNotIn('"bytes": 409', json.dumps(data))
+        self.assertNotIn(str(Path("mixed") / "small"), json.dumps(data))
+        self.assertGreater(data["preliminary"]["verified_files"], 0)
+
+    @unittest.skipUnless(os.name == "nt", "Requires Windows FILE_READ_ATTRIBUTES ACLs")
+    def test_denied_unranked_file_suppresses_all_folder_bytes_under_standard_token(self):
+        self.enterContext(patch.object(index_visibility, "time", SimpleNamespace(monotonic=lambda: 0, perf_counter=perf_counter)))
+        self.populate({**{f"mixed/visible-{i}": 33 for i in range(40)}, "mixed/small": 3,
+                       "independent/only": 44})
+        with self.deny_listing(self.root / "mixed" / "small"):
+            data = self.read()
+            self.assertEqual(data["verified_folders"], [dict(path="independent", bytes=44, file_count=1)])
+            self.assertIsNone(data["logical_bytes"])
+            self.assertNotIn('"bytes": 1323', json.dumps(data))
+
+    def test_candidate_lookup_stops_in_large_directory_without_scanning_its_names(self):
+        with closing(index_store.open_index(self.index.path)) as db, db:
+            db.execute("INSERT INTO roots(scope,state,mechanism) VALUES(?,'indexing','usn')", (self.token,))
+            for name in ("huge", "small"):
+                db.execute("INSERT INTO nodes(scope,path,parent,fid,directory,bytes) VALUES(?,? ,'.',?,1,0)",
+                           (self.token, name, name))
+            for offset in range(0, 5000, 200):
+                rows = [(str(i), str(i), False, 2, 0, 0, 0, "other", False) for i in range(offset, offset+200)]
+                index_store.update(db, self.token, "huge", rows, 1, False, False)
+            index_store.update(db, self.token, "small", [("one","unique",False,1,0,0,0,"other",False)], 1, False, False)
+            # Interrupt on ~10k VM instructions; walking 5k rows exceeds the cap.
+            db.set_progress_handler(lambda: 1, 10000)
+            candidates = index_store._folder_candidates(db, self.token, [])
+            db.set_progress_handler(None, 0)
+            self.assertEqual([r["path"] for r in candidates], ["small"])
+
+    def test_helper_folder_requires_full_ordinary_listing_without_preliminary_files(self):
+        def directory(name):
+            path = self.root / name
+            path.mkdir()
+            return dict(path=name, _fid=str(path.stat().st_ino), bytes=9876543)
+        measurements = []
+        empty = directory("empty")
+        mixed = directory("mixed")
+        (self.root / "mixed" / "subdirectory").mkdir()
+        full = directory("full")
+        for i in range(65):
+            (self.root / "full" / str(i)).write_bytes(b"a")
+        self.index.accelerator = SimpleNamespace(status=lambda *_: None,
+            candidates=lambda *_: [], folder_candidates=lambda *_: [empty, mixed, full],
+            published=lambda *args, **kw: measurements.append(kw))
+        data = self.read()
+        self.assertIsNone(data["preliminary"])
+        self.assertEqual(data["verified_folders"], [dict(path="empty", bytes=0, file_count=0)])
+        self.assertNotIn("9876543", json.dumps(data))
+        self.assertEqual(measurements[-1]["folder_paths"], {"empty"})
+        self.assertGreaterEqual(measurements[-1]["aggregate_seconds"], 0)
+        empty["_fid"] = "other_identity"
+        self.assertFalse(self.read()["verified_folders"])
+
+    def test_verified_folder_ignores_hardlinked_files_and_rejects_incomplete_or_churning_listing(self):
+        self.populate({"stable/a": 5, "linked/a": 22})
+        os.link(self.root / "linked" / "a", self.root / "outside")
+        self.assertEqual(self.read()["verified_folders"], [dict(path="stable", bytes=5, file_count=1)])
+        if os.name != "nt":
+            link = self.root / "stable" / "link"
+            link.symlink_to(self.root / "elsewhere")
+            self.assertFalse(self.read()["verified_folders"])
+            link.unlink()
+        read = index_visibility._check_metadata
+        def add_name(path, directory, **kw):
+            value = read(path, directory, **kw)
+            if kw.get("simple_file") and path.name == "a" and path.parent.name == "stable":
+                (path.parent / "arrived").touch()
+                # Make the change visible even to filesystems with coarse mtimes.
+                os.utime(path.parent, (1110000000, 1110000000))
+            return value
+        with patch.object(index_visibility, "_check_metadata", side_effect=add_name):
+            self.assertFalse(self.read()["verified_folders"])
+        with patch.object(index_visibility, "_verify_leaf_folder", side_effect=AssertionError("over budget")):
+            rows, _ = index_visibility._verified_directories(self.scope, self.token, self.root, [],
+                                                              [dict(path="stable", _fid="0")], 0, {"aggregate_seconds": 0.0}, set())
+            self.assertEqual(rows, [])
+
+    def test_ready_and_pause_keep_their_existing_coverage(self):
+        self.populate({"small/a": 8}, state="ready")
+        with patch.object(index_visibility, "_verify_leaf_folder", side_effect=AssertionError("unexpected listing")):
+            self.assertFalse(self.read()["verified_folders"])
+            with closing(index_store.open_index(self.index.path)) as db, db:
+                db.execute("UPDATE roots SET state='paused',paused=1")
+            self.assertFalse(self.read()["verified_folders"])
+
     def test_candidates_are_bounded_and_revocation_during_read_blocks_response(self):
         self.populate({f"file-{i:03}": i for i in range(100)})
         evidence = self.read()["preliminary"]
@@ -251,10 +365,10 @@ class PreliminaryIndexReport(unittest.TestCase):
         self.assertEqual(evidence["files"][0]["bytes"], 99)
         read = index_visibility._check_metadata
 
-        def revoke_at_first_file(path, directory):
+        def revoke_at_first_file(path, directory, **kw):
             if not directory:
                 self.access.set_grant("system_file_metadata", False)
-            return read(path, directory)
+            return read(path, directory, **kw)
 
         with patch.object(index_visibility, "_check_metadata", side_effect=revoke_at_first_file):
             with self.assertRaisesRegex(ValueError, "permission_denied"):

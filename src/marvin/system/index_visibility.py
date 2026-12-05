@@ -1,7 +1,7 @@
 """Check current metadata access for the bounded set of names in a ranked report."""
 
 from collections import Counter
-from itertools import islice
+from itertools import islice, zip_longest
 import os
 import shutil
 from pathlib import Path
@@ -100,11 +100,98 @@ def _sample_page(indexed, accelerated):
         yield path, group, indexed.get(path), accelerated.get(path)
 
 
-def redact_unreadable_paths(grants, token, result, accelerated=(), *, verified_hints=None):
+def _verify_leaf_folder(grants, token, root, relative, expected, prior, deadline, timing):
+    """One bounded direct LIST. A partial or mixed directory never has a total."""
+    with grants.pinned_listing(relative, token) as (folder, _):
+        for ancestor in reversed(folder.parents):
+            if ancestor.is_relative_to(root):
+                _check_metadata(ancestor, True)
+        if _check_metadata(folder, True)[0] != expected:
+            raise ValueError("stale_target")
+        before = folder.stat(follow_symlinks=False)
+        remaining = dict(prior)
+        # Prove the name list fits before opening up to 64 attribute handles.
+        # This makes an obsolete suggestion for an enormous folder a cheap miss.
+        paths = []
+        with os.scandir(folder) as listing:
+            for entry in listing:
+                if time.monotonic() >= deadline or len(paths) >= 64:
+                    return None
+                path = grants.path(str(Path(relative) / entry.name), token)
+                if entry.is_dir(follow_symlinks=False) or entry.is_symlink():
+                    if entry.name in remaining:
+                        raise ValueError("stale_target")
+                    return None
+                paths.append(path)
+        lengths = []
+        identities = set()
+        for path in paths:
+            if time.monotonic() >= deadline:
+                return None
+            fid, logical = _check_metadata(path, False, simple_file=True)
+            if remaining.pop(path.name, fid) != fid:
+                raise ValueError("stale_target")
+            if not fid or fid in identities:
+                return None
+            identities.add(fid)
+            lengths.append(logical)
+        if remaining:
+            raise ValueError("stale_target")
+        after = folder.stat(follow_symlinks=False)
+        # Discard a measurement whose directory membership may have changed.
+        if ((before.st_dev, before.st_ino, before.st_mtime_ns, before.st_ctime_ns) !=
+                (after.st_dev, after.st_ino, after.st_mtime_ns, after.st_ctime_ns)
+                or time.monotonic() >= deadline):
+            return None
+        started = time.perf_counter()
+        verified = dict(path=relative, bytes=sum(lengths), file_count=len(paths))
+        timing["aggregate_seconds"] += time.perf_counter() - started
+        return verified
+
+
+def _verified_directories(grants, token, root, indexed, accelerated, deadline, timing, verified_hints):
+    # Interleave sources so a stale leading cluster cannot use every attempt.
+    hints = {row["path"].replace("/", os.sep).replace("\\", os.sep): row["_fid"]
+             for row in islice(accelerated, 16)}
+    cached = {row["path"]: row for row in indexed}
+    suggestions = {}
+    for pair in zip_longest(cached, hints):
+        for path in pair:
+            if path and path != ".":
+                suggestions[path] = cached[path]["_fid"] if path in cached else hints[path]
+    verified = []
+    changed = False
+    for path, expected in islice(suggestions.items(), 3):
+        if time.monotonic() >= deadline:
+            break
+        try:
+            value = _verify_leaf_folder(grants, token, root, path, expected,
+                                        cached.get(path, {}).get("_members", {}), deadline, timing)
+        except (OSError, ValueError):
+            changed |= path in cached
+            continue
+        if value is not None:
+            verified.append(value)
+            if hints.get(path) == expected and verified_hints is not None:
+                verified_hints.add(path)
+            indexed_size = cached.get(path, {}).get("bytes")
+            changed |= indexed_size is not None and indexed_size != value["bytes"]
+    started = time.perf_counter()
+    verified.sort(key=lambda x: (-x["bytes"], x["path"]))
+    timing["aggregate_seconds"] += time.perf_counter() - started
+    return verified, changed
+
+
+def redact_unreadable_paths(grants, token, result, accelerated=(), *, verified_hints=None,
+                            folder_hints=(), verified_folder_hints=None, timing=None):
     """Withhold cached names that are no longer visible under the selected scope."""
     root, _ = grants.current(token)
     checked = {}
+    if timing is None:
+        timing = {}
+    timing["aggregate_seconds"] = 0.0
     candidates = result.pop("_candidates", [])
+    indexed_folders = result.pop("_folder_candidates", [])
 
     def visibility(relative, directory):
         key = (relative, directory)
@@ -152,10 +239,10 @@ def redact_unreadable_paths(grants, token, result, accelerated=(), *, verified_h
         # No persisted sizes, allocation or folder aggregates enter the sample.
         # The bounded SQL page and time budget keep a report independent of disk size.
         deadline = time.monotonic() + 0.2
-        files = []
-        groups = Counter()
+        sample_deadline = deadline - 0.08 if indexed_folders or folder_hints else deadline
+        observations = []
         for relative, group, cached, hint in _sample_page(candidates, accelerated):
-            if time.monotonic() >= deadline and (relative, False) not in checked:
+            if time.monotonic() >= sample_deadline and (relative, False) not in checked:
                 continue
             access, current_id, size = visibility(relative, False)
             matches_cache = cached is not None and current_id == cached["_fid"] and access == "visible"
@@ -166,14 +253,26 @@ def redact_unreadable_paths(grants, token, result, accelerated=(), *, verified_h
                 continue
             if matches_hint and verified_hints is not None:
                 verified_hints.add(relative)
-            groups[group] += size
-            files.append(dict(path=relative, bytes=size))
-        if files:
+            observations.append((relative, group, size))
+        if observations:
+            started = time.perf_counter()
+            groups = Counter()
+            files = []
+            for relative, group, size in observations:
+                groups[group] += size
+                files.append(dict(path=relative, bytes=size))
             result["preliminary"] = dict(
                 coverage="verified_sample", verified_files=len(files), logical_bytes=sum(groups.values()),
                 files=sorted(files, key=lambda item: (-item["bytes"], item["path"]))[:10],
                 folders=[dict(path=path, bytes=size) for path, size in sorted(groups.items(), key=lambda item: (-item[1], item[0]))],
             )
+            timing["aggregate_seconds"] += time.perf_counter() - started
+
+        folders, changed = _verified_directories(grants, token, root, indexed_folders, folder_hints,
+                                                deadline, timing, verified_folder_hints)
+        if folders:
+            result["verified_folders"] = folders
+        hide_totals |= changed
 
     result["withheld_paths"] = withheld
     if withheld or hide_totals:

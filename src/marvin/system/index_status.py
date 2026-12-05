@@ -23,6 +23,13 @@ class VerifiedSize(Model):
     bytes: int = Field(ge=0, description="Verified logical length, or a sum over verified names in this group.")
 
 
+class VerifiedFolder(Model):
+    """All ordinary files in a small folder observed directly at report time."""
+    path: str
+    bytes: int = Field(ge=0, description="Sum of current logical lengths of all observed files in this folder.")
+    file_count: int = Field(ge=0, le=64, description="Number of directly verified regular, single-link files.")
+
+
 class PreliminaryReport(Model):
     """Independently authorized files from a bounded candidate sample, counted per name."""
 
@@ -104,6 +111,7 @@ class IndexAnalytics(Model):
     withheld_paths: int = Field(0, ge=0, description="Ranking rows suppressed because metadata access could not be confirmed at read time.")
     acceleration: IndexAccelerationStatus | None = Field(None, description="Availability and timings of the explicitly requested NTFS accelerator for this authorized volume.")
     preliminary: PreliminaryReport | None = Field(None, description="Bounded read-time sample while indexing or partial. Null when no authorized sample is available.")
+    verified_folders: list[VerifiedFolder] = Field(default_factory=list, max_length=3, description="Complete direct listings of accessible leaf directories with up to 64 regular single-link files. Subdirectories, protected members, reparse points, unsupported metadata or incomplete checks exclude the folder. Returned while indexing or partial, independently of the sampled file ranking.")
     volume_space: VolumeSpace | None = Field(None, description="Current whole-volume occupancy in bytes. Requires both metadata and inventory grants. Null for directory scopes.")
     physical: Space | None = None
     categories: list[Category] = Field(default_factory=list)
