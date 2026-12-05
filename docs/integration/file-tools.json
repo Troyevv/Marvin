@@ -2,7 +2,7 @@
   "tools": {
     "system_scan_disk": {
       "name": "system_scan_disk",
-      "description": "Queue a logical-byte scan beneath the locally selected folder or drive. Paths are relative.\n        Poll marvin_get_task, cancel with marvin_cancel_task. Use task_id as scan_id in system_find_files.",
+      "description": "Compatibility name for immediate on-demand native analysis. Requires jobs and the separate\n        system_file_analysis permission. No per-call dialog with an effective grant.\n        Use task_id as request_id in system_get_file_analysis or scan_id in system_find_files.",
       "inputSchema": {
         "properties": {
           "idempotency_key": {
@@ -162,13 +162,15 @@
         "type": "object"
       },
       "annotations": {
-        "readOnlyHint": true,
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
         "openWorldHint": false
       }
     },
     "system_find_files": {
       "name": "system_find_files",
-      "description": "Page the four retained scan results, largest first. Shows logical distribution, exclusions,\n        partial coverage and provider-attributed cleanup candidates. During traversal progress_entries counts inspected names.",
+      "description": "Compatibility name for the v3 session RAM file page. No retained disk index.\n        Use the returned revision for subsequent offsets; a changed revision requires restarting at zero.\n        Includes the complete available tree summary, coverage and bounded largest-first rows.",
       "inputSchema": {
         "properties": {
           "scan_id": {
@@ -220,6 +222,13 @@
             ],
             "default": null,
             "title": "Scope Id"
+          },
+          "revision": {
+            "default": 0,
+            "maximum": 9223372036854775807,
+            "minimum": 0,
+            "title": "Revision",
+            "type": "integer"
           }
         },
         "required": [
@@ -231,18 +240,244 @@
       },
       "outputSchema": {
         "$defs": {
-          "Entry": {
+          "AnalysisEntry": {
             "additionalProperties": false,
             "properties": {
+              "node_id": {
+                "title": "Node Id",
+                "type": "integer"
+              },
+              "parent_id": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Parent Id"
+              },
+              "file_id": {
+                "title": "File Id",
+                "type": "string"
+              },
               "path": {
                 "title": "Path",
                 "type": "string"
               },
-              "bytes": {
-                "title": "Bytes",
+              "directory": {
+                "title": "Directory",
+                "type": "boolean"
+              },
+              "complete": {
+                "title": "Complete",
+                "type": "boolean"
+              },
+              "partial": {
+                "title": "Partial",
+                "type": "boolean"
+              },
+              "temporary_candidate": {
+                "title": "Temporary Candidate",
+                "type": "boolean"
+              },
+              "logical_bytes": {
+                "title": "Logical Bytes",
                 "type": "integer"
               },
-              "provider": {
+              "allocated_bytes": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Allocated Bytes"
+              },
+              "file_count": {
+                "title": "File Count",
+                "type": "integer"
+              },
+              "directory_count": {
+                "title": "Directory Count",
+                "type": "integer"
+              },
+              "modified_ns": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Modified Ns"
+              },
+              "created_ns": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Created Ns"
+              },
+              "category": {
+                "title": "Category",
+                "type": "string"
+              },
+              "error": {
+                "title": "Error",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "node_id",
+              "parent_id",
+              "file_id",
+              "path",
+              "directory",
+              "complete",
+              "partial",
+              "temporary_candidate",
+              "logical_bytes",
+              "allocated_bytes",
+              "file_count",
+              "directory_count",
+              "modified_ns",
+              "created_ns",
+              "category",
+              "error"
+            ],
+            "title": "AnalysisEntry",
+            "type": "object"
+          },
+          "AnalysisSummary": {
+            "additionalProperties": false,
+            "properties": {
+              "revision": {
+                "title": "Revision",
+                "type": "integer"
+              },
+              "node_id": {
+                "title": "Node Id",
+                "type": "integer"
+              },
+              "logical_bytes": {
+                "title": "Logical Bytes",
+                "type": "integer"
+              },
+              "allocated_bytes": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Allocated Bytes"
+              },
+              "file_count": {
+                "title": "File Count",
+                "type": "integer"
+              },
+              "directory_count": {
+                "title": "Directory Count",
+                "type": "integer"
+              },
+              "error": {
+                "title": "Error",
+                "type": "integer"
+              },
+              "complete": {
+                "title": "Complete",
+                "type": "boolean"
+              },
+              "partial": {
+                "title": "Partial",
+                "type": "boolean"
+              },
+              "category_bytes": {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "title": "Category Bytes",
+                "type": "object"
+              },
+              "category_files": {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "title": "Category Files",
+                "type": "object"
+              },
+              "size_model": {
+                "const": "logical_per_entry",
+                "title": "Size Model",
+                "type": "string"
+              },
+              "allocation_model": {
+                "const": "per_entry",
+                "title": "Allocation Model",
+                "type": "string"
+              },
+              "allocated_unique_bytes": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Allocated Unique Bytes"
+              },
+              "allocated_unknown_files": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Allocated Unknown Files"
+              }
+            },
+            "required": [
+              "revision",
+              "node_id",
+              "logical_bytes",
+              "allocated_bytes",
+              "file_count",
+              "directory_count",
+              "error",
+              "complete",
+              "partial",
+              "category_bytes",
+              "category_files",
+              "size_model",
+              "allocation_model",
+              "allocated_unique_bytes",
+              "allocated_unknown_files"
+            ],
+            "title": "AnalysisSummary",
+            "type": "object"
+          },
+          "AnalysisView": {
+            "additionalProperties": false,
+            "properties": {
+              "request_id": {
+                "title": "Request Id",
+                "type": "string"
+              },
+              "snapshot_id": {
                 "anyOf": [
                   {
                     "type": "string"
@@ -251,7 +486,20 @@
                     "type": "null"
                   }
                 ],
-                "title": "Provider"
+                "default": null,
+                "title": "Snapshot Id"
+              },
+              "state": {
+                "title": "State",
+                "type": "string"
+              },
+              "scope_id": {
+                "title": "Scope Id",
+                "type": "string"
+              },
+              "directory": {
+                "title": "Directory",
+                "type": "string"
               },
               "reason": {
                 "anyOf": [
@@ -262,29 +510,187 @@
                     "type": "null"
                   }
                 ],
+                "default": null,
                 "title": "Reason"
               },
-              "method": {
+              "schema_version": {
+                "const": 3,
+                "default": 3,
+                "title": "Schema Version",
+                "type": "integer"
+              },
+              "created_at": {
                 "anyOf": [
                   {
-                    "const": "delete",
-                    "type": "string"
+                    "type": "number"
                   },
                   {
                     "type": "null"
                   }
                 ],
-                "title": "Method"
+                "default": null,
+                "title": "Created At"
+              },
+              "completed_at": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Completed At"
+              },
+              "revision": {
+                "default": 0,
+                "title": "Revision",
+                "type": "integer"
+              },
+              "fresh": {
+                "default": false,
+                "title": "Fresh",
+                "type": "boolean"
+              },
+              "visibility": {
+                "default": "unverified",
+                "enum": [
+                  "verified",
+                  "partial",
+                  "unverified"
+                ],
+                "title": "Visibility",
+                "type": "string"
+              },
+              "progress": {
+                "anyOf": [
+                  {
+                    "additionalProperties": {
+                      "anyOf": [
+                        {
+                          "type": "integer"
+                        },
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Progress"
+              },
+              "coverage": {
+                "anyOf": [
+                  {
+                    "additionalProperties": {
+                      "type": "integer"
+                    },
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Coverage"
+              },
+              "memory": {
+                "anyOf": [
+                  {
+                    "additionalProperties": {
+                      "type": "integer"
+                    },
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Memory"
+              },
+              "timings": {
+                "anyOf": [
+                  {
+                    "additionalProperties": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Timings"
+              },
+              "summary": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/AnalysisSummary"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "items": {
+                "items": {
+                  "$ref": "#/$defs/AnalysisEntry"
+                },
+                "title": "Items",
+                "type": "array"
+              },
+              "next_offset": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Next Offset"
+              },
+              "total_matches": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Total Matches"
               }
             },
             "required": [
-              "path",
-              "bytes",
-              "provider",
-              "reason",
-              "method"
+              "request_id",
+              "state",
+              "scope_id",
+              "directory",
+              "items",
+              "next_offset"
             ],
-            "title": "Entry",
+            "title": "AnalysisView",
             "type": "object"
           },
           "Metadata": {
@@ -357,146 +763,6 @@
             ],
             "title": "Metadata",
             "type": "object"
-          },
-          "Page": {
-            "additionalProperties": false,
-            "properties": {
-              "summary": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/Summary"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "items": {
-                "items": {
-                  "$ref": "#/$defs/Entry"
-                },
-                "title": "Items",
-                "type": "array"
-              },
-              "next_offset": {
-                "anyOf": [
-                  {
-                    "type": "integer"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "title": "Next Offset"
-              },
-              "progress_entries": {
-                "anyOf": [
-                  {
-                    "type": "integer"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "title": "Progress Entries"
-              }
-            },
-            "required": [
-              "summary",
-              "items",
-              "next_offset"
-            ],
-            "title": "Page",
-            "type": "object"
-          },
-          "Skip": {
-            "additionalProperties": false,
-            "properties": {
-              "path": {
-                "title": "Path",
-                "type": "string"
-              },
-              "reason": {
-                "title": "Reason",
-                "type": "string"
-              }
-            },
-            "required": [
-              "path",
-              "reason"
-            ],
-            "title": "Skip",
-            "type": "object"
-          },
-          "Summary": {
-            "additionalProperties": false,
-            "properties": {
-              "directory": {
-                "title": "Directory",
-                "type": "string"
-              },
-              "entries": {
-                "title": "Entries",
-                "type": "integer"
-              },
-              "directories": {
-                "title": "Directories",
-                "type": "integer"
-              },
-              "logical_bytes": {
-                "title": "Logical Bytes",
-                "type": "integer"
-              },
-              "observed_entries": {
-                "title": "Observed Entries",
-                "type": "integer"
-              },
-              "size_model": {
-                "const": "logical_per_entry",
-                "title": "Size Model",
-                "type": "string"
-              },
-              "skipped": {
-                "additionalProperties": {
-                  "type": "integer"
-                },
-                "title": "Skipped",
-                "type": "object"
-              },
-              "examples": {
-                "items": {
-                  "$ref": "#/$defs/Skip"
-                },
-                "title": "Examples",
-                "type": "array"
-              },
-              "partial": {
-                "title": "Partial",
-                "type": "boolean"
-              },
-              "groups": {
-                "additionalProperties": {
-                  "type": "integer"
-                },
-                "title": "Groups",
-                "type": "object"
-              }
-            },
-            "required": [
-              "directory",
-              "entries",
-              "directories",
-              "logical_bytes",
-              "observed_entries",
-              "size_model",
-              "skipped",
-              "examples",
-              "partial",
-              "groups"
-            ],
-            "title": "Summary",
-            "type": "object"
           }
         },
         "properties": {
@@ -517,7 +783,7 @@
             "type": "string"
           },
           "data": {
-            "$ref": "#/$defs/Page"
+            "$ref": "#/$defs/AnalysisView"
           },
           "meta": {
             "$ref": "#/$defs/Metadata"
@@ -532,7 +798,7 @@
           "data",
           "meta"
         ],
-        "title": "Result[Page]",
+        "title": "Result[AnalysisView]",
         "type": "object"
       },
       "annotations": {
@@ -7471,6 +7737,1434 @@
         "readOnlyHint": true,
         "openWorldHint": false
       }
+    },
+    "system_request_file_analysis": {
+      "name": "system_request_file_analysis",
+      "description": "Request a complete ordinary-token native RAM analysis of an approved folder/drive.\n        Immediate admission requires system_file_analysis in addition to metadata and jobs;\n        an effective standing grant requires no separate confirmation. when_idle waits for local\n        inactivity, no fullscreen app and acceptable load. Client assertions of user origin are\n        not accepted. Related requests reuse one traversal/current snapshot; refresh starts a new\n        scan only when no covering traversal is active. Results expire with the Marvin session.\n        Read progress/results with system_get_file_analysis; cancel with system_cancel_file_analysis.\n        This grants no permission to read content or change files.",
+      "inputSchema": {
+        "properties": {
+          "idempotency_key": {
+            "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+            "title": "Idempotency Key",
+            "type": "string"
+          },
+          "scope_id": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{32}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Scope Id"
+          },
+          "directory": {
+            "default": ".",
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Directory",
+            "type": "string"
+          },
+          "admission": {
+            "default": "immediate",
+            "enum": [
+              "immediate",
+              "when_idle"
+            ],
+            "title": "Admission",
+            "type": "string"
+          },
+          "refresh": {
+            "default": false,
+            "title": "Refresh",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "idempotency_key"
+        ],
+        "title": "system_request_file_analysisArguments",
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$defs": {
+          "AnalysisReceipt": {
+            "additionalProperties": false,
+            "properties": {
+              "request_id": {
+                "title": "Request Id",
+                "type": "string"
+              },
+              "snapshot_id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Snapshot Id"
+              },
+              "state": {
+                "title": "State",
+                "type": "string"
+              },
+              "scope_id": {
+                "title": "Scope Id",
+                "type": "string"
+              },
+              "directory": {
+                "title": "Directory",
+                "type": "string"
+              },
+              "reason": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Reason"
+              }
+            },
+            "required": [
+              "request_id",
+              "state",
+              "scope_id",
+              "directory"
+            ],
+            "title": "AnalysisReceipt",
+            "type": "object"
+          },
+          "Metadata": {
+            "properties": {
+              "source": {
+                "title": "Source",
+                "type": "string"
+              },
+              "source_time": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Source Time"
+              },
+              "observed_at": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Observed At"
+              },
+              "generated_at": {
+                "title": "Generated At",
+                "type": "string"
+              },
+              "revision": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Revision"
+              },
+              "completeness": {
+                "enum": [
+                  "complete",
+                  "partial"
+                ],
+                "title": "Completeness",
+                "type": "string"
+              },
+              "limitations": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Limitations",
+                "type": "array"
+              }
+            },
+            "required": [
+              "source",
+              "source_time",
+              "observed_at",
+              "generated_at",
+              "revision",
+              "completeness",
+              "limitations"
+            ],
+            "title": "Metadata",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "schema_version": {
+            "const": "1",
+            "default": "1",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "status": {
+            "const": "ok",
+            "default": "ok",
+            "title": "Status",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/$defs/AnalysisReceipt"
+          },
+          "meta": {
+            "$ref": "#/$defs/Metadata"
+          },
+          "error": {
+            "default": null,
+            "title": "Error",
+            "type": "null"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Result[AnalysisReceipt]",
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    "system_get_file_analysis": {
+      "name": "system_get_file_analysis",
+      "description": "Read a bounded v3 page and native subtree summary from the shared session snapshot.\n        This never starts a scan. Drill down with a relative directory under the request root.\n        Partial results include all observed entries, not a sampled ten-file substitute.\n        Logical sizes count names; allocated_bytes also counts names, while root\n        allocated_unique_bytes deduplicates hard links. Unknown allocation is null.\n        During traversal total_entries is null: there is no invented percentage.\n        Use revision from this page for offset>0; on snapshot_revision_changed restart at zero.\n        Times are source observations, not the time of this read. Freshness notifications never\n        rescan or synchronize the tree. Revoked access withholds affected records/aggregates.",
+      "inputSchema": {
+        "properties": {
+          "request_id": {
+            "pattern": "^[0-9a-f]{32}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "scope_id": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{32}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Scope Id"
+          },
+          "directory": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Directory"
+          },
+          "view": {
+            "default": "directories",
+            "enum": [
+              "children",
+              "directories",
+              "files"
+            ],
+            "title": "View",
+            "type": "string"
+          },
+          "revision": {
+            "default": 0,
+            "maximum": 9223372036854775807,
+            "minimum": 0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "offset": {
+            "default": 0,
+            "maximum": 9223372036854775807,
+            "minimum": 0,
+            "title": "Offset",
+            "type": "integer"
+          },
+          "limit": {
+            "default": 50,
+            "maximum": 100,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "name_contains": {
+            "default": "",
+            "maxLength": 128,
+            "title": "Name Contains",
+            "type": "string"
+          },
+          "min_bytes": {
+            "default": 0,
+            "maximum": 9223372036854775807,
+            "minimum": 0,
+            "title": "Min Bytes",
+            "type": "integer"
+          },
+          "candidates_only": {
+            "default": false,
+            "title": "Candidates Only",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "request_id"
+        ],
+        "title": "system_get_file_analysisArguments",
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$defs": {
+          "AnalysisEntry": {
+            "additionalProperties": false,
+            "properties": {
+              "node_id": {
+                "title": "Node Id",
+                "type": "integer"
+              },
+              "parent_id": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Parent Id"
+              },
+              "file_id": {
+                "title": "File Id",
+                "type": "string"
+              },
+              "path": {
+                "title": "Path",
+                "type": "string"
+              },
+              "directory": {
+                "title": "Directory",
+                "type": "boolean"
+              },
+              "complete": {
+                "title": "Complete",
+                "type": "boolean"
+              },
+              "partial": {
+                "title": "Partial",
+                "type": "boolean"
+              },
+              "temporary_candidate": {
+                "title": "Temporary Candidate",
+                "type": "boolean"
+              },
+              "logical_bytes": {
+                "title": "Logical Bytes",
+                "type": "integer"
+              },
+              "allocated_bytes": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Allocated Bytes"
+              },
+              "file_count": {
+                "title": "File Count",
+                "type": "integer"
+              },
+              "directory_count": {
+                "title": "Directory Count",
+                "type": "integer"
+              },
+              "modified_ns": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Modified Ns"
+              },
+              "created_ns": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Created Ns"
+              },
+              "category": {
+                "title": "Category",
+                "type": "string"
+              },
+              "error": {
+                "title": "Error",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "node_id",
+              "parent_id",
+              "file_id",
+              "path",
+              "directory",
+              "complete",
+              "partial",
+              "temporary_candidate",
+              "logical_bytes",
+              "allocated_bytes",
+              "file_count",
+              "directory_count",
+              "modified_ns",
+              "created_ns",
+              "category",
+              "error"
+            ],
+            "title": "AnalysisEntry",
+            "type": "object"
+          },
+          "AnalysisSummary": {
+            "additionalProperties": false,
+            "properties": {
+              "revision": {
+                "title": "Revision",
+                "type": "integer"
+              },
+              "node_id": {
+                "title": "Node Id",
+                "type": "integer"
+              },
+              "logical_bytes": {
+                "title": "Logical Bytes",
+                "type": "integer"
+              },
+              "allocated_bytes": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Allocated Bytes"
+              },
+              "file_count": {
+                "title": "File Count",
+                "type": "integer"
+              },
+              "directory_count": {
+                "title": "Directory Count",
+                "type": "integer"
+              },
+              "error": {
+                "title": "Error",
+                "type": "integer"
+              },
+              "complete": {
+                "title": "Complete",
+                "type": "boolean"
+              },
+              "partial": {
+                "title": "Partial",
+                "type": "boolean"
+              },
+              "category_bytes": {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "title": "Category Bytes",
+                "type": "object"
+              },
+              "category_files": {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "title": "Category Files",
+                "type": "object"
+              },
+              "size_model": {
+                "const": "logical_per_entry",
+                "title": "Size Model",
+                "type": "string"
+              },
+              "allocation_model": {
+                "const": "per_entry",
+                "title": "Allocation Model",
+                "type": "string"
+              },
+              "allocated_unique_bytes": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Allocated Unique Bytes"
+              },
+              "allocated_unknown_files": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Allocated Unknown Files"
+              }
+            },
+            "required": [
+              "revision",
+              "node_id",
+              "logical_bytes",
+              "allocated_bytes",
+              "file_count",
+              "directory_count",
+              "error",
+              "complete",
+              "partial",
+              "category_bytes",
+              "category_files",
+              "size_model",
+              "allocation_model",
+              "allocated_unique_bytes",
+              "allocated_unknown_files"
+            ],
+            "title": "AnalysisSummary",
+            "type": "object"
+          },
+          "AnalysisView": {
+            "additionalProperties": false,
+            "properties": {
+              "request_id": {
+                "title": "Request Id",
+                "type": "string"
+              },
+              "snapshot_id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Snapshot Id"
+              },
+              "state": {
+                "title": "State",
+                "type": "string"
+              },
+              "scope_id": {
+                "title": "Scope Id",
+                "type": "string"
+              },
+              "directory": {
+                "title": "Directory",
+                "type": "string"
+              },
+              "reason": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Reason"
+              },
+              "schema_version": {
+                "const": 3,
+                "default": 3,
+                "title": "Schema Version",
+                "type": "integer"
+              },
+              "created_at": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Created At"
+              },
+              "completed_at": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Completed At"
+              },
+              "revision": {
+                "default": 0,
+                "title": "Revision",
+                "type": "integer"
+              },
+              "fresh": {
+                "default": false,
+                "title": "Fresh",
+                "type": "boolean"
+              },
+              "visibility": {
+                "default": "unverified",
+                "enum": [
+                  "verified",
+                  "partial",
+                  "unverified"
+                ],
+                "title": "Visibility",
+                "type": "string"
+              },
+              "progress": {
+                "anyOf": [
+                  {
+                    "additionalProperties": {
+                      "anyOf": [
+                        {
+                          "type": "integer"
+                        },
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Progress"
+              },
+              "coverage": {
+                "anyOf": [
+                  {
+                    "additionalProperties": {
+                      "type": "integer"
+                    },
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Coverage"
+              },
+              "memory": {
+                "anyOf": [
+                  {
+                    "additionalProperties": {
+                      "type": "integer"
+                    },
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Memory"
+              },
+              "timings": {
+                "anyOf": [
+                  {
+                    "additionalProperties": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Timings"
+              },
+              "summary": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/AnalysisSummary"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "items": {
+                "items": {
+                  "$ref": "#/$defs/AnalysisEntry"
+                },
+                "title": "Items",
+                "type": "array"
+              },
+              "next_offset": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Next Offset"
+              },
+              "total_matches": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Total Matches"
+              }
+            },
+            "required": [
+              "request_id",
+              "state",
+              "scope_id",
+              "directory",
+              "items",
+              "next_offset"
+            ],
+            "title": "AnalysisView",
+            "type": "object"
+          },
+          "Metadata": {
+            "properties": {
+              "source": {
+                "title": "Source",
+                "type": "string"
+              },
+              "source_time": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Source Time"
+              },
+              "observed_at": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Observed At"
+              },
+              "generated_at": {
+                "title": "Generated At",
+                "type": "string"
+              },
+              "revision": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Revision"
+              },
+              "completeness": {
+                "enum": [
+                  "complete",
+                  "partial"
+                ],
+                "title": "Completeness",
+                "type": "string"
+              },
+              "limitations": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Limitations",
+                "type": "array"
+              }
+            },
+            "required": [
+              "source",
+              "source_time",
+              "observed_at",
+              "generated_at",
+              "revision",
+              "completeness",
+              "limitations"
+            ],
+            "title": "Metadata",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "schema_version": {
+            "const": "1",
+            "default": "1",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "status": {
+            "const": "ok",
+            "default": "ok",
+            "title": "Status",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/$defs/AnalysisView"
+          },
+          "meta": {
+            "$ref": "#/$defs/Metadata"
+          },
+          "error": {
+            "default": null,
+            "title": "Error",
+            "type": "null"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Result[AnalysisView]",
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    "system_cancel_file_analysis": {
+      "name": "system_cancel_file_analysis",
+      "description": "Cancel the shared traversal and its related requests. Already observed data remains\n        available as partial until explicitly released or evicted. Does not change files.",
+      "inputSchema": {
+        "properties": {
+          "request_id": {
+            "pattern": "^[0-9a-f]{32}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "scope_id": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{32}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Scope Id"
+          }
+        },
+        "required": [
+          "request_id"
+        ],
+        "title": "system_cancel_file_analysisArguments",
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$defs": {
+          "AnalysisReceipt": {
+            "additionalProperties": false,
+            "properties": {
+              "request_id": {
+                "title": "Request Id",
+                "type": "string"
+              },
+              "snapshot_id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Snapshot Id"
+              },
+              "state": {
+                "title": "State",
+                "type": "string"
+              },
+              "scope_id": {
+                "title": "Scope Id",
+                "type": "string"
+              },
+              "directory": {
+                "title": "Directory",
+                "type": "string"
+              },
+              "reason": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Reason"
+              }
+            },
+            "required": [
+              "request_id",
+              "state",
+              "scope_id",
+              "directory"
+            ],
+            "title": "AnalysisReceipt",
+            "type": "object"
+          },
+          "Metadata": {
+            "properties": {
+              "source": {
+                "title": "Source",
+                "type": "string"
+              },
+              "source_time": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Source Time"
+              },
+              "observed_at": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Observed At"
+              },
+              "generated_at": {
+                "title": "Generated At",
+                "type": "string"
+              },
+              "revision": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Revision"
+              },
+              "completeness": {
+                "enum": [
+                  "complete",
+                  "partial"
+                ],
+                "title": "Completeness",
+                "type": "string"
+              },
+              "limitations": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Limitations",
+                "type": "array"
+              }
+            },
+            "required": [
+              "source",
+              "source_time",
+              "observed_at",
+              "generated_at",
+              "revision",
+              "completeness",
+              "limitations"
+            ],
+            "title": "Metadata",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "schema_version": {
+            "const": "1",
+            "default": "1",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "status": {
+            "const": "ok",
+            "default": "ok",
+            "title": "Status",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/$defs/AnalysisReceipt"
+          },
+          "meta": {
+            "$ref": "#/$defs/Metadata"
+          },
+          "error": {
+            "default": null,
+            "title": "Error",
+            "type": "null"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Result[AnalysisReceipt]",
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    "system_release_file_analysis": {
+      "name": "system_release_file_analysis",
+      "description": "Release a terminal shared RAM snapshot and its temporary notification handles.\n        All related views expire; immutable file-operation plans remain independently valid.",
+      "inputSchema": {
+        "properties": {
+          "request_id": {
+            "pattern": "^[0-9a-f]{32}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "scope_id": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{32}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Scope Id"
+          }
+        },
+        "required": [
+          "request_id"
+        ],
+        "title": "system_release_file_analysisArguments",
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$defs": {
+          "AnalysisReceipt": {
+            "additionalProperties": false,
+            "properties": {
+              "request_id": {
+                "title": "Request Id",
+                "type": "string"
+              },
+              "snapshot_id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Snapshot Id"
+              },
+              "state": {
+                "title": "State",
+                "type": "string"
+              },
+              "scope_id": {
+                "title": "Scope Id",
+                "type": "string"
+              },
+              "directory": {
+                "title": "Directory",
+                "type": "string"
+              },
+              "reason": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Reason"
+              }
+            },
+            "required": [
+              "request_id",
+              "state",
+              "scope_id",
+              "directory"
+            ],
+            "title": "AnalysisReceipt",
+            "type": "object"
+          },
+          "Metadata": {
+            "properties": {
+              "source": {
+                "title": "Source",
+                "type": "string"
+              },
+              "source_time": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Source Time"
+              },
+              "observed_at": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Observed At"
+              },
+              "generated_at": {
+                "title": "Generated At",
+                "type": "string"
+              },
+              "revision": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Revision"
+              },
+              "completeness": {
+                "enum": [
+                  "complete",
+                  "partial"
+                ],
+                "title": "Completeness",
+                "type": "string"
+              },
+              "limitations": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Limitations",
+                "type": "array"
+              }
+            },
+            "required": [
+              "source",
+              "source_time",
+              "observed_at",
+              "generated_at",
+              "revision",
+              "completeness",
+              "limitations"
+            ],
+            "title": "Metadata",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "schema_version": {
+            "const": "1",
+            "default": "1",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "status": {
+            "const": "ok",
+            "default": "ok",
+            "title": "Status",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/$defs/AnalysisReceipt"
+          },
+          "meta": {
+            "$ref": "#/$defs/Metadata"
+          },
+          "error": {
+            "default": null,
+            "title": "Error",
+            "type": "null"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Result[AnalysisReceipt]",
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    "system_get_volume_history": {
+      "name": "system_get_volume_history",
+      "description": "Read compact OS capacity/used/free observations for up to 90 days, at most one\n        actual point per hour. This requires no filesystem traversal. change24h compares\n        actual timestamps about a day apart; missing history and changed capacity remain\n        explicit, never filled with zeros or invented observations. File logical bytes\n        and historical legacy index measurements are not reported as disk usage.",
+      "inputSchema": {
+        "properties": {
+          "scope_id": {
+            "pattern": "^[0-9a-f]{32}$",
+            "title": "Scope Id",
+            "type": "string"
+          },
+          "hours": {
+            "default": 24,
+            "maximum": 2160,
+            "minimum": 1,
+            "title": "Hours",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "scope_id"
+        ],
+        "title": "system_get_volume_historyArguments",
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$defs": {
+          "Metadata": {
+            "properties": {
+              "source": {
+                "title": "Source",
+                "type": "string"
+              },
+              "source_time": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Source Time"
+              },
+              "observed_at": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Observed At"
+              },
+              "generated_at": {
+                "title": "Generated At",
+                "type": "string"
+              },
+              "revision": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Revision"
+              },
+              "completeness": {
+                "enum": [
+                  "complete",
+                  "partial"
+                ],
+                "title": "Completeness",
+                "type": "string"
+              },
+              "limitations": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Limitations",
+                "type": "array"
+              }
+            },
+            "required": [
+              "source",
+              "source_time",
+              "observed_at",
+              "generated_at",
+              "revision",
+              "completeness",
+              "limitations"
+            ],
+            "title": "Metadata",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "schema_version": {
+            "const": "1",
+            "default": "1",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "status": {
+            "const": "ok",
+            "default": "ok",
+            "title": "Status",
+            "type": "string"
+          },
+          "data": {
+            "additionalProperties": true,
+            "title": "Data",
+            "type": "object"
+          },
+          "meta": {
+            "$ref": "#/$defs/Metadata"
+          },
+          "error": {
+            "default": null,
+            "title": "Error",
+            "type": "null"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Result[dict]",
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
     }
   },
   "examples": {
@@ -7513,6 +9207,25 @@
       "offset": 0,
       "limit": 25
     },
-    "system_list_file_scopes": {}
+    "system_list_file_scopes": {},
+    "system_request_file_analysis": {
+      "idempotency_key": "analysis-example",
+      "scope_id": "11111111111111111111111111111111"
+    },
+    "system_get_file_analysis": {
+      "request_id": "22222222222222222222222222222222",
+      "view": "directories",
+      "limit": 50
+    },
+    "system_cancel_file_analysis": {
+      "request_id": "22222222222222222222222222222222"
+    },
+    "system_release_file_analysis": {
+      "request_id": "22222222222222222222222222222222"
+    },
+    "system_get_volume_history": {
+      "scope_id": "11111111111111111111111111111111",
+      "hours": 24
+    }
   }
 }

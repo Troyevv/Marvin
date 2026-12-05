@@ -6,7 +6,7 @@ import "ModulePages.js" as Pages
 ColumnLayout {
     id: detail
     objectName: "moduleDetail"
-    spacing: ed ? 12 : 24
+    spacing: ed ? 12 : system && activeCategory === "files" ? 18 : 24
     readonly property var m: shell.modules.find(item => item.name === shell.moduleId) || ({})
     readonly property bool system: shell.moduleId === "system"
     readonly property bool ed: shell.moduleId === "edgpt"
@@ -112,7 +112,7 @@ ColumnLayout {
             onClicked: panel.module(shell.moduleId, !m.paused && (detail.ed ? !m.collecting : m.state !== "running"))
         }
     }
-    ModuleInstrument { visible: !detail.desktop && shell.moduleId !== "codex"; module:detail.m; Layout.fillWidth:true }
+    ModuleInstrument { visible: !detail.desktop && shell.moduleId !== "codex" && !(detail.system && detail.activeCategory === "files"); module:detail.m; Layout.fillWidth:true }
     Notice {
         visible: m.state !== "running" && shell.moduleId !== "codex"
         Layout.fillWidth: true
@@ -121,7 +121,7 @@ ColumnLayout {
     }
     Tabs {
         visible: tabs.length > 0
-        Layout.bottomMargin: 20
+        Layout.bottomMargin: detail.system && detail.activeCategory === "files" ? 0 : 20
         labels: detail.tabs
         selected: detail.tab
         onPick: index => {
@@ -133,7 +133,7 @@ ColumnLayout {
     readonly property var volumeCards: observation("disks").cards || []
     readonly property var volume: volumeCards.find(row=>row.path === drive) || volumeCards[0] || ({})
     DriveCards {
-        visible: detail.system && detail.tab === 1
+        visible: detail.system && detail.tab === 1 && detail.activeCategory !== "files"
         Layout.fillWidth: true
         volumes: detail.volumeCards
         selected: detail.drive
@@ -168,7 +168,7 @@ ColumnLayout {
             MetricCard { Layout.fillWidth: true; spark: true }
         }
     }
-    Tabs {visible:detail.system && detail.availableCategories.length>1;Layout.fillWidth:true
+    Tabs {visible:detail.system && detail.availableCategories.length>1 && detail.activeCategory !== "files";Layout.fillWidth:true
         labels:detail.availableCategories.map(k=>detail.names[k]);selected:detail.categoryIndex
         onPick: index => {
             detail.categoryIndex = index
@@ -180,7 +180,12 @@ ColumnLayout {
         sourceComponent:InspectionPage {objectName:files?"section-storage":"section-"+category;category:detail.activeCategory;title:detail.names[category]||"";
             drive:detail.drive;scopes:detail.m.file_scopes||[];running:detail.m.state==="running"
             savedScope: systemNavigation.scopeId
-            onScopeChosen: token => systemNavigation.scopeId = token
+            onScopeChosen: token => {
+                systemNavigation.scopeId = token
+                const selected = detail.fileScopes.find(s => s.id === token)
+                if (selected) detail.selectedDisk = detail.disks.find(d => detail.driveKey(d.path) === detail.driveKey(selected.path))?.path || ""
+            }
+            onStorageRequested: { detail.categoryIndex = 1; systemNavigation.selectedCategory = "storage" }
         }
     }
     Loader {
@@ -298,11 +303,11 @@ ColumnLayout {
             Layout.fillWidth: true; title: "Источник данных"
             Pair {
                 Layout.fillWidth: true; label: "Источник"
-                value: detail.ed ? "Журналы Elite Dangerous и Status.json" : detail.desktop ? "Рабочий стол Windows" : detail.system ? "Диагностика Windows" : "Codex"
+                value: detail.ed ? "Журналы Elite Dangerous и Status.json" : detail.desktop ? "Рабочий стол Windows" : detail.system ? (detail.activeCategory === "files" ? "Проверка выбранного диска или каталога" : "Диагностика Windows") : "Codex"
             }
             Pair {
-                visible: !detail.desktop; Layout.fillWidth: true; label: "Хранилище"
-                value: detail.ed ? "edgpt.sqlite" : detail.system ? "system.sqlite" : "codex.sqlite"
+                visible: !detail.desktop; Layout.fillWidth: true; label: detail.system && detail.activeCategory === "files" ? "Результаты" : "Хранилище"
+                value: detail.ed ? "edgpt.sqlite" : detail.system ? (detail.activeCategory === "files" ? "В памяти текущего сеанса Marvin" : "system.sqlite") : "codex.sqlite"
             }
         }
         MarvinButton {

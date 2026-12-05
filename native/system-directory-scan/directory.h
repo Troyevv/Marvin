@@ -25,7 +25,12 @@ public:
     explicit operator bool() const { return value && value != INVALID_HANDLE_VALUE; }
     HANDLE get() const { return value; }
 };
-struct Grant { std::wstring root, guid; U64 volume; Id root_id; std::vector<std::wstring> deny; };
+struct Grant {
+    std::wstring root, guid; U64 volume; Id root_id; std::vector<std::wstring> deny;
+    // The snapshot reads metadata. Legacy reader/mutation callers keep their
+    // stricter name policy; private paths and profile markers apply to both.
+    bool metadata_read{};
+};
 struct Task { U64 job; std::wstring relative; Id id; };
 using Clock = std::chrono::steady_clock;
 struct Work {

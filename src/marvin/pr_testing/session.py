@@ -95,7 +95,7 @@ def copy_profile(source, target):
             db.execute("UPDATE briefing_requests SET state='cancelled',token_hash=NULL "
                        "WHERE state IN ('waiting','sending','retry','delivered','running')")
             db.execute("UPDATE significant_events SET grant_id=NULL,reply_by=NULL,state='revoked' "
-                       "WHERE state IN ('waiting','sending','delivered','answered')")
+                       "WHERE state IN ('pending_work','waiting','sending','delivered','answered')")
             db.execute("UPDATE delegations SET state='interrupted',finished=? WHERE finished IS NULL", (time.time(),))
             db.execute("UPDATE discovery_research SET grant_id='' WHERE state='open'")
             db.execute("UPDATE discovery_queue SET notify=0")

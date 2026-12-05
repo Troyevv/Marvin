@@ -838,11 +838,19 @@ class RuntimePanel(QObject):
 
     @Slot(str, "QVariantMap", result=str)
     def inspectPage(self, command, fields):
-        if command not in {"file_index", "system_sensor_component", "system_monitor", "system_monitor_setting", "system_inspection", "game_projection", "local_file_action"}:
+        if command not in {"file_analysis", "system_sensor_component", "system_monitor", "system_monitor_setting", "system_inspection", "game_projection", "local_file_action"}:
             raise ValueError("invalid_argument")
         ticket = "inspect-" + uuid4().hex
-        if command in {"system_inspection", "local_file_action"}:
+        if command in {"file_analysis", "system_inspection", "local_file_action"}:
             fields = dict(fields, key=ticket[8:])
+        if command == "file_analysis":
+            # QML's double revision crosses QVariantMap as float. Convert only
+            # exactly representable nonnegative integers at this local bridge;
+            # the strict IPC and MCP contracts continue to reject other values.
+            for name in ("revision", "offset"):
+                value = fields.get(name)
+                if type(value) is float and 0 <= value <= 2**53 - 1 and value.is_integer():
+                    fields[name] = int(value)
         def display(value):
             if value.get("operation"):
                 self.reviewPlan(value["operation"])

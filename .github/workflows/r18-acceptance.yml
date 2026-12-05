@@ -46,50 +46,12 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: System-native-snapshot-probe
-          path: ${{ runner.temp }}/system-index-evidence/snapshot
+          path: ${{ runner.temp }}/system-analysis-evidence/snapshot
           if-no-files-found: warn
-      - name: Check out the PR base for the NTFS comparison
-        if: github.event_name == 'pull_request' && inputs.system && !inputs.scan_system_volume
-        uses: actions/checkout@v6
-        with:
-          ref: ${{ github.event.pull_request.base.sha }}
-          path: .index-benchmark-base
-          sparse-checkout: src/marvin
-          persist-credentials: false
-      - name: Check out the deployed acceptance.429 ordinary scanner for paired measurements
-        if: github.event_name == 'pull_request' && inputs.system && !inputs.scan_system_volume
-        uses: actions/checkout@v6
-        with:
-          ref: f844808a7627c2c7cc94d739765c5b26c9d2967d
-          path: .index-ordinary-before
-          sparse-checkout: src/marvin
-          persist-credentials: false
-      - name: Test the packaged providers with a standard Windows token
+      - name: Test RAM analysis and providers with a standard Windows token
         if: ${{ inputs.system && !inputs.scan_system_volume }}
         shell: pwsh
-        env:
-          MARVIN_INDEX_BASELINE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          $million = $false
-          if ($env:MARVIN_INDEX_BASELINE_SHA) {
-            $env:MARVIN_ORDINARY_BEFORE_SRC = (Resolve-Path '.index-ordinary-before/src').Path
-            $env:MARVIN_INDEX_BASELINE_SRC = (Resolve-Path '.index-benchmark-base/src').Path
-            foreach ($file in 'file_index.py','index_store.py','directory_metadata.py') {
-              $old = Join-Path $env:MARVIN_INDEX_BASELINE_SRC "marvin/system/$file"
-              if (!(Test-Path $old) -or (Get-FileHash $old).Hash -ne (Get-FileHash "src/marvin/system/$file").Hash) {
-                $million = $true
-                break
-              }
-            }
-          }
-          ./tests/system_standard_windows.ps1 -Python "$env:RUNNER_TEMP/Приёмка Marvin x64/python/python.exe" -MillionIndex:$million
-      - name: Publish file index measurements and System UI in both profiles
-        if: always() && inputs.system && !inputs.scan_system_volume
-        uses: actions/upload-artifact@v4
-        with:
-          name: System-index-acceptance
-          path: ${{ runner.temp }}/system-index-evidence
-          if-no-files-found: warn
+        run: ./tests/system_standard_windows.ps1 -Python "$env:RUNNER_TEMP/Приёмка Marvin x64/python/python.exe"
       - name: Exercise local file approval through the packaged Windows UI
         if: ${{ inputs.system && !inputs.scan_system_volume }}
         shell: pwsh
@@ -101,6 +63,13 @@ jobs:
         if: inputs.scan_system_volume
         shell: pwsh
         run: ./tests/system_standard_windows.ps1 -Python "$env:RUNNER_TEMP/Приёмка Marvin x64/python/python.exe" -VolumeScan
+      - name: Publish System RAM analysis and ordinary-token evidence
+        if: always() && (inputs.system || inputs.scan_system_volume)
+        uses: actions/upload-artifact@v4
+        with:
+          name: System-analysis-acceptance
+          path: ${{ runner.temp }}/system-analysis-evidence
+          if-no-files-found: warn
       - id: digest
         shell: pwsh
         run: |

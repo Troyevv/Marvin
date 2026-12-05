@@ -24,15 +24,17 @@ bool dos_drive(const std::wstring& path) {
     return path.size() >= 3 && ((path[0] >= L'A' && path[0] <= L'Z') || (path[0] >= L'a' && path[0] <= L'z')) &&
            path[1] == L':' && path[2] == L'\\';
 }
-bool allowed_name(const std::wstring& s) {
-    if (s.empty() || s.size() > 255 || s.front() == L'.' || s.back() == L'.' || s.back() == L' ') return false;
+bool allowed_name(const std::wstring& s, bool metadata_read) {
+    if (s.empty() || s.size() > 255 || (!metadata_read && s.front() == L'.') ||
+        s == L"." || s == L".." || s.back() == L'.' || s.back() == L' ') return false;
     for (size_t i = 0; i < s.size(); ++i) {
         wchar_t c = s[i];
         if (c < 32 || wcschr(L"<>:\"/\\|?*", c) || (c >= 0xdc00 && c <= 0xdfff)) return false;
         if (c >= 0xd800 && c <= 0xdbff && (++i == s.size() || s[i] < 0xdc00 || s[i] > 0xdfff)) return false;
     }
-    for (auto policy : {L"$Recycle.Bin", L"System Volume Information", L"Startup", L"WinSxS"})
-        if (equal_ci(s, policy)) return false;
+    if (!metadata_read)
+        for (auto policy : {L"$Recycle.Bin", L"System Volume Information", L"Startup", L"WinSxS"})
+            if (equal_ci(s, policy)) return false;
     auto base = s.substr(0, s.find(L'.'));
     for (auto dev : {L"CON", L"PRN", L"AUX", L"NUL", L"CONIN$", L"CONOUT$", L"CLOCK$"})
         if (equal_ci(base, dev)) return false;
@@ -100,7 +102,7 @@ public:
             size_t start = end == 3 ? end : end + 1;
             end = path.find(L'\\', start);
             if (end == std::wstring::npos) end = path.size();
-            if (!allowed_name(path.substr(start, end - start)) || parts.size() >= 256) throw Error{ERROR_ACCESS_DENIED};
+            if (!allowed_name(path.substr(start, end - start), g.metadata_read) || parts.size() >= 256) throw Error{ERROR_ACCESS_DENIED};
         }
         if (!(parts.back().id == Id{}) && !(parts.back().id == task.id)) throw Error{ERROR_FILE_INVALID};
         parts.back().id = task.id;
@@ -172,7 +174,7 @@ std::optional<std::int64_t> unix_ns(std::int64_t t) {
 std::int64_t ticks(FILETIME t) {
     return static_cast<std::int64_t>((U64(t.dwHighDateTime) << 32) | t.dwLowDateTime);
 }
-Row facts(const Grant& g, const std::wstring& parent, const Name& n, const Opened& e, Work& work) {
+Row facts(const Name& n, const Opened& e, Work& work) {
     const auto& h = e.info;
     auto modified = unix_ns(ticks(h.ftLastWriteTime)), created = unix_ns(ticks(h.ftCreationTime));
     Row r{&n, 0, -1, modified.value_or(0), created.value_or(0), unsigned(n.directory) | (modified ? 2u : 0) | (created ? 4u : 0)};
@@ -191,11 +193,11 @@ Row facts(const Grant& g, const std::wstring& parent, const Name& n, const Opene
     if (s.DeletePending || s.Directory || s.EndOfFile.QuadPart < 0) throw Error{ERROR_FILE_INVALID};
     r.logical = s.EndOfFile.QuadPart;
     if (special) {
-        DWORD high{};
-        SetLastError(ERROR_SUCCESS);
-        auto low = GetCompressedFileSizeW(physical(g, join(parent, n.value)).c_str(), &high);
-        U64 size = (U64(high) << 32) | low;
-        if ((low != INVALID_FILE_SIZE || GetLastError() == ERROR_SUCCESS) && size <= INT64_MAX) r.allocated = static_cast<std::int64_t>(size);
+        FILE_COMPRESSION_INFO compressed{};
+        // Query the verified object, never a path that may now name a different
+        // file or a reparse target. Unsupported provider data remains unknown.
+        if (GetFileInformationByHandleEx(e.handle.get(), FileCompressionInfo, &compressed, sizeof(compressed)) &&
+            compressed.CompressedFileSize.QuadPart >= 0) r.allocated = compressed.CompressedFileSize.QuadPart;
     } else if (s.AllocationSize.QuadPart >= 0) r.allocated = s.AllocationSize.QuadPart;
     return r;
 }
@@ -223,7 +225,7 @@ std::vector<Name> names(const Grant& g, const std::wstring& parent, const unsign
             // Kernel navigation entries are not excluded user objects.
         } else if (row->FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) {
             if (coverage) ++coverage->reparse;
-        } else if (!allowed_name(name) || denied(g, join(parent, name))) {
+        } else if (!allowed_name(name, g.metadata_read) || denied(g, join(parent, name))) {
             if (coverage) ++coverage->policy;
         } else {
             Id id{};
@@ -241,7 +243,9 @@ std::vector<Name> names(const Grant& g, const std::wstring& parent, const unsign
 void validate(Grant& g) {
     if (!dos_drive(g.root) || g.root.size() > 32000 || g.root_id == Id{} || !g.volume) throw Error{ERROR_INVALID_PARAMETER};
     const auto anchor = g.root.substr(0, 3);
-    if (GetDriveTypeW(anchor.c_str()) != DRIVE_FIXED) throw Error{ERROR_NOT_SUPPORTED};
+    const auto drive = GetDriveTypeW(anchor.c_str());
+    if (drive != DRIVE_FIXED && (!g.metadata_read || (drive != DRIVE_REMOVABLE && drive != DRIVE_RAMDISK)))
+        throw Error{ERROR_NOT_SUPPORTED};
     wchar_t guid[MAX_PATH]{};
     checked(GetVolumeNameForVolumeMountPointW(anchor.c_str(), guid, MAX_PATH) != FALSE);
     if (!g.guid.empty() && !equal_ci(g.guid, guid)) throw Error{ERROR_FILE_INVALID};
@@ -250,9 +254,14 @@ void validate(Grant& g) {
     Chain root(g, Task{0, L".", g.root_id});
     Work work{};
     auto pins = root.pin(nullptr, work);
-    wchar_t fs[32]{};
-    checked(GetVolumeInformationByHandleW(pins.back()->handle.get(), nullptr, 0, nullptr, nullptr, nullptr, fs, 32) != FALSE);
-    if (!equal_ci(fs, L"NTFS")) throw Error{ERROR_NOT_SUPPORTED};
+    if (!g.metadata_read) {
+        wchar_t fs[32]{};
+        checked(GetVolumeInformationByHandleW(pins.back()->handle.get(), nullptr, 0, nullptr, nullptr, nullptr, fs, 32) != FALSE);
+        if (!equal_ci(fs, L"NTFS")) throw Error{ERROR_NOT_SUPPORTED};
+    }
+    // Snapshot support follows the ordinary provider's real FileIdInfo and
+    // FileIdExtdDirectoryInfo capabilities, never its filesystem label. Their
+    // errors remain explicit; an unsupported identity gets no fabricated ID.
 }
 
 static void enumerate_impl(const Grant& g, const Task& task, Ancestors& cache, const Check& check,
@@ -304,7 +313,7 @@ static void enumerate_impl(const Grant& g, const Task& task, Ancestors& cache, c
                         Measure elapsed{work.acl};
                         return open_entry(g, join(chain.path, n.value), n.id, n.directory);
                     }();
-                    auto row = facts(g, chain.path, n, leaf, work);
+                    auto row = facts(n, leaf, work);
                     if (entries_output) {
                         batch.entries.push_back({n.value, n.id, row.logical, row.allocated,
                             row.modified, row.created, row.flags, leaf.info.nNumberOfLinks});

@@ -13,6 +13,10 @@ from .storage import audit
 KINDS = ("verify_storage", "backup")
 
 
+class ProviderDeferred(Exception):
+    """A trusted provider yielded its lane; its durable request remains queued."""
+
+
 class Jobs:
     def __init__(self, stores, profile: Path):
         self.stores, self.profile = stores, profile
@@ -28,14 +32,37 @@ class Jobs:
         self.handlers = {}
         self.inspection_checks = {}
         self.provider_worker = None
+        self.file_worker = None
+        self.admission_checks = {}
+        self.file_handlers = set()
 
-    def register_handler(self, kind, execute, *, inspect=None):
+    def register_handler(self, kind, execute, *, inspect=None, admit=None, file_analysis=False):
         """Bind a trusted async execute(job_id, plan, progress) at composition time."""
         if kind in (*KINDS, "operation", "codex", "edgpt_import") or kind in self.handlers:
             raise ValueError("conflict")
         self.handlers[kind] = execute
         if inspect:
             self.inspection_checks[kind] = inspect
+        if admit:
+            self.admission_checks[kind] = admit
+        if file_analysis:
+            self.file_handlers.add(kind)
+
+    def provider_request(self, kind, identifier):
+        """Trusted provider projection; the owner still authorizes its own scope."""
+        def read(db):
+            row = db.execute("SELECT id,params,state,result,error,cancel_requested FROM jobs "
+                             "WHERE owner=? AND kind=? AND id=?", (self.owner, kind, identifier)).fetchone()
+            if row is None:
+                raise ValueError("source_unavailable")
+            return {**dict(row), "plan": json.loads(row["params"]),
+                    "result": json.loads(row["result"]) if row["result"] else None}
+        # Scoped Dot authorization also runs while holding its own inbox lock.
+        # A fresh WAL reader avoids reversing the Core -> Dot lock order used
+        # by message publication. Materialize everything before closing it.
+        with self.core.reader() as db:
+            db.row_factory = pysqlite3.Row
+            return read(db)
 
     def _provider_visible(self, row):
         check = self.inspection_checks.get(row["kind"])
@@ -64,6 +91,8 @@ class Jobs:
             for (identifier,) in rows:
                 audit(db, "job.cancel", identifier)
         self.core.run(withdraw)
+        if self.observation_committed:
+            self.observation_committed()
 
     def submit(self, kind, key, authorize=None):
         if kind not in KINDS:
@@ -352,9 +381,13 @@ class Jobs:
                 audit(db, "job.cancel", job_id)
 
         self.core.run(update)
+        if self.observation_committed:
+            self.observation_committed()
         return self.get(job_id, remote)
 
     def recover(self, db):
+        db.execute("UPDATE jobs SET state='interrupted',error='snapshot_expired',updated=? "
+                   "WHERE kind='system_disk_scan' AND state IN ('queued','running')", (now(),))
         db.execute("UPDATE jobs SET params=?, checkpoint=0 WHERE kind IN ('backup','verify_storage') "
                    "AND params='{}' AND (state='queued' OR (state='running' AND kind='verify_storage'))",
                    (json.dumps(self.databases),))
@@ -374,12 +407,23 @@ class Jobs:
         )
 
     def claim(self, db, exclude=()):
-        row = db.execute(
+        rows = db.execute(
             "SELECT id,kind,checkpoint,params FROM jobs WHERE owner=? AND state='queued' "
-            "AND kind NOT IN (SELECT value FROM json_each(?)) ORDER BY created,rowid LIMIT 1",
+            "AND kind NOT IN (SELECT value FROM json_each(?)) ORDER BY created,rowid LIMIT 16",
             (self.owner, json.dumps(exclude)),
-        ).fetchone()
-        if row:
+        ).fetchall()
+        for row in rows:
+            admit = self.admission_checks.get(row[1])
+            # Admission reads cached local signals only, never waits or walks a
+            # filesystem. Deferred work stays queued and does not occupy a lane.
+            if admit:
+                try:
+                    if not admit(row[0], json.loads(row[3])):
+                        continue
+                except (ValueError, OSError):
+                    # The provider records a revoked/expired request as failed;
+                    # one bad request must not stop the queue's owner task.
+                    pass
             db.execute(
                 "UPDATE jobs SET state='running',updated=? WHERE id=?", (now(), row[0])
             )
@@ -430,9 +474,13 @@ class Jobs:
             state = "succeeded"
         except asyncio.CancelledError:
             state = "cancelled"
+        except ProviderDeferred:
+            state = "queued"
         except Exception as exc:
             error = str(exc) if isinstance(exc, ValueError) and str(exc) in {
-                "permission_denied", "source_unavailable", "timeout", "unsupported"
+                "permission_denied", "source_unavailable", "timeout", "unsupported",
+                "snapshot_expired", "resource_limit", "analysis_incomplete",
+                "snapshot_visibility_unavailable", "ordinary_token_required",
             } else "source_unavailable"
         finally:
             def finish(db):
@@ -443,14 +491,21 @@ class Jobs:
                 audit(db, "job." + final, job_id)
             try:
                 await asyncio.to_thread(self.core.run, finish)
+                if state != "queued" and self.observation_committed:
+                    self.observation_committed()
             finally:
-                self.provider_worker = None
+                if kind in self.file_handlers:
+                    self.file_worker = None
+                else:
+                    self.provider_worker = None
                 self.wake.set()
 
     async def work(self):
         while not self.stopping:
             self.wake.clear()
-            excluded = tuple(self.handlers) if self.provider_worker is not None else ()
+            excluded = tuple(kind for kind in self.handlers if
+                             (self.file_worker is not None if kind in self.file_handlers
+                              else self.provider_worker is not None))
             job = await asyncio.to_thread(self.core.run, self.claim, excluded)
             if not job:
                 await self.wake.wait()
@@ -458,7 +513,11 @@ class Jobs:
             job_id, kind, step, params = job
             try:
                 if kind in self.handlers:
-                    self.provider_worker = asyncio.create_task(self.run_provider(job_id, kind, params))
+                    worker = asyncio.create_task(self.run_provider(job_id, kind, params))
+                    if kind in self.file_handlers:
+                        self.file_worker = worker
+                    else:
+                        self.provider_worker = worker
                     continue
                 if kind == "operation":
                     await asyncio.to_thread(self.operations.execute, job_id)
@@ -508,3 +567,5 @@ class Jobs:
             await self.worker
         if self.provider_worker:
             await self.provider_worker
+        if self.file_worker:
+            await self.file_worker

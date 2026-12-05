@@ -3,30 +3,28 @@ import unittest
 
 from gate import verify
 from pr_scope import DOMAIN_TESTS, plan
-from suite import ordinary_index_case
+from suite import ordinary_analysis_case
 
 
 class RoutingTests(unittest.TestCase):
-    def test_ordinary_index_uses_the_system_runtime_and_packaged_acceptance(self):
-        for module in ("test_index_directory_pipeline", "test_directory_analytics", "test_native_directory_scan",
-                       "test_index_activity", "test_index_storage95", "test_index_worker_recovery95", "test_index_snapshot_visibility"):
+    def test_analysis_uses_system_runtime_and_packaged_acceptance(self):
+        for module in ("test_system_files", "test_file_analytics", "test_native_file_snapshot", "test_native_directory_scan",
+                       "test_snapshot_visibility", "test_snapshot_visibility_windows", "test_file_analytics_migration", "test_volume_history", "test_file_analysis_security"):
             with self.subTest(module=module):
                 self.assertIn(module, DOMAIN_TESTS["system"])
                 self.assertTrue(plan([f"tests/{module}.py"])["system"])
-        workload = plan(["tests/index_ordinary_windows.py"])
-        self.assertTrue(workload["system"])
-        self.assertFalse(workload["full"])
-
-    def test_index_and_scoped_growth_run_with_ordinary_user_in_windows_runtime(self):
-        for name in ("test_index_preliminary", "test_index_worker_recovery95", "test_system_index_status",
-                     "test_index_directory_pipeline", "test_index_snapshot_visibility"):
-            self.assertTrue(ordinary_index_case(f"{name}.Tests.test_case"))
-        self.assertTrue(ordinary_index_case(
-            "test_proactive.ProactiveTests.test_folder_growth_requires_original_scope_through_delivery_and_research"))
-        self.assertFalse(ordinary_index_case("test_proactive.ProactiveTests.test_measurement_hysteresis_reordering_and_quiet_hours"))
-        self.assertFalse(ordinary_index_case(
-            "test_system_index_status.IndexStatusTests.test_elevated_index_refusal_keeps_the_public_reason_and_hides_analytics"))
-        self.assertFalse(ordinary_index_case("test_windows_updates.Tests.test_case"))
+                self.assertTrue(ordinary_analysis_case(f"{module}.Tests.test_case"))
+        for script in ("native_snapshot_windows", "file_analysis_acceptance", "system_volume_acceptance", "installed_system_cost"):
+            workload = plan([f"tests/{script}.py"])
+            self.assertTrue(workload["system"])
+            self.assertFalse(workload["full"])
+        self.assertFalse(ordinary_analysis_case("test_windows_updates.Tests.test_case"))
+        self.assertFalse(ordinary_analysis_case("test_proactive.ProactiveTests.test_measurement_hysteresis_reordering_and_quiet_hours"))
+        self.assertTrue(ordinary_analysis_case("test_system_files.FileTests.test_qt_panel_reopens_live_manual_scan"))
+        self.assertIn("test_dot_file_analysis", DOMAIN_TESTS["dot"])
+        dot = plan(["tests/test_dot_file_analysis.py"])
+        self.assertIn("dot", dot["domains"])
+        self.assertFalse(dot["full"])
 
     def test_only_text_can_skip_windows(self):
         for files in (["ROADMAP.md", "docs/integration/Onboarding.md"], ["AGENTS.md"], ["README.md", "DEVELOPMENT.md"],
@@ -45,8 +43,8 @@ class RoutingTests(unittest.TestCase):
         self.assertTrue(plan([])["full"])
         self.assertTrue(plan(["src/marvin/system/files.py", "docs/moved.md"])["system"])
 
-    def test_system_changes_include_index_recovery_and_presentation(self):
-        for suite in ("test_system_index_status", "test_index_storage95", "test_index_worker_recovery95"):
+    def test_system_changes_include_snapshot_security_and_migration(self):
+        for suite in ("test_file_analytics", "test_snapshot_visibility", "test_file_analytics_migration", "test_volume_history"):
             self.assertIn(suite, DOMAIN_TESTS["system"])
             selected = plan([f"tests/{suite}.py"])
             self.assertTrue(selected["system"])

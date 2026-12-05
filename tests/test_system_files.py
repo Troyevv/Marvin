@@ -3,7 +3,6 @@
 import asyncio
 import base64
 from contextlib import ExitStack
-import json
 import multiprocessing
 import os
 from pathlib import Path
@@ -60,6 +59,7 @@ class FileTests(unittest.IsolatedAsyncioTestCase):
             "system_file_changes",
             "system_file_read",
             "system_file_metadata",
+            "system_file_analysis",
             "jobs",
         }
         access.configure(self.grants)
@@ -74,6 +74,13 @@ class FileTests(unittest.IsolatedAsyncioTestCase):
             ),
         )
         self.files = Files(module)
+        if os.name != "nt":
+            # This fixture exercises service ownership and approved file plans,
+            # not Windows enumeration/ACL correctness or native performance.
+            from snapshot_fixture import FakeGuard, FakeSnapshot
+            self.files.analysis.native_factory = FakeSnapshot
+            self.files.analysis.guard_factory = FakeGuard
+        self.addAsyncCleanup(self.files.analysis.stop)
         self.ops = jobs.operations = Operations(
             self.stores["core"],
             self.stores["system"],
@@ -112,16 +119,14 @@ class FileTests(unittest.IsolatedAsyncioTestCase):
             )
         return done
 
-    async def completed_scan(self):
-        identifier = await self.files.submit(".", "scan")
-        row = self.stores["core"].run(
-            lambda db: db.execute(
-                "SELECT params FROM jobs WHERE id=?", (identifier,)
-            ).fetchone()
-        )
-        await self.files.execute_scan(
-            identifier, json.loads(row[0]), lambda _: asyncio.sleep(0)
-        )
+    async def completed_scan(self, *, key="scan", directory=".", scope_id=None):
+        identifier = await self.files.submit(directory, key, scope_id)
+        jobs = self.files.jobs
+        claimed = jobs.core.run(jobs.claim)
+        self.assertIsNotNone(claimed)
+        self.assertEqual(claimed[0], identifier)
+        await jobs.run_provider(claimed[0], claimed[1], claimed[3])
+        self.assertEqual(jobs.get(identifier)["state"], "succeeded", jobs.get(identifier))
         return identifier
 
     def test_qt_panel_reopens_live_manual_scan(self):
@@ -150,53 +155,56 @@ class FileTests(unittest.IsolatedAsyncioTestCase):
         async def inspect_page(**updates):
             return await inspect(module, command.model_copy(update=updates))
 
-        # Publish one real scan, then leave the next scan running while the panel detaches.
+        # Reopening reads the same RAM snapshot. A newer queued refresh remains
+        # visible while the panel detaches, without a fabricated SQL progress row.
         (self.root / "reference.txt").write_text("abc")
-        previous = await self.files.submit(".", "previous", scope)
-        claimed = module.jobs.core.run(module.jobs.claim)
-        await module.jobs.run_provider(claimed[0], claimed[1], claimed[3])
-        current = await self.files.submit(".", "current", scope)
-        module.jobs.core.run(module.jobs.claim)
-        module.store.run(lambda db: db.execute(
-            "INSERT INTO file_scan_progress VALUES(?,?,?)", (current, scope, 42)
-        ))
-
-        connected = await inspect_page()
-        self.assertEqual((connected.get("job"), connected["state"]), (current, "running"))
-        self.assertEqual(connected["progress_entries"], 42)
-        self.assertEqual(connected["snapshot_id"], previous)
-        self.assertTrue(connected["completed_at"])
-        self.assertEqual([r["path"] for r in connected["items"]], ["reference.txt"])
+        child = self.root / "child"
+        child.mkdir()
+        previous = await self.completed_scan(key="previous", scope_id=scope)
+        published = await inspect_page()
+        self.assertEqual((published["request_id"], published["state"]), (previous, "completed"))
+        self.assertEqual(published["progress"]["files"], 1)
+        self.assertTrue(published["snapshot_id"])
+        self.assertTrue(published["completed_at"])
+        self.assertEqual([r["path"] for r in published["items"]], ["reference.txt"])
+        reopened = await inspect_page()
+        self.assertEqual(reopened["snapshot_id"], published["snapshot_id"])
+        self.assertEqual(reopened["created_at"], published["created_at"])
         reused = await asyncio.gather(*(
             inspect_page(action="collect", key=str(i) * 32) for i in (2, 3)
         ))
-        self.assertEqual([r["job"] for r in reused], [current, current])
+        current = reused[0]["request_id"]
+        self.assertNotEqual(current, previous)
+        self.assertEqual([r["request_id"] for r in reused], [current, current])
+        connected = await inspect_page()
+        self.assertEqual((connected["request_id"], connected["state"]), (current, "queued"))
+        self.assertIsNone(connected["snapshot_id"])
+        self.assertEqual((await inspect_page(job=previous))["snapshot_id"], published["snapshot_id"])
         self.assertEqual(len(module.jobs.recent()), 2)
         with self.assertRaisesRegex(ValueError, "source_unavailable"):
             await inspect_page(job="f" * 32)
-        child = self.root / "child"
-        child.mkdir()
         nested = self.files.scope.select(str(child))
         different = await self.files.submit(".", "nested", nested)
-        self.assertEqual((await inspect_page(scope_id=nested))["job"], different)
-        with self.assertRaisesRegex(ValueError, "source_unavailable"):
+        self.assertEqual((await inspect_page(scope_id=nested))["request_id"], different)
+        with self.assertRaisesRegex(ValueError, "permission_denied"):
             await inspect_page(job=different)
-        # A report for a subdirectory of the very same grant is a different target.
+        # A queued subdirectory request must not replace the root panel target.
         await self.files.submit("child", "subdirectory", scope)
-        module.jobs.cancel(current)
-        self.assertEqual((await inspect_page())["state"], "cancelling")
+        self.assertEqual((await inspect_page())["request_id"], current)
+        await self.files.analysis.cancel(current, scope)
+        self.assertEqual((await inspect_page(job=current))["state"], "cancelled")
         self.access.set_grant("jobs", False)
-        read_only = await inspect_page()
-        self.assertEqual(read_only["snapshot_id"], previous)
-        self.assertNotIn("job", read_only)
+        read_only = await inspect_page(job=previous)
+        self.assertEqual(read_only["snapshot_id"], published["snapshot_id"])
+        self.assertEqual([r["path"] for r in read_only["items"]], ["reference.txt"])
         self.access.set_grant("jobs", True)
         # A regrant must never reuse the pre-revocation job. Simultaneous panel
         # starts have different keys but only one can create this new plan.
         fresh = await asyncio.gather(*(
             inspect_page(action="collect", key=str(i) * 32) for i in (4, 5)
         ))
-        self.assertNotEqual(fresh[0]["job"], current)
-        self.assertEqual(fresh[0]["job"], fresh[1]["job"])
+        self.assertNotEqual(fresh[0]["request_id"], current)
+        self.assertEqual(fresh[0]["request_id"], fresh[1]["request_id"])
         self.assertEqual(len(module.jobs.recent()), 5)
         self.files.scope.revoke(scope)
         with self.assertRaisesRegex(ValueError, "permission_denied"):
@@ -285,6 +293,35 @@ class FileTests(unittest.IsolatedAsyncioTestCase):
             )
             self.ops.execute(task)
             self.assertEqual((self.root / "c.tmp").read_bytes(), b"temp")
+
+    async def test_restart_expires_ram_snapshot_but_keeps_exact_cleanup_manifest(self):
+        from marvin.system import cleanup_batch
+
+        path = self.root / "old.tmp"
+        path.write_bytes(b"retained")
+        os.utime(path, (time.time() - 9 * 86400,) * 2)
+        with patch("marvin.system.file_scope.tempfile.gettempdir", return_value=str(self.root)):
+            identifier = await self.completed_scan()
+            operation = cleanup_batch.prepare(self.files, self.ops, "before-restart", identifier,
+                                               self.access.require("operations"))
+        before = self.files.operations.targets(operation.plan)
+        profile = self.files.jobs.profile
+        await self.files.analysis.stop()
+        # A fresh owner/session reads the durable request and immutable manifest;
+        # no old RAM tree, authority ticket or approval is reconstructed.
+        self.bind_files(self.root, profile)
+        self.ops.recover()
+        self.assertFalse(self.files.analysis.snapshots)
+        with self.assertRaisesRegex(ValueError, "snapshot_expired"):
+            self.files.find(identifier)
+        self.assertEqual(self.files.analysis.completion_receipt(identifier)["state"], "expired")
+        restored = self.ops.get(operation.plan.operation_id)
+        self.assertEqual(restored.state, "needs_review")
+        after = self.files.operations.targets(restored.plan)
+        self.assertEqual(after["manifest_hash"], before["manifest_hash"])
+        self.assertEqual(after["total"], 1)
+        self.assertEqual(after["items"][0]["path"], "old.tmp")
+        self.assertEqual(path.read_bytes(), b"retained")
 
     async def test_batch_tamper_and_expired_queue_have_no_effect(self):
         from marvin.system import cleanup_batch
@@ -502,6 +539,15 @@ class FileTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(PermissionError):
                 list(denied.iterdir())
             identifier = await self.completed_scan()
+            # Read while the initial denial still exists. Restoring the DACL is
+            # itself a SECURITY event and intentionally revokes this old proof.
+            page = self.files.find(identifier, "", 0, False, 0, 20)
+            self.assertTrue(page["summary"]["partial"])
+            coverage = page["coverage"]
+            self.assertGreaterEqual(
+                coverage["inaccessible_directories"] + coverage["inaccessible_files"], 1, coverage,
+            )
+            self.assertEqual([x["path"] for x in page["items"]], ["visible.txt"])
         finally:
             security.SetNamedSecurityInfo(
                 str(denied),
@@ -512,15 +558,6 @@ class FileTests(unittest.IsolatedAsyncioTestCase):
                 original.GetSecurityDescriptorDacl(),
                 None,
             )
-        page = self.files.find(identifier, "", 0, False, 0, 20)
-        self.assertTrue(page["summary"]["partial"])
-        skips = page["summary"]["skipped"]
-        self.assertGreaterEqual(
-            skips.get("directory_unavailable", 0) + skips.get("entry_unavailable", 0),
-            1,
-            page["summary"],
-        )
-        self.assertEqual([x["path"] for x in page["items"]], ["visible.txt"])
 
     @unittest.skipUnless(os.name == "nt", "requires NTFS metadata")
     def test_native_replace_preserves_named_stream_and_security(self):
@@ -603,17 +640,19 @@ class FileTests(unittest.IsolatedAsyncioTestCase):
             return
         self.skipTest("tested volumes did not expose an 8.3 alias")
 
-    @unittest.skipIf(
-        os.name == "nt", "physical high-entry-count regression runs in Linux CI"
-    )
+    @unittest.skipUnless(os.name == "nt", "full-tree enumeration requires the native Windows scanner")
     async def test_scan_publishes_last_of_more_than_fifty_thousand_entries(self):
         for i in range(50003):
             (self.root / f"{i:05}.bin").touch()
         scan = await self.completed_scan()
-        result = self.files.find(scan, "", 0, False, 50002, 2)
-        self.assertEqual(result["summary"]["entries"], 50003)
-        self.assertEqual([item["path"] for item in result["items"]], ["50002.bin"])
+        first = self.files.find(scan, "", 0, False, 0, 2)
+        result = self.files.find(scan, "", 0, False, 50002, 2, revision=first["revision"])
+        self.assertEqual(result["progress"]["files"], 50003)
+        self.assertEqual(result["total_matches"], 50003)
+        self.assertEqual(len(result["items"]), 1)
         self.assertIsNone(result["next_offset"])
+        last_created = self.files.find(scan, "50002.bin", 0, False, 0, 2)
+        self.assertEqual([item["path"] for item in last_created["items"]], ["50002.bin"])
 
     def test_create_copy_move_restore_and_retry(self):
         created = self.plan(Change(method="create_text", path="a.txt", text="данные"))
@@ -715,19 +754,11 @@ class FileTests(unittest.IsolatedAsyncioTestCase):
         with patch(
             "marvin.system.file_scope.tempfile.gettempdir", return_value=str(self.root)
         ):
-            identifier = await self.files.submit(".", "scan")
-            req = json.loads(
-                self.files.jobs.core.run(
-                    lambda db: db.execute(
-                        "SELECT params FROM jobs WHERE id=?", (identifier,)
-                    ).fetchone()
-                )[0]
-            )
-            await self.files.execute_scan(identifier, req, lambda _: asyncio.sleep(0))
+            identifier = await self.completed_scan()
             page = self.files.find(identifier, "", 0, False, 0, 20)
             self.assertEqual(page["summary"]["logical_bytes"], 704)
             self.assertEqual(
-                [x["path"] for x in page["items"] if x["provider"]], ["old.tmp"]
+                [x["path"] for x in page["items"] if x["temporary_candidate"]], ["old.tmp"]
             )
             plan = self.plan(Change(method="delete", path="old.tmp"), scan=identifier)
             self.assertFalse(plan.plan.reversible)
@@ -874,31 +905,56 @@ class FileTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.ops.get(op.plan.operation_id).steps, ["skipped"])
         self.assertFalse((parent / "note.txt").exists())
 
-    async def test_cancel_background_scan_without_committing_results(self):
+    async def test_cancel_during_snapshot_open_releases_native_without_publishing_results(self):
         from threading import Event
 
-        entered = Event()
+        (self.root / "fixture.txt").write_text("cancellation fixture")
+        entered, release, closed = Event(), Event(), Event()
+        analysis = self.files.analysis
+        original_open, original_factory = analysis._open, analysis.native_factory
+        opening = {}
 
-        def waiting(scope, selection, directory, authorize, progress, **options):
+        def observed_open(identifier, request, abandoned=None):
+            opening["abandoned"] = abandoned
+            return original_open(identifier, request, abandoned)
+
+        def waiting(*args, **options):
             entered.set()
-            while True:
-                authorize()
-                time.sleep(0.02)
+            if not release.wait(5):
+                raise AssertionError("test did not release the pending native open")
+            native = original_factory(*args, **options)
+            close = native.close
+
+            def observed_close():
+                close()
+                closed.set()
+
+            native.close = observed_close
+            return native
 
         jobs = self.files.jobs
-        with patch("marvin.system.disk_scan.scan", waiting):
+        with patch.object(analysis, "_open", side_effect=observed_open), \
+                patch.object(analysis, "native_factory", side_effect=waiting):
             await jobs.start()
             try:
                 identifier = await self.files.submit(".", "cancel-scan")
                 self.assertTrue(await asyncio.to_thread(entered.wait, 5))
                 jobs.cancel(identifier)
+                # Observe actual cancellation delivery, not an arbitrary sleep.
+                self.assertTrue(await asyncio.to_thread(opening["abandoned"].wait, 5))
+                release.set()
+                self.assertTrue(await asyncio.to_thread(closed.wait, 5))
                 async with asyncio.timeout(6):
                     while jobs.get(identifier)["state"] not in ("cancelled", "failed"):
                         await asyncio.sleep(0.05)
                 self.assertEqual(jobs.get(identifier)["state"], "cancelled")
-                with self.assertRaisesRegex(ValueError, "source_unavailable"):
-                    self.files.find(identifier, "", 0, False, 0, 10)
+                self.assertFalse(analysis.snapshots)
+                result = self.files.find(identifier, "", 0, False, 0, 10)
+                self.assertEqual(result["state"], "cancelled")
+                self.assertIsNone(result["snapshot_id"])
+                self.assertEqual(result["items"], [])
             finally:
+                release.set()
                 await jobs.stop()
 
     def test_upgrade_v4_snapshot_and_recovery_tables(self):
@@ -952,17 +1008,10 @@ class FileTests(unittest.IsolatedAsyncioTestCase):
             self.addCleanup(os.rmdir, self.root / name)
         with self.assertRaises(ValueError):
             self.plan(Change(method="delete", path="elsewhere/keep.txt"))
-        from marvin.system.disk_scan import scan
-
-        summary, entries = scan(
-            self.files.scope,
-            self.files.scope.selection,
-            ".",
-            lambda: None,
-            lambda _: None,
-        )
-        self.assertFalse(entries)
-        self.assertEqual(summary["skipped"]["link_or_volume"], 2)
+        identifier = await self.completed_scan()
+        result = self.files.find(identifier, "", 0, False, 0, 20)
+        self.assertFalse(result["items"])
+        self.assertEqual(result["coverage"]["reparse_excluded"], 2)
         self.assertTrue((outside / "keep.txt").exists())
 
     @unittest.skipUnless(os.name == "nt", "requires the Windows Shell Recycle Bin")

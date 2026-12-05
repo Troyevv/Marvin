@@ -214,21 +214,24 @@ class ProfileSnapshot(unittest.TestCase):
                 reopened.require("system_file_metadata")
 
 
-    def test_module_owned_index_survives_update_with_committed_wal(self):
-        from marvin.system import index_store
+    def test_retired_auxiliary_marker_survives_update_with_committed_wal(self):
+        from marvin.system.file_analytics_migration import INDEX_DATABASE
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             profile = root / "profile"
             profile.mkdir()
             stage = root / "stage"
-            with closing(index_store.open_index(profile / "file-index.sqlite")) as db:
+            with closing(sql.connect(profile / "file-index.sqlite")) as db:
+                db.execute("PRAGMA journal_mode=WAL")
                 with db:
-                    db.execute("INSERT INTO roots(scope,mechanism,state) VALUES('scope','usn','ready')")
-                    db.execute("INSERT INTO nodes VALUES('scope','music','.',1,1,0,NULL,1,1,'',0,1)")
+                    db.execute("CREATE TABLE retired_file_analytics(id INTEGER PRIMARY KEY,source_version INTEGER,aggregate_rows INTEGER,retired_at REAL)")
+                    db.execute("INSERT INTO retired_file_analytics VALUES(1,2,0,1234.5)")
+                    db.execute(f"PRAGMA application_id={INDEX_DATABASE[1]}")
+                    db.execute(f"PRAGMA user_version={INDEX_DATABASE[2]}")
                 duplicate_profile(profile,stage)
             migrate(stage)
             with closing(sql.connect(stage / "file-index.sqlite")) as db:
-                self.assertEqual(db.execute("SELECT directory_count FROM roots").fetchone(),(1,))
+                self.assertEqual(db.execute("SELECT * FROM retired_file_analytics").fetchone(), (1,2,0,1234.5))
             with closing(sql.connect(profile / "file-index.sqlite")) as db:
                 db.execute("PRAGMA application_id=23")
             with self.assertRaisesRegex(ValueError,"Несовместимая"):

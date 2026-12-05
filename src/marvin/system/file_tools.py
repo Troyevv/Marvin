@@ -4,6 +4,7 @@ import asyncio
 from typing import Annotated, Literal
 
 from pydantic import Field
+from mcp.types import ToolAnnotations
 from marvin.core.config import Model
 from marvin.core.file_plan import FileAction, Identifier, ShortPath
 from marvin.core.operations import Operation
@@ -11,38 +12,11 @@ from marvin.mcp.probe import Key, READ, WRITE, Result, TaskId, result
 from . import cleanup_batch
 from .file_operations import Change
 
-
-class Skip(Model):
-    path: str
-    reason: str
+ANALYSIS = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False)
 
 
-class Summary(Model):
-    directory: str
-    entries: int
-    directories: int
-    logical_bytes: int
-    observed_entries: int
-    size_model: Literal["logical_per_entry"]
-    skipped: dict[str, int]
-    examples: list[Skip]
-    partial: bool
-    groups: dict[str, int]
-
-
-class Entry(Model):
-    path: str
-    bytes: int
-    provider: str | None
-    reason: str | None
-    method: Literal["delete"] | None
-
-
-class Page(Model):
-    summary: Summary | None
-    items: list[Entry]
-    next_offset: int | None
-    progress_entries: int | None = None
+from .analysis_contracts import AnalysisReceipt, AnalysisView
+from .native_file_snapshot import SnapshotChanged
 
 
 class FileBytes(Model):
@@ -89,6 +63,128 @@ class ScopeInfo(Model):
 
 
 def register(gateway, files):
+    gateway.errors.update(
+        ordinary_token_required="Запустите Marvin без повышения прав для файловой аналитики.",
+        snapshot_expired="Снимок освобождён или принадлежит прошлому сеансу. Запустите новый анализ.",
+        snapshot_visibility_unavailable="Не удалось подтвердить безопасность выдачи снимка. Повторите анализ после изменения прав или путей.",
+        snapshot_revision_changed="Снимок изменился. Начните страницу с offset=0.",
+        snapshot_revision_required="Для следующей страницы передайте revision предыдущего ответа.",
+        analysis_incomplete="Для подготовки всей очистки требуется завершённый снимок.",
+        analysis_busy="Снимок ещё используется. Отмените анализ перед освобождением.",
+        resource_limit="Недостаточно свободной памяти. Доступная часть снимка сохранена.",
+    )
+
+    def wrap(value):
+        from datetime import UTC, datetime
+        data = AnalysisView.model_validate(value)
+        observed = datetime.fromtimestamp(data.completed_at or data.created_at, UTC).isoformat() if data.created_at else None
+        reply = result(data, "system_file_analysis", observed, str(data.revision))
+        if data.state != "completed" or not data.fresh or data.visibility != "verified" or (data.summary and data.summary.partial):
+            reply.meta.completeness = "partial"
+            reply.meta.limitations.extend([data.reason or data.state, "point_in_time_observation"])
+        return reply
+
+    @gateway.guarded("system_file_metadata", annotations=ANALYSIS,
+                     conditions=(("analysis task", "jobs", "additional"),
+                                 ("admission is immediate", "system_file_analysis", "additional")))
+    async def system_request_file_analysis(
+        idempotency_key: Key,
+        scope_id: Identifier | None = None,
+        directory: ShortPath = ".",
+        admission: Literal["immediate", "when_idle"] = "immediate",
+        refresh: bool = False,
+    ) -> Result[AnalysisReceipt]:
+        """Request a complete ordinary-token native RAM analysis of an approved folder/drive.
+        Immediate admission requires system_file_analysis in addition to metadata and jobs;
+        an effective standing grant requires no separate confirmation. when_idle waits for local
+        inactivity, no fullscreen app and acceptable load. Client assertions of user origin are
+        not accepted. Related requests reuse one traversal/current snapshot; refresh starts a new
+        scan only when no covering traversal is active. Results expire with the Marvin session.
+        Read progress/results with system_get_file_analysis; cancel with system_cancel_file_analysis.
+        This grants no permission to read content or change files."""
+        identifier = await files.submit(directory, idempotency_key, scope_id, admission=admission, force=refresh)
+        return result(AnalysisReceipt(**await asyncio.to_thread(files.analysis.receipt, identifier, scope_id)),
+                      "system_file_analysis")
+
+    @gateway.guarded("system_file_metadata", annotations=READ)
+    async def system_get_file_analysis(
+        request_id: Identifier,
+        scope_id: Identifier | None = None,
+        directory: ShortPath | None = None,
+        view: Literal["children", "directories", "files"] = "directories",
+        revision: Annotated[int, Field(ge=0, le=2**63 - 1)] = 0,
+        offset: Annotated[int, Field(ge=0, le=2**63 - 1)] = 0,
+        limit: Annotated[int, Field(ge=1, le=100)] = 50,
+        name_contains: Annotated[str, Field(max_length=128)] = "",
+        min_bytes: Annotated[int, Field(ge=0, le=2**63 - 1)] = 0,
+        candidates_only: bool = False,
+    ) -> Result[AnalysisView]:
+        """Read a bounded v3 page and native subtree summary from the shared session snapshot.
+        This never starts a scan. Drill down with a relative directory under the request root.
+        Partial results include all observed entries, not a sampled ten-file substitute.
+        Logical sizes count names; allocated_bytes also counts names, while root
+        allocated_unique_bytes deduplicates hard links. Unknown allocation is null.
+        During traversal total_entries is null: there is no invented percentage.
+        Use revision from this page for offset>0; on snapshot_revision_changed restart at zero.
+        Times are source observations, not the time of this read. Freshness notifications never
+        rescan or synchronize the tree. Revoked access withholds affected records/aggregates."""
+        try:
+            value = await asyncio.to_thread(files.analysis.report, request_id, scope_id,
+                directory=directory, kind=view, revision=revision, offset=offset, limit=limit,
+                name_contains=name_contains, min_bytes=min_bytes, candidates_only=candidates_only)
+        except SnapshotChanged:
+            raise ValueError("snapshot_revision_changed") from None
+        return wrap(value)
+
+    @gateway.guarded("system_file_metadata", annotations=ANALYSIS,
+                     conditions=(("cancel task", "jobs", "additional"),))
+    async def system_cancel_file_analysis(request_id: Identifier, scope_id: Identifier | None = None) -> Result[AnalysisReceipt]:
+        """Cancel the shared traversal and its related requests. Already observed data remains
+        available as partial until explicitly released or evicted. Does not change files."""
+        await files.analysis.cancel(request_id, scope_id)
+        return result(AnalysisReceipt(**await asyncio.to_thread(files.analysis.receipt, request_id, scope_id)), "system_file_analysis")
+
+    @gateway.guarded("system_file_metadata", annotations=ANALYSIS)
+    async def system_release_file_analysis(request_id: Identifier, scope_id: Identifier | None = None) -> Result[AnalysisReceipt]:
+        """Release a terminal shared RAM snapshot and its temporary notification handles.
+        All related views expire; immutable file-operation plans remain independently valid."""
+        value = await asyncio.to_thread(files.analysis.receipt, request_id, scope_id)
+        await asyncio.to_thread(files.analysis.release, request_id, scope_id)
+        return result(AnalysisReceipt(**(value | dict(state="expired", snapshot_id=None))), "system_file_analysis")
+
+    @gateway.guarded("system_file_metadata", annotations=ANALYSIS,
+                     conditions=(("analysis task", "jobs", "additional"),
+                                 ("immediate admission", "system_file_analysis", "additional")))
+    async def system_request_file_index_analysis(scope_id: Identifier) -> Result[AnalysisReceipt]:
+        """Deprecated compatibility alias for an immediate RAM analysis; no persistent index exists.
+        Requires metadata, jobs and system_file_analysis. Prefer system_request_file_analysis with
+        an explicit idempotency key. Returns a v3 request identifier for the shared native snapshot."""
+        from uuid import uuid4
+        identifier = await files.submit(".", uuid4().hex, scope_id)
+        return result(AnalysisReceipt(**await asyncio.to_thread(files.analysis.receipt, identifier, scope_id)), "system_file_analysis")
+
+    @gateway.guarded("system_file_metadata", annotations=READ)
+    async def system_get_file_index(scope_id: Identifier, hours: Annotated[int, Field(ge=1, le=720)] = 24) -> Result[AnalysisView]:
+        """Deprecated read-only alias for the latest session snapshot, schema_version=3.
+        Never starts indexing or a scan. hours is retained for signature compatibility only;
+        capacity history is independent of file analysis. Prefer system_get_file_analysis."""
+        files.scope.current(scope_id)
+        identifier = files.analysis.latest(scope_id)
+        if identifier is None:
+            return wrap(dict(request_id="", scope_id=scope_id, directory=".", state="empty", items=[], next_offset=None))
+        return wrap(await asyncio.to_thread(files.analysis.report, identifier, scope_id, kind="directories"))
+
+    @gateway.guarded("system_inventory", annotations=READ,
+                     conditions=(("selected scope", "system_file_metadata", "additional"),))
+    async def system_get_volume_history(scope_id: Identifier,
+            hours: Annotated[int, Field(ge=1, le=2160)] = 24) -> Result[dict]:
+        """Read compact OS capacity/used/free observations for up to 90 days, at most one
+        actual point per hour. This requires no filesystem traversal. change24h compares
+        actual timestamps about a day apart; missing history and changed capacity remain
+        explicit, never filled with zeros or invented observations. File logical bytes
+        and historical legacy index measurements are not reported as disk usage."""
+        return result(await asyncio.to_thread(files.volume_history, scope_id, hours), "system_volume_history")
+
     @gateway.guarded("system_file_metadata", annotations=READ)
     async def system_list_file_scopes() -> Result[list[ScopeInfo]]:
         """List only locally approved folder and drive roots with their exact scope_id (id).
@@ -102,14 +198,15 @@ def register(gateway, files):
 
     @gateway.guarded(
         "system_file_metadata",
-        annotations=READ,
-        conditions=(("scan task", "jobs", "additional"),),
+        annotations=ANALYSIS,
+        conditions=(("scan task", "jobs", "additional"), ("immediate scan", "system_file_analysis", "additional")),
     )
     async def system_scan_disk(
         idempotency_key: Key, directory: ShortPath = ".", scope_id: Identifier | None = None
     ) -> Result[TaskId]:
-        """Queue a logical-byte scan beneath the locally selected folder or drive. Paths are relative.
-        Poll marvin_get_task, cancel with marvin_cancel_task. Use task_id as scan_id in system_find_files."""
+        """Compatibility name for immediate on-demand native analysis. Requires jobs and the separate
+        system_file_analysis permission. No per-call dialog with an effective grant.
+        Use task_id as request_id in system_get_file_analysis or scan_id in system_find_files."""
         return result(
             TaskId(task_id=await files.submit(directory, idempotency_key, scope_id)),
             "task_manager",
@@ -124,10 +221,12 @@ def register(gateway, files):
         offset: Annotated[int, Field(ge=0, le=2**63 - 1)] = 0,
         limit: Annotated[int, Field(ge=1, le=50)] = 20,
         scope_id: Identifier | None = None,
-    ) -> Result[Page]:
-        """Page the four retained scan results, largest first. Shows logical distribution, exclusions,
-        partial coverage and provider-attributed cleanup candidates. During traversal progress_entries counts inspected names."""
-        page = Page(
+        revision: Annotated[int, Field(ge=0, le=2**63 - 1)] = 0,
+    ) -> Result[AnalysisView]:
+        """Compatibility name for the v3 session RAM file page. No retained disk index.
+        Use the returned revision for subsequent offsets; a changed revision requires restarting at zero.
+        Includes the complete available tree summary, coverage and bounded largest-first rows."""
+        page = AnalysisView(
             **await asyncio.to_thread(
                 files.find,
                 scan_id,
@@ -135,10 +234,10 @@ def register(gateway, files):
                 min_bytes,
                 candidates_only,
                 offset,
-                limit, scope_id=scope_id,
+                limit, scope_id=scope_id, revision=revision,
             )
         )
-        return result(page, "system_files")
+        return wrap(page)
 
     @gateway.guarded("system_file_read", annotations=READ)
     async def system_read_file(

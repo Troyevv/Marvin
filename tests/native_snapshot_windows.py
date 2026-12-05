@@ -399,9 +399,15 @@ def snapshot_measurement(root, truth):
             elapsed = time.perf_counter() - started
             require(elapsed < TIMEOUT_SECONDS, "native RAM snapshot timed out")
             require(status["state"] not in {"resource_limit", "failed", "cancelled"}, "native RAM snapshot stopped before complete coverage")
-            page = snapshot.query(kind="children", parent_id=0, limit=256)
+            page = snapshot.view(kind="children", parent_id=0, limit=256)
+            summary = page["summary"]
+            require(summary["revision"] == page["revision"] and summary["node_id"] == 0,
+                    "running view mixed page and summary revisions")
+            require(sum(row["logical_bytes"] for row in page["items"]) <= summary["logical_bytes"]
+                    and sum(row["file_count"] for row in page["items"]) <= summary["file_count"],
+                    "running child contributions exceeded their atomic parent summary")
             groups = {row["path"]: row["logical_bytes"] for row in page["items"] if row["directory"]}
-            if first is None and useful(groups, status["files"], truth):
+            if first is None and useful(groups, summary["file_count"], truth):
                 first = time.perf_counter() - started
             if status["state"] == "completed":
                 complete = time.perf_counter() - started
@@ -425,7 +431,7 @@ def snapshot_measurement(root, truth):
         query_times = []
         for _ in range(20):
             before = time.perf_counter()
-            page = snapshot.query(kind="children", parent_id=0, revision=status["revision"], limit=256)
+            page = snapshot.view(kind="children", parent_id=0, revision=status["revision"], limit=256)
             query_times.append(time.perf_counter() - before)
         verification = verify_tree(snapshot, truth, status, query_times)
         end_resources = resource.snapshot()
@@ -597,6 +603,7 @@ def security_cases(parent, wide, evidence):
                           capture_output=True, text=True, check=False)
     require(made.returncode == 0, "disposable directory junction could not be constructed")
     scope, token = owner(root)
+    scope.private_roots.add(root / ".private")
     evidence.update(stage="initial_acl_and_scope", scenarios={})
     try:
         # MS-FSA 2.1.5.1.2.1 grants READ_ATTRIBUTES through parent LIST_DIRECTORY,
@@ -710,7 +717,293 @@ def security_cases(parent, wide, evidence):
     return dict(initial_acl_and_scope="passed", reparse_escape="passed", resource_limit="passed",
                 acl_scenarios=evidence["scenarios"],
                 pause_seconds=pause_seconds, resume="passed", cancellation_seconds=cancel_seconds,
-                post_scan_acl_publication="not covered: public visibility integration is a later gate")
+                post_scan_acl_publication="separate mandatory test_snapshot_visibility_windows suite")
+
+
+def query_and_visibility_cases(parent, wide, truth):
+    """ABI2 consumers use RAM pages/summary, including irreversible withholding."""
+    from marvin.system.native_file_snapshot import NativeFileSnapshot
+
+    recipe = Recipe(parent / "query-tree")
+    for directory in (".cache", "WinSxS", "Startup", "peer"):
+        recipe.directory(directory)
+    recipe.file(".cache/old.tmp", 7000, "temporary")
+    recipe.file(".cache/ВИДЕО.MKV", 8000, "video")
+    recipe.file("WinSxS/library.dll", 9000, "applications")
+    recipe.file("Startup/launch.txt", 100, "documents")
+    recipe.file("shared.bin", 4096)
+    recipe.link("shared.bin", "peer/shared.alias")
+    os.utime(recipe.root / ".cache/old.tmp", (time.time() - 9 * 86400,) * 2)
+    expected = recipe.truth()
+    previous = {key: os.environ.get(key) for key in ("TEMP", "TMP")}
+    try:
+        # Only this disposable fixture is the native cleanup provider directory.
+        for key in previous:
+            os.environ[key] = str(recipe.root / ".cache")
+        scope, token = owner(recipe.root)
+        with NativeFileSnapshot(scope, token, workers=2, memory_limit_bytes=32 * MIB) as scan:
+            before = wait_terminal(scan)
+            require(before["state"] == "completed" and before["files"] == expected["file_count"],
+                    "metadata read policy lost ordinary hidden or OS-named directories")
+            require(before["logical_bytes"] == expected["logical_bytes"] and before["policy_excluded"] == 0,
+                    "read policy retained mutation-only name exclusions")
+            root_row = scan.query(kind="node", parent_id=0)["items"]
+            require(len(root_row) == 1 and root_row[0]["path"] == "." and root_row[0]["parent_id"] is None,
+                    "root node lookup changed its explicit root representation")
+            cache, revision = scan.resolve(".cache")
+            summary = scan.summary(cache, revision)
+            require(summary["logical_bytes"] == 15000 and summary["file_count"] == 2
+                    and summary["category_bytes"]["temporary"] == 7000 and summary["category_bytes"]["video"] == 8000,
+                    "scoped category/size summary differs from the complete fixture")
+            page = scan.query(kind="files", name_contains="видео", min_bytes=8000)
+            require([row["path"] for row in page["items"]] == [str(Path(".cache/ВИДЕО.MKV"))],
+                    "Unicode ordinal basename search failed")
+            page = scan.query(kind="files", parent_id=cache, candidates_only=True)
+            require(page["total"] == 1 and [row["path"] for row in page["items"]] == [str(Path(".cache/old.tmp"))],
+                    "native cleanup filtering did not reuse the scoped snapshot")
+            primary, revision = scan.resolve("shared.bin")
+            row = scan.query(kind="node", parent_id=primary, revision=revision)["items"][0]
+            require(row["file_id"] == expected["files"]["shared.bin"][2], "direct lookup lost the verified identity")
+            scan.hide(primary, revision)
+            require(scan.status()["allocated_unique_bytes"] == before["allocated_unique_bytes"],
+                    "hiding the primary hard link removed allocation still visible through its alias")
+            peer, _ = scan.resolve("peer")
+            scan.hide(peer)
+            after_alias = scan.status()
+            require(after_alias["allocated_unique_bytes"] == before["allocated_unique_bytes"] - expected["files"]["shared.bin"][1],
+                    "hiding the final visible alias retained unique allocation")
+            scan.hide(cache)
+            remaining = scan.summary()
+            require(remaining["logical_bytes"] == 9100 and remaining["file_count"] == 2
+                    and remaining["partial"] and not remaining["complete"], "hidden branch contributions survived in summary")
+            require(not scan.query(kind="files", candidates_only=True)["items"], "hidden cleanup candidate survived filtering")
+            require({row["path"] for row in all_rows(scan, kind="files")} == {str(Path("WinSxS/library.dll")), str(Path("Startup/launch.txt"))},
+                    "hidden names survived the full-file ranking")
+            try:
+                scan.resolve(".cache/old.tmp")
+            except OSError as exc:
+                require(getattr(exc, "winerror", exc.errno) == 2, "hidden lookup did not report unavailable")
+            else:
+                raise AssertionError("direct lookup disclosed a hidden node")
+            after = scan.status()
+            require(after["reader_page_ns"] == before["reader_page_ns"] and after["memory_bytes"] == before["memory_bytes"],
+                    "queries or withholding performed another traversal or unaccounted allocation")
+    finally:
+        for key, value in previous.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+    scope, token = owner(wide)
+    with NativeFileSnapshot(scope, token, workers=1, memory_limit_bytes=MEMORY_LIMIT, requested=False) as scan:
+        started = time.perf_counter()
+        while True:
+            try:
+                bulk, _ = scan.resolve("bulk")
+                break
+            except OSError as exc:
+                require(getattr(exc, "winerror", exc.errno) == 2 and time.perf_counter() - started < 2,
+                        "running scan never published its root directory")
+                time.sleep(.001)
+        scan.pause()
+        while scan.status()["state"] != "paused":
+            require(scan.status()["state"] == "running" and time.perf_counter() - started < 3,
+                    "running visibility fixture did not pause before completion")
+            time.sleep(.001)
+        scan.hide(bulk)
+        scan.resume()
+        complete = wait_terminal(scan)
+        available = {name: record for name, record in truth["files"].items() if not name.startswith("bulk\\")}
+        require(complete["state"] == "completed" and complete["files"] == len(available)
+                and complete["logical_bytes"] == sum(record[0] for record in available.values()),
+                "queued/replayed records resurrected a hidden running subtree")
+        require({row["path"] for row in all_rows(scan, kind="files")} == set(available),
+                "running subtree exclusion hid peers or disclosed revoked descendants")
+    return dict(metadata_read_names="passed", scoped_categories="passed", unicode_search="passed",
+                direct_identity="passed", candidates="passed", hardlink_withholding="passed",
+                running_subtree_withholding="passed")
+
+
+def local_filesystem_case(root, evidence):
+    """Compare non-NTFS behavior to actual ordinary Win32 identity capabilities."""
+    import win32api
+    import win32file
+    from marvin.system.native_directory_scan import NativeUnavailable
+    from marvin.system.native_file_snapshot import NativeFileSnapshot
+
+    unsupported = {1, 50, 87}
+    query = ctypes.WinDLL("kernel32", use_last_error=True, winmode=0x800).GetFileInformationByHandleEx
+    query.argtypes = (wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD)
+    query.restype = wintypes.BOOL
+    recipe = Recipe(root / "localfs")
+    for directory in ("folder", ".cache"):
+        recipe.directory(directory)
+    recipe.file("document.txt", 8193, "documents")
+    recipe.file("folder/child.bin", 13)
+    recipe.file(".cache/small.tmp", 7, "temporary")
+    filesystem = win32api.GetVolumeInformation(str(root.anchor))[4]
+    require(filesystem.casefold() != "ntfs", "non-NTFS capability fixture was formatted as NTFS")
+    facts = {}
+    evidence.update(filesystem=filesystem, ordinary_capabilities=facts, native=None,
+                    verified_public_visibility=False,
+                    note="engine capability only; public visibility guard remains mandatory")
+    paths = list(recipe.root.parents) + [recipe.root / item for item in sorted(recipe.directories)]
+    paths += [recipe.root / item for item in sorted(recipe.files)]
+    for path in dict.fromkeys(paths):
+        directory = path.is_dir()
+        handle = win32file.CreateFile(str(path), 0x81 if directory else 0x80, 3, None, 3, 0x02200000, None)
+        try:
+            data = ctypes.create_string_buffer(24)
+            ok = query(int(handle), 18, data, len(data))
+            item = dict(identity_error=0 if ok else ctypes.get_last_error(),
+                        volume=int.from_bytes(data.raw[:8], "little") if ok else None,
+                        file_id=int.from_bytes(data.raw[8:], "little") if ok else None,
+                        stat_id=path.stat().st_ino)
+            require(item["identity_error"] in unsupported | {0}, "unexpected ordinary FileIdInfo error")
+            if directory and path.is_relative_to(recipe.root):
+                page = ctypes.create_string_buffer(65536)
+                ok = query(int(handle), 20, page, len(page))
+                item["enumeration_error"] = 0 if ok else ctypes.get_last_error()
+                require(item["enumeration_error"] in unsupported | {0}, "unexpected ordinary extended-directory error")
+                item["zero_entry_identity"] = False
+                if ok:
+                    at = 0
+                    while True:
+                        length = int.from_bytes(page.raw[at + 60:at + 64], "little")
+                        require(0 < length <= 510 and not length % 2 and at + 88 + length <= len(page), "malformed oracle directory record")
+                        name = page.raw[at + 88:at + 88 + length].decode("utf-16-le")
+                        if name not in {".", ".."} and not int.from_bytes(page.raw[at + 72:at + 88], "little"):
+                            item["zero_entry_identity"] = True
+                        following = int.from_bytes(page.raw[at:at + 4], "little")
+                        if not following:
+                            break
+                        require(following >= 88 + length and not following % 8 and at + following + 88 <= len(page), "malformed oracle directory offset")
+                        at += following
+            facts[str(path.relative_to(Path(path.anchor)))] = item
+        finally:
+            handle.Close()
+    capable = all(not row["identity_error"] and row["volume"] and row["file_id"]
+                  and not row.get("enumeration_error") and not row.get("zero_entry_identity") for row in facts.values())
+    scope, token = owner(recipe.root)
+    try:
+        scan = NativeFileSnapshot(scope, token, workers=2, memory_limit_bytes=32 * MIB)
+    except NativeUnavailable as exc:
+        evidence["native"] = dict(availability="unavailable", reason=str(exc))
+        require(not capable and str(exc) == "unsupported_native_snapshot", "native rejected independently supported local provider")
+        result = dict(availability="unsupported", reason=str(exc))
+    except ValueError as exc:
+        evidence["native"] = dict(availability="unavailable", reason=str(exc))
+        require(not capable and str(exc) == "invalid_file_id" and not recipe.root.stat().st_ino,
+                "native rejected a non-NTFS scope for a reason unrelated to its identity capability")
+        result = dict(availability="unsupported", reason="provider returned no file identity")
+    except OSError as exc:
+        code = getattr(exc, "winerror", exc.errno)
+        evidence["native"] = dict(availability="unavailable", error=code)
+        require(not capable and code == 1006 and any(row["file_id"] == 0 for row in facts.values()),
+                "non-NTFS native open failed without independently proven unsupported identity")
+        result = dict(availability="unsupported", reason="provider returned an empty identity", error=code)
+    else:
+        try:
+            status = wait_terminal(scan)
+            evidence["native"] = status
+            if capable:
+                require(status["state"] == "completed" and status["files"] == 3 and status["directories"] == 3
+                        and status["logical_bytes"] == 8213, "supported non-NTFS provider lost full accessible analytics")
+                rows = all_rows(scan, kind="files")
+                require({row["path"]: row["logical_bytes"] for row in rows} == recipe.files, "non-NTFS filenames or sizes differ")
+                for row in rows:
+                    expected = facts[str((recipe.root / row["path"]).relative_to(Path(root.anchor)))]
+                    require(int(row["file_id"]) == expected["file_id"], "non-NTFS scan fabricated a file identity")
+                result = dict(availability="supported", files=3, directories=3, logical_bytes=8213)
+            else:
+                require(status["state"] == "failed" and status["error"] in unsupported | {1006},
+                        "unsupported provider was silently accepted or failed for an unrelated reason")
+                result = dict(availability="unsupported", error=status["error"])
+        finally:
+            scan.close()
+    evidence["native"] = result
+    return evidence
+
+
+def special_allocation_case(parent, evidence):
+    """Real sparse/compressed NTFS sizes with a static independent path oracle."""
+    import win32file
+    import winioctlcon
+    from marvin.system.native_directory_scan import NativeDirectoryScan
+    from marvin.system.native_file_snapshot import NativeFileSnapshot
+
+    root = parent / "special-allocation"
+    root.mkdir()
+    logical = {"sparse.bin": 64 * MIB, "compressed.bin": 2 * MIB}
+    for name, size in logical.items():
+        handle = win32file.CreateFile(str(root / name), 0xC0000000, 3, None, 1, 0x80, None)
+        try:
+            if name == "sparse.bin":
+                win32file.DeviceIoControl(handle, winioctlcon.FSCTL_SET_SPARSE, None, 0)
+                win32file.WriteFile(handle, b"x" * 4096)
+                win32file.SetFilePointer(handle, size - 4096, 0)
+                win32file.WriteFile(handle, b"y" * 4096)
+            else:
+                win32file.DeviceIoControl(handle, winioctlcon.FSCTL_SET_COMPRESSION, (2).to_bytes(2, "little"), 0)
+                win32file.WriteFile(handle, b"z" * size)
+            win32file.FlushFileBuffers(handle)
+        finally:
+            handle.Close()
+    os.link(root / "sparse.bin", root / "sparse-alias.bin")
+    logical["sparse-alias.bin"] = logical["sparse.bin"]
+    query = ctypes.WinDLL("kernel32", use_last_error=True, winmode=0x800).GetCompressedFileSizeW
+    query.argtypes = (wintypes.LPCWSTR, ctypes.POINTER(wintypes.DWORD))
+    query.restype = wintypes.DWORD
+    expected = {}
+    evidence.update(oracle=expected, native=None, legacy=None)
+    for name, size in logical.items():
+        path = root / name
+        attribute = 0x800 if name == "compressed.bin" else 0x200
+        require(win32file.GetFileAttributes(str(path)) & attribute, "fixture did not become sparse/compressed")
+        high = wintypes.DWORD()
+        ctypes.set_last_error(0)
+        low = query(str(path), ctypes.byref(high))
+        require(low != 0xffffffff or not ctypes.get_last_error(), "static independent allocation query failed")
+        allocated = (high.value << 32) | low
+        require(0 < allocated < size, "fixture has no measurable sparse/compressed allocation saving")
+        require(path.stat().st_size == size, "special-file logical size differs from fixture")
+        expected[name] = [size, allocated, str(path.stat().st_ino)]
+    scope, token = owner(root)
+    with NativeFileSnapshot(scope, token, workers=2, memory_limit_bytes=32 * MIB) as scan:
+        status = wait_terminal(scan)
+        view = scan.view(kind="children", limit=256)
+        evidence["native"] = dict(status=status, page=view)
+        require(status["state"] == "completed" and status["files"] == 3
+                and not status["allocated_unknown_files"], "NTFS special allocation was lost or left unknown")
+        actual = {row["path"]: [row["logical_bytes"], row["allocated_bytes"], row["file_id"]] for row in view["items"]}
+        require(actual == expected, "handle-bound sparse/compressed sizes differ from the independent oracle")
+        require(view["summary"]["allocated_bytes"] == sum(row[1] for row in expected.values()),
+                "special-file directory allocation lost per-entry semantics")
+        require(status["allocated_unique_bytes"] == expected["sparse.bin"][1] + expected["compressed.bin"][1]
+                and status["hardlink_names"] == 1, "special-file hardlink allocation was counted twice")
+    reader = NativeDirectoryScan(scope, token, workers=1)
+    try:
+        require(reader.submit(1, ".", root.stat().st_ino), "legacy reference could not accept the special-file fixture")
+        actual = {}
+        evidence["legacy"] = actual
+        started = time.perf_counter()
+        while True:
+            require(time.perf_counter() - started < 10, "legacy special allocation fixture timed out")
+            page = reader.poll(10)
+            if page is None:
+                continue
+            require(not page.error and not page.skipped, "legacy reference lost special-file coverage")
+            for name, fid, directory, size, allocated, *_ in page.rows:
+                require(not directory and name not in actual, "legacy special-file fixture returned an unexpected object")
+                actual[name] = [size, allocated, fid]
+            if page.done:
+                break
+        require(actual == expected, "legacy reference did not use the same handle-safe special-file reader")
+    finally:
+        reader.close()
+    evidence["passed"] = True
+    return evidence
 
 
 def child(backend, root, truth_path):
@@ -789,7 +1082,7 @@ def main():
                   native_counter_definition="per-phase elapsed worker clocks; not CPU time and not additive wall latency",
                   windirstat=dict(measured=False, executable_on_path=bool(shutil.which("windirstat.exe")),
                                   reason="WinDirStat 2.2.2 matched-coverage GUI timing belongs to physical user acceptance"),
-                  shapes=[], security=None, passed=False)
+                  shapes=[], security=None, query_visibility=None, local_filesystem=None, special_allocation=None, passed=False)
     output.parent.mkdir(parents=True, exist_ok=True)
     try:
         with tempfile.TemporaryDirectory(prefix="ram-snapshot109-", dir=ntfs) as temp:
@@ -803,6 +1096,14 @@ def main():
                 output.write_text(json.dumps(report, indent=2), encoding="utf-8")
             report["security"] = {}
             report["security"] = security_cases(parent, parent / "wide", report["security"])
+            wide_truth = json.loads((parent / "wide-truth.json").read_text(encoding="utf-8"))
+            report["query_visibility"] = query_and_visibility_cases(parent, parent / "wide", wide_truth)
+            report["special_allocation"] = {}
+            special_allocation_case(parent, report["special_allocation"])
+            local_root = os.environ.get("MARVIN_TEST_LOCAL_FS_ROOT")
+            require(local_root is not None, "select the isolated non-NTFS capability fixture")
+            report["local_filesystem"] = {}
+            local_filesystem_case(Path(local_root), report["local_filesystem"])
             report["passed"] = all(shape["summary"]["passed"] for shape in report["shapes"])
         output.write_text(json.dumps(report, indent=2), encoding="utf-8")
         emit(dict(stage=report["stage"], passed=report["passed"],

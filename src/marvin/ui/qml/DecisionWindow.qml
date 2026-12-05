@@ -315,18 +315,18 @@ Window {
                         Fact {
                             Layout.fillWidth: true
                             visible: dialog.d.jobKind !== "codex"
-                            label: dialog.d.jobKind === "system_disk_scan" ? "Обработано записей" : dialog.d.jobKind === "edgpt_import" ? "Прочитано файлов" : "Завершено шагов"
-                            value: dialog.d.jobKind === "system_disk_scan" ? (dialog.d.scan_progress?.entries?.toLocaleString(Qt.locale("ru_RU")) ?? "Замер отсутствует") : (dialog.d.checkpoint || 0) + " / " + (dialog.d.total || 0)
+                            label: dialog.d.jobKind === "system_file_analysis" ? "Проверено записей" : dialog.d.jobKind === "edgpt_import" ? "Прочитано файлов" : "Завершено шагов"
+                            value: dialog.d.jobKind === "system_file_analysis" ? (dialog.d.scan_progress?.entries?.toLocaleString(Qt.locale("ru_RU")) ?? "Нет данных") : (dialog.d.checkpoint || 0) + " / " + (dialog.d.total || 0)
                             glyph: "list-checks"
                         }
                     }
                     Bar {
                         Layout.fillWidth: true
-                        visible: !["codex","system_disk_scan"].includes(dialog.d.jobKind)
+                        visible: !["codex","system_disk_scan","system_file_analysis"].includes(dialog.d.jobKind)
                         value: 100 * (dialog.d.checkpoint || 0) / Math.max(1, dialog.d.total || 0)
                     }
                     Fact {
-                        Layout.fillWidth:true; visible: dialog.d.jobKind === "system_disk_scan" && dialog.d.scan_progress?.rate != null
+                        Layout.fillWidth:true; visible: dialog.d.jobKind === "system_file_analysis" && dialog.d.scan_progress?.rate != null
                         glyph:"pulse"; label:"Скорость на последнем интервале"
                         value:(dialog.d.scan_progress?.rate ?? 0).toLocaleString(Qt.locale("ru_RU"),"f",1)+" записей/с"
                     }

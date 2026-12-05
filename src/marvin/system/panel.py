@@ -2,93 +2,54 @@
 
 import asyncio
 from datetime import UTC, datetime
-import json
 from pathlib import Path
 from .contracts import EventFilter
 
-from . import cleanup_batch, disk_scan, history
+from . import cleanup_batch, history
 from .file_operations import Change
-from .file_service import SCAN
 from .module import KIND
 
 
-def file_inspection(module, cmd, epoch, job_id):
-    """Read the current task and the last published root report independently."""
+async def analysis_view(module, cmd):
     files = module.files
-    selection = cmd.scope_id
-    task = None
-    try:
-        plan = files.scan_plan(".", selection)
-    except ValueError as exc:
-        # A past report only needs metadata access. Do not reveal task state
-        # if the separate jobs right was revoked while this panel was open.
-        if str(exc) != "permission_denied":
-            raise
-    else:
-        task = module.jobs.provider_status(SCAN, plan, job_id)
-
-    def read(db):
-        # scope_id can contain reports from MCP scans of individual subdirectories.
-        # The panel explicitly requests the scope root, even for a nested grant.
-        requested = cmd.snapshot if not cmd.known and (not task or task["state"] != "succeeded") else None
-        scan = db.execute(
-            """SELECT id, json_extract(summary,'$.published_at') FROM file_scans
-               WHERE selection=? AND json_extract(summary,'$.directory')='.'
-               AND (? IS NULL OR id=?) ORDER BY rowid DESC LIMIT 1""",
-            (selection, requested, requested),
-        ).fetchone()
-        if scan is None:
-            if requested:
-                raise ValueError("source_unavailable")
-            result = {"state": "empty", "items": [], "snapshot_id": None}
-        elif cmd.known == scan[0]:
-            result = {"state": "ready", "snapshot_id": scan[0], "report_unchanged": True}
-        else:
-            page = disk_scan.page(db, scan[0], selection, cmd.query, cmd.min_bytes,
-                                  cmd.candidates, cmd.offset, 15)
-            result = dict(page, state="ready", snapshot_id=scan[0], completed_at=scan[1])
-            # Old snapshots predate the stored publication timestamp. The final
-            # measured sample was written immediately before their publication.
-            if not result["completed_at"]:
-                sample = db.execute(
-                    "SELECT observed FROM scan_measurements WHERE job=? AND scope=?",
-                    (scan[0], selection),
-                ).fetchone()
-                if sample:
-                    result["measured_at"] = datetime.fromtimestamp(sample[0], UTC).isoformat()
-            # Bound IPC pages by encoded bytes as well as row count.
-            while len(page["items"]) > 1 and len(json.dumps(result, ensure_ascii=False).encode()) > 90000:
-                page["items"].pop()
-                result["next_offset"] = cmd.offset + len(page["items"])
-        if task and task["state"] != "succeeded":
-            result.update(task)
-            progress = db.execute(
-                "SELECT entries FROM file_scan_progress WHERE id=? AND selection=?",
-                (task["job"], selection),
-            ).fetchone()
-            result["progress_entries"] = progress[0] if progress else None
-        return result
-
-    with files.scope.pinned(".", selection, directory=True):
-        value = module.store.run(read)
-        files.scope.current(selection)
-        files.check("system_file_metadata", epoch)
-        if task:
-            files.check("jobs", plan[0]["epoch"])
-        return value
+    files.check("system_file_metadata")
+    files.scope.current(cmd.scope_id)
+    identifier = cmd.request_id or files.analysis.latest(cmd.scope_id, cmd.directory)
+    if cmd.action == "analyze":
+        identifier = await files.submit(cmd.directory, cmd.key, cmd.scope_id,
+                                        local=True, force=cmd.refresh)
+    elif cmd.action == "cancel" and identifier:
+        await files.analysis.cancel(identifier, cmd.scope_id)
+    elif cmd.action == "release" and identifier:
+        await asyncio.to_thread(files.analysis.release, identifier, cmd.scope_id)
+        identifier = None
+    if identifier is None:
+        return dict(schema_version=3, state="empty", scope_id=cmd.scope_id,
+                    directory=cmd.directory, items=[], summary=None, next_offset=None)
+    value = await asyncio.to_thread(files.analysis.report, identifier, cmd.scope_id,
+        directory=cmd.directory, kind=cmd.view, revision=cmd.revision, offset=cmd.offset,
+        name_contains=cmd.query, candidates_only=cmd.candidates, limit=50)
+    value["volume_space"] = await asyncio.to_thread(files.volume_space, cmd.scope_id)
+    return value
 
 
 async def inspect(module, cmd):
     files = module.files
     if cmd.category == "files":
-        epoch = files.check("system_file_metadata")
-        root = files.scope.current(cmd.scope_id)[0] if cmd.scope_id else None
-        if not root or not root.is_relative_to(Path(cmd.drive)):
+        files.check("system_file_metadata")
+        if not cmd.scope_id:
             return {"state": "select_folder", "items": []}
-        job_id = cmd.job
+        root = files.scope.current(cmd.scope_id)[0]
+        if cmd.drive and not root.is_relative_to(Path(cmd.drive)):
+            return {"state": "select_folder", "items": []}
+        identifier = cmd.job or files.analysis.latest(cmd.scope_id)
         if cmd.action == "collect":
-            job_id = await files.submit(".", cmd.key, cmd.scope_id, reuse_active=True)
-        return await asyncio.to_thread(file_inspection, module, cmd, epoch, job_id)
+            identifier = await files.submit(".", cmd.key, cmd.scope_id, local=True, force=True)
+        if not identifier:
+            return {"state": "empty", "items": []}
+        return await asyncio.to_thread(files.analysis.report, identifier, cmd.scope_id, kind="files",
+            name_contains=cmd.query, min_bytes=cmd.min_bytes, candidates_only=cmd.candidates,
+            offset=cmd.offset, limit=15)
 
     epoch = module.check(cmd.category)
     if cmd.action == "collect":
@@ -217,6 +178,7 @@ async def file_action(module, cmd):
             changes,
             epoch,
             empty=empty,
+            scan=cmd.scan,
             scope_id=token,
         )
     return {"operation": plan.plan.operation_id}

@@ -333,6 +333,14 @@ class FileScope:
             for part in path.parts
         )
 
+    def blocked_metadata(self, path):
+        """Reading metadata does not grant the more restrictive mutation policy.
+
+        Ordinary Windows ACLs decide access to OS/hidden directories. Marvin's
+        own code, profiles and security material remain private in both paths.
+        """
+        return any(path.is_relative_to(p) for p in self.private_roots)
+
     def profile_directory(self, directory):
         return (directory / "core.sqlite").is_file() and any(
             (directory / name).is_file()
@@ -360,7 +368,7 @@ class FileScope:
 
     def _add(self, entries, path):
         root = local_path(path)
-        if self.blocked(root) or any(is_link(p.lstat()) for p in directories(root)):
+        if self.blocked_metadata(root) or any(is_link(p.lstat()) for p in directories(root)):
             raise ValueError("permission_denied")
         actual = root.resolve(strict=True)
         if os.name == "nt" and actual != root:
@@ -369,7 +377,7 @@ class FileScope:
         with directory_lock(root):
             st = root.stat()
             guid = volume_guid(root)
-        if self.blocked(root) or any(
+        if self.blocked_metadata(root) or any(
             self.profile_directory(p) for p in directories(root)
         ):
             raise ValueError("permission_denied")
@@ -434,7 +442,7 @@ class FileScope:
                 raise ValueError("permission_denied")
             return self.entries[token][0], token
 
-    def path(self, rel, selection, inventory=False):
+    def path(self, rel, selection, inventory=False, *, metadata=False):
         root, token = self.current(selection)
         parts = rel.replace("\\", "/").split("/")
         if rel == ".":
@@ -449,7 +457,8 @@ class FileScope:
         ):
             raise ValueError("invalid_argument")
         path = root.joinpath(*parts)
-        if self.blocked(path) and not (inventory and self.aggregate_only(path)):
+        blocked = self.blocked_metadata(path) if metadata else self.blocked(path)
+        if blocked and not (inventory and not metadata and self.aggregate_only(path)):
             raise ValueError("permission_denied")
         return path
 
@@ -463,11 +472,20 @@ class FileScope:
         return self._pin(rel, selection, directory=True, inventory=False, listing=True)
 
     @contextmanager
-    def _pin(self, rel, selection, directory, inventory, *, listing):
+    def metadata_pinned(self, rel, selection, *, directory=False, listing=False):
+        """Read-only boundary; never use this to authorize a file operation."""
+        with self._pin(rel, selection, directory, False, listing=listing, metadata=True) as (path, _):
+            yield path
+
+    def metadata_listing(self, rel, selection):
+        return self._pin(rel, selection, True, False, listing=True, metadata=True)
+
+    @contextmanager
+    def _pin(self, rel, selection, directory, inventory, *, listing, metadata=False):
         with ExitStack() as stack:
             stack.enter_context(filesystem_errors())
             with self.lock:
-                path = self.path(rel, selection, inventory)
+                path = self.path(rel, selection, inventory, metadata=metadata)
                 root, _ = self.current(selection)
                 local_path(root)
                 identity = self.identity_for(selection)
@@ -485,9 +503,8 @@ class FileScope:
                         raise ValueError("permission_denied")
                     if p.is_relative_to(root):
                         normalized = p if listing and os.name == "nt" else p.resolve(strict=True)
-                        if self.blocked(normalized) and not (
-                            inventory and self.aggregate_only(normalized)
-                        ):
+                        blocked = self.blocked_metadata(normalized) if metadata else self.blocked(normalized)
+                        if blocked and not (inventory and not metadata and self.aggregate_only(normalized)):
                             raise ValueError("permission_denied")
                     if p == root and component != identity:
                         raise ValueError("stale_target")

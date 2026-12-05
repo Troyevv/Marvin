@@ -70,9 +70,10 @@ def free(path):
 class FileOperations:
     disk_free = staticmethod(free)
 
-    def __init__(self, scope, store, check, core):
+    def __init__(self, scope, store, check, core, *, analysis=None):
         self.core = core
         self.scope, self.store, self.check = scope, store, check
+        self.analysis = analysis
 
     def discard(self, identifier):
         def forget(db):
@@ -269,19 +270,9 @@ class FileOperations:
                             continue
                     step, data = self.build_step(change, token)
                     if scan:
-                        row = self.store.run(
-                            lambda db: db.execute(
-                                """SELECT identity,provider FROM file_entries
-                            JOIN file_scans ON file_scans.id=scan WHERE scan=? AND path=? AND selection=?""",
-                                (scan, change.path, token),
-                            ).fetchone()
-                        )
-                        if (
-                            not row
-                            or not row[1]
-                            or FileIdentity.model_validate_json(row[0]) != step.before
-                        ):
-                            raise ValueError("stale_target")
+                        if self.analysis is None or step.before is None:
+                            raise ValueError("source_unavailable")
+                        self.analysis.candidate(scan, token, change.path, step.before)
                         if not temp_provider(
                             root / change.path,
                             step.before.modified_ns / 1e9,

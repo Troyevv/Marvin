@@ -38,15 +38,19 @@ def cases(suite):
             yield item
 
 
-def ordinary_index_case(test_id):
-    if test_id == "test_system_index_status.IndexStatusTests.test_elevated_index_refusal_keeps_the_public_reason_and_hides_analytics":
-        return False
+def ordinary_analysis_case(test_id):
     module = test_id.split(".")[0]
-    return (
-        module.startswith("test_index_")
-        or module in {"test_system_index", "test_system_index_status", "test_system_scan_cost", "test_native_directory_scan"}
-        or test_id == "test_proactive.ProactiveTests.test_folder_growth_requires_original_scope_through_delivery_and_research"
-    )
+    if os.getenv("LEGACY_REVISION", "").lower() == "true" and (
+        module.startswith("test_index_") or module in {"test_system_index", "test_system_index_status"}
+    ):
+        # Historical release recovery uses the historical tests, not a second
+        # current product pipeline. Preserve its original ordinary-token gate.
+        return test_id != "test_system_index_status.IndexStatusTests.test_elevated_index_refusal_keeps_the_public_reason_and_hides_analytics"
+    return module in {
+        "test_system_files", "test_file_analytics", "test_system_scan_cost", "test_native_file_snapshot", "test_native_directory_scan",
+        "test_snapshot_visibility", "test_snapshot_visibility_windows", "test_file_analytics_migration", "test_volume_history",
+        "test_file_analysis_security",
+    }
 
 
 def run_ordinary_cases(selected):
@@ -54,7 +58,7 @@ def run_ordinary_cases(selected):
         selection = Path(directory, "cases.txt")
         selection.write_text("\n".join(selected), encoding="utf8")
         script = Path(__file__).resolve()
-        arguments = ["pwsh", "-NoProfile", "-NonInteractive", "-File", str(script.with_name("index-test-account.ps1")),
+        arguments = ["pwsh", "-NoProfile", "-NonInteractive", "-File", str(script.with_name("analysis-test-account.ps1")),
                      "-Python", sys.executable, "-Suite", str(script), "-Selection", str(selection)]
         return subprocess.run(arguments).returncode
 
@@ -73,14 +77,14 @@ if __name__ == "__main__":
         suite = loader.loadTestsFromNames(sorted(names))
     elif mode == "events":
         suite = loader.loadTestsFromName(WIRE[5])
-    elif mode == "selected-index":
+    elif mode == "selected-analysis":
         import ctypes
         if os.name != "nt" or ctypes.windll.shell32.IsUserAnAdmin():
-            raise SystemExit("Index integration requires an ordinary Windows test account")
+            raise SystemExit("File analysis integration requires an ordinary Windows test account")
         names = Path(sys.argv[2]).read_text(encoding="utf8").splitlines()
         suite = loader.loadTestsFromNames(names)
         if not names or [case.id() for case in cases(suite)] != names:
-            raise SystemExit("Could not load the exact selected index cases")
+            raise SystemExit("Could not load the exact selected analysis cases")
     elif mode == "runtime":
         plan = json.loads(os.environ["PR_PLAN"])
         if plan["full"] or "shared" in plan["visuals"]:
@@ -90,13 +94,15 @@ if __name__ == "__main__":
                                            if case.id().split(".")[0] not in WINDOWS_SHARD)
         else:
             files = COMMON.union(*(DOMAIN_TESTS[d] for d in plan["domains"]))
+            if os.getenv("LEGACY_REVISION", "").lower() == "true":
+                files = {name for name in files if (TESTS / (name + ".py")).is_file()}
             suite = loader.loadTestsFromNames(sorted(files))
         if os.name == "nt":
             import ctypes
             if ctypes.windll.shell32.IsUserAnAdmin():
                 ordinary, runner = [], unittest.TestSuite()
                 for case in cases(suite):
-                    if ordinary_index_case(case.id()):
+                    if ordinary_analysis_case(case.id()):
                         ordinary.append(case.id())
                     else:
                         runner.addTest(case)

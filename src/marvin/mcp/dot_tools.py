@@ -30,6 +30,8 @@ from marvin.dot.generation import Correlation
 from marvin.dot.vision import DotVisionProvider
 
 from marvin.core.observations import Id
+from marvin.core.file_plan import Identifier, ShortPath
+from marvin.system.analysis_events import RequestedFileAnalysis
 from marvin.dot.discoveries import DiscoveryScope, DiscoveryReceipt, ResearchLease, Repository, Finding
 from marvin.dot.proactive import Correlation as EventCorrelation, Effort, Category as InitiativeCategory
 from marvin.dot.delegation import Task as DelegatedTask, Reason
@@ -77,6 +79,33 @@ def register(mcp, service, requests, probe):
         return check
 
     engine = requests.proactive
+
+    @mcp.guarded("dot_proactive", annotations=WRITE,
+                 conditions=(("file metadata", "system_file_metadata", "additional"),
+                             ("analysis task", "jobs", "additional")))
+    async def dot_request_file_analysis(
+        idempotency_key: Key,
+        scope_id: Identifier | None = None,
+        directory: ShortPath = ".",
+        correlation: EventCorrelation | None = None,
+    ) -> RequestedFileAnalysis:
+        """Request an autonomous analysis of a locally approved disk or folder.
+        Requires dot_proactive, system_file_metadata, jobs, an approved current significant-event
+        receiver and the locally enabled System initiative category. directory is relative to
+        scope_id; '.' selects its root. Optional correlation must be copied from a valid signed
+        event. Always waits for local inactivity, no fullscreen application and acceptable load;
+        callers cannot assert user origin or request immediate execution. Reuse idempotency_key
+        for identical inputs. Related requests reuse one scan or current RAM snapshot.
+        Returns request_id, the future signed completion_event_id, state and optional snapshot_id.
+        Deferred requests remain in Core Jobs. Do not poll: completion arrives through the
+        existing significant-event subscription, including cancellation, failure or expiry.
+        Then inspect the receipt with dot_investigate_event and read the RAM result through
+        system_get_file_analysis(request_id); system_cancel_file_analysis cancels the request.
+        Snapshot lifetime is the current Marvin session. This grants no content or mutation access.
+        """
+        if engine.file_analysis is None:
+            raise ValueError("source_unavailable")
+        return await engine.file_analysis.request(directory, idempotency_key, scope_id, correlation=correlation)
 
     @mcp.guarded("dot_discovery", annotations=READ)
     async def dot_get_discovery_scope() -> DiscoveryScope:

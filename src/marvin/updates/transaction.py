@@ -130,16 +130,20 @@ def size(root, **kwargs):
 
 
 def check_auxiliary_database(path, db):
-    from marvin.system.descriptor import INDEX_DATABASE
+    from marvin.system.file_analytics_migration import INDEX_DATABASE, inspect_index_database
     from marvin.core.catalog import CATALOG
     expected = CATALOG.auxiliary_databases.get(path.stem)
     if expected is None:
         raise UpdateError(f"Неизвестная база {path.name}")
     identity = db.execute("PRAGMA application_id").fetchone()[0]
     version = db.execute("PRAGMA user_version").fetchone()[0]
-    if path.stem == INDEX_DATABASE[0] and identity == INDEX_DATABASE[1] and version == 1:
-        # The file index owner can migrate this exact published layout in staging.
-        return version
+    if path.stem == INDEX_DATABASE[0]:
+        try:
+            # Published v1/v2 migrate to an in-place retirement marker. The old
+            # coordinator still requires this exact file until update commit.
+            return inspect_index_database(db)
+        except (ValueError, sql.DatabaseError) as exc:
+            raise UpdateError(f"Несовместимая база {path.name}") from exc
     if (identity, version) != expected:
         raise UpdateError(f"Несовместимая база {path.name}")
     return version
@@ -238,22 +242,23 @@ def migrate(profile):
     from marvin.core.config import load
     from marvin.mcp.policy import PolicyFiles
     from marvin.core.catalog import CATALOG
+    from marvin.system.file_analytics_migration import preflight_legacy_index, retire_legacy_index
 
+    legacy_index = preflight_legacy_index(profile)
     load(profile)
     PolicyFiles(profile / "access-policy.json", CATALOG.bindings)
     for path in profile.glob("*.sqlite"):
         if path.stem not in SCHEMAS:
             with closing(sql.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
-                version = check_auxiliary_database(path, db)
-            if version < CATALOG.auxiliary_databases[path.stem][1]:
-                from marvin.system.index_store import open_index
-                with closing(open_index(path, migration_backup=False)):
-                    pass
+                check_auxiliary_database(path, db)
     for name in SCHEMAS:
         with closing(Store(profile, name, migration_backup=False)) as store:
             store.verify()
             if store.db.execute("PRAGMA foreign_key_check").fetchone():
                 raise UpdateError(f"Нарушена связь данных {name}")
+    if legacy_index is not None:
+        with closing(Store(profile, "system", migration_backup=False)) as system:
+            retire_legacy_index(system, profile)
 
 
 @contextmanager

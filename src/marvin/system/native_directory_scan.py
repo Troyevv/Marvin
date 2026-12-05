@@ -1,4 +1,7 @@
-"""Ordinary-token, bounded Win32 directory reader. SQLite stays with the index owner."""
+"""Low-level ordinary Win32 reader; retained as a native regression baseline.
+
+Product recursion, tree and rankings use NativeFileSnapshot exclusively.
+"""
 
 from contextlib import contextmanager
 import ctypes as c
@@ -231,7 +234,7 @@ class NativeDirectoryScan:
             self._poll_lock.release()
 
     def _read_page(self, timeout_ms):
-        from .directory_metadata import classification
+        from .file_categories import classification
 
         with self._using() as handle:
             # Decode into owned Python values before another consumer reuses the buffer.

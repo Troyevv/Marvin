@@ -132,11 +132,19 @@ class CockpitRead(RetryComponent):
     hull: Annotated[int, Field(ge=10, le=90)] = 40
 
 
-class FileIndexView(RetryComponent):
-    op: Literal["file_index"]
-    action: Literal["read","pause","cancel","resume","reconcile","analyze","background","game"] = "read"
+class FileAnalysisView(RetryComponent):
+    op: Literal["file_analysis"]
+    action: Literal["read", "analyze", "cancel", "release"] = "read"
     scope_id: Id
-    hours: int = Field(24, ge=1, le=720)
+    key: Id
+    request_id: Id | None = None
+    directory: str = Field(".", max_length=2048)
+    view: Literal["children", "directories", "files"] = "directories"
+    refresh: bool = False
+    revision: int = Field(0, ge=0, le=2**53-1)
+    offset: int = Field(0, ge=0, le=2**53-1)
+    query: str = Field("", max_length=128)
+    candidates: bool = False
 
 
 class MonitorRead(RetryComponent):
@@ -324,7 +332,7 @@ Command = Annotated[
     | CockpitRead
     | LifecycleInventory
     | LifecycleRequest
-    | FileIndexView
+    | FileAnalysisView
     | MonitorRead
     | MonitorSetting
     | SensorComponent

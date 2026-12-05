@@ -55,6 +55,9 @@ struct Node {
     U64 name_offset{}, name_hash{}, logical{}, allocated{};
     std::int64_t modified{}, created{};
     U64 files{}, directories{};
+    // category stores a category ID for files, an index into categories_ for
+    // directories. next_pending stores the identity's visible-name count for
+    // its representative file. This keeps directory-only costs off every file.
     Index parent{none}, name_length{}, flags{}, category{};
     Index children{none}, next_pending{none}, open_children{}, unknown_allocations{};
     Index error{};
@@ -67,13 +70,16 @@ struct Entry {
     std::int64_t logical{}, allocated{-1}, modified{}, created{};
     Index flags{}, category{};
 };
-struct Delta { U64 logical{}, allocated{}, files{}, directories{}, unknown{}; };
+struct Categories { U64 bytes[MARVIN_SNAPSHOT_CATEGORIES]{}, files[MARVIN_SNAPSHOT_CATEGORIES]{}; };
+struct Delta { U64 logical{}, allocated{}, files{}, directories{}, unknown{}; Categories categories; };
 struct Coverage { U64 policy{}, reparse{}, denied_files{}, denied_directories{}, changed{}, errors{}; };
+struct Filter { std::u16string_view name; U64 min_bytes{}; Index flags{}; };
 
 class Store {
     Budget budget_;
     Blocks<Node, 2048> nodes_;
     Blocks<char16_t, 32768> names_;
+    Blocks<Categories, 128> categories_;
     std::pmr::vector<Index> by_name_, by_identity_;
     std::size_t identities_{};
     Index files_rank_{none}, directories_rank_{none}, pending_head_{none}, pending_tail_{none};
@@ -100,9 +106,12 @@ class Store {
     bool inside(Index node, Index ancestor) const;
     Index path_units(Index node) const;
     void copy_path(Index node, unsigned char* output, Index units) const;
+    bool matches(Index node, const Filter& filter) const;
+    void hide_tree(Index node);
 public:
     Store(Identity root, U64 memory_limit, U64 reserve);
     const Node& node(Index id) const;
+    bool visible(Index id) const;
     Index claim();
     void requeue(Index node);
     // Caller ingests one producer page and calls apply() once, including after
@@ -117,7 +126,13 @@ public:
     U64 files() const { return status_.files; }
     void fill(MarvinSnapshotStatus& status) const;
     std::uint32_t query(Index kind, U64 parent, U64 revision, U64 offset, Index limit,
-                        void* destination, Index capacity, Index* length) const;
+                        void* destination, Index capacity, Index* length, const Filter& filter = {}) const;
+    std::uint32_t view(Index kind, U64 parent, U64 revision, U64 offset, Index limit,
+                       void* destination, Index capacity, Index* length,
+                       MarvinSnapshotSummary* summary, Index summary_size, const Filter& filter = {}) const;
+    std::uint32_t resolve(std::u16string_view relative, U64 expected, U64* id, U64* revision) const;
+    std::uint32_t summary(U64 id, U64 expected, MarvinSnapshotSummary* result, Index size) const;
+    std::uint32_t hide(U64 id, U64 expected);
 };
 Index category(std::u16string_view name);
 }

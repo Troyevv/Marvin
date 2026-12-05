@@ -11,7 +11,7 @@
 // never permission to disclose cached names or perform a filesystem mutation.
 // The service must bind each read to the current local grant/security epoch.
 // All integers use the host's little-endian 64-bit Windows representation.
-constexpr std::uint32_t MARVIN_SNAPSHOT_ABI = 1;
+constexpr std::uint32_t MARVIN_SNAPSHOT_ABI = 2;
 constexpr std::uint64_t MARVIN_SNAPSHOT_UNKNOWN = UINT64_MAX;
 constexpr std::uint32_t MARVIN_SNAPSHOT_CATEGORIES = 8;
 enum MarvinSnapshotState : std::uint32_t {
@@ -21,8 +21,9 @@ enum MarvinSnapshotState : std::uint32_t {
 };
 enum MarvinSnapshotQuery : std::uint32_t {
     MARVIN_SNAPSHOT_CHILDREN = 0, MARVIN_SNAPSHOT_FILES = 1,
-    MARVIN_SNAPSHOT_DIRECTORIES = 2,
+    MARVIN_SNAPSHOT_DIRECTORIES = 2, MARVIN_SNAPSHOT_NODE = 3,
 };
+enum MarvinSnapshotFilter : std::uint32_t { MARVIN_SNAPSHOT_CANDIDATES_ONLY = 1 };
 enum MarvinSnapshotControl : std::uint32_t {
     MARVIN_SNAPSHOT_CANCEL = 1, MARVIN_SNAPSHOT_PAUSE = 2,
     MARVIN_SNAPSHOT_RESUME = 3, MARVIN_SNAPSHOT_FOREGROUND = 4,
@@ -55,6 +56,9 @@ struct MarvinSnapshotStatus {
     std::uint64_t category_bytes[MARVIN_SNAPSHOT_CATEGORIES];
     std::uint64_t category_files[MARVIN_SNAPSHOT_CATEGORIES];
     std::uint64_t bookkeeping_ns, scan_lock_wait_ns, query_ns, query_lock_wait_ns;
+    // Monotonically withheld known namespace entries. They remain charged to
+    // this session's budget, but are absent from rows and visible aggregates.
+    std::uint64_t visibility_excluded;
 };
 struct MarvinSnapshotPage {
     std::uint32_t size, abi, count, more;
@@ -62,7 +66,8 @@ struct MarvinSnapshotPage {
 };
 // A page is MarvinSnapshotPage, then count repetitions of this header and
 // path_units UTF-16 code units (no terminator). No alignment padding is inserted
-// between records. Paths are relative to the authorized root; root node ID is 0.
+// between records. Paths are relative to the authorized root; root node ID is 0,
+// its path is ".", and its absent parent_id is UINT64_MAX.
 // Ordering: logical bytes descending, then stable node ID ascending. Offset is
 // valid only for that revision. expected_revision=0 selects the current version;
 // any other mismatched version returns ERROR_RETRY (1237), without a page.
@@ -72,6 +77,15 @@ struct MarvinSnapshotRow {
     std::int64_t modified_ns, created_ns;
     std::uint32_t flags, category, path_units, error;
 };
+struct MarvinSnapshotSummary {
+    std::uint32_t size, abi;
+    std::uint64_t revision, node_id, logical_bytes, allocated_bytes, file_count, directory_count;
+    std::uint32_t flags, error;
+    std::uint64_t category_bytes[MARVIN_SNAPSHOT_CATEGORIES];
+    std::uint64_t category_files[MARVIN_SNAPSHOT_CATEGORIES];
+};
+// Summary allocated_bytes has the same per-entry/unknown semantics as a row;
+// physical deduplication across the full visible snapshot remains in status.
 // Row allocated bytes are per namespace entry (and sum per-entry sizes for
 // directories), unlike status.allocated_unique_bytes. UINT64_MAX means unknown.
 // Directory counts include the directory itself. COMPLETE requires EOF for the
@@ -92,6 +106,42 @@ MARVIN_SNAPSHOT_EXPORT std::uint32_t marvin_snapshot_query(
     void* handle, std::uint32_t kind, std::uint64_t parent_node_id,
     std::uint64_t expected_revision, std::uint64_t offset, std::uint32_t limit,
     void* destination, std::uint32_t capacity, std::uint32_t* length) noexcept;
+// name_contains is a bounded (<=255 UTF-16 units) basename substring, compared
+// case-insensitively with Windows ordinal rules; nullptr or empty means any.
+// min_bytes applies to logical size; flags may contain CANDIDATES_ONLY only.
+// total_matches/offset refer to the filtered, scoped result. NODE returns the
+// named node (parent_node_id) itself, including the root, and accepts no filters.
+MARVIN_SNAPSHOT_EXPORT std::uint32_t marvin_snapshot_query_filtered(
+    void* handle, std::uint32_t kind, std::uint64_t parent_node_id,
+    std::uint64_t expected_revision, std::uint64_t offset, std::uint32_t limit,
+    const wchar_t* name_contains, std::uint64_t min_bytes, std::uint32_t flags,
+    void* destination, std::uint32_t capacity, std::uint32_t* length) noexcept;
+// Atomic bounded page plus the selected node's unfiltered summary, under the
+// same snapshot lock/revision. summary may be nullptr only with summary_size=0;
+// otherwise its exact struct size is required. It is written only on success.
+// The filters affect rows, never the subtree's counts/category/size summary.
+MARVIN_SNAPSHOT_EXPORT std::uint32_t marvin_snapshot_view(
+    void* handle, std::uint32_t kind, std::uint64_t parent_node_id,
+    std::uint64_t expected_revision, std::uint64_t offset, std::uint32_t limit,
+    const wchar_t* name_contains, std::uint64_t min_bytes, std::uint32_t flags,
+    void* destination, std::uint32_t capacity, std::uint32_t* length,
+    MarvinSnapshotSummary* summary, std::uint32_t summary_size) noexcept;
+// Exact spelling, backslash-separated relative path; "." addresses the root.
+// No normalization, case folding, traversal or filesystem lookup is performed.
+// Unknown/withheld nodes return ERROR_FILE_NOT_FOUND (2). All reads accept zero
+// expected_revision for latest and return ERROR_RETRY (1237) on a mismatch.
+MARVIN_SNAPSHOT_EXPORT std::uint32_t marvin_snapshot_resolve(
+    void* handle, const wchar_t* relative, std::uint64_t expected_revision,
+    std::uint64_t* node_id, std::uint64_t* revision) noexcept;
+MARVIN_SNAPSHOT_EXPORT std::uint32_t marvin_snapshot_summary(
+    void* handle, std::uint64_t node_id, std::uint64_t expected_revision,
+    MarvinSnapshotSummary* summary, std::uint32_t size) noexcept;
+// Monotonic visibility revocation. Excludes a known node and its whole known
+// subtree, including rank/category/ancestor contributions and physical totals.
+// Does no filesystem I/O, discovery or authorization. An in-flight traversal
+// cannot republish descendants. Withholding root leaves no queryable records.
+MARVIN_SNAPSHOT_EXPORT std::uint32_t marvin_snapshot_hide(
+    void* handle, std::uint64_t node_id, std::uint64_t expected_revision) noexcept;
 MARVIN_SNAPSHOT_EXPORT std::uint32_t marvin_snapshot_control(void* handle, std::uint32_t command) noexcept;
 MARVIN_SNAPSHOT_EXPORT void marvin_snapshot_close(void* handle) noexcept;
 }

@@ -115,6 +115,10 @@ class Session {
         scan_lock_wait_ns_ += elapsed(waiting);
         if (stop_) throw Error{ERROR_CANCELLED};
         const auto begin = Clock::now();
+        if (!store_.visible(directory)) {
+            add_work(batch.work); bookkeeping_ns_ += elapsed(begin);
+            throw Error{ERROR_ACCESS_DENIED}; // A revoked branch may never reappear.
+        }
         Delta delta;
         try {
             const std::wstring absolute = relative == L"." ? grant_.root : grant_.root +
@@ -208,7 +212,7 @@ class Session {
                 if (!stop_ && (failure == ERROR_RETRY || failure == ERROR_OPERATION_ABORTED ||
                                (failure == ERROR_CANCELLED && pause_))) store_.requeue(directory);
                 else if (!stop_ && failure == ERROR_NOT_ENOUGH_MEMORY) stop_with(MARVIN_SNAPSHOT_RESOURCE_LIMIT, failure);
-                else if (!stop_ && failure) {
+                else if (!stop_ && failure && store_.visible(directory)) {
                     marvin_snapshot::Coverage coverage;
                     switch (failure) {
                     case ERROR_ACCESS_DENIED:
@@ -305,12 +309,29 @@ public:
         return ERROR_SUCCESS;
     }
     unsigned query(unsigned kind, U64 parent, U64 revision, U64 offset, unsigned limit,
-                   void* buffer, unsigned capacity, unsigned* length) {
+                   void* buffer, unsigned capacity, unsigned* length, const Filter& filter = {}) {
+        return view(kind, parent, revision, offset, limit, buffer, capacity, length, nullptr, 0, filter);
+    }
+    unsigned view(unsigned kind, U64 parent, U64 revision, U64 offset, unsigned limit,
+                  void* buffer, unsigned capacity, unsigned* length,
+                  MarvinSnapshotSummary* summary, unsigned size, const Filter& filter = {}) {
         const auto waiting = Clock::now();
         std::unique_lock lock(mutex_); query_lock_wait_ns_ += elapsed(waiting);
         const auto began = Clock::now();
-        auto result = store_.query(kind, parent, revision, offset, limit, buffer, capacity, length);
+        auto result = store_.view(kind, parent, revision, offset, limit, buffer, capacity, length, summary, size, filter);
         query_ns_ += elapsed(began); return result;
+    }
+    unsigned resolve(std::u16string_view path, U64 expected, U64* id, U64* revision) {
+        std::lock_guard lock(mutex_); return store_.resolve(path, expected, id, revision);
+    }
+    unsigned summary(U64 id, U64 expected, MarvinSnapshotSummary* result, unsigned size) {
+        std::lock_guard lock(mutex_); return store_.summary(id, expected, result, size);
+    }
+    unsigned hide(U64 id, U64 expected) {
+        std::lock_guard lock(mutex_);
+        const auto code = store_.hide(id, expected);
+        if (!code) { settle(); changed_.notify_all(); }
+        return code;
     }
 };
 template<class F> unsigned guarded(F call) noexcept {
@@ -333,6 +354,7 @@ extern "C" std::uint32_t marvin_snapshot_open(const wchar_t* root, const wchar_t
             return ERROR_INVALID_PARAMETER;
         auto token = marvin_scan::restricted_snapshot_token();
         marvin_scan::Grant grant{bounded(root), bounded(guid, true), volume, {low, high}, {}};
+        grant.metadata_read = true;
         for (unsigned i = 0; i < count; ++i) grant.deny.push_back(bounded(deny[i]));
         auto session = std::make_unique<Session>(std::move(grant), std::move(token), workers, limit, mode);
         *out = session.release(); return ERROR_SUCCESS;
@@ -344,6 +366,48 @@ extern "C" std::uint32_t marvin_snapshot_status(void* handle, MarvinSnapshotStat
 extern "C" std::uint32_t marvin_snapshot_query(void* handle, std::uint32_t kind, U64 parent, U64 revision, U64 offset,
     std::uint32_t limit, void* buffer, std::uint32_t capacity, std::uint32_t* length) noexcept {
     return guarded([&]() -> unsigned { return handle ? static_cast<Session*>(handle)->query(kind, parent, revision, offset, limit, buffer, capacity, length) : ERROR_INVALID_PARAMETER; });
+}
+extern "C" std::uint32_t marvin_snapshot_query_filtered(void* handle, std::uint32_t kind, U64 parent, U64 revision,
+    U64 offset, std::uint32_t limit, const wchar_t* name, U64 minimum, std::uint32_t flags,
+    void* buffer, std::uint32_t capacity, std::uint32_t* length) noexcept {
+    return marvin_snapshot_view(handle, kind, parent, revision, offset, limit, name, minimum, flags,
+                                buffer, capacity, length, nullptr, 0);
+}
+extern "C" std::uint32_t marvin_snapshot_view(void* handle, std::uint32_t kind, U64 parent, U64 revision,
+    U64 offset, std::uint32_t limit, const wchar_t* name, U64 minimum, std::uint32_t flags,
+    void* buffer, std::uint32_t capacity, std::uint32_t* length,
+    MarvinSnapshotSummary* summary, std::uint32_t summary_size) noexcept {
+    return guarded([&]() -> unsigned {
+        if (!handle) return ERROR_INVALID_PARAMETER;
+        char16_t text[255]; unsigned size = 0;
+        if (name) while (name[size]) {
+            if (size == 255) return ERROR_INVALID_PARAMETER;
+            text[size] = char16_t(name[size]); ++size;
+        }
+        return static_cast<Session*>(handle)->view(kind, parent, revision, offset, limit, buffer, capacity, length,
+                                                 summary, summary_size, {{text, size}, minimum, flags});
+    });
+}
+extern "C" std::uint32_t marvin_snapshot_resolve(void* handle, const wchar_t* relative, U64 expected,
+    U64* id, U64* revision) noexcept {
+    return guarded([&]() -> unsigned {
+        if (!handle) return ERROR_INVALID_PARAMETER;
+        const auto path = bounded(relative);
+        std::u16string text; text.reserve(path.size());
+        for (auto ch : path) text.push_back(char16_t(ch));
+        return static_cast<Session*>(handle)->resolve(text, expected, id, revision);
+    });
+}
+extern "C" std::uint32_t marvin_snapshot_summary(void* handle, U64 id, U64 expected,
+    MarvinSnapshotSummary* result, std::uint32_t size) noexcept {
+    return guarded([&]() -> unsigned {
+        return handle ? static_cast<Session*>(handle)->summary(id, expected, result, size) : ERROR_INVALID_PARAMETER;
+    });
+}
+extern "C" std::uint32_t marvin_snapshot_hide(void* handle, U64 id, U64 expected) noexcept {
+    return guarded([&]() -> unsigned {
+        return handle ? static_cast<Session*>(handle)->hide(id, expected) : ERROR_INVALID_PARAMETER;
+    });
 }
 extern "C" std::uint32_t marvin_snapshot_control(void* handle, std::uint32_t command) noexcept {
     return guarded([&]() -> unsigned { return handle ? static_cast<Session*>(handle)->control(command) : ERROR_INVALID_PARAMETER; });

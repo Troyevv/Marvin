@@ -15,12 +15,12 @@ std::u16string name(char16_t prefix, unsigned value) {
     for (auto ch : std::to_string(value)) text.push_back(char16_t(ch));
     return text;
 }
-std::vector<unsigned> read(Store& store, unsigned kind, unsigned parent) {
+std::vector<unsigned> read(Store& store, unsigned kind, unsigned parent, const Filter& filter = {}) {
     std::vector<unsigned> output;
     unsigned char buffer[400]; unsigned bytes{};
     U64 revision = store.revision(), offset = 0;
     do {
-        assert(store.query(kind, parent, revision, offset, 7, buffer, sizeof(buffer), &bytes) == 0);
+        assert(store.query(kind, parent, revision, offset, 7, buffer, sizeof(buffer), &bytes, filter) == 0);
         MarvinSnapshotPage page{}; std::memcpy(&page, buffer, sizeof(page));
         unsigned at = sizeof(page);
         assert(page.next_offset == offset + page.count && page.revision == revision);
@@ -37,23 +37,26 @@ std::vector<unsigned> read(Store& store, unsigned kind, unsigned parent) {
 void topology_and_pagination() {
     Store store({1, 0}, 256ULL << 20, 4ULL << 20);
     assert(store.claim() == 0);
-    struct Truth { unsigned parent; U64 bytes; bool directory; };
-    std::vector<Truth> truth{{none, 0, true}};
+    struct Truth { unsigned parent; U64 bytes; bool directory; unsigned category; bool candidate; };
+    std::vector<Truth> truth{{none, 0, true, 0, false}};
     std::mt19937 random(7);
     for (unsigned i = 1; i <= 180; ++i) {
         unsigned parent = i < 30 ? 0 : random() % i;
         auto text = name(u'd', i);
         Entry entry{text, {i + 1, 0}, 0, -1, 0, 0, 1, 0}; Delta delta;
         assert(store.add(parent, entry, delta)); store.apply(parent, delta);
-        truth.push_back({parent, 0, true});
+        truth.push_back({parent, 0, true, 0, false});
     }
     for (unsigned i = 181; i < 30181; ++i) {
         unsigned parent = random() % 181; U64 size = random() % 5000;
         auto text = name(u'f', i);
-        Entry entry{text, {i + 1, 0}, std::int64_t(size), 4096, 0, 0, 0, 0}; Delta delta;
+        const unsigned category = i % 8;
+        const bool candidate = category == 7 && !(i % 17);
+        Entry entry{text, {i + 1, 0}, std::int64_t(size), 4096, 0, 0,
+                    candidate ? MARVIN_SNAPSHOT_TEMP_CANDIDATE : 0u, category}; Delta delta;
         assert(store.add(parent, entry, delta));
         if (!(i % 11)) assert(!store.add(parent, entry, delta));
-        store.apply(parent, delta); truth.push_back({parent, size, false});
+        store.apply(parent, delta); truth.push_back({parent, size, false, category, candidate});
         for (auto at = parent; at != none; at = truth[at].parent) truth[at].bytes += size;
     }
     for (int i = 180; i >= 0; --i) store.finish(unsigned(i));
@@ -61,16 +64,29 @@ void topology_and_pagination() {
         for (auto at = truth[node].parent; at != none; at = truth[at].parent) if (at == parent) return true;
         return false;
     };
-    for (unsigned parent : {0, 1, 20, 50, 100, 180}) for (unsigned kind = 0; kind < 3; ++kind) {
+    std::vector<bool> visible(truth.size(), true);
+    const auto expected_rows = [&](unsigned parent, unsigned kind, const Filter& filter) {
         std::vector<unsigned> expected;
         for (unsigned id = 1; id < truth.size(); ++id) {
-            auto node = truth[id];
-            if (kind == 0 ? node.parent == parent : inside(id, parent) && (kind == 2) == node.directory) expected.push_back(id);
+            if (!visible[id]) continue;
+            const auto& node = truth[id];
+            const auto text = name(node.directory ? u'd' : u'f', id);
+            auto needle = std::u16string(filter.name);
+            for (auto& ch : needle) if (ch >= u'A' && ch <= u'Z') ch += 32;
+            if (node.bytes < filter.min_bytes || (filter.flags && !node.candidate) ||
+                text.find(needle) == std::u16string::npos) continue;
+            if (kind == 0 ? node.parent == parent : inside(id, parent) && (kind == 2) == node.directory)
+                expected.push_back(id);
         }
         std::sort(expected.begin(), expected.end(), [&](auto a, auto b) {
             return truth[a].bytes != truth[b].bytes ? truth[a].bytes > truth[b].bytes : a < b;
         });
-        assert(read(store, kind, parent) == expected);
+        return expected;
+    };
+    for (unsigned parent : {0, 1, 20, 50, 100, 180}) for (unsigned kind = 0; kind < 3; ++kind) {
+        for (const Filter filter : {Filter{}, Filter{u"F2", 1000, 0}, Filter{{}, 0, MARVIN_SNAPSHOT_CANDIDATES_ONLY},
+                                   Filter{u"7", 4000, MARVIN_SNAPSHOT_CANDIDATES_ONLY}})
+            assert(read(store, kind, parent, filter) == expected_rows(parent, kind, filter));
     }
     for (unsigned i = 0; i < truth.size(); ++i) assert(store.node(i).logical == truth[i].bytes);
     MarvinSnapshotStatus status{}; store.fill(status);
@@ -78,6 +94,62 @@ void topology_and_pagination() {
     assert(store.node(0).flags & MARVIN_SNAPSHOT_COMPLETE);
     std::cout << "RAM oracle: " << status.files << " files, " << status.directories << " directories; "
               << status.memory_peak_bytes << " accounted bytes; node=" << sizeof(Node) << '\n';
+    const auto check_summaries = [&] {
+        for (unsigned parent : {0, 1, 20, 50, 100, 180}) if (visible[parent]) {
+            U64 files = 0, directories = 1, bytes = 0; Categories categories;
+            for (unsigned id = 1; id < truth.size(); ++id) if (visible[id] && inside(id, parent)) {
+                if (truth[id].directory) ++directories;
+                else {
+                    ++files; bytes += truth[id].bytes;
+                    categories.bytes[truth[id].category] += truth[id].bytes;
+                    ++categories.files[truth[id].category];
+                }
+            }
+            MarvinSnapshotSummary summary{};
+            assert(store.summary(parent, store.revision(), &summary, sizeof(summary)) == 0);
+            assert(summary.logical_bytes == bytes && summary.allocated_bytes == files * 4096);
+            assert(summary.file_count == files && summary.directory_count == directories);
+            assert(std::equal(std::begin(categories.bytes), std::end(categories.bytes), summary.category_bytes));
+            assert(std::equal(std::begin(categories.files), std::end(categories.files), summary.category_files));
+        }
+    };
+    check_summaries();
+    for (unsigned target : {0, 1, 180, 194, 28000}) {
+        U64 resolved, revision;
+        assert(store.resolve(store.relative(target), 0, &resolved, &revision) == 0);
+        assert(resolved == target && revision == store.revision());
+        assert(read(store, MARVIN_SNAPSHOT_NODE, target) == std::vector<unsigned>{target});
+    }
+    U64 resolved, revision;
+    assert(store.resolve(u"D1", 0, &resolved, &revision) == 2); // Exact namespace spelling.
+    assert(store.resolve(u"d1\\..", 0, &resolved, &revision) == 87);
+    const U64 memory = status.memory_bytes;
+    for (unsigned target : {1, 50, 100, 21000, 24000}) {
+        const auto path = store.relative(target);
+        const bool was_visible = visible[target];
+        assert(store.hide(target, store.revision()) == (was_visible ? 0u : 2u));
+        for (unsigned id = 0; id < truth.size(); ++id)
+            if (id == target || inside(id, target)) visible[id] = false;
+        // Independent recomputation, rather than reversing Store's deltas.
+        for (unsigned id = 0; id < truth.size(); ++id) if (truth[id].directory && visible[id]) {
+            truth[id].bytes = 0;
+            for (unsigned file = 181; file < truth.size(); ++file)
+                if (visible[file] && inside(file, id)) truth[id].bytes += truth[file].bytes;
+        }
+        assert(store.resolve(path, 0, &resolved, &revision) == 2);
+        check_summaries();
+        for (unsigned parent : {0, 20, 180}) if (visible[parent]) for (unsigned kind = 0; kind < 3; ++kind)
+            for (const Filter filter : {Filter{}, Filter{u"F2", 1000, 0}, Filter{{}, 0, MARVIN_SNAPSHOT_CANDIDATES_ONLY}})
+                assert(read(store, kind, parent, filter) == expected_rows(parent, kind, filter));
+        store.fill(status);
+        U64 files = 0, directories = 0;
+        for (unsigned id = 0; id < truth.size(); ++id) if (visible[id])
+            truth[id].directory ? ++directories : ++files;
+        assert(status.files == files && status.directories == directories && status.entries == files + directories - 1);
+        assert(status.allocated_unique_bytes == files * 4096 && status.memory_bytes == memory);
+        assert(status.visibility_excluded == truth.size() - files - directories);
+        assert(!(store.node(0).flags & MARVIN_SNAPSHOT_COMPLETE));
+    }
 }
 void hardlinks_and_replay() {
     Store store({1, 0}, 16ULL << 20, 1ULL << 20);
@@ -127,7 +199,103 @@ void overflow_has_no_phantom_entry() {
     MarvinSnapshotStatus status{}; store.fill(status);
     assert(status.files == 2 && store.node(0).logical == 2 * U64(INT64_MAX));
 }
+void visibility_during_scan_and_hardlinks() {
+    Store store({1, 0}, 16ULL << 20, 1ULL << 20);
+    assert(store.claim() == 0);
+    Delta delta;
+    assert(store.add(0, {u"revoked", {2, 0}, 0, -1, 0, 0, 1, 0}, delta));
+    assert(store.add(0, {u"allowed", {3, 0}, 0, -1, 0, 0, 1, 0}, delta));
+    store.apply(0, delta); delta = {};
+    assert(store.claim() == 1);
+    assert(store.add(1, {u"shared.txt", {4, 0}, 10, 4096, 0, 0, 0, 1}, delta));
+    assert(store.add(1, {u"pending", {5, 0}, 0, -1, 0, 0, 1, 0}, delta));
+    store.apply(1, delta); delta = {};
+    assert(store.add(2, {u"alias.txt", {4, 0}, 10, 4096, 0, 0, 0, 1}, delta));
+    assert(store.add(2, {u"unknown.bin", {6, 0}, 3, -1, 0, 0, 0, 0}, delta));
+    store.apply(2, delta); delta = {};
+    const auto old_revision = store.revision();
+    assert(store.hide(1, old_revision) == 0);
+    MarvinSnapshotSummary summary{};
+    assert(store.summary(0, old_revision, &summary, sizeof(summary)) == 1237);
+    assert(store.summary(0, 0, &summary, sizeof(summary)) == 0 && summary.logical_bytes == 13 && summary.allocated_bytes == MARVIN_SNAPSHOT_UNKNOWN);
+    assert(!store.add(1, {u"late.txt", {7, 0}, 100000, 4096, 0, 0, 0, 1}, delta));
+    store.apply(1, delta); store.finish(1);
+    assert(store.claim() == 2 && store.claim() == none); // Hidden queued child never gets read.
+    MarvinSnapshotStatus status{}; store.fill(status);
+    assert(status.files == 2 && status.allocated_unique_bytes == 4096 && !status.hardlink_names);
+    assert(status.directories == 2 && status.directories_pending == 2 && !status.queue_depth);
+    assert(store.hide(5, 0) == 0); // Last visible alias removes unique allocation.
+    store.fill(status); assert(!status.allocated_unique_bytes && !status.hardlink_names);
+    assert(store.add(2, {u"new-alias.txt", {4, 0}, 12, 8192, 0, 0, 0, 1}, delta));
+    store.apply(2, delta); delta = {};
+    store.fill(status); assert(status.allocated_unique_bytes == 8192 && !status.hardlink_names);
+    store.finish(2); store.finish(0);
+    assert(!store.directories_pending());
+    assert(store.hide(0, 0) == 0);
+    store.fill(status);
+    assert(!status.files && !status.directories && !status.entries && !status.allocated_unique_bytes && !status.allocated_unknown_files);
+    U64 id, revision; assert(store.resolve(u".", 0, &id, &revision) == 2);
+    unsigned char buffer[256]; unsigned bytes;
+    assert(store.query(1, 0, 0, 0, 10, buffer, sizeof(buffer), &bytes) == 2);
+}
+void direct_node_boundaries() {
+    Store store({1, 0}, 16ULL << 20, 1ULL << 20);
+    unsigned char buffer[512]; unsigned bytes;
+    assert(store.query(MARVIN_SNAPSHOT_NODE, 0, 0, 0, 1, buffer, sizeof(buffer), &bytes) == 0);
+    MarvinSnapshotRow root; std::memcpy(&root, buffer + sizeof(MarvinSnapshotPage), sizeof(root));
+    char16_t root_name; std::memcpy(&root_name, buffer + sizeof(MarvinSnapshotPage) + sizeof(root), sizeof(root_name));
+    assert(root.node_id == 0 && root.parent_id == UINT64_MAX && root.path_units == 1 && root_name == u'.');
+    assert(store.query(MARVIN_SNAPSHOT_NODE, 0, 0, 0, 1, buffer, sizeof(buffer), &bytes, {u"x", 0, 0}) == 87);
+    assert(store.query(1, 0, 0, 0, 1, buffer, sizeof(buffer), &bytes, {{}, 0, 2}) == 87);
+    U64 id, revision;
+    for (auto invalid : {u"", u"\\x", u"x/child", u"C:\\root", u".\\child", u".."})
+        assert(store.resolve(invalid, 0, &id, &revision) == 87);
+    Delta delta;
+    assert(store.add(0, {u"\u0444\u0430\u0439\u043b.txt", {2, 0}, 1, 1, 0, 0, 0, 1}, delta));
+    store.apply(0, delta);
+    assert(store.resolve(u"\u0444\u0430\u0439\u043b.txt", 0, &id, &revision) == 0 && id == 1);
+#ifdef _WIN32
+    assert(read(store, MARVIN_SNAPSHOT_FILES, 0, {u"\u0424\u0410\u0419\u041b", 0, 0}) == std::vector<unsigned>{1});
+#endif
+}
+void atomic_bounded_view() {
+    Store store({1, 0}, 16ULL << 20, 1ULL << 20);
+    assert(store.claim() == 0);
+    Delta delta;
+    assert(store.add(0, {u"scope", {2, 0}, 0, -1, 0, 0, MARVIN_SNAPSHOT_DIRECTORY, 0}, delta));
+    assert(store.add(0, {u"outside.bin", {3, 0}, 7, 1024, 0, 0, 0, 0}, delta));
+    store.apply(0, delta); delta = {};
+    assert(store.claim() == 1);
+    assert(store.add(1, {u"target.tmp", {4, 0}, 20, 4096, 0, 0, MARVIN_SNAPSHOT_TEMP_CANDIDATE, 7}, delta));
+    assert(store.add(1, {u"unknown.bin", {5, 0}, 3, -1, 0, 0, 0, 0}, delta));
+    store.apply(1, delta); store.finish(1); store.finish(0);
+    unsigned char buffer[512]; unsigned bytes;
+    MarvinSnapshotSummary summary{};
+    assert(store.view(MARVIN_SNAPSHOT_FILES, 1, 0, 0, 1, buffer, sizeof(buffer), &bytes,
+                      &summary, sizeof(summary), {u"TARGET", 10, MARVIN_SNAPSHOT_CANDIDATES_ONLY}) == 0);
+    MarvinSnapshotPage page; std::memcpy(&page, buffer, sizeof(page));
+    MarvinSnapshotRow row; std::memcpy(&row, buffer + sizeof(page), sizeof(row));
+    assert(page.count == 1 && page.total_matches == 1 && row.node_id == 3);
+    assert(page.revision == summary.revision && summary.node_id == 1);
+    // A filtered row set must not replace the whole selected subtree summary.
+    assert(summary.file_count == 2 && summary.directory_count == 1 && summary.logical_bytes == 23);
+    assert(summary.allocated_bytes == MARVIN_SNAPSHOT_UNKNOWN && summary.category_bytes[7] == 20 && summary.category_bytes[0] == 3);
+    const auto previous = summary;
+    assert(store.view(0, 1, 0, 0, 1, buffer, sizeof(MarvinSnapshotPage), &bytes, &summary, sizeof(summary)) == 122);
+    assert(bytes > sizeof(MarvinSnapshotPage) && std::memcmp(&summary, &previous, sizeof(summary)) == 0);
+    assert(store.hide(4, 0) == 0);
+    assert(store.view(0, 1, previous.revision, 0, 1, buffer, sizeof(buffer), &bytes, &summary, sizeof(summary)) == 1237);
+    assert(!bytes && std::memcmp(&summary, &previous, sizeof(summary)) == 0);
+    assert(store.view(0, 1, 0, 0, 1, buffer, sizeof(buffer), &bytes, &summary, sizeof(summary)) == 0);
+    std::memcpy(&page, buffer, sizeof(page));
+    assert(page.revision == summary.revision && summary.file_count == 1 && summary.logical_bytes == 20);
+    assert(summary.allocated_bytes == 4096 && (summary.flags & MARVIN_SNAPSHOT_PARTIAL));
+    assert(store.view(0, 1, 0, 0, 1, buffer, sizeof(buffer), &bytes, nullptr, 0) == 0);
+    assert(store.view(0, 1, 0, 0, 1, buffer, sizeof(buffer), &bytes, nullptr, sizeof(summary)) == 87 && !bytes);
+    assert(store.view(0, 1, 0, 0, 1, buffer, sizeof(buffer), &bytes, &summary, sizeof(summary) - 1) == 87 && !bytes);
+}
 }
 int main() {
     topology_and_pagination(); hardlinks_and_replay(); bounded_failure_keeps_accepted_rows(); overflow_has_no_phantom_entry();
+    visibility_during_scan_and_hardlinks(); direct_node_boundaries(); atomic_bounded_view();
 }

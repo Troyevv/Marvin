@@ -571,17 +571,12 @@ class Management:
                 if not hasattr(module, "read_cockpit"):
                     return {"version": 1, "revision": 0, "context": "", "cards": [], "reset": True}
                 return await asyncio.to_thread(module.read_cockpit, cmd)
-            case "file_index":
+            case "file_analysis":
+                from .system.panel import analysis_view
                 system = self.registry.modules.get("system")
                 if not system or system.state != "running":
                     raise ValueError("source_unavailable")
-                if cmd.action in ("background", "game"):
-                    system.index.permit(cmd.scope_id)
-                    system.monitor.configure("file_index_quiet", cmd.action == "game")
-                    system.index.wake.set()
-                elif cmd.action != "read":
-                    await asyncio.to_thread(system.index.command, cmd.scope_id, cmd.action)
-                return await asyncio.to_thread(system.index.report, cmd.scope_id, cmd.hours)
+                return await analysis_view(system, cmd)
             case "system_sensor_component":
                 system = self.registry.modules.get("system")
                 if not system or system.state != "running":
@@ -824,7 +819,7 @@ class Management:
                 return self.setup.view()
             case "job_get":
                 job = await asyncio.to_thread(self.jobs.get, cmd.id)
-                if job["kind"] == "system_disk_scan":
+                if job["kind"] == "system_file_analysis":
                     system = self.registry.modules.get("system")
                     if system and system.state == "running":
                         with suppress(OSError,ValueError):
@@ -886,6 +881,8 @@ async def run(profile, headless, port):
         if installed:
             os.environ.pop("CONTROL_PLANE_API_KEY", None)
         setup = Onboarding(profile, first_open=installed and not os.environ.get("MARVIN_UPDATE_PROBE"))
+        from .system.file_analytics_migration import preflight_legacy_index, retire_legacy_index, cleanup_retired_index
+        await asyncio.to_thread(preflight_legacy_index, profile)
         stores = {}
         for name in SCHEMAS:
             try:
@@ -898,6 +895,10 @@ async def run(profile, headless, port):
                 )
             else:
                 stack.callback(stores[name].close)
+        if "system" in stores:
+            await asyncio.to_thread(retire_legacy_index, stores["system"], profile)
+            if not os.environ.get("MARVIN_UPDATE_PROBE") and not update_tx.JOURNAL.exists():
+                await asyncio.to_thread(cleanup_retired_index, profile)
         access = LocalAccess(profile)
         windows = PanelHost(profile, access)
         windows.journal = PermissionJournal(stores["core"], access)
@@ -1011,6 +1012,7 @@ async def run(profile, headless, port):
                 if set(stores) != set(SCHEMAS) or not set(state["modules"]).issubset(healthy):
                     raise RuntimeError("Новая версия не открыла все ожидаемые хранилища или модули")
                 await verify_update_start(profile, windows, stores, state)
+                await asyncio.to_thread(cleanup_retired_index, profile)
                 await start_modules()
                 management.probe_nonce = None
                 management.maintenance = False

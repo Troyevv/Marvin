@@ -3077,7 +3077,7 @@
     },
     "system_get_file_index": {
       "name": "system_get_file_index",
-      "description": "Read the cached index for one scope_id from system_list_file_scopes. Requires system_file_metadata.\n        hours is the growth/history lookback (1–720, default 24). The call is read-only and repeatable.\n        data.schema_version=2. Only ready indicates full directory coverage. Paused preserves user intent.\n        Check stage, reason, system_code and retry_at for progress or recovery. updated is the last successful\n        reconciliation in Unix seconds. processed counts visits, file_count and directory_count count names.\n        work contains committed queue sizes, new/changed/unchanged visits and stage times since work.since.\n        Whole-volume scopes may report checkpoint advances and whether the last sample reached the USN tail.\n        Categories count logical bytes per name; physical.bytes counts known allocations once per identity\n        within this scope, physical.unknown counts identities without an allocation reading. Nested scopes overlap.\n        Up to 10 scope-relative paths per ranking (largest files/folders, growth, age-eligible temporary files).\n        Identity and current metadata access are rechecked for ranked names. Withheld rows suppress historical\n        series; a changed current object also suppresses directory, category and scope totals until verified.\n        aggregate_visibility_unverified suppresses unproven totals; history_visibility_unverified limits history alone.\n        preliminary is a bounded sample: current logical bytes per verified name, its largest files, and\n        disjoint first-level directory sums within the sample. A dot groups files directly under the scope.\n        live_folders ranks distinct first-level folders by their independently checked logical subtotals.\n        Check each row's coverage (verified_subtotal or complete); these branches can materialize before a full scan.\n        ordinary reports effective load policy, ordinary reader budget and current-process timings; null timings were\n        not measured. first_ranking_seconds records the first authorized usable ranking; traversal_seconds is\n        the last valid reader terminal page, confirmed after draining the queue and change fence. durable_seconds\n        includes the subsequent SQLite writes. These milestones use the same monotonic clock.\n        wall_seconds accounts for the owner timeline including unattributed time; worker_seconds adds overlapping\n        reader service times and is separate. A warm analysis may return ordinary.origin=cached, with no new\n        traversal. Reading status does not request higher priority or start an analysis.\n        verified_folders contains complete live observations of selected leaf folders with at most 64 regular files.\n        Each item has a scope-relative path, logical bytes and file_count. Empty means no folder was verified.\n        volume_space (used/free/total bytes) is independently measured for a whole Windows volume only\n        with the additional system_inventory grant; otherwise it is null. It is independent of index coverage.\n        Elevated Windows session: ordinary_token_required. Revoked scope or metadata grant: permission_denied. Live listing is bounded and nonrecursive. File contents and cleanup actions are outside this report.",
+      "description": "Deprecated read-only alias for the latest session snapshot, schema_version=3.\n        Never starts indexing or a scan. hours is retained for signature compatibility only;\n        capacity history is independent of file analysis. Prefer system_get_file_analysis.",
       "inputSchema": {
         "properties": {
           "scope_id": {
@@ -3102,77 +3102,244 @@
       },
       "outputSchema": {
         "$defs": {
-          "Category": {
+          "AnalysisEntry": {
             "additionalProperties": false,
             "properties": {
+              "node_id": {
+                "title": "Node Id",
+                "type": "integer"
+              },
+              "parent_id": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Parent Id"
+              },
+              "file_id": {
+                "title": "File Id",
+                "type": "string"
+              },
+              "path": {
+                "title": "Path",
+                "type": "string"
+              },
+              "directory": {
+                "title": "Directory",
+                "type": "boolean"
+              },
+              "complete": {
+                "title": "Complete",
+                "type": "boolean"
+              },
+              "partial": {
+                "title": "Partial",
+                "type": "boolean"
+              },
+              "temporary_candidate": {
+                "title": "Temporary Candidate",
+                "type": "boolean"
+              },
+              "logical_bytes": {
+                "title": "Logical Bytes",
+                "type": "integer"
+              },
+              "allocated_bytes": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Allocated Bytes"
+              },
+              "file_count": {
+                "title": "File Count",
+                "type": "integer"
+              },
+              "directory_count": {
+                "title": "Directory Count",
+                "type": "integer"
+              },
+              "modified_ns": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Modified Ns"
+              },
+              "created_ns": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Created Ns"
+              },
               "category": {
                 "title": "Category",
                 "type": "string"
               },
-              "bytes": {
-                "title": "Bytes",
-                "type": "integer"
-              },
-              "count": {
-                "title": "Count",
+              "error": {
+                "title": "Error",
                 "type": "integer"
               }
             },
             "required": [
+              "node_id",
+              "parent_id",
+              "file_id",
+              "path",
+              "directory",
+              "complete",
+              "partial",
+              "temporary_candidate",
+              "logical_bytes",
+              "allocated_bytes",
+              "file_count",
+              "directory_count",
+              "modified_ns",
+              "created_ns",
               "category",
-              "bytes",
-              "count"
+              "error"
             ],
-            "title": "Category",
+            "title": "AnalysisEntry",
             "type": "object"
           },
-          "Hour": {
+          "AnalysisSummary": {
             "additionalProperties": false,
             "properties": {
-              "hour": {
-                "title": "Hour",
+              "revision": {
+                "title": "Revision",
                 "type": "integer"
               },
-              "used": {
-                "title": "Used",
+              "node_id": {
+                "title": "Node Id",
                 "type": "integer"
               },
-              "free": {
-                "title": "Free",
-                "type": "integer"
-              }
-            },
-            "required": [
-              "hour",
-              "used",
-              "free"
-            ],
-            "title": "Hour",
-            "type": "object"
-          },
-          "IndexAnalytics": {
-            "additionalProperties": false,
-            "properties": {
-              "schema_version": {
-                "const": 2,
-                "default": 2,
-                "title": "Schema Version",
+              "logical_bytes": {
+                "title": "Logical Bytes",
                 "type": "integer"
               },
-              "state": {
-                "enum": [
-                  "waiting",
-                  "indexing",
-                  "ready",
-                  "partial",
-                  "paused",
-                  "unavailable",
-                  "error"
+              "allocated_bytes": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
                 ],
-                "title": "State",
+                "title": "Allocated Bytes"
+              },
+              "file_count": {
+                "title": "File Count",
+                "type": "integer"
+              },
+              "directory_count": {
+                "title": "Directory Count",
+                "type": "integer"
+              },
+              "error": {
+                "title": "Error",
+                "type": "integer"
+              },
+              "complete": {
+                "title": "Complete",
+                "type": "boolean"
+              },
+              "partial": {
+                "title": "Partial",
+                "type": "boolean"
+              },
+              "category_bytes": {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "title": "Category Bytes",
+                "type": "object"
+              },
+              "category_files": {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "title": "Category Files",
+                "type": "object"
+              },
+              "size_model": {
+                "const": "logical_per_entry",
+                "title": "Size Model",
                 "type": "string"
               },
-              "stage": {
+              "allocation_model": {
+                "const": "per_entry",
+                "title": "Allocation Model",
+                "type": "string"
+              },
+              "allocated_unique_bytes": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Allocated Unique Bytes"
+              },
+              "allocated_unknown_files": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Allocated Unknown Files"
+              }
+            },
+            "required": [
+              "revision",
+              "node_id",
+              "logical_bytes",
+              "allocated_bytes",
+              "file_count",
+              "directory_count",
+              "error",
+              "complete",
+              "partial",
+              "category_bytes",
+              "category_files",
+              "size_model",
+              "allocation_model",
+              "allocated_unique_bytes",
+              "allocated_unknown_files"
+            ],
+            "title": "AnalysisSummary",
+            "type": "object"
+          },
+          "AnalysisView": {
+            "additionalProperties": false,
+            "properties": {
+              "request_id": {
+                "title": "Request Id",
+                "type": "string"
+              },
+              "snapshot_id": {
                 "anyOf": [
                   {
                     "type": "string"
@@ -3182,8 +3349,19 @@
                   }
                 ],
                 "default": null,
-                "description": "Current operation, e.g. attach, enumerate, journal, reconcile or prune.",
-                "title": "Stage"
+                "title": "Snapshot Id"
+              },
+              "state": {
+                "title": "State",
+                "type": "string"
+              },
+              "scope_id": {
+                "title": "Scope Id",
+                "type": "string"
+              },
+              "directory": {
+                "title": "Directory",
+                "type": "string"
               },
               "reason": {
                 "anyOf": [
@@ -3195,58 +3373,15 @@
                   }
                 ],
                 "default": null,
-                "description": "Path-free reason for the last state transition.",
                 "title": "Reason"
               },
-              "system_code": {
-                "anyOf": [
-                  {
-                    "type": "integer"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "Numeric OS or SQLite error code when supplied by the failing operation.",
-                "title": "System Code"
+              "schema_version": {
+                "const": 3,
+                "default": 3,
+                "title": "Schema Version",
+                "type": "integer"
               },
-              "mechanism": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "title": "Mechanism"
-              },
-              "paused": {
-                "default": false,
-                "description": "Locally requested pause, retained across restarts.",
-                "title": "Paused",
-                "type": "boolean"
-              },
-              "rebuilt_after_damage": {
-                "default": false,
-                "title": "Rebuilt After Damage",
-                "type": "boolean"
-              },
-              "error": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "title": "Error"
-              },
-              "updated": {
+              "created_at": {
                 "anyOf": [
                   {
                     "type": "number"
@@ -3256,10 +3391,9 @@
                   }
                 ],
                 "default": null,
-                "description": "Unix seconds of the last successful reconciliation.",
-                "title": "Updated"
+                "title": "Created At"
               },
-              "retry_at": {
+              "completed_at": {
                 "anyOf": [
                   {
                     "type": "number"
@@ -3269,403 +3403,156 @@
                   }
                 ],
                 "default": null,
-                "description": "Unix seconds of the next automatic retry.",
-                "title": "Retry At"
+                "title": "Completed At"
               },
-              "entries_per_second": {
-                "anyOf": [
-                  {
-                    "minimum": 0,
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "Committed directory entries visited per elapsed second, including revisits and time spent in reconciliation. Null outside active indexing or before the first measurement.",
-                "title": "Entries Per Second"
-              },
-              "work": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/IndexWork"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "Path-free committed counters for the permitted scope; historical visits before measurement are excluded."
-              },
-              "processed": {
-                "anyOf": [
-                  {
-                    "minimum": 0,
-                    "type": "integer"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "Entries visited, including revisits. This is a work counter.",
-                "title": "Processed"
-              },
-              "skipped": {
-                "anyOf": [
-                  {
-                    "minimum": 0,
-                    "type": "integer"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "Directories currently known to have incomplete coverage.",
-                "title": "Skipped"
-              },
-              "file_count": {
-                "anyOf": [
-                  {
-                    "minimum": 0,
-                    "type": "integer"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "Unique indexed file names in this scope.",
-                "title": "File Count"
-              },
-              "directory_count": {
-                "anyOf": [
-                  {
-                    "minimum": 0,
-                    "type": "integer"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "Unique indexed directory names below the selected root.",
-                "title": "Directory Count"
-              },
-              "logical_bytes": {
-                "anyOf": [
-                  {
-                    "minimum": 0,
-                    "type": "integer"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "Logical length in bytes, counted per file name.",
-                "title": "Logical Bytes"
-              },
-              "withheld_paths": {
+              "revision": {
                 "default": 0,
-                "description": "Ranking rows suppressed because metadata access could not be confirmed at read time.",
-                "minimum": 0,
-                "title": "Withheld Paths",
+                "title": "Revision",
                 "type": "integer"
               },
-              "ordinary": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/OrdinaryScan"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "live_folders": {
-                "description": "Largest independently checked first-level branches, largest observed logical subtotal first. Coverage applies per row.",
-                "items": {
-                  "$ref": "#/$defs/LiveFolder"
-                },
-                "title": "Live Folders",
-                "type": "array"
-              },
-              "preliminary": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/PreliminaryReport"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "Bounded read-time sample while indexing or partial. Null when no authorized sample is available."
-              },
-              "verified_folders": {
-                "description": "Complete direct listings of accessible leaf directories with up to 64 regular single-link files. Subdirectories, protected members, reparse points, unsupported metadata or incomplete checks exclude the folder. Returned while indexing or partial, independently of the sampled file ranking.",
-                "items": {
-                  "$ref": "#/$defs/VerifiedFolder"
-                },
-                "maxItems": 3,
-                "title": "Verified Folders",
-                "type": "array"
-              },
-              "volume_space": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/VolumeSpace"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "Current whole-volume occupancy in bytes. Requires both metadata and inventory grants. Null for directory scopes."
-              },
-              "physical": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/Space"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "categories": {
-                "items": {
-                  "$ref": "#/$defs/Category"
-                },
-                "title": "Categories",
-                "type": "array"
-              },
-              "folders": {
-                "items": {
-                  "$ref": "#/$defs/RankedDirectory"
-                },
-                "title": "Folders",
-                "type": "array"
-              },
-              "files": {
-                "items": {
-                  "$ref": "#/$defs/RankedPath"
-                },
-                "title": "Files",
-                "type": "array"
-              },
-              "temporary_files": {
-                "items": {
-                  "$ref": "#/$defs/RankedPath"
-                },
-                "title": "Temporary Files",
-                "type": "array"
-              },
-              "growth": {
-                "items": {
-                  "$ref": "#/$defs/RankedDirectory"
-                },
-                "title": "Growth",
-                "type": "array"
-              },
-              "latest": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/SpaceSample"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "history": {
-                "items": {
-                  "$ref": "#/$defs/Hour"
-                },
-                "title": "History",
-                "type": "array"
-              }
-            },
-            "required": [
-              "state"
-            ],
-            "title": "IndexAnalytics",
-            "type": "object"
-          },
-          "IndexWork": {
-            "additionalProperties": false,
-            "description": "Committed work since instrumentation began for this scope. Contains no names.",
-            "properties": {
-              "since": {
-                "description": "Unix seconds when these counters began for this scope.",
-                "minimum": 0,
-                "title": "Since",
-                "type": "integer"
-              },
-              "pending_deep": {
-                "description": "Queued directories requiring recursive reconciliation.",
-                "minimum": 0,
-                "title": "Pending Deep",
-                "type": "integer"
-              },
-              "pending_shallow": {
-                "description": "Queued directories requiring a single-directory listing.",
-                "minimum": 0,
-                "title": "Pending Shallow",
-                "type": "integer"
-              },
-              "sweeps_pending": {
-                "description": "Directories awaiting reconciliation of previous index rows.",
-                "minimum": 0,
-                "title": "Sweeps Pending",
-                "type": "integer"
-              },
-              "inaccessible_directories": {
-                "description": "Directories currently tracked in the retry registry.",
-                "minimum": 0,
-                "title": "Inaccessible Directories",
-                "type": "integer"
-              },
-              "new_names": {
-                "description": "Visits which inserted a previously absent name.",
-                "minimum": 0,
-                "title": "New Names",
-                "type": "integer"
-              },
-              "changed_names": {
-                "description": "Visits which replaced previously indexed metadata.",
-                "minimum": 0,
-                "title": "Changed Names",
-                "type": "integer"
-              },
-              "unchanged_names": {
-                "description": "Visits which found the previously indexed metadata unchanged.",
-                "minimum": 0,
-                "title": "Unchanged Names",
-                "type": "integer"
-              },
-              "enumerate_seconds": {
-                "description": "Worker wall seconds fetching completed metadata batches.",
-                "minimum": 0,
-                "title": "Enumerate Seconds",
-                "type": "number"
-              },
-              "apply_seconds": {
-                "description": "Worker wall seconds enriching and applying completed batches before commit.",
-                "minimum": 0,
-                "title": "Apply Seconds",
-                "type": "number"
-              },
-              "prune_seconds": {
-                "description": "Worker wall seconds reconciling previous rows before commit.",
-                "minimum": 0,
-                "title": "Prune Seconds",
-                "type": "number"
-              },
-              "checkpoint_present": {
-                "description": "The scope has a saved USN journal identity and position.",
-                "title": "Checkpoint Present",
+              "fresh": {
+                "default": false,
+                "title": "Fresh",
                 "type": "boolean"
               },
-              "journal_advances": {
-                "anyOf": [
-                  {
-                    "minimum": 0,
-                    "type": "integer"
-                  },
-                  {
-                    "type": "null"
-                  }
+              "visibility": {
+                "default": "unverified",
+                "enum": [
+                  "verified",
+                  "partial",
+                  "unverified"
                 ],
-                "default": null,
-                "description": "Committed USN cursor advances since measurement began. Whole-volume scopes only.",
-                "title": "Journal Advances"
-              },
-              "journal_at_tail": {
-                "anyOf": [
-                  {
-                    "type": "boolean"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "The last sampled cursor reached the then-observed end. Whole-volume scopes only.",
-                "title": "Journal At Tail"
-              },
-              "journal_sample_at": {
-                "anyOf": [
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "Unix seconds of the last cursor advance or tail-state transition.",
-                "title": "Journal Sample At"
-              }
-            },
-            "required": [
-              "since",
-              "pending_deep",
-              "pending_shallow",
-              "sweeps_pending",
-              "inaccessible_directories",
-              "new_names",
-              "changed_names",
-              "unchanged_names",
-              "enumerate_seconds",
-              "apply_seconds",
-              "prune_seconds",
-              "checkpoint_present"
-            ],
-            "title": "IndexWork",
-            "type": "object"
-          },
-          "LiveFolder": {
-            "additionalProperties": false,
-            "properties": {
-              "path": {
-                "description": "Disjoint first-level folder, relative to the selected scope.",
-                "title": "Path",
+                "title": "Visibility",
                 "type": "string"
               },
-              "logical_bytes": {
-                "description": "Logical bytes covered by this observation.",
-                "minimum": 0,
-                "title": "Logical Bytes",
-                "type": "integer"
-              },
-              "file_count": {
-                "minimum": 0,
-                "title": "File Count",
-                "type": "integer"
+              "progress": {
+                "anyOf": [
+                  {
+                    "additionalProperties": {
+                      "anyOf": [
+                        {
+                          "type": "integer"
+                        },
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Progress"
               },
               "coverage": {
-                "enum": [
-                  "verified_subtotal",
-                  "complete"
+                "anyOf": [
+                  {
+                    "additionalProperties": {
+                      "type": "integer"
+                    },
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
                 ],
-                "title": "Coverage",
-                "type": "string"
+                "default": null,
+                "title": "Coverage"
+              },
+              "memory": {
+                "anyOf": [
+                  {
+                    "additionalProperties": {
+                      "type": "integer"
+                    },
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Memory"
+              },
+              "timings": {
+                "anyOf": [
+                  {
+                    "additionalProperties": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Timings"
+              },
+              "summary": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/AnalysisSummary"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "items": {
+                "items": {
+                  "$ref": "#/$defs/AnalysisEntry"
+                },
+                "title": "Items",
+                "type": "array"
+              },
+              "next_offset": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Next Offset"
+              },
+              "total_matches": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Total Matches"
               }
             },
             "required": [
-              "path",
-              "logical_bytes",
-              "file_count",
-              "coverage"
+              "request_id",
+              "state",
+              "scope_id",
+              "directory",
+              "items",
+              "next_offset"
             ],
-            "title": "LiveFolder",
+            "title": "AnalysisView",
             "type": "object"
           },
           "Metadata": {
@@ -3738,696 +3625,6 @@
             ],
             "title": "Metadata",
             "type": "object"
-          },
-          "OrdinaryScan": {
-            "additionalProperties": false,
-            "description": "Policy and measurements for this process's current or most recently completed ordinary scan.",
-            "properties": {
-              "background_mode": {
-                "enum": [
-                  "background",
-                  "game"
-                ],
-                "title": "Background Mode",
-                "type": "string"
-              },
-              "mode": {
-                "enum": [
-                  "background",
-                  "game",
-                  "requested"
-                ],
-                "title": "Mode",
-                "type": "string"
-              },
-              "mode_reason": {
-                "enum": [
-                  "setting",
-                  "user",
-                  "fullscreen_direct3d"
-                ],
-                "title": "Mode Reason",
-                "type": "string"
-              },
-              "workers": {
-                "description": "Reader concurrency budget.",
-                "maximum": 4,
-                "minimum": 1,
-                "title": "Workers",
-                "type": "integer"
-              },
-              "backend": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "title": "Backend"
-              },
-              "origin": {
-                "anyOf": [
-                  {
-                    "enum": [
-                      "background",
-                      "requested",
-                      "cached"
-                    ],
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "Cached means the existing committed index was reused; no traversal or durable-build duration is reported. A completed explicit scan measurement survives later background activity.",
-                "title": "Origin"
-              },
-              "elapsed_seconds": {
-                "anyOf": [
-                  {
-                    "minimum": 0,
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "Measured wall seconds from accepted explicit request or observed background backlog.",
-                "title": "Elapsed Seconds"
-              },
-              "enumerated": {
-                "anyOf": [
-                  {
-                    "minimum": 0,
-                    "type": "integer"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "Entries enumerated during this observation.",
-                "title": "Enumerated"
-              },
-              "committed": {
-                "anyOf": [
-                  {
-                    "minimum": 0,
-                    "type": "integer"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "Entries committed during this observation.",
-                "title": "Committed"
-              },
-              "worker_seconds": {
-                "anyOf": [
-                  {
-                    "minimum": 0,
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "Sum of reader service times, overlapping with the owner and other readers.",
-                "title": "Worker Seconds"
-              },
-              "reader_seconds": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/ReaderSeconds"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "reader_counts": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/ReaderCounts"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "last_report_seconds": {
-                "anyOf": [
-                  {
-                    "minimum": 0,
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "Duration through snapshot validation and final authorization of a real report. Updated during scanning, or captured once on the first read of an otherwise unobserved completed/cached result. Report and writer can run concurrently.",
-                "title": "Last Report Seconds"
-              },
-              "wall_seconds": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/WallSeconds"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "first_ranking_seconds": {
-                "anyOf": [
-                  {
-                    "minimum": 0,
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "First observed useful ranking of distinct positive-size folders. Includes report polling latency.",
-                "title": "First Ranking Seconds"
-              },
-              "traversal_seconds": {
-                "anyOf": [
-                  {
-                    "minimum": 0,
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "Elapsed to the latest terminal page accepted by the ordinary reader for a valid directory ticket. Published only once the directory queue and applicable change fence are drained. Excludes subsequent SQLite consumption. Null without a terminal page in this run.",
-                "title": "Traversal Seconds"
-              },
-              "durable_seconds": {
-                "anyOf": [
-                  {
-                    "minimum": 0,
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "Elapsed time until the reconciled index and applicable change cursor committed.",
-                "title": "Durable Seconds"
-              }
-            },
-            "required": [
-              "background_mode",
-              "mode",
-              "mode_reason",
-              "workers"
-            ],
-            "title": "OrdinaryScan",
-            "type": "object"
-          },
-          "PreliminaryReport": {
-            "additionalProperties": false,
-            "description": "Independently authorized files from a bounded candidate sample, counted per name.",
-            "properties": {
-              "coverage": {
-                "const": "verified_sample",
-                "default": "verified_sample",
-                "title": "Coverage",
-                "type": "string"
-              },
-              "verified_files": {
-                "description": "Number of accessible file names with a matching live identity and observed logical size.",
-                "maximum": 32,
-                "minimum": 1,
-                "title": "Verified Files",
-                "type": "integer"
-              },
-              "logical_bytes": {
-                "description": "Sum of live logical bytes of those file names. This sample can cover only part of the scope.",
-                "minimum": 0,
-                "title": "Logical Bytes",
-                "type": "integer"
-              },
-              "folders": {
-                "description": "Disjoint first-level folders ranked by the sum of verified sample bytes. A dot groups files directly under the scope.",
-                "items": {
-                  "$ref": "#/$defs/VerifiedSize"
-                },
-                "maxItems": 32,
-                "title": "Folders",
-                "type": "array"
-              },
-              "files": {
-                "description": "Up to ten largest verified files in the sample, ordered by current logical bytes.",
-                "items": {
-                  "$ref": "#/$defs/VerifiedSize"
-                },
-                "maxItems": 10,
-                "title": "Files",
-                "type": "array"
-              }
-            },
-            "required": [
-              "verified_files",
-              "logical_bytes",
-              "folders",
-              "files"
-            ],
-            "title": "PreliminaryReport",
-            "type": "object"
-          },
-          "RankedDirectory": {
-            "additionalProperties": false,
-            "properties": {
-              "path": {
-                "title": "Path",
-                "type": "string"
-              },
-              "bytes": {
-                "title": "Bytes",
-                "type": "integer"
-              }
-            },
-            "required": [
-              "path",
-              "bytes"
-            ],
-            "title": "RankedDirectory",
-            "type": "object"
-          },
-          "RankedPath": {
-            "additionalProperties": false,
-            "properties": {
-              "path": {
-                "title": "Path",
-                "type": "string"
-              },
-              "bytes": {
-                "title": "Bytes",
-                "type": "integer"
-              },
-              "allocated": {
-                "anyOf": [
-                  {
-                    "type": "integer"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "title": "Allocated"
-              }
-            },
-            "required": [
-              "path",
-              "bytes"
-            ],
-            "title": "RankedPath",
-            "type": "object"
-          },
-          "ReaderCounts": {
-            "additionalProperties": false,
-            "properties": {
-              "cache_hits": {
-                "minimum": 0,
-                "title": "Cache Hits",
-                "type": "integer"
-              },
-              "cache_misses": {
-                "minimum": 0,
-                "title": "Cache Misses",
-                "type": "integer"
-              },
-              "page_facts": {
-                "minimum": 0,
-                "title": "Page Facts",
-                "type": "integer"
-              },
-              "live_size_reads": {
-                "minimum": 0,
-                "title": "Live Size Reads",
-                "type": "integer"
-              }
-            },
-            "required": [
-              "cache_hits",
-              "cache_misses",
-              "page_facts",
-              "live_size_reads"
-            ],
-            "title": "ReaderCounts",
-            "type": "object"
-          },
-          "ReaderSeconds": {
-            "additionalProperties": false,
-            "description": "Sums across native readers. Backpressure is excluded from worker_seconds.",
-            "properties": {
-              "pin": {
-                "minimum": 0,
-                "title": "Pin",
-                "type": "number"
-              },
-              "page": {
-                "minimum": 0,
-                "title": "Page",
-                "type": "number"
-              },
-              "size": {
-                "minimum": 0,
-                "title": "Size",
-                "type": "number"
-              },
-              "acl": {
-                "minimum": 0,
-                "title": "Acl",
-                "type": "number"
-              },
-              "cache": {
-                "minimum": 0,
-                "title": "Cache",
-                "type": "number"
-              },
-              "backpressure": {
-                "minimum": 0,
-                "title": "Backpressure",
-                "type": "number"
-              }
-            },
-            "required": [
-              "pin",
-              "page",
-              "size",
-              "acl",
-              "cache",
-              "backpressure"
-            ],
-            "title": "ReaderSeconds",
-            "type": "object"
-          },
-          "Space": {
-            "additionalProperties": false,
-            "properties": {
-              "bytes": {
-                "title": "Bytes",
-                "type": "integer"
-              },
-              "unknown": {
-                "title": "Unknown",
-                "type": "integer"
-              }
-            },
-            "required": [
-              "bytes",
-              "unknown"
-            ],
-            "title": "Space",
-            "type": "object"
-          },
-          "SpaceSample": {
-            "additionalProperties": false,
-            "properties": {
-              "observed": {
-                "title": "Observed",
-                "type": "number"
-              },
-              "used": {
-                "title": "Used",
-                "type": "integer"
-              },
-              "free": {
-                "title": "Free",
-                "type": "integer"
-              }
-            },
-            "required": [
-              "observed",
-              "used",
-              "free"
-            ],
-            "title": "SpaceSample",
-            "type": "object"
-          },
-          "VerifiedFolder": {
-            "additionalProperties": false,
-            "description": "All ordinary files in a small folder observed directly at report time.",
-            "properties": {
-              "path": {
-                "title": "Path",
-                "type": "string"
-              },
-              "bytes": {
-                "description": "Sum of current logical lengths of all observed files in this folder.",
-                "minimum": 0,
-                "title": "Bytes",
-                "type": "integer"
-              },
-              "file_count": {
-                "description": "Number of directly verified regular, single-link files.",
-                "maximum": 64,
-                "minimum": 0,
-                "title": "File Count",
-                "type": "integer"
-              }
-            },
-            "required": [
-              "path",
-              "bytes",
-              "file_count"
-            ],
-            "title": "VerifiedFolder",
-            "type": "object"
-          },
-          "VerifiedSize": {
-            "additionalProperties": false,
-            "properties": {
-              "path": {
-                "description": "Scope-relative file name or first-level folder name.",
-                "title": "Path",
-                "type": "string"
-              },
-              "bytes": {
-                "description": "Verified logical length, or a sum over verified names in this group.",
-                "minimum": 0,
-                "title": "Bytes",
-                "type": "integer"
-              }
-            },
-            "required": [
-              "path",
-              "bytes"
-            ],
-            "title": "VerifiedSize",
-            "type": "object"
-          },
-          "VolumeSpace": {
-            "additionalProperties": false,
-            "description": "Windows volume occupancy measured independently of indexed file names.",
-            "properties": {
-              "used": {
-                "description": "Used bytes reported for the selected whole Windows volume.",
-                "minimum": 0,
-                "title": "Used",
-                "type": "integer"
-              },
-              "free": {
-                "description": "Free bytes reported by Windows for the current user.",
-                "minimum": 0,
-                "title": "Free",
-                "type": "integer"
-              },
-              "total": {
-                "description": "Total bytes reported by Windows for this volume.",
-                "minimum": 0,
-                "title": "Total",
-                "type": "integer"
-              }
-            },
-            "required": [
-              "used",
-              "free",
-              "total"
-            ],
-            "title": "VolumeSpace",
-            "type": "object"
-          },
-          "WallSeconds": {
-            "additionalProperties": false,
-            "description": "Exclusive elapsed seconds on this scope's scheduler/writer timeline.",
-            "properties": {
-              "admission": {
-                "description": "From first local observation of a granted scope to its writer turn, including any index startup or migration.",
-                "minimum": 0,
-                "title": "Admission",
-                "type": "number"
-              },
-              "schedule": {
-                "description": "Queue selection, ticket assignment and ordinary reader scheduling.",
-                "minimum": 0,
-                "title": "Schedule",
-                "type": "number"
-              },
-              "dispatch": {
-                "description": "Remainder inside measured scheduler service turns after the named stages.",
-                "minimum": 0,
-                "title": "Dispatch",
-                "type": "number"
-              },
-              "grant": {
-                "anyOf": [
-                  {
-                    "minimum": 0,
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "Writer verification of the ordinary user token, scope and metadata grant.",
-                "title": "Grant"
-              },
-              "sql_state": {
-                "anyOf": [
-                  {
-                    "minimum": 0,
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "Writer reads of current root state and transaction progress from SQLite.",
-                "title": "Sql State"
-              },
-              "prune_check": {
-                "anyOf": [
-                  {
-                    "minimum": 0,
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "Writer probing the stale-row queue when no sweep was available.",
-                "title": "Prune Check"
-              },
-              "ticket_check": {
-                "anyOf": [
-                  {
-                    "minimum": 0,
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "Writer checking the SQLite ticket before consuming a reader page.",
-                "title": "Ticket Check"
-              },
-              "publication_lock": {
-                "anyOf": [
-                  {
-                    "minimum": 0,
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "Writer waiting to acquire the publication lock before committing.",
-                "title": "Publication Lock"
-              },
-              "pin": {
-                "minimum": 0,
-                "title": "Pin",
-                "type": "number"
-              },
-              "enumerate": {
-                "minimum": 0,
-                "title": "Enumerate",
-                "type": "number"
-              },
-              "wait": {
-                "minimum": 0,
-                "title": "Wait",
-                "type": "number"
-              },
-              "sql_apply": {
-                "minimum": 0,
-                "title": "Sql Apply",
-                "type": "number"
-              },
-              "sql_commit": {
-                "minimum": 0,
-                "title": "Sql Commit",
-                "type": "number"
-              },
-              "prune": {
-                "minimum": 0,
-                "title": "Prune",
-                "type": "number"
-              },
-              "publish": {
-                "minimum": 0,
-                "title": "Publish",
-                "type": "number"
-              },
-              "journal": {
-                "minimum": 0,
-                "title": "Journal",
-                "type": "number"
-              },
-              "idle": {
-                "minimum": 0,
-                "title": "Idle",
-                "type": "number"
-              },
-              "unattributed": {
-                "description": "Actual elapsed time outside independently measured owner spans.",
-                "minimum": 0,
-                "title": "Unattributed",
-                "type": "number"
-              }
-            },
-            "required": [
-              "admission",
-              "schedule",
-              "dispatch",
-              "pin",
-              "enumerate",
-              "wait",
-              "sql_apply",
-              "sql_commit",
-              "prune",
-              "publish",
-              "journal",
-              "idle",
-              "unattributed"
-            ],
-            "title": "WallSeconds",
-            "type": "object"
           }
         },
         "properties": {
@@ -4448,7 +3645,7 @@
             "type": "string"
           },
           "data": {
-            "$ref": "#/$defs/IndexAnalytics"
+            "$ref": "#/$defs/AnalysisView"
           },
           "meta": {
             "$ref": "#/$defs/Metadata"
@@ -4463,7 +3660,7 @@
           "data",
           "meta"
         ],
-        "title": "Result[IndexAnalytics]",
+        "title": "Result[AnalysisView]",
         "type": "object"
       },
       "annotations": {
@@ -4473,7 +3670,7 @@
     },
     "system_request_file_index_analysis": {
       "name": "system_request_file_index_analysis",
-      "description": "Request ordinary user-priority metadata analysis for a locally authorized scope.\n        Requires system_file_metadata. Poll system_get_file_index for results and coverage.\n        Repeating an active request shares the current analysis. A current committed index is reused\n        with ordinary.origin=cached; traversal and durable build timings stay null for a cache hit.\n        A manually paused scope returns index_paused. The request never resumes it or changes the background\n        policy, grants, or files. An elevated Windows session returns ordinary_token_required.",
+      "description": "Deprecated compatibility alias for an immediate RAM analysis; no persistent index exists.\n        Requires metadata, jobs and system_file_analysis. Prefer system_request_file_analysis with\n        an explicit idempotency key. Returns a v3 request identifier for the shared native snapshot.",
       "inputSchema": {
         "properties": {
           "scope_id": {
@@ -4491,25 +3688,57 @@
       },
       "outputSchema": {
         "$defs": {
-          "IndexAnalysisRequest": {
+          "AnalysisReceipt": {
             "additionalProperties": false,
             "properties": {
+              "request_id": {
+                "title": "Request Id",
+                "type": "string"
+              },
+              "snapshot_id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Snapshot Id"
+              },
+              "state": {
+                "title": "State",
+                "type": "string"
+              },
               "scope_id": {
-                "pattern": "^[0-9a-f]{32}$",
                 "title": "Scope Id",
                 "type": "string"
               },
-              "status": {
-                "const": "requested",
-                "default": "requested",
-                "title": "Status",
+              "directory": {
+                "title": "Directory",
                 "type": "string"
+              },
+              "reason": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Reason"
               }
             },
             "required": [
-              "scope_id"
+              "request_id",
+              "state",
+              "scope_id",
+              "directory"
             ],
-            "title": "IndexAnalysisRequest",
+            "title": "AnalysisReceipt",
             "type": "object"
           },
           "Metadata": {
@@ -4602,7 +3831,7 @@
             "type": "string"
           },
           "data": {
-            "$ref": "#/$defs/IndexAnalysisRequest"
+            "$ref": "#/$defs/AnalysisReceipt"
           },
           "meta": {
             "$ref": "#/$defs/Metadata"
@@ -4617,13 +3846,13 @@
           "data",
           "meta"
         ],
-        "title": "Result[IndexAnalysisRequest]",
+        "title": "Result[AnalysisReceipt]",
         "type": "object"
       },
       "annotations": {
         "readOnlyHint": false,
         "destructiveHint": false,
-        "idempotentHint": false,
+        "idempotentHint": true,
         "openWorldHint": false
       }
     }

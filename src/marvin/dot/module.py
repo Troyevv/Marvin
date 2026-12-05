@@ -97,6 +97,21 @@ def build(context):
         engine.registry = catalog.events
         engine.source_access = context.registry.authorize_observation
         engine.operations = context.jobs.operations if context.jobs else None
+        if context.jobs:
+            # File request completions and Codex outboxes share the existing
+            # event wake. Core calls it after a durable terminal commit.
+            context.jobs.observation_committed = engine.signal
+            system = context.registry.modules.get("system")
+            if getattr(getattr(system, "files", None), "analysis", None) is not None:
+                from marvin.system.analysis_events import FileAnalysisEvents
+
+                def analysis():
+                    if system.state != "running":
+                        raise ValueError("source_unavailable")
+                    return system.files.analysis
+
+                engine.file_analysis = FileAnalysisEvents(engine, analysis)
+                system.files.analysis.completed_callback = engine.file_analysis.completed
         if context.jobs and "codex.task_completed" in catalog.events.kinds:
             from marvin.core.observations import drain_outbox
             def drain():
@@ -106,6 +121,5 @@ def build(context):
                 while drain_outbox(context.stores["core"], producer.publish_observation) == 32:
                     pass
             module.drain = drain
-            context.jobs.observation_committed = engine.signal
         module.local_monitor = LocalMonitor(module.service, context.registry)
     return module
