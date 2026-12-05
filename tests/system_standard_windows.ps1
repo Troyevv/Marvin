@@ -20,7 +20,8 @@ if (!$VolumeScan -and $env:MARVIN_INDEX_BASELINE_SRC) {
 $aliasRoot = Join-Path ([IO.Path]::GetPathRoot($env:SystemRoot)) ('marvin-r32-fixture-' + [guid]::NewGuid().ToString('N'))
 New-Item -Type Directory $aliasRoot | Out-Null
 $pattern = 'test_system*.py'
-$waitMs = 540000
+# The long PR gate repeats the 100k interruption against each revision twenty times.
+$waitMs = if ($MillionIndex) { 900000 } else { 540000 }
 if ($VolumeScan) {
     Copy-Item tests/system_volume_acceptance.py $work
     $pattern = 'system_volume_acceptance.py'
@@ -53,12 +54,13 @@ $evidence = Join-Path $env:RUNNER_TEMP 'system-index-evidence'
 $metrics = Join-Path $evidence 'measurements.txt'
 $costCommand = ''
 if (!$VolumeScan) {
+    $trials = if ($MillionIndex) { 20 } else { 3 }
     $baseArg = if ($baseDir) { "--baseline-src '$baseDir'" } else { '' }
     $costCommand = @"
 & '$Python' -I -m unittest discover -s '$work' -p 'test_index_*95.py' -v *>> '$log'
 if (`$LASTEXITCODE) { exit `$LASTEXITCODE }
 `$env:MARVIN_MFT_FIXTURE = '$fixture'
-& '$Python' -I '$work/index_cost95.py' --files 98304 --trials 3 $baseArg *>> '$log'
+& '$Python' -I '$work/index_cost95.py' --files 100000 --trials $trials $baseArg *>> '$log'
 if (`$LASTEXITCODE) { exit `$LASTEXITCODE }
 "@
 }
@@ -134,7 +136,7 @@ try {
         if ($mftExit) { throw 'Scratch MFT comparison failed' }
     }
     if ($MillionIndex) {
-        # Keep the 98k MFT comparison uncontaminated. Generate the second tree
+        # Keep the 100k MFT comparison uncontaminated. Generate the second tree
         # AFTER it, on the same virtual volume and under the same standard token.
         $largeScript = Join-Path $work 'million.ps1'
         $largeLog = Join-Path $work 'million.log'

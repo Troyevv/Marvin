@@ -71,7 +71,7 @@ def benchmark(drive):
         if part.lstat().st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
             raise RuntimeError("unexpected redirected fixture")
     fixture_id = bulk.stat().st_ino
-    expected = 98_304
+    expected = 100_000
     subdirs, files = defaultdict(list), Counter()
     total = pages = returned_bytes = cursor = 0
     proc = psutil.Process()
