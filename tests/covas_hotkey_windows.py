@@ -138,6 +138,7 @@ def settings(profile_name, output, profile, restart=False):
     import win32api
     import win32con
     import win32gui as gui
+    import win32process
     from PIL import ImageGrab
     from PySide6.QtCore import QAbstractNativeEventFilter, QEvent, QObject, QPointF, qInstallMessageHandler
     from PySide6.QtTest import QTest
@@ -159,6 +160,8 @@ def settings(profile_name, output, profile, restart=False):
     api.GetKeyState.restype = ctypes.c_short
     api.GetAsyncKeyState.argtypes = [ctypes.c_int]
     api.GetAsyncKeyState.restype = ctypes.c_short
+    api.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
+    api.GetAncestor.restype = wintypes.HWND
     if not api.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4)):
         raise OSError(ctypes.get_last_error(), "Cannot establish fixture DPI coordinate space")
     diagnostic("settings.application.begin")
@@ -193,9 +196,15 @@ def settings(profile_name, output, profile, restart=False):
     def state():
         if panel is None:
             return {"phase": "before_panel"}
+        foreground = gui.GetForegroundWindow()
+        valid = foreground and gui.IsWindow(foreground)
+        hwnd = int(panel.window.winId())
         return {"capturing": panel.flightHotkeyCapturing, "active": panel.flightHotkeyActive,
                 "preference": panel.prefs.gameplayHotkey, "error": panel.flightHotkeyError,
-                "foreground": gui.GetForegroundWindow() == int(panel.window.winId()),
+                "foreground": foreground == hwnd, "foreground_hwnd": foreground,
+                "foreground_pid": win32process.GetWindowThreadProcessId(foreground)[1] if valid else None,
+                "foreground_class": gui.GetClassName(foreground) if valid else None,
+                "main_hwnd": hwnd, "main_visible": bool(gui.IsWindowVisible(hwnd)),
                 "candidate": text("flightHotkeyCandidate"), "command_visible": panel.flight_host.command.isVisible()}
 
     def mark(name):
@@ -293,6 +302,35 @@ def settings(profile_name, output, profile, restart=False):
         screenshots.append(filename)
         diagnostic("screenshot.saved", name=name)
 
+    def focus_main_by_title_click():
+        # Restart is a new process with no preceding user input. Windows may
+        # correctly refuse requestActivate; the fixture must select the visible
+        # window the way a user does, without bypassing foreground policy.
+        hwnd = int(panel.window.winId())
+        assert gui.IsWindowVisible(hwnd) and win32process.GetWindowThreadProcessId(hwnd)[1] == os.getpid(), state()
+        dpr = panel.window.devicePixelRatio()
+        point = gui.ClientToScreen(hwnd, (round(panel.window.width() / 2 * dpr),
+                                         round(panel.window.property("captionHeight") / 2 * dpr)))
+        hit = gui.WindowFromPoint(point)
+        hit_root = int(api.GetAncestor(hit, 2) or 0)  # GA_ROOT
+        assert hit_root == hwnd and win32process.GetWindowThreadProcessId(hit_root)[1] == os.getpid(), (
+            "The declared titlebar is not the visible click target", point, hit_root, state())
+        trace.append({"fixture_user_action": "one native titlebar click", "hwnd": hwnd, "pid": os.getpid(),
+                      "class_name": gui.GetClassName(hwnd), "point_physical": list(point),
+                      "hit_hwnd": hit, "hit_root": hit_root})
+        win32api.SetCursorPos(point)
+        down, up = keys.Input(type=0), keys.Input(type=0)
+        down.data.mouse.flags, up.data.mouse.flags = 0x0002, 0x0004
+        events = (keys.Input * 2)(down, up)
+        # Queue both edges before Qt dispatches WM_NCLBUTTONDOWN, which can
+        # enter the system's modal caption move loop until the button is up.
+        sent = keys.api.SendInput(2, events, ctypes.sizeof(keys.Input))
+        if sent != 2:
+            error = ctypes.get_last_error()
+            if sent == 1:
+                keys.api.SendInput(1, ctypes.byref(up), ctypes.sizeof(keys.Input))
+            raise OSError(error, "Declared titlebar click injection failed")
+
     class RawTrace(QAbstractNativeEventFilter):
         def nativeEventFilter(self, kind, pointer):
             if capture_trace and panel is not None:
@@ -346,7 +384,12 @@ def settings(profile_name, output, profile, restart=False):
             QTest.qWait(30)
             visual_item(panel.window, "gameplayPage").setProperty("section", 2)
             panel.flight_host.sync()
+            if gui.GetForegroundWindow() != int(panel.window.winId()):
+                mark("visible_settings_before_user_focus")
+                snap("before-focus")
+                focus_main_by_title_click()
             wait(lambda: gui.GetForegroundWindow() == int(panel.window.winId()))
+            mark("settings_foreground_ready")
             diagnostic("panel.settings.ready")
             app.installNativeEventFilter(raw_trace)
             app.installEventFilter(qt_trace)
