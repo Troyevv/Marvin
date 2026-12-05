@@ -65,9 +65,9 @@ def capture(directory):
 
             states = [
                 ({"state": "waiting"}, "Ожидание построения"),
-                ({"state": "indexing", "stage": "enumerate", "processed": 18027,
-                  "entries_per_second": 3160.5, "file_count": 16000, "logical_bytes": 64170844,
-                  "directory_count": 812}, "Идёт индексация"),
+                ({"state": "indexing", "stage": "enumerate", "processed": 4898684,
+                  "entries_per_second": 28.0, "file_count": 278626, "logical_bytes": 64170844,
+                  "directory_count": 39693}, "Идёт индексация"),
                 ({"state": "partial", "skipped": 2, "stage": "idle", "directory_count": 45,
                   "categories": [{"category": "Архивы", "bytes": 51412586, "count": 120}],
                   "files": [{"path": "reports.zip", "bytes": 51412586}]}, "Неполный индекс"),
@@ -88,11 +88,26 @@ def capture(directory):
                         view.fetch("read")
                         wait_for(lambda: visual_item(window, "indexPhase").property("text") == phase, phase)
                         if fields["state"] == "indexing":
-                            assert "записей/с" in visual_item(window, "indexProgress").property("text")
+                            progress = visual_item(window, "indexProgress")
+                            rate = visual_item(window, "indexRate")
+                            assert progress.property("text").startswith("Перечисление файлов")
+                            assert rate.isVisible() and rate.property("text") == "Скорость · 28 зап./с"
+                            assert rate.height() >= rate.property("contentHeight")
+                            for reading, expected in ((None, "Идёт замер скорости"),
+                                                      (0, "Скорость · 0 зап./с"),
+                                                      (0.2, "Скорость · 0,2 зап./с")):
+                                data = snapshot({**fields, "stage": "prune", "entries_per_second": reading})
+                                view.fetch("read")
+                                wait_for(lambda: rate.property("text") == expected, expected)
+                                assert rate.isVisible() and rate.height() >= rate.property("contentHeight")
+                            data = snapshot(fields)
+                            view.fetch("read")
+                            wait_for(lambda: rate.property("text") == "Скорость · 28 зап./с", "rate restoration")
                         if fields["state"] == "error":
                             assert "Код 5" in visual_item(window, "indexDiagnosis").property("message")
                         if fields["state"] == "paused":
                             assert visual_item(window, "indexPause").property("text") == "Продолжить"
+                            assert not rate.isVisible()
                         if fields["state"] == "ready":
                             assert visual_item(window, "indexFiles").property("value") == "54"
                         scroll = visual_item(window, "pageScroll")

@@ -222,6 +222,77 @@ class DirectoryEnumeration(unittest.TestCase):
                 "old.dmp": ("Временные файлы", True),
             })
 
+    def test_directory_identity_falls_back_only_for_missing_identity(self):
+        from unittest.mock import Mock, patch
+        from marvin.system import file_scope
+
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            st = directory.stat()
+            expected = (st.st_dev, st.st_ino)
+            # A provider can return zero for identities it does not expose.
+            for unavailable in (None, (0, 7), (17, 0)):
+                with self.subTest(unavailable=unavailable), patch.object(
+                    file_scope, "handle_identity", return_value=unavailable
+                ):
+                    self.assertEqual(file_scope._directory_identity(directory, 100), expected)
+            path = Mock(spec=Path)
+            native = (2**60 + 123, 2**117 + 123456)
+            with patch.object(file_scope, "handle_identity", return_value=native):
+                self.assertEqual(file_scope._directory_identity(path, 100), native)
+            with patch.object(file_scope, "handle_identity", side_effect=PermissionError):
+                with self.assertRaises(PermissionError):
+                    file_scope._directory_identity(path, 100)
+            path.stat.assert_not_called()
+
+    @unittest.skipUnless(os.name == "nt" and os.environ.get("MARVIN_TEST_NTFS_ROOT"),
+                         "Requires the native NTFS fixture")
+    def test_deep_listing_uses_held_directory_ids_and_rejects_replaced_root(self):
+        from unittest.mock import patch
+        from marvin.system import file_scope
+
+        with tempfile.TemporaryDirectory(dir=os.environ["MARVIN_TEST_NTFS_ROOT"]) as base:
+            base = Path(base).resolve()
+            root = base / "granted"
+            rel = Path(*[f"d{i}" for i in range(12)])
+            leaf = root / rel
+            leaf.mkdir(parents=True)
+            grants = file_scope.FileScope(base / "profile")
+            token = grants.select(root)
+            info = leaf.stat(follow_symlinks=False)
+            ancestors = set(file_scope.directories(leaf))
+            reopened = []
+            original_stat = Path.stat
+
+            def count_component_stat(path, *args, **kwargs):
+                if path in ancestors and kwargs.get("follow_symlinks") is False:
+                    reopened.append(path)
+                return original_stat(path, *args, **kwargs)
+
+            with patch.object(Path, "stat", count_component_stat):
+                with grants.pinned_listing(str(rel), token) as (folder, handle):
+                    self.assertEqual(folder, leaf)
+                    self.assertEqual(file_scope.handle_identity(handle), (info.st_dev, info.st_ino))
+            self.assertEqual(reopened, [])
+
+            with patch.object(file_scope, "handle_identity", return_value=None), patch.object(
+                Path, "stat", count_component_stat
+            ):
+                with grants.pinned_listing(str(rel), token):
+                    pass
+            self.assertEqual(set(reopened), ancestors)
+            # The already-held handles still protect the private profile boundary.
+            (leaf.parent / "core.sqlite").touch()
+            (leaf.parent / "settings.json").touch()
+            with self.assertRaisesRegex(ValueError, "permission_denied"):
+                with grants.pinned_listing(str(rel), token):
+                    pass
+            root.rename(base / "retired")
+            leaf.mkdir(parents=True)
+            with self.assertRaisesRegex(ValueError, "stale_target"):
+                with grants.pinned_listing(str(rel), token):
+                    pass
+
     @unittest.skipUnless(os.name == "nt", "Native fallback needs Windows filesystem IDs")
     def test_unsupported_driver_falls_back_with_real_ids_but_access_denied_stops(self):
         import ctypes

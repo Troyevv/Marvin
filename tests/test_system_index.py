@@ -46,6 +46,47 @@ class FileIndexScenario(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(0.08)
         self.fail(f"Timed out: {result}")
 
+    @unittest.skipUnless(os.name == "nt" and os.environ.get("MARVIN_TEST_NTFS_ROOT"),
+                         "An ordinary Windows account and the NTFS test volume are required")
+    async def test_saved_usn_cursor_data_write_does_not_reenumerate_grandparent(self):
+        from unittest.mock import patch
+        from marvin.system import file_index
+
+        parent = self.root / "project"
+        folder = parent / "active"
+        folder.mkdir(parents=True)
+        leaf = folder / "changed.bin"
+        leaf.write_bytes(b"a")
+        aliases = self.root / "aliases"
+        aliases.mkdir()
+        os.link(leaf, aliases / "other.bin")
+        self.index.start()
+        initial = await self.wait(lambda r: r["state"] == "ready")
+        self.assertEqual((initial["mechanism"], initial["file_count"]), ("usn", 2))
+        await self.index.stop()
+
+        # A closed runtime retains its real journal checkpoint and populated database.
+        # Only an existing file changes. No synthetic journal page is injected here.
+        with leaf.open("ab") as target:
+            target.write(b"bc")
+        enumerated = []
+        records = file_index.records
+
+        def track(scope, token, directory, authorize):
+            enumerated.append(directory)
+            return records(scope, token, directory, authorize)
+
+        with patch.object(file_index, "records", track):
+            self.index.start()
+            restored = await self.wait(lambda r: r["state"] == "ready"
+                                       and r["logical_bytes"] == 6)
+            await self.index.stop()
+        self.assertEqual((restored["file_count"], restored["directory_count"]), (2, 3))
+        self.assertIn(str(folder.relative_to(self.root)), enumerated)
+        self.assertIn(aliases.name, enumerated)
+        self.assertNotIn(parent.name, enumerated)
+        self.assertNotIn(".", enumerated)
+
     async def test_cached_categories_directory_growth_and_period_comparison(self):
         from unittest.mock import patch
 

@@ -121,6 +121,44 @@ def require_normalized_handle(handle, path):
         raise ValueError("permission_denied")
 
 
+@cache
+def _identity_query():
+    import ctypes
+    from ctypes import wintypes
+
+    query = ctypes.WinDLL("kernel32", use_last_error=True).GetFileInformationByHandleEx
+    query.argtypes = (wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD)
+    query.restype = wintypes.BOOL
+    return query
+
+
+def handle_identity(handle):
+    """Read FILE_ID_INFO from the held handle, or None for an unsupported provider."""
+    import ctypes
+
+    data = ctypes.create_string_buffer(24)
+    if _identity_query()(int(handle), 18, data, len(data)):
+        return int.from_bytes(data.raw[:8], "little"), int.from_bytes(data.raw[8:], "little")
+    error = ctypes.get_last_error()
+    if error in (1, 50, 87):
+        return None
+    raise ctypes.WinError(error)
+
+
+def _directory_identity(path, listing_handle):
+    # directory_lock has already checked the normalized name, directory flag and
+    # every reparse attribute on this non-renameable handle. FILE_ID_INFO matches
+    # CPython's 64-bit st_dev and 128-bit st_ino on Windows.
+    if listing_handle is not None:
+        identity = handle_identity(listing_handle)
+        if identity is not None and all(identity):
+            return identity
+    info = path.stat(follow_symlinks=False)
+    if is_link(info) or not stat.S_ISDIR(info.st_mode):
+        raise ValueError("permission_denied")
+    return info.st_dev, info.st_ino
+
+
 @contextmanager
 def directory_lock(path, *, list_contents=False):
     if os.name != "nt":
@@ -440,9 +478,7 @@ class FileScope:
                     handle = stack.enter_context(
                         directory_lock(p, list_contents=listing and p == parent)
                     )
-                    st = p.stat(follow_symlinks=False)
-                    if is_link(st) or not stat.S_ISDIR(st.st_mode):
-                        raise ValueError("permission_denied")
+                    component = _directory_identity(p, handle if listing else None)
                     # The Windows lock already compared the kernel's normalized
                     # path to p and prevents renaming each pinned component.
                     if self.profile_directory(p):
@@ -453,9 +489,9 @@ class FileScope:
                             inventory and self.aggregate_only(normalized)
                         ):
                             raise ValueError("permission_denied")
-                    if p == root and (st.st_dev, st.st_ino) != identity:
+                    if p == root and component != identity:
                         raise ValueError("stale_target")
-                    if p.is_relative_to(root) and st.st_dev != identity[0]:
+                    if p.is_relative_to(root) and component[0] != identity[0]:
                         raise ValueError("permission_denied")
             yield path, handle
 

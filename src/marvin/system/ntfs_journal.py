@@ -50,8 +50,10 @@ def parse(raw):
         width = {2: 8, 3: 16}.get(version)
         if not width or length < 60 + (width - 8) * 2 or length > len(raw) - offset:
             raise Discontinuity("unknown_journal_record")
-        for start in (offset + 8, offset + 8 + width):
-            changes.add(str(int.from_bytes(raw[start : start + width], "little")))
+        start = offset + 8
+        file_id = int.from_bytes(raw[start : start + width], "little")
+        parent_id = int.from_bytes(raw[start + width : start + 2 * width], "little")
+        changes.add((str(file_id), str(parent_id)))
         offset += length
     return after, changes
 

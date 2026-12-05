@@ -50,6 +50,53 @@ class IndexStatusTests(unittest.IsolatedAsyncioTestCase):
     async def read_tool(self):
         return await self.gateway.call_tool("system_get_file_index", {"scope_id": self.token})
 
+    async def test_live_rate_during_reconciliation_of_a_populated_index(self):
+        from contextlib import closing
+        from unittest.mock import patch
+        from marvin.system import file_index, index_store
+
+        self.index.module.monitor = SimpleNamespace(hardware={})
+        for i in range(515):
+            (self.root / str(i)).touch()
+        self.index.start()
+        await self.until("ready")
+        await self.index.stop()
+        (self.root / "0").unlink()
+
+        # Drive actual worker transactions at known wall intervals while keeping
+        # the previous index, counts and identity data. One wake per service turn
+        # makes both enumeration and the stale-row sweep externally observable.
+        with closing(index_store.open_index(self.index.path)) as db:
+            with db:
+                db.execute("UPDATE roots SET processed=?,entries_per_second=28 WHERE scope=?",
+                           (4_898_684, self.token))
+            self.index.stopping.clear()
+            self.index.database_ready.set()
+            self.index.command(self.token, "reconcile")
+            self.index.apply_commands(db)
+            with patch.object(file_index, "time", wraps=time) as clock:
+                for second in range(8):
+                    clock.monotonic.return_value = 100.0 + second
+                    self.index.service(db, self.token)
+                    report = self.index.report(self.token, 24)
+                    if second == 0:
+                        self.assertIsNone(report["entries_per_second"])
+                    if report["stage"] == "prune":
+                        break
+                self.assertEqual(report["stage"], "prune")
+                self.assertEqual(report["processed"], 4_898_684 + 514)
+                self.assertIsNotNone(report["entries_per_second"])
+                self.assertAlmostEqual(report["entries_per_second"], 514 / second)
+                self.assertEqual((await self.read_tool())[1]["data"]["entries_per_second"],
+                                 report["entries_per_second"])
+                # No visit has committed since the sweep began. A stalled worker
+                # must not keep advertising the last enumeration's speed.
+                clock.monotonic.return_value += 20
+                self.assertEqual(self.index.report(self.token, 24)["entries_per_second"], 0)
+                self.index.command(self.token, "pause")
+                self.index.apply_commands(db)
+                self.assertIsNone(self.index.report(self.token, 24)["entries_per_second"])
+
     async def test_same_snapshot_survives_pause_and_revocation(self):
         (self.root / "work").mkdir()
         (self.root / "work" / "report.txt").write_bytes(b"12345")
@@ -60,6 +107,12 @@ class IndexStatusTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(wire["meta"]["completeness"], "complete")
         self.assertEqual(local["schema_version"], 2)
         self.assertEqual(local["file_count"], 1)
+        measured = local["work"]
+        self.assertEqual(measured["new_names"], 2)
+        self.assertEqual((measured["pending_deep"], measured["pending_shallow"]), (0, 0))
+        self.assertGreater(measured["enumerate_seconds"], 0)
+        self.assertGreater(measured["apply_seconds"], 0)
+        self.assertIsNone(measured["journal_advances"])  # This grant covers a directory, not a full volume.
         self.assertEqual(local["directory_count"], 1)
         self.assertEqual(local["categories"], [{"bytes": 5, "category": "Документы", "count": 1}])
         self.assertEqual(local["folders"], [{"path": "work", "bytes": 5}])
@@ -100,9 +153,19 @@ class IndexStatusTests(unittest.IsolatedAsyncioTestCase):
             reply = (await rpc("tools/call", {"name": tool, "arguments": {"scope_id": self.token}}))["structuredContent"]
             validate(reply, schema["outputSchema"])
             self.assertEqual(reply["data"], self.index.report(self.token, 24))
+            self.assertIsNone(reply["data"]["work"])
             self.assertIsNone(reply["data"]["file_count"])
             self.assertIsNone(reply["data"]["logical_bytes"])
             self.assertEqual(reply["meta"]["completeness"], "partial")
+            (self.root / "only-local-file").write_bytes(b"known")
+            self.index.start()
+            await self.until("ready")
+            measured = (await rpc("tools/call", {"name": tool, "arguments": {"scope_id": self.token}}))["structuredContent"]
+            validate(measured, schema["outputSchema"])
+            work = measured["data"]["work"]
+            self.assertEqual(work, self.index.report(self.token, 24)["work"])
+            self.assertEqual((work["pending_deep"], work["new_names"], work["unchanged_names"]), (0, 1, 0))
+            self.assertNotIn("only-local-file", str(work))
 
     @unittest.skipIf(os.name == "nt" or getattr(os, "geteuid", lambda: 0)() == 0,
                      "requires standard POSIX permission semantics")
@@ -126,7 +189,7 @@ class IndexStatusTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(exposed["categories"])
         self.assertFalse(exposed["history"])
         self.assertFalse(exposed["growth"])
-        for field in ("physical", "logical_bytes", "directory_count", "file_count", "latest", "processed"):
+        for field in ("physical", "logical_bytes", "directory_count", "file_count", "latest", "processed", "work"):
             self.assertIsNone(exposed[field], field)
         self.assertNotIn("quarterly", json.dumps(exposed))
 
@@ -143,6 +206,7 @@ class IndexStatusTests(unittest.IsolatedAsyncioTestCase):
             view = (await self.read_tool())[1]["data"]
             self.assertTrue(view["paused"])
             self.assertIsNone(view["logical_bytes"])
+            self.assertIsNone(view["work"])
             self.assertIsNone(view["file_count"])
             self.assertFalse(view["files"])
         finally:

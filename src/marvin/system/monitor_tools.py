@@ -90,6 +90,8 @@ def register(gateway, module):
         data.schema_version=2. Only ready indicates full directory coverage. Paused preserves user intent.
         Check stage, reason, system_code and retry_at for progress or recovery. updated is the last successful
         reconciliation in Unix seconds. processed counts visits, file_count and directory_count count names.
+        work contains committed queue sizes, new/changed/unchanged visits and stage times since work.since.
+        Whole-volume scopes may report checkpoint advances and whether the last sample reached the USN tail.
         Categories count logical bytes per name; physical.bytes counts known allocations once per identity
         within this scope, physical.unknown counts identities without an allocation reading. Nested scopes overlap.
         Up to 10 scope-relative paths per ranking (largest files/folders, growth, age-eligible temporary files).

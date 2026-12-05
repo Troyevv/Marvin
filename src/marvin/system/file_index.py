@@ -25,6 +25,7 @@ from .index_visibility import redact_unreadable_paths
 COVERAGE_RETRY_SECONDS = 30
 GROWTH_WINDOW = 300
 GROWTH_THRESHOLD = 512 * 1024**2
+RATE_WINDOW_SECONDS = 5
 
 
 def failure(exc):
@@ -139,7 +140,7 @@ class FileIndex:
                         elif result["state"] in ("ready", "partial"):
                             result.update(state="indexing", stage="attach")
                     else:
-                        result = store.report(self.path, token, hours)
+                        result = store.report(self.path, token, hours, volume_root=root == root.parent)
                         if result["state"] in ("ready", "partial"):
                             result = redact_unreadable_paths(self.scope, token, result)
         except (ValueError, OSError, sql.DatabaseError) as exc:
@@ -160,6 +161,7 @@ class FileIndex:
                 "file_count",
                 "directory_count",
                 "logical_bytes",
+                "work",
             ):
                 result.pop(key, None)
             if not result.get("paused"):
@@ -177,7 +179,36 @@ class FileIndex:
         retry = self.retry.get(token)
         if retry and not result.get("paused"):
             result["retry_at"] = time.time() + max(0, retry[1] - time.monotonic())
+        result["entries_per_second"] = (
+            self.current_rate(token, result.get("processed"))
+            if result["state"] == "indexing" and self.validated.get(token) == epoch else None
+        )
         return snapshot(dict(result, rebuilt_after_damage=self.repaired))
+
+    def current_rate(self, token, processed):
+        # Readers use an immutable set of samples from committed transactions.
+        # Elapsed wall time includes waiting for Windows, SQLite and other scopes.
+        samples = self.rate_windows.get(token, ())
+        if processed is None or not samples or samples[0][1] > processed:
+            return None
+        now = time.monotonic()
+        start, initial = samples[0]
+        for stamp, count in samples[1:]:
+            if stamp > now - RATE_WINDOW_SECONDS or count > processed:
+                break
+            start, initial = stamp, count
+        elapsed = now - start
+        return (processed - initial) / elapsed if elapsed >= 0.5 else None
+
+    def record_rate_sample(self, token, processed):
+        samples = self.rate_windows.get(token, ())
+        # Keep about one point per second plus the latest commit, even during
+        # long stretches with no new entries (e.g. reconciling removed nodes).
+        if len(samples) >= 2 and samples[-1][0] - samples[-2][0] < 1:
+            samples = samples[:-1]
+        self.rate_windows[token] = (
+            *samples[-(RATE_WINDOW_SECONDS + 1):], (time.monotonic(), processed)
+        )
 
     def command(self, token, action):
         epoch = self.permit(token)
@@ -271,11 +302,10 @@ class FileIndex:
         self.growth_alerts.pop(token, None)
         self.growth_windows.pop(token, None)
         self.close_reader(token)
-        self.rate_windows.pop(token, None)
         db.execute(
             """UPDATE roots SET mechanism=?,state='indexing',stage='reconcile',reason=?,system_code=NULL,
-                      error=NULL,entries_per_second=NULL,
-                      journal=?,position=? WHERE scope=?""",
+                      error=NULL,
+                      journal=?,position=?,work_journal_at_tail=NULL,work_journal_sample_at=NULL WHERE scope=?""",
             (
                 mechanism,
                 reason,
@@ -315,21 +345,34 @@ class FileIndex:
                 )
                 return False
             if ids:
-                joined = store.changed_nodes(db, token, ids)
+                # The parent ID locates the listing containing a changed name. It
+                # does not say that this directory's own parent changed. Look up
+                # each role separately, including all indexed names of a hard link.
+                changed = {file_id for file_id, _ in ids}
+                parents = {parent_id for _, parent_id in ids}
                 dirty = {
-                    p
-                    for parent, path, directory in joined
-                    for p in ([path, parent] if directory else [parent])
+                    path for _, path, directory in store.changed_nodes(db, token, parents)
+                    if directory
                 }
-                if str(self.scope.identity_for(token)[1]) in ids:
+                for parent, path, directory in store.changed_nodes(db, token, changed):
+                    dirty.add(parent)
+                    if directory:
+                        dirty.add(path)
+                root_id = str(self.scope.identity_for(token)[1])
+                if root_id in parents or root_id in changed:
                     dirty.add(".")
                 for path in dirty:
                     store.queue(db, token, path)
             if cursor.position != row["position"]:
                 db.execute(
-                    "UPDATE roots SET position=? WHERE scope=?",
-                    (cursor.position, token),
+                    """UPDATE roots SET position=?,work_journal_advances=work_journal_advances+1,
+                       work_journal_at_tail=?,work_journal_sample_at=? WHERE scope=?""",
+                    (cursor.position, caught, time.time(), token),
                 )
+            elif row["work_journal_at_tail"] != int(caught):
+                # A poll which sees no change must not continuously dirty our own WAL.
+                db.execute("UPDATE roots SET work_journal_at_tail=?,work_journal_sample_at=? WHERE scope=?",
+                           (caught, time.time(), token))
             return caught
         watch = self.opened[token]
         if watch:
@@ -415,11 +458,17 @@ class FileIndex:
         if row["paused"]:
             self.detach(token)
             return False
+        if token not in self.rate_windows:
+            # Anchor at the persisted counter, including for a migrated index.
+            # Existing visits must never enter the numerator of the first sample.
+            self.record_rate_sample(token, row["processed"])
         self.operations[token] = "prune"
+        prune_started = time.perf_counter_ns()
         if store.drain(db, token):
             db.execute(
-                "UPDATE roots SET state='indexing',stage='prune',entries_per_second=NULL WHERE scope=?",
-                (token,),
+                """UPDATE roots SET state='indexing',stage='prune',
+                   work_prune_ns=work_prune_ns+? WHERE scope=?""",
+                (time.perf_counter_ns() - prune_started, token),
             )
             return True
         now = time.monotonic()
@@ -443,7 +492,7 @@ class FileIndex:
         self.operations[token] = "enumerate"
         if token not in self.readers:
             work = db.execute(
-                "SELECT path,serial,deep FROM pending WHERE scope=? ORDER BY path LIMIT 1",
+                "SELECT path,serial,deep FROM pending INDEXED BY pending_fifo WHERE scope=? ORDER BY rowid LIMIT 1",
                 (token,),
             ).fetchone()
             if not work:
@@ -464,8 +513,7 @@ class FileIndex:
                     ).fetchone()[0]
                     db.execute(
                         """UPDATE roots SET state=?,skipped=?,updated=CASE WHEN ?=0 THEN ?
-                           ELSE updated END,stage='idle',reason=?,error=NULL,system_code=NULL,
-                           entries_per_second=NULL WHERE scope=?""",
+                           ELSE updated END,stage='idle',reason=?,error=NULL,system_code=NULL WHERE scope=?""",
                         (
                             "partial" if skipped else "ready",
                             skipped,
@@ -478,7 +526,6 @@ class FileIndex:
                     if not skipped:
                         self.coverage_retry.pop(token, None)
                     self.completed[token] = now
-                    self.rate_windows.pop(token, None)
                 if row["mechanism"] != "reconcile":
                     self.growth_sample(db, token, epoch, now, finished)
                 hour = int(time.time() // 3600)
@@ -553,7 +600,9 @@ class FileIndex:
             )
         folder, serial, deep, generation, had_children, iterator = self.readers[token]
         try:
+            enumerate_started = time.perf_counter_ns()
             batch = list(islice(iterator, 256))
+            enumerate_ns = time.perf_counter_ns() - enumerate_started
         except (OSError, ValueError) as exc:
             self.permit(token, epoch)
             self.close_reader(token)
@@ -572,10 +621,7 @@ class FileIndex:
                 (token, token),
             )
             store.sweep(db, token, folder, None, False)
-            db.execute(
-                "DELETE FROM pending WHERE scope=? AND path=? AND serial=?",
-                (token, folder, serial),
-            )
+            store.finish_directory(db, token, folder, serial)
             return True
         self.permit(token, epoch)
         window = self.growth_windows.get(token)
@@ -587,31 +633,24 @@ class FileIndex:
             and now - window[0] <= GROWTH_WINDOW
             else row["updated"] is not None
         )
+        apply_started = time.perf_counter_ns()
         if os.name == "nt" and batch:
             store.refresh_link_sizes(
                 db, self.scope, token, folder, batch, historical, link_sizes
             )
-        store.update(db, token, folder, batch, generation, deep, historical)
-        if len(batch) < 256:
+        last_batch = len(batch) < 256
+        covered = store.update(
+            db, token, folder, batch, generation, deep, historical,
+            had_children and last_batch, enumerate_ns, apply_started,
+        )
+        if last_batch:
             self.close_reader(token)
             db.execute(
                 "DELETE FROM inaccessible WHERE scope=? AND path=?", (token, folder)
             )
-            if had_children:
+            if had_children and not covered:
                 store.sweep(db, token, folder, generation, historical)
-            db.execute(
-                "DELETE FROM pending WHERE scope=? AND path=? AND serial=?",
-                (token, folder, serial),
-            )
-        start, count = self.rate_windows.get(token, (now, 0))
-        count += len(batch)
-        self.rate_windows[token] = start, count
-        if now - start >= 0.5:
-            db.execute(
-                "UPDATE roots SET entries_per_second=? WHERE scope=?",
-                (count / (now - start), token),
-            )
-            self.rate_windows[token] = now, 0
+            store.finish_directory(db, token, folder, serial)
         if row["state"] != "indexing" or row["stage"] != "enumerate":
             db.execute(
                 "UPDATE roots SET state='indexing',stage='enumerate',error=NULL WHERE scope=?",
@@ -654,7 +693,7 @@ class FileIndex:
                     if action in ("pause", "cancel"):
                         db.execute(
                             """UPDATE roots SET paused=1,state='paused',stage='idle',reason=?,
-                               error=NULL,system_code=NULL,entries_per_second=NULL WHERE scope=?""",
+                               error=NULL,system_code=NULL WHERE scope=?""",
                             ("manual_" + action, token),
                         )
                         if action == "cancel":
@@ -712,7 +751,6 @@ class FileIndex:
             "reason": reason,
             "error": reason,
             "system_code": code,
-            "entries_per_second": None,
         }
         self.failures[token] = details
         attempts = min(self.retry.get(token, (0, 0))[0] + 1, 7)
@@ -726,8 +764,7 @@ class FileIndex:
                     """INSERT INTO roots(scope,mechanism,state,stage,error,reason,system_code)
                               VALUES(?,'pending',?,?,?,?,?) ON CONFLICT(scope) DO UPDATE SET
                               state=excluded.state,stage=excluded.stage,error=excluded.error,
-                              reason=excluded.reason,system_code=excluded.system_code,
-                              entries_per_second=NULL WHERE paused=0""",
+                              reason=excluded.reason,system_code=excluded.system_code WHERE paused=0""",
                     (token, state, operation, reason, reason, code),
                 )
         except sql.DatabaseError as write_error:
@@ -749,7 +786,15 @@ class FileIndex:
                     active = self.advance(db, token, root, epoch)
                     if not active or self.wake.is_set() or time.monotonic() >= deadline:
                         break
+                if active:
+                    processed = db.execute(
+                        "SELECT processed FROM roots WHERE scope=?", (token,)
+                    ).fetchone()[0]
                 self.permit(token, epoch)
+            if active:
+                self.record_rate_sample(token, processed)
+            else:
+                self.rate_windows.pop(token, None)
             self.validated[token] = epoch
             self.failures.pop(token, None)
             self.retry.pop(token, None)

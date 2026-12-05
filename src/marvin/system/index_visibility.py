@@ -1,21 +1,9 @@
 """Check current metadata access for the bounded set of names in a ranked report."""
 
-from functools import cache
 import os
 import stat
 
-from .file_scope import filesystem_errors, is_link, require_normalized_handle
-
-
-@cache
-def _identity_query():
-    import ctypes
-    from ctypes import wintypes
-
-    query = ctypes.WinDLL("kernel32", use_last_error=True).GetFileInformationByHandleEx
-    query.argtypes = (wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD)
-    query.restype = wintypes.BOOL
-    return query
+from .file_scope import filesystem_errors, handle_identity, is_link, require_normalized_handle
 
 
 def _check_metadata(path, directory):
@@ -29,7 +17,6 @@ def _check_metadata(path, directory):
                 pass
         return str(info.st_ino)
 
-    import ctypes
     import win32file
 
     # FILE_READ_ATTRIBUTES; for directories additionally require FILE_LIST_DIRECTORY.
@@ -44,12 +31,9 @@ def _check_metadata(path, directory):
                 raise ValueError("stale_target")
             # FILE_ID_INFO uses the same 128-bit identity as NTFS directory
             # enumeration. Older filesystems can report only the 64-bit file ID.
-            info = ctypes.create_string_buffer(24)
-            if _identity_query()(int(handle), 18, info, len(info)):
-                return str(int.from_bytes(info.raw[8:], "little"))
-            error = ctypes.get_last_error()
-            if error not in (1, 50, 87):
-                raise ctypes.WinError(error)
+            identity = handle_identity(handle)
+            if identity is not None:
+                return str(identity[1])
             return str(((high & 0xffffffff) << 32) | (low & 0xffffffff))
         finally:
             handle.Close()
@@ -115,5 +99,5 @@ def redact_unreadable_paths(grants, token, result):
         # file's size. Only individually authorized file rows survive this read.
         result.update(state="partial", reason="ranking_changed", folders=[], categories=[],
                       physical=None, file_count=None, directory_count=None, logical_bytes=None,
-                      processed=None, entries_per_second=None)
+                      processed=None, entries_per_second=None, work=None)
     return result

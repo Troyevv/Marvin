@@ -9,6 +9,7 @@ import time
 
 import pysqlite3 as sql
 
+from . import index_work
 from .descriptor import INDEX_DATABASE
 
 SCHEMA = """
@@ -123,6 +124,11 @@ def open_index(path, *, migration_backup=True):
             db.execute(
                 "CREATE TABLE IF NOT EXISTS latest(scope TEXT PRIMARY KEY, observed REAL, used INTEGER, free INTEGER) WITHOUT ROWID"
             )
+            # A rowid FIFO prevents frequently changed early names from starving a
+            # restored queue. A scope-only index also orders its entries by rowid.
+            db.execute("CREATE INDEX IF NOT EXISTS pending_fifo ON pending(scope)")
+            if "deep_serial" not in {r[1] for r in db.execute("PRAGMA table_info(pending)")}:
+                db.execute("ALTER TABLE pending ADD COLUMN deep_serial INTEGER NOT NULL DEFAULT 0")
             columns = {row[1] for row in db.execute("PRAGMA table_info(roots)")}
             if "directory_count" not in columns:
                 db.execute(
@@ -153,10 +159,20 @@ def open_index(path, *, migration_backup=True):
                           WHEN old.directory=1 BEGIN
                           UPDATE roots SET directory_count=directory_count-1 WHERE scope=old.scope; END""")
             if version == 1:
-                # Preserve a legacy count until a fresh pass can attribute skips to paths.
+                # V1 atomically removed the indexed children of every directory it
+                # could not list. With a retained journal, verify those candidates
+                # and the root. Keep the existing queue and any explicit deep walk.
                 db.execute("""INSERT INTO pending(scope,path,deep)
-                    SELECT scope,'.',1 FROM roots WHERE skipped>0
-                    ON CONFLICT(scope,path) DO UPDATE SET deep=1,serial=serial+1""")
+                    SELECT scope,'.',CASE WHEN mechanism='usn' AND journal IS NOT NULL
+                        AND position>=0 THEN 0 ELSE 1 END FROM roots WHERE skipped>0
+                    ON CONFLICT(scope,path) DO UPDATE SET deep=excluded.deep
+                    WHERE excluded.deep>pending.deep""")
+                db.execute("""INSERT OR IGNORE INTO pending(scope,path,deep)
+                    SELECT r.scope,n.path,0 FROM roots r CROSS JOIN nodes n INDEXED BY largest
+                    WHERE r.skipped>0 AND r.mechanism='usn' AND r.journal IS NOT NULL
+                      AND r.position>=0 AND n.scope=r.scope AND n.directory=1
+                      AND NOT EXISTS(SELECT 1 FROM nodes child INDEXED BY children
+                        WHERE child.scope=n.scope AND child.parent=n.path)""")
                 db.execute("""UPDATE roots SET state='indexing',stage='enumerate'
                     WHERE state IN ('building','checking','reconciling')""")
                 db.execute("""UPDATE roots SET state=CASE WHEN paused=1 THEN state ELSE 'indexing' END,
@@ -165,6 +181,8 @@ def open_index(path, *, migration_backup=True):
                     reason=CASE WHEN state='cancel' THEN 'manual_cancel' ELSE 'manual_pause' END,
                     error=NULL WHERE paused=1""")
                 db.execute(f"PRAGMA user_version={INDEX_DATABASE[2]}")
+            if "work_since" not in columns:
+                index_work.install(db)
         db.row_factory = sql.Row
         return db
     except BaseException:
@@ -182,12 +200,27 @@ def changed_nodes(db, scope, file_ids):
     )
 
 
+# serial identifies notifications after enumeration started. deep_serial records
+# only deep requests, so a shallow journal event never repeats a finished deep pass.
+_QUEUE = """INSERT INTO pending(scope,path,deep) VALUES(?,?,?)
+            ON CONFLICT(scope,path) DO UPDATE SET serial=serial+1,
+              deep_serial=CASE WHEN excluded.deep THEN serial+1 ELSE deep_serial END,
+              deep=max(deep,excluded.deep)"""
+
+
 def queue(db, scope, path, deep=False):
-    db.execute(
-        """INSERT INTO pending(scope,path,deep) VALUES(?,?,?)
-                  ON CONFLICT(scope,path) DO UPDATE SET serial=serial+1,deep=max(deep,excluded.deep)""",
-        (scope, path, deep),
-    )
+    db.execute(_QUEUE, (scope, path, deep))
+
+
+def finish_directory(db, scope, path, serial):
+    # Keep the original row as the crash checkpoint throughout enumeration.
+    # Replace it at the TAIL if notifications arrived while the handle was open.
+    ticket = db.execute(
+        "DELETE FROM pending WHERE scope=? AND path=? RETURNING serial,deep_serial",
+        (scope, path),
+    ).fetchone()
+    if ticket and ticket[0] != serial:
+        queue(db, scope, path, ticket[1] > serial)
 
 
 def folder_delta(db, scope, parent, change, history):
@@ -340,7 +373,11 @@ def refresh_link_sizes(db, grants, token, folder, batch, history, measure):
         batch[i] = (*row[:3], *measured[fid], *row[5:])
 
 
-def update(db, scope, parent, rows, generation, deep, history):
+def update(db, scope, parent, rows, generation, deep, history, complete_directory=False,
+           enumerate_ns=0, apply_started=None):
+    """Return true only when this page accounts for every previously indexed child."""
+    if apply_started is None:
+        apply_started = time.perf_counter_ns()
     paths = [r[0] if parent == "." else os.path.join(parent, r[0]) for r in rows]
     old = {
         r["path"]: r
@@ -350,7 +387,16 @@ def update(db, scope, parent, rows, generation, deep, history):
             (scope, json.dumps(paths)),
         )
     }
+    # Each matching path is a unique child of this parent. One bounded probe of
+    # the covering children index proves there are no other children. This avoids
+    # rewriting every unchanged node and rescanning the directory to retire none.
+    covered = complete_directory and db.execute(
+        """SELECT 1 FROM nodes INDEXED BY children WHERE scope=? AND parent=?
+           LIMIT 1 OFFSET ?""",
+        (scope, parent, len(old)),
+    ).fetchone() is None
     inserts, seen, pending = [], [], []
+    new_names = 0
     delta = 0
     for path, row in zip(paths, rows):
         _, fid, directory, size, *_ = row
@@ -367,22 +413,26 @@ def update(db, scope, parent, rows, generation, deep, history):
             else:
                 delta -= previous["bytes"]
                 db.execute("DELETE FROM nodes WHERE scope=? AND path=?", (scope, path))
+        else:
+            new_names += 1
         inserts.append((scope, path, parent, *facts, generation))
         if directory:
             pending.append((scope, path, deep))
         else:
             delta += size
-    db.executemany("UPDATE nodes SET seen=? WHERE scope=? AND path=?", seen)
+    if not covered:
+        db.executemany("UPDATE nodes SET seen=? WHERE scope=? AND path=?", seen)
     db.executemany("INSERT INTO nodes VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", inserts)
-    db.executemany(
-        """INSERT INTO pending(scope,path,deep) VALUES(?,?,?)
-                   ON CONFLICT(scope,path) DO UPDATE SET serial=serial+1,deep=max(deep,excluded.deep)""",
-        pending,
-    )
+    db.executemany(_QUEUE, pending)
     folder_delta(db, scope, parent, delta, history)
     db.execute(
-        "UPDATE roots SET processed=processed+? WHERE scope=?", (len(rows), scope)
+        """UPDATE roots SET processed=processed+?, work_new_names=work_new_names+?,
+           work_changed_names=work_changed_names+?, work_unchanged_names=work_unchanged_names+?,
+           work_enumerate_ns=work_enumerate_ns+?, work_apply_ns=work_apply_ns+? WHERE scope=?""",
+        (len(rows), new_names, len(inserts) - new_names, len(seen),
+         enumerate_ns, time.perf_counter_ns() - apply_started, scope),
     )
+    return covered
 
 
 # Keep roots last: its presence is the durable cleanup ticket. Every key below
@@ -415,11 +465,11 @@ def status(path, scope):
     return _read_snapshot(path, scope, hours=None)
 
 
-def report(path, scope, hours):
-    return _read_snapshot(path, scope, hours)
+def report(path, scope, hours, *, volume_root=False):
+    return _read_snapshot(path, scope, hours, volume_root=volume_root)
 
 
-def _read_snapshot(path, scope, hours):
+def _read_snapshot(path, scope, hours, *, volume_root=False):
     if not path.exists():
         return {"state": "waiting"}
     db = sql.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=0.5)
@@ -435,6 +485,7 @@ def _read_snapshot(path, scope, hours):
 
         result = dict(
             state=root["state"],
+            work=index_work.read(root),
             mechanism=root["mechanism"],
             error=root["error"],
             paused=bool(root["paused"]),
@@ -445,8 +496,12 @@ def _read_snapshot(path, scope, hours):
             stage=root["stage"],
             reason=root["reason"],
             system_code=root["system_code"],
-            entries_per_second=root["entries_per_second"],
         )
+        if volume_root and root["mechanism"] == "usn":
+            at_tail = root["work_journal_at_tail"]
+            result["work"].update(journal_advances=root["work_journal_advances"],
+                                  journal_at_tail=None if at_tail is None else bool(at_tail),
+                                  journal_sample_at=root["work_journal_sample_at"])
         # Decide whether names and final aggregates are publishable in the same
         # read transaction that will supply them; the writer may advance meanwhile.
         if hours is None or root["state"] not in ("ready", "partial"):

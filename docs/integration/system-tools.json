@@ -3077,7 +3077,7 @@
     },
     "system_get_file_index": {
       "name": "system_get_file_index",
-      "description": "Read the cached index for one scope_id from system_list_file_scopes. Requires system_file_metadata.\n        hours is the growth/history lookback (1–720, default 24). The call is read-only and repeatable.\n        data.schema_version=2. Only ready indicates full directory coverage. Paused preserves user intent.\n        Check stage, reason, system_code and retry_at for progress or recovery. updated is the last successful\n        reconciliation in Unix seconds. processed counts visits, file_count and directory_count count names.\n        Categories count logical bytes per name; physical.bytes counts known allocations once per identity\n        within this scope, physical.unknown counts identities without an allocation reading. Nested scopes overlap.\n        Up to 10 scope-relative paths per ranking (largest files/folders, growth, age-eligible temporary files).\n        Identity and current metadata access are rechecked for ranked names. Withheld rows suppress historical\n        series; a changed current object also suppresses directory, category and scope totals until verified.\n        Revoked scope or grant: permission_denied. No fresh traversal, file contents, approval or cleanup action.",
+      "description": "Read the cached index for one scope_id from system_list_file_scopes. Requires system_file_metadata.\n        hours is the growth/history lookback (1–720, default 24). The call is read-only and repeatable.\n        data.schema_version=2. Only ready indicates full directory coverage. Paused preserves user intent.\n        Check stage, reason, system_code and retry_at for progress or recovery. updated is the last successful\n        reconciliation in Unix seconds. processed counts visits, file_count and directory_count count names.\n        work contains committed queue sizes, new/changed/unchanged visits and stage times since work.since.\n        Whole-volume scopes may report checkpoint advances and whether the last sample reached the USN tail.\n        Categories count logical bytes per name; physical.bytes counts known allocations once per identity\n        within this scope, physical.unknown counts identities without an allocation reading. Nested scopes overlap.\n        Up to 10 scope-relative paths per ranking (largest files/folders, growth, age-eligible temporary files).\n        Identity and current metadata access are rechecked for ranked names. Withheld rows suppress historical\n        series; a changed current object also suppresses directory, category and scope totals until verified.\n        Revoked scope or grant: permission_denied. No fresh traversal, file contents, approval or cleanup action.",
       "inputSchema": {
         "properties": {
           "scope_id": {
@@ -3283,8 +3283,20 @@
                   }
                 ],
                 "default": null,
-                "description": "Observed processing rate in directory entries per second.",
+                "description": "Committed directory entries visited per elapsed second, including revisits and time spent in reconciliation. Null outside active indexing or before the first measurement.",
                 "title": "Entries Per Second"
+              },
+              "work": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/IndexWork"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Path-free committed counters for the permitted scope; historical visits before measurement are excluded."
               },
               "processed": {
                 "anyOf": [
@@ -3432,6 +3444,139 @@
               "state"
             ],
             "title": "IndexAnalytics",
+            "type": "object"
+          },
+          "IndexWork": {
+            "additionalProperties": false,
+            "description": "Committed work since instrumentation began for this scope. Contains no names.",
+            "properties": {
+              "since": {
+                "description": "Unix seconds when these counters began for this scope.",
+                "minimum": 0,
+                "title": "Since",
+                "type": "integer"
+              },
+              "pending_deep": {
+                "description": "Queued directories requiring recursive reconciliation.",
+                "minimum": 0,
+                "title": "Pending Deep",
+                "type": "integer"
+              },
+              "pending_shallow": {
+                "description": "Queued directories requiring a single-directory listing.",
+                "minimum": 0,
+                "title": "Pending Shallow",
+                "type": "integer"
+              },
+              "sweeps_pending": {
+                "description": "Directories awaiting reconciliation of previous index rows.",
+                "minimum": 0,
+                "title": "Sweeps Pending",
+                "type": "integer"
+              },
+              "inaccessible_directories": {
+                "description": "Directories currently tracked in the retry registry.",
+                "minimum": 0,
+                "title": "Inaccessible Directories",
+                "type": "integer"
+              },
+              "new_names": {
+                "description": "Visits which inserted a previously absent name.",
+                "minimum": 0,
+                "title": "New Names",
+                "type": "integer"
+              },
+              "changed_names": {
+                "description": "Visits which replaced previously indexed metadata.",
+                "minimum": 0,
+                "title": "Changed Names",
+                "type": "integer"
+              },
+              "unchanged_names": {
+                "description": "Visits which found the previously indexed metadata unchanged.",
+                "minimum": 0,
+                "title": "Unchanged Names",
+                "type": "integer"
+              },
+              "enumerate_seconds": {
+                "description": "Worker wall seconds fetching completed metadata batches.",
+                "minimum": 0,
+                "title": "Enumerate Seconds",
+                "type": "number"
+              },
+              "apply_seconds": {
+                "description": "Worker wall seconds enriching and applying completed batches before commit.",
+                "minimum": 0,
+                "title": "Apply Seconds",
+                "type": "number"
+              },
+              "prune_seconds": {
+                "description": "Worker wall seconds reconciling previous rows before commit.",
+                "minimum": 0,
+                "title": "Prune Seconds",
+                "type": "number"
+              },
+              "checkpoint_present": {
+                "description": "The scope has a saved USN journal identity and position.",
+                "title": "Checkpoint Present",
+                "type": "boolean"
+              },
+              "journal_advances": {
+                "anyOf": [
+                  {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Committed USN cursor advances since measurement began. Whole-volume scopes only.",
+                "title": "Journal Advances"
+              },
+              "journal_at_tail": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "The last sampled cursor reached the then-observed end. Whole-volume scopes only.",
+                "title": "Journal At Tail"
+              },
+              "journal_sample_at": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Unix seconds of the last cursor advance or tail-state transition.",
+                "title": "Journal Sample At"
+              }
+            },
+            "required": [
+              "since",
+              "pending_deep",
+              "pending_shallow",
+              "sweeps_pending",
+              "inaccessible_directories",
+              "new_names",
+              "changed_names",
+              "unchanged_names",
+              "enumerate_seconds",
+              "apply_seconds",
+              "prune_seconds",
+              "checkpoint_present"
+            ],
+            "title": "IndexWork",
             "type": "object"
           },
           "Metadata": {

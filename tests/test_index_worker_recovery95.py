@@ -2,6 +2,8 @@
 
 import asyncio
 import errno
+import os
+import struct
 import tempfile
 import time
 import unittest
@@ -85,6 +87,150 @@ class WorkerRecovery(unittest.IsolatedAsyncioTestCase):
         return self.enterContext(
             patch.object(usn, "read", return_value=(cursor, set(), True))
         )
+
+    async def test_cursor_progress_is_atomic_and_visible_only_for_a_whole_volume(self):
+        with closing(file_index.store.open_index(self.index.path)) as db:
+            with db:
+                db.execute("""INSERT INTO roots(scope,mechanism,state,journal,position)
+                    VALUES(?,'usn','indexing','1234',100)""", (self.token,))
+
+            def root_row():
+                return db.execute("SELECT * FROM roots WHERE scope=?", (self.token,)).fetchone()
+
+            def full_volume_work():
+                return file_index.store.report(self.index.path, self.token, 1, volume_root=True)["work"]
+
+            def read_page(position, caught):
+                with patch.object(usn, "read", return_value=(usn.Cursor(1234, position), set(), caught)):
+                    self.index.hints(db, self.token, self.root, root_row())
+
+            self.assertIsNone(full_volume_work()["journal_at_tail"])
+            with self.assertRaises(RuntimeError), db:
+                read_page(200, False)
+                raise RuntimeError("interrupted application")
+            self.assertEqual(root_row()["position"], 100)
+            self.assertEqual(full_volume_work()["journal_advances"], 0)
+            with db:
+                read_page(200, False)
+            lagging = full_volume_work()
+            self.assertEqual((lagging["journal_advances"], lagging["journal_at_tail"]), (1, False))
+            with db:
+                read_page(240, True)
+            caught = full_volume_work()
+            self.assertEqual((caught["journal_advances"], caught["journal_at_tail"]), (2, True))
+            before = db.total_changes
+            with db:
+                read_page(240, True)
+            self.assertEqual(db.total_changes, before)  # An idle poll must not generate a new WAL change.
+            self.assertEqual(full_volume_work(), caught)
+            nested = file_index.store.report(self.index.path, self.token, 1)["work"]
+            for field in ("journal_at_tail", "journal_sample_at", "journal_advances"):
+                self.assertIsNone(nested.get(field))
+            self.assertTrue(nested["checkpoint_present"])
+            with db:
+                self.index.reconcile(db, self.token, "usn", usn.Cursor(17, 50), "journal_gap")
+            self.assertIsNone(full_volume_work()["journal_at_tail"])
+
+    async def test_resume_saved_queue_under_continuous_file_changes(self):
+        # A migrated v1 index can already contain both deep and shallow pending rows.
+        # The hot directory spans two worker batches, so a notification can genuinely
+        # arrive after an enumerator opened and before all its rows have been seen.
+        journal = self.fake_journal()
+        hot = self.root / "a-hot"
+        leaf_dir = hot / "descendant"
+        leaf_dir.mkdir(parents=True)
+        cold = self.root / "z-unfinished"
+        cold.mkdir()
+        for i in range(260):
+            (hot / f"file-{i}.bin").touch()
+        # Populate the legacy schema from real directory metadata. This fixture has
+        # committed rows, a retained cursor, a skip and an interrupted deep queue.
+        folders = [".", hot.name, str(leaf_dir.relative_to(self.root)), cold.name]
+        count_before = 260
+        with closing(sql.connect(self.index.path)) as db, db:
+            db.executescript(file_index.store.SCHEMA)
+            db.execute(f"PRAGMA application_id={file_index.store.INDEX_DATABASE[1]}")
+            db.execute("PRAGMA user_version=1")
+            db.execute("""INSERT INTO roots(scope,mechanism,state,journal,position,updated,
+                processed,skipped) VALUES(?,'usn','checking','1234',100,10,12000,1)""",
+                       (self.token,))
+            for folder in folders:
+                for name, *facts in file_index.records(self.scope, self.token, folder, lambda: None):
+                    path = name if folder == "." else os.path.join(folder, name)
+                    db.execute("INSERT INTO nodes VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                               (self.token, path, folder, *facts, 100))
+            db.executemany("INSERT INTO pending(scope,path,deep) VALUES(?,?,1)",
+                           ((self.token, hot.name), (self.token, cold.name)))
+        (cold / "arrived-during-downtime").write_bytes(b"found")
+
+        visits = []
+        signal = hot / "file-0.bin"
+        original_records = file_index.records
+        delivered = 0
+        change_pending = False
+
+        def listing(scope, token, folder, authorize):
+            nonlocal change_pending
+            visits.append(folder)
+            if folder == hot.name and delivered < 4:
+                signal.write_bytes(bytes(delivered + 1))
+                change_pending = True
+                self.index.checked.pop(token, None)  # Next turn polls the journal.
+            yield from original_records(scope, token, folder, authorize)
+
+        def read(root, cursor):
+            nonlocal change_pending, delivered
+            if not change_pending:
+                return cursor, set(), True
+            change_pending = False
+            delivered += 1
+            # Real USN v2 record layout. No journal names are needed by the index.
+            tail = cursor.position + 64
+            row = bytearray(64)
+            struct.pack_into("<IHHQQq", row, 0, len(row), 2, 0, signal.stat().st_ino,
+                             hot.stat().st_ino, cursor.position)
+            struct.pack_into("<I", row, 40, 0x80000001)  # CLOSE | DATA_OVERWRITE
+            _, ids = usn.parse(struct.pack("<q", tail) + row)
+            return usn.Cursor(cursor.journal, tail), ids, True
+
+        journal.side_effect = read
+        with patch.object(file_index, "records", listing):
+            self.index.start()
+            result = await self.wait(
+                lambda r: r["state"] == "ready" and r["file_count"] == count_before + 1
+            )
+        self.assertEqual(result["logical_bytes"], 9)
+        self.assertEqual(delivered, 4)
+        # Committed cold work runs after at most one pass of the early hot folder.
+        self.assertEqual(visits[:visits.index(cold.name)].count(hot.name), 1, visits)
+        # File changes inside a-hot never requeue its parent as if it had changed.
+        self.assertEqual(visits.count("."), 1, visits)
+        self.assertLessEqual(visits.count(os.path.join(hot.name, leaf_dir.name)), 2, visits)
+        with closing(sql.connect(self.index.path)) as db:
+            journal_id, position = db.execute("SELECT journal,position FROM roots WHERE scope=?",
+                                              (self.token,)).fetchone()
+            self.assertEqual((journal_id, position), ("1234", 100 + 64 * delivered))
+            self.assertEqual(db.execute("SELECT count(*) FROM pending WHERE scope=?",
+                                        (self.token,)).fetchone()[0], 0)
+        self.assertFalse(result["rebuilt_after_damage"])
+
+    def test_inflight_deep_upgrade_survives_queue_rotation_and_reopen(self):
+        # A later shallow event must not undo an explicit deep request. Conversely
+        # a shallow event during a deep pass must not propagate another deep pass.
+        with closing(file_index.store.open_index(self.index.path)) as db, db:
+            file_index.store.queue(db, self.token, "active", True)
+            file_index.store.queue(db, self.token, "waiting", False)
+            file_index.store.queue(db, self.token, "active", False)
+            file_index.store.finish_directory(db, self.token, "active", 1)
+            order = db.execute("SELECT path,deep FROM pending ORDER BY rowid").fetchall()
+            self.assertEqual([tuple(row) for row in order], [("waiting", 0), ("active", 0)])
+            file_index.store.queue(db, self.token, "active", True)
+            file_index.store.queue(db, self.token, "active", False)
+            file_index.store.finish_directory(db, self.token, "active", 1)
+        with closing(file_index.store.open_index(self.index.path)) as db:
+            self.assertEqual(tuple(db.execute(
+                "SELECT path,deep FROM pending WHERE scope=? AND path='active'", (self.token,)
+            ).fetchone()), ("active", 1))
 
     async def test_first_command_for_disconnected_scope_preserves_second_worker_and_reconnects(
         self,

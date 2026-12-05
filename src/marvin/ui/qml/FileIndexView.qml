@@ -80,6 +80,12 @@ Card {
     })
     function categoryStyle(name) { return categoryPalette[name] || categoryPalette["Прочее"] }
     function number(value) { return value.toLocaleString(Qt.locale("ru_RU"), "f", 0) }
+    function rate(value) {
+        if (value == null) return "Идёт замер скорости"
+        const reading = value > 0 && value < 0.1 ? "< 0,1"
+            : value.toLocaleString(Qt.locale("ru_RU"), "f", value < 10 && value % 1 ? 1 : 0)
+        return "Скорость · " + reading + " зап./с"
+    }
     spacing: 14
 
     GridLayout {
@@ -100,12 +106,16 @@ Card {
         Layout.fillWidth: true
         BusyIndicator { running: view.working && visible && view.Window.window?.visible === true
             visible: view.working; Layout.preferredWidth: 22; Layout.preferredHeight: 22 }
-        Txt { Layout.fillWidth: true; color: Theme.amber; size: 14
-            objectName: "indexProgress"
-            text: [view.stageText || "Индексация",
-                   view.result.processed != null ? "обработано записей: " + view.number(view.result.processed) : "",
-                   view.result.entries_per_second != null ? view.number(view.result.entries_per_second) + " записей/с" : ""
-                  ].filter(Boolean).join(" · ") }
+        ColumnLayout {
+            Layout.fillWidth: true; spacing: 3
+            Txt { Layout.fillWidth: true; color: Theme.amber; size: 14
+                objectName: "indexProgress"
+                text: [view.stageText || "Индексация",
+                       view.result.processed != null ? "обработано записей: " + view.number(view.result.processed) : ""
+                      ].filter(Boolean).join(" · ") }
+            Txt { objectName: "indexRate"; Layout.fillWidth: true; strong: true; size: 14
+                visible: view.working; text: view.rate(view.result.entries_per_second) }
+        }
     }
     Notice {
         objectName: "indexDiagnosis"
