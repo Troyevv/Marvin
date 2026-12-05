@@ -1,7 +1,7 @@
 """Exercise the original-user scheduler, bounded page handoff and durable SQLite tickets."""
 
 from contextlib import closing
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from queue import Empty, Queue
 import os
 import tempfile
@@ -520,6 +520,10 @@ class PipelineTests(unittest.TestCase):
             self.assertEqual(pending(), [("branch", 2, 1), ("sibling", 1, 0)])
             self.index.queue_changes(self.db, self.token, changes)
             self.assertEqual(pending(), [("branch", 2, 1), ("sibling", 1, 0)])
+            with patch.object(file_index, "Path", PureWindowsPath):
+                self.index.queue_changes(self.db, self.token, {"Peer": True, "peer": True})
+            self.assertEqual(pending()[-2:], [("Peer", 1, 1), ("peer", 1, 1)])
+            self.db.execute("DELETE FROM pending WHERE path IN ('Peer','peer')")
             self.db.execute("DELETE FROM pending WHERE path='sibling'")
         self.send(self.jobs("branch")[0], before)
         sent = {self.jobs(".")[0], self.jobs("branch")[0]}

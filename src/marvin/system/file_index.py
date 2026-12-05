@@ -354,10 +354,10 @@ class FileIndex:
             return
         pipeline = self.readers.get(token)
         active = {task.folder: task.serial for task in pipeline.jobs.values()} if pipeline else {}
-        paths = {Path(folder): deep for folder, deep in dirty.items()}
         # Query direct requests and their nearest parents by primary key; avoid
         # walking a volume's entire queue or materializing every possible prefix.
-        keys = set(dirty) | {str(path.parent) for path in paths}
+        # Keep SQLite's exact spellings even in case-sensitive NTFS directories.
+        keys = set(dirty) | {str(Path(folder).parent) for folder in dirty}
         pending = {}
         for name, deep, serial, deep_serial in db.execute(
             """SELECT path,deep,serial,deep_serial FROM pending
@@ -366,15 +366,15 @@ class FileIndex:
             issued = active.get(name)
             # An issued deep ticket whose own page predates this notification
             # only covers the change if another deep pass is already scheduled.
-            pending[Path(name)] = (issued is None or serial > issued, deep if issued is None else deep_serial > issued)
-        deep_roots = {path for path, deep in paths.items() if deep}
+            pending[name] = (issued is None or serial > issued, deep if issued is None else deep_serial > issued)
+        deep_roots = {path for path, deep in dirty.items() if deep}
         deep_roots.update(path for path, (_, deep) in pending.items() if deep)
-        for path, deep in paths.items():
-            if any(parent in deep_roots for parent in path.parents):
+        for path, deep in dirty.items():
+            if any(str(parent) in deep_roots for parent in Path(path).parents):
                 continue
             future, future_deep = pending.get(path, (False, False))
             if not future or (deep and not future_deep):
-                store.queue(db, token, str(path), deep)
+                store.queue(db, token, path, deep)
 
     def coverage_changes(self, db, token):
         from .index_snapshot_visibility import NOTICE_PAGE, evidence_event
