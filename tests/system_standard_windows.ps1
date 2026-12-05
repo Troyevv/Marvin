@@ -1,5 +1,8 @@
 # CI only: exercise the packaged runtime on a disposable, non-administrator account.
-param([Parameter(Mandatory)][string]$Python, [switch]$VolumeScan, [switch]$MillionIndex)
+param([Parameter(Mandatory)][string]$Python, [switch]$VolumeScan, [switch]$MillionIndex, [switch]$SnapshotProbe)
+if ($SnapshotProbe -and ($VolumeScan -or $MillionIndex)) {
+    throw 'Native snapshot probe is a separate early stage on its own disposable NTFS tree'
+}
 if ($MillionIndex -and ($VolumeScan -or !$env:MARVIN_INDEX_BASELINE_SRC)) {
     throw 'Paired million-file testing requires a PR baseline and the disposable VHDX scenario'
 }
@@ -10,14 +13,15 @@ Copy-Item tests/test_system_diagnostics.py, tests/test_system_files.py, tests/te
 Copy-Item tests/index_cost95.py, tests/test_system_index_status.py, tests/index_ordinary_windows.py, tests/index_restart_probe.py, tests/index_physical_comparison95.py $work
 Copy-Item tests/test_index_*.py, tests/test_directory_*.py, tests/test_native_directory_scan.py $work
 Copy-Item tests/index_status_capture.py, tests/system_scan_panel.py, tests/control_center_capture.py, tests/test_operations.py, docs/integration/system-tools.json $work
+if ($SnapshotProbe) { Copy-Item tests/native_snapshot_windows.py $work }
 $beforeDir = $null
-if (!$VolumeScan -and $env:MARVIN_ORDINARY_BEFORE_SRC) {
+if (!$SnapshotProbe -and !$VolumeScan -and $env:MARVIN_ORDINARY_BEFORE_SRC) {
     $beforeDir = Join-Path $env:RUNNER_TEMP ('index95-ordinary-before-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory $beforeDir | Out-Null
     Copy-Item (Join-Path $env:MARVIN_ORDINARY_BEFORE_SRC 'marvin') $beforeDir -Recurse
 }
 $baseDir = $null
-if (!$VolumeScan -and $env:MARVIN_INDEX_BASELINE_SRC) {
+if (!$SnapshotProbe -and !$VolumeScan -and $env:MARVIN_INDEX_BASELINE_SRC) {
     # A different account runs the actual benchmark. Copy only the immutable source
     # package, outside the writable test output and outside the installed runtime.
     $baseDir = Join-Path $env:RUNNER_TEMP ('index95-base-' + [guid]::NewGuid().ToString('N'))
@@ -34,11 +38,11 @@ if ($VolumeScan) {
     $pattern = 'system_volume_acceptance.py'
     $waitMs = 7200000
 }
-# The scratch NTFS image has an active journal, irrespective of how the hosted D: is configured.
+# Legacy index checks require a journal; the RAM snapshot probe does not create one.
 # Formatting is restricted to the disk returned for this newly created VHDX.
 $image = Join-Path $env:RUNNER_TEMP ('journal-' + [guid]::NewGuid().ToString('N') + '.vhdx')
 $diskpart = Join-Path $work 'attach.txt'
-$sizeMiB = if ($MillionIndex) { 3072 } else { 320 }
+$sizeMiB = if ($MillionIndex) { 3072 } elseif ($SnapshotProbe) { 512 } else { 320 }
 @("create vdisk file=`"$image`" maximum=$sizeMiB type=expandable", "attach vdisk") | Set-Content $diskpart -Encoding ascii
 & diskpart.exe /s $diskpart | Out-Null
 if ($LASTEXITCODE) { throw 'Isolated VHDX attach failed' }
@@ -50,8 +54,10 @@ $part = New-Partition -DiskNumber $disk.Number -UseMaximumSize -AssignDriveLette
 $volume = Format-Volume -Partition $part -FileSystem NTFS -NewFileSystemLabel 'Marvin journal QA' -Confirm:$false
 $drive = [string]$volume.DriveLetter + ':'
 if ($drive -eq $env:SystemDrive -or !(Get-Volume -DriveLetter $volume.DriveLetter).FileSystemLabel.Equals('Marvin journal QA')) { throw 'Scratch volume identity mismatch' }
-& fsutil usn createjournal m=16777216 a=4194304 $drive | Out-Null
-if ($LASTEXITCODE) { throw 'Scratch journal setup failed' }
+if (!$SnapshotProbe) {
+    & fsutil usn createjournal m=16777216 a=4194304 $drive | Out-Null
+    if ($LASTEXITCODE) { throw 'Scratch journal setup failed' }
+}
 $journalRoot = New-Item -ItemType Directory -Path (Join-Path ($drive + '\') 'permitted')
 $log = Join-Path $work 'native.log'
 $script = Join-Path $work 'smoke.ps1'
@@ -59,7 +65,7 @@ $captures = Join-Path $work 'index-ui'
 $evidence = Join-Path $env:RUNNER_TEMP 'system-index-evidence'
 $metrics = Join-Path $evidence 'measurements.txt'
 $costCommand = ''
-if (!$VolumeScan) {
+if (!$SnapshotProbe -and !$VolumeScan) {
     $trials = if ($MillionIndex) { 20 } else { 3 }
     $baseArg = if ($baseDir) { "--baseline-src '$baseDir'" } else { '' }
     $costCommand = @"
@@ -110,6 +116,34 @@ try {
         $child = Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Credential $creds -LoadUserProfile -WorkingDirectory $work -ArgumentList "-NoProfile -NonInteractive -File `"$scriptPath`"" -PassThru
         if (!$child.WaitForExit($timeout)) { $child.Kill($true); throw 'Native acceptance timeout' }
         return $child.ExitCode
+    }
+    if ($SnapshotProbe) {
+        $snapshotScript = Join-Path $work 'snapshot.ps1'
+        $snapshotLog = Join-Path $work 'snapshot.log'
+        $snapshotResult = Join-Path $work 'native-snapshot.json'
+        $snapshotEvidence = Join-Path $evidence 'snapshot'
+        @"
+`$env:TEMP = '$work'
+`$env:TMP = '$work'
+`$env:PYTHONUTF8 = '1'
+`$env:MARVIN_TEST_NTFS_ROOT = '$journalRoot'
+`$env:MARVIN_REQUIRE_STANDARD_DIAGNOSTICS = '1'
+& '$Python' -I '$work/native_snapshot_windows.py' --output '$snapshotResult' *> '$snapshotLog'
+exit `$LASTEXITCODE
+"@ | Set-Content $snapshotScript -Encoding utf8BOM
+        try {
+            $snapshotExit = Invoke-StandardProcess $snapshotScript 900000
+        } finally {
+            New-Item -ItemType Directory -Path $snapshotEvidence -Force | Out-Null
+            foreach ($artifact in @($snapshotLog, $snapshotResult)) {
+                if (Test-Path -LiteralPath $artifact) {
+                    Copy-Item -LiteralPath $artifact -Destination $snapshotEvidence
+                }
+            }
+            if (Test-Path -LiteralPath $snapshotLog) { Get-Content -LiteralPath $snapshotLog }
+        }
+        if ($snapshotExit -ne 0) { throw 'Early native RAM snapshot gate failed; do not expand integration work' }
+        return
     }
     if (!$VolumeScan) {
         $ordinaryScript = Join-Path $work 'ordinary.ps1'

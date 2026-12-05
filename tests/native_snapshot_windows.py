@@ -1,0 +1,689 @@
+"""Early ordinary-user NTFS probe for the native RAM snapshot, not physical-C acceptance.
+
+The controller constructs two known disposable trees. Each paired measurement
+uses a fresh packaged Python process and the same unchanged tree. The reference
+is the existing ordinary native directory reader without SQLite, not WinDirStat.
+No product profile, user file, privileged reader or filesystem journal is used.
+"""
+
+import argparse
+from collections import Counter, deque
+from contextlib import contextmanager
+import ctypes
+from ctypes import wintypes
+import gc
+import json
+import math
+import os
+from pathlib import Path
+import shutil
+import statistics
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+import psutil
+
+
+PREFIX = "NATIVE_SNAPSHOT109 "
+MIB = 1024 * 1024
+MEMORY_LIMIT = 256 * MIB
+TIMEOUT_SECONDS = 180
+WORKERS = 4
+CATEGORIES = ("other", "documents", "images", "video", "audio", "archives", "applications", "temporary")
+
+
+def require(condition, message):
+    if not condition:
+        raise AssertionError(message)
+
+
+def emit(value):
+    print(PREFIX + json.dumps(value, sort_keys=True, ensure_ascii=True), flush=True)
+
+
+def ordinary():
+    require(os.name == "nt", "this probe requires native Windows")
+    from marvin.system.native_directory_scan import require_ordinary_token
+
+    require_ordinary_token()
+
+
+def packaged_reader():
+    target = Path(sys.modules["marvin.system.native_directory_scan"].__file__).with_name("MarvinDirectoryScan.dll")
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True, winmode=0x800)
+    kernel.GetModuleHandleW.argtypes = (wintypes.LPCWSTR,)
+    kernel.GetModuleHandleW.restype = wintypes.HMODULE
+    handle = kernel.GetModuleHandleW(target.name)
+    require(handle, "probe did not load the packaged native reader")
+    kernel.GetModuleFileNameW.argtypes = (wintypes.HMODULE, wintypes.LPWSTR, wintypes.DWORD)
+    kernel.GetModuleFileNameW.restype = wintypes.DWORD
+    name = ctypes.create_unicode_buffer(32768)
+    require(kernel.GetModuleFileNameW(handle, name, len(name)), "native module path unavailable")
+    require(Path(name.value).resolve() == target.resolve(), "probe loaded a different native reader")
+
+
+def allocation(path):
+    """Independent NTFS size oracle: FILE_STANDARD_INFO on an ordinary handle."""
+    import win32file
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True, winmode=0x800)
+    query = kernel.GetFileInformationByHandleEx
+    query.argtypes = (wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD)
+    query.restype = wintypes.BOOL
+    data = ctypes.create_string_buffer(24)
+    handle = win32file.CreateFile(str(path), 0x80, 7, None, 3, 0x00200000, None)
+    try:
+        require(query(int(handle), 1, data, len(data)), "oracle could not read allocation")
+        return ctypes.c_int64.from_buffer(data).value
+    finally:
+        handle.Close()
+
+
+class Recipe:
+    def __init__(self, root):
+        self.root = root
+        self.directories = {"."}
+        self.files = {}
+        self.categories = {}
+        root.mkdir()
+
+    def directory(self, relative):
+        (self.root / relative).mkdir()
+        self.directories.add(str(Path(relative)))
+
+    def file(self, relative, size, category="other"):
+        path = self.root / relative
+        with path.open("xb") as stream:
+            stream.write(bytes(size))
+        self.files[str(Path(relative))] = size
+        self.categories[str(Path(relative))] = category
+
+    def link(self, existing, alias):
+        os.link(self.root / existing, self.root / alias)
+        self.files[str(Path(alias))] = self.files[str(Path(existing))]
+        self.categories[str(Path(alias))] = self.categories[str(Path(existing))]
+
+    def truth(self):
+        # Measured independently before any benchmark. These are synthetic names,
+        # never a persisted product snapshot or a scan of the user's filesystem.
+        files = {}
+        physical = {}
+        folders = {name: [0, 0, 1, 0] for name in self.directories}
+        for relative, size in self.files.items():
+            path = self.root / relative
+            fid = str(path.stat().st_ino)
+            allocated = physical.get(fid)
+            if allocated is None:
+                allocated = physical[fid] = allocation(path)
+            files[relative] = [size, allocated, fid]
+            for parent in Path(relative).parents:
+                row = folders[str(parent)]
+                row[0] += size
+                row[1] += 1
+                row[3] += allocated
+        for relative in self.directories - {"."}:
+            for parent in Path(relative).parents:
+                folders[str(parent)][2] += 1
+        category_bytes = dict.fromkeys(CATEGORIES, 0)
+        category_files = dict.fromkeys(CATEGORIES, 0)
+        for relative, size in self.files.items():
+            category_bytes[self.categories[relative]] += size
+            category_files[self.categories[relative]] += 1
+        return dict(files=files, folders=folders, categories=self.categories,
+                    category_bytes=category_bytes, category_files=category_files,
+                    logical_bytes=sum(self.files.values()),
+                    allocated_unique_bytes=sum(physical.values()),
+                    hardlink_names=len(files) - len(physical),
+                    file_count=len(files), directory_count=len(folders))
+
+
+def populate_wide(root, count):
+    recipe = Recipe(root)
+    recipe.directory("bulk")
+    for number in range(count):
+        recipe.file(f"bulk/f{number:06}.bin", number % 31)
+    # Large non-resident files make allocation and parent totals meaningful.
+    # They also ensure a useful initial ranking is more than ten selected files.
+    for number in range(6):
+        name = f"group-{number}"
+        recipe.directory(name)
+        recipe.file(f"{name}/payload.bin", (6 - number) * 256 * 1024 + 13)
+        recipe.directory(f"{name}/empty")
+    recipe.link("group-0/payload.bin", "group-1/alias.bin")
+    for number, (category, suffix) in enumerate((("documents", "md"), ("images", "RAW"),
+                                                ("video", "m4v"), ("audio", "flac"),
+                                                ("archives", "zip"), ("applications", "appx"))):
+        recipe.file(f"group-5/category-{number}.{suffix}", 101 + number, category)
+    return recipe.truth()
+
+
+def populate_deep(root):
+    recipe = Recipe(root)
+    for stem in range(24):
+        top = f"group-{stem:02}"
+        recipe.directory(top)
+        if stem < 3:
+            for number in (1, 2):
+                recipe.file(f"{top}/rank-{number}.bin", (3 - stem) * 65536 + number)
+        level = [top]
+        for depth in range(2, 16):
+            count = 2 if depth in (5, 8, 10) else 1
+            level = [f"{parent}/n{number}" for parent in level for number in range(count)]
+            for number, relative in enumerate(level):
+                recipe.directory(relative)
+                if depth in (4, 8, 12) or (depth == 15 and (number + stem) % 2):
+                    recipe.file(f"{relative}/payload.bin", 11 + depth)
+                if depth == 8:
+                    for leaf in range(18):
+                        recipe.file(f"{relative}/entry-{leaf:02}.bin", 9 + leaf)
+    recipe.file("group-00/active.bin", 73)
+    recipe.link("group-00/active.bin", "group-01/linked.bin")
+    truth = recipe.truth()
+    require(truth["directory_count"] == 1585, "deep fixture changed its known shape")
+    return truth
+
+
+class Resources:
+    """Sample current working set/private bytes; report lifetime peaks separately."""
+    def __init__(self):
+        gc.collect()
+        self.process = psutil.Process()
+        self.before = self.counters()
+        self.peak_rss = self.before["rss_bytes"]
+        self.peak_private = self.before["private_bytes"]
+        self.stopped = threading.Event()
+        self.thread = threading.Thread(target=self._sample, name="snapshot-qa-memory", daemon=True)
+        self.started = time.perf_counter()
+        self.thread.start()
+
+    def counters(self):
+        memory = self.process.memory_info()
+        cpu = self.process.cpu_times()
+        io = self.process.io_counters()
+        return dict(rss_bytes=memory.rss, private_bytes=memory.private,
+                    process_peak_rss_bytes=memory.peak_wset,
+                    process_peak_pagefile_bytes=memory.peak_pagefile,
+                    cpu_seconds=cpu.user + cpu.system,
+                    read_bytes=io.read_bytes, write_bytes=io.write_bytes,
+                    other_bytes=io.other_bytes, read_count=io.read_count,
+                    write_count=io.write_count, other_count=io.other_count)
+
+    def _sample(self):
+        while not self.stopped.wait(.01):
+            memory = self.process.memory_info()
+            self.peak_rss = max(self.peak_rss, memory.rss)
+            self.peak_private = max(self.peak_private, memory.private)
+
+    def snapshot(self):
+        current = self.counters()
+        elapsed = time.perf_counter() - self.started
+        self.peak_rss = max(self.peak_rss, current["rss_bytes"])
+        self.peak_private = max(self.peak_private, current["private_bytes"])
+        delta = {name: current[name] - self.before[name] for name in (
+            "cpu_seconds", "read_bytes", "write_bytes", "other_bytes",
+            "read_count", "write_count", "other_count")}
+        return dict(**delta, elapsed_seconds=elapsed,
+                    average_cpu_one_core_percent=100 * delta["cpu_seconds"] / elapsed,
+                    average_cpu_machine_percent=100 * delta["cpu_seconds"] / elapsed / (os.cpu_count() or 1),
+                    sampled_peak_rss_bytes=self.peak_rss,
+                    sampled_peak_private_bytes=self.peak_private,
+                    sampled_rss_growth_bytes=max(0, self.peak_rss - self.before["rss_bytes"]),
+                    sampled_private_growth_bytes=max(0, self.peak_private - self.before["private_bytes"]),
+                    process_peak_rss_bytes=current["process_peak_rss_bytes"],
+                    process_peak_pagefile_bytes=current["process_peak_pagefile_bytes"])
+
+    def close(self):
+        self.stopped.set()
+        self.thread.join()
+
+
+def owner(root):
+    from marvin.system.file_scope import FileScope
+
+    scope = FileScope(root.parent / "outside-profile", persist=False)
+    token = scope.select(root)
+    return scope, token
+
+
+def useful(groups, files, truth):
+    """Known fixture criterion, applied identically to both measured backends.
+
+    At least 1,024 files (or a quarter of the smaller fixture) have contributed
+    to the full running totals, and at least two of the true top-three root
+    branches have reached half of their known byte total. This is a partial
+    tree ranking, not a sample of individually selected large files.
+    """
+    threshold = min(1024, max(1, truth["file_count"] // 4))
+    top = sorted(((name, values[0]) for name, values in truth["folders"].items()
+                  if name != "." and str(Path(name).parent) == "."),
+                 key=lambda value: value[1], reverse=True)[:3]
+    return files >= threshold and sum(groups.get(name, 0) >= total / 2 for name, total in top) >= 2
+
+
+def reader_reference(root, truth):
+    from marvin.system.native_directory_scan import NativeDirectoryScan
+
+    scope, token = owner(root)
+    pending = deque([(".", root.stat().st_ino)])
+    active, seen = {}, set()
+    groups, phases = Counter(), Counter()
+    physical, files, directories, logical = {}, 0, 1, 0
+    first = None
+    resource = Resources()
+    started = time.perf_counter()
+    scanner = NativeDirectoryScan(scope, token, workers=WORKERS)
+    job = 0
+    try:
+        while pending or active:
+            require(time.perf_counter() - started < TIMEOUT_SECONDS, "reference directory reader timed out")
+            while pending and len(active) < 32:
+                relative, fid = pending[0]
+                if not scanner.submit(job + 1, relative, fid):
+                    break
+                pending.popleft()
+                job += 1
+                active[job] = relative
+            page = scanner.poll(10)
+            if page is None:
+                continue
+            require(not page.error and not page.skipped,
+                    f"reference lost coverage on the known static tree: error={page.error}, skipped={page.skipped}")
+            phases.update(page.worker_timing_ns)
+            parent = active[page.job]
+            for name, fid, directory, size, allocated, *_ in page.rows:
+                relative = str(Path(parent) / name)
+                require(relative not in seen, "reference enumerated a namespace entry twice")
+                seen.add(relative)
+                if directory:
+                    require(relative in truth["folders"], "reference invented a directory")
+                    directories += 1
+                    pending.append((relative, fid))
+                else:
+                    require([size, allocated, fid] == truth["files"].get(relative), "reference file metadata differs from independent truth")
+                    files += 1
+                    logical += size
+                    groups[Path(relative).parts[0]] += size
+                    physical[fid] = allocated
+            if first is None and useful(groups, files, truth):
+                first = time.perf_counter() - started
+            if page.done:
+                active.pop(page.job)
+        complete = time.perf_counter() - started
+        resources = resource.snapshot()
+        packaged_reader()
+        require(files == truth["file_count"] and directories == truth["directory_count"], "reference counts differ from recipe")
+        require(logical == truth["logical_bytes"] and sum(physical.values()) == truth["allocated_unique_bytes"], "reference size totals differ")
+        require(first is not None, "reference never published a useful partial ranking")
+        return dict(backend="legacy_native_reader", first_useful_seconds=first,
+                    complete_seconds=complete, full_query_seconds=None, files=files, directories=directories,
+                    logical_bytes=logical, allocated_unique_bytes=sum(physical.values()),
+                    reader_phase_ns=dict(phases), resources=resources,
+                    reference_limit="Python schedules directory tickets and totals; it does not retain the product tree")
+    finally:
+        scanner.close()
+        resource.close()
+
+
+def all_rows(snapshot, *, kind="children", parent_id=0, revision=0, timings=None):
+    offset = 0
+    while True:
+        started = time.perf_counter()
+        page = snapshot.query(kind=kind, parent_id=parent_id, revision=revision, offset=offset, limit=256)
+        if timings is not None:
+            timings.append(time.perf_counter() - started)
+        revision = page["revision"]
+        yield from page["items"]
+        if page["next_offset"] is None:
+            break
+        require(page["next_offset"] > offset, "snapshot pagination did not advance")
+        offset = page["next_offset"]
+
+
+def verify_tree(snapshot, truth, status, query_times):
+    """Visit every retained node through child queries; never reread source dirs."""
+    pending = deque([0])
+    seen, ids = set(), {0}
+    files = directories = 0
+    while pending:
+        parent = pending.popleft()
+        for row in all_rows(snapshot, parent_id=parent, revision=status["revision"], timings=query_times):
+            path = row["path"]
+            require(row["parent_id"] == parent and row["node_id"] not in ids and path not in seen,
+                    "snapshot contains a duplicated node or incorrect parent")
+            seen.add(path)
+            ids.add(row["node_id"])
+            require(row["complete"] and not row["partial"], "static accessible entry lacks complete coverage")
+            if row["directory"]:
+                directories += 1
+                expected = truth["folders"].get(path)
+                actual = [row["logical_bytes"], row["file_count"], row["directory_count"], row["allocated_bytes"]]
+                require(actual == expected, "recursive directory totals differ from the complete recipe")
+                pending.append(row["node_id"])
+            else:
+                files += 1
+                expected = truth["files"].get(path)
+                actual = [row["logical_bytes"], row["allocated_bytes"], row["file_id"]]
+                require(actual == expected, "snapshot file size or identity differs from independent truth")
+                require(row["category"] == truth["categories"][path], "snapshot changed the known file category")
+                require(not row["temporary_candidate"], "fresh fixture file became a cleanup candidate")
+    require(files == truth["file_count"] and directories + 1 == truth["directory_count"], "drilldown lost retained files or directories")
+    require(seen == (set(truth["files"]) | (set(truth["folders"]) - {"."})), "drilldown does not cover the full tree")
+    expected_files = sorted(truth["files"].values(), key=lambda row: row[0], reverse=True)
+    ranked = snapshot.query(kind="files", limit=100, revision=status["revision"])
+    require([row["logical_bytes"] for row in ranked["items"]] == [row[0] for row in expected_files[:100]],
+            "full-snapshot file ranking is incorrect")
+    expected_folders = sorted((row[0] for name, row in truth["folders"].items() if name != "."), reverse=True)
+    ranked = snapshot.query(kind="directories", limit=100, revision=status["revision"])
+    require([row["logical_bytes"] for row in ranked["items"]] == expected_folders[:100], "full-snapshot directory ranking is incorrect")
+    after = snapshot.status()
+    require(after["reader_page_ns"] == status["reader_page_ns"] and after["entries"] == status["entries"],
+            "drilldown performed another filesystem traversal")
+    return dict(files=files, directories=directories + 1, every_child_verified=True)
+
+
+def snapshot_measurement(root, truth):
+    from marvin.system.native_file_snapshot import NativeFileSnapshot
+
+    scope, token = owner(root)
+    resource = Resources()
+    started = time.perf_counter()
+    snapshot = NativeFileSnapshot(scope, token, workers=WORKERS, memory_limit_bytes=MEMORY_LIMIT, requested=True)
+    first = None
+    status = None
+    try:
+        while True:
+            status = snapshot.status()
+            elapsed = time.perf_counter() - started
+            require(elapsed < TIMEOUT_SECONDS, "native RAM snapshot timed out")
+            require(status["state"] not in {"resource_limit", "failed", "cancelled"}, "native RAM snapshot stopped before complete coverage")
+            page = snapshot.query(kind="children", parent_id=0, limit=256)
+            groups = {row["path"]: row["logical_bytes"] for row in page["items"] if row["directory"]}
+            if first is None and useful(groups, status["files"], truth):
+                first = time.perf_counter() - started
+            if status["state"] == "completed":
+                complete = time.perf_counter() - started
+                resources = resource.snapshot()
+                break
+            time.sleep(.01)
+        packaged_reader()
+        require(first is not None, "native full running tree never produced a useful ranking")
+        for key, expected in (("files", truth["file_count"]), ("directories", truth["directory_count"]),
+                              ("entries", truth["file_count"] + truth["directory_count"] - 1),
+                              ("logical_bytes", truth["logical_bytes"]),
+                              ("allocated_unique_bytes", truth["allocated_unique_bytes"]),
+                              ("hardlink_names", truth["hardlink_names"])):
+            require(status[key] == expected, f"native snapshot summary differs: {key}={status[key]}, expected={expected}")
+        for key in ("allocated_unknown_files", "inaccessible_directories", "inaccessible_files",
+                    "policy_excluded", "reparse_excluded", "changed_entries", "io_errors", "directories_pending"):
+            require(status[key] == 0, "known accessible fixture has incomplete coverage: " + key)
+        require(status["memory_peak_bytes"] <= MEMORY_LIMIT, "native accounted memory exceeded its cap")
+        require(status["category_bytes"] == truth["category_bytes"]
+                and status["category_files"] == truth["category_files"], "category accounting lost or reclassified files")
+        query_times = []
+        for _ in range(20):
+            before = time.perf_counter()
+            page = snapshot.query(kind="children", parent_id=0, revision=status["revision"], limit=256)
+            query_times.append(time.perf_counter() - before)
+        verification = verify_tree(snapshot, truth, status, query_times)
+        end_resources = resource.snapshot()
+        require(end_resources["sampled_private_growth_bytes"] <= MEMORY_LIMIT + 64 * MIB,
+                "host private memory grew beyond native cap plus bounded runtime allowance")
+        return dict(backend="native_ram_snapshot", first_useful_seconds=first,
+                    complete_seconds=complete, full_analytics_seconds=complete,
+                    traversal_seconds=status["traversal_ns"] / 1e9,
+                    full_query_seconds=statistics.median(query_times),
+                    query_p95_seconds=sorted(query_times)[math.ceil(.95 * len(query_times)) - 1],
+                    query_max_seconds=max(query_times), query_count=len(query_times),
+                    all_child_queries_seconds=sum(query_times),
+                    files=status["files"], directories=status["directories"],
+                    logical_bytes=status["logical_bytes"], allocated_unique_bytes=status["allocated_unique_bytes"],
+                    native=status, resources=resources, probe_resources=end_resources, verification=verification)
+    except Exception as exc:
+        emit(dict(backend="native_ram_snapshot", failure=str(exc), last_status=status))
+        raise
+    finally:
+        snapshot.close()
+        resource.close()
+
+
+def wait_terminal(snapshot, timeout=30):
+    start = time.perf_counter()
+    while time.perf_counter() - start < timeout:
+        status = snapshot.status()
+        if status["state"] not in {"running", "paused"}:
+            return status
+        time.sleep(.005)
+    raise AssertionError("native lifecycle did not reach a terminal state")
+
+
+@contextmanager
+def denied(path, mask):
+    import win32api
+    import win32con
+    import win32security as security
+
+    token = security.OpenProcessToken(win32api.GetCurrentProcess(), win32con.TOKEN_QUERY)
+    try:
+        sid = security.GetTokenInformation(token, security.TokenUser)[0]
+    finally:
+        token.Close()
+    previous = security.GetNamedSecurityInfo(str(path), security.SE_FILE_OBJECT, security.DACL_SECURITY_INFORMATION)
+    original = previous.GetSecurityDescriptorDacl()
+    acl = security.ACL()
+    acl.AddAccessDeniedAceEx(security.ACL_REVISION, 0, mask, sid)
+    # This object is newly constructed by this disposable account. A protected
+    # DACL avoids inherited allow entries preceding the deliberate deny. Restore
+    # the exact original descriptor after the test, including protection state.
+    acl.AddAccessAllowedAceEx(security.ACL_REVISION, 0, 0x1F01FF, sid)
+    security.SetNamedSecurityInfo(str(path), security.SE_FILE_OBJECT,
+                                 security.DACL_SECURITY_INFORMATION | security.PROTECTED_DACL_SECURITY_INFORMATION,
+                                 None, None, acl, None)
+    try:
+        yield
+    finally:
+        control = previous.GetSecurityDescriptorControl()[0]
+        flag = security.PROTECTED_DACL_SECURITY_INFORMATION if control & 0x1000 else security.UNPROTECTED_DACL_SECURITY_INFORMATION
+        security.SetNamedSecurityInfo(str(path), security.SE_FILE_OBJECT, security.DACL_SECURITY_INFORMATION | flag,
+                                     None, None, original, None)
+
+
+def security_cases(parent, wide):
+    from marvin.system.native_file_snapshot import NativeFileSnapshot
+
+    root = parent / "security-tree"
+    root.mkdir()
+    (root / "allowed.bin").write_bytes(b"abc")
+    (root / "denied.bin").write_bytes(b"not visible")
+    (root / "restricted").mkdir()
+    (root / "restricted/secret.bin").write_bytes(b"not counted")
+    (root / ".private").mkdir()
+    (root / ".private/not-counted.bin").write_bytes(b"policy exclusion")
+    outside = parent / "outside-grant"
+    outside.mkdir()
+    (outside / "outside.bin").write_bytes(b"must not escape")
+    junction = root / "linked-outside"
+    made = subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/J", str(junction), str(outside)],
+                          capture_output=True, text=True, check=False)
+    require(made.returncode == 0, "disposable directory junction could not be constructed")
+    scope, token = owner(root)
+    try:
+        with denied(root / "denied.bin", 0x80), denied(root / "restricted", 1):
+            snapshot = NativeFileSnapshot(scope, token, workers=2, memory_limit_bytes=32 * MIB, requested=True)
+            try:
+                status = wait_terminal(snapshot)
+                require(status["state"] == "completed" and status["logical_bytes"] == 3 and status["files"] == 1,
+                        "denied or out-of-scope contents contaminated accessible totals")
+                paths = [row["path"] for row in all_rows(snapshot)]
+                require(paths == ["allowed.bin"], "snapshot exposed a denied or policy-excluded name")
+                require(status["inaccessible_files"] == 1 and status["inaccessible_directories"] == 1,
+                        "native coverage failed to distinguish inaccessible file/directory")
+                require(status["policy_excluded"] >= 1 and status["reparse_excluded"] == 1,
+                        "native coverage hid deliberate exclusions")
+                scope.revoke(token)
+                try:
+                    snapshot.query(kind="children")
+                except (ValueError, PermissionError):
+                    pass
+                else:
+                    raise AssertionError("revoked local scope still returned cached names")
+                snapshot.cancel()
+            finally:
+                snapshot.close()
+    finally:
+        # Remove only the junction itself, never recurse into its destination.
+        junction.rmdir()
+    scope, token = owner(wide)
+    budget = NativeFileSnapshot(scope, token, workers=WORKERS, memory_limit_bytes=8 * MIB, requested=True)
+    try:
+        limited = wait_terminal(budget)
+        require(limited["state"] == "resource_limit", "bounded large tree did not stop at the RAM cap")
+        require(limited["memory_peak_bytes"] <= 8 * MIB, "resource-limited scan exceeded accounted RAM")
+        page = budget.query(kind="children", limit=100)
+        require(page["items"], "resource-limited scan discarded its useful partial tree")
+    finally:
+        budget.close()
+    cancelled = NativeFileSnapshot(scope, token, workers=1, memory_limit_bytes=MEMORY_LIMIT, requested=False)
+    try:
+        cancelled.pause()
+        pause_started = time.perf_counter()
+        while True:
+            paused = cancelled.status()
+            if paused["state"] == "paused":
+                break
+            require(paused["state"] == "running", "background scan finished before pause was acknowledged")
+            require(time.perf_counter() - pause_started < 1, "pause did not reach a safe point within one second")
+            time.sleep(.005)
+        pause_seconds = time.perf_counter() - pause_started
+        time.sleep(.1)
+        settled = cancelled.status()
+        require(settled["state"] == "paused" and settled["entries"] == paused["entries"]
+                and settled["reader_page_ns"] == paused["reader_page_ns"] and not settled["active_workers"],
+                "paused snapshot continued to enumerate the filesystem")
+        cancelled.set_requested(True)
+        require(cancelled.status()["mode"] == "requested", "explicit user mode did not replace background mode")
+        cancelled.resume()
+        resume_started = time.perf_counter()
+        while cancelled.status()["entries"] == paused["entries"]:
+            require(time.perf_counter() - resume_started < 2, "resumed analysis made no progress")
+            time.sleep(.005)
+        started = time.perf_counter()
+        cancelled.cancel()
+        terminal = wait_terminal(cancelled)
+        cancel_seconds = time.perf_counter() - started
+        require(terminal["state"] == "cancelled", "cancelled analysis continued or published completed")
+        require(cancel_seconds <= 1.0, "native cancellation exceeded the one-second responsiveness bound")
+        require(cancelled.query(kind="children")["items"], "cancellation discarded the retained partial tree")
+    finally:
+        cancelled.close()
+    return dict(initial_acl_and_scope="passed", reparse_escape="passed", resource_limit="passed",
+                pause_seconds=pause_seconds, resume="passed", cancellation_seconds=cancel_seconds,
+                post_scan_acl_publication="not covered: public visibility integration is a later gate")
+
+
+def child(backend, root, truth_path):
+    ordinary()
+    truth = json.loads(truth_path.read_text(encoding="utf-8"))
+    result = reader_reference(root, truth) if backend == "reference" else snapshot_measurement(root, truth)
+    emit(result)
+
+
+def execute_child(backend, root, truth_path):
+    completed = subprocess.run([sys.executable, "-I", str(Path(__file__).resolve()),
+                                "--worker", backend, "--fixture", str(root), "--truth", str(truth_path)],
+                               capture_output=True, text=True, timeout=TIMEOUT_SECONDS + 120)
+    if completed.returncode:
+        print(completed.stdout, end="")
+        print(completed.stderr, end="", file=sys.stderr)
+        raise AssertionError("fresh-process native snapshot probe failed: " + backend)
+    results = [json.loads(line[len(PREFIX):]) for line in completed.stdout.splitlines() if line.startswith(PREFIX)]
+    require(len(results) == 1, "child probe did not return exactly one measurement")
+    return results[0]
+
+
+def paired(root, truth_path, trials):
+    results = []
+    for number in range(trials):
+        order = ("reference", "snapshot") if number % 2 == 0 else ("snapshot", "reference")
+        for backend in order:
+            result = execute_child(backend, root, truth_path)
+            result.update(pair=number + 1, order=order.index(backend) + 1)
+            results.append(result)
+            emit(dict(shape=root.name, measurement=result))
+    baseline = [row for row in results if row["backend"] == "legacy_native_reader"]
+    native = [row for row in results if row["backend"] == "native_ram_snapshot"]
+    summary = {}
+    for field in ("first_useful_seconds", "complete_seconds"):
+        old = statistics.median(row[field] for row in baseline)
+        new = statistics.median(row[field] for row in native)
+        ratio = new / old
+        # The 150 ms floor rejects real regressions without failing on sub-tick
+        # changes in a tiny fixture. This is an engineering stop gate against
+        # the existing reader, not a relaxation of physical WinDirStat <=1.25.
+        passed = new <= old * 1.25 or new - old <= .150
+        summary[field] = dict(legacy_native_reader_median=old, snapshot_median=new,
+                              delta_seconds=new - old, ratio=ratio, passed=passed,
+                              rule="snapshot <= legacy_native_reader * 1.25 OR absolute delta <= 0.150 s")
+    summary["drilldown_p95_seconds"] = max(row["query_p95_seconds"] for row in native)
+    summary["drilldown_passed"] = summary["drilldown_p95_seconds"] <= .100
+    summary["passed"] = all(summary[field]["passed"] for field in ("first_useful_seconds", "complete_seconds")) and summary["drilldown_passed"]
+    return dict(shape=root.name, pairs=results, summary=summary)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--worker", choices=("reference", "snapshot"))
+    parser.add_argument("--fixture", type=Path)
+    parser.add_argument("--truth", type=Path)
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--trials", type=int, default=3)
+    parser.add_argument("--wide-files", type=int, default=65536)
+    args = parser.parse_args()
+    if args.worker:
+        require(args.fixture is not None and args.truth is not None, "child probe requires the known fixture")
+        child(args.worker, args.fixture, args.truth)
+        return
+    ordinary()
+    require(3 <= args.trials <= 5, "paired probe requires three to five trials")
+    require(args.wide_files >= 65536, "wide fixture must cover allocation and RAM-budget boundaries")
+    ntfs = os.environ.get("MARVIN_TEST_NTFS_ROOT")
+    require(ntfs is not None, "select only the disposable ordinary-user NTFS fixture")
+    output = args.output
+    require(output is not None, "probe output path is required")
+    report = dict(stage="early_native_ram_snapshot_probe", schema_version=1,
+                  acceptance_on_user_c=False, permission_context="ordinary user",
+                  conditions="interleaved fresh-process, warm filesystem-cache runs on identical NTFS trees",
+                  io_definition="per-process Windows IO transfer counters, not physical device traffic",
+                  native_counter_definition="per-phase elapsed worker clocks; not CPU time and not additive wall latency",
+                  windirstat=dict(measured=False, executable_on_path=bool(shutil.which("windirstat.exe")),
+                                  reason="WinDirStat 2.2.2 matched-coverage GUI timing belongs to physical user acceptance"),
+                  shapes=[], security=None, passed=False)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with tempfile.TemporaryDirectory(prefix="ram-snapshot109-", dir=ntfs) as temp:
+            parent = Path(temp)
+            for shape, build in (("wide", lambda root: populate_wide(root, args.wide_files)), ("deep", populate_deep)):
+                root = parent / shape
+                truth = build(root)
+                truth_path = parent / (shape + "-truth.json")
+                truth_path.write_text(json.dumps(truth), encoding="utf-8")
+                report["shapes"].append(paired(root, truth_path, args.trials))
+                output.write_text(json.dumps(report, indent=2), encoding="utf-8")
+            report["security"] = security_cases(parent, parent / "wide")
+            report["passed"] = all(shape["summary"]["passed"] for shape in report["shapes"])
+        output.write_text(json.dumps(report, indent=2), encoding="utf-8")
+        emit(dict(stage=report["stage"], passed=report["passed"],
+                  shapes=[dict(shape=shape["shape"], **shape["summary"]) for shape in report["shapes"]],
+                  security=report["security"], acceptance_on_user_c=False))
+        require(report["passed"], "early native performance gate failed; stop UI/migration/integration expansion")
+    except Exception as exc:
+        report["error"] = dict(kind=type(exc).__name__, message=str(exc))
+        raise
+    finally:
+        output.write_text(json.dumps(report, indent=2), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()

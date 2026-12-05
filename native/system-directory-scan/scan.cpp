@@ -176,6 +176,7 @@ template<class F> DWORD guard(F f) noexcept {
     catch (...) { return ERROR_GEN_FAILURE; }
 }
 }
+Handle restricted_snapshot_token() { return ordinary_token(); }
 }
 using namespace marvin_scan;
 extern "C" unsigned marvin_scan_abi() noexcept { return 1; }

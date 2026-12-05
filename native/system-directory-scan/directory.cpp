@@ -207,7 +207,7 @@ void encode(Bytes& bytes, const Row& r) {
     const auto* start = reinterpret_cast<const unsigned char*>(r.name->value.data());
     bytes.insert(bytes.end(), start, start + r.name->value.size() * sizeof(wchar_t));
 }
-std::vector<Name> names(const Grant& g, const std::wstring& parent, const unsigned char* raw, size_t size) {
+std::vector<Name> names(const Grant& g, const std::wstring& parent, const unsigned char* raw, size_t size, Coverage* coverage) {
     std::vector<Name> result;
     constexpr size_t prefix = offsetof(FILE_ID_EXTD_DIR_INFO, FileName);
     static_assert(prefix == 88);
@@ -219,7 +219,13 @@ std::vector<Name> names(const Grant& g, const std::wstring& parent, const unsign
             (next && (next % 8 || next < prefix + length || next > size - at - prefix))) throw Error{ERROR_INVALID_DATA};
         std::wstring name(row->FileName, length / sizeof(wchar_t));
         bool dir = (row->FileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
-        if (!(row->FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) && allowed_name(name) && !denied(g, join(parent, name))) {
+        if (name == L"." || name == L"..") {
+            // Kernel navigation entries are not excluded user objects.
+        } else if (row->FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) {
+            if (coverage) ++coverage->reparse;
+        } else if (!allowed_name(name) || denied(g, join(parent, name))) {
+            if (coverage) ++coverage->policy;
+        } else {
             Id id{};
             std::memcpy(&id, row->FileId.Identifier, 16);
             if (id == Id{}) throw Error{ERROR_FILE_INVALID};
@@ -249,7 +255,8 @@ void validate(Grant& g) {
     if (!equal_ci(fs, L"NTFS")) throw Error{ERROR_NOT_SUPPORTED};
 }
 
-void enumerate(const Grant& g, const Task& task, Ancestors& cache, const Check& check, const Reserve& reserve, const Output& output) {
+static void enumerate_impl(const Grant& g, const Task& task, Ancestors& cache, const Check& check,
+                           const Reserve& reserve, const Output* output, const EntriesOutput* entries_output) {
     Chain chain(g, task);
     Work work{};
     auto started = Clock::now();
@@ -258,6 +265,7 @@ void enumerate(const Grant& g, const Task& task, Ancestors& cache, const Check& 
     alignas(FILE_ID_EXTD_DIR_INFO) std::array<unsigned char, 64 * 1024> raw{};
     auto mode = FileIdExtdDirectoryRestartInfo;
     unsigned skips = 0;
+    Coverage coverage{};
     auto read = [&]() -> std::optional<std::vector<Name>> {
         Measure elapsed{work.page};
         check();
@@ -267,7 +275,7 @@ void enumerate(const Grant& g, const Task& task, Ancestors& cache, const Check& 
             throw Error{code};
         }
         mode = FileIdExtdDirectoryInfo;
-        return names(g, chain.path, raw.data(), raw.size());
+        return names(g, chain.path, raw.data(), raw.size(), entries_output ? &coverage : nullptr);
     };
     auto current = read();
     for (;;) {
@@ -280,6 +288,11 @@ void enumerate(const Grant& g, const Task& task, Ancestors& cache, const Check& 
             const size_t end = (std::min)(first + max_rows, count);
             const bool done = !next && end == count;
             Page page{task.job, 0, 0, 0, 0, done, {}};
+            DirectoryBatch batch;
+            if (entries_output) {
+                batch.job = task.job; batch.done = done;
+                batch.entries.reserve(end - first);
+            }
             std::vector<Handle> leaves;
             // The cursor's physical directory is pinned. Raw directory metadata
             // is private until its leaves and their whole ancestry pass this batch gate.
@@ -292,11 +305,14 @@ void enumerate(const Grant& g, const Task& task, Ancestors& cache, const Check& 
                         return open_entry(g, join(chain.path, n.value), n.id, n.directory);
                     }();
                     auto row = facts(g, chain.path, n, leaf, work);
-                    encode(page.data, row);
+                    if (entries_output) {
+                        batch.entries.push_back({n.value, n.id, row.logical, row.allocated,
+                            row.modified, row.created, row.flags, leaf.info.nNumberOfLinks});
+                    } else encode(page.data, row);
                     leaves.emplace_back(std::move(leaf.handle));
                     ++page.rows;
                 } catch (const Error& e) {
-                    if (e.code == ERROR_ACCESS_DISABLED_BY_POLICY) continue;
+                    if (e.code == ERROR_ACCESS_DISABLED_BY_POLICY) { ++coverage.policy; continue; }
                     // The page names are an observation, not an atomic snapshot.
                     // A leaf that vanished, was replaced, or is pending deletion
                     // has no verified record. Keep its independently checked
@@ -306,8 +322,12 @@ void enumerate(const Grant& g, const Task& task, Ancestors& cache, const Check& 
                     case ERROR_PATH_NOT_FOUND:
                     case ERROR_DELETE_PENDING:
                     case ERROR_FILE_INVALID:
+                        ++coverage.changed;
+                        ++skips;
+                        break;
                     case ERROR_ACCESS_DENIED:
                     case ERROR_SHARING_VIOLATION:
+                        if (n.directory) ++coverage.denied_directories; else ++coverage.denied_files;
                         ++skips;
                         break;
                     default:
@@ -323,12 +343,24 @@ void enumerate(const Grant& g, const Task& task, Ancestors& cache, const Check& 
             auto span = std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - started).count();
             page.elapsed_ns = static_cast<U64>(span) - work.backpressure;
             page.skipped = done ? skips : 0;
-            output(std::move(page));
+            if (entries_output) {
+                batch.work = page.work; batch.elapsed_ns = page.elapsed_ns;
+                if (done) batch.coverage = coverage;
+                (*entries_output)(std::move(batch));
+            } else (*output)(std::move(page));
             if (done) return;
             initial.clear();
             started = Clock::now(); work = {};
         }
         current = std::move(next);
     }
+}
+void enumerate(const Grant& g, const Task& task, Ancestors& cache, const Check& check,
+               const Reserve& reserve, const Output& output) {
+    enumerate_impl(g, task, cache, check, reserve, &output, nullptr);
+}
+void enumerate_entries(const Grant& g, const Task& task, Ancestors& cache, const Check& check,
+                       const Reserve& reserve, const EntriesOutput& output) {
+    enumerate_impl(g, task, cache, check, reserve, nullptr, &output);
 }
 }
