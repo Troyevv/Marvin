@@ -71,7 +71,7 @@ def exercise():
     from unittest.mock import Mock, patch
 
     from control_center_capture import click, visual_item
-    from PySide6.QtCore import QCoreApplication, Qt
+    from PySide6.QtCore import QCoreApplication, QEvent, QMetaObject, Qt
     from PySide6.QtGui import QImage
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication
@@ -92,11 +92,19 @@ def exercise():
         try:
             # Keep actual QML slots and signals; replace only the management IPC.
             painted_briefings = []
+            queued_swaps = set()
             approval_decisions = []
             def reply(op, fields=None, callback=None, **kwargs):
                 if op == "dot_panel":
                     if fields["action"] == "briefing_displayed":
-                        painted_briefings.append(fields["key"])
+                        edition = fields["key"]
+                        painted_briefings.append(edition)
+                        if edition in queued_swaps:
+                            queued_swaps.remove(edition)
+                            # The first real swap reached IPC. Dispatch a second queued swap
+                            # before its handler returns, as when the GUI processes posted events.
+                            assert QMetaObject.invokeMethod(window, "frameSwapped", Qt.QueuedConnection)
+                            QCoreApplication.sendPostedEvents(window, QEvent.MetaCall)
                         return
                     if fields["action"] == "approve_callback":
                         approval_decisions.append((fields["key"], fields["changes"]["proposal_token"]))
@@ -297,6 +305,33 @@ def exercise():
             window.go("overview", "", 0)
             window.afterStartup()
             assert window.property("page") == "overview"
+            # The Loader destroys the page on departure. A completed write can still
+            # be followed by a read that predates it, including when browsing history.
+            template = dict(panel.dot_data["report"], displayed_at=None,
+                            valid_until=(t + timedelta(hours=1)).isoformat())
+            for profile in ("marvin", "covas"):
+                panel.preference("assistant", profile)
+                editions = [profile + "-a", profile + "-b"]
+                queued_swaps.add(editions[0])
+                initial = len(painted_briefings)
+                for visit, edition in enumerate((editions[0], editions[0], editions[1], editions[0]), 1):
+                    window.go("overview", "", 0)
+                    QTest.qWait(20)
+                    panel.dot_data["history"] = [{"id": item, "received": t.isoformat()} for item in editions]
+                    panel.dot_data["report"] = dict(template, briefing_id=edition)
+                    panel.dotChanged.emit()
+                    window.go("briefing", "", 0)
+                    active = visual_item(window, "dailyBriefing")
+                    assert active and active.property("edition") == edition
+                    deadline = time.monotonic() + 3
+                    while active.property("submittedEdition") != edition and time.monotonic() < deadline:
+                        QTest.qWait(20)
+                    assert active.property("submittedEdition") == edition
+                    assert not panel.confirmBriefingFrame("another-edition")
+                    assert painted_briefings.count(edition) == 1, (profile, visit, edition, painted_briefings)
+                assert painted_briefings[initial:] == editions
+                assert not queued_swaps
+            window.go("overview", "", 0)
             # Both calls require a separate local decision. Only pixels carry the code.
             import base64
             from uuid import uuid4

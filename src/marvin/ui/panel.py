@@ -132,6 +132,7 @@ class RuntimePanel(QObject):
         self.dot_saving = False
         self.dot_sending = False
         self.last_briefing_notice = ""
+        self.submitted_briefing_frames = set()
         self.gameplay = Gameplay(self)
         self.snapshot, self.metrics, self.recent = {}, {}, []
         self.dialog, self.message, self.capture_request = {}, {}, None
@@ -291,8 +292,17 @@ class RuntimePanel(QObject):
         if (not self.window.isExposed() or self.window.windowState() & Qt.WindowMinimized
                 or self.window.property("page") != "briefing" or report.get("briefing_id") != edition):
             return False
+        key = "briefing-paint-" + edition
+        if report.get("displayed_at") is not None or edition in self.submitted_briefing_frames or key in self.pending:
+            return True
+        # A page Loader can be destroyed while the write or an older read is in
+        # flight. Keep its submission in the panel across navigation. The runtime
+        # retains at most 60 editions, including the current one, in local history.
+        if len(self.submitted_briefing_frames) >= 60:
+            self.submitted_briefing_frames.intersection_update(row["id"] for row in self.dot_data["history"])
+        self.submitted_briefing_frames.add(edition)
         self.request("dot_panel", {"action": "briefing_displayed", "key": edition},
-                     key="briefing-paint-" + edition, trusted=True)
+                     key=key, trusted=True)
         return True
 
     @Slot(str, str, "QVariantMap")
@@ -431,7 +441,9 @@ class RuntimePanel(QObject):
             value = future.result()
         except Exception as exc:
             if key.startswith("briefing-paint-"):
-                self.briefingFrameFailed.emit(key.removeprefix("briefing-paint-"))
+                edition = key.removeprefix("briefing-paint-")
+                self.submitted_briefing_frames.discard(edition)
+                self.briefingFrameFailed.emit(edition)
                 return
             if key.startswith("notebook-"):
                 self.notebookPage.emit(key.removeprefix("notebook-"), {"error":str(exc)})

@@ -81,8 +81,12 @@ ColumnLayout {
         function onAfterAnimating() { daily.preparedEdition = daily.paintEdition }
         function onFrameSwapped() {
             const id = daily.paintEdition;
-            if (id && daily.preparedEdition === id && panel.confirmBriefingFrame(id))
-                daily.submittedEdition = id;
+            if (!id || daily.preparedEdition !== id || daily.submittedEdition === id) return;
+            // Disconnecting cannot retract a queued swap. Reserve this edition
+            // before calling the panel, including during reentrant GUI delivery.
+            daily.submittedEdition = id;
+            if (!panel.confirmBriefingFrame(id) && daily.submittedEdition === id)
+                daily.submittedEdition = "";
         }
     }
     Connections {

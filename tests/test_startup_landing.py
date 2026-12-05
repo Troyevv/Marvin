@@ -1,4 +1,5 @@
 """Observe the same QQuickItem in the moving layer and the overview layout."""
+import faulthandler
 import json
 import os
 from pathlib import Path
@@ -6,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import traceback
 import unittest
 
 
@@ -17,7 +19,7 @@ class LandingTest(unittest.TestCase):
                            check=True, timeout=55)
 
 
-def measure(destination):
+def measure(destination, checkpoint):
     import psutil
     from unittest.mock import Mock, patch
     from PySide6.QtCore import QRectF, QEventLoop, QTimer, Qt
@@ -35,11 +37,13 @@ def measure(destination):
         return item.mapRectToScene(QRectF(0, 0, item.width(), item.height()))
     report = {}
     for index, name in enumerate(("marvin", "covas")):
+        checkpoint(name, "create_panel")
         with tempfile.TemporaryDirectory() as tmp, patch.object(RuntimePanel, "tick", lambda p: None):
             path = Path(tmp)
             (path / "appearance.json").write_text(json.dumps({"assistant":name, "scale":100+index*25}))
             p = RuntimePanel(Mock(), LocalAccess(), path, Mock(), Mock(), "")
             try:
+                checkpoint(name, "first_open")
                 window = p.window
                 area = window.screen().availableGeometry()
                 window.resize(min(area.width(), 930 + index*160), min(area.height(), 700))
@@ -51,11 +55,13 @@ def measure(destination):
                 art.setProperty("start", time.time()*1000 - (art.property("duration")-.5)*1000)
                 spin(190)
                 wave = visual_item(window, "liveAssistant")
-                assert window.property("booting") and wave.property("formation") > .98
+                assert window.property("booting") and wave.property("formation") > .98, (
+                    window.property("booting"), wave.property("formation"), window.property("landing"))
                 parent = wave.parentItem()
                 assert abs(rect(wave).width()-rect(parent).width()) < 1 and abs(rect(wave).height()-rect(parent).height()) < 1, (rect(wave), rect(parent), window.property("landing"))
                 samples, swaps, landing_times = [], [], []
                 process = psutil.Process()
+                checkpoint(name, "measure_landing")
                 cpu_start = process.cpu_times()
                 start = time.perf_counter()
                 def frame():
@@ -78,9 +84,11 @@ def measure(destination):
                         samples.append([progress, rect(wave).width(), rect(wave).height()])
                 window.landingChanged.disconnect(progress_changed)
                 window.frameSwapped.disconnect(frame)
+                assert landing_times, ("No landingChanged signal", window.property("booting"), samples)
                 swaps = [t for t in swaps if landing_times[0] <= t <= landing_times[-1]]
                 cpu_end = process.cpu_times()
                 assert not window.property("booting") and len(samples) >= 3 and resized, samples
+                checkpoint(name, "settled_geometry")
                 steady = []
                 def steady_frame():
                     steady.append(time.perf_counter())
@@ -91,17 +99,20 @@ def measure(destination):
                 slot = visual_item(window, "assistantWaveSlot")
                 assert wave.parentItem() == slot and rect(wave) == rect(slot)
                 assert not visual_item(window, "openingScreen").property("active")
+                checkpoint(name, "reopen")
                 window.hide()
                 spin(40)
                 p.reveal()
                 window.firstOpen()
                 assert not window.property("booting")
+                checkpoint(name, "skip")
                 window.setProperty("firstExposure", True)
                 window.firstOpen()
                 spin(70)
                 click(window, "skipStartup")
                 spin(24)
                 assert not window.property("booting") and rect(wave) == rect(slot)
+                checkpoint(name, "disable_animations")
                 window.setProperty("firstExposure", True)
                 window.firstOpen()
                 p.preference("animations", False)
@@ -116,9 +127,34 @@ def measure(destination):
                     process_cpu_seconds=round(cpu_end.user+cpu_end.system-cpu_start.user-cpu_start.system,3),
                     dock_rect=list(rect(slot).getRect()), scale=p.prefs.scale, dpr=window.devicePixelRatio())
             finally:
+                checkpoint(name, "close_panel", sys.exception())
                 p.close()
     destination.write_text(json.dumps(report,indent=2))
 
 
+def record(destination):
+    # The CI artifact already retains JSON files when the native process exits early.
+    diagnostic = destination.with_name(destination.stem + "-diagnostic.json")
+    state = {"scale_factor": os.environ.get("QT_SCALE_FACTOR", "1")}
+
+    def checkpoint(profile, phase, error=None):
+        if error is not None:
+            state["failed_phase"] = state.get("phase")
+            state["traceback"] = "".join(traceback.format_exception(error))
+        state.update(profile=profile, phase=phase)
+        diagnostic.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+        print("first-opening", state["scale_factor"], profile, phase, flush=True)
+
+    faulthandler.enable()
+    checkpoint(None, "initialize")
+    try:
+        measure(destination, checkpoint)
+    except BaseException as exc:
+        if "traceback" not in state:
+            checkpoint(state["profile"], "failed", exc)
+        raise
+    diagnostic.unlink()
+
+
 if __name__ == "__main__":
-    measure(Path(sys.argv[1]))
+    record(Path(sys.argv[1]))
