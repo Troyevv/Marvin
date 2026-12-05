@@ -122,6 +122,7 @@ class MouseGuard(QObject):
         self.handle = None
         self.phase = ""
         self.box = (0, 0, 0, 0)
+        self.cut = 0
         self.cancelled = False
         self.tail_down = False
         self.timer = QTimer(self)
@@ -133,11 +134,11 @@ class MouseGuard(QObject):
             self.handle = self.api.SetWindowsHookExW(14, self.callback, None, 0)
         return bool(self.handle)
 
-    def arm(self, box):
+    def arm(self, box, cut=0):
         self.stop()
         if not self._install():
             return False
-        self.box, self.phase, self.cancelled = box, "held", False
+        self.box, self.cut, self.phase, self.cancelled = box, cut, "held", False
         # A stuck physical button may not keep an input hook alive indefinitely.
         self.timer.start(10000)
         return True
@@ -145,7 +146,7 @@ class MouseGuard(QObject):
     def fence(self, box):
         if not self._install():
             return
-        self.phase, self.box, self.tail_down = "tail", box, False
+        self.phase, self.box, self.cut, self.tail_down = "tail", box, 0, False
         self.timer.start(self.api.GetDoubleClickTime() + 40)
 
     def stop(self):
@@ -166,7 +167,11 @@ class MouseGuard(QObject):
 
     def _inside(self, x, y):
         l, t, r, b = self.box
-        return l <= x < r and t <= y < b
+        return (l <= x < r and t <= y < b
+                and x - l + y - t >= self.cut
+                and r - x + y - t >= self.cut
+                and r - x + b - y >= self.cut
+                and x - l + b - y >= self.cut)
 
     def _mouse(self, code, message, pointer):
         # MSLLHOOKSTRUCT begins with POINT. No IO, drawing, or game queries here.
@@ -234,7 +239,12 @@ class FlightNative(QAbstractNativeEventFilter):
         if event.message == wc.WM_MOUSELEAVE:
             self.host.entry.setProperty("nativeHovered", False)
         if event.message in (wc.WM_LBUTTONDOWN, wc.WM_LBUTTONDBLCLK):
-            if not self.host.can_open() or not self.guard.arm(gui.GetWindowRect(self.entry)):
+            box = gui.GetWindowRect(self.entry)
+            cut = round(7 * self.host.entry.property("contentScale")
+                        * (box[2] - box[0]) / max(1, self.host.entry.width()))
+            # Even a newly invalid target owns the release of this down. It
+            # must not leak into Elite while the stale entry is being hidden.
+            if not self.guard.arm(box, cut):
                 return True, 0
             if self.host.begin():
                 gui.SetCapture(self.entry)

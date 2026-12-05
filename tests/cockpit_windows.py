@@ -19,8 +19,6 @@ from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 
-from test_game_projections import LOGIN, journal
-
 GAME_TITLE = "R2.4 flight fixture"
 OTHER_TITLE = "R2.4 flight other fixture"
 FOCUS_FIXTURE = 0x8000 + 110
@@ -29,6 +27,10 @@ FOCUS_FIXTURE = 0x8000 + 110
 def target(mode, marker, role="game"):
     from ctypes import wintypes
 
+    # The game fixture runs the real base interpreter with the controller's
+    # dependency paths, so venv .pth files are not processed automatically.
+    # This is the same DLL bootstrap imported by the installed pywin32.pth.
+    import pywin32_bootstrap  # noqa: F401
     import win32gui as gui
     import win32process
     from PySide6.QtCore import Qt
@@ -114,6 +116,9 @@ def observed_runtime():
     async def observe(manager, cmd):
         value = await dispatch(manager, cmd)
         if cmd.op == "edgpt_cockpit":
+            flight = value.get("flight") or {}
+            primary = flight.get("primary") or {}
+            route = flight.get("route") or {}
             with (profile / "flight-trace.jsonl").open("a", encoding="utf-8") as file:
                 print(
                     json.dumps(
@@ -121,9 +126,15 @@ def observed_runtime():
                             "after": cmd.after,
                             "revision": value["revision"],
                             "cards": len(value["cards"]),
-                            "flight_revision": (value.get("flight") or {}).get("revision"),
-                            "flight_status": (value.get("flight") or {}).get("status"),
-                            "flight_reason": (value.get("flight") or {}).get("reason"),
+                            "flight_revision": flight.get("revision"),
+                            "flight_status": flight.get("status"),
+                            "flight_reason": flight.get("reason"),
+                            "flight_active": flight.get("active"),
+                            "flight_primary": bool(primary),
+                            "primary_kind": (primary.get("instrument") or {}).get("kind"),
+                            "route_status": route.get("status"),
+                            "route_node_count": route.get("node_count"),
+                            "route_returned_count": len(route.get("nodes") or []),
                         }
                     ),
                     file=file,
@@ -138,6 +149,7 @@ def observed_runtime():
 
 
 def exercise(root, profile_name, mode, output):
+    import psutil
     import win32api
     import win32con
     import win32gui as gui
@@ -148,6 +160,7 @@ def exercise(root, profile_name, mode, output):
     from marvin.core import ipc
     from marvin.core.config import prepare_profile
     from marvin.core.storage import Store
+    from test_game_projections import LOGIN, journal
 
     # Win32 rectangles/cursor positions and ImageGrab use one physical coordinate
     # space. This changes only the runner thread, not monitor settings or product.
@@ -229,10 +242,27 @@ def exercise(root, profile_name, mode, output):
         def events(path):
             return path.read_text(encoding="utf-8").splitlines() if path.exists() else []
 
-        def trace(stage):
+        def trace(stage, **details):
             input_trace.append({"stage": stage, "time": time.monotonic(),
                                 "foreground": gui.GetForegroundWindow(),
-                                "game_events": events(marker), "other_events": events(other_marker)})
+                                "game_events": events(marker), "other_events": events(other_marker), **details})
+
+        def identity(pid):
+            process = psutil.Process(pid)
+            with process.oneshot():
+                value = {"pid": pid, "name": process.name().casefold(),
+                         "exe": os.path.normcase(os.path.realpath(process.exe())),
+                         "parent_pid": process.ppid()}
+            try:
+                value["parent_name"] = psutil.Process(value["parent_pid"]).name().casefold()
+            except psutil.Error as exc:
+                value["parent_error"] = str(exc)
+            return value
+
+        def fixture_window(process, title):
+            if process.poll() is not None:
+                raise AssertionError(f"Fixture {title!r} exited before creating its window: {process.returncode}")
+            return gui.FindWindow(None, title)
 
         try:
 
@@ -249,23 +279,37 @@ def exercise(root, profile_name, mode, output):
 
             until(ready, 45)
             until((profile / "flight-ready").exists, 45)
-            # A renamed copy of the venv launcher is a declared stand-in, never Elite.
-            # It exercises the production executable-name check without a test bypass.
-            alias = Path(sys.executable).with_name("EliteDangerous64.exe")
+            # A venv redirector may spawn python.exe, whose HWND would correctly
+            # fail the product executable-name check. Copy the real interpreter
+            # beside its existing DLLs; no product allow-list is changed.
+            interpreter = Path(getattr(sys, "_base_executable", sys.executable)).resolve(strict=True)
+            controller = Path(sys.executable).resolve(strict=True)
+            alias = interpreter.with_name("EliteDangerous64.exe")
+            dependency_paths = list(dict.fromkeys(str(Path(path or os.getcwd()).resolve()) for path in sys.path))
+            fixture_env = dict(env, PYTHONPATH=os.pathsep.join(dependency_paths))
+            fixture_env.pop("__PYVENV_LAUNCHER__", None)
+            trace("fixture_interpreters", controller_executable=str(controller),
+                  base_executable=str(interpreter), alias=str(alias),
+                  same_interpreter=controller.samefile(interpreter), import_path_count=len(dependency_paths))
             if alias.exists():
                 raise AssertionError("The fixture executable already exists")
             assert not gui.FindWindow(None, GAME_TITLE) and not gui.FindWindow(None, OTHER_TITLE), "A fixture window from another run already exists"
-            shutil.copy2(sys.executable, alias)
+            shutil.copy2(interpreter, alias)
             owns_alias = True
             peer = subprocess.Popen(
-                [str(alias), __file__, "target", mode, str(marker)]
+                [str(alias), str(Path(__file__).resolve()), "target", mode, str(marker)],
+                env=fixture_env, stdout=log, stderr=log,
             )
-            hwnd = until(lambda: gui.FindWindow(None, GAME_TITLE))
+            hwnd = until(lambda: fixture_window(peer, GAME_TITLE))
+            owner = identity(win32process.GetWindowThreadProcessId(hwnd)[1])
+            trace("fixture_window_identity", launched_pid=peer.pid, hwnd=hwnd, owner=owner)
+            assert owner["name"] == "elitedangerous64.exe", f"Wrong game-fixture HWND owner: {owner}"
+            assert Path(owner["exe"]).name.casefold() == "elitedangerous64.exe", owner
             until(lambda: gui.GetForegroundWindow() == hwnd)
             # This executable is ordinary Python, so production must not admit it
             # as Elite even though it uses the same small mouse-recording QWidget.
-            other = subprocess.Popen([sys.executable, __file__, "target", "windowed", str(other_marker), "other"])
-            other_hwnd = until(lambda: gui.FindWindow(None, OTHER_TITLE))
+            other = subprocess.Popen([sys.executable, __file__, "target", "windowed", str(other_marker), "other"], env=env, stdout=log, stderr=log)
+            other_hwnd = until(lambda: fixture_window(other, OTHER_TITLE))
             assert gui.GetForegroundWindow() == hwnd, "The background fixture stole focus on show"
             trace("fixtures_ready")
             stamp = datetime.now(UTC).isoformat()
@@ -321,8 +365,6 @@ def exercise(root, profile_name, mode, output):
                 """
                 if (profile_name, mode) != ("covas", "borderless"):
                     return
-                import psutil
-
                 assert expected(), f"Wrong state before CPU/RSS sample: {state}"
                 time.sleep(.6)  # Finite opening and double-click tail have settled.
                 processes = {"runtime": psutil.Process(runtime_pid), "ui": psutil.Process(panel_pid)}
@@ -412,7 +454,23 @@ def exercise(root, profile_name, mode, output):
             assert gui.GetForegroundWindow() == hwnd
             assert marker.read_text().splitlines() == ["down", "up"]
             trace("drag_cancel")
+            # The cut corner belongs to the bounding rectangle, but not to the
+            # native Entry hit region. Releasing there must cancel the gesture.
+            corner = (ebox[0] + 1, ebox[1] + 1)
+            assert gui.IsWindowVisible(entry) and gui.GetForegroundWindow() == hwnd
+            assert fixture_contains(hwnd, (ex, ey)) and fixture_contains(hwnd, corner)
+            win32api.SetCursorPos((ex, ey))
+            left_button(True)
+            time.sleep(.08)
+            assert gui.GetForegroundWindow() == hwnd
+            win32api.SetCursorPos(corner)
+            left_button(False)
+            time.sleep(.15)
+            assert gui.GetForegroundWindow() == hwnd and not named(" · Command")
+            assert events(marker) == ["down", "up"] and not events(other_marker)
+            trace("cut_corner_release_cancel")
             # Opening is on completed release; the initial down never activates it.
+            # A normal click immediately after the corner cancellation still works.
             win32api.SetCursorPos((ex, ey))
             left_button(True)
             time.sleep(.08)
@@ -519,7 +577,8 @@ def exercise(root, profile_name, mode, output):
             trace("disabled_hit_zones_released")
             (output / f"{profile_name}-{mode}-input.json").write_text(json.dumps({
                 "fixture": "declared stand-in, not Elite Dangerous", "profile": profile_name, "mode": mode,
-                "click_through": True, "drag_cancel": True, "activation_after_release": True,
+                "click_through": True, "drag_cancel": True, "cut_corner_cancel": True,
+                "activation_after_release": True,
                 "close_double_click_no_leak": True, "return_focus": True, "open_ms": opening_ms,
                 "open_measurement": "release to observed visible foreground; polling interval 100 ms",
                 "escape_close": True, "foreground_cancel_no_orphan_up": True,
@@ -532,10 +591,33 @@ def exercise(root, profile_name, mode, output):
                 f"{profile_name} {mode}: Journal → local IPC → native HUD/Command; mouse/focus passed; open {opening_ms:.1f}ms"
             )
         except Exception:
-            trace("failed")
-            trace = profile / "flight-trace.jsonl"
-            if trace.exists():
-                print(trace.read_text(encoding="utf-8")[-6000:])
+            diagnostics = {}
+            try:
+                status = ipc.request(profile, "status")
+                diagnostic_pid = status.get("ui_pid")
+                diagnostics["runtime"] = identity(status["pid"])
+                diagnostics["ui"] = identity(diagnostic_pid) if diagnostic_pid else None
+                diagnostics["ui_windows"] = []
+
+                def inspect(handle, _):
+                    if win32process.GetWindowThreadProcessId(handle)[1] == diagnostic_pid:
+                        diagnostics["ui_windows"].append({"hwnd": handle, "title": gui.GetWindowText(handle),
+                                                          "visible": bool(gui.IsWindowVisible(handle)),
+                                                          "rect": gui.GetWindowRect(handle)})
+
+                gui.EnumWindows(inspect, None)
+                if hwnd and gui.IsWindow(hwnd):
+                    diagnostics["game_window"] = {"hwnd": hwnd, "rect": gui.GetWindowRect(hwnd),
+                                                  "owner": identity(win32process.GetWindowThreadProcessId(hwnd)[1])}
+                edgpt = next((module for module in status["modules"] if module["name"] == "edgpt"), {})
+                diagnostics["edgpt"] = {key: edgpt.get(key) for key in ("state", "collecting", "available")}
+            except Exception as exc:
+                diagnostics["diagnostic_error"] = str(exc)
+            trace("failed", diagnostics=diagnostics)
+            print("Native fixture diagnostics:", json.dumps(diagnostics, ensure_ascii=False))
+            flight_trace = profile / "flight-trace.jsonl"
+            if flight_trace.exists():
+                print(flight_trace.read_text(encoding="utf-8")[-6000:])
             import pysqlite3
 
             db_path = profile / "edgpt.sqlite"
