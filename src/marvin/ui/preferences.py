@@ -1,8 +1,9 @@
 """Local, versioned presentation preferences. Never stores session grants or secrets."""
 
 from typing import Literal
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 from marvin.core.config import Model
+from .flight_hotkey import normalize_hotkey
 
 
 class Preferences(Model):
@@ -11,6 +12,12 @@ class Preferences(Model):
     gameplayQuiet: bool = False
     gameplaySeconds: Literal[3, 5, 10] = 5
     gameplayInherit: bool = True
+    gameplayHotkey: str = Field("Ctrl+F10", max_length=64)
+
+    @field_validator("gameplayHotkey")
+    @classmethod
+    def canonical_gameplay_hotkey(cls, value):
+        return normalize_hotkey(value)
 
     @model_validator(mode="before")
     @classmethod

@@ -23,6 +23,7 @@ class FlightFixture(QObject):
     preferencesChanged = Signal()
     flightChanged = Signal()
     flightUiChanged = Signal()
+    flightHotkeyActiveChanged = Signal()
 
     def __init__(self, profile):
         super().__init__()
@@ -31,10 +32,12 @@ class FlightFixture(QObject):
         self.view = fixture_state()
         self.actions = []
         self.windows = {}
+        self.active_hotkey = "Ctrl+F10"
 
     preferences = Property("QVariantMap", lambda self: self.prefs, notify=preferencesChanged)
     flightView = Property("QVariantMap", lambda self: self.view, notify=flightChanged)
     flightUi = Property("QVariantMap", lambda self: self.ui, notify=flightUiChanged)
+    flightHotkeyActive = Property(str, lambda self: self.active_hotkey, notify=flightHotkeyActiveChanged)
 
     @Slot(str)
     def selectFlightSection(self, section):
@@ -57,10 +60,6 @@ class FlightFixture(QObject):
         self.flightUiChanged.emit()
 
     @Slot()
-    def openFlightCommand(self):
-        self.actions.append("open")
-
-    @Slot()
     def closeFlightCommand(self):
         self.actions.append("close")
 
@@ -71,18 +70,6 @@ class FlightFixture(QObject):
     @Slot(str)
     def openFlightSectionDetail(self, section):
         self.actions.append(section)
-
-    @Slot()
-    def beginFlightOpen(self):
-        self.actions.append("down")
-
-    @Slot(bool)
-    def endFlightOpen(self, inside):
-        self.actions.append("up_inside" if inside else "up_outside")
-
-    @Slot()
-    def cancelFlightOpen(self):
-        self.actions.append("cancel")
 
 
 def fixture_state():
@@ -152,7 +139,7 @@ def capture(profile, output):
     directory = Path(__file__).resolve().parents[1] / "src/marvin/ui/qml"
     components = []
     windows = {}
-    for name in ("FlightCommand", "FlightHud", "FlightEntry"):
+    for name in ("FlightCommand", "FlightHud"):
         component = QQmlComponent(engine, QUrl.fromLocalFile(str(directory / (name + ".qml"))))
         window = component.create()
         if window is None:
@@ -162,8 +149,15 @@ def capture(profile, output):
         components.append(component)
         windows[name] = window
     panel.windows = windows
-    command, hud, entry = (windows[name] for name in ("FlightCommand", "FlightHud", "FlightEntry"))
+    command, hud = (windows[name] for name in ("FlightCommand", "FlightHud"))
     timings = {}
+    frame_swaps = {name: 0 for name in windows}
+    frame_callbacks = []
+    for name, window in windows.items():
+        def frame(name=name):
+            frame_swaps[name] += 1
+        window.frameSwapped.connect(frame, Qt.ConnectionType.QueuedConnection)
+        frame_callbacks.append((window, frame))
 
     def snap(window, name):
         window.show()
@@ -290,10 +284,27 @@ def capture(profile, output):
     panel.flightChanged.emit()
     snap(command, "arrived")
     snap(hud, "hud-arrived")
-    entry.setProperty("compact", True)
-    snap(entry, "entry")
-    QTest.mouseClick(entry, Qt.LeftButton, Qt.NoModifier, QPoint(30, 20))
-    assert panel.actions[-2:] == ["down", "up_inside"]
+    # The revised journey has no Entry or mouse activation. The compact hint is
+    # part of the same fully passive HUD; native pass-through is tested on Win32.
+    hud.setProperty("compact", True)
+    snap(hud, "indicator")
+    assert hud.flags() & Qt.WindowTransparentForInput
+    assert hud.flags() & Qt.WindowDoesNotAcceptFocus
+    assert item(hud, "flightHotkeyHint").property("text") == "Ctrl+F10"
+    before_actions = list(panel.actions)
+    QTest.mouseClick(hud, Qt.LeftButton, Qt.NoModifier, QPoint(30, 20))
+    assert panel.actions == before_actions
+    panel.active_hotkey = "Ctrl+Shift+F9"
+    panel.flightHotkeyActiveChanged.emit()
+    snap(hud, "indicator-custom-hotkey")
+    assert item(hud, "flightHotkeyHint").property("text") == "Ctrl+Shift+F9"
+    panel.active_hotkey = ""
+    panel.flightHotkeyActiveChanged.emit()
+    snap(hud, "indicator-hotkey-unavailable")
+    assert item(hud, "flightHotkeyHint").property("text") == "Сочетание недоступно"
+    panel.active_hotkey = "Ctrl+F10"
+    panel.flightHotkeyActiveChanged.emit()
+    hud.setProperty("compact", False)
     command.requestActivate()
     QTest.qWait(30)
     QTest.keyClick(command, Qt.Key_Escape)
@@ -304,21 +315,40 @@ def capture(profile, output):
     panel.preferencesChanged.emit()
     panel.view = fixture_state()
     panel.flightChanged.emit()
+    motion = []
+    motion_started = time.perf_counter()
+    motion_frames = frame_swaps["FlightCommand"]
     command.show()
     for index in range(3):
         QTest.qWait(70)
+        motion.append({"elapsed_ms": round((time.perf_counter() - motion_started) * 1000, 3),
+                       "exposure": command.property("exposure"),
+                       "observed_frame_swaps": frame_swaps["FlightCommand"] - motion_frames})
         assert command.grabWindow().save(str(output / f"{profile}-motion-{index}.png"))
+        motion[-1]["screenshot_complete_ms"] = round((time.perf_counter() - motion_started) * 1000, 3)
     QTest.qWait(80)
     assert command.property("exposure") == 1.0
+    settled = frame_swaps["FlightCommand"]
+    QTest.qWait(120)
+    settled_swaps = frame_swaps["FlightCommand"] - settled
+    assert settled_swaps == 0, "Completed reveal keeps requesting frames"
     for window in windows.values():
         window.hide()
     # Force processing after hide: there are no perpetual timers or animations in the flight views.
     QTest.qWait(50)
+    hidden = dict(frame_swaps)
+    QTest.qWait(120)
+    assert frame_swaps == hidden, "Hidden flight views keep requesting frames"
     failures = [message for message in messages if any(word in message for word in ("Error", "Unable", "Binding loop", "Cannot assign", "ReferenceError", "TypeError"))]
     result = {"profile": profile, "qml": "real Qt Quick", "facts": "synthetic fixture only", "timings": timings,
-              "checks": ["create", "route viewport excludes toolbar at zoom 1/3 and normal/minimum size", "zoom", "stable selection", "section round trip", "minimum", "short window", "150% scroll", "source disclosure", "unknown", "arrived", "entry", "escape", "finite motion"],
+              "checks": ["create", "route viewport excludes toolbar at zoom 1/3 and normal/minimum size", "zoom", "stable selection", "section round trip", "minimum", "short window", "150% scroll", "source disclosure", "unknown", "arrived", "passive indicator and registered-hotkey hint", "escape", "finite motion", "no hidden frame swaps"],
+              "animation": {"samples": motion, "settled_frame_swaps": settled_swaps,
+                            "hidden_frame_swaps": {name: frame_swaps[name] - hidden[name] for name in windows},
+                            "measurement": "observed Qt frameSwapped callbacks; grabWindow snapshots can request frames; not compositor or game FPS"},
               "messages": messages}
     (output / f"{profile}-qml.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+    for window, callback in frame_callbacks:
+        window.frameSwapped.disconnect(callback)
     engine.deleteLater()
     QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
     qInstallMessageHandler(old_handler)

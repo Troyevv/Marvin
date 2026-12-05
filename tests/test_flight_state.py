@@ -1,4 +1,4 @@
-"""Presentation admission and gestures cannot change EDGPT facts."""
+"""Presentation admission and reading position cannot change EDGPT facts."""
 
 from copy import deepcopy
 from datetime import UTC, datetime
@@ -36,15 +36,19 @@ class PresentationTests(unittest.TestCase):
         self.assertEqual(self.state.view(106)["primary"]["instrument"]["value"], "2")
         self.assertFalse(self.state.transients)
 
-    def test_down_up_only_opens_the_same_target_revision(self):
-        self.assertTrue(self.state.begin_press())
-        self.assertIsNotNone(self.state.end_press(True))
-        self.assertTrue(self.state.begin_press())
+    def test_current_target_keeps_source_identity_without_changing_reading_position(self):
+        # Opening moved to a hotkey; the shared model no longer owns mouse
+        # down/up. Its current semantic target still guards detail handoff.
+        self.state.select_node("node-2")
+        self.state.select_section("ship")
+        self.state.zoom(1.6)
+        before = deepcopy(self.state.ui)
+        first = self.state.target()
+        self.assertEqual(first, (("live/A", "s1"), "r1", "nav/a", "navigation"))
         self.state.accept(dict(snapshot(), revision="r2", data_revision=2), monotonic=11)
-        self.assertIsNone(self.state.end_press(True))
-        self.assertTrue(self.state.begin_press())
-        self.assertIsNone(self.state.end_press(False))
-        self.assertIsNone(self.state.end_press(True))
+        self.assertNotEqual(self.state.target(), first)
+        self.assertEqual(self.state.target()[1], "r2")
+        self.assertEqual(self.state.ui, before)
 
     def test_view_preserved_across_read_and_fold_not_across_scope(self):
         self.state.select_node("node-2")
@@ -66,7 +70,7 @@ class PresentationTests(unittest.TestCase):
         self.state.stale(17)
         self.assertFalse(self.state.view()["active"])
         self.assertEqual(self.state.view()["status"], "unavailable")
-        self.assertFalse(self.state.begin_press())
+        self.assertEqual(self.state.target()[1], "r2")
 
     def test_archives_foreign_scope_and_duplicate_cannot_reenter(self):
         now = datetime.now(UTC).timestamp()
@@ -85,7 +89,7 @@ class PresentationTests(unittest.TestCase):
         self.assertEqual(choose([Candidate("b", 1, {}), Candidate("a", 1, {})], 100, "b").key, "b")
         self.assertIsNone(choose([Candidate("bad", -1, {})], 100))
 
-    def test_no_context_has_only_entry_and_no_fake_zero(self):
+    def test_no_context_has_no_primary_or_fake_zero(self):
         self.state.accept(dict(snapshot(), route=None, primary=None), monotonic=11)
         self.assertTrue(self.state.view()["active"])
         self.assertIsNone(self.state.view()["primary"])

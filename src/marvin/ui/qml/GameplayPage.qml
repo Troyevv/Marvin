@@ -60,6 +60,7 @@ ColumnLayout {
     }
     ColumnLayout {
         Layout.fillWidth: true; visible: page.section === 2; spacing: 12
+        FlightHotkeySetting { Layout.fillWidth: true }
         RowLayout {
             MarvinButton { text: panel.preferences.gameplayEnabled ? "Уведомления включены" : "Уведомления выключены"
                 selected: panel.preferences.gameplayEnabled; onClicked: panel.preference("gameplayEnabled", !panel.preferences.gameplayEnabled) }

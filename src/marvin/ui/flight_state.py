@@ -1,7 +1,7 @@
 """One bounded presentation state for the two native EDGPT surfaces.
 
 EDGPT supplies facts, source times, semantic identities and priorities. This
-module owns only the reading position, short-lived display admission and gestures;
+module owns only the reading position and short-lived display admission;
 it never writes a game projection or calculates a game result.
 """
 
@@ -46,7 +46,6 @@ class FlightState:
         self.transients = {}
         self.seen = OrderedDict()
         self.winner = ""
-        self.press = None
         self.last_received = 0.0
         self.connected = False
         self.navigation_enabled = True
@@ -67,7 +66,6 @@ class FlightState:
             self.transients.clear()
             self.seen.clear()
             self.winner = ""
-            self.cancel_press()
             self.ui.update(mode="hud", section="navigation", selected_node="", zoom=1.0, route_scroll=0.0)
         if (snapshot.get("route") or {}).get("geometry_revision") != (self.snapshot.get("route") or {}).get("geometry_revision"):
             self.ui["route_scroll"] = 0.0
@@ -79,12 +77,10 @@ class FlightState:
             self.ui["selected_node"] = ""
         if not snapshot.get("active"):
             self.transients.clear()
-            self.cancel_press()
 
     def disconnect(self):
         self.connected = False
         self.transients.clear()
-        self.cancel_press()
 
     def stale(self, monotonic):
         if self.connected and monotonic - self.last_received > 5.0:
@@ -136,7 +132,6 @@ class FlightState:
         winner = choose(candidates, now, self.winner)
         self.winner = winner.key if winner else ""
         value["primary"] = winner.card if winner else None
-        value["entry_label"] = "Command"
         return value
 
     def target(self):
@@ -146,19 +141,6 @@ class FlightState:
             self.scope, view.get("revision"), card.get("semantic_key") or card.get("id"),
             CATEGORY_SECTION.get(card.get("category"), "navigation"),
         )
-
-    def begin_press(self):
-        if self.press is not None or not self.view().get("active"):
-            return False
-        self.press = self.target()
-        return True
-
-    def end_press(self, inside):
-        pressed, self.press = self.press, None
-        return pressed if inside and pressed is not None and pressed == self.target() and self.view().get("active") else None
-
-    def cancel_press(self):
-        self.press = None
 
     def select_section(self, key):
         if key in SECTIONS:

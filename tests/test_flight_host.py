@@ -26,7 +26,7 @@ class FlightHostTests(unittest.TestCase):
             ]
             (root / "screens.json").write_text(json.dumps({"screens": screens}), encoding="utf-8")
             for profile in ("marvin", "covas"):
-                for scenario in ("entry", "navigation", "lifecycle", "gestures", "geometry", "small_client", "answers"):
+                for scenario in ("compact", "navigation", "lifecycle", "hotkey_context", "geometry", "small_client", "answers"):
                     with self.subTest(profile=profile, scenario=scenario):
                         directory = root / (profile + "-" + scenario)
                         directory.mkdir()
@@ -143,7 +143,7 @@ def exercise(scenario, profile, directory):
     panel.snapshot = {"modules": [{"name": "edgpt", "collecting": True, "state": "running"}]}
     host = panel.flight_host
     desktop = host.desktop = Desktop()
-    hud, entry, command = host.hud, host.entry, host.command
+    hud, command = host.hud, host.command
     # The fake desktop models successful native activation when a focusable
     # Command is shown. Qt offscreen has no Windows foreground owner; native
     # activation and restore themselves belong to the Windows driver.
@@ -172,74 +172,56 @@ def exercise(scenario, profile, directory):
         point = item.mapToScene(QPointF(item.width() / 2, item.height() / 2)).toPoint()
         QTest.mouseClick(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, point)
 
-    def open_by_mouse():
-        assert entry.isVisible(), "No explicit Command button"
-        assert QTest.qWaitForWindowExposed(entry), "Command button was not exposed"
-        settle()
-        center = QPoint(entry.width() // 2, entry.height() // 2)
-        QTest.mousePress(entry, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, center)
-        assert panel.flight.press is not None, "QML press did not bind a target"
-        QTest.mouseRelease(entry, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, center)
+    def open_by_toggle():
+        # The native WM_HOTKEY/release path has its own real Windows driver.
+        assert host.toggle(), "Live game context did not admit Command"
         settle()
         host.sync()
-        assert command.isVisible(), "Explicit click did not open Command"
-        assert not hud.isVisible() and not entry.isVisible(), "Two flight surfaces overlap"
+        assert command.isVisible(), "Context-scoped toggle did not open Command"
+        assert not hud.isVisible(), "Two flight surfaces overlap"
 
     def within(window, area):
         assert window.width() > 0 and window.height() > 0
         assert area.contains(window.geometry()), (window.objectName(), window.geometry(), area)
 
     def no_flight_windows():
-        assert not any(window.isVisible() for window in (hud, entry, command))
-        assert panel.flight.press is None
+        assert not any(window.isVisible() for window in (hud, command))
 
     try:
-        for name in ("flightHudWindow", "flightEntryWindow", "flightCommandWindow"):
+        for name in ("flightHudWindow", "flightCommandWindow"):
             assert isinstance(panel.window.findChild(QQuickWindow, name), QQuickWindow)
+        assert panel.window.findChild(QQuickWindow, "flightEntryWindow") is None
         assert hud.flags() & Qt.WindowType.WindowTransparentForInput
         assert hud.flags() & Qt.WindowType.WindowDoesNotAcceptFocus
-        assert entry.flags() & Qt.WindowType.WindowDoesNotAcceptFocus
-        assert not entry.flags() & Qt.WindowType.WindowTransparentForInput
         assert not command.flags() & Qt.WindowType.WindowDoesNotAcceptFocus
         value = flight_snapshot()
 
-        if scenario == "entry":
+        if scenario == "compact":
             value.update(route=None, primary=None)
             desktop.held = True
             feed(value)
-            assert not entry.isVisible() and not hud.isVisible()
-            assert not host.begin(), "Button captured a foreign gesture while appearing"
-            desktop.held = False
-            host.sync()
-            assert entry.isVisible() and not hud.isVisible()
-            assert entry.property("compact") is True
-            assert entry.width() < 180, "Idle entry became a blank telemetry card"
-            # A late async-key-state sample cannot revoke an already admitted,
-            # unchanged input zone after its own consumed release.
-            desktop.held = True
-            host.sync()
-            assert entry.isVisible()
+            assert hud.isVisible() and hud.property("compact")
+            assert hud.width() < 360, "Idle indicator became a blank telemetry panel"
+            assert hud.height() == hud.property("minimumHeight")
             desktop.target = replace(desktop.target, area=desktop.target.area.translated(15, 0))
             host.sync()
-            assert not entry.isVisible(), "A moved hit zone appeared inside a foreign hold"
+            assert hud.isVisible(), "A passive HUD must not own or gate mouse input"
+            within(hud, desktop.target.area)
             desktop.held = False
-            host.sync()
-            assert entry.isVisible()
-            open_by_mouse()
+            open_by_toggle()
             assert panel.flight.ui["section"] == "navigation"
             click(command, "flightCloseButton")
             settle()
-            assert not command.isVisible() and entry.isVisible() and not hud.isVisible()
+            assert not command.isVisible() and hud.isVisible() and hud.property("compact")
             assert desktop.restores == [(101, 202, 303)]
             feed(dict(value, active=False, revision="inactive", data_revision=2))
             no_flight_windows()
 
         elif scenario == "navigation":
             feed(value)
-            assert entry.isVisible() and hud.isVisible()
+            assert hud.isVisible() and not hud.property("compact")
             assert find(hud, "flightHudHero").property("text") == "19"
-            assert entry.property("compact") is False
-            open_by_mouse()
+            open_by_toggle()
             panel.selectFlightNode("node-9")
             click(command, "flightZoomIn")
             panel.setFlightRouteScroll(180)
@@ -248,15 +230,18 @@ def exercise(scenario, profile, directory):
             assert abs(find(command, "flightRouteMap").property("zoom") - 1.25) < .001
             assert abs(find(command, "flightRouteSteps").property("contentY") - 180) < 1
             before = deepcopy(panel.flight.snapshot)
+            panel.selectFlightSection("missions")
             click(command, "flightCloseButton")
             settle()
-            assert hud.isVisible() and entry.isVisible() and not command.isVisible()
+            assert hud.isVisible() and not command.isVisible()
             assert panel.flight.snapshot == before, "UI reading state changed game facts"
-            open_by_mouse()
+            open_by_toggle()
+            assert panel.flight.ui["section"] == "missions", "General hotkey replaced the user's reading section"
+            panel.selectFlightSection("navigation")
+            settle()
             assert panel.flight.ui["selected_node"] == "node-9"
             assert panel.flight.ui["zoom"] == 1.25 and panel.flight.ui["route_scroll"] == 180
             assert find(command, "flightSelectedNode").property("text") == "Synthetic System 9"
-            assert abs(find(command, "flightRouteSteps").property("contentY") - 180) < 1
             newer = deepcopy(value)
             newer.update(revision="revision-2", data_revision=2)
             newer["route"].update(remaining_jumps=18, jump_index=1)
@@ -271,65 +256,50 @@ def exercise(scenario, profile, directory):
 
         elif scenario == "lifecycle":
             feed(value)
-            open_by_mouse()
+            open_by_toggle()
             desktop.foreground_id = 999
             host.sync()
             no_flight_windows()
-            assert desktop.restores == [], "Alt+Tab stole focus back from another app"
+            assert not host.toggle(), "Shortcut stole another app's foreground"
+            assert desktop.restores == []
             desktop.foreground_id = 101
             host.sync()
-            assert hud.isVisible() and entry.isVisible() and not command.isVisible()
-            open_by_mouse()
+            assert hud.isVisible() and not command.isVisible()
+            open_by_toggle()
             desktop.target = replace(desktop.target, pid=203, started=304)
             host.sync()
             no_flight_windows()
             assert desktop.restores == [], "Reused HWND restored a different process"
             desktop.foreground_id = 101
             host.sync()
-            assert host.begin()
             panel.snapshot["modules"][0].update(collecting=False, state="stopped")
             host.sync()
-            host.end(True)
+            assert not host.toggle(), "Disabled EDGPT admitted Command"
             no_flight_windows()
             panel.snapshot["modules"][0].update(collecting=True, state="running")
             host.sync()
-            open_by_mouse()
+            open_by_toggle()
             panel.prefs = panel.prefs.model_copy(update={"gameplayEnabled": False})
             panel.preferencesChanged.emit()
             no_flight_windows()
             assert desktop.restores == []
 
-        elif scenario == "gestures":
+        elif scenario == "hotkey_context":
             feed(value)
-            assert host.begin()
-            desktop.target = replace(desktop.target, physical=(1, 0, 1921, 1080))
-            assert not host.end(True), "Stale physical hit area opened Command"
-            assert panel.flight.press is None and not command.isVisible()
+            pending = host.toggle_context()
+            desktop.target = replace(desktop.target, pid=203, started=304)
+            assert not host.toggle(expected=pending), "Held hotkey followed a reused game HWND"
             host.sync()
-            assert host.begin()
-            desktop.move(area=desktop.target.area.translated(2, 2))
-            assert not host.end(True), "Moved game client reused the old logical hit area"
-            assert panel.flight.press is None and not command.isVisible()
-            host.sync()
-            settle()
-            assert QTest.qWaitForWindowExposed(entry)
-            center = QPoint(entry.width() // 2, entry.height() // 2)
-            QTest.mousePress(entry, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, center)
-            assert panel.flight.press is not None
-            QTest.mouseRelease(entry, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
-                               QPoint(entry.width() + 20, entry.height() // 2))
-            assert panel.flight.press is None and not command.isVisible(), "Drag-out acted as a click"
-            assert desktop.restores == []
-            assert host.begin()
-            feed(dict(value, revision="changed-during-press", data_revision=2))
-            assert not host.end(True), "Press on a replaced semantic view opened Command"
-            assert panel.flight.press is None and not command.isVisible()
-            open_by_mouse()
+            pending = host.toggle_context()
+            feed(dict(value, scope="other-scope", revision="other-scope", data_revision=2))
+            assert not host.toggle(expected=pending), "Held hotkey followed another commander scope"
+            assert not command.isVisible()
+            open_by_toggle()
             handoff = Mock()
-            with patch.object(host, "native", Mock(closing_fence=Mock(return_value=True))):
+            with patch.object(host, "native", Mock()):
                 host.close_command(on_closed=handoff)
-            assert command.isVisible(), "Close skipped the pending native barrier"
-            feed(dict(value, revision="changed-during-close", data_revision=3))
+            assert command.isVisible(), "Close skipped the pending native handoff"
+            feed(dict(value, scope="other-scope", revision="changed-during-close", data_revision=3))
             host.complete_close()
             assert not command.isVisible() and desktop.foreground_id == desktop.target.hwnd
             assert desktop.restores == [desktop.target.identity]
@@ -339,18 +309,16 @@ def exercise(scenario, profile, directory):
             feed(value)
             original_width = hud.width()
             assert len(app.screens()) == 2
-            second = app.screens()[1]
-            assert second.devicePixelRatio() != app.screens()[0].devicePixelRatio()
+            assert app.screens()[1].devicePixelRatio() != app.screens()[0].devicePixelRatio()
             for screen in app.screens():
                 desktop.move(screen=screen)
                 host.sync()
                 settle()
                 host.sync()
-                assert hud.screen() == entry.screen() == screen
+                assert hud.screen() == screen
                 within(hud, desktop.target.area)
-                within(entry, desktop.target.area)
                 assert abs(hud.width() - original_width) <= 1, "DPR was applied twice to logical dimensions"
-                open_by_mouse()
+                open_by_toggle()
                 within(command, desktop.target.area)
                 click(command, "flightCloseButton")
                 settle()
@@ -362,8 +330,7 @@ def exercise(scenario, profile, directory):
             settle()
             host.sync()
             within(hud, area)
-            within(entry, area)
-            open_by_mouse()
+            open_by_toggle()
             within(command, area)
             desktop.target = None
             host.sync()
@@ -381,18 +348,17 @@ def exercise(scenario, profile, directory):
             panel.prefs = panel.prefs.model_copy(update={"scale": 150})
             panel.preferencesChanged.emit()
             feed(value)
-            assert not hud.isVisible(), "Passive navigation HUD was clipped to an unreadable height"
-            assert entry.isVisible() and entry.property("compact") is True
-            within(entry, desktop.target.area)
-            stable = entry.geometry()
+            assert hud.isVisible() and hud.property("compact")
+            within(hud, desktop.target.area)
+            stable = hud.geometry()
             for _ in range(3):
                 host.sync()
                 settle()
-                assert entry.geometry() == stable and not hud.isVisible()
+                assert hud.geometry() == stable and hud.property("compact")
             desktop.move()
             host.sync()
             settle()
-            assert hud.isVisible() and entry.isVisible() and not entry.property("compact")
+            assert hud.isVisible() and not hud.property("compact")
             assert hud.height() >= hud.property("requiredHeight") - 1
 
         elif scenario == "answers":
@@ -400,25 +366,21 @@ def exercise(scenario, profile, directory):
             panel.previewAnswer()
             settle()
             host.sync()
-            assert panel.overlay.isVisible()
-            assert entry.isVisible() and hud.isVisible(), "Room for both surfaces exists"
-            assert not panel.overlay.geometry().intersects(entry.geometry())
+            assert panel.overlay.isVisible() and hud.isVisible(), "Room for both surfaces exists"
             assert not panel.overlay.geometry().intersects(hud.geometry())
-            # A small client located under the answer leaves no safe region.
             occupied = panel.overlay.geometry()
             desktop.move(area=QRect(occupied))
             host.sync()
-            assert not entry.isVisible() and not hud.isVisible()
+            assert not hud.isVisible()
             panel.closeAnswer("dismissed")
             settle()
             host.sync()
-            assert entry.isVisible() and entry.property("compact") and not hud.isVisible()
-            within(entry, desktop.target.area)
+            assert hud.isVisible() and hud.property("compact")
+            within(hud, desktop.target.area)
             desktop.move()
             host.sync()
             settle()
-            assert entry.isVisible() and hud.isVisible()
-            assert desktop.restores == []
+            assert hud.isVisible() and desktop.restores == []
 
         failures = [message for message in messages if "Flight" in message and any(
             reason in message for reason in ("ReferenceError", "TypeError", "Unable to assign", "is not a function", "Binding loop detected"))]

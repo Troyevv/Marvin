@@ -103,20 +103,42 @@ def worker(args):
         # Inject only the external foreground/geometry observation. Host state,
         # layout, show/hide and QML rendering use the actual product pipeline.
         enabled = False
+        foreground_id = 0
+
+        def __init__(self):
+            screen = app.primaryScreen()
+            area = screen.availableGeometry()
+            self.target = SimpleNamespace(hwnd=1, identity=(1, 1, 1), screen=screen,
+                                          area=area, physical=(area.x(), area.y(), area.right(), area.bottom()))
 
         def foreground(self):
-            return 1 if self.enabled else 0
+            return self.foreground_id if self.enabled else 0
 
         def game(self, hwnd=None):
-            screen = app.primaryScreen()
-            return SimpleNamespace(hwnd=1, identity=(1, 1, 1), screen=screen,
-                                   area=screen.availableGeometry()) if self.enabled else None
+            return self.target if self.enabled and (hwnd or self.foreground_id) == self.target.hwnd else None
+
+        def restore(self, target, command):
+            if target and target.identity == self.target.identity and self.foreground_id == int(command.winId()):
+                self.foreground_id = self.target.hwnd
+                return True
+            return False
 
     desktop = FixtureDesktop()
     flight_host = getattr(panel_module, "FlightHost", None)
-    host_fixture = patch.object(panel_module, "FlightHost", lambda panel: flight_host(panel, desktop=desktop)) if flight_host else nullcontext()
+
+    def fixture_host(panel):
+        host = flight_host(panel, desktop=desktop)
+        # This worker measures the Qt shell, not OS hotkey registration. Match
+        # a successful external registration so the passive hint has the normal
+        # text/geometry. Do not replace sync, layout, opening or rendering.
+        host.active_hotkey = host.hotkey_value = panel.prefs.gameplayHotkey
+        host.hotkey_error = ""
+        host._settings_hotkey = panel.prefs.gameplayHotkey
+        return host
+
+    host_fixture = patch.object(panel_module, "FlightHost", fixture_host) if flight_host else nullcontext()
     result = {
-        "schema_version": 1,
+        "schema_version": 2,
         "label": args.label,
         "profile": args.profile,
         "source": revision(args.root),
@@ -128,11 +150,16 @@ def worker(args):
         "logical_cpus": cpu_count,
         "interval_seconds_requested": args.seconds,
         "scope": "Actual RuntimePanel/QML; synthetic EDGPT collector/projection; UI process only",
+        "external_observations": {
+            "foreground_and_geometry": "injected game window observation" if flight_host else "legacy notification",
+            "hotkey_registration": "injected successful Ctrl+F10 registration; no WM_HOTKEY delivery" if flight_host else "not applicable",
+        },
         "limitations": [
             "Runtime IPC, collectors and network are not part of the measured UI process.",
             "Explicit-open latency starts at the product handler; physical Windows input is a separate test.",
             "Qt mouse-release latency uses QTest delivery to the real product control, not a hardware mouse.",
-            "HUD foreground and geometry are injected observations; native Windows input filtering is tested separately.",
+            "The new hotkey-only journey has no Qt mouse opening sample; actual RegisterHotKey is measured separately by cockpit_windows.py.",
+            "HUD foreground, geometry and successful hotkey registration are injected observations; native Win32 input is tested separately.",
             "GPU utilization, Elite FPS/frame time and installed process startup are not measured.",
             "Short sampling interval does not establish the five-minute idle CPU acceptance budget.",
         ],
@@ -163,6 +190,11 @@ def worker(args):
         started = time.perf_counter()
         panel = RuntimePanel(Mock(), LocalAccess(), profile, Mock(), Mock(), "")
         constructed = time.perf_counter()
+        if getattr(panel, "flight_host", None) is not None:
+            command_window = panel.flight_host.command
+            command_window.visibleChanged.connect(
+                lambda: setattr(desktop, "foreground_id", int(command_window.winId()))
+                if command_window.isVisible() and desktop.enabled else None)
         frames = {}
         callbacks = []
         windows = [window for window in app.allWindows() if isinstance(window, QQuickWindow)]
@@ -203,6 +235,7 @@ def worker(args):
 
         def hide_all():
             desktop.enabled = False
+            desktop.foreground_id = 0
             for window in windows:
                 window.hide()
             wait(250)
@@ -299,6 +332,7 @@ def worker(args):
 
                 def show_hud():
                     desktop.enabled = True
+                    desktop.foreground_id = desktop.target.hwnd
                     panel.flight_host.sync()
             else:
                 hud = panel.notification
@@ -314,7 +348,10 @@ def worker(args):
 
             def show_command():
                 if modern:
-                    panel.flight_host.open(section="navigation")
+                    desktop.enabled = True
+                    desktop.foreground_id = desktop.target.hwnd
+                    panel.flight_host.sync()
+                    panel.flight_host.open(section="navigation", from_game=True)
                 else:
                     panel.window.go("modules", "edgpt", 7)
                     panel.window.show()
@@ -343,14 +380,19 @@ def worker(args):
             }
             open_frame(command, show_command)
             measure("stable_details", command)
+            if modern:
+                panel.flight_host.close_command(keyboard=True)
             hide_all()
             releases = []
-            for _ in range(5):
+            # The approved journey no longer has a clickable Command entry.
+            # Preserve the old mouse baseline without substituting a QTest key
+            # event for the Windows RegisterHotKey/WM_HOTKEY path.
+            for _ in range(0 if modern else 5):
                 panel.window.go("modules", "edgpt", 7)
                 panel.window.show()
-                item_named(panel.window, "moduleDetail").setProperty("tab", 7 if modern else 0)
+                item_named(panel.window, "moduleDetail").setProperty("tab", 0)
                 wait(250)
-                control = item_named(panel.window, "openFlightCommand" if modern else "tab-7")
+                control = item_named(panel.window, "tab-7")
                 if not control.isEnabled():
                     raise AssertionError("Product entry control is disabled")
                 position = click_position(control)
@@ -360,20 +402,16 @@ def worker(args):
                 wait(80)
                 releases.append(open_frame(command, lambda: QTest.mouseRelease(
                     panel.window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, position)))
-                if modern:
-                    if not command.isVisible():
-                        raise AssertionError("Qt click did not open Command")
-                    panel.flight_host.close_command(keyboard=True)
-                else:
-                    item_named(panel.window, "gameplayPage")
+                item_named(panel.window, "gameplayPage")
                 wait(120)
-            result["qt_input_open"] = {
-                "control": "openFlightCommand" if modern else "ModuleDetail tab-7",
+            result["qt_input_open"] = None if modern else {
+                "control": "ModuleDetail tab-7",
                 "measure": "QTest mouse release to first observed result frame",
                 "samples_ms": releases,
                 "p50_ms": round(statistics.median(releases), 3),
                 "p95_ms": percentile(releases, .95),
             }
+            result["input_comparison"] = "Different user journeys: old Qt tab click versus native hotkey; no direct latency delta."
             hide_all()
             measure("hidden_after_close")
         finally:
@@ -410,12 +448,19 @@ def summary(results, paired):
                              ("Первый кадр панели от начала создания, мс", "cold_panel_first_observed_frame_ms"),
                              ("Первое открытие подробного окна, мс", "cold_details_open_to_frame_ms")):
             lines.append(f"| {label} | {before[field]:.3f} | {after[field]:.3f} | {after[field] - before[field]:+.3f} |")
-        for label, field in (("Обработчик → первый кадр, p95 мс", "details_open"),
-                             ("QTest release → первый кадр, p95 мс", "qt_input_open")):
+        for label, field in (("Обработчик → первый кадр, p95 мс", "details_open"),):
             a, b = before[field]["p95_ms"], after[field]["p95_ms"]
             lines.append(f"| {label} | {a:.3f} | {b:.3f} | {b - a:+.3f} |")
+        mouse_before, mouse_after = before.get("qt_input_open"), after.get("qt_input_open")
+        if mouse_before and mouse_after:
+            a, b = mouse_before["p95_ms"], mouse_after["p95_ms"]
+            lines.append(f"| QTest release → первый кадр, p95 мс | {a:.3f} | {b:.3f} | {b - a:+.3f} |")
+        elif mouse_before:
+            lines.append(f"| Прежний QTest mouse release → первый кадр, p95 мс | {mouse_before['p95_ms']:.3f} | — | — |")
         lines.extend(["", "Пять повторных открытий; p95 рассчитан методом ближайшего ранга "
-                      "(при пяти наблюдениях это максимальное значение). Первое открытие вынесено отдельно.", "",
+                      "(при пяти наблюдениях это максимальное значение). Первое открытие вынесено отдельно. "
+                      "Новый Command открывается горячей клавишей: реальный RegisterHotKey измеряется отдельно "
+                      "в cockpit_windows.py. Его задержка не вычитается из старого измерения мыши.", "",
                       "| Состояние | CPU %, база → текущая | RSS peak MiB, база → текущая | Кадров, база → текущая |",
                       "| --- | ---: | ---: | ---: |"])
         for state, label in labels.items():
@@ -427,9 +472,10 @@ def summary(results, paired):
     lines.extend(["## Границы результатов", "",
                   "- Сравниваются прежние notification/Полёт и новые HUD/Command; объём интерфейса различается.",
                   "- IPC, сборщики и сеть отключены в измеряемом UI-процессе. Сборка синтетической проекции исключена из интервалов.",
-                  "- Для HUD подставлены наблюдения foreground и геометрии; штатные host.sync, layout и QML работают без подмены. "
-                  "Нативный фильтр мыши Windows проверяется отдельным тестом.",
+                  "- Для HUD подставлены наблюдения foreground, геометрии и успешная внешняя регистрация Ctrl+F10; "
+                  "штатные host.sync, layout и QML работают без подмены. RegisterHotKey и пассивный ввод Windows проверяются отдельным тестом.",
                   "- QTest доставляет мышь реальному элементу Qt. Это не физический ввод, не проверка Win32 SendInput и не измерение задержки устройства.",
+                  "- Для новой ревизии нет фиктивного mouse-entry или QTest-замены RegisterHotKey. Сопоставляется открытие через обработчик, CPU, RSS и перерисовки.",
                   "- Загрузка Python и импорт приложения не входят в cold panel. Запуск установленного EXE измеряется отдельно.",
                   "- Короткие интервалы не подтверждают пятиминутный бюджет CPU. GPU, FPS и frame time Elite Dangerous не измерены.",
                   "- Offscreen/software — только стенд Qt, не доказательство работы Windows compositor, DPI и фокуса в игре.", ""])
@@ -466,7 +512,9 @@ def main(args):
             paired[profile] = {
                 "baseline": baseline["source"], "current": current["source"],
                 "details_p95_delta_ms": round(current["details_open"]["p95_ms"] - baseline["details_open"]["p95_ms"], 3),
-                "qt_input_p95_delta_ms": round(current["qt_input_open"]["p95_ms"] - baseline["qt_input_open"]["p95_ms"], 3),
+                "qt_input_p95_delta_ms": (round(current["qt_input_open"]["p95_ms"] - baseline["qt_input_open"]["p95_ms"], 3)
+                                          if current.get("qt_input_open") and baseline.get("qt_input_open") else None),
+                "input_comparable": bool(current.get("qt_input_open") and baseline.get("qt_input_open")),
                 "states": {
                     state: {"cpu_machine_delta_percentage_points": round(
                                 current["cases"][state]["cpu_machine_percent"] - baseline["cases"][state]["cpu_machine_percent"], 4),
@@ -474,7 +522,7 @@ def main(args):
                     for state in baseline["cases"]
                 },
             }
-    (args.output / "comparison.json").write_text(json.dumps({"schema_version": 1, "paired": paired,
+    (args.output / "comparison.json").write_text(json.dumps({"schema_version": 2, "paired": paired,
         "results": results}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     (args.output / "summary.md").write_text(summary(results, paired), encoding="utf-8")
 

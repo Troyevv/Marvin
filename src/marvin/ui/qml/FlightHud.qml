@@ -13,6 +13,7 @@ Window {
     property real availableWidth:460
     property real availableHeight:400
     property real contentScale:1
+    property bool compact:false
     property real exposure:1
     property real factPulse:0
     readonly property string factKey:(record.semantic_key || record.id || "")+"/"+(instrument.value || "")+"/"+(instrument.tone || "")
@@ -27,11 +28,14 @@ Window {
     readonly property var record:flight.primary || ({})
     readonly property var instrument:record.instrument || ({})
     readonly property bool route:instrument.kind==="route"
-    width:Math.min(availableWidth,440*contentScale)
-    readonly property real requiredHeight:content.implicitHeight*contentScale
-    height:Math.min(availableHeight,requiredHeight)
+    readonly property bool showInstrument:!!flight.primary && !compact
+    width:Math.min(availableWidth,(showInstrument?440:indicator.implicitWidth)*contentScale)
+    readonly property real requiredHeight:(content.implicitHeight+6+indicator.implicitHeight)*contentScale
+    readonly property real minimumHeight:indicator.implicitHeight*contentScale
+    height:Math.min(availableHeight,showInstrument?requiredHeight:minimumHeight)
     Item {
-        id:content;width:hud.width/hud.contentScale
+        id:content;width:Math.min(hud.availableWidth/hud.contentScale,440)
+        visible:hud.showInstrument
         implicitHeight:body.implicitHeight+32
         height:implicitHeight;scale:hud.contentScale;transformOrigin:Item.TopLeft
         FlightFrame { anchors.fill:parent;cut:15;prominent:true;ink:FlightTheme.tone(hud.instrument.tone) }
@@ -80,5 +84,13 @@ Window {
         }
         Component { id:routeMap;FlightRoute { nodes:hud.instrument.nodes || [];compact:true;mode:(hud.flight.route || {}).map_mode || "schematic";current:hud.flight.status==="current" } }
         Component { id:otherDial;GameplayDial { instrument:hud.instrument;ink:FlightTheme.tone(hud.instrument.tone);current:hud.record.current } }
+    }
+    FlightIndicator {
+        id:indicator
+        width:Math.min(hud.width/hud.contentScale,implicitWidth);height:implicitHeight
+        x:hud.width-width*hud.contentScale
+        y:hud.showInstrument?(content.implicitHeight+6)*hud.contentScale:0
+        scale:hud.contentScale;transformOrigin:Item.TopLeft
+        opacity:.75+.25*hud.exposure
     }
 }

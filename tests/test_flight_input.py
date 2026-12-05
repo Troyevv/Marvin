@@ -1,21 +1,41 @@
-"""Deterministic input ownership/queue tests; real Win32 evidence is cockpit_windows.
+"""Hotkey registration and owned-window handoff contracts.
 
-The API boundary is stubbed, never a game or production input source. These tests
-exercise admission generations, paired edges and close acknowledgements without
-claiming to verify Windows asynchronous key-state or native delivery semantics.
+Win32 calls are stubbed here; cockpit_windows validates actual RegisterHotKey,
+message delivery, focus and physical input on the Windows runner.
 """
 
 import ctypes
 from ctypes import wintypes
-from dataclasses import replace
 import importlib.util
 from pathlib import Path
 import sys
 from types import SimpleNamespace
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
-from PySide6.QtCore import QAbstractNativeEventFilter
+from marvin.ui.flight_hotkey import chord_keys, normalize_hotkey, parse_hotkey
+
+
+class Timer:
+    def __init__(self, parent):
+        self.active = False
+        self.timeout = MagicMock()
+
+    def setInterval(self, value):
+        self.interval = value
+
+    def isActive(self):
+        return self.active
+
+    def start(self):
+        self.active = True
+
+    def stop(self):
+        self.active = False
+
+    @staticmethod
+    def singleShot(delay, callback):
+        callback()
 
 
 class Window:
@@ -25,35 +45,36 @@ class Window:
     def winId(self):
         return self.hwnd
 
-    def width(self):
-        return 100
-
-    def property(self, key):
-        return 1.0
-
-    def setVisible(self, value):
-        self.visible = value
-
-    def hide(self):
-        self.visible = False
-
     def isVisible(self):
         return self.visible
+
+
+class HotkeySpellingTests(unittest.TestCase):
+    def test_portable_aliases_share_one_windows_registration(self):
+        self.assertEqual(normalize_hotkey("shift+alt+control+return"), "Ctrl+Alt+Shift+Enter")
+        self.assertEqual(normalize_hotkey("Ctrl+PgUp"), "Ctrl+PageUp")
+        self.assertEqual(normalize_hotkey("Alt+Ins"), "Alt+Insert")
+        self.assertEqual(normalize_hotkey("Ctrl+Backtab"), "Ctrl+Shift+Tab")
+        self.assertEqual(parse_hotkey("Ctrl+F10"), (2, 0x79, "Ctrl+F10"))
+        self.assertEqual(chord_keys(3, 0x79), (0x79, 0x11, 0x12))
+
+    def test_invalid_and_reserved_keys_have_specific_reasons(self):
+        for value, reason in (("", "Ctrl"), ("F10", "Ctrl"), ("Ctrl+F12", "отладчика"),
+                              ("Win+F10", "Windows"), ("Ctrl+Escape", "Escape"),
+                              ("Ctrl+Ctrl+F10", "один раз"), ("Ctrl++", "Используйте")):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ValueError, reason):
+                    normalize_hotkey(value)
 
 
 class FlightInputTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.gui, cls.api = MagicMock(), MagicMock()
-        cls.wc = SimpleNamespace(WM_TIMER=0x113, WM_LBUTTONDOWN=0x201,
-                                 WM_LBUTTONUP=0x202, WM_MOUSEMOVE=0x200,
-                                 WM_LBUTTONDBLCLK=0x203, WM_MOUSEACTIVATE=0x21,
-                                 MA_NOACTIVATE=3, WM_MOUSELEAVE=0x2A3, VK_LBUTTON=1)
-        stubs = {"win32api": cls.api, "win32gui": cls.gui, "win32con": cls.wc,
+        stubs = {"win32api": cls.api, "win32gui": cls.gui,
+                 "win32con": SimpleNamespace(VK_LBUTTON=1),
                  "win32process": MagicMock(), "pywintypes": SimpleNamespace(error=OSError)}
-        # Use a private import name so later real Windows tests cannot inherit
-        # this module's API stubs through sys.modules.
-        name = "marvin.ui._flight_input_contract"
+        name = "marvin.ui._flight_hotkey_contract"
         path = Path(__file__).parents[1] / "src/marvin/ui/flight_windows.py"
         spec = importlib.util.spec_from_file_location(name, path)
         cls.module = importlib.util.module_from_spec(spec)
@@ -63,273 +84,253 @@ class FlightInputTests(unittest.TestCase):
     def setUp(self):
         self.gui.reset_mock()
         self.api.reset_mock()
-        self.gui.GetForegroundWindow.return_value = 22
-        self.gui.WindowFromPoint.return_value = 11
-        self.gui.IsWindowVisible.return_value = True
-        self.gui.GetWindowRect.return_value = (100, 100, 200, 150)
-        self.gui.GetCursorPos.return_value = (150, 125)
-        self.api.GetAsyncKeyState.return_value = 0
-        self.api.GetSystemMetrics.return_value = 4
-        self.user32, self.kernel32 = MagicMock(), MagicMock()
-        self.user32.SetWindowsHookExW.return_value = 88
-        self.user32.CallNextHookEx.return_value = 9
-        self.user32.GetDoubleClickTime.return_value = 500
-        self.user32.SetTimer.return_value = 1
+        self.held, self.foreground = set(), 22
+        self.api.GetAsyncKeyState.side_effect = lambda key: 0x8000 if key in self.held else 0
+        self.gui.GetForegroundWindow.side_effect = lambda: self.foreground
+        self.user32 = MagicMock()
+        self.user32.RegisterHotKey.return_value = True
+        self.user32.UnregisterHotKey.return_value = True
+        self.user32.SetWinEventHook.return_value = 77
         for item in (
-            patch.object(ctypes, "WinDLL", side_effect=lambda name, **kw: self.user32 if name == "user32" else self.kernel32, create=True),
+            patch.object(ctypes, "WinDLL", return_value=self.user32, create=True),
             patch.object(ctypes, "WINFUNCTYPE", ctypes.CFUNCTYPE, create=True),
-            patch.object(ctypes, "get_last_error", return_value=5, create=True),
+            patch.object(ctypes, "get_last_error", return_value=1409, create=True),
+            patch.object(self.module, "QTimer", Timer),
         ):
             item.start()
             self.addCleanup(item.stop)
-        self.guard = self.module.MouseGuard(77)
-        self.guard.thread_id = 42
-        self.offer = self.module.EntryOffer(11, (100, 100, 200, 150), 7,
-                                           ("scope", "session", "revision", "navigation"),
-                                           (22, 222, 333), ("layout",), 1, 33)
+        self.context = ("game", (22, 222, 333), ("scope", "session"))
+        self.host = SimpleNamespace(
+            command=Window(33), state=SimpleNamespace(scope=("scope", "session")),
+            panel=SimpleNamespace(app=MagicMock(), flightHotkeyCapturing=False,
+                                  captureRegisteredFlightHotkey=MagicMock()),
+            toggle_context=MagicMock(side_effect=lambda: self.context if self.foreground in (22, 33) else None),
+            toggle=MagicMock(), complete_close=MagicMock(), sync=MagicMock(), close_intent=object(),
+        )
+        self.native = self.module.FlightNative(self.host)
 
-    def mouse(self, kind, point=(150, 125)):
-        value = wintypes.POINT(*point)
-        return self.guard._mouse(0, kind, ctypes.addressof(value))
+    def configure(self, value="Ctrl+F10"):
+        self.assertEqual(self.native.configure_hotkey(value), "")
+        self.native.poll()  # Release the configuration quarantine when no key is held.
+        return self.native.identifier
 
-    def events(self):
-        values = []
-        while not self.guard.events.empty():
-            values.append(self.guard.events.get())
-        return values
-
-    def admit(self):
-        self.guard.submit("offer", self.offer)
-        self.guard._commands()
-        self.events()
-
-    def bridge(self):
-        native = self.module.FlightNative.__new__(self.module.FlightNative)
-        QAbstractNativeEventFilter.__init__(native)
-        host = SimpleNamespace(entry=Window(11), command=Window(33),
-                               target=SimpleNamespace(identity=self.offer.game, hwnd=22),
-                               layout_key=self.offer.layout,
-                               state=SimpleNamespace(target=lambda: self.offer.target),
-                               complete_close=MagicMock(), sync=MagicMock())
-        native.host, native.guard = host, self.guard
-        native.entry, native.command, native.dispatch = 11, 33, 77
-        native.offer, native.admission = None, 0
-        native.active_gesture = native.dispatching_gesture = None
-        native.pending_close, native.close_sequence = None, 0
-        native.last_command_release, native.last_command_point = 0.0, None
-        native.draining = False
-        return native
-
-    def fence(self, native, *, keyboard=False):
-        self.gui.GetForegroundWindow.return_value = 33
-        self.gui.WindowFromPoint.return_value = 33
-        native.last_command_point = (150, 125)
-        native.last_command_release = self.module.time.monotonic()
-        native.closing_fence(keyboard=keyboard)
-        self.guard._commands()
-
-    def window_up(self, native):
+    def message(self, message, *, hwnd=33, wparam=0, lparam=0):
         event = wintypes.MSG()
-        event.hWnd, event.message = 33, self.wc.WM_LBUTTONUP
-        self.assertEqual(native.nativeEventFilter(b"windows_generic_MSG", ctypes.addressof(event)), (False, 0))
-        self.guard._commands()
-        native.drain()
+        event.hWnd, event.message = hwnd, message
+        event.wParam, event.lParam = wparam, lparam
+        return self.native.nativeEventFilter(b"windows_generic_MSG", ctypes.addressof(event))
 
-    def test_fast_pair_is_owned_and_queued_in_original_target_order(self):
-        self.admit()
-        self.assertEqual(self.mouse(self.wc.WM_LBUTTONDOWN), 1)
-        self.assertEqual(self.mouse(self.wc.WM_LBUTTONUP), 1)
-        self.assertEqual(self.events(), [("begin", 1, self.offer), ("end", 1, self.offer, True)])
-        self.assertFalse(self.guard.physical_down)
-        self.assertIsNone(self.guard.gesture)
-        self.user32.CallNextHookEx.assert_not_called()
+    def hotkey(self, identifier=None, *, modifiers=None, key=None):
+        return self.message(0x0312, hwnd=0,
+                            wparam=self.native.identifier if identifier is None else identifier,
+                            lparam=(self.native.modifiers if modifiers is None else modifiers)
+                            | ((self.native.key if key is None else key) << 16))
 
-    def test_outside_and_cut_corner_releases_cancel_but_stay_owned(self):
-        for point in ((150, 175), (101, 101)):
-            with self.subTest(point=point):
-                self.admit()
-                self.assertEqual(self.mouse(self.wc.WM_LBUTTONDOWN), 1)
-                self.assertEqual(self.mouse(self.wc.WM_LBUTTONUP, point), 1)
-                self.assertEqual(self.events()[-1][3], False)
-                self.assertIsNone(self.guard.tail)
+    def command(self):
+        self.foreground = 33
+        self.host.command.visible = True
+        self.context = ("command", 33, self.host.state.scope)
 
-    def test_foreign_pair_crossing_entry_is_passed_without_adopting_its_up(self):
-        self.admit()
-        self.assertEqual(self.mouse(self.wc.WM_LBUTTONDOWN, (20, 20)), 9)
-        self.assertEqual(self.mouse(self.wc.WM_LBUTTONUP), 9)
-        self.assertEqual(self.events(), [])
-        self.assertIsNone(self.guard.gesture)
+    def test_registration_is_transactional_and_uses_norepeat(self):
+        previous = self.configure()
+        self.user32.reset_mock()
+        self.user32.RegisterHotKey.return_value = False
+        error = self.native.configure_hotkey("Alt+F8")
+        self.assertIn("занято", error)
+        self.assertEqual(self.native.identifier, previous)
+        self.assertEqual(self.native.active_hotkey, "Ctrl+F10")
+        self.user32.UnregisterHotKey.assert_not_called()
+        self.user32.RegisterHotKey.assert_called_once_with(None, previous + 1, 0x4001, 0x77)
 
-    def test_foreign_foreground_revokes_tail_and_cannot_start_old_visible_entry(self):
-        self.admit()
-        self.mouse(self.wc.WM_LBUTTONDOWN)
-        self.mouse(self.wc.WM_LBUTTONUP)
-        self.events()
-        self.gui.GetForegroundWindow.return_value = 99
-        self.assertEqual(self.mouse(self.wc.WM_LBUTTONDOWN), 9)
-        self.assertEqual(self.mouse(self.wc.WM_LBUTTONUP), 9)
-        self.assertIsNone(self.guard.tail)
-        self.assertEqual(self.events(), [])
+    def test_success_registers_new_before_releasing_old_and_ignores_old_id(self):
+        previous = self.configure()
+        self.user32.reset_mock()
+        self.configure("Alt+F8")
+        self.assertEqual(self.user32.mock_calls[:2], [call.RegisterHotKey(None, previous + 1, 0x4001, 0x77),
+                                                    call.UnregisterHotKey(None, previous)])
+        self.assertEqual(self.hotkey(previous, modifiers=2, key=0x79), (False, 0))
+        self.assertIsNone(self.native.pending_toggle)
+        self.assertEqual(self.hotkey(), (True, 0))
+        self.native.poll()
+        self.host.toggle.assert_called_once_with(expected=self.context)
 
-    def test_revoke_cancels_intent_but_preserves_owned_release_until_unhook(self):
-        self.admit()
-        self.mouse(self.wc.WM_LBUTTONDOWN)
-        self.guard.submit("cancel", None)
-        self.guard.submit("offer", None)
-        self.guard._commands()
-        self.assertTrue(self.guard.handle)
-        self.assertTrue(self.guard.gesture["cancelled"])
-        self.assertEqual(self.mouse(self.wc.WM_LBUTTONUP), 1)
-        self.assertEqual(self.events()[-1], ("end", 1, self.offer, False))
-        self.guard._commands()  # Maintenance wake, with no queued command.
-        self.assertIsNone(self.guard.handle)
+    def test_same_assignment_is_noop_and_failed_startup_has_no_fallback(self):
+        previous = self.configure()
+        self.user32.reset_mock()
+        self.configure("control+f10")
+        self.assertEqual(self.native.identifier, previous)
+        self.user32.RegisterHotKey.assert_not_called()
+        self.user32.UnregisterHotKey.assert_not_called()
+        self.native.close()
+        self.native = self.module.FlightNative(self.host)
+        self.user32.RegisterHotKey.return_value = False
+        self.assertIn("занято", self.native.configure_hotkey("Alt+F8"))
+        self.assertEqual(self.native.active_hotkey, "")
+        self.assertIsNone(self.native.identifier)
 
-    def test_revision_change_cannot_open_new_fact_from_old_press(self):
-        self.admit()
-        self.mouse(self.wc.WM_LBUTTONDOWN)
-        self.guard.submit("offer", replace(self.offer, target=("new",), generation=2))
-        self.guard._commands()
-        self.assertEqual(self.mouse(self.wc.WM_LBUTTONUP), 1)
-        self.assertEqual(self.events()[-1], ("end", 1, self.offer, False))
+    def test_failed_old_unregister_rolls_back_candidate(self):
+        previous = self.configure()
+        self.user32.reset_mock()
+        self.user32.UnregisterHotKey.side_effect = [False, True]
+        error = self.native.configure_hotkey("Alt+F8")
+        self.assertIn("Предыдущее", error)
+        self.assertEqual(self.native.identifier, previous)
+        self.assertEqual(self.native.active_hotkey, "Ctrl+F10")
+        self.assertEqual(self.user32.UnregisterHotKey.call_args_list,
+                         [call(None, previous), call(None, previous + 1)])
 
-    def test_revoke_reoffer_aba_needs_its_own_admission_ack(self):
-        native = self.bridge()
-        native.present_entry(True)
-        self.guard._commands()
-        native.present_entry(True)
-        self.assertTrue(native.host.entry.isVisible())
-        previous = self.guard.ready_offer
-        native.hide_entry()
-        native.present_entry(True)
-        self.assertFalse(native.host.entry.isVisible())
-        self.assertNotEqual(native.offer.generation, previous.generation)
-        self.guard._commands()
-        native.present_entry(True)
-        self.assertTrue(native.host.entry.isVisible())
+    def test_hold_and_repeat_yield_one_toggle_only_after_all_keys_release(self):
+        self.configure()
+        self.held.update((0x11, 0x79))
+        for _ in range(4):
+            self.hotkey()
+            self.native.poll()
+        self.host.toggle.assert_not_called()
+        self.held.remove(0x79)
+        self.native.poll()
+        self.host.toggle.assert_not_called()
+        self.held.clear()
+        self.native.poll()
+        self.native.poll()
+        self.host.toggle.assert_called_once_with(expected=self.context)
+        self.assertFalse(self.native.timer.isActive())
 
-    def test_failed_hook_cannot_admit_entry(self):
-        native = self.bridge()
-        self.user32.SetWindowsHookExW.return_value = 0
-        native.present_entry(True)
-        self.guard._commands()
-        native.present_entry(True)
-        self.assertFalse(native.host.entry.isVisible())
+    def test_fast_complete_chord_is_not_lost_before_gui_delivery(self):
+        self.configure()
+        self.hotkey()
+        self.native.poll()
+        self.host.toggle.assert_called_once_with(expected=self.context)
 
-    def test_foreign_down_during_hook_install_does_not_admit_new_hit_zone(self):
-        native = self.bridge()
-        def install(*args):
-            self.api.GetAsyncKeyState.return_value = 0x8000
-            return 88
-        self.user32.SetWindowsHookExW.side_effect = install
-        native.present_entry(True)
-        self.guard._commands()
-        native.present_entry(True)
-        self.assertTrue(self.guard.handle)
-        self.assertFalse(native.host.entry.isVisible())
-        self.assertIsNone(self.guard.gesture)
+    def test_game_mouse_pair_finishes_before_opening(self):
+        self.configure()
+        self.held.update((1, 0x11, 0x79))
+        self.hotkey()
+        self.held.difference_update((0x11, 0x79))
+        self.native.poll()
+        self.host.toggle.assert_not_called()
+        self.held.clear()
+        self.native.poll()
+        self.host.toggle.assert_called_once_with(expected=self.context)
 
-    def test_close_waits_for_window_owned_up_even_after_tail_expiry(self):
-        native = self.bridge()
-        self.api.GetAsyncKeyState.return_value = 0x8000
-        self.fence(native)
-        native.drain()
-        native.host.complete_close.assert_not_called()
-        self.assertTrue(self.guard.closing_wait)
-        self.guard.tail = (self.guard.tail[0], 0, *self.guard.tail[2:])
-        self.guard._expire()
-        self.assertTrue(self.guard.handle, "Pending close lost protection on tail expiry")
-        self.assertEqual(self.mouse(self.wc.WM_LBUTTONUP), 9)
-        self.guard.notify("fence_ready", native.pending_close, True)
-        native.drain()
-        native.host.complete_close.assert_not_called()
-        self.window_up(native)
-        native.host.complete_close.assert_called_once()
+    def test_foreign_foreground_does_not_start_pending_toggle(self):
+        self.configure()
+        self.foreground = 99
+        self.hotkey()
+        self.native.poll()
+        self.assertIsNone(self.native.pending_toggle)
+        self.host.toggle.assert_not_called()
+        self.assertFalse(self.native.timer.isActive())
 
-    def test_newer_foreign_down_invalidates_queued_close_ack(self):
-        native = self.bridge()
-        self.fence(native)
-        self.gui.WindowFromPoint.return_value = 99
-        self.gui.GetForegroundWindow.return_value = 99
-        self.assertEqual(self.mouse(self.wc.WM_LBUTTONDOWN), 9)
-        native.drain()
-        native.host.complete_close.assert_not_called()
-        self.assertEqual(self.mouse(self.wc.WM_LBUTTONUP), 9)
-        native.cancel_close()
-        self.guard._commands()
-        self.assertIsNone(self.guard.closing)
+    def test_alt_tab_or_scope_change_cancels_pending_release_action(self):
+        self.configure()
+        for change in ("foreground", "scope"):
+            with self.subTest(change=change):
+                self.foreground, self.host.state.scope = 22, ("scope", "session")
+                self.held.update((0x11, 0x79))
+                self.hotkey()
+                if change == "foreground":
+                    self.foreground = 99
+                else:
+                    self.host.state.scope = ("other", "session")
+                self.native.poll()
+                self.foreground, self.host.state.scope = 22, ("scope", "session")
+                self.held.clear()
+                self.native.poll()
+                self.host.toggle.assert_not_called()
+                self.assertFalse(self.native.timer.isActive())
 
-    def test_new_command_down_during_close_is_owned_through_hidden_release(self):
-        native = self.bridge()
-        self.fence(native)
-        self.assertEqual(self.mouse(self.wc.WM_LBUTTONDOWN, (250, 250)), 1)
-        native.drain()
-        native.host.complete_close.assert_called_once()
-        self.guard._commands()
-        self.gui.WindowFromPoint.return_value = 22
-        self.gui.GetForegroundWindow.return_value = 22
-        self.assertEqual(self.mouse(self.wc.WM_LBUTTONUP, (250, 250)), 1)
+    def test_capture_current_hotkey_never_toggles_command(self):
+        self.configure()
+        self.host.panel.flightHotkeyCapturing = True
+        self.held.update((0x11, 0x79))
+        self.hotkey()
+        self.host.panel.captureRegisteredFlightHotkey.assert_called_once_with("Ctrl+F10")
+        self.host.panel.flightHotkeyCapturing = False
+        self.hotkey()
+        self.native.poll()
+        self.host.toggle.assert_not_called()
+        self.held.clear()
+        self.native.poll()
+        self.assertFalse(self.native.timer.isActive())
 
-    def test_layout_cancel_during_completed_close_preserves_finite_fence(self):
-        native = self.bridge()
-        native.host.complete_close.side_effect = native.cancel
-        self.fence(native)
-        native.drain()
-        self.guard._commands()
-        self.assertIsNone(self.guard.closing)
-        self.assertEqual(self.guard.tail[2], -1)
-        self.assertTrue(self.guard.handle)
+    def test_configuration_held_keys_cannot_activate_the_new_assignment(self):
+        self.held.update((0x12, 0x77))
+        self.configure("Alt+F8")
+        self.hotkey()
+        self.native.poll()
+        self.host.toggle.assert_not_called()
+        self.held.clear()
+        self.native.poll()
+        self.hotkey()
+        self.native.poll()
+        self.host.toggle.assert_called_once()
 
-    def test_context_revoke_during_close_discards_fence_and_continuation(self):
-        native = self.bridge()
-        native.host.complete_close.side_effect = lambda: native.cancel(context=True)
-        self.fence(native)
-        native.drain()
-        self.guard._commands()
-        self.assertIsNone(self.guard.tail)
-        self.assertIsNone(self.guard.closing)
-        self.assertIsNone(self.guard.handle)
+    def test_close_waits_for_real_command_up_after_physical_release(self):
+        self.configure()
+        self.command()
+        self.held.add(1)
+        self.assertEqual(self.message(0x201), (False, 0))
+        self.native.request_close()
+        self.held.clear()  # Native WM_UP is still in the normal window queue.
+        self.native.poll()
+        self.host.complete_close.assert_not_called()
+        self.assertEqual(self.message(0x202), (False, 0))
+        self.native.poll()
+        self.host.complete_close.assert_called_once()
 
-    def test_main_handoff_retains_only_completed_close_tail_until_disable(self):
-        native = self.bridge()
-        self.fence(native)
-        native.drain()
-        self.guard._commands()
-        self.gui.GetForegroundWindow.return_value = 77
-        native.cancel(context=True, preserve_close=True)
-        self.guard._commands()
-        self.assertEqual(self.guard.tail[2], -1)
-        native.cancel(context=True)
-        self.guard._commands()
-        self.assertIsNone(self.guard.tail)
-        self.assertIsNone(self.guard.handle)
+    def test_escape_close_waits_for_command_keyboard_and_mouse_release(self):
+        self.configure()
+        self.command()
+        self.held.update((1, 0x1B))
+        self.message(0x201)
+        self.message(0x100, wparam=0x1B)
+        self.native.request_close(keyboard=True)
+        self.held.remove(1)
+        self.message(0x202)
+        self.native.poll()
+        self.host.complete_close.assert_not_called()
+        self.held.clear()
+        self.message(0x101, wparam=0x1B)
+        self.native.poll()
+        self.host.complete_close.assert_called_once()
+        self.assertFalse(self.native.timer.isActive())
 
-    def test_escape_held_barrier_has_no_post_close_hit_zone(self):
-        native = self.bridge()
-        self.api.GetAsyncKeyState.return_value = 0x8000
-        self.fence(native, keyboard=True)
-        native.drain()
-        native.host.complete_close.assert_not_called()
-        self.assertIsNone(self.guard.tail)
-        self.assertEqual(self.mouse(self.wc.WM_LBUTTONUP), 9)
-        self.window_up(native)
-        native.host.complete_close.assert_called_once()
-        self.guard._commands()
-        self.assertIsNone(self.guard.handle)
-        self.assertIsNone(self.guard.tail)
+    def test_capture_cancel_does_not_restore_while_physical_button_is_held(self):
+        self.configure()
+        self.command()
+        self.held.add(1)
+        self.message(0x201)
+        self.native.request_close()
+        self.message(0x215)
+        self.native.poll()
+        self.host.complete_close.assert_not_called()
+        self.held.clear()
+        self.native.poll()
+        self.host.complete_close.assert_called_once()
 
-    def test_disable_revokes_inactive_tail_but_keeps_already_owned_second_up(self):
-        self.admit()
-        self.mouse(self.wc.WM_LBUTTONDOWN)
-        self.mouse(self.wc.WM_LBUTTONUP)
-        self.assertEqual(self.mouse(self.wc.WM_LBUTTONDOWN), 1)
-        self.guard.submit("cancel", None)
-        self.guard.submit("offer", None)
-        self.guard._commands()
-        self.assertIsNone(self.guard.tail)
-        self.assertTrue(self.guard.handle)
-        self.assertEqual(self.mouse(self.wc.WM_LBUTTONUP), 1)
-        self.guard._commands()
-        self.assertIsNone(self.guard.handle)
+    def test_foreign_focus_cancels_close_and_does_not_restore(self):
+        self.configure()
+        self.command()
+        self.message(0x201)
+        self.native.request_close()
+        self.foreground = 99
+        self.native.foreground_changed()
+        self.assertIsNone(self.host.close_intent)
+        self.assertFalse(self.native.waiting_close)
+        self.host.complete_close.assert_not_called()
+        self.assertFalse(self.native.timer.isActive())
+
+    def test_idle_and_disposal_have_no_mouse_hook_thread_or_poll(self):
+        self.configure()
+        self.assertFalse(hasattr(self.module, "MouseGuard"))
+        self.user32.SetWindowsHookExW.assert_not_called()
+        self.assertFalse(self.native.timer.isActive())
+        identifier = self.native.identifier
+        self.hotkey()
+        self.native.close()
+        self.user32.UnregisterHotKey.assert_called_with(None, identifier)
+        self.assertFalse(self.native.timer.isActive())
+        self.assertIsNone(self.native.pending_toggle)
 
 
 if __name__ == "__main__":
