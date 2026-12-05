@@ -430,6 +430,7 @@ def main():
                 control.write_text("restart-package")
                 wait("explicit restart consent", lambda: not control.exists(), 45)
             last_phase = None
+            (lab / "desktop-available").unlink(missing_ok=True)
             def completed():
                 nonlocal last_phase
                 if (lab / "profile-gap").exists() and not (lab / "profile-gap-continue").exists():
@@ -470,7 +471,12 @@ def main():
                 if not receipt.is_file():
                     return False
                 panel = tx.read(receipt)
-                return panel["pid"] == current["ui_pid"] and panel["version"] == expected and panel["state"] == "visible"
+                if panel["pid"] != current["ui_pid"] or panel["version"] != expected:
+                    return False
+                if panel["state"] == "deferred" and not (lab / "desktop-available").exists():
+                    print("Installed panel deferred on secondary logon; resuming the desktop", flush=True)
+                    (lab / "desktop-available").touch()
+                return panel["state"] == "visible"
             wait("original profile returned with visible panel " + expected, automatically_visible, 90)
             if candidate != stable:
                 assert populated_index() == observed
@@ -547,7 +553,8 @@ def main():
             pass
         ipc.request(dev, "shutdown")
         dev_runtime.wait(timeout=30)
-        for p in (tx.WORK / "error.json", tx.JOURNAL, tx.WORK / "result.json", tx.PROFILE / "runtime.log", tx.DATA / "launcher.log"):
+        for p in (tx.WORK / "error.json", tx.JOURNAL, tx.WORK / "result.json", tx.WORK / "panel-return.json",
+                  tx.PROFILE / "runtime.log", tx.DATA / "launcher.log"):
             if p.exists():
                 shutil.copy(p, evidence)
                 print(p.name, p.read_text(encoding="utf-8", errors="replace")[-3500:], flush=True)

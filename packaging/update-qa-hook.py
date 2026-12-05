@@ -9,11 +9,16 @@ from pathlib import Path
 def attach():
     import httpx
     from marvin.updates import feed, service
+    from marvin.ui import panel
     from marvin.ui.panel import RuntimePanel
     from PySide6.QtCore import QPointF, QTimer
 
     lab = Path(os.environ["MARVIN_QA_RELEASES"]) / "control"
     evidence = Path(os.environ["MARVIN_QA_EVIDENCE"])
+    # A secondary CI logon can remain in Windows' "user not present" state.
+    # After the real panel defers, the driver simulates the user returning.
+    shell_busy = panel.defer_update_panel
+    panel.defer_update_panel = lambda: not (lab / "desktop-available").exists() and shell_busy()
     class Body(httpx.SyncByteStream):
         def __init__(self, path):
             self.path = path
