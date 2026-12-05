@@ -134,8 +134,11 @@ def exercise(profile, directory):
         panel = RuntimePanel(Mock(), LocalAccess(), path, Mock(), Mock(), "")
         stack.callback(panel.close)
 
-        def local(op, fields, callback, **kwargs):
+        def local(op, fields, callback=None, **kwargs):
             if op == "dot_panel":
+                if fields["action"] == "briefing_displayed":
+                    service.briefing_displayed(fields["key"])
+                    return
                 if fields["action"] == "seen":
                     service.seen(fields["key"])
                 callback(service.local_snapshot() | {"enabled": True})

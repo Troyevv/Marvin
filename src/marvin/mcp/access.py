@@ -117,6 +117,11 @@ class LocalAccess:
         with self.lock:
             self.configure({g for g, flag in self.permanent.items() if flag.value})
 
+    def has_saved_grants(self, module):
+        with self.lock:
+            return any(self.permanent[grant].value for grant, owner in self.catalog.owners.items()
+                       if owner == module)
+
     def enabled(self, module):
         return module in self.modules and bool(self.modules[module].value)
 

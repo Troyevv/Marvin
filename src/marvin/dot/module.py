@@ -4,7 +4,7 @@ import asyncio
 from marvin.core.modules import Module
 from .descriptor import DESCRIPTOR
 from .events import Requests
-from .monitor import monitor
+from .monitor import LocalMonitor
 from .service import Service
 
 class DotModule(Module):
@@ -18,12 +18,12 @@ class DotModule(Module):
         self.store = store
         self.drain = None
         self.registry = None
-        self.monitor = self.requests = self.worker = self.generation = None
+        self.local_monitor = self.requests = self.event_worker = self.generation = None
 
     async def start(self):
         if self.store is None:
             raise ValueError("storage_unavailable")
-        if self.monitor and self.worker is None:
+        if self.requests and self.event_worker is None:
             self.stopping = asyncio.Event()
             engine = self.requests.proactive
             if self.registry is not None:
@@ -31,26 +31,34 @@ class DotModule(Module):
                 self.registry.discovery_view = engine.discoveries
             engine.delegation.recover()
             self.event_worker = asyncio.create_task(engine.run(self.stopping, self.drain))
-            self.worker = asyncio.create_task(self.monitor(self.stopping))
             self.generation = asyncio.create_task(self.requests.briefings.run(
                 lambda: self.state == "running", self.stopping))
         await super().start()
+        if self.local_monitor:
+            self.local_monitor.wake.set()
 
     async def stop(self):
         if self.registry is not None:
             self.registry.observation_receiver = None
             self.registry.discovery_view = None
-        if self.worker is not None:
+        if self.event_worker is not None:
             self.stopping.set()
             self.requests.briefings.wake.set()
             self.requests.proactive.wake.set()
-            await asyncio.gather(self.worker, self.generation, self.event_worker)
-            self.worker = self.generation = None
+            await asyncio.gather(self.generation, self.event_worker)
+            self.event_worker = self.generation = None
         if self.requests:
             await self.requests.close()
         await super().stop()
+        if self.local_monitor:
+            self.local_monitor.wake.set()
 
-
+    async def suspend(self):
+        try:
+            if self.requests:
+                self.requests.suspend()
+        finally:
+            await self.stop()
 
     def wrap_mcp(self, app, gateway):
         if not self.requests:
@@ -99,5 +107,5 @@ def build(context):
                     pass
             module.drain = drain
             context.jobs.observation_committed = engine.signal
-        module.monitor = lambda stopping: monitor(module.service, context.registry, stopping)
+        module.local_monitor = LocalMonitor(module.service, context.registry)
     return module

@@ -54,6 +54,10 @@ class Module:
     async def stop(self):
         self.state = "stopped"
 
+    async def suspend(self):
+        """Local operator stopped execution. Process shutdown uses stop() directly."""
+        await self.stop()
+
     def health(self):
         return {
             "name": self.manifest.name,
@@ -62,6 +66,7 @@ class Module:
             "dependencies": self.manifest.dependencies,
             "tools": self.manifest.tools,
             "builtin": self.manifest.builtin,
+            "preserve_grants_on_disable": self.manifest.preserve_grants_on_disable,
             "ui": self.manifest.ui,
             "capabilities": self.manifest.capabilities,
             "settings": self.settings,
@@ -230,7 +235,7 @@ class Registry:
             module = self.modules[name]
             if not running:
                 self.paused.add(name)
-            result = await self.change(name, running)
+            result = await self.change(name, running, suspend=not running)
             if running and module.state == "running":
                 self.paused.discard(name)
             return result
@@ -246,22 +251,23 @@ class Registry:
             )
             audit(db, "module.enabled" if running else "module.disabled", name)
 
+        revoke_on_disable = not self.modules[name].manifest.preserve_grants_on_disable
         if not running:
-            result = await self.change(name, False)
+            result = await self.change(name, False, suspend=True)
             try:
-                if self.access:
+                if self.access and revoke_on_disable:
                     await asyncio.to_thread(self.access.revoke_policy, name)
             finally:
                 await asyncio.to_thread(self.core.run, save)
             return result
-        if self.access and (await asyncio.to_thread(self.settings)).get(name) == 0:
+        if self.access and revoke_on_disable and (await asyncio.to_thread(self.settings)).get(name) == 0:
             # A previous stop may have persisted the disabled state while the
             # separate grant file was read-only. Clear it before reactivation.
             await asyncio.to_thread(self.access.revoke_policy, name)
         await asyncio.to_thread(self.core.run, save)
         return await self.change(name, True)
 
-    async def change(self, name, running):
+    async def change(self, name, running, *, suspend=False):
         module = self.modules[name]
         if self.access and name in self.access.modules and not running:
             self.access.module(name, False)
@@ -271,7 +277,12 @@ class Registry:
             if running and any(dep != "core" and (dep not in self.modules or self.modules[dep].state != "running")
                                for dep in module.manifest.dependencies):
                 raise ValueError("dependency_unavailable")
-            await (module.start() if running else module.stop())
+            if running:
+                await module.start()
+            elif suspend:
+                await module.suspend()
+            else:
+                await module.stop()
         except Exception as exc:  # noqa: BLE001 - isolate built-in module failures
             if running:
                 try:

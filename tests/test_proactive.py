@@ -123,7 +123,7 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
             )
         )
         await asyncio.sleep(0)
-        self.engine.approve(url)
+        self.engine.approve(url, self.engine.describe().get("proposal_token"))
         await subscription
         self.engine.configure(
             dict(
@@ -239,7 +239,7 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
         async with asyncio.timeout(2):
             while self.requests.pending_url != url:
                 await asyncio.sleep(.01)
-        self.requests.approve(url)
+        self.requests.approve(url, self.requests.describe().get("proposal_token"))
         await registering
         first, retry = await asyncio.gather(
             *(self.requests.submit(CONNECTION_PROMPT,initiative_setup=True) for _ in range(2))
@@ -313,6 +313,76 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
         self.engine.configure({"categories": []})
         self.assertRaises(ValueError, self.engine.investigate, c)
         self.assertFalse(self.engine.visible_categories())
+
+    async def test_initiative_receipts_preserve_message_before_http_confirmation(self):
+        from dot_receipt_peer import DelayedReceiver
+
+        await self.subscribe()
+        receiver = DelayedReceiver()
+        self.engine.sender = receiver
+        receipt = self.sink(self.observation())
+        stop = asyncio.Event()
+        worker = asyncio.create_task(self.engine.run(stop, None))
+        try:
+            data = await asyncio.wait_for(receiver.event, 3)
+            correlation = {k: data[k] for k in Correlation.model_fields}
+            evidence = await self.server.call_tool("dot_investigate_event", {"correlation": correlation})
+            self.assertFalse(getattr(evidence, "isError", False), evidence)
+            result = await self.server.call_tool("marvin_show_message", dict(message_id="delayed-notice",
+                title="Проверка", source="ChatGPT", initiative=correlation,
+                rich_response={"version": 1, "blocks": [{"type": "markdown", "text": "Получено"}]}))
+            self.assertFalse(getattr(result, "isError", False), result)
+            before = self.engine.snapshot()["history"][0]
+            self.assertEqual(before["state"], "answered")
+            self.assertIsNone(before["delivered_at"])
+        finally:
+            receiver.release.set()
+            stop.set()
+            self.engine.wake.set()
+            await worker
+        snapshot = self.engine.snapshot()
+        row = snapshot["history"][0]
+        self.assertEqual((row["id"], row["state"]), (receipt.event_id, "answered"))
+        self.assertLessEqual(row["first_attempt_at"], row["investigated_at"])
+        self.assertLessEqual(row["investigated_at"], row["delivered_at"])
+        self.assertEqual(snapshot["messages"][0]["delivery"], "queued")
+
+    async def test_correlated_investigation_closes_retry_after_lost_http_receipt(self):
+        await self.subscribe()
+        attempts = []
+        correlations = []
+        stop = asyncio.Event()
+        loop = asyncio.get_running_loop()
+
+        def receiver(sub, event, event_id, check):
+            check()
+            attempts.append(event_id)
+            correlation = Correlation(**{key: event["data"][key] for key in Correlation.model_fields})
+            self.engine.investigate(correlation)
+            correlations.append(correlation)
+            loop.call_soon_threadsafe(stop.set)
+            raise ConnectionResetError("HTTP response lost after investigation")
+
+        self.engine.sender = receiver
+        receipt = self.sink(self.observation())
+        await asyncio.wait_for(self.engine.run(stop, None), 5)
+        row = self.engine.snapshot()["history"][0]
+        self.assertIsNotNone(row["investigated_at"])
+        self.assertIsNone(row["delivered_at"])
+        # Resume the worker beyond the normal retry delay, within the reply deadline.
+        with patch("marvin.dot.proactive.time", wraps=time) as clock:
+            clock.time.return_value = row["due"] + 1
+            retry = self.store.run(self.engine.claim, self.engine.sub)
+            self.assertFalse(bool(retry), "the worker reclaimed an event already received by Dot")
+        self.assertEqual(attempts, [receipt.event_id])
+        response = await self.server.call_tool("marvin_show_message", dict(
+            message_id="after-investigation", title="Проверка", source="Dot",
+            initiative=correlations[0].model_dump(),
+            rich_response={"version": 1, "blocks": [{"type": "markdown", "text": "Готово"}]},
+        ))
+        self.assertFalse(getattr(response, "isError", False), response)
+        row = self.engine.snapshot()["history"][0]
+        self.assertEqual((row["state"], row["attempts"], row["delivered_at"]), ("answered", 1, None))
 
     async def test_source_names_do_not_establish_dot_research(self):
         for source in ("ChatGPT","Dot"):
@@ -418,6 +488,61 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await self.engine.delegation.start(c, "analyze_technical_event", "low")
         codex.submit.assert_not_called()
+
+    async def test_dwell_preserves_fresh_source_and_explains_expiration(self):
+        await self.subscribe()
+        self.access.set_grant("system_inventory", True)
+        publish = CATALOG.events.bind("system", self.engine.receive)
+        origin = int(time.time())
+        tick = origin
+        stopping = asyncio.Event()
+        with patch("marvin.dot.proactive.time.time", side_effect=lambda: tick):
+            worker = asyncio.create_task(self.engine.run(stopping, None))
+            try:
+                for index, (dwell, ttl) in enumerate((
+                    (0, 720), (299, 720), (300, 720), (0, 1), (299, 90), (300, 300)
+                )):
+                    with self.subTest(dwell=dwell, ttl=ttl):
+                        tick = origin + index * 480
+                        self.engine.configure({"categories": ["system"], "debounce": dwell})
+                        observed = datetime.fromtimestamp(tick, UTC)
+                        obs = self.observation(
+                            kind="system.free_space_drop", subject_id=f"test-volume-{index}",
+                            observed_at=observed, expires_at=observed + timedelta(seconds=ttl),
+                            facts={"volume_role": "user", "free_bytes": 5, "capacity_bytes": 40,
+                                   "lost_bytes": 20, "interval_seconds": 60},
+                        )
+                        receipt = publish(obs)
+                        self.assertEqual(publish(obs).status, "duplicate")
+                        # The worker need not run exactly on the requested second.
+                        tick += dwell + 2
+                        self.engine.signal()
+                        async with asyncio.timeout(3):
+                            while True:
+                                record = next(row for row in self.engine.snapshot()["history"]
+                                              if row["id"] == receipt.event_id)
+                                if record["state"] in {"delivered", "expired", "failed"}:
+                                    break
+                                await asyncio.sleep(.01)
+                        sent = [e for e in self.delivered if e["eventId"] == receipt.event_id]
+                        if ttl > dwell + 2:
+                            self.assertEqual(record["state"], "delivered")
+                            self.assertEqual(len(sent), 1)
+                            data = sent[0]["data"]
+                            self.assertEqual(datetime.fromisoformat(data["expires_at"]), obs.expires_at)
+                            deadline = datetime.fromisoformat(data["deliver_by"])
+                            self.assertGreater(deadline.timestamp(), tick)
+                            self.assertLessEqual(deadline, obs.expires_at)
+                        else:
+                            self.assertEqual(record["state"], "expired")
+                            self.assertEqual(sent, [])
+                            self.assertIsNone(record["first_sent"])
+                            self.assertEqual(record.get("expiry_reason"), "source_expired_during_dwell"
+                                             if ttl <= dwell else "source_expired_before_delivery")
+            finally:
+                stopping.set()
+                self.engine.wake.set()
+                await worker
 
     async def test_measurement_hysteresis_reordering_and_quiet_hours(self):
         await self.subscribe()
@@ -599,13 +724,49 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await read())["code"], "permission_denied")
         self.assertEqual(len(self.service.local_snapshot()["history"]), 3)
 
+    async def test_event_patch_uses_visible_revision_and_keeps_current_hidden_cards(self):
+        async def call(name, **args):
+            response = await self.server.call_tool(name, args)
+            return response[1] if isinstance(response, tuple) else response.structuredContent
+
+        self.service.configure({"allowed": ["projects", "system", "tasks"]})
+        stamp = datetime.now(UTC) - timedelta(minutes=3)
+        for key, categories in (("visible", ["projects", "tasks"]), ("private", ["system"])):
+            stamp += timedelta(seconds=1)
+            result = await call("dot_publish_briefing", report={
+                "version": 1, "briefing_id": key, "timezone": "UTC",
+                "generated_at": stamp.isoformat(), "valid_until": (stamp + timedelta(hours=1)).isoformat(),
+                "cards": [{"category": c, "title": c, "text": key + "-" + c, "observed_at": stamp.isoformat(),
+                           "provenance": "test"} for c in categories],
+            })
+            self.assertEqual(result["briefing_id"], key)
+        self.service.configure({"allowed": ["projects", "tasks"]})
+        before = await call("dot_get_latest_briefing")
+        self.assertIsNotNone(before["report"])
+        self.assertEqual(before["report"]["briefing_id"], "visible")
+
+        await self.event()
+        payload = self.delivered[0]["data"]
+        published = await call("dot_update_briefing_for_event", base_revision=before["revision"],
+                               correlation={k: payload[k] for k in Correlation.model_fields},
+                               cards=[{"category": "projects", "title": "Change", "text": "updated",
+                                       "provenance": "test", "observed_at": payload["observed_at"]}])
+        self.assertIn("briefing_id", published)
+        current = await call("dot_get_latest_briefing")
+        self.assertEqual(current["report"]["briefing_id"], published["briefing_id"])
+        self.assertEqual({c["category"]: c["text"] for c in current["report"]["cards"]},
+                         {"projects": "updated", "tasks": "visible-tasks"})
+        self.service.configure({"allowed": ["projects", "system", "tasks"]})
+        current = await call("dot_get_latest_briefing")
+        self.assertIn("private-system", [c["text"] for c in current["report"]["cards"]])
+
     def test_existing_briefing_migrates_with_backup(self):
         import pysqlite3
         from marvin.dot import briefing_editions
         from marvin.dot.schema import SCHEMA
 
         directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        before = len(SCHEMA[1]) - 1
+        before = 10  # Published schema with significant-event investigation and no delivery receipts.
         db = pysqlite3.connect(str(directory / "dot.sqlite"))
         t = datetime.now(UTC)
         legacy = dict(version=1, briefing_id="existing", generated_at=t.isoformat(),
@@ -618,15 +779,26 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
                     db.execute(statement)
             db.execute(f"pragma application_id={SCHEMA[0]}")
             db.execute(f"pragma user_version={before}")
-            db.execute("INSERT INTO briefings VALUES (?,?,?,?,?)",
+            db.execute("INSERT INTO briefings(id,generated,received,report,observation_limits) VALUES (?,?,?,?,?)",
                        ("existing",t.timestamp(),t.isoformat(),json.dumps(legacy),None))
             db.execute("INSERT INTO settings VALUES ('preferences',?)", (json.dumps({"allowed":["projects"]}),))
+            db.execute("""INSERT INTO briefing_requests(id,created,expires,state,day,trigger,max_attempts,retry_at,published_id)
+                          VALUES ('old-briefing',0,10,'published','today','manual',1,0,'existing')""")
+            db.execute("""INSERT INTO significant_events(id,provider,source_id,digest,kind,category,subject,observed,
+                          expires,body,created,transition,priority,state,due,deliver_by,first_sent,investigated_at)
+                          VALUES ('old-event','provider','source','digest','kind','projects','subject',0,100,'{}',
+                                  0,'point',2,'answered',0,100,1,2)""")
         db.close()
         store = Store(directory, "dot")
         self.addCleanup(store.close)
         migrated = briefing_editions.latest(Service(store, self.core), lambda: None)
         self.assertEqual(migrated.report.cards[0].observed_at, t-timedelta(minutes=2))
         self.assertEqual(migrated.report.briefing_id, "existing")
+        # Old terminal states alone establish neither a transport receipt nor an ACK time.
+        self.assertEqual(tuple(store.db.execute(
+            "SELECT first_attempt_at,delivered_at,started_at FROM briefing_requests").fetchone()), (None,None,None))
+        self.assertEqual(tuple(store.db.execute(
+            "SELECT first_attempt_at,delivered_at,first_sent,investigated_at FROM significant_events").fetchone()), (None,None,1,2))
         self.assertTrue((directory / "backups" / f"before-v{before}" / "dot.sqlite").is_file())
 
     async def test_published_schema_and_denied_legacy_rights(self):

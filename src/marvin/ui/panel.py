@@ -78,6 +78,7 @@ class RuntimePanel(QObject):
     dotHistoryLoaded = Signal(str, "QVariantMap")
     githubProjectsLoaded = Signal(str, "QVariantMap")
     dotLoaded = Signal(str)
+    briefingFrameFailed = Signal(str)
     changed = Signal()
     metricsChanged = Signal()
     desktopChanged = Signal()
@@ -131,6 +132,7 @@ class RuntimePanel(QObject):
         self.dot_saving = False
         self.dot_sending = False
         self.last_briefing_notice = ""
+        self.submitted_briefing_frames = set()
         self.gameplay = Gameplay(self)
         self.snapshot, self.metrics, self.recent = {}, {}, []
         self.dialog, self.message, self.capture_request = {}, {}, None
@@ -284,6 +286,25 @@ class RuntimePanel(QObject):
             trusted=True,
         )
 
+    @Slot(str, result=bool)
+    def confirmBriefingFrame(self, edition):
+        report = self.dot_data.get("report") or {}
+        if (not self.window.isExposed() or self.window.windowState() & Qt.WindowMinimized
+                or self.window.property("page") != "briefing" or report.get("briefing_id") != edition):
+            return False
+        key = "briefing-paint-" + edition
+        if report.get("displayed_at") is not None or edition in self.submitted_briefing_frames or key in self.pending:
+            return True
+        # A page Loader can be destroyed while the write or an older read is in
+        # flight. Keep its submission in the panel across navigation. The runtime
+        # retains at most 60 editions, including the current one, in local history.
+        if len(self.submitted_briefing_frames) >= 60:
+            self.submitted_briefing_frames.intersection_update(row["id"] for row in self.dot_data["history"])
+        self.submitted_briefing_frames.add(edition)
+        self.request("dot_panel", {"action": "briefing_displayed", "key": edition},
+                     key=key, trusted=True)
+        return True
+
     @Slot(str, str, "QVariantMap")
     def dotAction(self, action, key, changes):
         if action in {"read", "initiative_page"} and getattr(self, "window", None) and self.window.property("initiativePendingOnly"):
@@ -419,6 +440,11 @@ class RuntimePanel(QObject):
         try:
             value = future.result()
         except Exception as exc:
+            if key.startswith("briefing-paint-"):
+                edition = key.removeprefix("briefing-paint-")
+                self.submitted_briefing_frames.discard(edition)
+                self.briefingFrameFailed.emit(edition)
+                return
             if key.startswith("notebook-"):
                 self.notebookPage.emit(key.removeprefix("notebook-"), {"error":str(exc)})
                 return
@@ -534,14 +560,8 @@ class RuntimePanel(QObject):
         ):
             self.last_metrics = t
             self.request("system_monitor", dict(period=self.period), self.update_metrics, key="metrics", trusted=True)
-        # A concurrent policy change can hold this shared lock during durable I/O.
-        # Keep security checks authoritative at the Gateway and never wait to paint a frame.
-        lock = self.access.lock
-        if lock.acquire(False):
-            try:
-                self.sync_grants()
-            finally:
-                lock.release()
+        # A durable policy edit can outlast a frame. Refresh on the next tick if busy.
+        self.sync_grants(blocking=False)
 
     def system_on(self):
         return any(
@@ -620,8 +640,11 @@ class RuntimePanel(QObject):
             self.recent = rows
             self.recentChanged.emit()
 
-    def read_grants(self):
-        with self.access.lock:
+    def read_grants(self, *, blocking=True):
+        lock = self.access.lock
+        if not lock.acquire(blocking):
+            return None
+        try:
             return [
                 dict(
                     name=g,
@@ -637,10 +660,13 @@ class RuntimePanel(QObject):
                 )
                 for g in self.access.live
             ]
+        finally:
+            lock.release()
 
-    def sync_grants(self):
-        flags = self.read_grants()
-        if self.flags != flags:
+    def sync_grants(self, *, blocking=True):
+        flags = self.read_grants(blocking=blocking)
+        # Qt signals are synchronous. Never hold shared authority while updating bindings.
+        if flags is not None and self.flags != flags:
             self.flags = flags
             self.accessChanged.emit()
             self.check_pending_consent()
@@ -660,6 +686,11 @@ class RuntimePanel(QObject):
             self.error(
                 "Не удалось сохранить правило доступа. Проверьте доступ к профилю и повторите действие."
             )
+        if name in {"dot_events", "dot_proactive"}:
+            # Authority is already updated in process-shared LocalAccess. Wake the
+            # owner so outstanding deliveries also get an immediate terminal receipt.
+            self.request("dot_panel", {"action": "permission_changed", "key": name},
+                         key="dot-policy-" + uuid4().hex, trusted=True)
         self.sync_grants()
         self.accessChanged.emit()
         self.last_events = self.last_recent = 0
@@ -694,7 +725,7 @@ class RuntimePanel(QObject):
                 name: "Включается…" if running else "Отключается…"
             }
             self.busyChanged.emit()
-            self.request("module", dict(name=name, running=running, wait=False), key="module")
+            self.request("module", dict(name=name, running=running, wait=False), key="module", trusted=True)
 
     @Slot(str, bool)
     def pauseModule(self, name, running):

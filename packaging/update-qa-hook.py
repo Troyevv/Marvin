@@ -67,6 +67,28 @@ def attach():
                 command.unlink()
                 self.setupStep("account", "pause")
             return
+        if action == "verify-dot-leases":
+            if self.action:
+                return
+            phase = getattr(self, "_qa_dot_phase", "enable")
+            module = next(m for m in data["modules"] if m["name"] == "dot")
+            if phase == "enable":
+                self._qa_dot_phase = "opening"
+                self.module("dot", True)
+            elif phase == "opening" and module["state"] == "running":
+                self._qa_dot_phase = "reading"
+                def inspected(snapshot):
+                    receipt = {"manual": snapshot["subscribed"],
+                               "briefing": snapshot["briefing_subscription"]["subscribed"],
+                               "initiative": snapshot["initiative"]["subscription"]["subscribed"]}
+                    (evidence / (action + ".json")).write_text(json.dumps(receipt), encoding="utf-8")
+                    self._qa_dot_phase = "closing"
+                    self.module("dot", False)
+                self.request("dot_panel", {"action": "read"}, inspected, key="qa-dot-read", trusted=True)
+            elif phase == "closing" and module["state"] == "stopped":
+                self._qa_dot_phase = "enable"
+                command.unlink()
+            return
         if action == "index-release-files":
             if getattr(self,"_qa_index_requested",False):
                 return

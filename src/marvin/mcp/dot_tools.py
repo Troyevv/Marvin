@@ -165,11 +165,11 @@ def register(mcp, service, requests, probe):
     @mcp.guarded("dot_read", annotations=READ)
     async def dot_get_briefing_status() -> BriefingStatus:
         """Return the latest permitted publication receipt and current freshness."""
-        return await asyncio.to_thread(service.status)
+        return await asyncio.to_thread(service.status, guard("dot_read"))
 
     @mcp.guarded("dot_briefing_read", annotations=READ, conditions=(("read cards", "dot_read", "additional"),))
     async def dot_get_latest_briefing() -> LatestBriefing:
-        """Read the latest edition's full permitted cards, including original observation times, links and Rich Response. A null report means no visible cards. Use revision for an event update."""
+        """Read the newest edition containing permitted cards. Return only those cards, with original observation times, links and Rich Response. Both report and revision are null when no edition is visible. Use revision for an event update."""
         return await asyncio.to_thread(briefing_editions.latest, service, guard("dot_briefing_read", "dot_read"))
 
     @mcp.guarded("dot_publish", annotations=WRITE, conditions=(("event", "dot_proactive", "additional"),

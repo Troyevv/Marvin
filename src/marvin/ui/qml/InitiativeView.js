@@ -39,7 +39,10 @@ function rows(s, theme) {
     for (const e of s.history || []) {
         if (e.message_id && out.some(r => r.message === e.message_id)) continue
         out.push({key:e.id, kind:"event", state:e.state, at:e.observed, title:labels[e.category] || titles.event,
-                  status:({waiting:"В ожидании",sending:"Отправка",delivered:"Доставлено"})[e.state] || theme.status(e.state),
+                  status:({source_expired_during_dwell:"Данные устарели за время выдержки",
+                           source_expired_before_delivery:"Данные устарели до отправки",
+                           delivery_window_closed:"Время на отправку истекло"})[e.expiry_reason] ||
+                         ({waiting:"В ожидании",sending:"Отправка",delivered:"Принято получателем"})[e.state] || theme.status(e.state),
                   message:e.message_id, event:e.message_id ? e.id : ""})
     }
     return out.sort((a,b) => b.at-a.at || a.key.localeCompare(b.key))

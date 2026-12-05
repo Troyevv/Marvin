@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import hmac
+import json
 import logging
 import time
 from datetime import UTC, datetime
@@ -15,7 +16,7 @@ from typing import Annotated
 
 from .contracts import Contract, Key
 from .events import EventSubscription, Response
-from .service import RETENTION, get, prefs
+from .service import RETENTION, get, prefs, visible_briefing
 
 BRIEFING = "marvin.briefing.requested"
 BRIEFING_EVENT = {
@@ -54,6 +55,8 @@ def expire_requests(db, now):
 
 
 class BriefingRequests(EventSubscription):
+    event_table = "briefing_requests"
+
     def __init__(self, service, check, sender=None, *, authority, generation):
         super().__init__(service, check, BRIEFING, sender, authority=authority, generation=generation)
         self.wake = asyncio.Event()
@@ -86,8 +89,9 @@ class BriefingRequests(EventSubscription):
                     ).fetchone()
                 ):
                     return None
-                if db.execute("""SELECT 1 FROM (SELECT report FROM briefings ORDER BY generated DESC,id DESC LIMIT 1)
-                                 WHERE julianday(json_extract(report,'$.valid_until'))>julianday('now')""").fetchone():
+                # A fresh edition visible only to other categories cannot satisfy this request.
+                current = visible_briefing(db, settings.allowed)
+                if current and datetime.fromisoformat(json.loads(current["report"])["valid_until"]).timestamp() > now:
                     return None
             rid = uuid4().hex
             db.execute(
@@ -109,11 +113,34 @@ class BriefingRequests(EventSubscription):
 
     def snapshot(self):
         def read(db):
-            row = db.execute("""SELECT id,created,expires,state,attempts,max_attempts,published_id FROM
-                                briefing_requests ORDER BY created DESC LIMIT 1""").fetchone()
+            row = db.execute("""SELECT r.id,r.created,r.expires,r.state,r.attempts,r.max_attempts,
+                                       r.first_attempt_at,r.delivered_at,r.started_at,
+                                       r.published_id,b.received AS published_at,b.displayed_at
+                                FROM briefing_requests r LEFT JOIN briefings b ON b.id=r.published_id
+                                ORDER BY r.created DESC LIMIT 1""").fetchone()
             return dict(row) if row else {}
 
-        return self.service.store.run(read)
+        row = self.service.store.run(read)
+        if row and row["state"] in ACTIVE and row["expires"] <= time.time():
+            row["state"] = "expired"
+        if row.get("state") == "waiting":
+            try:
+                self.check(self.permission)
+            except ValueError:
+                row["state"] = "waiting_permission"
+            else:
+                try:
+                    self.authorize(self.sub)
+                except ValueError:
+                    row["state"] = "waiting_registration"
+        return row
+
+    async def rpc(self, method, params, *, check_transport=None):
+        result = await super().rpc(method, params, check_transport=check_transport)
+        if method == "events/subscribe":
+            # Deliver an existing, still-current request as soon as registration commits.
+            self.wake.set()
+        return result
 
     def notice(self):
         row = self.service.store.run(
@@ -130,15 +157,13 @@ class BriefingRequests(EventSubscription):
             )
         )
 
-    def reset(self, *, forget=True):
-        super().reset(forget=forget)
-        if not forget:
-            return
+    def cancel_pending(self, reason):
+        super().cancel_pending(reason)
 
         def revoke(db):
             db.execute(
-                "UPDATE briefing_requests SET state='cancelled' WHERE state IN (?,?,?,?,?)",
-                ACTIVE,
+                "UPDATE briefing_requests SET state=? WHERE state IN (?,?,?,?,?)",
+                ("recipient_changed" if reason == "recipient_changed" else "cancelled", *ACTIVE),
             )
             db.execute(
                 "UPDATE briefing_requests SET token_hash=NULL WHERE published_id IS NULL"
@@ -179,7 +204,8 @@ class BriefingRequests(EventSubscription):
             ):
                 raise ValueError("cancelled")
             db.execute(
-                "UPDATE briefing_requests SET state='running' WHERE id=?", (row["id"],)
+                "UPDATE briefing_requests SET state='running',started_at=coalesce(started_at,?) WHERE id=?",
+                (time.time(), row["id"]),
             )
 
         self.service.store.run(update)
@@ -275,12 +301,12 @@ class BriefingRequests(EventSubscription):
                 raise ValueError("timeout")
 
         try:
-            status, _ = await asyncio.to_thread(self.sender, sub, event, rid, permitted)
+            status, _ = await asyncio.to_thread(self.send_event, sub, event, rid, permitted)
             self.trace("delivery.http_status", str(status))
-            self.phase = "registered" if 200 <= status < 300 else "external_error"
+            self.delivery_phase(sub, "registered" if 200 <= status < 300 else "external_error")
         except (OSError, HTTPException):
             self.trace("delivery.connection_error")
-            self.phase = "delivery_error"
+            self.delivery_phase(sub, "delivery_error")
             status = 503
         except ValueError:
             status = 403

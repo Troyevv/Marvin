@@ -77,5 +77,14 @@ SCHEMA = (
             "ALTER TABLE significant_events ADD COLUMN executor_source TEXT",
             "ALTER TABLE requests ADD COLUMN presentation TEXT",
         ),
+        ("ALTER TABLE briefings ADD COLUMN displayed_at REAL",),
+        (
+            "ALTER TABLE requests ADD COLUMN first_attempt_at REAL",
+            "ALTER TABLE briefing_requests ADD COLUMN first_attempt_at REAL",
+            "ALTER TABLE briefing_requests ADD COLUMN delivered_at REAL",
+            "ALTER TABLE briefing_requests ADD COLUMN started_at REAL",
+            "ALTER TABLE significant_events ADD COLUMN first_attempt_at REAL",
+            "ALTER TABLE significant_events ADD COLUMN delivered_at REAL",
+        ),
     ),
 )

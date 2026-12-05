@@ -261,6 +261,24 @@ class Management:
     async def dot_panel(self, cmd):
         briefings = self.requests.briefings
         engine = self.requests.proactive
+        if cmd.action == "permission_changed":
+            grant = cmd.key
+            if grant not in {self.requests.permission, engine.permission}:
+                raise ValueError("invalid_argument")
+            access = self.windows.access
+            for channel in (self.requests, briefings, engine):
+                if channel.permission != grant:
+                    continue
+                with access.lock:
+                    live = bool(access.live[grant].value)
+                    retained = bool(access.permanent[grant].value)
+                if not (live or retained):
+                    channel.reset()
+                elif live:
+                    channel.reconcile()
+            briefings.wake.set()
+            engine.signal()
+            return {}
         if cmd.action == "github_projects":
             if self.registry.modules["dot"].state != "running":
                 return {"state": "unavailable"}
@@ -280,13 +298,16 @@ class Management:
         if cmd.action == "initiative_settings":
             await asyncio.to_thread(engine.configure, cmd.changes)
         elif cmd.action == "approve_initiative":
-            engine.approve(cmd.key)
+            engine.approve(cmd.key, cmd.changes.get("proposal_token"))
         elif cmd.action == "forget_initiative":
             engine.reset()
         elif cmd.action == "follow_initiative":
             await self.requests.submit(cmd.changes.get("question",""), parent_event_id=cmd.key)
         elif cmd.action == "cancel_delegation":
             await engine.delegation.cancel(cmd.key)
+        if cmd.action == "briefing_displayed":
+            await asyncio.to_thread(self.dot.briefing_displayed, cmd.key)
+            return {}
         if cmd.action == "briefing_noticed":
             await asyncio.to_thread(briefings.noticed, cmd.key)
             return {}
@@ -296,6 +317,8 @@ class Management:
             await asyncio.to_thread(
                 self.dot.configure, cmd.changes, on_restrict=self.windows.access.invalidate_tickets
             )
+            if monitor := getattr(self.registry.modules["dot"], "local_monitor", None):
+                monitor.wake.set()
         elif cmd.action == "test":
             await asyncio.to_thread(self.dot.test_event)
         elif cmd.action == "seen":
@@ -319,9 +342,9 @@ class Management:
             except ValueError:
                 raise ValueError("Требуется разрешение dot_events") from None
             if cmd.action == "approve_callback":
-                self.requests.approve(cmd.key)
+                self.requests.approve(cmd.key, cmd.changes.get("proposal_token"))
             else:
-                briefings.approve(cmd.key)
+                briefings.approve(cmd.key, cmd.changes.get("proposal_token"))
                 briefings.wake.set()
         elif cmd.action == "forget_callback":
             self.requests.reset()
@@ -342,6 +365,11 @@ class Management:
             else "unknown",
         }
         data["enabled"] = self.registry.modules["dot"].state == "running"
+        monitor = getattr(self.registry.modules["dot"], "local_monitor", None)
+        data["local_monitor"] = (monitor.snapshot(data["preferences"]["monitoring"]) if monitor else
+                                 {"state": "stopped", "last_sample_at": None, "failed_sources": []})
+        for source in data["local_monitor"]["failed_sources"]:
+            data["sources"][source] = "degraded"
         data["briefing_subscription"] = briefings.describe()
         data["initiative"] = await asyncio.to_thread(engine.snapshot)
         data["initiative"]["github_project_revision"] = catalog_revision(self.registry.modules)
@@ -366,6 +394,11 @@ class Management:
         data["tunnel_version"] = (self.observed or {}).get("client_version")
         data["callback_route"] = self.settings.route.mode
         data.update(self.requests.describe())
+        try:
+            self.requests.check("dot_read")
+            data["gateway_read_available"] = True
+        except ValueError:
+            data["gateway_read_available"] = False
         if self.windows.access.enabled("dot"):
             try:
                 self.windows.access.require("dot_events")
@@ -442,7 +475,7 @@ class Management:
         return status
 
     async def dispatch(self, cmd):
-        if hasattr(cmd, "panel_token") and (
+        if getattr(cmd, "panel_token", None) is not None and (
             not self.windows.is_alive()
             or not secrets.compare_digest(cmd.panel_token, self.windows.panel_token)
         ):
@@ -724,15 +757,11 @@ class Management:
                         return self.module_status(module)
                     await asyncio.shield(previous[2])
                 self.registry.check_transition(cmd.name, cmd.running, temporary=temporary)
-                if (
-                    not temporary
-                    and cmd.name == "dot"
-                    and not cmd.running
-                    and getattr(self, "requests", None)
-                ):
-                    self.requests.reset()
-                    self.requests.briefings.reset()
-                    self.requests.proactive.reset()
+                if (cmd.running and module.manifest.preserve_grants_on_disable
+                        and not cmd.panel_token and self.windows.access.has_saved_grants(cmd.name)):
+                    # The legacy generic IPC switch is usable for an unprivileged module,
+                    # but restoring saved authority is an action of the local panel.
+                    raise ValueError("permission_denied")
                 if not getattr(cmd, "wait", True):
                     if not cmd.running:
                         self.windows.access.module(cmd.name, False)
@@ -939,6 +968,11 @@ async def run(profile, headless, port):
             for name in registry.modules:
                 await registry.change(name, saved.get(name, access.catalog.modules[name].default_enabled))
                 stack.push_async_callback(registry.change, name, False)
+            # The local rule belongs to the device session, including boots
+            # with the optional Dot module disabled. Stop it before its stores.
+            if monitor := getattr(dot_module, "local_monitor", None):
+                monitor.start()
+                stack.push_async_callback(monitor.close)
 
         candidate = os.environ.get("MARVIN_UPDATE_PROBE")
         if not candidate:

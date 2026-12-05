@@ -1,4 +1,6 @@
 """Exercise the native Setup, normal UI consent, native Update.exe applies and offline rollback."""
+import asyncio
+import base64
 import json
 import os
 import shutil
@@ -47,6 +49,58 @@ CHECKS = {
 }
 
 
+# The donor is seeded by the *released* preview.31 interpreter. Exercise its
+# published subscribe/approval/challenge path; only the remote peer is synthetic.
+async def seed_legacy_dot(legacy):
+    from marvin.dot.events import Requests
+    from marvin.dot.service import Service
+    from marvin.mcp.access import LocalAccess
+
+    access = LocalAccess(legacy)
+    access.module("dot", True)
+    access.restore_policy()
+    for grant in ("dot_events", "dot_proactive"):
+        access.set_policy(grant, "always")
+
+    def receiver(sub, body, event_id, check):
+        check()
+        return 200, json.dumps({"challenge": body["challenge"]}).encode()
+
+    with closing(Store(legacy, "core")) as core, closing(Store(legacy, "dot")) as dot:
+        service = Service(dot, core)
+        service.configure({"briefing": False, "frequency": "new"})
+        channels = Requests(service, access.require, receiver, authority=access.grant_identity)
+        try:
+            for channel in (channels, channels.briefings, channels.proactive):
+                uri = "https://fixture.invalid/" + channel.name
+                key_length = 24 if channel is channels else 32
+                registration = asyncio.create_task(channels.rpc("events/subscribe", {
+                    "name": channel.name, "delivery": {"mode": "webhook", "url": uri,
+                    "secret": "whsec_" + base64.b64encode(os.urandom(key_length)).decode()}}))
+                async with asyncio.timeout(5):
+                    while channel.pending_url != uri and not registration.done():
+                        await asyncio.sleep(.01)
+                channel.approve(uri)
+                await registration
+        finally:
+            await channels.close()
+
+
+def saved_dot(root):
+    from marvin.dot.subscription import SubscriptionFile
+
+    with closing(sql.connect((root / "dot.sqlite").as_uri() + "?mode=ro", uri=True)) as db:
+        device, = db.execute("SELECT value FROM settings WHERE name='device'").fetchone()
+    # Compare the restored DPAPI material in memory; do not log authority or keys.
+    leases = []
+    for options in ({}, {"briefing": True}, {"proactive": True}):
+        record = SubscriptionFile(root, **options).load(keep_expired=True)
+        assert record and record["expires"] > time.time(), "Lost or expired QA receiver"
+        leases.append(tuple(record[k] for k in ("id", "url", "expires", "grant_id", "key"))
+                      + (record.get("correlation_key", record["key"]),))
+    return device, leases
+
+
 def seed(legacy):
     statements = {
         "core": ["INSERT INTO observed_grants VALUES ('qa-history',0)"],
@@ -66,6 +120,7 @@ def seed(legacy):
     PolicyFiles(policy, CATALOG.bindings).save({"read", "dot_read"}, reviewed="dot_read")
     (legacy / "settings.json").write_text('{"version":1,"tunnel_id":"tunnel_qa","connect_at_start":false,"qa_preserve":true}')
     remember_key(legacy, "tunnel_qa", os.urandom(24).hex())
+    asyncio.run(seed_legacy_dot(legacy))
 
 
 def values(root):
@@ -177,6 +232,7 @@ def main():
     (dev / "keep").write_text("dev")
     subprocess.run([str(tx.CURRENT / "python/python.exe"), "-I", str(Path(__file__).resolve()), "--seed", str(legacy)], check=True)
     before = values(legacy)
+    dot_before = saved_dot(legacy)
     expected_key = read_key(legacy, "tunnel_qa", "")
     (lab / "offer").write_text(stable)
     with socket.socket() as sock:
@@ -395,8 +451,19 @@ def main():
             assert values(tx.PROFILE) == before
             restored_policy = PolicyFiles(tx.PROFILE / "access-policy.json", CATALOG.bindings)
             previous_policy = PolicyFiles(legacy / "access-policy.json", CATALOG.bindings)
-            assert restored_policy.allowed == previous_policy.allowed == {"read", "dot_read"}
+            assert restored_policy.allowed == previous_policy.allowed == {"read", "dot_read", "dot_events", "dot_proactive"}
             assert restored_policy.saved.grant_ids == previous_policy.saved.grant_ids
+            assert saved_dot(tx.PROFILE) == dot_before, "Dot lease changed during update/recovery"
+            action = "verify-dot-leases"
+            proof = evidence / (action + ".json")
+            proof.unlink(missing_ok=True)
+            control.write_text(action)
+            wait("catalog switch and three restored receivers in " + expected,
+                 lambda: not control.exists() and proof.is_file(), 90)
+            receipt = tx.read(proof)
+            assert receipt == {"manual": True, "briefing": True, "initiative": True}, receipt
+            assert saved_dot(tx.PROFILE) == dot_before, "Catalog switch changed a durable receiver"
+            print("Confirmed three restored Dot receivers through the installed panel:", candidate, flush=True)
             assert json.loads((tx.PROFILE / "settings.json").read_text())["qa_preserve"]
             assert not (tx.PROFILE / "backups/manual/keep").exists()
             print(candidate, tx.read(tx.WORK / "result.json"), flush=True)

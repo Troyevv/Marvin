@@ -11,8 +11,10 @@ import logging
 import secrets
 import socket
 import ssl
+import threading
 import time
 from collections import deque
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from urllib.parse import urlsplit
@@ -24,6 +26,8 @@ from .callback_route import connection
 from .contracts import Contract, Key
 from .service import get, prefs, put
 from .subscription import SubscriptionFile
+
+registration_attempt = ContextVar("dot_registration_attempt", default=None)
 
 NAME = "marvin.request.created"
 DEFINITION = {
@@ -64,6 +68,8 @@ class Subscription:
     rotate_until: float = 0
     correlation_key: bytes | None = None
     grant_id: str | None = None
+    registered_at: float | None = None
+    last_renewed_at: float | None = None
 
     @property
     def reply_key(self):
@@ -104,15 +110,6 @@ def post(sub, body, event_id, check, route=None):
     ):
         raise ValueError("permission_denied")
     raw = json.dumps(body, separators=(",", ":")).encode()
-    stamp = str(int(time.time()))
-    signed = f"{event_id}.{stamp}.".encode() + raw
-    keys = [sub.key]
-    if sub.old_key and sub.rotate_until > time.time():
-        keys.append(sub.old_key)
-    signature = " ".join(
-        "v1," + base64.b64encode(hmac.digest(k, signed, "sha256")).decode()
-        for k in keys
-    )
     # Pin the resolved public address; authenticate TLS using the original hostname.
     with (
         connection(ips[0], route or Route()) as sock,
@@ -123,6 +120,15 @@ def post(sub, body, event_id, check, route=None):
         conn = http.client.HTTPSConnection(target.hostname, timeout=4)
         conn.sock = tls
         check()
+        stamp = str(int(time.time()))
+        signed = f"{event_id}.{stamp}.".encode() + raw
+        keys = [sub.key]
+        if sub.old_key and sub.rotate_until > time.time():
+            keys.append(sub.old_key)
+        signature = " ".join(
+            "v1," + base64.b64encode(hmac.digest(k, signed, "sha256")).decode()
+            for k in keys
+        )
         conn.request(
             "POST",
             (target.path or "/") + ("?" + target.query if target.query else ""),
@@ -150,11 +156,14 @@ class EventSubscription:
         self.sender = sender or self.send_callback
         self.diagnostics = deque(maxlen=32)
         self.approval_changed = asyncio.Event()
+        self.proposal_id = None
+        self.proposal_token = None
         self.proposal_until = 0.0
         self.phase = "idle"
         self.approval_seconds = 22
         self.verified_until = 0.0
         self.sub = None
+        self.expiry_timer = None
         self.lock = asyncio.Lock()
         self.jobs = set()
         self.tokens = {}
@@ -163,6 +172,7 @@ class EventSubscription:
         self.candidate_epoch = None
         self.file = SubscriptionFile(service.store.path.parent, briefing=name == "marvin.briefing.requested",
                                      proactive=self.permission == "dot_proactive")
+        self.last_disconnect = service.store.run(lambda db: get(db, "disconnect:" + self.name))
         self.parked = self.saved_lease()
         def identity(db):
             device = get(db, "device") or uuid4().hex
@@ -180,6 +190,7 @@ class EventSubscription:
                 destination(saved["url"])
             return saved
         except (OSError, ValueError, TypeError, KeyError, OverflowError):
+            self.phase, self.approval_reason = "restore_required", "unreadable"
             self.service.record("subscription.unreadable", "local")
             return None
 
@@ -191,25 +202,70 @@ class EventSubscription:
     def receiver_id(self, url):
         return "sub_" + hashlib.sha256((self.device + self.name + url).encode()).hexdigest()[:32]
 
+    def cancel_expiry_timer(self):
+        if self.expiry_timer is not None:
+            self.expiry_timer.cancel()
+            self.expiry_timer = None
+
+    def schedule_expiry(self):
+        # A local one-shot deadline; it never polls or contacts the receiver.
+        self.cancel_expiry_timer()
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            # A synchronous panel snapshot can precede the runtime's first turn.
+            return
+        self.expiry_timer = loop.call_later(max(0, self.sub.expires - time.time()), self.expiry_due)
+
+    def expiry_due(self):
+        self.expiry_timer = None
+        if self.sub:
+            if self.sub.expires > time.time():
+                self.schedule_expiry()  # Wall clock moved back since the timer was armed.
+            else:
+                self.expire_lease(self.sub.expires)
+
+    def expire_lease(self, expires):
+        self.approved_url = ""
+        self.verified_until = 0.0
+        if not self.pending_url:
+            self.phase = self.approval_reason = "expired"
+            self.candidate_epoch = self.proposal_token = None
+            self.proposal_until = 0.0
+        # If another receiver is waiting for a decision, retire only the old
+        # lease and its requests. The new proposal still needs its own consent.
+        self.discard_lease("expired")
+        self.note_disconnect("expired", expires)
+        self.trace("subscription.expired")
+
     def reconcile(self):
         """Resume a verified lease only with the same live grant and device/event identity."""
         epoch = self.permission_generation()
         if self.parked:
             saved = self.parked
             grant_id = self.authority(self.permission)
-            self.parked = None
+            revoked = self.service.store.run(get, "revoked_receiver." + self.name)
+            if revoked == self.revocation_fingerprint(saved):
+                self.parked = None
+                self.phase = "idle" if self.last_disconnect else "revoked"
+                return
+            identity_changed = saved["id"] != self.receiver_id(saved["url"])
             if saved["expires"] <= time.time():
-                self.phase, self.approval_reason = "expired", "expired"
-                self.file.clear()
-            elif (not saved.get("grant_id") or saved["grant_id"] != grant_id
-                  or saved["id"] != self.receiver_id(saved["url"])):
-                self.phase, self.approval_reason = "restore_required", "grant_changed"
-                self.file.clear()
+                self.expire_lease(saved["expires"])
+            elif identity_changed or not saved.get("grant_id") or saved["grant_id"] != grant_id:
+                reason = "identity_changed" if identity_changed else "grant_changed"
+                self.discard_lease("revoked")
+                self.phase, self.approval_reason = "restore_required", reason
+                self.note_disconnect(reason)
             else:
+                self.parked = None
                 self.sub = Subscription(**saved, epoch=epoch)
                 self.approved_url, self.candidate_epoch = self.sub.url, epoch
                 self.phase = "registered"
                 self.trace("subscription.resumed")
+        elif self.sub and self.sub.expires <= time.time():
+            # Also catches resume after sleep or a forward wall-clock adjustment.
+            self.expire_lease(self.sub.expires)
         elif self.sub and self.sub.epoch != epoch and self.sub.url == self.approved_url:
             if self.sub.grant_id == self.authority(self.permission):
                 self.sub = replace(self.sub, epoch=epoch)
@@ -218,26 +274,75 @@ class EventSubscription:
                 self.reset()
                 self.phase, self.approval_reason = "restore_required", "grant_changed"
 
+        if self.sub and self.expiry_timer is None:
+            self.schedule_expiry()
+
+    @staticmethod
+    def revocation_fingerprint(lease):
+        return hashlib.sha256(lease.get("correlation_key") or lease["key"]).hexdigest()
+
     def send_callback(self, sub, body, event_id, check):
         return post(sub, body, event_id, check, self.route())
 
-    def trace(self, stage, detail=""):
-        # Callers pass only protocol constants, route modes or numeric HTTP status.
-        self.diagnostics.appendleft(
-            {"at": datetime.now(UTC).isoformat(), "stage": stage, "detail": detail}
-        )
-        logging.getLogger(__name__).info("Dot MCP Events %s %s %s", self.name, stage, detail)
+    def send_event(self, sub, body, event_id, check):
+        # Verification challenges have no event row. Keep their transport separate.
+        def stamp(column):
+            at = time.time()
+            self.service.store.run(lambda db: db.execute(
+                f"UPDATE {self.event_table} SET {column}=? WHERE id=? AND {column} IS NULL",
+                (at, event_id),
+            ))
 
-    def approve(self, url):
+        check()
+        stamp("first_attempt_at")
+        status, response = self.sender(sub, body, event_id, check)
+        if 200 <= status < 300:
+            # The recipient can finish its MCP work before returning the HTTP receipt.
+            # Only the transport fact is updated, including after cancellation or a result.
+            stamp("delivered_at")
+        return status, response
+
+    def delivery_phase(self, sub, phase):
+        # A transport reply can arrive after withdrawal, expiry or a new registration.
+        if sub is self.sub and self.phase in {"registered", "delivery_error", "external_error"}:
+            self.phase = phase
+
+    def note_disconnect(self, reason, expired_at=None):
+        receipt = {"reason": reason, "at": time.time(), "expired_at": expired_at}
+        self.service.store.run(lambda db: put(db, "disconnect:" + self.name, receipt))
+        self.last_disconnect = receipt
+
+    def trace(self, stage, detail="", *, attempt=None):
+        # Only locally generated attempt IDs and protocol constants enter diagnostics.
+        entry = {"at": datetime.now(UTC).isoformat(), "stage": stage, "detail": detail}
+        attempt = attempt or registration_attempt.get()
+        if attempt:
+            entry["attempt"] = attempt
+        self.diagnostics.appendleft(entry)
+        logging.getLogger(__name__).info("Dot MCP Events %s %s %s %s", self.name, stage, detail, attempt or "")
+
+    def approve(self, url, token):
         if not url or url != self.pending_url or time.monotonic() >= self.proposal_until:
             raise ValueError("stale_target")
         epoch = self.permission_generation()
-        self.candidate_epoch = epoch
+        if epoch != self.candidate_epoch:
+            raise ValueError("permission_denied")
+        if not self.proposal_token or token != self.proposal_token:
+            raise ValueError("stale_target")
+        if self.sub and (self.sub.url != url or self.sub.expires <= time.time()):
+            # The owner's decision ends A immediately, before B's network challenge.
+            # Merely proposing B leaves the current receiver and its requests intact.
+            reason = "recipient_changed" if self.sub.url != url else "expired"
+            self.approved_url = ""
+            self.verified_until = 0.0
+            self.discard_lease(reason)
+            self.note_disconnect("receiver_changed" if reason == "recipient_changed" else "expired")
         self.parked = None
         self.approved_url = url
         self.pending_url = ""
+        self.proposal_token = None
         self.phase = "approved"
-        self.trace("approval.granted")
+        self.trace("approval.granted", attempt=self.proposal_id)
         self.approval_changed.set()
 
     def authorize(self, sub):
@@ -247,7 +352,7 @@ class EventSubscription:
         if self.sub is not sub or sub.expires <= time.time():
             raise ValueError("permission_denied")
 
-    async def rpc(self, method, params):
+    async def rpc(self, method, params, *, check_transport=None):
         epoch = self.permission_generation()
         if method == "events/list":
             self.trace("catalog.returned")
@@ -268,18 +373,37 @@ class EventSubscription:
         except (ValueError, TypeError):
             self.trace("invalid.callback_url")
             raise ValueError("invalid_argument") from None
-        if method == "events/unsubscribe" and self.pending_url == url and self.lock.locked():
-            # Cancel an in-flight challenge waiter. A timed-out proposal retains only its URL.
-            self.pending_url = self.approved_url = ""
-            self.approval_changed.set()
-        async with self.lock:
-            if method == "events/unsubscribe":
-                if self.approved_url == url or (self.sub and self.sub.url == url) or (
-                    self.parked and self.parked["url"] == url
-                ):
+        if method == "events/unsubscribe":
+            # Unsubscribe can arrive while subscribe is waiting for the owner or
+            # doing network I/O. Invalidate the target before any later effect.
+            if self.pending_url == url and self.lock.locked():
+                self.pending_url = ""
+                self.proposal_token = None
+                self.proposal_until = 0.0
+                self.phase = "registered" if self.sub else "idle"
+                self.approval_changed.set()
+            if self.approved_url == url or (self.sub and self.sub.url == url) or (
+                self.parked and self.parked["url"] == url
+            ):
+                if self.pending_url:  # A withdrew while B is waiting for local consent.
+                    self.approved_url = ""
+                    self.discard_lease("revoked")
+                    self.note_disconnect("revoked")
+                else:
                     self.reset()
-                self.trace("unsubscribe.complete")
-                return {}
+            self.trace("unsubscribe.complete")
+            return {}
+        def check_request():
+            self.check(self.permission, epoch)
+            if check_transport:
+                check_transport()
+
+        def finish_interrupted_verification():
+            if self.phase == "verifying":
+                self.phase = "registered" if self.sub else "approved" if self.approved_url else "idle"
+
+        async with self.lock:
+            check_request()
             if method != "events/subscribe":
                 raise ValueError("unsupported")
             secret = delivery.get("secret", "")
@@ -309,7 +433,8 @@ class EventSubscription:
                 self.pending_url, self.candidate_epoch = url, epoch
                 self.proposal_until = time.monotonic() + 300
                 self.phase = "waiting_approval"
-                self.approved_url = ""
+                self.proposal_id = registration_attempt.get()
+                self.proposal_token = secrets.token_urlsafe(24)
                 self.approval_changed.clear()
                 self.trace("approval.requested")
                 try:
@@ -318,8 +443,8 @@ class EventSubscription:
                     )
                 except TimeoutError:
                     raise ValueError("approval_required") from None
-                self.check(self.permission, epoch)
-                if self.approved_url != url or self.candidate_epoch != epoch:
+                check_request()
+                if self.phase != "approved" or self.approved_url != url or self.candidate_epoch != epoch:
                     raise ValueError("permission_denied")
             freshly_approved = self.phase == "approved"
             expires = time.time() + min(3_600_000, ttl or 3_600_000) / 1000
@@ -336,23 +461,43 @@ class EventSubscription:
             ):
                 challenge = secrets.token_urlsafe(32)
                 deadline = time.monotonic() + 8
+                verification_finished = threading.Event()
+
+                def check_receiver():
+                    check_request()
+                    if self.approved_url != url:
+                        raise ValueError("permission_denied")
 
                 def verify_access():
-                    self.check(self.permission, epoch)
-                    if self.approved_url != url or time.monotonic() >= deadline:
+                    check_receiver()
+                    if verification_finished.is_set():
+                        raise ValueError("permission_denied")
+                    if time.monotonic() >= deadline:
                         raise ValueError("timeout")
 
                 self.phase = "verifying"
                 self.trace("challenge.started", self.route().mode)
                 try:
-                    async with asyncio.timeout(8):
-                        status, raw = await asyncio.to_thread(
-                            self.sender,
-                            sub,
-                            {"type": "verification", "challenge": challenge},
-                            uuid4().hex,
-                            verify_access,
-                        )
+                    try:
+                        async with asyncio.timeout(8):
+                            status, raw = await asyncio.to_thread(
+                                self.sender,
+                                sub,
+                                {"type": "verification", "challenge": challenge},
+                                uuid4().hex,
+                                verify_access,
+                            )
+                    except (OSError, http.client.HTTPException):
+                        # A late socket failure must not overwrite a subsequent withdrawal.
+                        check_receiver()
+                        raise
+                    finally:
+                        # Cancelling the caller does not stop its socket worker.
+                        verification_finished.set()
+                    check_receiver()
+                except (ValueError, asyncio.CancelledError):
+                    finish_interrupted_verification()
+                    raise
                 except TimeoutError:
                     self.phase = "delivery_error"
                     self.trace("challenge.timeout")
@@ -396,9 +541,20 @@ class EventSubscription:
                 old is not None and self.sub is old and old.id == sid and not freshly_approved
                 and old.grant_id == sub.grant_id and old.epoch == epoch
             )
-            sub.correlation_key = old.reply_key if continuous else secrets.token_bytes(32)
-            if continuous and old.key != key:
-                sub.old_key, sub.rotate_until = old.key, time.time() + 30
+            if continuous:
+                # Legacy manual leases had only a variable-length signing key.
+                # Manual reply tokens belong to this live lease object.
+                sub.correlation_key = old.correlation_key if self.name == NAME else old.reply_key
+            if sub.correlation_key is None:
+                sub.correlation_key = secrets.token_bytes(32)
+            now = time.time()
+            sub.registered_at = old.registered_at if continuous else now
+            sub.last_renewed_at = now if continuous else None
+            if continuous:
+                if old.key != key:
+                    sub.old_key, sub.rotate_until = old.key, now + 30
+                elif old.rotate_until > now:
+                    sub.old_key, sub.rotate_until = old.old_key, old.rotate_until
             # Prepare the encrypted file off-loop. Until the final authorization
             # succeeds, pausing or revoking cannot overwrite the previous lease.
             staged = self.file.path.with_name(f".{self.file.path.name}.{uuid4().hex}")
@@ -409,27 +565,36 @@ class EventSubscription:
                 except asyncio.CancelledError:
                     await write  # The worker must finish before its staged file is removed.
                     raise
-                self.check(self.permission, epoch)
+                check_request()
                 if self.approved_url != url or sub.expires <= time.time():
                     raise ValueError("permission_denied")
                 if continuous and old.expires <= time.time():
                     self.phase = "expired"
                     raise ValueError("approval_required")
-                staged.replace(self.file.path)
+                if old is not None and not continuous:
+                    self.cancel_pending("recipient_changed" if old.url != url else "expired")
+                self.file.commit(staged)
+            except ValueError:
+                finish_interrupted_verification()
+                raise
             except OSError:
+                finish_interrupted_verification()
                 self.trace("subscription.storage_error")
                 raise ValueError("storage_unavailable") from None
             finally:
-                staged.unlink(missing_ok=True)
-            if continuous and old.key == key:
-                old.expires = expires
+                self.file.discard(staged)
+            if continuous:
+                # Delivery workers retain this lease object. Rotate its credentials
+                # together only after the verified durable replacement is current.
+                vars(old).update(vars(sub))
             else:
                 self.sub = sub
+            self.schedule_expiry()
             self.phase = "registered"
             self.service.record("subscribed", sid)
             self.trace(
                 "subscription.refreshed"
-                if old and old.id == sid
+                if continuous
                 else "subscription.saved"
             )
             return {
@@ -439,20 +604,48 @@ class EventSubscription:
                 "truncated": False,
             }
 
+    def cancel_pending(self, reason):
+        """Retire this receiver's correlations before another authority can take over."""
+        self.tokens.clear()
+
+    def discard_lease(self, reason):
+        self.cancel_expiry_timer()
+        previous, self.sub = self.sub, None
+        parked, self.parked = self.parked, None
+        try:
+            self.cancel_pending(reason)
+        finally:
+            try:
+                self.file.clear()
+            except OSError:
+                # A locked credential must not revive this receiver on restart.
+                if previous:
+                    fingerprint = hashlib.sha256(previous.reply_key).hexdigest()
+                elif parked:
+                    fingerprint = self.revocation_fingerprint(parked)
+                else:
+                    raise
+                self.service.store.run(put, "revoked_receiver." + self.name, fingerprint)
+                self.trace("subscription.removal_deferred")
+
     def reset(self, *, forget=True):
+        had_receiver = bool(self.sub or self.parked or self.pending_url or self.approved_url)
         self.phase = "idle"
         self.approval_reason = "new_receiver"
-        self.proposal_until = 0.0
-        self.verified_until = 0.0
+        self.proposal_until = self.verified_until = 0.0
         self.approval_changed.set()
-        self.sub = None
-        if forget:
-            self.parked = None
-            self.file.clear()
-        else:
-            self.parked = self.saved_lease()
         self.approved_url = self.pending_url = ""
-        self.tokens.clear()
+        self.proposal_token = None
+        self.candidate_epoch = None
+        if forget:
+            self.discard_lease("revoked")
+            if had_receiver:
+                self.note_disconnect("revoked")
+        else:
+            self.cancel_expiry_timer()
+            self.sub = None
+            self.tokens.clear()
+            self.parked = self.saved_lease()
 
     def describe(self):
         try:
@@ -461,6 +654,7 @@ class EventSubscription:
             pass  # Panel still explains the missing grant without restoring access.
         if self.pending_url and time.monotonic() >= self.proposal_until:
             self.pending_url = ""
+            self.proposal_token = None
             self.phase = "restore_required"
         state = self.phase
         if self.sub and self.sub.expires <= time.time():
@@ -471,16 +665,38 @@ class EventSubscription:
             state = "waiting_approval"
         elif self.approved_url and not self.sub and time.monotonic() >= self.proposal_until:
             state = "restore_required"
-        status = {"pending_url": self.pending_url, "subscribed": False,
+        previous = self.last_disconnect if isinstance(self.last_disconnect, dict) else {}
+        if state == "idle" and not self.sub and not self.parked:
+            state = {"expired": "expired", "grant_changed": "restore_required",
+                     "identity_changed": "restore_required", "receiver_changed": "restore_required",
+                     "revoked": "revoked"}.get(previous.get("reason"), state)
+        reason = self.approval_reason
+        if not self.sub and not self.parked and reason == "new_receiver":
+            if previous.get("reason") in {"identity_changed", "grant_changed"}:
+                reason = previous["reason"]
+        saved = vars(self.sub) if self.sub is not None else self.parked or {}
+        status = {"event_name": self.name, "required_permission": self.permission, "catalog_available": False,
+                  "lease_expires_at": saved.get("expires", previous.get("expired_at") if state == "expired" else None), "registered_at": saved.get("registered_at"),
+                  "last_renewed_at": saved.get("last_renewed_at"),
+                  "pending_url": self.pending_url, "subscribed": False,
                   "approved": bool(self.approved_url or self.parked), "state": state,
-                  "registration": list(self.diagnostics), "approval_reason": self.approval_reason,
+                  "registration": list(self.diagnostics), "approval_reason": reason,
                   "proposal_expires_at": (time.time() + max(0, self.proposal_until - time.monotonic())
                                           if self.pending_url else None)}
         try:
-            self.check(self.permission)
+            epoch = self.permission_generation()
         except ValueError:
             status["state"] = "permission_error"
             return status
+        status["catalog_available"] = True
+        if self.pending_url:
+            if self.candidate_epoch != epoch and not self.lock.locked():
+                # A timed-out RPC can leave an address for local approval before a future
+                # retry. After a grant change, require the owner to see a new proposal.
+                self.candidate_epoch = epoch
+                self.proposal_token = secrets.token_urlsafe(24)
+            if self.candidate_epoch == epoch:
+                status["proposal_token"] = self.proposal_token
         try:
             self.authorize(self.sub)
         except ValueError:
@@ -494,6 +710,8 @@ class EventSubscription:
 
 
 class Requests(EventSubscription):
+    event_table = "requests"
+
     def __init__(self, service, check, sender=None, *, authority, generation):
         super().__init__(service, check, NAME, sender, authority=authority, generation=generation)
         from .generation import BriefingRequests
@@ -510,7 +728,7 @@ class Requests(EventSubscription):
 
         service.store.run(startup)
 
-    async def rpc(self, method, params):
+    async def rpc(self, method, params, *, check_transport=None):
         from .generation import BRIEFING, BRIEFING_EVENT
         if method == "events/list":
             result = {"events": []}
@@ -528,12 +746,16 @@ class Requests(EventSubscription):
             else:
                 from .proactive import DEFINITION as significant
                 result["events"].append(significant)
+            names = {definition["name"] for definition in result["events"]}
+            for channel in (self, self.briefings, self.proactive):
+                if channel.name in names:
+                    channel.trace("catalog.returned")
             return result
         if params.get("name") == self.proactive.name:
-            return await self.proactive.rpc(method, params)
+            return await self.proactive.rpc(method, params, check_transport=check_transport)
         if params.get("name") == BRIEFING:
-            return await self.briefings.rpc(method, params)
-        return await super().rpc(method, params)
+            return await self.briefings.rpc(method, params, check_transport=check_transport)
+        return await super().rpc(method, params, check_transport=check_transport)
 
     async def submit(self, question, *, parent_event_id=None, initiative_setup=False):
         if not isinstance(question,str) or not 0 < len(question.strip()) <= 500:
@@ -547,6 +769,7 @@ class Requests(EventSubscription):
         created = time.time()
 
         def insert(db):
+            self.authorize(sub)
             if initiative_setup:
                 self.check("dot_proactive")
                 self.check("dot_notify")
@@ -579,10 +802,11 @@ class Requests(EventSubscription):
             return key
 
         saved = await asyncio.to_thread(self.service.store.run, insert)
+        self.authorize(sub)
         if saved != key:
             return saved
         self.tokens = {k: v for k, v in self.tokens.items() if v[1] > created}
-        self.tokens[key] = (token, created + 120, sub.id, sub.epoch, sub.reply_key)
+        self.tokens[key] = (token, created + 120, sub)
         await asyncio.to_thread(self.service.record, "request.created", key)
         task = asyncio.create_task(self.deliver(sub, key, question, token, created, parent_event_id))
         self.jobs.add(task)
@@ -593,10 +817,7 @@ class Requests(EventSubscription):
         def update(db):
             if value == "sent":
                 db.execute(
-                    """UPDATE requests SET delivered_at=COALESCE(delivered_at,?),
-                       state=CASE WHEN state='pending' THEN 'sent' ELSE state END
-                       WHERE id=? AND state IN ('pending','sent','running','answered')""",
-                    (time.time(), key),
+                    "UPDATE requests SET state='sent' WHERE id=? AND state='pending'", (key,),
                 )
             else:
                 db.execute(
@@ -613,6 +834,16 @@ class Requests(EventSubscription):
         def check():
             self.authorize(sub)
             if key not in self.tokens or time.time() >= created + 120:
+                raise ValueError("cancelled")
+
+        def check_retry():
+            check()
+            # The reply token stays valid for idempotent receipts. A correlated
+            # ACK or answer already proves receipt even when the HTTP response was lost.
+            pending = self.service.store.run(lambda db: db.execute(
+                "SELECT 1 FROM requests WHERE id=? AND state='pending'", (key,)
+            ).fetchone())
+            if not pending:
                 raise ValueError("cancelled")
 
         event = {
@@ -632,10 +863,9 @@ class Requests(EventSubscription):
         for delay in (0, 1, 4):
             await asyncio.sleep(delay)
             try:
-                check()
-                status, _ = await asyncio.to_thread(self.sender, sub, event, key, check)
+                status, _ = await asyncio.to_thread(self.send_event, sub, event, key, check_retry if delay else check)
                 self.trace("delivery.http_status", str(status))
-                self.phase = "registered" if 200 <= status < 300 else "external_error"
+                self.delivery_phase(sub, "registered" if 200 <= status < 300 else "external_error")
                 if 200 <= status < 300:
                     await asyncio.to_thread(self.state, key, "sent")
                     await asyncio.to_thread(
@@ -645,7 +875,7 @@ class Requests(EventSubscription):
                 if status not in (408, 429) and status < 500:
                     break
             except (OSError, http.client.HTTPException):
-                self.phase = "delivery_error"
+                self.delivery_phase(sub, "delivery_error")
                 self.trace("delivery.connection_error")
                 continue
             except ValueError:
@@ -675,7 +905,7 @@ class Requests(EventSubscription):
             not credential
             or device != self.device
             or credential[1] <= time.time()
-            or credential[2:] != (sub.id, sub.epoch, sub.reply_key)
+            or credential[2] is not sub
             or not hmac.compare_digest(credential[0], token)
         ):
             raise ValueError("permission_denied")
@@ -722,6 +952,18 @@ class Requests(EventSubscription):
         if changed:
             self.service.record("request." + state, key)
         return Response(request_id=key, state=state)
+
+    def cancel_pending(self, reason):
+        super().cancel_pending(reason)
+        terminal = "lease_expired" if reason == "expired" else reason
+        self.service.store.run(lambda db: db.execute(
+            """UPDATE requests SET state=?,notice='history'
+               WHERE state IN ('pending','sent','running')""", (terminal,)))
+
+    def suspend(self):
+        for channel in (self, self.briefings, self.proactive):
+            channel.cancel_pending("module_disabled")
+            channel.reset(forget=False)
 
     async def close(self):
         self.proactive.reset(forget=False)

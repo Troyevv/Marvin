@@ -97,6 +97,10 @@ ColumnLayout {
                 text: "Политика общая для клиентов MCP. Передачу каждого тестового изображения вы подтверждаете отдельно."
                 color: Theme.muted
             }
+            Pair {
+                visible: page.accessPage; Layout.fillWidth: true; label: "Чтение настроек через Gateway"
+                value: panel.dot.gateway_read_available === true ? "Локальный доступ разрешён" : panel.dot.gateway_read_available === false ? "Доступ закрыт" : "Нет сведений"
+            }
             Repeater {
                 model: page.accessPage ? ["dot_read", "dot_briefing_read", "dot_publish", "dot_notify", "dot_events", "dot_image"] : []
                 GrantRow {
@@ -167,24 +171,27 @@ ColumnLayout {
                 Layout.fillWidth: true; label: "Получатель"
                 value: panel.dot.briefing_subscription?.pending_url || panel.dot.briefing_subscription?.receiver_host || "—"
             }
+            EventConnectionDetails { visible: !page.accessPage; Layout.fillWidth: true; lease: panel.dot.briefing_subscription }
+            Pair { visible: !page.accessPage && !!panel.dot.generation?.state; Layout.fillWidth: true; label: "Последний запрос"; value: Theme.status(panel.dot.generation?.state) }
             Disclosure {
-                visible: !page.accessPage; Layout.fillWidth: true; title: "Подробности подключения"
-                Pair { Layout.fillWidth: true; label: "Событие"; value: "marvin.briefing.requested" }
-                Pair { visible: !!panel.dot.briefing_subscription?.missing_permission; Layout.fillWidth: true; label: "Требуемое право"; value: panel.dot.briefing_subscription?.missing_permission || "—" }
-                Pair { visible: !!panel.dot.generation?.state; Layout.fillWidth: true; label: "Последний запрос"; value: Theme.status(panel.dot.generation?.state) }
+                visible: !page.accessPage && !!panel.dot.generation?.id; Layout.fillWidth: true
+                title: "Ход последнего запроса брифинга"
                 Repeater {
-                    model: (panel.dot.briefing_subscription?.registration || []).slice(0,4)
+                    model: [["Запрос создан", "created"], ["Первая попытка отправки", "first_attempt_at"],
+                            ["Webhook подтвердил доставку", "delivered_at"], ["Dot взял в работу", "started_at"],
+                            ["Выпуск получен", "published_at"], ["Выпуск показан", "displayed_at"]]
                     Pair {
                         required property var modelData
-                        Layout.fillWidth: true; label: Qt.formatTime(new Date(modelData.at),"HH:mm:ss")
-                        value: [Categories.registration[modelData.stage] || modelData.stage, modelData.detail].filter(Boolean).join(" · ")
+                        Layout.fillWidth: true; label: modelData[0]
+                        readonly property var stamp: panel.dot.generation?.[modelData[1]]
+                        value: stamp ? Categories.stamp(typeof stamp === "string" ? Date.parse(stamp) : stamp*1000) : "Нет отметки"
                     }
                 }
             }
-            MarvinButton {
+            EventApprovalButton {
                 visible: !page.accessPage && !!panel.dot.briefing_subscription?.pending_url
                 text: "Разрешить получение запросов брифинга"; glyph: "shield-check"
-                onClicked: panel.dotAction("approve_briefing", panel.dot.briefing_subscription.pending_url, {})
+                approvalAction: "approve_briefing"; lease: panel.dot.briefing_subscription
             }
             MarvinButton {
                 visible: !page.accessPage && !!panel.dot.briefing_subscription?.approved

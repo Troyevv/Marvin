@@ -236,8 +236,9 @@ ColumnLayout {
             model: ["dot_proactive","dot_read","dot_notify","dot_discovery","dot_delegate","codex_observations"]
             GrantRow { required property string modelData; Layout.fillWidth: true; grantName: modelData }
         }
+        EventConnectionDetails { Layout.fillWidth: true; lease: form.scope.sub }
         Pair { visible: !!form.scope.sub.pending_url; Layout.fillWidth: true; label: "Получатель"; value: form.scope.sub.pending_url || "" }
-        MarvinButton { visible: !!form.scope.sub.pending_url; text: "Разрешить этот адрес"; onClicked: panel.dotAction("approve_initiative",form.scope.sub.pending_url,{}) }
+        EventApprovalButton { visible: !!form.scope.sub.pending_url; text: "Разрешить этот адрес"; approvalAction: "approve_initiative"; lease: form.scope.sub }
         MarvinButton { visible: !!form.scope.sub.approved; text: "Отозвать подписку"; onClicked: panel.dotAction("forget_initiative","",{}) }
     }
 }

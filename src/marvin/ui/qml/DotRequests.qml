@@ -30,9 +30,13 @@ ColumnLayout {
             failed: "Ошибка доставки",
             interrupted: "Прервано перезапуском",
             cancelled: "Запрос отменён",
+            lease_expired: "Срок регистрации получателя истёк",
+            revoked: "Запрос отменён после отзыва доступа",
+            module_disabled: "Запрос остановлен вместе с Dot",
+            recipient_changed: "Запрос завершён при смене получателя",
             expired: "Время ожидания истекло"
         })
-    readonly property bool failure: ["failed", "interrupted", "expired"].includes(last.state)
+    readonly property bool failure: ["failed", "interrupted", "expired", "revoked", "module_disabled", "recipient_changed","lease_expired"].includes(last.state)
     readonly property int stage: last.state === "answered" ? 3 : ["sent","running"].includes(last.state) ? 2 : last.state === "pending" ? 1 : 0
     readonly property int failedStage: last.state === "failed" ? 1 : last.state === "expired" ? 2 : -1
     spacing: 16
@@ -143,10 +147,11 @@ ColumnLayout {
                     text: page.snapshot.pending_url || ""
                     Layout.fillWidth: true
                 }
-                MarvinButton {
+                EventApprovalButton {
+                    objectName: "approveManualReceiver"
                     text: "Разрешить этот адрес"
                     glyph: "shield-check"
-                    onClicked: panel.dotAction("approve_callback", page.snapshot.pending_url, {})
+                    approvalAction: "approve_callback"; lease: page.snapshot
                 }
             }
             MarvinButton {
@@ -219,7 +224,7 @@ ColumnLayout {
                 ColumnLayout {
                     id: thread
                     required property var modelData
-                    readonly property bool bad: ["failed", "expired", "interrupted"].includes(modelData.state)
+                    readonly property bool bad: ["failed", "expired", "interrupted", "revoked", "module_disabled", "recipient_changed","lease_expired"].includes(modelData.state)
                     readonly property color ink: bad ? Theme.danger : modelData.state === "answered" ? Theme.green : Theme.blue
                     Layout.fillWidth: true
                     spacing: 8
@@ -254,7 +259,7 @@ ColumnLayout {
                     Disclosure {
                         Layout.fillWidth: true; title: "Ход доставки"
                         Repeater {
-                            model: [["Отправлен","created"],["Доставлен","delivered_at"],["Взят в работу","started_at"],["Ответ получен","answered_at"]]
+                            model: [["Создан","created"],["Первая попытка отправки","first_attempt_at"],["Webhook подтвердил доставку","delivered_at"],["Взят в работу","started_at"],["Ответ получен","answered_at"]]
                             Pair {
                                 required property var modelData
                                 Layout.fillWidth: true; label: modelData[0]
@@ -269,10 +274,16 @@ ColumnLayout {
                                 Layout.fillWidth: true; label: modelData[0]; value: panel.formatNumber(Math.round(modelData[1]*10)/10,8) + " с"
                             }
                         }
+                        Pair {
+                            Layout.fillWidth: true; visible: thread.modelData.state === "answered"
+                            label: "Показ ответа"
+                            value: ({displayed:"Показ подтверждён", dismissed:"Окно закрыто после показа", stored:"Сохранён в истории",
+                                     queued:"В очереди показа", expired:"Срок показа истёк"})[thread.modelData.presentation_receipt] || "Показ не подтверждён"
+                        }
                         Pair { Layout.fillWidth: true; label: "Идентификатор"; value: thread.modelData.id }
                     }
                     MarvinButton {
-                        visible: ["answered","failed","interrupted","expired"].includes(thread.modelData.state) && !!thread.modelData.in_history
+                        visible: ["answered","failed","interrupted","expired","revoked","module_disabled","recipient_changed","lease_expired"].includes(thread.modelData.state) && !!thread.modelData.in_history
                         text: "Открыть в истории ответов"; variant: "link"; glyph: "book-open"
                         onClicked: panel.messageDetails("dot:" + thread.modelData.id)
                     }
@@ -306,7 +317,7 @@ ColumnLayout {
             Glyph { symbol: "plugs-connected"; color: Theme.blue }
             Txt { text: "Регистрация подписки"; size: 20; strong: true; Layout.fillWidth: true }
             MarvinButton {
-                text: registration.expanded ? "Свернуть" : "Все этапы"
+                text: registration.expanded ? "Свернуть" : "Маршрут и клиент"
                 variant: "link"; onClicked: registration.expanded = !registration.expanded
             }
         }
@@ -315,23 +326,6 @@ ColumnLayout {
             value: ({direct:"Напрямую", http:"HTTP-прокси", socks5:"SOCKS5-прокси"})[page.snapshot.callback_route] || "Маршрут неизвестен"
         }
         Pair { Layout.fillWidth: true; visible: registration.expanded && !!page.snapshot.tunnel_version; label: "Версия клиента"; value: page.snapshot.tunnel_version || "—" }
-        Txt {
-            visible: !page.snapshot.registration?.length
-            Layout.fillWidth: true
-            text: "Получатель ещё не запросил подключение."
-        }
-        Repeater {
-            model: registration.expanded ? (page.snapshot.registration || []).slice(0,32) : []
-            RowLayout {
-                required property var modelData
-                Layout.fillWidth: true
-                Txt { text: Qt.formatTime(new Date(modelData.at), "HH:mm:ss"); color: Theme.muted; size: 14 }
-                Txt {
-                    Layout.fillWidth: true
-                    text: (Categories.registration[modelData.stage] || modelData.stage) + (modelData.detail ? " · " + modelData.detail : "")
-                    color: /error|rejected|invalid|timeout/.test(modelData.stage) ? Theme.amber : Theme.text
-                }
-            }
-        }
+        EventConnectionDetails { Layout.fillWidth: true; lease: page.snapshot }
     }
 }

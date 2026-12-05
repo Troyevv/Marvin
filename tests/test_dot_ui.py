@@ -63,12 +63,15 @@ class BriefingUITest(unittest.TestCase):
 
 def exercise():
     import tempfile
+    import time
+    from concurrent.futures import Future, ThreadPoolExecutor
+    from threading import Event
     from datetime import UTC, datetime, timedelta
     from pathlib import Path
     from unittest.mock import Mock, patch
 
     from control_center_capture import click, visual_item
-    from PySide6.QtCore import QCoreApplication, Qt
+    from PySide6.QtCore import QCoreApplication, QEvent, QMetaObject, Qt
     from PySide6.QtGui import QImage
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication
@@ -78,6 +81,7 @@ def exercise():
     from marvin.ui.panel import RuntimePanel
 
     _app = QApplication([])
+    real_tick = RuntimePanel.tick
 
     with (
         tempfile.TemporaryDirectory() as tmp,
@@ -87,8 +91,23 @@ def exercise():
         window = panel.window
         try:
             # Keep actual QML slots and signals; replace only the management IPC.
-            def reply(op, fields, callback, **kwargs):
+            painted_briefings = []
+            queued_swaps = set()
+            approval_decisions = []
+            def reply(op, fields=None, callback=None, **kwargs):
                 if op == "dot_panel":
+                    if fields["action"] == "briefing_displayed":
+                        edition = fields["key"]
+                        painted_briefings.append(edition)
+                        if edition in queued_swaps:
+                            queued_swaps.remove(edition)
+                            # The first real swap reached IPC. Dispatch a second queued swap
+                            # before its handler returns, as when the GUI processes posted events.
+                            assert QMetaObject.invokeMethod(window, "frameSwapped", Qt.QueuedConnection)
+                            QCoreApplication.sendPostedEvents(window, QEvent.MetaCall)
+                        return
+                    if fields["action"] == "approve_callback":
+                        approval_decisions.append((fields["key"], fields["changes"]["proposal_token"]))
                     if fields["action"] == "settings":
                         panel.dot_data["preferences"].update(fields["changes"])
                         panel.dot_saving = False
@@ -104,6 +123,52 @@ def exercise():
                 "requests": [],
                 "enabled": True,
             }
+            # The runtime granted a right while the native panel was minimized.
+            # Qt updates every dependent binding synchronously on accessChanged.
+            panel.shutdown_event.is_set.return_value = False
+            panel.focus_event.is_set.return_value = False
+            panel.channel.poll.return_value = False
+            panel.access.set_grant("read", True)
+            ticket = panel.access.require("read")
+            real_tick(panel)
+            observed = []
+
+            def concurrent_check():
+                lock = panel.access.lock
+                if not lock.acquire(False):
+                    return "policy_locked"
+                try:
+                    return panel.access.require("read", ticket)
+                finally:
+                    lock.release()
+
+            with ThreadPoolExecutor(max_workers=1) as runtime_thread:
+                def bound_ui():
+                    observed.append(runtime_thread.submit(concurrent_check).result(2))
+
+                panel.accessChanged.connect(bound_ui)
+                panel.access.set_grant("message", True)
+                real_tick(panel)
+                panel.accessChanged.disconnect(bound_ui)
+                assert observed == [ticket], "Qt accessChanged held the runtime permission lock"
+
+                editing, finish = Event(), Event()
+                def edit():
+                    with panel.access.lock:
+                        panel.access.set_grant("message", False)
+                        editing.set()
+                        assert finish.wait(3), "The UI waited for another policy writer"
+
+                pending = runtime_thread.submit(edit)
+                assert editing.wait(2)
+                try:
+                    real_tick(panel)
+                    assert next(row["enabled"] for row in panel.flags if row["name"] == "message")
+                finally:
+                    finish.set()
+                pending.result(2)
+                real_tick(panel)
+                assert not next(row["enabled"] for row in panel.flags if row["name"] == "message")
             for profile, width in [("marvin", 1180), ("covas", 510)]:
                 panel.preference("assistant", profile)
                 window.resize(width, 740)
@@ -130,6 +195,24 @@ def exercise():
                 assert panel.dot_data["preferences"]["allowed"] == []
                 assert "system" in panel.dot_data["preferences"]["categories"]
                 click(window, "dotTab3")
+                uri = "https://example.invalid/fixture"
+                panel.dot_data.update(pending_url=uri, proposal_token="first")
+                panel.dotChanged.emit()
+                QTest.qWait(35)
+                approval = visual_item(window, "approveManualReceiver")
+                approval.forceActiveFocus()
+                QTest.keyPress(window, Qt.Key.Key_Space)
+                # A fresh registration for exactly the same address appears mid-click.
+                panel.dot_data["proposal_token"] = "second"
+                panel.dotChanged.emit()
+                QTest.qWait(35)
+                QTest.keyRelease(window, Qt.Key.Key_Space)
+                assert approval_decisions.pop() == (uri, "first")
+                approval.forceActiveFocus()
+                QTest.keyClick(window, Qt.Key.Key_Space)
+                assert approval_decisions.pop() == (uri, "second")
+                panel.dot_data.update(pending_url="", proposal_token=None)
+                panel.dotChanged.emit()
                 field = visual_item(window, "dotQuestion")
                 field.forceActiveFocus()
                 QTest.keyClick(window, Qt.Key.Key_A)
@@ -153,6 +236,7 @@ def exercise():
             window.afterStartup()
             assert window.property("page") == "overview"
             t = datetime.now(UTC)
+            window.hide()
             panel.dot_data["report"] = {
                 "briefing_id": "fresh",
                 "generated_at": t.isoformat(),
@@ -171,12 +255,45 @@ def exercise():
             }
             panel.dot_data["history"] = [{"id": "fresh", "received": t.isoformat()}]
             panel.dot_data["generation"] = {"state": "expired", "created": t.timestamp() - 60}
+            window.go("briefing", "", 0)
+            panel.dotChanged.emit()
+            QTest.qWait(60)
+            assert not painted_briefings, "A hidden briefing cannot have a painted receipt"
+            window.go("overview", "", 0)
+            deadline = time.monotonic() + 3
+            window.show()
+            assert QTest.qWaitForWindowExposed(window, 3000), "The briefing window surface was not exposed"
             window.afterStartup()
             QTest.qWait(60)
             assert window.property("page") == "briefing"
             daily = visual_item(window, "dailyBriefing")
             assert daily and not daily.property("stale")
             assert daily.property("generationLabel") == ""
+            while not painted_briefings and time.monotonic() < deadline:
+                QTest.qWait(20)
+            assert painted_briefings == ["fresh"], (
+                f"First frame receipts={painted_briefings}, exposed={window.isExposed()}, "
+                f"visibility={window.visibility()}, size={daily.width()}x{daily.height()}, "
+                f"eligible={daily.property('paintEdition')}, prepared={daily.property('preparedEdition')}, "
+                f"submitted={daily.property('submittedEdition')}"
+            )
+            # The queued read may still lack displayed_at while the write is completing.
+            panel.dotAction("read", "", {})
+            window.update()
+            QTest.qWait(60)
+            assert painted_briefings == ["fresh"], "A stale read repeated an in-flight frame receipt"
+            failed_write = Future()
+            failed_write.set_exception(ConnectionError())
+            panel.finish("briefing-paint-fresh", failed_write, None)
+            QTest.qWait(60)
+            assert painted_briefings == ["fresh"]
+            panel.dotAction("read", "", {})
+            deadline = time.monotonic() + 3
+            while len(painted_briefings) < 2 and time.monotonic() < deadline:
+                QTest.qWait(20)
+            assert painted_briefings == ["fresh", "fresh"], "A failed frame receipt was not retried"
+            panel.dot_data["report"]["displayed_at"] = time.time()
+            panel.dotChanged.emit()
             panel.dot_data["report"]["valid_until"] = (
                 t - timedelta(seconds=2)
             ).isoformat()
@@ -188,9 +305,35 @@ def exercise():
             window.go("overview", "", 0)
             window.afterStartup()
             assert window.property("page") == "overview"
+            # The Loader destroys the page on departure. A completed write can still
+            # be followed by a read that predates it, including when browsing history.
+            template = dict(panel.dot_data["report"], displayed_at=None,
+                            valid_until=(t + timedelta(hours=1)).isoformat())
+            for profile in ("marvin", "covas"):
+                panel.preference("assistant", profile)
+                editions = [profile + "-a", profile + "-b"]
+                queued_swaps.add(editions[0])
+                initial = len(painted_briefings)
+                for visit, edition in enumerate((editions[0], editions[0], editions[1], editions[0]), 1):
+                    window.go("overview", "", 0)
+                    QTest.qWait(20)
+                    panel.dot_data["history"] = [{"id": item, "received": t.isoformat()} for item in editions]
+                    panel.dot_data["report"] = dict(template, briefing_id=edition)
+                    panel.dotChanged.emit()
+                    window.go("briefing", "", 0)
+                    active = visual_item(window, "dailyBriefing")
+                    assert active and active.property("edition") == edition
+                    deadline = time.monotonic() + 3
+                    while active.property("submittedEdition") != edition and time.monotonic() < deadline:
+                        QTest.qWait(20)
+                    assert active.property("submittedEdition") == edition
+                    assert not panel.confirmBriefingFrame("another-edition")
+                    assert painted_briefings.count(edition) == 1, (profile, visit, edition, painted_briefings)
+                assert painted_briefings[initial:] == editions
+                assert not queued_swaps
+            window.go("overview", "", 0)
             # Both calls require a separate local decision. Only pixels carry the code.
             import base64
-            import time
             from uuid import uuid4
 
             from marvin.mcp.window import PanelReply, PanelRequest

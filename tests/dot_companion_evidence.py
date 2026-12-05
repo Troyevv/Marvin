@@ -229,11 +229,14 @@ def exercise(profile, directory, recording, benchmark):
         window.setMaximumHeight(8192)
         actions = []
 
-        def reply(op, fields, callback, **kwargs):
+        def reply(op, fields, callback=None, **kwargs):
             if op == "dot_panel":
                 action = fields["action"]
                 actions.append(action)
-                assert action in {"read", "seen"}, action
+                assert action in {"read", "seen", "briefing_displayed"}, action
+                if action == "briefing_displayed":
+                    service.briefing_displayed(fields["key"])
+                    return
                 if action == "seen":
                     service.seen(fields["key"])
                 callback(

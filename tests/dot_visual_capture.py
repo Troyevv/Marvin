@@ -88,8 +88,12 @@ def capture(dest, width=1920, height=1080):
         try:
             fail_read = False
 
-            def respond(op, fields, callback, **kwargs):
+            def respond(op, fields, callback=None, **kwargs):
                 if op == "dot_panel":
+                    if fields["action"] == "briefing_displayed":
+                        assert fields["key"] == panel.dot_data["report"]["briefing_id"]
+                        panel.dot_data["report"]["displayed_at"] = time.time()
+                        return
                     if fail_read:
                         from concurrent.futures import Future
 
@@ -119,6 +123,7 @@ def capture(dest, width=1920, height=1080):
                         "shown": {},
                         "enabled": True,
                         "sources": {"system": "running", "edgpt": "unknown"},
+                        "local_monitor": {"state": "waiting", "last_sample_at": None},
                     }
                     base.update(extra)
                     panel.dot_data = base
@@ -195,6 +200,7 @@ def capture(dest, width=1920, height=1080):
                 state(
                     events=events,
                     sources={"system": "running", "edgpt": "available"},
+                    local_monitor={"state": "observing", "last_sample_at": now.timestamp()},
                     last_displayed=stamp(-4),
                 )
                 shot("07-monitor-active", 0)
@@ -212,6 +218,7 @@ def capture(dest, width=1920, height=1080):
                         )
                     ],
                     sources={"system": "degraded", "edgpt": "unavailable"},
+                    local_monitor={"state": "unavailable", "last_sample_at": None},
                 )
                 shot("09-monitor-error", 0)
                 state(report=report, history=history)
@@ -297,6 +304,7 @@ def capture(dest, width=1920, height=1080):
                         *events[1:],
                     ],
                     sources={"system": "running", "edgpt": "available"},
+                    local_monitor={"state": "observing", "last_sample_at": now.timestamp()},
                 )
                 shot("25-monitor-threshold", 0)
                 state()

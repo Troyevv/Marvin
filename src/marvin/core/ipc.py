@@ -45,6 +45,7 @@ class JobRequest(Model):
 
 class ModuleRequest(Model):
     op: Literal["module"]
+    panel_token: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")] | None = None
     name: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,63}$")]
     running: bool
     wait: bool = True
@@ -254,8 +255,8 @@ class PanelRead(RetryComponent):
 class DotCommand(RetryComponent):
     op: Literal["dot_panel"]
     action: Literal[
-        "read", "settings", "test", "seen", "request", "cancel", "approve_callback", "request_history",
-        "refresh_briefing", "approve_briefing", "forget_briefing", "forget_callback", "briefing_noticed", "initiative_settings", "initiative_page", "approve_initiative",
+        "read", "settings", "test", "seen", "request", "cancel", "approve_callback", "request_history", "permission_changed",
+        "refresh_briefing", "approve_briefing", "forget_briefing", "forget_callback", "briefing_noticed", "briefing_displayed", "initiative_settings", "initiative_page", "approve_initiative",
         "forget_initiative", "connect_initiative", "follow_initiative", "cancel_delegation", "discovery_details", "discovery_defer", "discovery_delete", "discovery_send", "discovery_page", "github_projects", "add_github_projects"
     ]
     key: str = Field("", max_length=2048)

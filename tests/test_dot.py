@@ -125,6 +125,92 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
             return reply.structuredContent
         return reply[1] if isinstance(reply, tuple) else reply.structuredContent
 
+    async def test_briefing_receipt_and_contents_select_the_same_visible_edition(self):
+        self.access.configure({"dot_read", "dot_publish", "dot_briefing_read"})
+        self.dot.configure({"allowed": ["system", "projects"]})
+        stamp = datetime.now(UTC) - timedelta(hours=2)
+
+        async def publish(key, minute, categories, *, valid_minutes):
+            generated = stamp + timedelta(minutes=minute)
+            result = await self.call("dot_publish_briefing", report={
+                "version": 1, "briefing_id": key, "timezone": "UTC",
+                "generated_at": generated.isoformat(),
+                "valid_until": (generated + timedelta(minutes=valid_minutes)).isoformat(),
+                "cards": [{"category": category, "title": category, "text": key + "-" + category,
+                           "provenance": "test", "observed_at": generated.isoformat()}
+                          for category in categories],
+            })
+            self.assertEqual(result["briefing_id"], key)
+
+        await publish("mixed", 1, ["system", "projects"], valid_minutes=180)
+        self.dot.configure({"allowed": ["system"]}, on_restrict=self.access.invalidate_tickets)
+
+        async def assert_view(key, freshness, categories):
+            status = await self.call("dot_get_briefing_status")
+            content = await self.call("dot_get_latest_briefing")
+            self.assertEqual(status["freshness"], freshness)
+            self.assertEqual(status["latest"]["briefing_id"], key)
+            self.assertEqual(content["report"]["briefing_id"], key)
+            self.assertEqual([c["category"] for c in content["report"]["cards"]], categories)
+            self.assertNotIn("mixed-projects", json.dumps(content))
+            return content["revision"]
+
+        base = await assert_view("mixed", "fresh", ["system"])
+        self.dot.configure({"allowed": ["system", "projects"]})
+        await publish("old", 0, ["system"], valid_minutes=2)
+        self.dot.configure({"allowed": ["system"]}, on_restrict=self.access.invalidate_tickets)
+        self.assertEqual(await assert_view("mixed", "fresh", ["system"]), base)
+        self.dot.configure({"allowed": ["system", "projects"]})
+        await publish("hidden", 2, ["projects"], valid_minutes=4)
+        self.dot.configure({"allowed": ["system"]}, on_restrict=self.access.invalidate_tickets)
+        self.assertEqual(await assert_view("mixed", "fresh", ["system"]), base)
+
+        self.dot.configure({"allowed": ["projects"]}, on_restrict=self.access.invalidate_tickets)
+        await assert_view("hidden", "stale", ["projects"])
+        for visibility in (["calendar"], []):
+            self.dot.configure({"allowed": visibility}, on_restrict=self.access.invalidate_tickets)
+            self.assertEqual(await self.call("dot_get_latest_briefing"), {"revision": None, "report": None})
+            self.assertEqual(await self.call("dot_get_briefing_status"), {"latest": None, "freshness": "unknown"})
+        # The owner's local archive has independent display preferences and keeps the publications.
+        self.assertEqual([r["id"] for r in self.dot.local_snapshot()["history"]], ["hidden", "mixed", "old"])
+        self.dot.configure({"monitoring": False}, on_restrict=self.access.invalidate_tickets)
+        for tool in ("dot_get_briefing_status", "dot_get_latest_briefing"):
+            self.assertEqual((await self.call(tool))["code"], "permission_denied")
+
+    async def test_startup_briefing_waits_for_real_registration_then_correlates_once(self):
+        self.authorize()
+        self.dot.configure({"frequency": "always", "generation_timeout": 30, "wait_seconds": 0})
+        channel = self.requests.briefings
+        stopping = asyncio.Event()
+        worker = asyncio.create_task(channel.run(lambda: True, stopping))
+        try:
+            async with asyncio.timeout(5):
+                while not channel.snapshot():
+                    await asyncio.sleep(.01)
+            initial = channel.snapshot()
+            self.assertEqual(initial["state"], "waiting_registration")
+            self.assertEqual(initial["attempts"], 0)
+            self.assertEqual(initial["expires"] - initial["created"], 30)
+            # A catalog read cannot deliver a request. Only the receiver can subscribe.
+            await self.requests.rpc("events/list", {})
+            self.assertEqual(channel.snapshot()["state"], "waiting_registration")
+            events, params = await self.register_briefing()
+            async with asyncio.timeout(5):
+                while channel.snapshot()["state"] != "delivered":
+                    await asyncio.sleep(.01)
+            self.assertEqual([item["eventId"] for item in events], [initial["id"]])
+            self.assertEqual(channel.snapshot()["attempts"], 1)
+            await self.requests.rpc("events/subscribe", params)
+            self.assertEqual(channel.snapshot()["state"], "delivered")
+            payload = events[0]["data"]
+            correlation = {k: payload[k] for k in ("request_id", "device_id", "reply_token")}
+            self.assertEqual((await self.call("dot_acknowledge_briefing", correlation=correlation))["state"], "running")
+            self.assertEqual([item["eventId"] for item in events], [initial["id"]])
+        finally:
+            stopping.set()
+            channel.wake.set()
+            await worker
+
     async def test_typed_catalog_publish_retries_and_notification_policy(self):
         self.authorize()
         catalog = {t.name: t for t in await self.mcp.list_tools()}
@@ -398,7 +484,7 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
             async with asyncio.timeout(1):
                 while not channel.pending_url:
                     await asyncio.sleep(.01)
-            channel.approve(url)
+            channel.approve(url, channel.describe().get("proposal_token"))
             keys.append((await pending)["id"])
         await saved.close()
         restarted = LocalAccess(self.profile)
@@ -443,9 +529,9 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.requests.describe()["state"], "waiting_approval")
             self.access.set_grant("dot_events", False)
             with self.assertRaisesRegex(ValueError, "permission_denied"):
-                self.requests.approve(url)
+                self.requests.approve(url, self.requests.describe().get("proposal_token"))
             self.access.set_grant("dot_events", True)
-            self.requests.approve(url)
+            self.requests.approve(url, self.requests.describe().get("proposal_token"))
             self.assertEqual(self.requests.describe()["state"], "approved")
             self.requests.sender = lambda *a: (302, b"private-response")
             with self.assertRaisesRegex(ValueError, "challenge_failed"):
@@ -504,7 +590,7 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
             while channel.pending_url != url:
                 await asyncio.sleep(0.01)
         self.assertNotEqual(endpoint.pending_url, url)
-        channel.approve(url)
+        channel.approve(url, channel.describe().get("proposal_token"))
         await pending
         return events, params
 
@@ -598,6 +684,15 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(channel.snapshot()["state"], "late")
         self.assertEqual(channel.notice()["published_id"], "edition")
         channel.noticed(rid)
+        self.dot.seen("")
+        self.assertIsNone(channel.snapshot()["displayed_at"])
+        self.dot.briefing_displayed("proactive")
+        self.assertIsNone(channel.snapshot()["displayed_at"])
+        self.dot.briefing_displayed("edition")
+        displayed = channel.snapshot()["displayed_at"]
+        self.assertIsNotNone(displayed)
+        self.dot.briefing_displayed("edition")
+        self.assertEqual(channel.snapshot()["displayed_at"], displayed)
         self.assertEqual(
             await self.call("dot_publish_briefing", report=report, correlation=auth),
             accepted,
@@ -777,6 +872,137 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(history.page(kind="message")["counts"]["message"], 3)
 
+    async def test_manual_receipts_preserve_reply_before_http_confirmation(self):
+        from dot_receipt_peer import DelayedReceiver
+
+        self.authorize()
+        channel = self.requests
+        receiver = DelayedReceiver()
+        channel.sender = receiver
+        await self.subscribe_after_approval(channel, channel, "https://receiver.example/answer")
+        rid = await channel.submit("Проверка доставки")
+        try:
+            data = await asyncio.wait_for(receiver.event, 3)
+            correlation = {k: data[k] for k in ("request_id", "device_id", "reply_token")}
+            self.assertEqual((await self.call("dot_acknowledge_request", **correlation))["state"], "running")
+            self.assertEqual((await self.call("dot_answer_request", **correlation, answer="Принято"))["state"], "answered")
+            before = self.dot.request_history()["items"][0]
+            self.assertIsNone(before["delivered_at"])
+        finally:
+            receiver.release.set()
+            await asyncio.gather(*channel.jobs)
+        row = self.dot.request_history()["items"][0]
+        self.assertEqual((row["id"], row["state"]), (rid, "answered"))
+        self.assertLessEqual(row["created"], row["first_attempt_at"])
+        self.assertLessEqual(row["first_attempt_at"], row["started_at"])
+        self.assertLessEqual(row["answered_at"], row["delivered_at"])
+        self.assertEqual(row["presentation_receipt"], "queued")
+
+    async def test_manual_delivery_retries_only_until_the_receiver_confirms_work(self):
+        from dot_receipt_peer import DelayedReceiver
+
+        self.authorize()
+        channel = self.requests
+        channel.sender = DelayedReceiver()
+        await self.subscribe_after_approval(channel, channel, "https://receiver.example/manual")
+        for receipt in ("running", "answered", None):
+            with self.subTest(receipt=receipt):
+                first = DelayedReceiver()
+                attempts = []
+
+                def receive(sub, event, key, check):
+                    check()
+                    attempts.append(key)
+                    if len(attempts) == 1:
+                        first(sub, event, key, check)
+                        raise ConnectionResetError("first HTTP response lost")
+                    return 202, b""
+
+                channel.sender = receive
+                rid = await channel.submit("Проверка потери квитанции")
+                try:
+                    data = await asyncio.wait_for(first.event, 3)
+                    auth = {k: data[k] for k in ("request_id", "device_id", "reply_token")}
+                    if receipt == "running":
+                        self.assertEqual((await self.call("dot_acknowledge_request", **auth))["state"], receipt)
+                    elif receipt == "answered":
+                        self.assertEqual((await self.call("dot_answer_request", **auth, answer="Готово"))["state"], receipt)
+                finally:
+                    first.release.set()
+                    await asyncio.gather(*channel.jobs)
+                row = self.dot.request_history()["items"][0]
+                self.assertEqual(row["id"], rid)
+                self.assertEqual(row["state"], receipt or "sent")
+                self.assertEqual(attempts, [rid] if receipt else [rid, rid])
+                self.assertEqual(row["delivered_at"] is not None, receipt is None)
+
+    async def test_manual_retry_rechecks_receiver_ack_after_opening_connection(self):
+        from dot_receipt_peer import DelayedReceiver
+
+        self.authorize()
+        channel = self.requests
+        connecting = DelayedReceiver()
+        channel.sender = connecting
+        await self.subscribe_after_approval(channel, channel, "https://receiver.example/manual")
+        writes = []
+
+        def receive(sub, event, key, check):
+            if writes:
+                # Simulate the final check in post() after a slow TLS handshake.
+                connecting(sub, event, key, check)
+            check()
+            writes.append(key)
+            if len(writes) == 1:
+                raise ConnectionResetError("first HTTP response lost")
+            return 202, b""
+
+        channel.sender = receive
+        rid = await channel.submit("Проверка запоздавшего подтверждения")
+        try:
+            data = await asyncio.wait_for(connecting.event, 3)
+            auth = {k: data[k] for k in ("request_id", "device_id", "reply_token")}
+            self.assertEqual((await self.call("dot_acknowledge_request", **auth))["state"], "running")
+        finally:
+            connecting.release.set()
+            await asyncio.gather(*channel.jobs)
+        self.assertEqual(writes, [rid])
+        row = self.dot.request_history()["items"][0]
+        self.assertEqual(row["state"], "running")
+        self.assertIsNone(row["delivered_at"])
+
+    async def test_briefing_receipts_preserve_publication_before_http_confirmation(self):
+        from dot_receipt_peer import DelayedReceiver
+
+        self.authorize()
+        await self.register_briefing()
+        channel = self.requests.briefings
+        receiver = DelayedReceiver()
+        channel.sender = receiver
+        rid = channel.request(True)
+        job = asyncio.create_task(channel.tick())
+        try:
+            data = await asyncio.wait_for(receiver.event, 3)
+            correlation = {k: data[k] for k in ("request_id", "device_id", "reply_token")}
+            self.assertEqual((await self.call("dot_acknowledge_briefing", correlation=correlation))["state"], "running")
+            now = datetime.now(UTC)
+            report = {"version": 1, "briefing_id": "delayed-http", "timezone": "UTC",
+                "generated_at": now.isoformat(), "valid_until": (now + timedelta(hours=1)).isoformat(),
+                "cards": [{"category": "system", "title": "Отчёт", "text": "Контрольный результат",
+                           "observed_at": now.isoformat(), "provenance": "test"}]}
+            self.assertEqual((await self.call("dot_publish_briefing", correlation=correlation, report=report))["briefing_id"], "delayed-http")
+            before = channel.snapshot()
+            self.assertEqual(before["state"], "published")
+            self.assertIsNone(before["delivered_at"])
+        finally:
+            receiver.release.set()
+            await job
+        row = channel.snapshot()
+        self.assertEqual((row["id"], row["state"]), (rid, "published"))
+        self.assertLessEqual(row["first_attempt_at"], row["started_at"])
+        self.assertLessEqual(row["started_at"], datetime.fromisoformat(row["published_at"]).timestamp())
+        self.assertLessEqual(datetime.fromisoformat(row["published_at"]).timestamp(), row["delivered_at"])
+        self.assertIsNone(row["displayed_at"])
+
     async def test_failed_delivery_has_one_local_notice_without_false_receipts(self):
         from marvin.dot.events import Subscription
 
@@ -815,7 +1041,7 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
         async with asyncio.timeout(2):
             while channel.pending_url != url:
                 await asyncio.sleep(0.001)
-        channel.approve(url)
+        channel.approve(url, channel.describe().get("proposal_token"))
         return (await pending)["id"]
 
     async def test_refresh_rechecks_consent_and_expiry_before_persisting(self):
@@ -1069,7 +1295,7 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
                     (await rpc("events/subscribe", params))["error"]["message"],
                     "approval_required",
                 )
-            self.requests.approve(self.requests.pending_url)
+            self.requests.approve(self.requests.pending_url, self.requests.describe().get("proposal_token"))
             sub = (await rpc("events/subscribe", params))["result"]["id"]
             self.assertEqual(
                 (await rpc("events/subscribe", params))["result"]["id"], sub
@@ -1243,7 +1469,7 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
                     async with asyncio.timeout(7):
                         while self.requests.pending_url != url:
                             await asyncio.sleep(0.02)
-                    self.requests.approve(url)
+                    self.requests.approve(url, self.requests.describe().get("proposal_token"))
                     reply = await asyncio.to_thread(replies.get, True, 15)
                     sid = reply["resp_json"]["result"]["id"]
                     queues[0].put(command_for("events/subscribe", params))
@@ -1308,7 +1534,7 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
                     async with asyncio.timeout(7):
                         while generation.pending_url != url:
                             await asyncio.sleep(0.02)
-                    generation.approve(url)
+                    generation.approve(url, generation.describe().get("proposal_token"))
                     confirmed = await asyncio.to_thread(replies.get, True, 15)
                     self.assertNotEqual(confirmed["resp_json"]["result"]["id"], sid)
                     self.assertEqual(self.requests.sub.id, sid)
@@ -1334,7 +1560,7 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
                     async with asyncio.timeout(8):
                         while engine.pending_url != url:
                             await asyncio.sleep(.02)
-                    engine.approve(url)
+                    engine.approve(url, engine.describe().get("proposal_token"))
                     subscribed = (await asyncio.to_thread(replies.get,True,15))["resp_json"]["result"]["id"]
                     self.assertNotIn(subscribed,{sid,confirmed["resp_json"]["result"]["id"]})
                     engine.configure(dict(level="active",categories=["development"],quiet_start=0,quiet_end=0,debounce=0))
@@ -1416,6 +1642,7 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
                     self.assertTrue(item["in_history"])
                     self.assertEqual(item["created"], created)
                     for field in (
+                        "first_attempt_at",
                         "delivered_at",
                         "started_at",
                         "answered_at",
@@ -1509,6 +1736,16 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
             ).decode()
             self.assertEqual(headers["webhook-signature"], "v1," + expected)
             self.assertEqual(headers["X-MCP-Subscription-Id"], "sub-id")
+
+            sub.old_key, sub.rotate_until = b"previous-test-signing-key" * 2, 200
+            for now, keys in ((199, [sub.key, sub.old_key]), (200, [sub.key])):
+                with self.subTest(timestamp=now), patch("marvin.dot.events.time.time", return_value=now):
+                    post(sub, body, "id", lambda: None)
+                    sent = receiver.request.call_args.kwargs
+                    signed = f"id.{now}.".encode() + sent["body"]
+                    expected = ["v1," + base64.b64encode(hmac.digest(k, signed, "sha256")).decode() for k in keys]
+                    self.assertEqual(sent["headers"]["webhook-signature"].split(), expected)
+
 
     def test_quiet_hours_cooldown_and_expired_queue(self):
         from marvin.dot.contracts import Notification

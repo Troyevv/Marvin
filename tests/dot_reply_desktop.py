@@ -23,6 +23,7 @@ from unittest.mock import patch
 import httpx
 from PySide6.QtCore import QCoreApplication
 
+from dot_http_evidence import ColdRequest
 from marvin import runtime
 from marvin.core import ipc
 from marvin.core.config import prepare_profile
@@ -65,7 +66,7 @@ async def exercise(profile, name, out):
         core.run(lambda db: db.execute("INSERT INTO module_policy VALUES ('dot',1)"))
     access = LocalAccess(profile)
     access.module("dot", True)
-    for scope in ("dot_events", "dot_publish"):
+    for scope in ("dot_events", "dot_publish", "dot_read", "dot_briefing_read"):
         access.set_policy(scope, "always")
     (profile / "appearance.json").write_text(
         json.dumps(
@@ -92,7 +93,8 @@ async def exercise(profile, name, out):
         manager = original(*args)
         return manager
 
-    with patch.object(runtime, "Management", observe):
+    cold = ColdRequest(out / (name + "-first-http.json"))
+    with patch.object(runtime, "Management", observe), cold.gateway():
         task = asyncio.create_task(runtime.run(profile, False, port))
         external = watcher = None
         release = threading.Event()
@@ -145,7 +147,7 @@ async def exercise(profile, name, out):
                 )
             )
             await until(lambda: requests.pending_url, "pending recipient")
-            await panel("approve_callback", url)
+            await panel("approve_callback", url, proposal_token=(await panel("read"))["proposal_token"])
             await registration
             question = "Какие этапы проверки уже завершены?"
             await panel("request", question)
@@ -210,6 +212,7 @@ async def exercise(profile, name, out):
                 async def call(tool, **fields):
                     r = await client.post(
                         "/mcp",
+                        extensions={"trace": cold.transport},
                         json={
                             "jsonrpc": "2.0",
                             "id": 1,
@@ -222,7 +225,7 @@ async def exercise(profile, name, out):
                     assert not result.get("isError"), tool
                     return result["structuredContent"]
 
-                assert (await call("dot_acknowledge_request"))["state"] == "running"
+                assert (await cold.acknowledge(call, requests, rid))["state"] == "running"
                 answer = "Доставка события и подтверждение начала обработки получены."
                 fields = dict(
                     answer=answer,
@@ -307,8 +310,9 @@ async def exercise(profile, name, out):
             assert history.page(kind="message")["counts"]["message"] == 1
             # The second automation uses its own recipient. The boot-time request
             # was persisted before registration; there is no manual request or schedule.
-            await panel("settings", allowed=["system"])
+            await panel("settings", allowed=["system", "projects"])
             generation = requests.briefings
+            assert (await panel("read"))["generation"]["state"] == "waiting_registration"
             received = {}
 
             def briefing_recipient(sub, event, key, check):
@@ -338,7 +342,7 @@ async def exercise(profile, name, out):
             await until(
                 lambda: generation.pending_url == briefing_url, "briefing consent"
             )
-            await panel("approve_briefing", briefing_url)
+            await panel("approve_briefing", briefing_url, proposal_token=(await panel("read"))["briefing_subscription"]["proposal_token"])
             await registration
             await until(lambda: received, "automatic startup event")
             received.pop("expires_at")
@@ -360,6 +364,8 @@ async def exercise(profile, name, out):
                     }
                 ],
             }
+            report["cards"].append({"category": "projects", "title": "Проекты", "text": "Private fixture",
+                                    "provenance": "local_test", "observed_at": now.isoformat()})
             async with httpx.AsyncClient(
                 base_url=f"http://127.0.0.1:{port}",
                 trust_env=False,
@@ -383,6 +389,23 @@ async def exercise(profile, name, out):
                     )
                     result.raise_for_status()
                     assert not result.json()["result"].get("isError"), tool
+                # Apply the normal local control, then read both views across the real HTTP Gateway.
+                await panel("settings", allowed=["system"])
+                async def read_briefing(tool):
+                    response = await client.post("/mcp", json={
+                        "jsonrpc": "2.0", "id": 4, "method": "tools/call",
+                        "params": {"name": tool, "arguments": {}},
+                    })
+                    response.raise_for_status()
+                    result = response.json()["result"]
+                    assert not result.get("isError"), tool
+                    return result["structuredContent"]
+
+                status = await read_briefing("dot_get_briefing_status")
+                latest = await read_briefing("dot_get_latest_briefing")
+                assert status["freshness"] == "fresh"
+                assert status["latest"]["briefing_id"] == latest["report"]["briefing_id"] == report["briefing_id"]
+                assert [card["category"] for card in latest["report"]["cards"]] == ["system"]
             await until(
                 lambda: not generation.notice(), "panel handled the ready notification"
             )
@@ -391,7 +414,8 @@ async def exercise(profile, name, out):
                 "briefing_id"
             ]
             if NATIVE:
-                # The ready toast must not restore the main window or activate Marvin.
+                # Handling the ready toast cannot confirm a displayed edition behind the editor.
+                assert generation.snapshot()["displayed_at"] is None
                 assert (
                     all(focus_samples)
                     and gui.IsIconic(center)
@@ -401,6 +425,7 @@ async def exercise(profile, name, out):
                 profile=name,
                 real_http_reply=True,
                 automatic_briefing_received=True,
+                briefing_views_agree_after_category_revocation=True,
                 submission_returned_before_webhook=True,
                 paint=saved["delivery"],
                 history_messages=1,

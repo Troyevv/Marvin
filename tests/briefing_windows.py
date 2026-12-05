@@ -65,8 +65,12 @@ def during_open(profile, port, hwnd, target, assistant):
     with closing(
         pysqlite3.connect((profile / "dot.sqlite").as_uri() + "?mode=ro", uri=True)
     ) as db:
+        # "shown" tracks startup navigation. Verify the separate durable receipt for the
+        # exact edition painted in the native window before the operator presses Escape.
         while not db.execute(
-            "SELECT 1 FROM settings WHERE name='shown' AND json_extract(value,'$.id')='ci-briefing'"
+            """SELECT 1 FROM briefings WHERE id='ci-briefing' AND displayed_at IS NOT NULL
+               AND EXISTS (SELECT 1 FROM settings WHERE name='shown'
+                           AND json_extract(value,'$.id')='ci-briefing')"""
         ).fetchone():
             if time.monotonic() > deadline:
                 raise AssertionError("QML did not display the late publication")
