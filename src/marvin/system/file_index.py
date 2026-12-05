@@ -115,7 +115,10 @@ class FileIndex:
         self.authority_watches = {}
         self.certifications = {}
         self.coverage_attempted = {}
+        self.coverage_changed = set()
         self.coverage_staged = {}
+        self.notice_backlog = set()
+        self.proof_recovery = {}
 
     def start(self):
         with self.lifecycle_lock:
@@ -343,20 +346,33 @@ class FileIndex:
         watch = start_aggregate_watch(self.scope, token, epoch, self.path)
         if watch is not None:
             self.authority_watches[token] = watch
+            self.proof_recovery.setdefault(token, True)
 
     def coverage_changes(self, db, token):
+        from .index_snapshot_visibility import NOTICE_PAGE, evidence_event
+        self.notice_backlog.discard(token)
         watch = self.authority_watches.get(token)
         if watch is None:
             return
         try:
             names = watch.changes()
-        except (ValueError, OSError):
+        except (ValueError, OSError) as exc:
+            evidence_event("notice_read_error", exc)
             names = None
-        if names is None or len(names) > 128:
-            # A visibility proof can be discarded on overload; the ordinary USN
-            # checkpoint still owns and drains all filesystem changes.
-            self.invalidate_coverage(token, "notice_gap")
+        if names is None:
+            self.invalidate_coverage(token, "notice_source_lost")
+            # A true overflow during an initial/explicit full pass invalidates
+            # coverage before the loss. Allow one fresh verification anchored
+            # to a new watcher, without resetting rows or the USN checkpoint.
+            if self.proof_recovery.get(token):
+                self.proof_recovery[token] = False
+                store.queue(db, token, ".", True)
+                evidence_event("retry_full_after_gap")
             return
+        if len(names) == NOTICE_PAGE:
+            # The guard retains any further evidence until another turn. Yield
+            # after this bounded transaction and leave the writer frontier open.
+            self.notice_backlog.add(token)
         if not names:
             return
         if any(len(Path(name).parts) > 128 for name in names):
@@ -408,10 +424,13 @@ class FileIndex:
                 self.invalidate_coverage(token, "unknown_parent")
                 deep = False
             dirty[str(parent)] = dirty.get(str(parent), False) or deep
+        if dirty and (token in self.coverage_attempted or token in self.authority_watches):
+            self.coverage_changed.add(token)
         for directory, deep in dirty.items():
             store.queue(db, token, directory, deep)
 
     def certify(self, token, row):
+        self.proof_recovery.pop(token, None)
         watch = self.authority_watches.get(token)
         if watch is not None:
             if row["state"] != "ready" or row["skipped"] or row["mechanism"] != "usn":
@@ -431,6 +450,8 @@ class FileIndex:
     def detach(self, token):
         self.close_reader(token)
         self.invalidate_coverage(token, "detach")
+        self.notice_backlog.discard(token)
+        self.proof_recovery.pop(token, None)
         self.analytics.discard(token)
         self.activity.discard(token)
         self.native_unsupported.discard(token)
@@ -518,9 +539,22 @@ class FileIndex:
     def requested_verification(self, db, token, epoch, row):
         # An unchanged durable USN index resumes without a directory replay.
         # Only explicit analysis may request large-scope visibility verification.
-        if (os.name != "nt" or row["mechanism"] != "usn" or token in self.authority_watches
-                or self.coverage_attempted.get(token) == epoch):
+        if os.name != "nt" or row["mechanism"] != "usn":
             return
+        if token in self.authority_watches and (
+            token in self.certifications or row["state"] != "ready" or token not in self.coverage_changed
+        ):
+            return
+        previous = self.coverage_attempted.get(token)
+        if previous and previous[0] == epoch:
+            if token not in self.coverage_changed:
+                return
+            if time.monotonic() < previous[1] + COVERAGE_RETRY_SECONDS:
+                # Keep this explicit request pending through the cooldown. An
+                # edit alone may schedule its usual shallow work but cannot ask
+                # for a volume-wide pass.
+                self.verification_requests.add(token)
+                return
         if not db.execute("SELECT 1 FROM nodes WHERE scope=? LIMIT 1 OFFSET 128", (token,)).fetchone():
             return
         from .native_directory_scan import native_available
@@ -534,6 +568,7 @@ class FileIndex:
     def reconcile(self, db, token, mechanism, cursor=None, reason=None):
         self.close_reader(token)
         self.invalidate_coverage(token, "reconcile")
+        self.notice_backlog.discard(token)
         self.analytics.discard(token)
         self.growth_alerts.pop(token, None)
         self.growth_windows.pop(token, None)
@@ -598,6 +633,8 @@ class FileIndex:
                 root_id = str(self.scope.identity_for(token)[1])
                 if root_id in parents or root_id in changed:
                     dirty.add(".")
+                if dirty and (token in self.coverage_attempted or token in self.authority_watches):
+                    self.coverage_changed.add(token)
                 for path in dirty:
                     store.queue(db, token, path)
             if cursor.position != row["position"]:
@@ -610,7 +647,7 @@ class FileIndex:
                 # A poll which sees no change must not continuously dirty our own WAL.
                 db.execute("UPDATE roots SET work_journal_at_tail=?,work_journal_sample_at=? WHERE scope=?",
                            (caught, time.time(), token))
-            return caught
+            return caught and token not in self.notice_backlog
         watch = self.opened[token]
         if watch:
             from .file_scope import filesystem_errors
@@ -829,6 +866,7 @@ class FileIndex:
             if caught:
                 self.checked[token] = now
             else:
+                self.checked[token] = 0
                 db.execute(
                     "UPDATE roots SET state='indexing',stage='journal' WHERE scope=?",
                     (token,),
@@ -1104,6 +1142,11 @@ class FileIndex:
                         if action == "reconcile":
                             store.queue(db, token, ".", True)
                     self.permit(token, epoch)
+                # A successful manual transition ends the old coverage watch.
+                # The next explicit analysis may verify this epoch's retained
+                # index again, without replaying anything just to resume.
+                self.coverage_attempted.pop(token, None)
+                self.coverage_changed.discard(token)
                 self.failures.pop(token, None)
                 self.retry.pop(token, None)
                 with self.lock:
@@ -1195,7 +1238,8 @@ class FileIndex:
                     before = db.execute("SELECT processed FROM roots WHERE scope=?", (token,)).fetchone()
                 for _ in range(budget.pages):
                     active = self.advance(db, token, root, epoch)
-                    if not active or self.wake.is_set() or token in self.waiting_pages or time.monotonic() >= deadline:
+                    if (not active or self.wake.is_set() or token in self.waiting_pages
+                            or token in self.notice_backlog or time.monotonic() >= deadline):
                         break
                 with self.activity.measure(token, "sql_state"):
                     row = db.execute("""SELECT processed,state,skipped,mechanism,journal,position,generation,updated
@@ -1209,14 +1253,15 @@ class FileIndex:
                     commit_started = time.perf_counter_ns()
                     db.commit()
                     if token in self.coverage_staged:
-                        self.coverage_attempted[token] = self.coverage_staged.pop(token)
+                        self.coverage_attempted[token] = (self.coverage_staged.pop(token), time.monotonic())
+                        self.coverage_changed.discard(token)
                     self.activity.step(token, stage="sql_commit", elapsed_ns=time.perf_counter_ns() - commit_started,
                                        committed=max(0, row[0] - (before[0] if before else 0)))
                     if active:
                         self.record_rate_sample(token, row[0])
                     else:
                         self.rate_windows.pop(token, None)
-                        if row[1] in ("ready", "partial"):
+                        if row[1] in ("ready", "partial") and token not in self.verification_requests:
                             if token in self.checking_cache:
                                 self.checking_cache.discard(token)
                                 self.activity.cached(token)
@@ -1264,6 +1309,8 @@ class FileIndex:
                 with suppress(ValueError, OSError):
                     self.permit(token)
                     if self.scope.reconnect(token):
+                        self.coverage_attempted.pop(token, None)
+                        self.coverage_changed.discard(token)
                         self.retry.pop(token, None)
                         return 0
             return max(0, self.retry[token][1] - time.monotonic())
@@ -1276,6 +1323,7 @@ class FileIndex:
         crashes = 0
         writer_background = False
         self.coverage_attempted.clear()
+        self.coverage_changed.clear()
         self.coverage_staged.clear()
         next_budget_check = 0.0
         while not self.stopping.is_set():
@@ -1316,6 +1364,7 @@ class FileIndex:
                         self.operations.pop(token, None)
                         self.admission.pop(token, None)
                         self.coverage_attempted.pop(token, None)
+                        self.coverage_changed.discard(token)
                     if retired:
                         # Historical rows cannot authorize a read. Amortize erasure
                         # across ticks so surviving scopes and pause stay responsive.

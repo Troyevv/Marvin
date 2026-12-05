@@ -24,16 +24,24 @@ class ProofDiagnostics(logging.Handler):
     def __init__(self):
         super().__init__()
         self.codes = Counter()
+        self.notifications = Counter()
 
     def emit(self, record):
         if record.msg == "aggregate_evidence %s %d":
             code, system_code = record.args
             self.codes[f"{code}/{system_code}"] += 1
+        elif record.msg == "aggregate_notification_count %s %d":
+            code, count = record.args
+            if code == "peak_pending":
+                self.notifications[code] = max(self.notifications[code], count)
+            else:
+                self.notifications[code] += count
 
     def snapshot(self, index, token):
         self.acquire()
         try:
-            return dict(codes=dict(self.codes), watch=token in getattr(index, "authority_watches", {}),
+            return dict(codes=dict(self.codes), notifications=dict(self.notifications),
+                        watch=token in getattr(index, "authority_watches", {}),
                         certificate=token in getattr(index, "certifications", {}))
         finally:
             self.release()
@@ -308,6 +316,8 @@ def paired_pass(root, peer, profile, candidate, requested=False):
                       reader_traversal_seconds=ordinary.get("traversal_seconds") if ordinary else None,
                       committed_durable_seconds=ordinary.get("durable_seconds") if ordinary else None,
                       stages=ordinary, work=report.get("work"))
+        if candidate:
+            result["proof"] = proof_events.snapshot(index, token)
     finally:
         asyncio.run(index.stop())
 
@@ -409,6 +419,14 @@ def check_fresh_large_aggregate(scratch):
                                 and r["logical_bytes"] == total, timeout=25)
             require(ready["ordinary"]["backend"] == "native_directory", "small proof probe used fallback reader")
             require(len(ready["folders"]) == 3, "small proof probe did not return all three subtrees")
+            for n in range(3):
+                for i in range(48):
+                    with (root / str(n) / f"entry-{i}.dat").open("ab") as stream:
+                        stream.write(b"x")
+            ready = wait_report(index, token, lambda r: r["state"] == "ready" and r["file_count"] == 144
+                                and r["logical_bytes"] == total + 144, timeout=35)
+            require([r["bytes"] for r in ready["folders"]] == [192, 144, 96],
+                    "changed native subtree totals disagree with the independent fixture")
             print("INDEX_ORDINARY95_FRESH_PROOF", json.dumps(proof_events.snapshot(index, token)), flush=True)
         finally:
             asyncio.run(index.stop())

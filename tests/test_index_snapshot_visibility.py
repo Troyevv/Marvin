@@ -95,6 +95,23 @@ class AggregatePublication(unittest.TestCase):
             with self.subTest(ids=ids), patch.object(visibility.ntfs_journal, "read", return_value=(end, ids, True)):
                 self.assertEqual(guard._external_changes(self.root, fence, end), accepted)
 
+    def test_buffered_notifications_remain_pending_until_every_page_is_transferred(self):
+        from unittest.mock import Mock
+        binding = (self.root, self.scope.identity_for(self.token), "fixture-guid", 1, frozenset(), frozenset())
+        guard = visibility.AggregateWatch(self.scope, self.token, 11, binding, Mock())
+        fence = dict(journal="8", position=10, root_generation=7, processed=80, updated=9)
+        names = [f"changed-{i:03}.txt" for i in range(2 * visibility.NOTICE_PAGE + 1)]
+        guard.notices.update(dict.fromkeys(names))
+        with patch.object(visibility, "_binding", return_value=binding), patch.object(guard, "_collect"), \
+                patch.object(visibility, "volume_guid", return_value="fixture-guid"), \
+                patch.object(visibility.ntfs_journal, "tail", return_value=Cursor(8, 10)):
+            for start in range(0, len(names), visibility.NOTICE_PAGE):
+                self.assertIsNone(guard.certify(fence))
+                self.assertEqual(guard.changes(), set(names[start:start + visibility.NOTICE_PAGE]))
+            self.assertFalse(guard.gap)
+            self.assertEqual(guard.changes(), set())
+            self.assertIsNotNone(guard.certify(fence))
+
     def test_large_certificate_is_bound_to_principal_epoch_and_committed_queue(self):
         from unittest.mock import Mock
         binding = (self.root, self.scope.identity_for(self.token), "fixture-guid", 1, frozenset(), frozenset())
@@ -112,7 +129,7 @@ class AggregatePublication(unittest.TestCase):
             self.assertFalse(cert.allows(self.scope, self.token, 11, state | {"skipped": 1}))
             with patch.object(visibility, "_binding", return_value=binding[:3] + (2,) + binding[4:]):
                 self.assertFalse(cert.allows(self.scope, self.token, 11, state))
-            guard.notices.add("changed.txt")
+            guard.notices["changed.txt"] = None
             self.assertFalse(cert.allows(self.scope, self.token, 11, state))
             guard.close()
             self.assertFalse(cert.allows(self.scope, self.token, 11, state))

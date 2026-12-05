@@ -3,6 +3,7 @@ from collections import Counter, defaultdict
 from contextlib import closing
 from dataclasses import dataclass
 import json
+from itertools import islice
 import logging
 import os
 from pathlib import Path, PureWindowsPath
@@ -15,6 +16,7 @@ from .file_scope import filesystem_errors, is_link, temp_provider_directory, vol
 
 MAX_MANIFEST = 128
 MAX_NOTICES = 4096
+NOTICE_PAGE = 128
 FENCE_KEYS = ("journal", "position", "root_generation", "processed", "updated")
 _events = logging.getLogger(__name__)
 
@@ -24,6 +26,10 @@ def evidence_event(code, error=None):
     _events.debug("aggregate_evidence %s %d", code,
                   (getattr(error, "winerror", None) or getattr(error, "errno", None) or 0))
     return False
+
+
+def _notice_count(code, count):
+    _events.debug("aggregate_notification_count %s %d", code, count)
 
 
 class _Incomplete(Exception):
@@ -75,11 +81,19 @@ class AggregateWatch:
         self.binding, self.watcher = binding, watcher
         self.database = database
         self.lock = RLock()
-        self.notices = set()
+        self.notices = {}  # First notice wins FIFO position; later duplicates still invalidate the proof.
         self.sequence = 0
         self.gap = False
 
     def _collect(self):
+        try:
+            with filesystem_errors():
+                self._collect_completion()
+        except (OSError, ValueError, TypeError, RuntimeError) as exc:
+            evidence_event("notify_error", exc)
+            self.gap = True
+
+    def _collect_completion(self):
         import win32event
         import win32file
         watch = self.watcher
@@ -92,34 +106,43 @@ class AggregateWatch:
             evidence_event("notify_overflow")
             self.gap = True
             return
+        records = win32file.FILE_NOTIFY_INFORMATION(watch.buffer, size)
+        # pywin32 returns independent unicode names. Rearm the native buffer
+        # before route/policy checks; pending names below belong to the writer.
+        watch.arm()
+        _notice_count("pages", 1)
+        _notice_count("records", len(records))
+        if not records:
+            evidence_event("notify_empty_page")
+            self.gap = True
+            return
         root = self.binding[0]
-        for _, name in win32file.FILE_NOTIFY_INFORMATION(watch.buffer, size):
+        for _, name in records:
             rel = PureWindowsPath(name)
             if rel.is_absolute() or rel.drive or not rel.parts or ".." in rel.parts:
                 evidence_event("notify_invalid")
                 self.gap = True
                 return
             if not self.grants.blocked(root / rel):
-                self.notices.add(str(rel))
+                self.notices[str(rel)] = None
                 self.sequence += 1
                 if len(self.notices) > MAX_NOTICES:
                     evidence_event("notify_budget")
                     self.gap = True
                     return
-        watch.arm()
+        _notice_count("peak_pending", len(self.notices))
 
     def changes(self):
-        """Transfer all names to the sole writer. Report readers never consume its inbox."""
+        """Transfer one bounded FIFO page. Report readers never consume its inbox."""
         with self.lock:
-            try:
-                with filesystem_errors():
-                    self._collect()
-            except (OSError, ValueError) as exc:
-                evidence_event("notify_error", exc)
-                self.gap = True
+            self._collect()
             if self.gap or self.watcher is None:
                 return None
-            result, self.notices = self.notices, set()
+            result = set(islice(self.notices, NOTICE_PAGE))
+            for name in result:
+                del self.notices[name]
+            if result:
+                _notice_count("drained", len(result))
             return result
 
     def _unchanged(self, fence):
