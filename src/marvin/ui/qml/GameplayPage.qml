@@ -8,12 +8,17 @@ ColumnLayout {
     spacing: 14
     readonly property var view: panel.gameplayView || ({})
     property int section: 0
-    Component.onCompleted: panel.watchGameplay(true)
+    Component.onCompleted: { panel.watchGameplay(true); section=panel.gameplayDetailSection; }
     Component.onDestruction: panel.watchGameplay(false)
     SectionTitle {
         Layout.fillWidth: true; title: view.system || "Полёт"; glyph: "edgpt-emblem"
         subtitle: !view.commander ? "Ожидаем наблюдения командира" :
                   view.commander + "   ·   " + (view.fresh ? "Текущий сеанс" : "Последние наблюдения")
+    }
+    MarvinButton {
+        objectName: "openFlightCommand"
+        text: "Открыть Command"; glyph: "corners-out"
+        onClicked: panel.openFlightCommand()
     }
     Tabs {
         Layout.fillWidth: true; labels: ["Трекер", "Хронология", "Уведомления"]; selected: page.section

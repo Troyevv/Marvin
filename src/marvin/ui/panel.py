@@ -56,6 +56,8 @@ from .hotkey import EmergencyKey
 from .placement import defer_update_panel, anchor_point, display_keys, foreground_screen, game_client_area, notification_point
 from .preferences import Preferences
 from .gameplay import Gameplay
+from .flight_state import FlightState
+from .flight import FlightHost
 from .vision_probe import render_challenge
 
 startup_trace.mark("panel.import.end")
@@ -83,6 +85,8 @@ class RuntimePanel(QObject):
     metricsChanged = Signal()
     desktopChanged = Signal()
     gameplayChanged = Signal()
+    flightChanged = Signal()
+    flightUiChanged = Signal()
     preferencesChanged = Signal()
     overlayGeometryChanged = Signal()
     accessChanged = Signal()
@@ -133,7 +137,10 @@ class RuntimePanel(QObject):
         self.dot_sending = False
         self.last_briefing_notice = ""
         self.submitted_briefing_frames = set()
+        self.flight = FlightState()
+        self.flight_host = None
         self.gameplay = Gameplay(self)
+        self.gameplay_detail_section = 0
         self.snapshot, self.metrics, self.recent = {}, {}, []
         self.dialog, self.message, self.capture_request = {}, {}, None
         self.resume_stream = True
@@ -210,6 +217,7 @@ class RuntimePanel(QObject):
         self.notification.heightChanged.connect(self.position_popups)
         self.overlay.visibleChanged.connect(self.position_popups)
         self.info.connect(self.present_notification)
+        self.flight_host = FlightHost(self)
         self.app.primaryScreenChanged.connect(self.screen_changed)
         self.app.screenAdded.connect(self.screen_changed)
         self.app.screenRemoved.connect(self.screen_changed)
@@ -531,6 +539,7 @@ class RuntimePanel(QObject):
             and self.dialog.get("kind") == "plan"
         ):
             self.set_dialog({})
+        self.flight_host.update()
         self.gameplay.poll(t)
         stream = self.message.get("stream", {})
         if t - self.last_events >= (0.22 if stream.get("state") == "open" else 0.8):
@@ -1596,6 +1605,67 @@ class RuntimePanel(QObject):
         self.apply_preferences(updated)
 
     gameplayView = Property("QVariantMap", lambda s: s.gameplay.dashboard, notify=gameplayChanged)
+    gameplayDetailSection = Property(int, lambda s: s.gameplay_detail_section, notify=gameplayChanged)
+    flightView = Property("QVariantMap", lambda s: s.flight.view(), notify=flightChanged)
+    flightUi = Property("QVariantMap", lambda s: s.flight.ui, notify=flightUiChanged)
+
+    @Slot()
+    def openFlightCommand(self):
+        self.flight_host.open()
+
+    @Slot()
+    def closeFlightCommand(self):
+        self.flight_host.close_command()
+
+    @Slot()
+    def cancelFlightCommand(self):
+        self.flight_host.close_command(keyboard=True)
+
+    @Slot()
+    def beginFlightOpen(self):
+        self.flight_host.begin()
+
+    @Slot(bool)
+    def endFlightOpen(self, inside):
+        self.flight_host.end(inside)
+
+    @Slot()
+    def cancelFlightOpen(self):
+        self.flight_host.cancel()
+
+    @Slot(str)
+    def selectFlightSection(self, key):
+        self.flight.select_section(key)
+        self.flight_host.publish()
+
+    @Slot(str)
+    def selectFlightNode(self, key):
+        self.flight.select_node(key)
+        self.flight_host.publish()
+
+    @Slot(float)
+    def setFlightZoom(self, value):
+        self.flight.zoom(value)
+        self.flight_host.publish()
+
+    @Slot(float)
+    def setFlightRouteScroll(self, value):
+        self.flight.scroll(value)
+        self.flight_host.publish()
+
+    @Slot(str)
+    def openFlightSectionDetail(self, key):
+        tab = {"navigation": 7, "missions": 3, "research": 7, "port": 7,
+               "ship": 1, "combat": 7, "advice": 6}.get(key)
+        if tab is None:
+            return
+        self.flight_host.close_command(keyboard=True)
+        self.gameplay_detail_section = 1 if key in {"research", "port", "combat"} else 0
+        self.window.go("modules", "edgpt", tab)
+        page = self.window.findChild(QObject, "gameplayPage")
+        if page is not None:
+            page.setProperty("section", self.gameplay_detail_section)
+        self.reveal()
 
     @Slot(bool)
     def watchGameplay(self, active):
@@ -1730,6 +1800,8 @@ class RuntimePanel(QObject):
                 screen.logicalDotsPerInchChanged.connect(self.place_overlay)
         self.preferencesChanged.emit()
         self.place_overlay()
+        if self.flight_host:
+            self.flight_host.sync()
         # Some platforms migrate native windows after emitting screenRemoved.
         QTimer.singleShot(0, self, self.place_overlay)
 
@@ -1823,6 +1895,8 @@ class RuntimePanel(QObject):
         self.place_overlay()
         self.notification.present(message)
         self.position_popups()
+        if self.flight_host:
+            self.flight_host.sync()
 
     def place_overlay(self, *_):
         if self.closed:
@@ -2061,6 +2135,8 @@ class RuntimePanel(QObject):
         self.request("shutdown")
 
     def close(self):
+        if self.flight_host:
+            self.flight_host.close()
         self.flush_preferences()
         self.preference_worker.shutdown(wait=True)
         self.closed = True

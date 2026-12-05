@@ -17,7 +17,8 @@ CONSUMERS = {
 UI_TESTS = {"test_dot_ui", "test_dot_companion", "test_overlay_geometry",
             "test_desktop_visual_geometry", "test_control_center", "test_startup_landing"}
 DOMAIN_TESTS = {
-    "edgpt": {"test_edgpt", "test_edgpt_queries", "test_game_projections", "test_edgpt_cockpit"},
+    "edgpt": {"test_edgpt", "test_edgpt_queries", "test_game_projections", "test_edgpt_cockpit",
+              "test_edgpt_session_events", "test_flight_state", "test_flight_host"},
     "system": {"test_system_diagnostics", "test_system_files"},
     "desktop": {"test_desktop_capture", "test_desktop_visual_geometry"},
     "dot": {"test_dot", "test_dot_runtime", "test_dot_ui", "test_dot_companion",
@@ -74,7 +75,7 @@ def plan(paths, protected=()):
                 domains.add(domain)
                 wire |= path.stem in {"tools", "events", "subscriptions", "transport"}
                 cockpit |= domain == "edgpt" and (
-                    path.stem in {"live", "live_cards", "tracking", "player_labels", "page_views"}
+                    path.stem in {"live", "live_cards", "tracking", "player_labels", "page_views", "flight_state"}
                     or "locales" in path.parts
                 )
                 if (path.stem in {"contracts", "descriptor", "file_scope", "app_server", "proxy",

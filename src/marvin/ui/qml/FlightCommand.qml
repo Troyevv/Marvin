@@ -1,0 +1,164 @@
+import QtQuick
+import QtQuick.Window
+import QtQuick.Controls.Basic
+import QtQuick.Layouts
+
+Window {
+    id:command
+    objectName:"flightCommandWindow"
+    title:Theme.profile.toUpperCase()+" · Command"
+    flags:Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
+    transientParent:null
+    color:"transparent"
+    visible:false
+    property real availableWidth:1360
+    property real availableHeight:800
+    property real contentScale:1
+    property bool sourceExpanded:false
+    property real exposure:1
+    readonly property var flight:panel.flightView || ({})
+    readonly property var ui:panel.flightUi || ({})
+    readonly property string section:ui.section || "navigation"
+    readonly property var sections:[
+        {key:"navigation",title:"Навигация",glyph:"rocket"},
+        {key:"missions",title:"Миссии",glyph:"list-checks"},
+        {key:"research",title:"Исследования",glyph:"planet"},
+        {key:"port",title:"Станции",glyph:"cube"},
+        {key:"ship",title:"Корабль",glyph:"gear-six"},
+        {key:"combat",title:"Бой",glyph:"crosshair"},
+        {key:"advice",title:"Помощник",glyph:"pulse"}
+    ]
+    readonly property var currentSection:sections.find(s=>s.key===section) || sections[0]
+    readonly property var destinations:({
+        missions:{title:"Контракты и сроки",description:"Активные задания, подтверждённый прогресс и история изменений доступны в EDGPT.",action:"Открыть миссии",note:"Зачёт цели отображается только при подтверждении из игрового журнала."},
+        research:{title:"Исследования и открытия",description:"Подтверждённые наблюдения за системами, телами и образцами доступны в общей хронологии EDGPT.",action:"Открыть хронологию",note:"Неизвестные виды и результаты анализа не достраиваются по числу сигналов."},
+        port:{title:"Назначение и посещения",description:"События посещения систем и станций доступны в общей хронологии EDGPT.",action:"Открыть хронологию",note:"Старый снимок станции не подтверждает текущий запас, цену или доступность услуг."},
+        ship:{title:"Корабль и оснащение",description:"Текущая известная конфигурация корабля, оборудование и материалы доступны в EDGPT.",action:"Открыть корабль",note:"Состояние оборудования сохраняет время исходного наблюдения."},
+        combat:{title:"Подтверждённые боевые события",description:"Награды и подтверждённые боевые события доступны в общей хронологии EDGPT.",action:"Открыть хронологию",note:"Ваучер и выплата различаются; награда не доказывает зачёт конкретной миссии."},
+        advice:{title:"Контекст вашего полёта",description:"В этом Command работает навигация. Личный справочник и сохранённые наблюдения доступны в EDGPT.",action:"Открыть справочник",note:"Управление игровыми планами и предложения по их изменению пока недоступны."}
+    })
+    width:Math.min(availableWidth,1320*contentScale)
+    height:Math.min(availableHeight,740*contentScale)
+    onClosing:close=> { close.accepted=false;panel.closeFlightCommand(); }
+    onVisibleChanged: {
+        if(visible) {
+            content.forceActiveFocus();
+            if(panel.preferences.animations) opening.restart();
+            else exposure=1;
+        } else { opening.stop();exposure=1; }
+    }
+    NumberAnimation { id:opening;target:command;property:"exposure";from:0;to:1;duration:Theme.warm?240:200;easing.type:Easing.OutCubic }
+    Shortcut { sequence:"Escape";context:Qt.WindowShortcut;enabled:command.visible;onActivated:panel.cancelFlightCommand() }
+    Item {
+        id:content
+        width:command.width/command.contentScale;height:command.height/command.contentScale
+        scale:command.contentScale;transformOrigin:Item.TopLeft
+        focus:true
+        readonly property bool narrow:width<1120
+
+        FlightFrame { anchors.fill:parent;cut:18;prominent:true }
+        ColumnLayout {
+            opacity:.72+.28*command.exposure
+            transform:Translate { x:Theme.warm?(1-command.exposure)*14:0;y:Theme.warm?0:(1-command.exposure)*7 }
+            anchors.fill:parent;anchors.margins:22;spacing:12
+            RowLayout {
+                Layout.fillWidth:true;spacing:14
+                RowLayout {
+                    spacing:9
+                    Glyph { symbol:"edgpt-emblem";color:FlightTheme.ink;Layout.preferredWidth:34;Layout.preferredHeight:34 }
+                    ColumnLayout {
+                        spacing:0
+                        RowLayout {spacing:5
+                            Txt { text:"EDGPT";size:18;strong:true;color:FlightTheme.paper }
+                            Txt { text:Theme.profile.toUpperCase();size:18;strong:true;color:FlightTheme.ink }
+                        }
+                        Txt { text:"COMMAND / БОРТОВОЙ ПОМОЩНИК";size:10;font.letterSpacing:1.1;color:FlightTheme.bright }
+                    }
+                }
+                FlightTabs {
+                    visible:!content.narrow;active:visible
+                    Layout.fillWidth:true
+                    sections:command.sections;selected:command.section
+                }
+                Item { visible:content.narrow;Layout.fillWidth:true }
+                FlightButton {
+                    objectName:"flightCloseButton"
+                    text:"HUD";glyph:"caret-left";hint:"Свернуть Command в HUD · Esc"
+                    onClicked:panel.closeFlightCommand()
+                }
+            }
+            FlightTabs {
+                visible:content.narrow;active:visible
+                Layout.fillWidth:true
+                sections:command.sections;selected:command.section
+            }
+            Rectangle { Layout.fillWidth:true;height:1;color:FlightTheme.edge }
+            RowLayout {
+                visible:command.flight.status!=="current"
+                Layout.fillWidth:true;spacing:8
+                Glyph { symbol:"info";color:FlightTheme.caution;Layout.preferredWidth:17;Layout.preferredHeight:17 }
+                Txt {
+                    text:command.flight.reason_text || (command.flight.status==="last_known"?"Последние известные данные. Текущий игровой контекст не подтверждён.":"Актуальная игровая сессия ещё не подтверждена.")
+                    color:FlightTheme.caution;size:13;Layout.fillWidth:true
+                }
+            }
+            Loader {
+                id:page
+                Layout.fillWidth:true;Layout.fillHeight:true
+                sourceComponent:command.section==="navigation" ? navigationPage : existingPage
+                active:command.visible
+            }
+            Rectangle { Layout.fillWidth:true;height:1;color:FlightTheme.edge }
+            RowLayout {
+                Layout.fillWidth:true;spacing:10
+                Glyph { symbol:command.flight.status==="current"?"check-circle":"clock";color:command.flight.status==="current"?FlightTheme.ink:FlightTheme.muted;Layout.preferredWidth:16;Layout.preferredHeight:16 }
+                Txt {
+                    text:(command.flight.system || "Система неизвестна")+"  ·  "+(command.flight.commander || "Командир не определён")
+                    size:12;color:FlightTheme.muted;Layout.fillWidth:true;maximumLineCount:1;elide:Text.ElideRight
+                }
+                FlightButton { text:"Источники";glyph:"info";typeSize:12;selected:command.sourceExpanded;onClicked:command.sourceExpanded=!command.sourceExpanded }
+            }
+            ColumnLayout {
+                visible:command.sourceExpanded
+                Layout.fillWidth:true;spacing:5
+                Txt { text:"Игра → локальная телеметрия EDGPT. Время наблюдения: "+Theme.observationTime(command.flight.source_time);size:12;color:FlightTheme.muted;Layout.fillWidth:true }
+                Txt { visible:command.section==="navigation";text:"Маршрут: "+Theme.observationTime((command.flight.route || {}).source_time)+"  ·  Подтверждённый переход: "+Theme.observationTime((command.flight.route || {}).progress_time);size:12;color:FlightTheme.muted;Layout.fillWidth:true }
+                Txt { visible:command.section==="navigation";text:"Выбор системы и масштаб меняют только просмотр. Маршрут в игре остаётся под вашим управлением.";size:12;color:FlightTheme.bright;Layout.fillWidth:true }
+            }
+        }
+    }
+    Component {
+        id:navigationPage
+        FlightNavigation { flight:command.flight;ui:command.ui }
+    }
+    Component {
+        id:existingPage
+        Flickable {
+            id:handoff
+            readonly property var destination:command.destinations[command.section] || ({})
+            clip:true;contentWidth:width;contentHeight:Math.max(height,handoffFrame.height)
+            boundsBehavior:Flickable.StopAtBounds
+            ScrollBar.vertical:MarvinScrollBar {}
+            FlightFrame {
+                id:handoffFrame
+                x:(handoff.width-width)/2;y:Math.max(0,(handoff.height-height)/2)
+                width:Math.min(handoff.width,760);height:Math.max(300,handoffBody.implicitHeight+48)
+                cut:14
+                ColumnLayout {
+                    id:handoffBody
+                    anchors.fill:parent;anchors.margins:24;spacing:12
+                    RowLayout {
+                        Layout.fillWidth:true
+                        Glyph { symbol:command.currentSection.glyph; color:FlightTheme.ink;Layout.preferredWidth:26;Layout.preferredHeight:26 }
+                        Txt { text:command.currentSection.title.toUpperCase();size:12;font.letterSpacing:1.3;color:FlightTheme.bright;Layout.fillWidth:true }
+                    }
+                    Txt { text:destination.title || "";size:29;strong:true;color:FlightTheme.paper;Layout.fillWidth:true }
+                    Txt { text:destination.description || "";size:16;color:FlightTheme.muted;Layout.fillWidth:true }
+                    Item { Layout.fillHeight:true }
+                    Txt { text:destination.note || "";size:12;color:FlightTheme.muted;Layout.fillWidth:true }
+                    FlightButton { text:destination.action || "Открыть EDGPT";glyph:"arrow-square-out";onClicked:panel.openFlightSectionDetail(command.section) }
+                }
+            }
+        }
+    }
+}

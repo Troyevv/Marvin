@@ -1,12 +1,15 @@
 """On the disposable Windows desktop, send a fresh append through the normal runtime.
 
-The stand-in game window records mouse presses. Test input is restricted to that
-window after checking its foreground handle, geometry and the expected overlay.
+Declared game and non-game windows record mouse presses. Test input is restricted
+to these fixtures and the exact runtime UI PID/title after checking foreground
+and geometry. No real Elite process or user application is driven by this test.
 """
 
 import json
+import ctypes
 import os
 import socket
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -17,29 +20,72 @@ from pathlib import Path
 
 from test_game_projections import LOGIN, journal
 
+GAME_TITLE = "R2.4 flight fixture"
+OTHER_TITLE = "R2.4 flight other fixture"
+FOCUS_FIXTURE = 0x8000 + 110
 
-def target(mode, marker):
+
+def target(mode, marker, role="game"):
+    from ctypes import wintypes
+
+    import win32gui as gui
+    import win32process
     from PySide6.QtCore import Qt
     from PySide6.QtWidgets import QApplication, QWidget
 
     app = QApplication([])
 
     class Target(QWidget):
+        def nativeEvent(self, kind, pointer):
+            event = wintypes.MSG.from_address(int(pointer))
+            if event.message == FOCUS_FIXTURE:
+                # The foreground fixture switches to the other declared fixture.
+                # This uses real Windows foreground events without depending on
+                # the runner's Alt-Tab order or bypassing product focus policy.
+                destination = int(event.wParam)
+                if (gui.GetForegroundWindow() == int(self.winId())
+                        and gui.IsWindow(destination)
+                        and gui.GetWindowText(destination) in {GAME_TITLE, OTHER_TITLE}
+                        and win32process.GetWindowThreadProcessId(destination)[1] == int(event.lParam)):
+                    try:
+                        gui.SetForegroundWindow(destination)
+                    except Exception as exc:
+                        self.record("fixture_focus_error:" + repr(exc))
+                else:
+                    self.record("fixture_focus_rejected")
+                return True, 0
+            return super().nativeEvent(kind, pointer)
+
+        def record(self, kind):
+            with marker.open("a", encoding="utf-8") as stream:
+                stream.write(kind + "\n")
+
         def mousePressEvent(self, event):
-            marker.write_text("received", encoding="ascii")
+            self.record("down")
+
+        def mouseReleaseEvent(self, event):
+            self.record("up")
+
+        def wheelEvent(self, event):
+            self.record("wheel")
 
     w = Target()
-    w.setWindowTitle("R2.4 flight fixture")
-    w.setStyleSheet("background: #102030")
+    w.setWindowTitle(GAME_TITLE if role == "game" else OTHER_TITLE)
+    w.setStyleSheet("background: #102030" if role == "game" else "background: #302018")
     if mode == "borderless":
         w.setWindowFlag(Qt.WindowType.FramelessWindowHint)
         w.setGeometry(app.primaryScreen().geometry())
     else:
         area = app.primaryScreen().availableGeometry()
         w.setGeometry(area.adjusted(35, 40, -35, -40))
-    w.show()
-    w.raise_()
-    w.activateWindow()
+    if role == "other":
+        w.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        w.show()
+        w.lower()
+    else:
+        w.show()
+        w.raise_()
+        w.activateWindow()
     app.exec()
 
 
@@ -74,6 +120,9 @@ def observed_runtime():
                             "after": cmd.after,
                             "revision": value["revision"],
                             "cards": len(value["cards"]),
+                            "flight_revision": (value.get("flight") or {}).get("revision"),
+                            "flight_status": (value.get("flight") or {}).get("status"),
+                            "flight_reason": (value.get("flight") or {}).get("reason"),
                         }
                     ),
                     file=file,
@@ -99,6 +148,14 @@ def exercise(root, profile_name, mode, output):
     from marvin.core.config import prepare_profile
     from marvin.core.storage import Store
 
+    # Win32 rectangles/cursor positions and ImageGrab use one physical coordinate
+    # space. This changes only the runner thread, not monitor settings or product.
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    user32.SetThreadDpiAwarenessContext.argtypes = [ctypes.c_void_p]
+    user32.SetThreadDpiAwarenessContext.restype = ctypes.c_void_p
+    user32.GetDoubleClickTime.restype = ctypes.c_uint
+    if not user32.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4)):
+        raise OSError(ctypes.get_last_error(), "Cannot establish fixture DPI coordinate space")
     qt_app = QCoreApplication.instance() or QCoreApplication([])
     qt_app.processEvents()
     profile, logs = root / "profile", root / "journal"
@@ -153,7 +210,28 @@ def exercise(root, profile_name, mode, output):
             stdout=log,
             stderr=log,
         )
-        peer = None
+        peer = other = None
+        alias = None
+        owns_alias = False
+        input_trace = []
+        marker, other_marker = root / "clicked", root / "other-clicked"
+        panel_pid = None
+        hwnd = other_hwnd = None
+        button_held = False
+
+        def left_button(pressed):
+            nonlocal button_held
+            button_held = pressed
+            win32api.mouse_event(win32con.MOUSEEVENTF_LEFTDOWN if pressed else win32con.MOUSEEVENTF_LEFTUP, 0, 0)
+
+        def events(path):
+            return path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+
+        def trace(stage):
+            input_trace.append({"stage": stage, "time": time.monotonic(),
+                                "foreground": gui.GetForegroundWindow(),
+                                "game_events": events(marker), "other_events": events(other_marker)})
+
         try:
 
             def ready():
@@ -169,27 +247,39 @@ def exercise(root, profile_name, mode, output):
 
             until(ready, 45)
             until((profile / "flight-ready").exists, 45)
-            marker = root / "clicked"
+            # A renamed copy of the venv launcher is a declared stand-in, never Elite.
+            # It exercises the production executable-name check without a test bypass.
+            alias = Path(sys.executable).with_name("EliteDangerous64.exe")
+            if alias.exists():
+                raise AssertionError("The fixture executable already exists")
+            assert not gui.FindWindow(None, GAME_TITLE) and not gui.FindWindow(None, OTHER_TITLE), "A fixture window from another run already exists"
+            shutil.copy2(sys.executable, alias)
+            owns_alias = True
             peer = subprocess.Popen(
-                [sys.executable, __file__, "target", mode, str(marker)]
+                [str(alias), __file__, "target", mode, str(marker)]
             )
-            hwnd = until(lambda: gui.FindWindow(None, "R2.4 flight fixture"))
+            hwnd = until(lambda: gui.FindWindow(None, GAME_TITLE))
             until(lambda: gui.GetForegroundWindow() == hwnd)
+            # This executable is ordinary Python, so production must not admit it
+            # as Elite even though it uses the same small mouse-recording QWidget.
+            other = subprocess.Popen([sys.executable, __file__, "target", "windowed", str(other_marker), "other"])
+            other_hwnd = until(lambda: gui.FindWindow(None, OTHER_TITLE))
+            assert gui.GetForegroundWindow() == hwnd, "The background fixture stole focus on show"
+            trace("fixtures_ready")
+            stamp = datetime.now(UTC).isoformat()
+            (logs / "Status.json").write_text(json.dumps({"timestamp": stamp, "event": "Status", "Flags": 0}), encoding="utf-8")
             with file.open("a", encoding="utf-8") as out:
-                out.write(
-                    json.dumps(
-                        {
-                            "timestamp": datetime.now(UTC).isoformat(),
-                            "event": "MissionAccepted",
-                            "MissionID": 71,
-                            "LocalisedName": "Патруль в системе Sol",
-                            "KillCount": 8,
-                            "TargetFaction": "Raiders",
-                            "Reward": 540000,
-                        }
-                    )
-                    + "\n"
-                )
+                for event in [
+                    {"event": "Shutdown"},
+                    {"event": "LoadGame", "FID": "F-TEST", "Commander": "Pilot", "Ship": "python", "ShipID": 42},
+                    {"event": "Location", "StarSystem": "Sol", "SystemAddress": 1, "StarPos": [0, 0, 0]},
+                    {"event": "NavRoute", "Route": [
+                        {"StarSystem": "Sol", "SystemAddress": 1, "StarPos": [0, 0, 0], "StarClass": "G"},
+                        {"StarSystem": "Sirius", "SystemAddress": 2, "StarPos": [4, 2, 1], "StarClass": "A"},
+                        {"StarSystem": "Epsilon Eridani", "SystemAddress": 3, "StarPos": [9, 3, 2], "StarClass": "K"},
+                    ]},
+                ]:
+                    out.write(json.dumps(dict(timestamp=stamp, **event)) + "\n")
 
             panel_pid = ipc.request(profile, "status")["ui_pid"]
 
@@ -207,6 +297,18 @@ def exercise(root, profile_name, mode, output):
                 gui.EnumWindows(collect, None)
                 return windows
 
+            def fixture_contains(handle, point):
+                left, top = gui.ClientToScreen(handle, (0, 0))
+                _, _, width, height = gui.GetClientRect(handle)
+                return left <= point[0] < left + width and top <= point[1] < top + height
+
+            def focus_fixture(source, destination):
+                assert source in {hwnd, other_hwnd} and destination in {hwnd, other_hwnd}
+                assert gui.GetForegroundWindow() == source, "Unexpected foreground before fixture transition"
+                pid = win32process.GetWindowThreadProcessId(destination)[1]
+                gui.PostMessage(source, FOCUS_FIXTURE, destination, pid)
+                until(lambda: gui.GetForegroundWindow() == destination, 3)
+
             def notice():
                 if gui.GetForegroundWindow() != hwnd:
                     raise AssertionError("Foreground lost during game notification")
@@ -214,12 +316,12 @@ def exercise(root, profile_name, mode, output):
                     (
                         h
                         for h, title in panel_windows().items()
-                        if title.startswith(profile_name.upper() + " · Полёт")
+                        if title == profile_name.upper() + " · HUD"
                     ),
                     None,
                 )
 
-            window = until(notice)
+            window = until(notice, 50)
             time.sleep(0.3)
             box = gui.GetWindowRect(window)
             ImageGrab.grab(bbox=box, all_screens=True).save(
@@ -233,14 +335,148 @@ def exercise(root, profile_name, mode, output):
                 and gui.GetForegroundWindow() == hwnd
             )
             win32api.SetCursorPos((x, y))
-            win32api.mouse_event(win32con.MOUSEEVENTF_LEFTDOWN, 0, 0)
-            win32api.mouse_event(win32con.MOUSEEVENTF_LEFTUP, 0, 0)
+            left_button(True)
+            left_button(False)
             until(marker.exists, 3)
             assert gui.GetForegroundWindow() == hwnd
+            until(lambda: marker.read_text().splitlines() == ["down", "up"], 3)
+            trace("hud_click_through")
+
+            def named(suffix):
+                return next((h for h, title in panel_windows().items() if title == profile_name.upper() + suffix), None)
+
+            entry = until(lambda: named(" · Открыть Command"))
+            ebox = gui.GetWindowRect(entry)
+            ex, ey = (ebox[0] + ebox[2]) // 2, (ebox[1] + ebox[3]) // 2
+            # Drag outside cancels without an orphan release/shot in the background.
+            win32api.SetCursorPos((ex, ey))
+            left_button(True)
+            time.sleep(.1)
+            win32api.SetCursorPos((ex, ebox[3] + 25))
+            left_button(False)
+            time.sleep(.15)
+            assert gui.GetForegroundWindow() == hwnd
+            assert marker.read_text().splitlines() == ["down", "up"]
+            trace("drag_cancel")
+            # Opening is on completed release; the initial down never activates it.
+            win32api.SetCursorPos((ex, ey))
+            left_button(True)
+            time.sleep(.08)
+            assert gui.GetForegroundWindow() == hwnd
+            began = time.perf_counter()
+            left_button(False)
+            command = until(lambda: named(" · Command"), 3)
+            until(lambda: gui.GetForegroundWindow() == command, 3)
+            opening_ms = (time.perf_counter() - began) * 1000
+            assert marker.read_text().splitlines() == ["down", "up"]
+            trace("command_open_on_release")
+            cb = gui.GetWindowRect(command)
+            time.sleep(.25)
+            ImageGrab.grab(bbox=cb, all_screens=True).save(output / f"{profile_name}-{mode}-command-native.png")
+            # Close via its real button, including the second click of a double click.
+            dpi = ctypes.windll.user32.GetDpiForWindow(command) / 96
+            cx, cy = cb[2] - round(65 * dpi), cb[1] + round(40 * dpi)
+            win32api.SetCursorPos((cx, cy))
+            for _ in range(2):
+                left_button(True)
+                left_button(False)
+                time.sleep(.08)
+            until(lambda: not gui.IsWindowVisible(command), 3)
+            assert gui.GetForegroundWindow() == hwnd
+            assert marker.read_text().splitlines() == ["down", "up"]
+            trace("mouse_close_double_click")
+            time.sleep(user32.GetDoubleClickTime() / 1000 + .08)
+
+            # Reopen through the actual native entry, then close by the real
+            # window-scoped Escape shortcut. No direct panel method is invoked.
+            entry = until(lambda: named(" · Открыть Command"), 3)
+            ebox = gui.GetWindowRect(entry)
+            ex, ey = (ebox[0] + ebox[2]) // 2, (ebox[1] + ebox[3]) // 2
+            assert fixture_contains(hwnd, (ex, ey)) and gui.GetForegroundWindow() == hwnd
+            win32api.SetCursorPos((ex, ey))
+            left_button(True)
+            left_button(False)
+            command = until(lambda: named(" · Command"), 3)
+            until(lambda: gui.GetForegroundWindow() == command, 3)
+            assert win32process.GetWindowThreadProcessId(command)[1] == panel_pid
+            win32api.keybd_event(win32con.VK_ESCAPE, 0, 0, 0)
+            win32api.keybd_event(win32con.VK_ESCAPE, 0, win32con.KEYEVENTF_KEYUP, 0)
+            until(lambda: not gui.IsWindowVisible(command), 3)
+            assert gui.GetForegroundWindow() == hwnd
+            assert events(marker) == ["down", "up"] and not events(other_marker)
+            trace("escape_close")
+            time.sleep(user32.GetDoubleClickTime() / 1000 + .08)
+
+            # A real foreground transition during the held entry gesture must
+            # hide every flight surface and absorb its release in the other app.
+            # This is the Alt-Tab focus path, without relying on desktop MRU order.
+            entry = until(lambda: named(" · Открыть Command"), 3)
+            ebox = gui.GetWindowRect(entry)
+            ex, ey = (ebox[0] + ebox[2]) // 2, (ebox[1] + ebox[3]) // 2
+            assert fixture_contains(hwnd, (ex, ey)) and gui.GetForegroundWindow() == hwnd
+            win32api.SetCursorPos((ex, ey))
+            left_button(True)
+            time.sleep(.08)
+            assert gui.GetForegroundWindow() == hwnd
+            focus_fixture(hwnd, other_hwnd)
+            until(lambda: not any(named(suffix) for suffix in (" · HUD", " · Открыть Command", " · Command")), 3)
+            other_box = gui.GetWindowRect(other_hwnd)
+            other_point = ((other_box[0] + other_box[2]) // 2, (other_box[1] + other_box[3]) // 2)
+            assert fixture_contains(other_hwnd, other_point)
+            win32api.SetCursorPos(other_point)
+            left_button(False)
+            time.sleep(.2)
+            assert gui.GetForegroundWindow() == other_hwnd, "Cancelled Command stole another app's focus"
+            assert not named(" · Command") and not named(" · Открыть Command")
+            assert events(marker) == ["down", "up"] and not events(other_marker), input_trace
+            trace("foreground_cancel_no_orphan_up")
+            time.sleep(user32.GetDoubleClickTime() / 1000 + .08)
+            focus_fixture(other_hwnd, hwnd)
+
+            # Disabling the owner through its real IPC command while a button is
+            # held revokes both surfaces and the pending activation. Afterwards
+            # both former rectangles must behave as ordinary game input areas.
+            entry = until(lambda: named(" · Открыть Command"), 3)
+            ebox = gui.GetWindowRect(entry)
+            ex, ey = (ebox[0] + ebox[2]) // 2, (ebox[1] + ebox[3]) // 2
+            assert fixture_contains(hwnd, (ex, ey)) and fixture_contains(hwnd, (x, y))
+            assert gui.GetForegroundWindow() == hwnd
+            win32api.SetCursorPos((ex, ey))
+            left_button(True)
+            time.sleep(.08)
+            ipc.request(profile, "module", name="edgpt", running=False)
+            until(lambda: not any(named(suffix) for suffix in (" · HUD", " · Открыть Command", " · Command")), 5)
+            left_button(False)
+            time.sleep(.2)
+            assert gui.GetForegroundWindow() == hwnd
+            assert events(marker) == ["down", "up"] and not events(other_marker)
+            trace("module_disable_cancel_no_orphan_up")
+            expected = ["down", "up"]
+            for point in ((ex, ey), (x, y)):
+                assert gui.GetForegroundWindow() == hwnd and fixture_contains(hwnd, point)
+                win32api.SetCursorPos(point)
+                left_button(True)
+                left_button(False)
+                expected.extend(("down", "up"))
+                until(lambda: events(marker) == expected, 3)
+            assert not named(" · Command") and not named(" · Открыть Command")
+            trace("disabled_hit_zones_released")
+            (output / f"{profile_name}-{mode}-input.json").write_text(json.dumps({
+                "fixture": "declared stand-in, not Elite Dangerous", "profile": profile_name, "mode": mode,
+                "click_through": True, "drag_cancel": True, "activation_after_release": True,
+                "close_double_click_no_leak": True, "return_focus": True, "open_ms": opening_ms,
+                "open_measurement": "release to observed visible foreground; polling interval 100 ms",
+                "escape_close": True, "foreground_cancel_no_orphan_up": True,
+                "module_disable_cancel_no_orphan_up": True, "disabled_hit_zones_released": True,
+                "foreground_transition": "real SetForegroundWindow between declared fixtures; not Alt-Tab key injection",
+                "mixed_dpi_tested": False,
+                "dpi": dpi * 96, "game_rect": gui.GetWindowRect(hwnd), "command_rect": cb,
+            }, indent=2), encoding="utf-8")
             print(
-                f"{profile_name} {mode}: Journal → local IPC → overlay; focus and click-through passed"
+                f"{profile_name} {mode}: Journal → local IPC → native HUD/Command; mouse/focus passed; open {opening_ms:.1f}ms"
             )
         except Exception:
+            trace("failed")
             trace = profile / "flight-trace.jsonl"
             if trace.exists():
                 print(trace.read_text(encoding="utf-8")[-6000:])
@@ -264,9 +500,21 @@ def exercise(root, profile_name, mode, output):
             )
             raise
         finally:
+            (output / f"{profile_name}-{mode}-input-trace.json").write_text(json.dumps(input_trace, indent=2), encoding="utf-8")
+            # A failed assertion after our down must not leave the disposable
+            # desktop with a held synthetic button. Release before killing the
+            # owning runtime/fixture, while its normal gesture guard still runs.
+            if button_held:
+                left_button(False)
+                time.sleep(.1)
+            if other:
+                other.terminate()
+                other.wait(10)
             if peer:
                 peer.terminate()
                 peer.wait(10)
+            if owns_alias:
+                alias.unlink(missing_ok=True)
             try:
                 ipc.request(profile, "shutdown")
                 proc.wait(25)
@@ -280,7 +528,7 @@ if __name__ == "__main__":
     if sys.argv[1] == "runtime":
         observed_runtime()
     elif sys.argv[1] == "target":
-        target(sys.argv[2], Path(sys.argv[3]))
+        target(sys.argv[2], Path(sys.argv[3]), sys.argv[4] if len(sys.argv) > 4 else "game")
     else:
         dest = Path(sys.argv[1])
         dest.mkdir(exist_ok=True, parents=True)

@@ -1,4 +1,7 @@
-"""Exercise the actual panel and capture both flight instruments with synthetic facts."""
+"""Retain the existing EDGPT history/card visual regression with synthetic facts.
+
+The native HUD/Command channel is exercised by cockpit_windows/covas_visual.
+"""
 
 import sys
 import tempfile
@@ -91,8 +94,10 @@ def capture(profile, output):
             QTest.qWait(250)
             assert visual_item(p.window, "gameplayPage").isVisible()
             assert p.gameplay.open
-            p.gameplay.enqueue([card])
-            p.gameplay.show_next()
+            # This legacy component remains the existing tracker/history view.
+            # Production flight admission now goes through the unified FlightState.
+            p.notification.presentGame(card, 10000)
+            p.place_overlay()
             QTest.qWait(300)
             notice = p.notification
             assert notice.isVisible() and notice.property("isGame")

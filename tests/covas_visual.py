@@ -1,0 +1,278 @@
+"""Render the real COVAS QML with an explicitly synthetic read-only state.
+
+This checks the QML view contract, layout and local navigation, not Win32 focus,
+physical game input or live telemetry. Native host coverage is a separate test.
+"""
+
+from __future__ import annotations
+
+import argparse
+import copy
+import json
+import time
+from pathlib import Path
+
+from PySide6.QtCore import QObject, Property, QPoint, QUrl, Signal, Slot, Qt, qInstallMessageHandler, QCoreApplication, QEvent
+from PySide6.QtQml import QQmlApplicationEngine, QQmlComponent
+from PySide6.QtQuick import QQuickItem, QQuickWindow
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+
+
+class FlightFixture(QObject):
+    preferencesChanged = Signal()
+    flightChanged = Signal()
+    flightUiChanged = Signal()
+
+    def __init__(self, profile):
+        super().__init__()
+        self.prefs = {"assistant": profile, "animations": False, "scale": 100}
+        self.ui = {"mode": "command", "section": "navigation", "selected_node": "sirius", "zoom": 1.0, "route_scroll": 0.0}
+        self.view = fixture_state()
+        self.actions = []
+        self.windows = {}
+
+    preferences = Property("QVariantMap", lambda self: self.prefs, notify=preferencesChanged)
+    flightView = Property("QVariantMap", lambda self: self.view, notify=flightChanged)
+    flightUi = Property("QVariantMap", lambda self: self.ui, notify=flightUiChanged)
+
+    @Slot(str)
+    def selectFlightSection(self, section):
+        self.ui = dict(self.ui, section=section)
+        self.flightUiChanged.emit()
+
+    @Slot(str)
+    def selectFlightNode(self, key):
+        self.ui = dict(self.ui, selected_node=key)
+        self.flightUiChanged.emit()
+
+    @Slot(float)
+    def setFlightZoom(self, value):
+        self.ui = dict(self.ui, zoom=value)
+        self.flightUiChanged.emit()
+
+    @Slot(float)
+    def setFlightRouteScroll(self, value):
+        self.ui = dict(self.ui, route_scroll=value)
+        self.flightUiChanged.emit()
+
+    @Slot()
+    def openFlightCommand(self):
+        self.actions.append("open")
+
+    @Slot()
+    def closeFlightCommand(self):
+        self.actions.append("close")
+
+    @Slot()
+    def cancelFlightCommand(self):
+        self.actions.append("cancel_command")
+
+    @Slot(str)
+    def openFlightSectionDetail(self, section):
+        self.actions.append(section)
+
+    @Slot()
+    def beginFlightOpen(self):
+        self.actions.append("down")
+
+    @Slot(bool)
+    def endFlightOpen(self, inside):
+        self.actions.append("up_inside" if inside else "up_outside")
+
+    @Slot()
+    def cancelFlightOpen(self):
+        self.actions.append("cancel")
+
+
+def fixture_state():
+    # Deliberately synthetic data. Names are public systems, coordinates are layout fixtures.
+    names = ["Sol", "Ross 128", "Sirius", "Procyon", "Altair", "Epsilon Eridani"]
+    points = [(0.05, .20), (.20, .43), (.38, .32), (.51, .72), (.71, .61), (.92, .82)]
+    nodes = [
+        {"key": name.casefold(), "name": name, "index": index,
+         "x": point[0], "y": point[1], "current": index == 2, "next": index == 3,
+         "final": index == 5, "star_class": ["G", "M", "A", "F", "A", "K"][index],
+         "state": "visited" if index < 2 else "current" if index == 2 else "next" if index == 3 else "future",
+         "leg_ly": None if index == 0 else [None, 8.4, 10.0, 9.1, 7.2, 10.4][index]}
+        for index, (name, point) in enumerate(zip(names, points))
+    ]
+    primary = {"category": "navigation", "category_name": "Навигация", "title": "Маршрут",
+               "detail": "Epsilon Eridani", "current": 2, "total": 5,
+               "instrument": {"kind": "route", "glyph": "rocket", "caption": "ОСТАЛОСЬ", "value": "3",
+                              "unit": "прыжка", "tone": "normal", "destination": "Epsilon Eridani",
+                              "state": "Маршрут продолжается", "nodes": nodes}}
+    return {
+        "version": 1, "revision": "synthetic-1", "data_revision": 7, "scope": "fixture",
+        "session": "fixture", "active": True, "status": "current", "reason": None,
+        "reason_text": None, "commander": "Тестовый командир", "system": "Sirius",
+        "source_time": "2026-12-05T18:30:00+00:00", "observed_at": "2026-12-05T18:30:01+00:00",
+        "route": {"revision": "synthetic-route", "status": "en_route", "reason": None,
+                  "reason_text": None, "jump_index": 2, "total_jumps": 5, "remaining_jumps": 3,
+                  "destination": "Epsilon Eridani", "next_system": "Procyon",
+                  "source_time": "2026-12-05T18:20:00+00:00", "observed_at": "2026-12-05T18:20:01+00:00",
+                  "progress_time": "2026-12-05T18:30:00+00:00", "progress_observed_at": "2026-12-05T18:30:01+00:00",
+                  "map_mode": "spatial", "nodes": nodes, "node_count": len(nodes),
+                  "remaining_route_ly": 26.7, "flown_ly": 18.4, "direct_to_destination_ly": 17.8,
+                  "route_length_ly": 45.1},
+        "primary": primary,
+    }
+
+
+def item(window, name):
+    def walk(node):
+        if node.objectName() == name:
+            return node
+        for child in node.childItems():
+            found = walk(child)
+            if found is not None:
+                return found
+        return None
+    found = walk(window.contentItem())
+    if found is None:
+        raise AssertionError(f"QML item missing: {name}")
+    return found
+
+
+def click(window, name):
+    target = item(window, name)
+    point = target.mapToScene(target.boundingRect().center()).toPoint()
+    QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, point)
+    QTest.qWait(40)
+
+
+def capture(profile, output):
+    output.mkdir(parents=True, exist_ok=True)
+    app = QApplication.instance() or QApplication([])
+    panel = FlightFixture(profile)
+    messages = []
+    old_handler = qInstallMessageHandler(lambda kind, context, message: messages.append(message))
+    engine = QQmlApplicationEngine()
+    engine.rootContext().setContextProperty("panel", panel)
+    directory = Path(__file__).resolve().parents[1] / "src/marvin/ui/qml"
+    components = []
+    windows = {}
+    for name in ("FlightCommand", "FlightHud", "FlightEntry"):
+        component = QQmlComponent(engine, QUrl.fromLocalFile(str(directory / (name + ".qml"))))
+        window = component.create()
+        if window is None:
+            raise AssertionError([str(error) for error in component.errors()])
+        assert isinstance(window, QQuickWindow)
+        QObject.setParent(window, engine)
+        components.append(component)
+        windows[name] = window
+    panel.windows = windows
+    command, hud, entry = (windows[name] for name in ("FlightCommand", "FlightHud", "FlightEntry"))
+    timings = {}
+
+    def snap(window, name):
+        window.show()
+        QTest.qWait(100)
+        image = window.grabWindow()
+        assert not image.isNull(), f"Empty render for {name}"
+        assert image.save(str(output / f"{profile}-{name}.png"))
+
+    start = time.perf_counter()
+    snap(command, "navigation")
+    timings["first_show_with_100ms_settle_and_capture_ms"] = round((time.perf_counter() - start) * 1000, 3)
+    click(command, "flightZoomIn")
+    assert panel.ui["zoom"] == 1.25
+    click(command, "flightZoomReset")
+    assert panel.ui["zoom"] == 1.0
+    # Canvas focus/keyboard uses the same stable node key as the route list.
+    chart = item(command, "flightRouteMap")
+    chart.forceActiveFocus()
+    QTest.keyClick(command, Qt.Key_Right)
+    assert panel.ui["selected_node"] == "procyon"
+    snap(command, "node-selected")
+    click(command, "flightTab_missions")
+    assert panel.ui["section"] == "missions"
+    snap(command, "missions-handoff")
+    click(command, "flightTab_navigation")
+    assert panel.ui["selected_node"] == "procyon" and panel.ui["zoom"] == 1.0
+    command.setProperty("availableWidth", 960)
+    command.setProperty("availableHeight", 720)
+    snap(command, "minimum")
+    command.setProperty("availableHeight", 600)
+    snap(command, "short-window")
+    command.setProperty("availableWidth", 1320)
+    command.setProperty("availableHeight", 740)
+    command.setProperty("contentScale", 1.5)
+    snap(command, "scale-150")
+    viewport = item(command, "flightNavigationViewport")
+    assert viewport.property("contentHeight") > viewport.height()
+    viewport.setProperty("contentY", viewport.property("contentHeight") - viewport.height())
+    snap(command, "scale-150-scrolled")
+    command.setProperty("contentScale", 1.0)
+    viewport.setProperty("contentY", 0)
+    command.setProperty("sourceExpanded", True)
+    snap(command, "sources")
+    command.setProperty("sourceExpanded", False)
+    panel.view = copy.deepcopy(panel.view)
+    panel.view["route"]["destination"] = "Длинное название конечной системы для проверки обрезки и переноса"
+    panel.view["primary"]["instrument"]["destination"] = panel.view["route"]["destination"]
+    panel.flightChanged.emit()
+    snap(command, "long-names")
+    snap(hud, "hud-long-name")
+    panel.view = fixture_state()
+    panel.view.update(active=False, status="last_known", reason_text="Данные игры устарели. Показан последний известный маршрут.")
+    panel.flightChanged.emit()
+    snap(command, "last-known")
+    panel.view = fixture_state()
+    panel.view["route"] = None
+    panel.view["primary"] = None
+    panel.flightChanged.emit()
+    snap(command, "no-route")
+    panel.view = fixture_state()
+    panel.view["system"] = "Epsilon Eridani"
+    panel.view["route"].update(status="arrived", remaining_jumps=0, jump_index=5, next_system=None, remaining_route_ly=0, flown_ly=45.1, direct_to_destination_ly=0)
+    for node in panel.view["route"]["nodes"]:
+        node.update(current=node["final"], next=False, state="current" if node["final"] else "visited")
+    panel.view["primary"]["instrument"].update(value="0", state="Прибытие подтверждено", tone="success")
+    panel.flightChanged.emit()
+    snap(command, "arrived")
+    snap(hud, "hud-arrived")
+    entry.setProperty("compact", True)
+    snap(entry, "entry")
+    QTest.mouseClick(entry, Qt.LeftButton, Qt.NoModifier, QPoint(30, 20))
+    assert panel.actions[-2:] == ["down", "up_inside"]
+    command.requestActivate()
+    QTest.qWait(30)
+    QTest.keyClick(command, Qt.Key_Escape)
+    assert panel.actions[-1] == "cancel_command", (panel.actions, command.isActive(), messages)
+    # Finite motion frames of the actual component; no demo-only rendering path.
+    command.hide()
+    panel.prefs = dict(panel.prefs, animations=True)
+    panel.preferencesChanged.emit()
+    panel.view = fixture_state()
+    panel.flightChanged.emit()
+    command.show()
+    for index in range(3):
+        QTest.qWait(70)
+        assert command.grabWindow().save(str(output / f"{profile}-motion-{index}.png"))
+    QTest.qWait(80)
+    assert command.property("exposure") == 1.0
+    for window in windows.values():
+        window.hide()
+    # Force processing after hide: there are no perpetual timers or animations in the flight views.
+    QTest.qWait(50)
+    failures = [message for message in messages if any(word in message for word in ("Error", "Unable", "Binding loop", "Cannot assign", "ReferenceError", "TypeError"))]
+    result = {"profile": profile, "qml": "real Qt Quick", "facts": "synthetic fixture only", "timings": timings,
+              "checks": ["create", "zoom", "stable selection", "section round trip", "minimum", "short window", "150% scroll", "source disclosure", "unknown", "arrived", "entry", "escape", "finite motion"],
+              "messages": messages}
+    (output / f"{profile}-qml.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+    engine.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    qInstallMessageHandler(old_handler)
+    if failures:
+        raise AssertionError(failures)
+    print(json.dumps(result, ensure_ascii=False))
+    return result
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("profile", choices=["marvin", "covas"])
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args()
+    capture(args.profile, args.output)
