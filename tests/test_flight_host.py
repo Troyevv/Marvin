@@ -1,8 +1,9 @@
-"""Production Qt/QML flight surfaces with a synthetic desktop boundary.
+"""Production Qt/QML flight surfaces with synthetic external boundaries.
 
 This exercises the actual host, presentation state and QML on two logical Qt
-screens. It does not claim to validate Win32 foreground/capture or physical input;
-those have a separate Windows driver and live game acceptance.
+screens, with a synthetic desktop and successful hotkey-registration result.
+It does not validate Win32 registration, foreground or physical input; those
+have a separate Windows driver and live game acceptance.
 """
 
 import json
@@ -77,6 +78,7 @@ def exercise(scenario, profile, directory):
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication
     from marvin.mcp.access import LocalAccess
+    from marvin.ui.flight import FlightHost
     from marvin.ui.panel import RuntimePanel
 
     app = QApplication([])
@@ -134,7 +136,19 @@ def exercise(scenario, profile, directory):
                 return True
             return False
 
-    with patch.object(RuntimePanel, "tick", lambda self: None):
+    desktop = Desktop()
+
+    def fixture_host(panel):
+        host = FlightHost(panel, desktop=desktop)
+        # Offscreen cannot register a Windows hotkey. This geometry fixture
+        # models a successful registration, as the Qt performance driver does.
+        # Keep the actual host sync/layout/toggle and all QML bindings intact.
+        host.active_hotkey = host.hotkey_value = panel.prefs.gameplayHotkey
+        host.hotkey_error = ""
+        host._settings_hotkey = panel.prefs.gameplayHotkey
+        return host
+
+    with patch("marvin.ui.panel.FlightHost", fixture_host), patch.object(RuntimePanel, "tick", lambda self: None):
         panel = RuntimePanel(Mock(), LocalAccess(), directory, Mock(), Mock(), "")
     panel.timer.stop()
     panel.prefs = panel.prefs.model_copy(update={"assistant": profile, "animations": False})
@@ -142,7 +156,6 @@ def exercise(scenario, profile, directory):
     panel.preferencesChanged.emit()
     panel.snapshot = {"modules": [{"name": "edgpt", "collecting": True, "state": "running"}]}
     host = panel.flight_host
-    desktop = host.desktop = Desktop()
     hud, command = host.hud, host.command
     # The fake desktop models successful native activation when a focusable
     # Command is shown. Qt offscreen has no Windows foreground owner; native
@@ -201,6 +214,10 @@ def exercise(scenario, profile, directory):
             desktop.held = True
             feed(value)
             assert hud.isVisible() and hud.property("compact")
+            hint = find(hud, "flightHotkeyHint").property("text")
+            assert hint == host.active_hotkey == panel.prefs.gameplayHotkey, (
+                "Normal idle fixture has no active shortcut: "
+                f"hint={hint!r}, active={host.active_hotkey!r}, error={host.hotkey_error!r}, width={hud.width()}")
             assert hud.width() < 360, "Idle indicator became a blank telemetry panel"
             assert hud.height() == hud.property("minimumHeight")
             desktop.target = replace(desktop.target, area=desktop.target.area.translated(15, 0))

@@ -100,7 +100,7 @@ EDGPT schema 4 → 5 добавляет outbox, связи частей и от�
 |---|---|---|
 | `test_edgpt_cockpit`, `test_flight_state`, проекции | Общий снимок, истинный прогресс, восстановление, отбрасывание чужого/позднего состояния, арбитраж | Внешний ввод и изображение Windows |
 | `test_edgpt_session_events`, observations/proactive | Collector/SQLite → outbox → EventRegistry → SignificantEvents → тестовый получатель; права, replay, миграция, дедуп | Реальный ChatGPT/Dot получателя владельца |
-| `test_flight_host` | Настоящие RuntimePanel/QML, общая модель, скрытие, геометрия; подменён только рабочий стол | Win32 capture, аппаратный ввод, реальная игра |
+| `test_flight_host` | Настоящие RuntimePanel/QML, общая модель, скрытие, геометрия; подменены рабочий стол и результат успешной регистрации hotkey | Win32-регистрация, foreground, аппаратный ввод, реальная игра |
 | `test_flight_input` и проверки настройки | Регистрация/отказ/замена hotkey, отсутствие autorepeat, безопасная граница закрытия, сохранение прежнего значения при ошибке | Win32-граница в unit-тестах подменена; настоящие сообщения и конфликты проверяет Windows |
 | `covas_visual.py`, `cockpit_visual.py` | Реальный QML двух тем, минимальный размер, масштаб, источники, пустые/завершённые состояния, конечные кадры движения | Скриншоты HTML или доказательство FPS игры |
 | `cockpit_windows.py` | Runtime/IPC и реальные Win32/Qt окна, RegisterHotKey, удержание, полный проход ввода через HUD/индикатор, закрытие и Alt+Tab, windowed/borderless | Синтетическое окно явно обозначено как стенд; это не Elite Dangerous |
