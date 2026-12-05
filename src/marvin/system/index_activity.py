@@ -47,17 +47,32 @@ class Scan:
     worker_ns: int = 0
     wall: dict = field(default_factory=dict)
     marks: dict = field(default_factory=dict)
-    last_span_end: int = 0
-    parked: tuple[str, int] | None = None
+    accounted_until: int = field(init=False)
+    phase: str = "unattributed"
     report_ns: int | None = None
     reader_ns: dict | None = None
     reader_counts: dict = field(default_factory=dict)
-    turn_started: int | None = None
-    turn_previous_ns: int = 0
+    def __post_init__(self):
+        self.accounted_until = self.started
+
+    @property
+    def measuring(self):
+        return not self.reused and "durable" not in self.marks
+
+    def account_to(self, end, stage=None):
+        """Consume one interval once, advancing the owner's monotonic accounting cursor."""
+        if end > self.accounted_until:
+            key = self.phase if stage is None else stage
+            self.wall[key] = self.wall.get(key, 0) + end - self.accounted_until
+            self.accounted_until = end
+
+    def switch(self, now, phase):
+        self.account_to(now)
+        self.phase = phase
 
 
 class IndexActivity:
-    def __init__(self, module, *, clock=time.monotonic_ns, fullscreen=fullscreen_direct3d):
+    def __init__(self, module, *, clock=time.perf_counter_ns, fullscreen=fullscreen_direct3d):
         self.module = module
         self.clock = clock
         self.fullscreen = fullscreen
@@ -98,10 +113,7 @@ class IndexActivity:
             if not self.requested(token):
                 now = self.clock()
                 scan = self.scans[token] = Scan(now, explicit=True, requested=True)
-                if token in self.owner_turns:
-                    scan.turn_started = now
-                else:
-                    scan.parked = "wait", now
+                scan.phase = "dispatch" if token in self.owner_turns else "wait"
 
     def cached(self, token):
         """The existing committed index satisfied the request without another filesystem pass."""
@@ -128,11 +140,10 @@ class IndexActivity:
                 start = min(now, started_at_ns) if started_at_ns is not None else now
                 scan = self.scans[token] = Scan(start)
                 turn = self.owner_turns.get(token)
-                if turn is not None:
-                    scan.turn_started = max(turn, start)
                 if started_at_ns is not None:
-                    scan.wall["admission"] = (scan.turn_started if turn is not None else now) - start
-                    scan.turn_previous_ns = scan.wall["admission"]
+                    scan.account_to(now if turn is None else max(turn, start), "admission")
+                if turn is not None:
+                    scan.phase = "dispatch"
             if backend is not None:
                 scan.backend = backend
             scan.enumerated += enumerated
@@ -147,58 +158,41 @@ class IndexActivity:
                                ("page_facts", page_facts), ("live_size_reads", live_size_reads)):
                     scan.reader_counts[key] = scan.reader_counts.get(key, 0) + n
             if stage and elapsed_ns > 0:
-                # Only the single scheduler/writer reports owner wall spans. Clamp a page
-                # begun before an explicit request, and exclude already reported intervals.
-                start = max(scan.started, scan.last_span_end, now - elapsed_ns)
-                scan.wall[stage] = scan.wall.get(stage, 0) + max(0, now - start)
-                scan.last_span_end = now
+                # A service turn or a new request may have started after the measured
+                # operation began. Its stage gets only the still-unaccounted suffix.
+                scan.account_to(now - elapsed_ns)
+                scan.account_to(now, stage)
 
     def service_enter(self, token):
-        """The part of this owner turn outside named stages is scheduler dispatch."""
         with self.lock:
-            self.unpark(token)
             now = self.clock()
             self.owner_turns[token] = now
             scan = self.scans.get(token)
-            if scan and not scan.reused and "durable" not in scan.marks:
-                scan.turn_started = now
-                scan.turn_previous_ns = sum(scan.wall.values())
+            if scan and scan.measuring:
+                scan.switch(now, "dispatch")
 
     def service_exit(self, token):
         with self.lock:
             self.owner_turns.pop(token, None)
             scan = self.scans.get(token)
-            if scan and scan.turn_started is not None:
-                self._end_turn(scan, self.clock())
-
-    @staticmethod
-    def _end_turn(scan, now):
-        if scan.turn_started is None:
-            return
-        elapsed = now - scan.turn_started
-        measured = sum(scan.wall.values()) - scan.turn_previous_ns
-        scan.wall["dispatch"] = scan.wall.get("dispatch", 0) + max(0, elapsed - measured)
-        scan.turn_started = None
-        scan.last_span_end = max(scan.last_span_end, now)
+            if scan and scan.measuring and scan.phase == "dispatch":
+                scan.switch(self.clock(), "unattributed")
 
     def park(self, token, stage):
-        """Attribute the actual time outside this scope's writer service, including early wakes."""
+        """The actual wait begins now and ends at the next service entry, including early wakes."""
         if stage not in ("wait", "idle"):
             raise ValueError("invalid parked stage")
         with self.lock:
+            self.owner_turns.pop(token, None)
             scan = self.scans.get(token)
-            if scan and not scan.reused and not scan.parked and "durable" not in scan.marks:
-                now = self.clock()
-                self._end_turn(scan, now)
-                scan.parked = stage, now
+            if scan and scan.measuring:
+                scan.switch(self.clock(), stage)
 
     def unpark(self, token):
         with self.lock:
             scan = self.scans.get(token)
-            if scan and scan.parked:
-                stage, since = scan.parked
-                scan.parked = None
-                self.step(token, stage=stage, elapsed_ns=self.clock() - since)
+            if scan and scan.measuring and scan.phase in ("wait", "idle"):
+                scan.switch(self.clock(), "unattributed")
 
     def report_cost(self, token, elapsed_ns):
         """An independent, possibly concurrent report request; never part of owner wall sums."""
@@ -214,14 +208,11 @@ class IndexActivity:
             scan = self.scans.get(token)
             if scan is None or scan.reused:
                 return
-            if name == "durable":
-                self.unpark(token)
             now = self.clock()
-            if name == "durable":
-                self._end_turn(scan, now)
-            scan.marks.setdefault(name, now)
-            if name == "durable":
+            if name == "durable" and name not in scan.marks:
+                scan.account_to(now)
                 scan.requested = False
+            scan.marks.setdefault(name, now)
 
     def observe_report(self, token, result):
         if result.get("state") not in ("waiting", "indexing", "partial", "ready"):
@@ -253,14 +244,10 @@ class IndexActivity:
             end = scan.marks.get("durable", self.clock())
             elapsed = end - scan.started
             spans = scan.wall.copy()
-            if scan.turn_started is not None:
-                delta = end - scan.turn_started - (sum(spans.values()) - scan.turn_previous_ns)
-                spans["dispatch"] = spans.get("dispatch", 0) + max(0, delta)
-            if scan.parked:
-                stage, since = scan.parked
-                spans[stage] = spans.get(stage, 0) + max(0, end - max(since, scan.last_span_end))
-            wall = {key: spans.get(key, 0) / 1e9 for key in STAGES}
-            wall["unattributed"] = (elapsed - sum(spans.values())) / 1e9
+            # Observe the live suffix without consuming it: the writer may still
+            # publish its measured stage when the current operation returns.
+            spans[scan.phase] = spans.get(scan.phase, 0) + end - scan.accounted_until
+            wall = {key: spans.get(key, 0) / 1e9 for key in (*STAGES, "unattributed")}
             result.update(backend=scan.backend, origin="requested" if scan.explicit else "background",
                           elapsed_seconds=elapsed / 1e9, wall_seconds=wall,
                           enumerated=scan.enumerated, committed=scan.committed, worker_seconds=scan.worker_ns / 1e9)

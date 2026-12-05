@@ -1049,7 +1049,7 @@ class FileIndex:
             self.wake.clear()
             operation = "open_index"
             try:
-                admission = time.monotonic_ns()
+                admission = self.activity.clock()
                 grants = self.scope.list()
                 for grant in grants:
                     if grant["id"] not in self.opened:

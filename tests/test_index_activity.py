@@ -1,3 +1,4 @@
+from threading import Barrier, Thread
 from types import SimpleNamespace
 import unittest
 
@@ -111,6 +112,72 @@ class OrdinaryTelemetry(unittest.TestCase):
         self.assertEqual(value.reader_seconds.backpressure, 12)
         self.assertEqual(value.reader_seconds.pin, 7)
         self.assertEqual((value.reader_counts.page_facts, value.reader_counts.live_size_reads), (30, 0))
+
+    def test_first_page_never_recharges_admission_before_the_writer_turn(self):
+        # 3.12 Windows can supply a nonzero QPC duration between identical
+        # monotonic clock ticks. The earlier interval already belongs to admission.
+        admitted = self.ns
+        self.advance(.015625)
+        self.activity.service_enter("C")
+        self.activity.step("C", active=True, started_at_ns=admitted)
+        self.activity.step("C", stage="pin", elapsed_ns=420_000)
+        first = OrdinaryScan(**self.activity.snapshot("C"))
+        self.assertEqual(first.wall_seconds.admission, .015625)
+        self.assertEqual(first.wall_seconds.pin, 0)
+        self.advance(.015625)
+        self.activity.step("C", stage="schedule", elapsed_ns=32_000_000)
+        self.activity.park("C", "wait")
+        self.activity.service_exit("C")
+        self.advance(.015625)
+        self.activity.service_enter("C")
+        self.activity.step("C", stage="sql_commit", elapsed_ns=3_000_000)
+        self.activity.milestone("C", "durable")
+        self.activity.service_exit("C")
+        frozen = OrdinaryScan(**self.activity.snapshot("C"))
+        self.assertEqual(frozen.wall_seconds.schedule, .015625)
+        self.assertEqual(frozen.wall_seconds.wait, .015625)
+        self.assertEqual(frozen.wall_seconds.sql_commit, 0)
+        self.assertEqual(frozen.wall_seconds.unattributed, 0)
+        self.assertEqual(frozen.elapsed_seconds, sum(frozen.wall_seconds.model_dump().values()))
+
+    def test_report_and_durable_commit_share_each_interval_once(self):
+        a = self.activity
+        a.start("C")
+        self.advance(1)
+        a.service_enter("C")
+        self.advance(2)
+        a.step("C", stage="schedule", elapsed_ns=4_000_000_000)
+        self.advance(1)
+        ready, issued = Barrier(2), Barrier(2)
+        snapshots = []
+
+        def read():
+            ready.wait(timeout=4)
+            snapshots.append(a.snapshot("C"))
+            issued.wait(timeout=4)
+            ready.wait(timeout=4)
+            snapshots.append(a.snapshot("C"))
+
+        reader = Thread(target=read)
+        reader.start()
+        ready.wait(timeout=4)
+        issued.wait(timeout=4)
+        a.step("C", stage="sql_commit", elapsed_ns=1_000_000_000)
+        a.milestone("C", "durable")
+        a.service_exit("C")
+        self.advance(5)
+        a.milestone("C", "durable")
+        ready.wait(timeout=4)
+        reader.join(timeout=4)
+        self.assertFalse(reader.is_alive())
+        active, frozen = (OrdinaryScan(**reading) for reading in snapshots)
+        self.assertIsNone(active.durable_seconds)
+        self.assertEqual(active.wall_seconds.dispatch, 1)
+        self.assertEqual((frozen.wall_seconds.dispatch, frozen.wall_seconds.sql_commit), (0, 1))
+        for data in (active, frozen):
+            self.assertEqual((data.wall_seconds.wait, data.wall_seconds.schedule), (1, 2))
+            self.assertEqual(sum(data.wall_seconds.model_dump().values()), data.elapsed_seconds)
+        self.assertEqual(frozen.durable_seconds, 4)
 
     def test_ranked_subtrees_and_three_independent_milestones(self):
         self.activity.start("C")
