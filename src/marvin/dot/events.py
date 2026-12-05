@@ -11,6 +11,7 @@ import logging
 import secrets
 import socket
 import ssl
+import threading
 import time
 from collections import deque
 from contextvars import ContextVar
@@ -460,25 +461,41 @@ class EventSubscription:
             ):
                 challenge = secrets.token_urlsafe(32)
                 deadline = time.monotonic() + 8
+                verification_finished = threading.Event()
+
+                def check_receiver():
+                    check_request()
+                    if self.approved_url != url:
+                        raise ValueError("permission_denied")
 
                 def verify_access():
-                    check_request()
-                    if self.approved_url != url or time.monotonic() >= deadline:
+                    check_receiver()
+                    if verification_finished.is_set():
+                        raise ValueError("permission_denied")
+                    if time.monotonic() >= deadline:
                         raise ValueError("timeout")
 
                 self.phase = "verifying"
                 self.trace("challenge.started", self.route().mode)
                 try:
-                    async with asyncio.timeout(8):
-                        status, raw = await asyncio.to_thread(
-                            self.sender,
-                            sub,
-                            {"type": "verification", "challenge": challenge},
-                            uuid4().hex,
-                            verify_access,
-                        )
-                        check_request()
-                except ValueError:
+                    try:
+                        async with asyncio.timeout(8):
+                            status, raw = await asyncio.to_thread(
+                                self.sender,
+                                sub,
+                                {"type": "verification", "challenge": challenge},
+                                uuid4().hex,
+                                verify_access,
+                            )
+                    except (OSError, http.client.HTTPException):
+                        # A late socket failure must not overwrite a subsequent withdrawal.
+                        check_receiver()
+                        raise
+                    finally:
+                        # Cancelling the caller does not stop its socket worker.
+                        verification_finished.set()
+                    check_receiver()
+                except (ValueError, asyncio.CancelledError):
                     finish_interrupted_verification()
                     raise
                 except TimeoutError:
@@ -524,7 +541,12 @@ class EventSubscription:
                 old is not None and self.sub is old and old.id == sid and not freshly_approved
                 and old.grant_id == sub.grant_id and old.epoch == epoch
             )
-            sub.correlation_key = old.reply_key if continuous else secrets.token_bytes(32)
+            if continuous:
+                # Legacy manual leases had only a variable-length signing key.
+                # Manual reply tokens belong to this live lease object.
+                sub.correlation_key = old.correlation_key if self.name == NAME else old.reply_key
+            if sub.correlation_key is None:
+                sub.correlation_key = secrets.token_bytes(32)
             now = time.time()
             sub.registered_at = old.registered_at if continuous else now
             sub.last_renewed_at = now if continuous else None
@@ -784,7 +806,7 @@ class Requests(EventSubscription):
         if saved != key:
             return saved
         self.tokens = {k: v for k, v in self.tokens.items() if v[1] > created}
-        self.tokens[key] = (token, created + 120, sub.id, sub.epoch, sub.reply_key)
+        self.tokens[key] = (token, created + 120, sub)
         await asyncio.to_thread(self.service.record, "request.created", key)
         task = asyncio.create_task(self.deliver(sub, key, question, token, created, parent_event_id))
         self.jobs.add(task)
@@ -814,6 +836,16 @@ class Requests(EventSubscription):
             if key not in self.tokens or time.time() >= created + 120:
                 raise ValueError("cancelled")
 
+        def check_retry():
+            check()
+            # The reply token stays valid for idempotent receipts. A correlated
+            # ACK or answer already proves receipt even when the HTTP response was lost.
+            pending = self.service.store.run(lambda db: db.execute(
+                "SELECT 1 FROM requests WHERE id=? AND state='pending'", (key,)
+            ).fetchone())
+            if not pending:
+                raise ValueError("cancelled")
+
         event = {
             "eventId": key,
             "name": NAME,
@@ -831,7 +863,7 @@ class Requests(EventSubscription):
         for delay in (0, 1, 4):
             await asyncio.sleep(delay)
             try:
-                status, _ = await asyncio.to_thread(self.send_event, sub, event, key, check)
+                status, _ = await asyncio.to_thread(self.send_event, sub, event, key, check_retry if delay else check)
                 self.trace("delivery.http_status", str(status))
                 self.delivery_phase(sub, "registered" if 200 <= status < 300 else "external_error")
                 if 200 <= status < 300:
@@ -873,7 +905,7 @@ class Requests(EventSubscription):
             not credential
             or device != self.device
             or credential[1] <= time.time()
-            or credential[2:] != (sub.id, sub.epoch, sub.reply_key)
+            or credential[2] is not sub
             or not hmac.compare_digest(credential[0], token)
         ):
             raise ValueError("permission_denied")

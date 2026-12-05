@@ -73,9 +73,10 @@ async def seed_legacy_dot(legacy):
         try:
             for channel in (channels, channels.briefings, channels.proactive):
                 uri = "https://fixture.invalid/" + channel.name
+                key_length = 24 if channel is channels else 32
                 registration = asyncio.create_task(channels.rpc("events/subscribe", {
                     "name": channel.name, "delivery": {"mode": "webhook", "url": uri,
-                    "secret": "whsec_" + base64.b64encode(os.urandom(32)).decode()}}))
+                    "secret": "whsec_" + base64.b64encode(os.urandom(key_length)).decode()}}))
                 async with asyncio.timeout(5):
                     while channel.pending_url != uri and not registration.done():
                         await asyncio.sleep(.01)

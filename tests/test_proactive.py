@@ -347,6 +347,43 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
         self.assertLessEqual(row["investigated_at"], row["delivered_at"])
         self.assertEqual(snapshot["messages"][0]["delivery"], "queued")
 
+    async def test_correlated_investigation_closes_retry_after_lost_http_receipt(self):
+        await self.subscribe()
+        attempts = []
+        correlations = []
+        stop = asyncio.Event()
+        loop = asyncio.get_running_loop()
+
+        def receiver(sub, event, event_id, check):
+            check()
+            attempts.append(event_id)
+            correlation = Correlation(**{key: event["data"][key] for key in Correlation.model_fields})
+            self.engine.investigate(correlation)
+            correlations.append(correlation)
+            loop.call_soon_threadsafe(stop.set)
+            raise ConnectionResetError("HTTP response lost after investigation")
+
+        self.engine.sender = receiver
+        receipt = self.sink(self.observation())
+        await asyncio.wait_for(self.engine.run(stop, None), 5)
+        row = self.engine.snapshot()["history"][0]
+        self.assertIsNotNone(row["investigated_at"])
+        self.assertIsNone(row["delivered_at"])
+        # Resume the worker beyond the normal retry delay, within the reply deadline.
+        with patch("marvin.dot.proactive.time", wraps=time) as clock:
+            clock.time.return_value = row["due"] + 1
+            retry = self.store.run(self.engine.claim, self.engine.sub)
+            self.assertFalse(bool(retry), "the worker reclaimed an event already received by Dot")
+        self.assertEqual(attempts, [receipt.event_id])
+        response = await self.server.call_tool("marvin_show_message", dict(
+            message_id="after-investigation", title="Проверка", source="Dot",
+            initiative=correlations[0].model_dump(),
+            rich_response={"version": 1, "blocks": [{"type": "markdown", "text": "Готово"}]},
+        ))
+        self.assertFalse(getattr(response, "isError", False), response)
+        row = self.engine.snapshot()["history"][0]
+        self.assertEqual((row["state"], row["attempts"], row["delivered_at"]), ("answered", 1, None))
+
     async def test_source_names_do_not_establish_dot_research(self):
         for source in ("ChatGPT","Dot"):
             payload = dict(source=source,title="Отдельный запрос",content_markdown="Ответ пользователю")

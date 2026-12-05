@@ -388,7 +388,13 @@ class SignificantEvents(EventSubscription):
             or not permitted(policy(db), row["category"], row["priority"], now)
         ):
             raise ValueError("permission_denied")
-        return dict(row)
+        result = dict(row)
+        if row["state"] == "sending":
+            # A verified echo of the event token proves the peer received it.
+            # Only the HTTP sender records delivered_at when it actually sees 2xx.
+            db.execute("UPDATE significant_events SET state='delivered' WHERE id=?", (row["id"],))
+            result["state"] = "delivered"
+        return result
 
     def notification_budget(self, db):
         cfg = self.service.store.run(policy)

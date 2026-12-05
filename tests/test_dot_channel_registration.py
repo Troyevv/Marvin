@@ -2,6 +2,7 @@
 import asyncio
 import base64
 import json
+import threading
 import time
 import unittest
 from contextlib import asynccontextmanager
@@ -188,3 +189,93 @@ class ChannelRegistrationTests(unittest.IsolatedAsyncioTestCase):
             channel.sender = lambda sub, body, event_id, check: (200, json.dumps({"challenge": body["challenge"]}).encode())
             ok = await rpc("events/subscribe", args, tag="new-forwarder")
             self.assertEqual(ok["result"]["id"], previous.id)
+
+    async def test_late_key_challenge_cannot_change_a_withdrawn_or_replaced_receiver(self):
+        async with self.transport() as rpc:
+            registrations = await self.register(rpc)
+            for channel, original, outcome in zip(self.channels(), registrations, ("reject", "disconnect", "echo"), strict=True):
+                with self.subTest(channel=channel.name, outcome=outcome):
+                    replacement = dict(original, delivery=dict(original["delivery"], url="https://example.org/next"))
+                    if outcome == "disconnect":
+                        # The next address may still await a late local decision after approval_required.
+                        channel.approval_seconds = .02
+                        proposed = await rpc("events/subscribe", replacement)
+                        self.assertEqual(proposed["error"]["message"], "approval_required")
+                        next_token = channel.describe()["proposal_token"]
+                    entered = asyncio.Event()
+                    release = threading.Event()
+                    loop = asyncio.get_running_loop()
+
+                    def slow_challenge(sub, body, event_id, check):
+                        check()
+                        loop.call_soon_threadsafe(entered.set)
+                        if not release.wait(5):
+                            raise TimeoutError("fixture did not release the callback")
+                        if outcome == "disconnect":
+                            raise ConnectionError("fixture interrupted after withdrawal")
+                        if outcome == "reject":
+                            return 403, b""
+                        return 200, json.dumps({"challenge": body["challenge"]}).encode()
+
+                    channel.sender = slow_challenge
+                    rotation = dict(original, delivery=dict(original["delivery"],
+                                    secret="whsec_" + base64.b64encode(b"k" * 32).decode()))
+                    call = asyncio.create_task(rpc("events/subscribe", rotation))
+                    try:
+                        await asyncio.wait_for(entered.wait(), 3)
+                        self.assertIn("result", await rpc("events/unsubscribe", original))
+                        if outcome == "disconnect":
+                            channel.approve(replacement["delivery"]["url"], next_token)
+                        expected = "approved" if outcome == "disconnect" else "revoked"
+                        self.assertEqual(channel.describe()["state"], expected)
+                    finally:
+                        release.set()
+                        result = await call
+                    self.assertEqual(channel.describe()["state"], expected)
+                    self.assertIsNone(channel.sub)
+                    self.assertEqual(result["error"]["message"], "permission_denied")
+
+    async def test_cancelled_challenge_worker_cannot_resume_under_a_new_same_address_lease(self):
+        async with self.transport() as rpc:
+            args = (await self.register(rpc))[0]
+            channel = self.requests
+            old_lease = channel.sub
+            echo = channel.sender
+            entered = asyncio.Event()
+            release = threading.Event()
+            loop = asyncio.get_running_loop()
+            checked = loop.create_future()
+
+            def delayed_write(sub, body, event_id, check):
+                loop.call_soon_threadsafe(entered.set)
+                if not release.wait(5):
+                    raise TimeoutError("fixture did not release the callback")
+                try:
+                    check()
+                except ValueError as exc:
+                    loop.call_soon_threadsafe(checked.set_result, str(exc))
+                    raise
+                loop.call_soon_threadsafe(checked.set_result, "allowed")
+                return 200, json.dumps({"challenge": body["challenge"]}).encode()
+
+            channel.sender = delayed_write
+            args["delivery"]["secret"] = "whsec_" + base64.b64encode(b"v" * 32).decode()
+            stale = asyncio.create_task(rpc("events/subscribe", args))
+            try:
+                await asyncio.wait_for(entered.wait(), 3)
+                stale.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await stale
+                self.assertIn("result", await rpc("events/unsubscribe", args))
+                channel.sender = echo
+                current = asyncio.create_task(rpc("events/subscribe", args))
+                async with asyncio.timeout(3):
+                    while not channel.pending_url:
+                        await asyncio.sleep(.01)
+                channel.approve(channel.pending_url, channel.describe()["proposal_token"])
+                self.assertIn("result", await current)
+                self.assertEqual(channel.sub.id, old_lease.id)
+                self.assertNotEqual(channel.sub.reply_key, old_lease.reply_key)
+            finally:
+                release.set()
+            self.assertEqual(await asyncio.wait_for(checked, 3), "permission_denied")

@@ -898,6 +898,78 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
         self.assertLessEqual(row["answered_at"], row["delivered_at"])
         self.assertEqual(row["presentation_receipt"], "queued")
 
+    async def test_manual_delivery_retries_only_until_the_receiver_confirms_work(self):
+        from dot_receipt_peer import DelayedReceiver
+
+        self.authorize()
+        channel = self.requests
+        channel.sender = DelayedReceiver()
+        await self.subscribe_after_approval(channel, channel, "https://receiver.example/manual")
+        for receipt in ("running", "answered", None):
+            with self.subTest(receipt=receipt):
+                first = DelayedReceiver()
+                attempts = []
+
+                def receive(sub, event, key, check):
+                    check()
+                    attempts.append(key)
+                    if len(attempts) == 1:
+                        first(sub, event, key, check)
+                        raise ConnectionResetError("first HTTP response lost")
+                    return 202, b""
+
+                channel.sender = receive
+                rid = await channel.submit("Проверка потери квитанции")
+                try:
+                    data = await asyncio.wait_for(first.event, 3)
+                    auth = {k: data[k] for k in ("request_id", "device_id", "reply_token")}
+                    if receipt == "running":
+                        self.assertEqual((await self.call("dot_acknowledge_request", **auth))["state"], receipt)
+                    elif receipt == "answered":
+                        self.assertEqual((await self.call("dot_answer_request", **auth, answer="Готово"))["state"], receipt)
+                finally:
+                    first.release.set()
+                    await asyncio.gather(*channel.jobs)
+                row = self.dot.request_history()["items"][0]
+                self.assertEqual(row["id"], rid)
+                self.assertEqual(row["state"], receipt or "sent")
+                self.assertEqual(attempts, [rid] if receipt else [rid, rid])
+                self.assertEqual(row["delivered_at"] is not None, receipt is None)
+
+    async def test_manual_retry_rechecks_receiver_ack_after_opening_connection(self):
+        from dot_receipt_peer import DelayedReceiver
+
+        self.authorize()
+        channel = self.requests
+        connecting = DelayedReceiver()
+        channel.sender = connecting
+        await self.subscribe_after_approval(channel, channel, "https://receiver.example/manual")
+        writes = []
+
+        def receive(sub, event, key, check):
+            if writes:
+                # Simulate the final check in post() after a slow TLS handshake.
+                connecting(sub, event, key, check)
+            check()
+            writes.append(key)
+            if len(writes) == 1:
+                raise ConnectionResetError("first HTTP response lost")
+            return 202, b""
+
+        channel.sender = receive
+        rid = await channel.submit("Проверка запоздавшего подтверждения")
+        try:
+            data = await asyncio.wait_for(connecting.event, 3)
+            auth = {k: data[k] for k in ("request_id", "device_id", "reply_token")}
+            self.assertEqual((await self.call("dot_acknowledge_request", **auth))["state"], "running")
+        finally:
+            connecting.release.set()
+            await asyncio.gather(*channel.jobs)
+        self.assertEqual(writes, [rid])
+        row = self.dot.request_history()["items"][0]
+        self.assertEqual(row["state"], "running")
+        self.assertIsNone(row["delivered_at"])
+
     async def test_briefing_receipts_preserve_publication_before_http_confirmation(self):
         from dot_receipt_peer import DelayedReceiver
 

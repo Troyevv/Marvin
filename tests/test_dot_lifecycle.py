@@ -124,6 +124,27 @@ class DotSubscriptionLifecycle(unittest.IsolatedAsyncioTestCase):
         await asyncio.gather(*self.module.requests.jobs)
         self.assertEqual(sum(e["name"] == requests.name for e in self.delivered), 2)
 
+    async def test_preview_manual_lease_renews_with_every_supported_signing_key_length(self):
+        from dataclasses import replace
+
+        original = self.module.requests.sub
+        for length in (24, 64):
+            with self.subTest(length=length):
+                manual = self.module.requests
+                # preview.31 stored only the signing key for its manual receiver.
+                manual.file.save(replace(original, key=b"x" * length, correlation_key=None))
+                await self.toggle(False)
+                await self.toggle(True)
+                self.assertTrue(manual.describe()["subscribed"])
+                request = await manual.submit("before renewing the migrated lease")
+                await asyncio.gather(*manual.jobs)
+                token = self.delivered[-1]["data"]["reply_token"]
+                await self.subscribe(manual)
+                self.assertEqual(manual.complete(request, manual.device, token, answer="ready").state, "answered")
+                await self.toggle(False)
+                await self.toggle(True)
+                self.assertTrue(manual.describe()["subscribed"])
+
     async def test_receiver_revoke_is_terminal_before_timeout_and_independent(self):
         key = await self.module.requests.submit("in flight")
         await asyncio.gather(*self.module.requests.jobs)
