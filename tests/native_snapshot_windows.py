@@ -463,6 +463,7 @@ def wait_terminal(snapshot, timeout=30):
 def denied(path, mask):
     import win32api
     import win32con
+    import win32file
     import win32security as security
 
     token = security.OpenProcessToken(win32api.GetCurrentProcess(), win32con.TOKEN_QUERY)
@@ -470,27 +471,114 @@ def denied(path, mask):
         sid = security.GetTokenInformation(token, security.TokenUser)[0]
     finally:
         token.Close()
-    previous = security.GetNamedSecurityInfo(str(path), security.SE_FILE_OBJECT, security.DACL_SECURITY_INFORMATION)
-    original = previous.GetSecurityDescriptorDacl()
-    acl = security.ACL()
-    acl.AddAccessDeniedAceEx(security.ACL_REVISION, 0, mask, sid)
-    # This object is newly constructed by this disposable account. A protected
-    # DACL avoids inherited allow entries preceding the deliberate deny. Restore
-    # the exact original descriptor after the test, including protection state.
-    acl.AddAccessAllowedAceEx(security.ACL_REVISION, 0, 0x1F01FF, sid)
-    security.SetNamedSecurityInfo(str(path), security.SE_FILE_OBJECT,
-                                 security.DACL_SECURITY_INFORMATION | security.PROTECTED_DACL_SECURITY_INFORMATION,
-                                 None, None, acl, None)
+    # Retain only READ_CONTROL | WRITE_DAC before denial. Restoring this fixture
+    # must not depend on opening another synchronous handle after SYNCHRONIZE is
+    # denied. This handle grants no read/list access to the scanner's new opens.
+    handle = win32file.CreateFile(str(path), 0x60000, 7, None, 3, 0x02200000, None)
     try:
-        yield
-    finally:
-        control = previous.GetSecurityDescriptorControl()[0]
-        flag = security.PROTECTED_DACL_SECURITY_INFORMATION if control & 0x1000 else security.UNPROTECTED_DACL_SECURITY_INFORMATION
-        security.SetNamedSecurityInfo(str(path), security.SE_FILE_OBJECT, security.DACL_SECURITY_INFORMATION | flag,
+        previous = security.GetSecurityInfo(handle, security.SE_FILE_OBJECT, security.DACL_SECURITY_INFORMATION)
+        original = previous.GetSecurityDescriptorDacl()
+        acl = security.ACL()
+        acl.AddAccessDeniedAceEx(security.ACL_REVISION, 0, mask, sid)
+        # These objects belong to the disposable account. A protected DACL keeps
+        # inherited allow entries from preceding this deliberate current-user deny.
+        acl.AddAccessAllowedAceEx(security.ACL_REVISION, 0, 0x1F01FF, sid)
+        try:
+            security.SetSecurityInfo(handle, security.SE_FILE_OBJECT,
+                                     security.DACL_SECURITY_INFORMATION | security.PROTECTED_DACL_SECURITY_INFORMATION,
+                                     None, None, acl, None)
+            applied = security.GetSecurityInfo(handle, security.SE_FILE_OBJECT, security.DACL_SECURITY_INFORMATION)
+            actual = applied.GetSecurityDescriptorDacl()
+            aces = [actual.GetAce(number) for number in range(actual.GetAceCount())]
+            principal = security.ConvertSidToStringSid(sid)
+            facts = dict(protected=bool(applied.GetSecurityDescriptorControl()[0] & 0x1000),
+                         aces=[dict(type=ace[0][0], flags=ace[0][1], mask=ace[1],
+                                    principal_matches=security.ConvertSidToStringSid(ace[-1]) == principal)
+                               for ace in aces])
+            facts["matches"] = facts["protected"] and facts["aces"] == [
+                dict(type=security.ACCESS_DENIED_ACE_TYPE, flags=0, mask=mask, principal_matches=True),
+                dict(type=security.ACCESS_ALLOWED_ACE_TYPE, flags=0, mask=0x1F01FF, principal_matches=True)]
+            yield facts
+        finally:
+            control = previous.GetSecurityDescriptorControl()[0]
+            flag = security.PROTECTED_DACL_SECURITY_INFORMATION if control & 0x1000 else security.UNPROTECTED_DACL_SECURITY_INFORMATION
+            security.SetSecurityInfo(handle, security.SE_FILE_OBJECT, security.DACL_SECURITY_INFORMATION | flag,
                                      None, None, original, None)
+    finally:
+        handle.Close()
 
 
-def security_cases(parent, wide):
+def ordinary_access(path, directory, volume_guid):
+    """Independent CreateFile oracle using exactly the production access/flags."""
+    import pywintypes
+    import win32file
+
+    ordinary()
+    access = 0x80 | (1 if directory else 0)  # READ_ATTRIBUTES, plus LIST_DIRECTORY
+    dos = str(path)
+    require(len(dos) > 3 and dos[1:3] == ":\\" and volume_guid, "ACL oracle needs its known NTFS root")
+    result = dict(desired_access=access, share_mode=3, flags=0x02200000)
+    for kind, name in (("dos_error", dos), ("volume_guid_error", volume_guid + dos[3:])):
+        try:
+            handle = win32file.CreateFile(name, access, 3, None, 3, 0x02200000, None)
+        except pywintypes.error as exc:
+            result[kind] = exc.winerror
+        else:
+            handle.Close()
+            result[kind] = 0
+    return result
+
+
+def snapshot_security_facts(snapshot):
+    """Only the disposable synthetic fixture may call this bounded diagnostic."""
+    facts = {}
+    try:
+        facts["status"] = snapshot.status()
+        for kind in ("children", "files", "directories"):
+            page = snapshot.query(kind=kind, limit=16)
+            facts[kind] = dict(total=page["total"], truncated=page["next_offset"] is not None,
+                               rows=[{key: row[key] for key in ("path", "directory", "logical_bytes",
+                                      "allocated_bytes", "complete", "partial", "error")}
+                                     for row in page["items"]])
+    except Exception as exc:
+        facts["diagnostic_error"] = dict(kind=type(exc).__name__, message=str(exc))
+    return facts
+
+
+def legacy_security_facts(scope, token):
+    """One bounded root listing separates a shared reader failure from Session."""
+    from marvin.system.native_directory_scan import NativeDirectoryScan
+
+    scanner = None
+    result = dict(rows=[], done=False, skipped=0)
+    try:
+        scanner = NativeDirectoryScan(scope, token, workers=1)
+        require(scanner.submit(1, "."), "empty diagnostic reader rejected its root")
+        started = time.perf_counter()
+        while time.perf_counter() - started < 5:
+            page = scanner.poll(20)
+            if page is None:
+                continue
+            result["skipped"] += page.skipped
+            for name, _, directory, logical, allocated, *_ in page.rows:
+                if len(result["rows"]) == 16:
+                    result["truncated"] = True
+                    return result
+                result["rows"].append(dict(path=name, directory=directory,
+                                           logical_bytes=logical, allocated_bytes=allocated))
+            if page.done:
+                result.update(done=True, error=page.error)
+                return result
+        result["timeout"] = True
+    except Exception as exc:
+        result["diagnostic_error"] = dict(kind=type(exc).__name__, message=str(exc))
+    finally:
+        if scanner is not None:
+            scanner.close()
+    return result
+
+
+def security_cases(parent, wide, evidence):
     from marvin.system.native_file_snapshot import NativeFileSnapshot
 
     root = parent / "security-tree"
@@ -509,29 +597,70 @@ def security_cases(parent, wide):
                           capture_output=True, text=True, check=False)
     require(made.returncode == 0, "disposable directory junction could not be constructed")
     scope, token = owner(root)
+    evidence.update(stage="initial_acl_and_scope", scenarios={})
     try:
-        with denied(root / "denied.bin", 0x80), denied(root / "restricted", 1):
-            snapshot = NativeFileSnapshot(scope, token, workers=2, memory_limit_bytes=32 * MIB, requested=True)
-            try:
-                status = wait_terminal(snapshot)
-                require(status["state"] == "completed" and status["logical_bytes"] == 3 and status["files"] == 1,
-                        "denied or out-of-scope contents contaminated accessible totals")
-                paths = [row["path"] for row in all_rows(snapshot)]
-                require(paths == ["allowed.bin"], "snapshot exposed a denied or policy-excluded name")
-                require(status["inaccessible_files"] == 1 and status["inaccessible_directories"] == 1,
-                        "native coverage failed to distinguish inaccessible file/directory")
-                require(status["policy_excluded"] >= 1 and status["reparse_excluded"] == 1,
-                        "native coverage hid deliberate exclusions")
-                scope.revoke(token)
+        # MS-FSA 2.1.5.1.2.1 grants READ_ATTRIBUTES through parent LIST_DIRECTORY,
+        # so a child deny0x80 alone was an invalid metadata-denial fixture:
+        # https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-fsa/82b364ce-6d7b-422f-8d88-4db32eea809a
+        # Synchronous file opens additionally require SYNCHRONIZE. Deny that in
+        # the second case; the ordinary DOS/GUID oracle must prove the refusal.
+        # https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntifs/nf-ntifs-ntcreatefile
+        # Run both cases on the SAME files, restoring ACLs and closing the first
+        # snapshot before the second. Production requested access is unchanged.
+        for scenario, mask, file_error in (("parent_list_metadata", 0x80, 0), ("denied_sync_metadata", 0x100080, 5)):
+            case = evidence["scenarios"][scenario] = {}
+            with denied(root / "denied.bin", mask) as file_acl, denied(root / "restricted", 1) as directory_acl:
+                snapshot = None
+                case["acl"] = dict(file=file_acl, directory=directory_acl)
                 try:
-                    snapshot.query(kind="children")
-                except (ValueError, PermissionError):
-                    pass
-                else:
-                    raise AssertionError("revoked local scope still returned cached names")
-                snapshot.cancel()
-            finally:
-                snapshot.close()
+                    guid = scope.volumes[token]
+                    access = {name: ordinary_access(root / name, directory, guid)
+                              for name, directory in (("allowed.bin", False), ("denied.bin", False), ("restricted", True))}
+                    case["ordinary_create_file"] = access
+                    require(file_acl["matches"] and directory_acl["matches"], "fixture ACL readback differs from the intended current-user deny")
+                    expected_errors = {"allowed.bin": 0, "denied.bin": file_error, "restricted": 5}
+                    require(all(access[name][kind] == error for name, error in expected_errors.items()
+                                for kind in ("dos_error", "volume_guid_error")),
+                            "fixture ordinary CreateFile does not match the required metadata access: " + scenario)
+                    snapshot = NativeFileSnapshot(scope, token, workers=2, memory_limit_bytes=32 * MIB, requested=True)
+                    status = wait_terminal(snapshot)
+                    case["native"] = snapshot_security_facts(snapshot)
+                    paths = [row["path"] for row in all_rows(snapshot)]
+                    if file_error:
+                        require(status["state"] == "completed" and status["logical_bytes"] == 3 and status["files"] == 1,
+                                "denied or out-of-scope contents contaminated accessible totals")
+                        require(paths == ["allowed.bin"], "snapshot exposed a denied or policy-excluded name")
+                        require(status["inaccessible_files"] == 1 and status["inaccessible_directories"] == 1,
+                                "native coverage failed to distinguish inaccessible file/directory")
+                    else:
+                        require(status["state"] == "completed" and status["logical_bytes"] == 14 and status["files"] == 2,
+                                "snapshot disagrees with the independently readable parent-list metadata")
+                        require(set(paths) == {"allowed.bin", "denied.bin"} and len(paths) == 2,
+                                "parent-list metadata case lost readable files or exposed excluded names")
+                        require(status["inaccessible_files"] == 0 and status["inaccessible_directories"] == 1,
+                                "parent-list metadata was falsely counted as inaccessible")
+                    require(status["policy_excluded"] >= 1 and status["reparse_excluded"] == 1,
+                            "native coverage hid deliberate exclusions")
+                    if file_error:
+                        scope.revoke(token)
+                        try:
+                            snapshot.query(kind="children")
+                        except (ValueError, PermissionError):
+                            pass
+                        else:
+                            raise AssertionError("revoked local scope still returned cached names")
+                        snapshot.cancel()
+                    case["passed"] = True
+                except Exception as exc:
+                    case["failure"] = dict(kind=type(exc).__name__, message=str(exc))
+                    if snapshot is not None:
+                        case["native"] = snapshot_security_facts(snapshot)
+                        case["legacy_native_reader"] = legacy_security_facts(scope, token)
+                    emit(dict(security_failure=evidence))
+                    raise
+                finally:
+                    if snapshot is not None:
+                        snapshot.close()
     finally:
         # Remove only the junction itself, never recurse into its destination.
         junction.rmdir()
@@ -579,6 +708,7 @@ def security_cases(parent, wide):
     finally:
         cancelled.close()
     return dict(initial_acl_and_scope="passed", reparse_escape="passed", resource_limit="passed",
+                acl_scenarios=evidence["scenarios"],
                 pause_seconds=pause_seconds, resume="passed", cancellation_seconds=cancel_seconds,
                 post_scan_acl_publication="not covered: public visibility integration is a later gate")
 
@@ -671,7 +801,8 @@ def main():
                 truth_path.write_text(json.dumps(truth), encoding="utf-8")
                 report["shapes"].append(paired(root, truth_path, args.trials))
                 output.write_text(json.dumps(report, indent=2), encoding="utf-8")
-            report["security"] = security_cases(parent, parent / "wide")
+            report["security"] = {}
+            report["security"] = security_cases(parent, parent / "wide", report["security"])
             report["passed"] = all(shape["summary"]["passed"] for shape in report["shapes"])
         output.write_text(json.dumps(report, indent=2), encoding="utf-8")
         emit(dict(stage=report["stage"], passed=report["passed"],
