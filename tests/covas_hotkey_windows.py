@@ -17,6 +17,7 @@ import sys
 import tempfile
 import time
 import traceback
+from uuid import uuid4
 
 
 _diagnostic_file = _fault_file = None
@@ -90,7 +91,7 @@ def reveal_hotkey_setting(window):
             "clips": clips, "fully_visible": all(clip["contains_setting"] for clip in clips)}
 
 
-def reservation(modifiers, key, marker):
+def reservation(modifiers, key, marker, nonce):
     diagnostic("owner.imports.begin")
     from PySide6.QtWidgets import QApplication, QWidget
 
@@ -122,7 +123,7 @@ def reservation(modifiers, key, marker):
     diagnostic("owner.registration.ready", registered=registered, error=error)
     temporary = marker.with_suffix(".tmp")
     temporary.write_text(json.dumps({"registered": registered, "error": error,
-                                     "pid": os.getpid(), "hwnd": hwnd}), encoding="utf-8")
+                                     "pid": os.getpid(), "hwnd": hwnd, "nonce": nonce}), encoding="utf-8")
     temporary.replace(marker)
     if registered:
         try:
@@ -211,17 +212,22 @@ def settings(profile_name, output, profile, restart=False):
         trace.append({"checkpoint": name, **state()})
 
     def reserve(modifiers, key, expected=True):
-        marker = profile / f"reservation-{os.getpid()}-{len(owners)}.json"
+        nonce = uuid4().hex
+        marker = profile / f"reservation-{nonce}.json"
         diagnostic("reservation.launch", modifiers=modifiers, key=key, expected=expected)
         process = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "reserve",
-                                    str(modifiers), str(key), str(marker), str(output)])
+                                    str(modifiers), str(key), str(marker), str(output), nonce])
         owners.append((process, marker))
         wait(marker.exists, 10)
         result = json.loads(marker.read_text(encoding="utf-8"))
-        assert result["pid"] == process.pid, ("Reservation marker belongs to another process", result["pid"], process.pid)
-        diagnostic("reservation.observed", **result)
-        trace.append({"reservation": result, "modifiers": modifiers, "key": key})
+        # A Windows venv launcher can spawn the actual Python owner with a
+        # different PID. Bind the receipt to this invocation, not its launcher.
+        assert result["nonce"] == nonce, ("Reservation marker belongs to another launch", result)
+        diagnostic("reservation.observed", launcher_pid=process.pid, **result)
+        trace.append({"reservation": result, "launcher_pid": process.pid, "modifiers": modifiers, "key": key})
         assert result["registered"] == expected, result
+        if expected:
+            assert gui.IsWindow(result["hwnd"]) and win32process.GetWindowThreadProcessId(result["hwnd"])[1] == result["pid"], result
         if not expected:
             assert result["error"] == 1409, result
             process.wait(3)
@@ -506,7 +512,7 @@ if __name__ == "__main__":
         raise SystemExit("Native hotkey settings require Windows.")
     if sys.argv[1] == "reserve":
         start_diagnostics(Path(sys.argv[5]), "owner")
-        reservation(int(sys.argv[2]), int(sys.argv[3]), Path(sys.argv[4]))
+        reservation(int(sys.argv[2]), int(sys.argv[3]), Path(sys.argv[4]), sys.argv[6])
     elif sys.argv[1] == "restart":
         start_diagnostics(Path(sys.argv[3]), sys.argv[2] + "-restart")
         settings(sys.argv[2], Path(sys.argv[3]), Path(sys.argv[4]), restart=True)
