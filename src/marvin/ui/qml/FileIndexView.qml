@@ -22,6 +22,7 @@ Card {
         open_index: "Открытие базы", idle: "", mft: "Перечисление MFT", enrichment: "Чтение метаданных"
     })[result.stage] || ""
     readonly property var reasons: ({
+        ranking_changed: "Доступность записей изменилась. Сводные размеры скрыты до подтверждения доступа.",
         access_denied: "Windows отказала в доступе к области.",
         stale_volume: "По выбранному пути подключён другой том или каталог.",
         volume_offline: "Том или выбранный каталог недоступен.",

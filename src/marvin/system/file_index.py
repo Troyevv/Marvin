@@ -123,30 +123,31 @@ class FileIndex:
         epoch = self.permit(token)
         result = {"state": "waiting"}
         try:
-            if self.database_ready.is_set():
-                result = store.status(self.path, token)
-            if self.error:
-                result.update(self.error)
+            if problem := self.error:
+                result.update(problem)
             elif self.database_ready.is_set():
-                # Never return cached paths from a different volume, a revoked
-                # grant, a partially pruned tree or a suspended reader.
-                with self.scope.pinned(".", token, directory=True):
+                with self.scope.pinned_listing(".", token) as (root, handle):
+                    if handle is None:
+                        # Probe POSIX list access without fetching any entries.
+                        with os.scandir(root):
+                            pass
                     failed = self.failures.get(token)
-                    if failed and not result.get("paused"):
-                        result.update(failed)
-                    elif result.get("state") in ("ready", "partial"):
-                        if self.validated.get(token) == epoch:
-                            result = store.report(self.path, token, hours)
-                            # The worker may have committed a different state between reads.
-                            if result["state"] not in ("ready", "partial"):
-                                result = store.status(self.path, token)
-                            else:
-                                result = redact_unreadable_paths(
-                                    self.scope, token, result
-                                )
-                        else:
+                    if failed or self.validated.get(token) != epoch:
+                        result = store.status(self.path, token)
+                        if failed and not result.get("paused"):
+                            result.update(failed)
+                        elif result["state"] in ("ready", "partial"):
                             result.update(state="indexing", stage="attach")
+                    else:
+                        result = store.report(self.path, token, hours)
+                        if result["state"] in ("ready", "partial"):
+                            result = redact_unreadable_paths(self.scope, token, result)
         except (ValueError, OSError, sql.DatabaseError) as exc:
+            # A disconnected mount can still have a pause intent and last success.
+            # Read only the status row for diagnostics, then suppress size estimates.
+            if self.database_ready.is_set() and not isinstance(exc, sql.DatabaseError):
+                with suppress(sql.DatabaseError):
+                    result = store.status(self.path, token)
             for key in (
                 "files",
                 "temporary_files",
@@ -810,7 +811,9 @@ class FileIndex:
                     retired = [
                         r[0]
                         for r in db.execute("SELECT scope FROM roots")
-                        if r[0] not in tokens
+                        # An unreadable grant file closes all live access. It does
+                        # not establish that the user has revoked every old scope.
+                        if not self.scope.load_error and r[0] not in tokens
                     ]
                     for token in retired:
                         self.detach(token)

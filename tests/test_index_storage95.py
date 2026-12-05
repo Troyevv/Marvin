@@ -163,6 +163,11 @@ class IndexStorage(unittest.TestCase):
             while store.drain(db, "a", 1):
                 pass
             self.assertEqual(tuple(db.execute("SELECT path,bytes FROM nodes").fetchone()), ("same", 11))
+        # Before publication callers see progress only, even if a writer finishes
+        # a reconciliation in the middle of a report request.
+        self.assertNotIn("files", store.report(self.path, "a", 1))
+        with closing(store.open_index(self.path)) as db, db:
+            db.execute("UPDATE roots SET state='ready' WHERE scope='a'")
         result = store.report(self.path, "a", 1)
         self.assertEqual(result["physical"], dict(bytes=0, unknown=1))
         self.assertEqual(result["folders"], [])

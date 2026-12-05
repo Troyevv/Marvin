@@ -50,6 +50,33 @@ class WorkerRecovery(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(0.02)
         self.fail(f"Timed out: {view.get('state')}, {view.get('reason')}")
 
+    async def test_unreadable_grant_file_does_not_purge_paused_index(self):
+        (self.root / "existing.txt").write_text("old")
+        self.index.start()
+        await self.wait(lambda view: view["state"] == "ready")
+        self.index.command(self.token, "pause")
+        await self.wait(lambda view: view["paused"])
+        await self.index.stop()
+        settings = self.profile / "file-scopes.json"
+        original = settings.read_bytes()
+        settings.write_bytes(b"invalid fixture")
+        self.module.files.scope = FileScope(self.profile, persist=True)
+        broken = file_index.FileIndex(self.module)
+        self.assertTrue(broken.scope.load_error)
+        with self.assertRaisesRegex(ValueError, "permission_denied"):
+            broken.report(self.token, 24)
+        # Drive one worker cycle, including the cleanup of genuinely revoked scopes.
+        with patch.object(broken.wake, "wait", side_effect=lambda delay: broken.stopping.set()):
+            broken.run()
+        settings.write_bytes(original)
+        self.module.files.scope = FileScope(self.profile, persist=True)
+        self.index = file_index.FileIndex(self.module)
+        self.addAsyncCleanup(self.index.stop)
+        self.index.start()
+        restored = await self.wait(lambda view: view["state"] == "paused")
+        self.assertEqual(restored["file_count"], 1)
+        self.assertEqual(restored["logical_bytes"], 3)
+
     def fake_journal(self):
         cursor = usn.Cursor(1234, 100)
         self.enterContext(

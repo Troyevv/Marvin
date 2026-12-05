@@ -72,7 +72,7 @@ def counters(process):
 @contextmanager
 def stage_costs(index, store, scope):
     # These timers are nested. In particular enumeration and journal reads can include pinning.
-    from marvin.system import file_index
+    from marvin.system import directory_metadata, file_index
     costs = Counter()
 
     def timer(obj, name):
@@ -104,7 +104,10 @@ def stage_costs(index, store, scope):
             yield path
 
     with ExitStack() as stack:
-        for obj, name in ((index, "advance"), (index, "hints"), (store, "update"), (file_index, "islice")):
+        for obj, name in ((index, "advance"), (index, "hints"), (store, "update"),
+                          (file_index, "islice"), (store, "refresh_link_sizes"),
+                          (directory_metadata, "allocated_special")):
+            costs[name] = 0.0
             stack.enter_context(timer(obj, name))
         stack.enter_context(patch.object(scope, pin_method, timed_pin))
         yield costs
@@ -213,7 +216,8 @@ def measure(lab, size, trials, peer_root):
         try:
             with stage_costs(index, index_store, scope) as stages:
                 index.start()
-                ready = wait_for(index, primary, lambda r: r["state"] == "ready", sample=sample)
+                ready = wait_for(index, primary, lambda r: r["state"] == "ready",
+                                 timeout=900 if size == 1000000 else 300, sample=sample)
             elapsed = perf_counter() - start
             if count(ready) != size or ready["skipped"] != 0:
                 raise RuntimeError("incorrect index coverage")

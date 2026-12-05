@@ -447,7 +447,9 @@ def _read_snapshot(path, scope, hours):
             system_code=root["system_code"],
             entries_per_second=root["entries_per_second"],
         )
-        if hours is None:
+        # Decide whether names and final aggregates are publishable in the same
+        # read transaction that will supply them; the writer may advance meanwhile.
+        if hours is None or root["state"] not in ("ready", "partial"):
             counts = db.execute(
                 "SELECT coalesce(sum(count),0),coalesce(sum(bytes),0) FROM totals WHERE scope=?",
                 (scope,),
@@ -462,10 +464,12 @@ def _read_snapshot(path, scope, hours):
             ),
             categories=select("SELECT category,bytes,count FROM totals WHERE scope=? ORDER BY bytes DESC"),
             folders=select(
-                "SELECT path,bytes FROM folders WHERE scope=? AND path!='.' AND bytes>0 ORDER BY bytes DESC LIMIT 10"
+                """SELECT f.path,f.bytes,n.fid AS _fid
+                   FROM folders f LEFT JOIN nodes n ON n.scope=f.scope AND n.path=f.path AND n.directory=1
+                   WHERE f.scope=? AND f.path!='.' AND f.bytes>0 ORDER BY f.bytes DESC LIMIT 10"""
             ),
             files=select(
-                "SELECT path,bytes,allocated FROM nodes WHERE scope=? AND directory=0 ORDER BY bytes DESC LIMIT 10"
+                "SELECT path,bytes,allocated,fid AS _fid FROM nodes WHERE scope=? AND directory=0 ORDER BY bytes DESC LIMIT 10"
             ),
             latest=next(
                 iter(select("SELECT observed,used,free FROM latest WHERE scope=?")),
@@ -476,10 +480,15 @@ def _read_snapshot(path, scope, hours):
                 cutoff,
             ),
             temporary_files=select(
-                "SELECT path,bytes,allocated FROM nodes WHERE scope=? AND temp=1 ORDER BY bytes DESC LIMIT 10"
+                "SELECT path,bytes,allocated,fid AS _fid FROM nodes WHERE scope=? AND temp=1 ORDER BY bytes DESC LIMIT 10"
             ),
             growth=select(
-                "SELECT path,sum(delta) AS bytes FROM growth WHERE scope=? AND hour>=? GROUP BY path HAVING sum(delta)>0 ORDER BY bytes DESC,length(path) DESC,path LIMIT 10",
+                """WITH ranked AS (
+                    SELECT scope,path,sum(delta) AS bytes FROM growth WHERE scope=? AND hour>=?
+                    GROUP BY path HAVING sum(delta)>0 ORDER BY bytes DESC,length(path) DESC,path LIMIT 10)
+                   SELECT r.path,r.bytes,n.fid AS _fid FROM ranked r
+                   LEFT JOIN nodes n ON n.scope=r.scope AND n.path=r.path AND n.directory=1
+                   ORDER BY r.bytes DESC,length(r.path) DESC,r.path""",
                 cutoff,
             ),
         )

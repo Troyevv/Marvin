@@ -93,6 +93,8 @@ def register(gateway, module):
         Categories count logical bytes per name; physical.bytes counts known allocations once per identity
         within this scope, physical.unknown counts identities without an allocation reading. Nested scopes overlap.
         Up to 10 scope-relative paths per ranking (largest files/folders, growth, age-eligible temporary files).
+        Identity and current metadata access are rechecked for ranked names. Withheld rows suppress historical
+        series; a changed current object also suppresses directory, category and scope totals until verified.
         Revoked scope or grant: permission_denied. No fresh traversal, file contents, approval or cleanup action."""
         data = IndexAnalytics.model_validate(await asyncio.to_thread(module.index.report, scope_id, hours))
         observed = datetime.fromtimestamp(data.updated, UTC).isoformat() if data.updated is not None else None

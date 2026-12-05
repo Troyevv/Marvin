@@ -79,7 +79,11 @@ class IndexStatusTests(unittest.IsolatedAsyncioTestCase):
     async def test_http_catalogue_and_empty_index_shape(self):
         app = self.gateway.streamable_http_app()
         tool = "system_get_file_index"
-        published = json.loads((Path(__file__).resolve().parents[1] / "docs/integration/system-tools.json").read_text(encoding="utf-8"))
+        # Installed acceptance stages the published catalogue alongside this test.
+        catalogue_path = Path(__file__).with_name("system-tools.json")
+        if not catalogue_path.is_file():
+            catalogue_path = Path(__file__).resolve().parents[1] / "docs/integration/system-tools.json"
+        published = json.loads(catalogue_path.read_text(encoding="utf-8"))
         async with app.router.lifespan_context(app), httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1:8765",
             headers={"accept": "application/json, text/event-stream"}
@@ -119,8 +123,76 @@ class IndexStatusTests(unittest.IsolatedAsyncioTestCase):
         self.assertGreater(exposed["withheld_paths"], 0)
         self.assertEqual([row["path"] for row in exposed["files"]], ["public.txt"])
         self.assertFalse(exposed["folders"])
+        self.assertFalse(exposed["categories"])
+        self.assertFalse(exposed["history"])
+        self.assertFalse(exposed["growth"])
+        for field in ("physical", "logical_bytes", "directory_count", "file_count", "latest", "processed"):
+            self.assertIsNone(exposed[field], field)
         self.assertNotIn("quarterly", json.dumps(exposed))
 
+    @unittest.skipIf(os.name == "nt" or getattr(os, "geteuid", lambda: 0)() == 0,
+                     "requires standard POSIX permission semantics")
+    async def test_paused_unlistable_root_withholds_cached_sizes(self):
+        (self.root / "old.txt").write_bytes(b"private")
+        self.index.start()
+        await self.until("ready")
+        self.index.command(self.token, "pause")
+        await self.until("paused")
+        self.root.chmod(0o111)
+        try:
+            view = (await self.read_tool())[1]["data"]
+            self.assertTrue(view["paused"])
+            self.assertIsNone(view["logical_bytes"])
+            self.assertIsNone(view["file_count"])
+            self.assertFalse(view["files"])
+        finally:
+            self.root.chmod(0o700)
+
+    async def test_vanished_historical_directory_withholds_aggregate_history(self):
+        from marvin.system.index_visibility import redact_unreadable_paths
+
+        (self.root / "public.txt").write_bytes(b"ok")
+        self.index.start()
+        from marvin.system import index_store
+        await self.until("ready")
+        current = index_store.report(self.index.path, self.token, 24)
+        current.update(growth=[{"path": "removed", "bytes": 98765}],
+                       history=[{"hour": 100, "used": 98765, "free": 12345}])
+        filtered = redact_unreadable_paths(self.scope, self.token, current)
+        self.assertEqual(filtered["state"], "ready")
+        from marvin.system.index_status import snapshot
+        self.assertEqual(snapshot(filtered)["logical_bytes"], 2)
+        self.assertIsNone(filtered["latest"])
+        self.assertFalse(filtered["history"])
+        self.assertFalse(filtered["growth"])
+        self.assertNotIn("98765", json.dumps(filtered))
+
+
+    async def test_replacement_after_sql_read_withholds_old_file_and_folder_sizes(self):
+        from marvin.system import index_store
+        from marvin.system.index_visibility import redact_unreadable_paths
+
+        candidate = self.root / "candidate.bin"
+        folder = self.root / "reports"
+        candidate.write_bytes(b"old")
+        folder.mkdir()
+        (folder / "record.txt").write_bytes(b"archived")
+        self.index.start()
+        await self.until("ready")
+        previous = index_store.report(self.index.path, self.token, 24)
+        # Preserve the old objects to prevent inode reuse, and put new objects
+        # at exactly the authorized names between the SQL read and disclosure.
+        candidate.rename(self.root / "previous.bin")
+        candidate.write_bytes(b"x")
+        folder.rename(self.root / "previous")
+        folder.mkdir()
+        filtered = redact_unreadable_paths(self.scope, self.token, previous)
+        self.assertGreaterEqual(filtered["withheld_paths"], 3)
+        self.assertFalse(filtered["files"])
+        self.assertFalse(filtered["folders"])
+        self.assertIsNone(filtered["logical_bytes"])
+        self.assertEqual(filtered["state"], "partial")
+        self.assertNotIn("_fid", json.dumps(filtered))
 
     @unittest.skipUnless(os.name == "nt", "requires Windows DACLs")
     async def test_ranking_reads_recheck_native_directory_access(self):
@@ -132,7 +204,9 @@ class IndexStatusTests(unittest.IsolatedAsyncioTestCase):
         (nested / "report.txt").write_bytes(b"private metadata")
         (self.root / "public.txt").write_bytes(b"ok")
         self.index.start()
-        previous = await self.until("ready")
+        from marvin.system import index_store
+        await self.until("ready")
+        previous = index_store.report(self.index.path, self.token, 24)
         flags = security.DACL_SECURITY_INFORMATION
         original = security.GetFileSecurity(str(nested), flags)
         try:
@@ -144,6 +218,9 @@ class IndexStatusTests(unittest.IsolatedAsyncioTestCase):
             self.assertGreater(redacted["withheld_paths"], 0)
             self.assertEqual([row["path"] for row in redacted["files"]], ["public.txt"])
             self.assertFalse(redacted["folders"])
+            self.assertFalse(redacted["categories"])
+            self.assertIsNone(redacted["logical_bytes"])
+            self.assertIsNone(redacted["physical"])
         finally:
             security.SetNamedSecurityInfo(str(nested), security.SE_FILE_OBJECT, flags,
                                           None, None, original.GetSecurityDescriptorDacl(), None)
