@@ -338,7 +338,7 @@ bool list_small(HANDLE dir, std::vector<listing::Observed>& rows, std::size_t wi
 
 bool verify_listing(const DirectoryChain& chain, const std::wstring& dos, HANDLE directory, RootIdentity root,
                     const std::vector<std::wstring>& deny, const std::function<bool()>& cancelled, Time deadline,
-                    Entry& result, std::vector<Handle>& pins) {
+                    Entry& result, std::vector<Handle>& pins, Clock::duration& size_time) {
     const auto path = chain.physical_path(dos);
     // Capture a lower bound BEFORE listing. The normal worker owns journal
     // continuity, ticket serials, and catch-up of changes after this fence.
@@ -368,9 +368,12 @@ bool verify_listing(const DirectoryChain& chain, const std::wstring& dos, HANDLE
         FILE_BASIC_INFO basic{};
         if (!h || !identity_of(h.get(), root.volume, r.id, false, attrs) ||
             (attrs & ~listing::ordinary_attributes) ||
-            normalized(h.get(), VOLUME_NAME_DOS) != L"\\\\?\\" + child ||
-            !GetFileInformationByHandleEx(h.get(), FileStandardInfo, &standard, sizeof(standard)) ||
-            !GetFileInformationByHandleEx(h.get(), FileBasicInfo, &basic, sizeof(basic)) ||
+            normalized(h.get(), VOLUME_NAME_DOS) != L"\\\\?\\" + child) return false;
+        auto started = Clock::now();
+        bool known = GetFileInformationByHandleEx(h.get(), FileStandardInfo, &standard, sizeof(standard)) &&
+                     GetFileInformationByHandleEx(h.get(), FileBasicInfo, &basic, sizeof(basic));
+        size_time += Clock::now() - started;
+        if (!known || !basic.FileAttributes || (basic.FileAttributes & ~listing::ordinary_attributes) ||
             standard.Directory || standard.DeletePending || standard.NumberOfLinks != 1 ||
             standard.EndOfFile.QuadPart != r.logical || standard.AllocationSize.QuadPart != r.allocated ||
             basic.LastWriteTime.QuadPart != r.modified || basic.CreationTime.QuadPart != r.created) return false;
@@ -446,7 +449,7 @@ bool verify_leaf(const DirectoryChain& chain, const Alias& alias, RootIdentity r
         if (private_profile(path)) return true;
         if (!child_hint) row.empty = empty_directory(h.get());
         else if (child_hint <= listing::maximum_files)
-            verify_listing(chain, dos, h.get(), root, deny, cancelled, deadline, row, pins);
+            verify_listing(chain, dos, h.get(), root, deny, cancelled, deadline, row, pins, size_time);
     } else {
         auto t = Clock::now();
         FILE_STANDARD_INFO info{};
@@ -459,10 +462,13 @@ bool verify_leaf(const DirectoryChain& chain, const Alias& alias, RootIdentity r
         size_time += Clock::now() - t;
         if (!known) return true;
     }
-    if ((row.empty || !row.children.empty()) &&
+    // Failed proof attempts may also have observed a new private marker or ACL.
+    // Recheck before emitting even the directory name in that case.
+    if (alias.directory && child_hint <= listing::maximum_files &&
         !chain.recheck_directory(root.volume, alias.id, dos, deny, pins)) return true;
     // Synchronous delivery while the original user's complete open chain is pinned.
     if (cancelled()) fail(ERROR_CANCELLED);
+    if (Clock::now() >= deadline) return true;
     return emit(row);
 }
 } // namespace

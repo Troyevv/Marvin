@@ -32,14 +32,14 @@ void rejected(Page data) {
 }
 int main() {
     try {
-        auto file = row(u"отчёт.txt");
+        auto file = row(u"\u043e\u0442\u0447\u0451\u0442.txt");
         auto page = row(u".", 3, 0x10);
         put(page, 0, static_cast<std::uint32_t>(page.size()));
         page.insert(page.end(), file.begin(), file.end());
         std::vector<Observed> found;
         std::size_t wire = 64;
         expect(decode(page, found, wire));
-        expect(found.size() == 1 && found.front().id == 87 && found.front().name == u"отчёт.txt");
+        expect(found.size() == 1 && found.front().id == 87 && found.front().name == u"\u043e\u0442\u0447\u0451\u0442.txt");
         expect(found.front().logical == 120 && found.front().allocated == 4096);
         expect(unix_ns(found.front().created) == -1234500 && unix_ns(found.front().modified) == 1357900);
         for (auto attr : {0x10, 0x02, 0x04, 0x200, 0x400, 0x800, 0x1000, 0x80000})

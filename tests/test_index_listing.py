@@ -80,6 +80,34 @@ class ListingIntegration(unittest.TestCase):
         self.assertEqual(self.db.execute("SELECT bytes FROM folders WHERE path='docs'").fetchone()[0], 7)
         self.assertEqual(tuple(self.db.execute("SELECT bytes,unknown FROM space").fetchone()), (8192, 0))
 
+    def test_write_after_cut_is_replayed_before_ready(self):
+        class Suggestions:
+            def apply_empty(*_):
+                pass
+            def take_listing(_, *_args):
+                proof, self.proof = self.proof, None
+                return proof
+        self.index.accelerator = Suggestions()
+        self.index.opened[self.token] = None
+        self.index.checked[self.token] = 0
+        def read(_root, cursor):
+            if cursor.position == 90 and self.proof:
+                return cursor, set(), True
+            if cursor.position == 90:
+                return file_index.usn.Cursor(4, 180), {(self.children[0][1], self.fid)}, True
+            return cursor, set(), True
+        with patch.object(file_index.usn, "read", side_effect=read) as read_journal:
+            self.assertTrue(self.index.advance(self.db, self.token, self.root, self.epoch))
+            self.assertEqual(self.db.execute("SELECT state FROM roots").fetchone()[0], "indexing")
+            (self.folder / "hello.txt").write_bytes(b"changed after certificate")
+            self.assertTrue(self.index.advance(self.db, self.token, self.root, self.epoch))
+            self.assertEqual(tuple(self.db.execute("SELECT state,position FROM roots").fetchone()), ("indexing",180))
+            self.assertEqual(self.db.execute("SELECT bytes FROM nodes WHERE fid=?", (self.children[0][1],)).fetchone()[0],
+                             len(b"changed after certificate"))
+            self.assertFalse(self.index.advance(self.db, self.token, self.root, self.epoch))
+            self.assertGreaterEqual(read_journal.call_count, 2)
+        self.assertEqual(self.db.execute("SELECT state FROM roots").fetchone()[0], "ready")
+
     def test_existing_complete_match_is_retired_without_duplicate_growth_or_counts(self):
         store.update(self.db, self.token, "docs", self.rows, 1, False, False)
         self.assertTrue(self.apply())
