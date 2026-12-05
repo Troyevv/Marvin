@@ -17,8 +17,9 @@ def attach():
     evidence = Path(os.environ["MARVIN_QA_EVIDENCE"])
     # A secondary CI logon can remain in Windows' "user not present" state.
     # After the real panel defers, the driver simulates the user returning.
-    shell_busy = panel.defer_update_panel
-    panel.defer_update_panel = lambda: not (lab / "desktop-available").exists() and shell_busy()
+    shell_busy = getattr(panel, "defer_update_panel", None)
+    if shell_busy is not None:  # The real preview.31 donor predates automatic panel return.
+        panel.defer_update_panel = lambda: not (lab / "desktop-available").exists() and shell_busy()
     class Body(httpx.SyncByteStream):
         def __init__(self, path):
             self.path = path
