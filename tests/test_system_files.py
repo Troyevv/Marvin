@@ -2,7 +2,7 @@
 
 import asyncio
 import base64
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 import multiprocessing
 import os
 from pathlib import Path
@@ -19,6 +19,54 @@ from marvin.mcp.access import LocalAccess
 from marvin.system.file_operations import Change
 from marvin.system.file_service import Files
 from marvin.system.file_scope import open_file
+
+
+class TempProviderSelection(unittest.TestCase):
+    def test_windows_provider_uses_live_win32_path_not_the_python_cache(self):
+        from marvin.system import file_scope
+
+        base = Path(tempfile.gettempdir())
+        windows, cached = base / "windows-provider", base / "python-provider"
+        selected = [windows]
+
+        def query(capacity, buffer):
+            buffer.value = str(selected[0]) + os.sep
+            return len(buffer.value)
+
+        with (patch.object(file_scope, "os", SimpleNamespace(name="nt", environ={})),
+              patch.object(file_scope, "_temp_path_api", return_value=query),
+              patch.object(tempfile, "gettempdir", return_value=str(cached)) as python_temp):
+            self.assertEqual(file_scope.temp_provider_directory(windows), {".tmp": "user_temp"})
+            self.assertEqual(file_scope.temp_provider_directory(cached), {})
+            selected[0] = cached
+            self.assertEqual(file_scope.temp_provider_directory(windows), {})
+            self.assertEqual(file_scope.temp_provider_directory(cached), {".tmp": "user_temp"})
+            python_temp.assert_not_called()
+
+    def test_windows_api_failure_does_not_fall_back_to_another_provider(self):
+        from marvin.system import file_scope
+
+        fallback = Path(tempfile.gettempdir()) / "fallback"
+        for length in (0, 32768):
+            with (self.subTest(length=length),
+                  patch.object(file_scope, "os", SimpleNamespace(name="nt", environ={})),
+                  patch.object(file_scope, "_temp_path_api", return_value=lambda *args: length),
+                  patch.object(tempfile, "gettempdir", return_value=str(fallback)) as python_temp):
+                self.assertEqual(file_scope.temp_provider_directory(fallback), {})
+                self.assertEqual(file_scope.temp_provider_directory(None), {})
+                python_temp.assert_not_called()
+
+    def test_non_windows_provider_keeps_python_selection_and_age_limit(self):
+        from marvin.system import file_scope
+
+        folder = Path(tempfile.gettempdir()) / "python-provider"
+        with (patch.object(file_scope, "os", SimpleNamespace(name="posix", environ={})),
+              patch.object(file_scope, "_temp_path_api") as native,
+              patch.object(tempfile, "gettempdir", return_value=str(folder))):
+            self.assertEqual(file_scope.temp_provider(folder / "old.TMP", 0, 9 * 86400), "user_temp")
+            self.assertIsNone(file_scope.temp_provider(folder / "recent.tmp", 8 * 86400, 9 * 86400))
+            self.assertIsNone(file_scope.temp_provider(folder / "notes.txt", 0, 9 * 86400))
+            native.assert_not_called()
 
 
 def stop_writer_at_publication(root, profile, name, after, connection):
@@ -93,6 +141,17 @@ class FileTests(unittest.IsolatedAsyncioTestCase):
         return self.files.operations.prepare(
             self.ops, key, list(changes), self.access.require("operations"), **kw
         )
+
+    @contextmanager
+    def temporary_provider(self, folder=None):
+        directory = self.root if folder is None else Path(folder).resolve()
+        value = str(directory)
+        with (patch.dict(os.environ, {"TEMP": value, "TMP": value, "TMPDIR": value}),
+              patch.object(tempfile, "tempdir", value)):
+            if os.name == "nt":
+                import win32api
+                self.assertEqual(Path(win32api.GetTempPath()).resolve(), directory)
+            yield
 
     def run_plan(self, op):
         self.ops.decide(op.plan.operation_id, op.digest, True)
@@ -213,9 +272,7 @@ class FileTests(unittest.IsolatedAsyncioTestCase):
     async def test_batch_one_decision_exact_manifest_and_paging(self):
         from marvin.system import cleanup_batch
 
-        with patch(
-            "marvin.system.file_scope.tempfile.gettempdir", return_value=str(self.root)
-        ):
+        with self.temporary_provider():
             for i in range(129):
                 path = self.root / f"{i:03}.tmp"
                 path.write_bytes(b"temp")
@@ -250,9 +307,7 @@ class FileTests(unittest.IsolatedAsyncioTestCase):
     async def test_batch_crash_keeps_receipts_and_never_resumes_deletion(self):
         from marvin.system import cleanup_batch
 
-        with patch(
-            "marvin.system.file_scope.tempfile.gettempdir", return_value=str(self.root)
-        ):
+        with self.temporary_provider():
             for name in ("a.tmp", "b.tmp", "c.tmp"):
                 path = self.root / name
                 path.write_bytes(b"temp")
@@ -300,7 +355,7 @@ class FileTests(unittest.IsolatedAsyncioTestCase):
         path = self.root / "old.tmp"
         path.write_bytes(b"retained")
         os.utime(path, (time.time() - 9 * 86400,) * 2)
-        with patch("marvin.system.file_scope.tempfile.gettempdir", return_value=str(self.root)):
+        with self.temporary_provider():
             identifier = await self.completed_scan()
             operation = cleanup_batch.prepare(self.files, self.ops, "before-restart", identifier,
                                                self.access.require("operations"))
@@ -329,9 +384,7 @@ class FileTests(unittest.IsolatedAsyncioTestCase):
         path = self.root / "old.tmp"
         path.write_bytes(b"safe")
         os.utime(path, (time.time() - 9 * 86400,) * 2)
-        with patch(
-            "marvin.system.file_scope.tempfile.gettempdir", return_value=str(self.root)
-        ):
+        with self.temporary_provider():
             scan = await self.completed_scan()
             for case in ("manifest", "expired"):
                 op = cleanup_batch.prepare(
@@ -751,9 +804,7 @@ class FileTests(unittest.IsolatedAsyncioTestCase):
         old.write_bytes(b"temp")
         os.utime(old, (time.time() - 9 * 86400,) * 2)
         (self.root / "notes.txt").write_bytes(b"private" * 100)
-        with patch(
-            "marvin.system.file_scope.tempfile.gettempdir", return_value=str(self.root)
-        ):
+        with self.temporary_provider():
             identifier = await self.completed_scan()
             page = self.files.find(identifier, "", 0, False, 0, 20)
             self.assertEqual(page["summary"]["logical_bytes"], 704)
@@ -770,6 +821,42 @@ class FileTests(unittest.IsolatedAsyncioTestCase):
                     scan=identifier,
                     key="bad",
                 )
+
+    @unittest.skipUnless(os.name == "nt", "Win32 temp provider and native cleanup")
+    async def test_windows_native_and_cleanup_share_one_provider_when_temp_variables_differ(self):
+        import win32api
+        from marvin.system import cleanup_batch, file_scope
+
+        roots = {name: self.root / name.lower() for name in ("TMP", "TEMP", "TMPDIR")}
+        for directory in roots.values():
+            directory.mkdir()
+            path = directory / "old.tmp"
+            path.write_bytes(b"temp")
+            os.utime(path, (time.time() - 9 * 86400,) * 2)
+        (roots["TMP"] / "recent.tmp").write_bytes(b"keep")
+        shared = roots["TMP"] / "shared.tmp"
+        shared.write_bytes(b"keep")
+        os.utime(shared, (time.time() - 9 * 86400,) * 2)
+        os.link(shared, roots["TMP"] / "shared-alias.tmp")
+        with (patch.dict(os.environ, {name: str(path) for name, path in roots.items()}),
+              patch.object(tempfile, "tempdir", None)):
+            self.assertEqual(Path(win32api.GetTempPath()).resolve(), roots["TMP"])
+            self.assertEqual(Path(tempfile.gettempdir()), roots["TMPDIR"])
+            for name, directory in roots.items():
+                self.assertEqual(file_scope.temp_provider_directory(directory),
+                                 {".tmp": "user_temp"} if name == "TMP" else {})
+            identifier = await self.completed_scan()
+            candidates = self.files.find(identifier, "", 0, True, 0, 20)
+            self.assertEqual([row["path"] for row in candidates["items"]], [str(Path("tmp/old.tmp"))])
+            self.assertEqual(candidates["summary"]["category_bytes"]["temporary"], 4)
+            operation = cleanup_batch.prepare(self.files, self.ops, "one-provider", identifier,
+                                               self.access.require("operations"))
+            self.assertEqual(operation.plan.steps[0].target_count, 1)
+            self.assertEqual(self.run_plan(operation).state, "succeeded")
+            self.assertFalse((roots["TMP"] / "old.tmp").exists())
+            for path in (roots["TEMP"] / "old.tmp", roots["TMPDIR"] / "old.tmp",
+                         roots["TMP"] / "recent.tmp", shared, roots["TMP"] / "shared-alias.tmp"):
+                self.assertTrue(path.is_file(), path)
 
     def test_boundary_and_hardlinks(self):
         for name in (

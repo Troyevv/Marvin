@@ -13,8 +13,41 @@ import tempfile
 import time
 from types import SimpleNamespace
 import unittest
+from unittest.mock import Mock, patch
 
 import psutil
+
+
+class ProbePauseBoundary(unittest.TestCase):
+    def test_running_to_paused_between_observations_is_acknowledged(self):
+        import native_snapshot_windows as probe
+
+        scan, evidence = Mock(), {}
+        scan.status.side_effect = [{"state": "running"}, {"state": "paused"}]
+        with patch.object(probe.time, "perf_counter", return_value=.1), patch.object(probe.time, "sleep"):
+            probe.wait_running_visibility_pause(scan, 0, evidence)
+        self.assertEqual(scan.status.call_count, 2)
+        self.assertEqual(evidence["pause_last_status"], {"state": "paused"})
+
+    def test_terminal_states_still_fail_and_preserve_the_last_observation(self):
+        import native_snapshot_windows as probe
+
+        for state in ("completed", "cancelled", "failed", "resource_limit"):
+            with self.subTest(state=state):
+                scan, evidence = Mock(), {}
+                scan.status.return_value = {"state": state}
+                with patch.object(probe.time, "perf_counter", return_value=.1), self.assertRaises(AssertionError):
+                    probe.wait_running_visibility_pause(scan, 0, evidence)
+                self.assertEqual(evidence["pause_last_status"], {"state": state})
+
+    def test_original_three_second_deadline_still_fails_while_running(self):
+        import native_snapshot_windows as probe
+
+        scan, evidence = Mock(), {}
+        scan.status.return_value = {"state": "running"}
+        with patch.object(probe.time, "perf_counter", return_value=3), self.assertRaises(AssertionError):
+            probe.wait_running_visibility_pause(scan, 0, evidence)
+        self.assertEqual(evidence["pause_last_status"], {"state": "running"})
 
 
 def counters():

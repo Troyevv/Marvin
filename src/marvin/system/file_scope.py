@@ -578,9 +578,34 @@ def file_info(path):
     return stamp(st)
 
 
+@cache
+def _temp_path_api():
+    import ctypes
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True, winmode=0x800)
+    query = kernel.GetTempPathW
+    query.argtypes = (wintypes.DWORD, wintypes.LPWSTR)
+    query.restype = wintypes.DWORD
+    return query
+
+
+def _user_temp_directory():
+    if os.name != "nt":
+        return Path(tempfile.gettempdir())
+    import ctypes
+
+    # Match the native snapshot's provider, not Python's separately cached
+    # TMPDIR/TEMP/TMP choice. Re-read it before each proposed/current effect.
+    buffer = ctypes.create_unicode_buffer(32768)
+    length = _temp_path_api()(len(buffer), buffer)
+    return Path(buffer.value) if 0 < length < len(buffer) else None
+
+
 def temp_provider_directory(folder):
     providers = {}
-    if folder == Path(tempfile.gettempdir()):
+    temporary = _user_temp_directory()
+    if temporary is not None and folder == temporary:
         providers[".tmp"] = "user_temp"
     local = os.environ.get("LOCALAPPDATA")
     if local and folder == Path(local) / "CrashDumps":

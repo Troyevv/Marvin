@@ -465,6 +465,19 @@ def wait_terminal(snapshot, timeout=30):
     raise AssertionError("native lifecycle did not reach a terminal state")
 
 
+def wait_running_visibility_pause(snapshot, started, evidence):
+    while True:
+        # One observation owns both the exit condition and the assertion: a
+        # correct RUNNING -> PAUSED transition between two reads is not a failure.
+        status = snapshot.status()
+        evidence["pause_last_status"] = status
+        if status["state"] == "paused":
+            return
+        require(status["state"] == "running" and time.perf_counter() - started < 3,
+                "running visibility fixture did not pause before completion")
+        time.sleep(.001)
+
+
 @contextmanager
 def denied(path, mask):
     import win32api
@@ -720,7 +733,7 @@ def security_cases(parent, wide, evidence):
                 post_scan_acl_publication="separate mandatory test_snapshot_visibility_windows suite")
 
 
-def query_and_visibility_cases(parent, wide, truth):
+def query_and_visibility_cases(parent, wide, truth, evidence):
     """ABI2 consumers use RAM pages/summary, including irreversible withholding."""
     from marvin.system.native_file_snapshot import NativeFileSnapshot
 
@@ -795,6 +808,8 @@ def query_and_visibility_cases(parent, wide, truth):
             else:
                 os.environ[key] = value
 
+    evidence.update(metadata_read_names="passed", scoped_categories="passed", unicode_search="passed",
+                    direct_identity="passed", candidates="passed", hardlink_withholding="passed")
     scope, token = owner(wide)
     with NativeFileSnapshot(scope, token, workers=1, memory_limit_bytes=MEMORY_LIMIT, requested=False) as scan:
         started = time.perf_counter()
@@ -807,10 +822,7 @@ def query_and_visibility_cases(parent, wide, truth):
                         "running scan never published its root directory")
                 time.sleep(.001)
         scan.pause()
-        while scan.status()["state"] != "paused":
-            require(scan.status()["state"] == "running" and time.perf_counter() - started < 3,
-                    "running visibility fixture did not pause before completion")
-            time.sleep(.001)
+        wait_running_visibility_pause(scan, started, evidence)
         scan.hide(bulk)
         scan.resume()
         complete = wait_terminal(scan)
@@ -820,9 +832,8 @@ def query_and_visibility_cases(parent, wide, truth):
                 "queued/replayed records resurrected a hidden running subtree")
         require({row["path"] for row in all_rows(scan, kind="files")} == set(available),
                 "running subtree exclusion hid peers or disclosed revoked descendants")
-    return dict(metadata_read_names="passed", scoped_categories="passed", unicode_search="passed",
-                direct_identity="passed", candidates="passed", hardlink_withholding="passed",
-                running_subtree_withholding="passed")
+    evidence["running_subtree_withholding"] = "passed"
+    return evidence
 
 
 def local_filesystem_case(root, evidence):
@@ -1097,7 +1108,8 @@ def main():
             report["security"] = {}
             report["security"] = security_cases(parent, parent / "wide", report["security"])
             wide_truth = json.loads((parent / "wide-truth.json").read_text(encoding="utf-8"))
-            report["query_visibility"] = query_and_visibility_cases(parent, parent / "wide", wide_truth)
+            report["query_visibility"] = {}
+            query_and_visibility_cases(parent, parent / "wide", wide_truth, report["query_visibility"])
             report["special_allocation"] = {}
             special_allocation_case(parent, report["special_allocation"])
             local_root = os.environ.get("MARVIN_TEST_LOCAL_FS_ROOT")

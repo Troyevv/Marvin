@@ -89,7 +89,7 @@ def run():
         fixture.access.configure(fixture.grants | {"system_inventory"})
         folder = fixture.root / "reports"
         folder.mkdir()
-        stack.enter_context(patch("marvin.system.file_scope.tempfile.gettempdir", return_value=str(folder)))
+        stack.enter_context(fixture.temporary_provider(folder))
         scope = files.scope.select(str(folder))
         projects = folder / "Projects"
         projects.mkdir()
