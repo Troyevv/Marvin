@@ -8,6 +8,7 @@ and geometry. No real Elite process or user application is driven by this test.
 import json
 import ctypes
 import os
+import platform
 import socket
 import shutil
 import subprocess
@@ -214,6 +215,7 @@ def exercise(root, profile_name, mode, output):
         alias = None
         owns_alias = False
         input_trace = []
+        performance = []
         marker, other_marker = root / "clicked", root / "other-clicked"
         panel_pid = None
         hwnd = other_hwnd = None
@@ -281,7 +283,8 @@ def exercise(root, profile_name, mode, output):
                 ]:
                     out.write(json.dumps(dict(timestamp=stamp, **event)) + "\n")
 
-            panel_pid = ipc.request(profile, "status")["ui_pid"]
+            runtime_status = ipc.request(profile, "status")
+            runtime_pid, panel_pid = runtime_status["pid"], runtime_status["ui_pid"]
 
             def panel_windows():
                 windows = {}
@@ -309,6 +312,56 @@ def exercise(root, profile_name, mode, output):
                 gui.PostMessage(source, FOCUS_FIXTURE, destination, pid)
                 until(lambda: gui.GetForegroundWindow() == destination, 3)
 
+            def measure_processes(state, expected):
+                """Current-build cost of the unchanged live UI/runtime lifecycle.
+
+                The observer and declared fixture are separate processes. This
+                includes normal product timers, IPC, collector and native probes;
+                it does not estimate game frame time, GPU load, or a base delta.
+                """
+                if (profile_name, mode) != ("covas", "borderless"):
+                    return
+                import psutil
+
+                assert expected(), f"Wrong state before CPU/RSS sample: {state}"
+                time.sleep(.6)  # Finite opening and double-click tail have settled.
+                processes = {"runtime": psutil.Process(runtime_pid), "ui": psutil.Process(panel_pid)}
+                logical_cpus = psutil.cpu_count(logical=True) or 1
+                initial = {name: process.cpu_times() for name, process in processes.items()}
+                rss = {name: [] for name in processes}
+                started = time.perf_counter()
+                while time.perf_counter() - started < 8.0:
+                    assert expected(), f"Foreground/visibility changed during sample: {state}"
+                    for name, process in processes.items():
+                        rss[name].append(process.memory_info().rss)
+                    time.sleep(.5)
+                elapsed = time.perf_counter() - started
+                assert expected(), f"Wrong state at end of CPU/RSS sample: {state}"
+                values = {}
+                for name, process in processes.items():
+                    after = process.cpu_times()
+                    before = initial[name]
+                    seconds = (after.user + after.system) - (before.user + before.system)
+                    values[name] = {
+                        "pid": process.pid,
+                        "cpu_seconds": round(seconds, 6),
+                        "cpu_percent_one_core": round(seconds / elapsed * 100, 3),
+                        "cpu_percent_machine": round(seconds / elapsed / logical_cpus * 100, 3),
+                        "rss_bytes_first": rss[name][0],
+                        "rss_bytes_last": rss[name][-1],
+                        "rss_bytes_peak_sampled": max(rss[name]),
+                    }
+                total_seconds = sum(value["cpu_seconds"] for value in values.values())
+                performance.append({
+                    "state": state, "duration_seconds": round(elapsed, 3),
+                    "samples": len(rss["ui"]), "sample_interval_seconds": .5,
+                    "logical_cpus": logical_cpus, "processes": values,
+                    "pair": {"cpu_percent_one_core": round(total_seconds / elapsed * 100, 3),
+                             "cpu_percent_machine": round(total_seconds / elapsed / logical_cpus * 100, 3),
+                             "rss_bytes_peak_sampled": max(sum(v) for v in zip(rss["runtime"], rss["ui"]))},
+                })
+                trace("measured_" + state)
+
             def notice():
                 if gui.GetForegroundWindow() != hwnd:
                     raise AssertionError("Foreground lost during game notification")
@@ -327,6 +380,7 @@ def exercise(root, profile_name, mode, output):
             ImageGrab.grab(bbox=box, all_screens=True).save(
                 output / f"{profile_name}-{mode}-native.png"
             )
+            measure_processes("hud", lambda: gui.GetForegroundWindow() == hwnd and gui.IsWindowVisible(window))
             x, y = (box[0] + box[2]) // 2, (box[1] + box[3]) // 2
             left, top, right, bottom = gui.GetWindowRect(hwnd)
             assert (
@@ -373,6 +427,7 @@ def exercise(root, profile_name, mode, output):
             cb = gui.GetWindowRect(command)
             time.sleep(.25)
             ImageGrab.grab(bbox=cb, all_screens=True).save(output / f"{profile_name}-{mode}-command-native.png")
+            measure_processes("command", lambda: gui.GetForegroundWindow() == command and gui.IsWindowVisible(command))
             # Close via its real button, including the second click of a double click.
             dpi = ctypes.windll.user32.GetDpiForWindow(command) / 96
             cx, cy = cb[2] - round(65 * dpi), cb[1] + round(40 * dpi)
@@ -431,6 +486,7 @@ def exercise(root, profile_name, mode, output):
             assert events(marker) == ["down", "up"] and not events(other_marker), input_trace
             trace("foreground_cancel_no_orphan_up")
             time.sleep(user32.GetDoubleClickTime() / 1000 + .08)
+            measure_processes("hidden_other_foreground", lambda: gui.GetForegroundWindow() == other_hwnd and not any(named(suffix) for suffix in (" · HUD", " · Открыть Command", " · Command")))
             focus_fixture(other_hwnd, hwnd)
 
             # Disabling the owner through its real IPC command while a button is
@@ -501,6 +557,15 @@ def exercise(root, profile_name, mode, output):
             raise
         finally:
             (output / f"{profile_name}-{mode}-input-trace.json").write_text(json.dumps(input_trace, indent=2), encoding="utf-8")
+            if performance:
+                (output / f"{profile_name}-{mode}-process-performance.json").write_text(json.dumps({
+                    "fixture": "declared stand-in, not Elite Dangerous",
+                    "scope": "actual UI + runtime processes, existing timers/IPC/native probes enabled",
+                    "comparison": "current build only; no base/head or game FPS/GPU inference",
+                    "complete": len(performance) == 3,
+                    "platform": platform.platform(), "python": platform.python_version(),
+                    "profile": profile_name, "mode": mode, "states": performance,
+                }, indent=2), encoding="utf-8")
             # A failed assertion after our down must not leave the disposable
             # desktop with a held synthetic button. Release before killing the
             # owning runtime/fixture, while its normal gesture guard still runs.
