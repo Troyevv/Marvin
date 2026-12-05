@@ -8,6 +8,7 @@ $work = Join-Path $env:RUNNER_TEMP ('r31-' + [guid]::NewGuid().ToString('N'))
 New-Item -Type Directory $work | Out-Null
 Copy-Item tests/test_system_diagnostics.py, tests/test_system_files.py, tests/test_system_lifecycle.py, tests/test_system_journal.py, tests/test_system_index.py, tests/test_system_scan_cost.py $work
 Copy-Item tests/index_cost95.py, tests/test_index_worker_recovery95.py, tests/test_index_storage95.py, tests/test_system_index_status.py $work
+Copy-Item tests/test_index_preliminary.py, tests/test_index_acceleration.py, tests/test_index_helper_target.py, tests/test_index_listing.py $work
 Copy-Item tests/index_status_capture.py, tests/system_scan_panel.py, tests/control_center_capture.py, tests/test_operations.py, docs/integration/system-tools.json $work
 $baseDir = $null
 if (!$VolumeScan -and $env:MARVIN_INDEX_BASELINE_SRC) {
@@ -57,7 +58,7 @@ if (!$VolumeScan) {
     $trials = if ($MillionIndex) { 20 } else { 3 }
     $baseArg = if ($baseDir) { "--baseline-src '$baseDir'" } else { '' }
     $costCommand = @"
-& '$Python' -I -m unittest discover -s '$work' -p 'test_index_*95.py' -v *>> '$log'
+& '$Python' -I -m unittest discover -s '$work' -p 'test_index_*.py' -v *>> '$log'
 if (`$LASTEXITCODE) { exit `$LASTEXITCODE }
 `$env:MARVIN_MFT_FIXTURE = '$fixture'
 & '$Python' -I '$work/index_cost95.py' --files 100000 --trials $trials $baseArg *>> '$log'
@@ -101,6 +102,9 @@ try {
         $child = Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Credential $creds -LoadUserProfile -WorkingDirectory $work -ArgumentList "-NoProfile -NonInteractive -File `"$scriptPath`"" -PassThru
         if (!$child.WaitForExit($timeout)) { $child.Kill($true); throw 'Native acceptance timeout' }
         return $child.ExitCode
+    }
+    if (!$VolumeScan -and $env:GITHUB_ACTIONS -eq 'true') {
+        ./tests/index_preview_windows.ps1 -Python $Python -Drive $drive -Sid $sid -Credentials $creds -Work $work
     }
     $smokeExit = Invoke-StandardProcess $script $waitMs
     if (Test-Path $log) { Get-Content $log }

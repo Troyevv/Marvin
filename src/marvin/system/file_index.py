@@ -19,8 +19,9 @@ from . import index_store as store
 from . import ntfs_journal as usn
 from .directory_metadata import link_sizes, records
 from .directory_watch import DirectoryWatch
+from .index_listing import apply_listing_hint
 from .index_status import snapshot
-from .index_visibility import redact_unreadable_paths
+from .index_visibility import redact_unreadable_paths, volume_reading, volume_still_authorized
 
 COVERAGE_RETRY_SECONDS = 30
 GROWTH_WINDOW = 300
@@ -63,7 +64,9 @@ def failure(exc):
 
 class FileIndex:
     def __init__(self, module):
+        from .index_acceleration import IndexAcceleration
         self.module = module
+        self.accelerator = IndexAcceleration(self)
         self.scope = module.files.scope
         self.path = module.jobs.profile / "file-index.sqlite"
         self.thread = None
@@ -100,6 +103,7 @@ class FileIndex:
                 self.thread.start()
 
     async def stop(self):
+        preview = self.accelerator.cancel()
         with self.lifecycle_lock:
             thread = self.thread
             if thread:
@@ -110,6 +114,8 @@ class FileIndex:
             with self.lifecycle_lock:
                 if self.thread is thread:
                     self.thread = None
+        if preview:
+            await asyncio.to_thread(preview.join)
 
     def permit(self, token, epoch=None):
         if self.stopping.is_set() or self.module.state != "running":
@@ -123,33 +129,55 @@ class FileIndex:
     def report(self, token, hours):
         epoch = self.permit(token)
         result = {"state": "waiting"}
+        verified_hints = set()
+        volume = None
         try:
-            if problem := self.error:
-                result.update(problem)
-            elif self.database_ready.is_set():
-                with self.scope.pinned_listing(".", token) as (root, handle):
-                    if handle is None:
-                        # Probe POSIX list access without fetching any entries.
-                        with os.scandir(root):
-                            pass
+            with self.scope.pinned_listing(".", token) as (root, handle):
+                if handle is None:
+                    # Probe POSIX list access without fetching any entries.
+                    with os.scandir(root):
+                        pass
+                volume = volume_reading(self.scope, token, root, self.module.probe.access)
+                if problem := self.error:
+                    result.update(problem)
+                else:
+                    ready = self.database_ready.is_set()
                     failed = self.failures.get(token)
-                    if failed or self.validated.get(token) != epoch:
-                        result = store.status(self.path, token)
-                        if failed and not result.get("paused"):
-                            result.update(failed)
-                        elif result["state"] in ("ready", "partial"):
-                            result.update(state="indexing", stage="attach")
-                    else:
-                        result = store.report(self.path, token, hours, volume_root=root == root.parent)
-                        if result["state"] in ("ready", "partial"):
-                            result = redact_unreadable_paths(self.scope, token, result)
+                    if ready:
+                        if failed or self.validated.get(token) != epoch:
+                            result = store.status(self.path, token)
+                            if failed and not result.get("paused"):
+                                result.update(failed)
+                            elif result["state"] in ("ready", "partial"):
+                                result.update(state="indexing", stage="attach")
+                        else:
+                            result = store.report(self.path, token, hours, volume_root=root == root.parent)
+                    # While a previous index is still opening, its persisted pause is
+                    # unknown. A fresh scope without a DB can already have verified hints.
+                    can_sample = ready or not self.path.exists()
+                    if not failed and result["state"] in ("waiting", "indexing", "partial", "ready"):
+                        result["acceleration"] = self.accelerator.status(token, epoch)
+                        if can_sample:
+                            hints = self.accelerator.candidates(token, epoch)
+                            result = redact_unreadable_paths(
+                                self.scope, token, result, hints, verified_hints=verified_hints
+                            )
+                            if verified_hints:
+                                self.permit(token, epoch)
+                                self.accelerator.published(token, epoch, verified_hints)
+                                result["acceleration"] = self.accelerator.status(token, epoch)
         except (ValueError, OSError, sql.DatabaseError) as exc:
+            if not isinstance(exc, sql.DatabaseError):
+                volume = None
             # A disconnected mount can still have a pause intent and last success.
             # Read only the status row for diagnostics, then suppress size estimates.
             if self.database_ready.is_set() and not isinstance(exc, sql.DatabaseError):
                 with suppress(sql.DatabaseError):
                     result = store.status(self.path, token)
             for key in (
+                "_candidates",
+                "acceleration",
+                "preliminary",
                 "files",
                 "temporary_files",
                 "folders",
@@ -175,7 +203,9 @@ class FileIndex:
                     if isinstance(exc, sql.DatabaseError)
                     else "attach",
                 )
-        self.permit(token, epoch)
+        if volume is not None:
+            ticket, guid, usage = volume
+            result["volume_space"] = usage
         retry = self.retry.get(token)
         if retry and not result.get("paused"):
             result["retry_at"] = time.time() + max(0, retry[1] - time.monotonic())
@@ -183,7 +213,13 @@ class FileIndex:
             self.current_rate(token, result.get("processed"))
             if result["state"] == "indexing" and self.validated.get(token) == epoch else None
         )
-        return snapshot(dict(result, rebuilt_after_damage=self.repaired))
+        data = snapshot(dict(result, rebuilt_after_damage=self.repaired))
+        if volume is not None and not volume_still_authorized(
+            self.scope, token, ticket, guid, self.module.probe.access
+        ):
+            data["volume_space"] = None
+        self.permit(token, epoch)
+        return data
 
     def current_rate(self, token, processed):
         # Readers use an immutable set of samples from committed transactions.
@@ -212,9 +248,13 @@ class FileIndex:
 
     def command(self, token, action):
         epoch = self.permit(token)
+        if action == "accelerate":
+            return self.accelerator.start(token)
         with self.lock:
             if len(self.commands) >= self.commands.maxlen:
                 raise ValueError("queue_full")
+            if action in ("pause", "cancel", "reconcile"):
+                self.accelerator.cancel(token)
             self.commands.append((token, epoch, action))
         self.wake.set()
 
@@ -225,6 +265,7 @@ class FileIndex:
                 task[-1].close()
 
     def detach(self, token):
+        self.accelerator.invalidate_listings(token)
         self.close_reader(token)
         watch = self.opened.pop(token, None)
         if watch:
@@ -299,6 +340,7 @@ class FileIndex:
         self.checked[token] = 0
 
     def reconcile(self, db, token, mechanism, cursor=None, reason=None):
+        self.accelerator.invalidate_listings(token)
         self.growth_alerts.pop(token, None)
         self.growth_windows.pop(token, None)
         self.close_reader(token)
@@ -489,8 +531,19 @@ class FileIndex:
                     (token,),
                 )
                 # Drain a bounded directory batch even when the journal has a backlog.
+        window = self.growth_windows.get(token)
+        historical = (
+            "live"
+            if window
+            and window[1] == epoch
+            and not window[2]
+            and now - window[0] <= GROWTH_WINDOW
+            else row["updated"] is not None
+        )
         self.operations[token] = "enumerate"
         if token not in self.readers:
+            if caught:
+                self.accelerator.apply_empty(db, token, epoch)
             work = db.execute(
                 "SELECT path,serial,deep FROM pending INDEXED BY pending_fifo WHERE scope=? ORDER BY rowid LIMIT 1",
                 (token,),
@@ -579,6 +632,13 @@ class FileIndex:
                     self.reconcile(db, token, "reconcile")
                 return False
             folder, serial, deep = work
+            if caught and row["mechanism"] == "usn":
+                proof = self.accelerator.take_listing(token, epoch, folder)
+                if proof and apply_listing_hint(self, db, token, epoch, folder, proof, historical):
+                    # Changes since the pre-listing watermark still belong to the
+                    # ordinary journal reader. Poll before another completion check.
+                    self.checked[token] = 0
+                    return True
             generation = store.next_generation(db, token)
             iterator = records(
                 self.scope, token, folder, lambda: self.permit(token, epoch)
@@ -624,15 +684,6 @@ class FileIndex:
             store.finish_directory(db, token, folder, serial)
             return True
         self.permit(token, epoch)
-        window = self.growth_windows.get(token)
-        historical = (
-            "live"
-            if window
-            and window[1] == epoch
-            and not window[2]
-            and now - window[0] <= GROWTH_WINDOW
-            else row["updated"] is not None
-        )
         apply_started = time.perf_counter_ns()
         if os.name == "nt" and batch:
             store.refresh_link_sizes(

@@ -29,6 +29,8 @@ on:
     outputs:
       artifact:
         value: ${{ jobs.package.outputs.artifact }}
+      file_index_artifact:
+        value: ${{ jobs.package.outputs.file_index_artifact }}
       installable:
         value: ${{ jobs.package.outputs.installable }}
 
@@ -41,6 +43,7 @@ jobs:
     timeout-minutes: 35
     outputs:
       artifact: ${{ steps.package.outputs.artifact }}
+      file_index_artifact: ${{ steps.file_index.outputs.artifact }}
       installable: ${{ steps.installer.outcome == 'success' }}
     steps:
       - uses: actions/checkout@v6
@@ -71,6 +74,20 @@ jobs:
           PYTHONUTF8: '1'
         run: uv run --no-sync python -m unittest -v test_windows_release test_components test_system_diagnostics test_native_approval.LocalConsentRoutingTest
         working-directory: tests
+      - name: Build and verify the independent machine-wide file index component
+        id: file_index
+        if: hashFiles('native/system-file-index/CMakeLists.txt') != ''
+        shell: pwsh
+        run: |
+          $sha = git rev-parse HEAD
+          ./packaging/windows-index-helper.ps1 -Destination "$env:RUNNER_TEMP/index-component" -Revision $sha -VerifyInstallation
+          "artifact=Marvin-FileIndex-Helper-$env:GITHUB_RUN_NUMBER-attempt-$env:GITHUB_RUN_ATTEMPT" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@v4
+        if: steps.file_index.outcome == 'success'
+        with:
+          name: ${{ steps.file_index.outputs.artifact }}
+          path: ${{ runner.temp }}/index-component/
+          if-no-files-found: error
       - name: Seed an untracked build-account canary
         if: github.event_name == 'pull_request'
         shell: pwsh

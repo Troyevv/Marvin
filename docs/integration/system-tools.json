@@ -3077,7 +3077,7 @@
     },
     "system_get_file_index": {
       "name": "system_get_file_index",
-      "description": "Read the cached index for one scope_id from system_list_file_scopes. Requires system_file_metadata.\n        hours is the growth/history lookback (1–720, default 24). The call is read-only and repeatable.\n        data.schema_version=2. Only ready indicates full directory coverage. Paused preserves user intent.\n        Check stage, reason, system_code and retry_at for progress or recovery. updated is the last successful\n        reconciliation in Unix seconds. processed counts visits, file_count and directory_count count names.\n        work contains committed queue sizes, new/changed/unchanged visits and stage times since work.since.\n        Whole-volume scopes may report checkpoint advances and whether the last sample reached the USN tail.\n        Categories count logical bytes per name; physical.bytes counts known allocations once per identity\n        within this scope, physical.unknown counts identities without an allocation reading. Nested scopes overlap.\n        Up to 10 scope-relative paths per ranking (largest files/folders, growth, age-eligible temporary files).\n        Identity and current metadata access are rechecked for ranked names. Withheld rows suppress historical\n        series; a changed current object also suppresses directory, category and scope totals until verified.\n        Revoked scope or grant: permission_denied. No fresh traversal, file contents, approval or cleanup action.",
+      "description": "Read the cached index for one scope_id from system_list_file_scopes. Requires system_file_metadata.\n        hours is the growth/history lookback (1–720, default 24). The call is read-only and repeatable.\n        data.schema_version=2. Only ready indicates full directory coverage. Paused preserves user intent.\n        Check stage, reason, system_code and retry_at for progress or recovery. updated is the last successful\n        reconciliation in Unix seconds. processed counts visits, file_count and directory_count count names.\n        work contains committed queue sizes, new/changed/unchanged visits and stage times since work.since.\n        Whole-volume scopes may report checkpoint advances and whether the last sample reached the USN tail.\n        Categories count logical bytes per name; physical.bytes counts known allocations once per identity\n        within this scope, physical.unknown counts identities without an allocation reading. Nested scopes overlap.\n        Up to 10 scope-relative paths per ranking (largest files/folders, growth, age-eligible temporary files).\n        Identity and current metadata access are rechecked for ranked names. Withheld rows suppress historical\n        series; a changed current object also suppresses directory, category and scope totals until verified.\n        preliminary is a bounded sample: current logical bytes per verified name, its largest files, and\n        disjoint first-level directory sums within the sample. A dot groups files directly under the scope.\n        An explicitly requested NTFS preview may contribute candidates, always rechecked as the current user.\n        volume_space (used/free/total bytes) is independently measured for a whole Windows volume only\n        with the additional system_inventory grant; otherwise it is null. It is independent of index coverage.\n        Revoked scope or metadata grant: permission_denied. No fresh traversal, file contents, approval or cleanup action.",
       "inputSchema": {
         "properties": {
           "scope_id": {
@@ -3148,6 +3148,112 @@
               "free"
             ],
             "title": "Hour",
+            "type": "object"
+          },
+          "IndexAccelerationStatus": {
+            "additionalProperties": false,
+            "properties": {
+              "state": {
+                "enum": [
+                  "available",
+                  "not_installed",
+                  "awaiting_uac",
+                  "scanning",
+                  "finished",
+                  "declined",
+                  "unavailable"
+                ],
+                "title": "State",
+                "type": "string"
+              },
+              "first_report_seconds": {
+                "anyOf": [
+                  {
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "From local request through UAC to the first returned report using a revalidated MFT candidate.",
+                "title": "First Report Seconds"
+              },
+              "enumerate_seconds": {
+                "anyOf": [
+                  {
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Elapsed time collecting and selecting NTFS layout records.",
+                "title": "Enumerate Seconds"
+              },
+              "verify_seconds": {
+                "anyOf": [
+                  {
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Time verifying visibility and identity under the initiating Windows token.",
+                "title": "Verify Seconds"
+              },
+              "size_seconds": {
+                "anyOf": [
+                  {
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Time obtaining current verified sizes.",
+                "title": "Size Seconds"
+              },
+              "aggregate_seconds": {
+                "anyOf": [
+                  {
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Time spent selecting report candidates and grouping verified file names for presentation.",
+                "title": "Aggregate Seconds"
+              },
+              "exhausted": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "The helper reached the end of its candidates. Does not establish index completeness.",
+                "title": "Exhausted"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "title": "IndexAccelerationStatus",
             "type": "object"
           },
           "IndexAnalytics": {
@@ -3374,6 +3480,42 @@
                 "minimum": 0,
                 "title": "Withheld Paths",
                 "type": "integer"
+              },
+              "acceleration": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/IndexAccelerationStatus"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Availability and timings of the explicitly requested NTFS accelerator for this authorized volume."
+              },
+              "preliminary": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/PreliminaryReport"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Bounded read-time sample while indexing or partial. Null when no authorized sample is available."
+              },
+              "volume_space": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/VolumeSpace"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Current whole-volume occupancy in bytes. Requires both metadata and inventory grants. Null for directory scopes."
               },
               "physical": {
                 "anyOf": [
@@ -3650,6 +3792,57 @@
             "title": "Metadata",
             "type": "object"
           },
+          "PreliminaryReport": {
+            "additionalProperties": false,
+            "description": "Independently authorized files from a bounded candidate sample, counted per name.",
+            "properties": {
+              "coverage": {
+                "const": "verified_sample",
+                "default": "verified_sample",
+                "title": "Coverage",
+                "type": "string"
+              },
+              "verified_files": {
+                "description": "Number of accessible file names with a matching live identity and observed logical size.",
+                "maximum": 32,
+                "minimum": 1,
+                "title": "Verified Files",
+                "type": "integer"
+              },
+              "logical_bytes": {
+                "description": "Sum of live logical bytes of those file names. This sample can cover only part of the scope.",
+                "minimum": 0,
+                "title": "Logical Bytes",
+                "type": "integer"
+              },
+              "folders": {
+                "description": "Disjoint first-level folders ranked by the sum of verified sample bytes. A dot groups files directly under the scope.",
+                "items": {
+                  "$ref": "#/$defs/VerifiedSize"
+                },
+                "maxItems": 32,
+                "title": "Folders",
+                "type": "array"
+              },
+              "files": {
+                "description": "Up to ten largest verified files in the sample, ordered by current logical bytes.",
+                "items": {
+                  "$ref": "#/$defs/VerifiedSize"
+                },
+                "maxItems": 10,
+                "title": "Files",
+                "type": "array"
+              }
+            },
+            "required": [
+              "verified_files",
+              "logical_bytes",
+              "folders",
+              "files"
+            ],
+            "title": "PreliminaryReport",
+            "type": "object"
+          },
           "RankedDirectory": {
             "additionalProperties": false,
             "properties": {
@@ -3741,6 +3934,59 @@
               "free"
             ],
             "title": "SpaceSample",
+            "type": "object"
+          },
+          "VerifiedSize": {
+            "additionalProperties": false,
+            "properties": {
+              "path": {
+                "description": "Scope-relative file name or first-level folder name.",
+                "title": "Path",
+                "type": "string"
+              },
+              "bytes": {
+                "description": "Verified logical length, or a sum over verified names in this group.",
+                "minimum": 0,
+                "title": "Bytes",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "path",
+              "bytes"
+            ],
+            "title": "VerifiedSize",
+            "type": "object"
+          },
+          "VolumeSpace": {
+            "additionalProperties": false,
+            "description": "Windows volume occupancy measured independently of indexed file names.",
+            "properties": {
+              "used": {
+                "description": "Used bytes reported for the selected whole Windows volume.",
+                "minimum": 0,
+                "title": "Used",
+                "type": "integer"
+              },
+              "free": {
+                "description": "Free bytes reported by Windows for the current user.",
+                "minimum": 0,
+                "title": "Free",
+                "type": "integer"
+              },
+              "total": {
+                "description": "Total bytes reported by Windows for this volume.",
+                "minimum": 0,
+                "title": "Total",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "used",
+              "free",
+              "total"
+            ],
+            "title": "VolumeSpace",
             "type": "object"
           }
         },

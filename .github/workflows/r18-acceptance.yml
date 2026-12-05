@@ -45,6 +45,10 @@ jobs:
           path: .index-benchmark-base
           sparse-checkout: src/marvin
           persist-credentials: false
+      - name: Build the protected NTFS broker for the disposable VHDX test
+        if: ${{ inputs.system && !inputs.scan_system_volume }}
+        shell: pwsh
+        run: ./packaging/windows-index-helper.ps1 -Destination "$env:RUNNER_TEMP/index-helper-qa" -Revision (git rev-parse HEAD)
       - name: Test the packaged providers with a standard Windows token
         if: ${{ inputs.system && !inputs.scan_system_volume }}
         shell: pwsh

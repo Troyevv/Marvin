@@ -97,7 +97,12 @@ def register(gateway, module):
         Up to 10 scope-relative paths per ranking (largest files/folders, growth, age-eligible temporary files).
         Identity and current metadata access are rechecked for ranked names. Withheld rows suppress historical
         series; a changed current object also suppresses directory, category and scope totals until verified.
-        Revoked scope or grant: permission_denied. No fresh traversal, file contents, approval or cleanup action."""
+        preliminary is a bounded sample: current logical bytes per verified name, its largest files, and
+        disjoint first-level directory sums within the sample. A dot groups files directly under the scope.
+        An explicitly requested NTFS preview may contribute candidates, always rechecked as the current user.
+        volume_space (used/free/total bytes) is independently measured for a whole Windows volume only
+        with the additional system_inventory grant; otherwise it is null. It is independent of index coverage.
+        Revoked scope or metadata grant: permission_denied. No fresh traversal, file contents, approval or cleanup action."""
         data = IndexAnalytics.model_validate(await asyncio.to_thread(module.index.report, scope_id, hours))
         observed = datetime.fromtimestamp(data.updated, UTC).isoformat() if data.updated is not None else None
         reply = result(data, "system_file_index", observed)

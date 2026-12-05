@@ -469,6 +469,28 @@ def report(path, scope, hours, *, volume_root=False):
     return _read_snapshot(path, scope, hours, volume_root=volume_root)
 
 
+def _ranked_candidates(db, scope):
+    columns = """SELECT path,bytes,allocated,fid AS _fid FROM nodes INDEXED BY largest
+                 WHERE scope=? AND directory=0"""
+    leading = [dict(row) for row in db.execute(columns + " ORDER BY bytes DESC LIMIT 32", (scope,))]
+    if len(leading) < 32:
+        return leading
+    # A whole leading page can belong to one now-unreadable tree. Seek into
+    # smaller size ranges without scanning through all its names or doing OFFSET.
+    ceiling = leading[-1]["bytes"]
+    for _ in range(8):
+        if ceiling <= 0:
+            break
+        page = list(db.execute(columns + " AND bytes<? ORDER BY bytes DESC LIMIT 2", (scope, ceiling)))
+        if not page:
+            break
+        leading.extend(dict(row) for row in page)
+        if page[-1]["bytes"] == 0:
+            break
+        ceiling = min(ceiling - 1, max(1, page[-1]["bytes"] // 256))
+    return leading
+
+
 def _read_snapshot(path, scope, hours, *, volume_root=False):
     if not path.exists():
         return {"state": "waiting"}
@@ -502,6 +524,12 @@ def _read_snapshot(path, scope, hours, *, volume_root=False):
             result["work"].update(journal_advances=root["work_journal_advances"],
                                   journal_at_tail=None if at_tail is None else bool(at_tail),
                                   journal_sample_at=root["work_journal_sample_at"])
+        # Candidate rows never leave the authorized report path. SQL supplies identities
+        # and order; the preliminary report measures each selected file independently.
+        candidates = []
+        if hours is not None and root["state"] in ("indexing", "ready", "partial"):
+            candidates = _ranked_candidates(db, scope)
+            result["_candidates"] = candidates
         # Decide whether names and final aggregates are publishable in the same
         # read transaction that will supply them; the writer may advance meanwhile.
         if hours is None or root["state"] not in ("ready", "partial"):
@@ -523,9 +551,7 @@ def _read_snapshot(path, scope, hours, *, volume_root=False):
                    FROM folders f LEFT JOIN nodes n ON n.scope=f.scope AND n.path=f.path AND n.directory=1
                    WHERE f.scope=? AND f.path!='.' AND f.bytes>0 ORDER BY f.bytes DESC LIMIT 10"""
             ),
-            files=select(
-                "SELECT path,bytes,allocated,fid AS _fid FROM nodes WHERE scope=? AND directory=0 ORDER BY bytes DESC LIMIT 10"
-            ),
+            files=candidates[:10],
             latest=next(
                 iter(select("SELECT observed,used,free FROM latest WHERE scope=?")),
                 None,

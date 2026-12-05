@@ -115,6 +115,11 @@ jobs:
         with:
           name: ${{ needs.build.outputs.artifact }}
           path: release
+      - uses: actions/download-artifact@v4
+        if: needs.build.outputs.file_index_artifact != ''
+        with:
+          name: ${{ needs.build.outputs.file_index_artifact }}
+          path: release
       - name: Resolve fragment ownership against published releases under the publication lock
         id: history
         env:
@@ -135,6 +140,7 @@ jobs:
       - name: Verify assets and publish the release
         if: steps.history.outputs.ready == 'true'
         env:
+          MARVIN_UPDATE_PUBLIC_KEY: ${{ vars.MARVIN_UPDATE_PUBLIC_KEY }}
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.prepare.outputs.version }}
           REVISION: ${{ needs.prepare.outputs.revision }}

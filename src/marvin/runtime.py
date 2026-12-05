@@ -576,7 +576,7 @@ class Management:
                 if not system or system.state != "running":
                     raise ValueError("source_unavailable")
                 if cmd.action != "read":
-                    system.index.command(cmd.scope_id, cmd.action)
+                    await asyncio.to_thread(system.index.command, cmd.scope_id, cmd.action)
                 return await asyncio.to_thread(system.index.report, cmd.scope_id, cmd.hours)
             case "system_sensor_component":
                 system = self.registry.modules.get("system")

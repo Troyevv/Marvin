@@ -267,6 +267,37 @@ class PublishTests(unittest.TestCase):
             release.publish(*args)
         self.assertFalse(self.attempts)
 
+    def test_optional_machine_component_is_bound_to_signed_release_revision(self):
+        args = self.bundle("v0.1.0-preview.2", "a" * 40)
+        directory, revision = args[-1], args[2]
+        self.assertEqual(release.file_index_assets(directory, revision), [])
+        package = directory / "MarvinFileIndex-x64.msi"
+        package.write_bytes(b"test machine installer")
+        manifest = directory / "MarvinFileIndex-manifest.json"
+        manifest.write_text(json.dumps(dict(product="MarvinFileIndex", protocol=1, filename=package.name,
+                                            revision=revision, size=package.stat().st_size,
+                                            sha256=release.digest(package))))
+        with self.assertRaises(ValueError):
+            release.file_index_assets(directory, revision)
+        signature = directory / (manifest.name + ".sig")
+        import base64
+        from cryptography.exceptions import InvalidSignature
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        key = Ed25519PrivateKey.generate()
+        self.enterContext(patch.dict(release.os.environ, {
+            "MARVIN_UPDATE_PUBLIC_KEY": base64.b64encode(key.public_key().public_bytes_raw()).decode(),
+        }))
+        signature.write_bytes(base64.b64encode(key.sign(manifest.read_bytes())))
+        self.assertEqual(release.file_index_assets(directory, revision), [manifest, signature, package])
+        signature.write_bytes(base64.b64encode(bytes(64)))
+        with self.assertRaises(InvalidSignature):
+            release.file_index_assets(directory, revision)
+        with self.assertRaises(ValueError):
+            release.file_index_assets(directory, "b" * 40)
+        package.write_bytes(b"modified installer")
+        with self.assertRaises(ValueError):
+            release.file_index_assets(directory, revision)
+
     def test_upload_failure_leaves_draft_and_retry_finishes(self):
         args = self.bundle("v0.1.0-preview.2", "a" * 40)
         self.fail_upload = True

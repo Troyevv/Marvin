@@ -22,7 +22,7 @@ Card {
         open_index: "Открытие базы", idle: "", mft: "Перечисление MFT", enrichment: "Чтение метаданных"
     })[result.stage] || ""
     readonly property var reasons: ({
-        ranking_changed: "Доступность записей изменилась. Сводные размеры скрыты до подтверждения доступа.",
+        ranking_changed: "Некоторые записи изменились или стали недоступны. Общий размер области сейчас неизвестен.",
         access_denied: "Windows отказала в доступе к области.",
         stale_volume: "По выбранному пути подключён другой том или каталог.",
         volume_offline: "Том или выбранный каталог недоступен.",
@@ -59,15 +59,60 @@ Card {
     onSelectionChanged:{ ticket=""; result=({}); Qt.callLater(fetch,"read") }
     Component.onCompleted: Qt.callLater(fetch,"read")
     Connections { target:panel; function onInspectionReady(id,data){ if(id===view.ticket){ view.ticket="";view.result=data } } }
-    Timer { interval:view.result.state==="ready"?5000:1200; repeat:true;running:view.visible && view.Window.window?.visible === true
+    Timer {
+        interval: view.complete && !["awaiting_uac", "scanning"].includes(view.acceleration?.state) ? 5000 : 1200
+        repeat: true
+        running: view.visible && !!view.selection && view.Window.window?.visible === true
+            && view.Window.window.visibility !== Window.Minimized
         onTriggered:if(!view.ticket)view.fetch("read") }
-    readonly property var categories: result.categories || []
-    // All three metrics come from the same authorized read transaction.
-    readonly property bool measured: result.directory_count != null
+    readonly property var categories: detailed ? result.categories || [] : []
     readonly property real logicalBytes: result.logical_bytes ?? 0
+    readonly property var volumeSpace: result.volume_space || null
     readonly property bool complete: result.state === "ready"
     readonly property bool working: result.state === "indexing"
     readonly property bool hasAnalytics: ["ready", "partial"].includes(result.state)
+    readonly property bool hasTotals: (hasAnalytics || working || paused)
+        && result.reason !== "ranking_changed" && result.logical_bytes != null
+    readonly property var sample: (working || result.state === "partial")
+        && result.preliminary?.coverage === "verified_sample" ? result.preliminary : null
+    readonly property var acceleration: result.acceleration || null
+    readonly property bool canAccelerate: !paused && ["available", "finished", "declined"].includes(acceleration?.state)
+    readonly property string fastStatus: ({
+        available: "Ускоренная сводка запрашивает доступ только к чтению метаданных NTFS. Windows покажет запрос UAC.",
+        not_installed: "Компонент ускоренного чтения NTFS не установлен. Доступен обычный индекс.",
+        awaiting_uac: "Ожидание подтверждения Windows (UAC) для чтения метаданных NTFS.",
+        scanning: "Выполняется ускоренное чтение метаданных NTFS.",
+        finished: "Ускоренное чтение NTFS завершено.",
+        declined: "Запрос UAC отклонён. Доступен обычный индекс.",
+        unavailable: "Ускоренное чтение NTFS недоступно. Доступен обычный индекс."
+    })[acceleration?.state] || ""
+    readonly property var timings: !acceleration ? [] : [
+        {label: "До первого отчёта", value: acceleration.first_report_seconds},
+        {label: "Перечисление записей", value: acceleration.enumerate_seconds},
+        {label: "Чтение размеров", value: acceleration.size_seconds},
+        {label: "Проверка доступа и идентичности", value: acceleration.verify_seconds},
+        {label: "Подсчёт итогов", value: acceleration.aggregate_seconds}
+    ].filter(row => typeof row.value === "number")
+    readonly property bool sampleOnly: !!sample && !hasTotals
+    readonly property bool sampleRanks: !!sample && !(hasAnalytics && hasTotals)
+    readonly property bool detailed: hasAnalytics && hasTotals
+    readonly property var moreVerifiedFiles: {
+        if (!sampleRanks || !hasAnalytics) return []
+        const shown = new Set(sample.files.map(row => row.path))
+        return (result.files || []).filter(row => !shown.has(row.path))
+    }
+    readonly property var rankedFiles: {
+        if (!sampleRanks) return hasAnalytics ? result.files || [] : []
+        if (!moreVerifiedFiles.length) return sample.files
+        return sample.files.concat(moreVerifiedFiles).sort((a, b) => b.bytes - a.bytes || a.path.localeCompare(b.path))
+    }
+    readonly property var rankedFolders: sampleRanks ? sample.folders : (detailed ? result.folders || [] : [])
+    readonly property string coverageText: {
+        if (complete && hasTotals) return "Полная сверка доступной области"
+        if (sampleOnly) return "Предварительный отчёт по проверенной выборке"
+        if (hasTotals) return "Предварительный отчёт по учтённой части области"
+        return "Объём файлов области пока недоступен"
+    }
     readonly property var categoryPalette: ({
         "Изображения": ["camera", Theme.moduleStyles.desktop.ink],
         "Видео": ["play", Theme.moduleStyles.system.ink],
@@ -94,12 +139,20 @@ Card {
         SectionTitle { Layout.fillWidth: true; title: "Файловый индекс"; glyph: "database"; titleSize: 21 }
         Badge { objectName: "indexPhase"; text: view.phase; ink: view.result.error ? Theme.danger : view.complete ? Theme.green : Theme.amber }
     }
+    ColumnLayout {
+        visible: !!view.volumeSpace; Layout.fillWidth: true; spacing: 5
+        Txt { objectName: "indexVolumeLine"; Layout.fillWidth: true; size: 15; strong: true
+            text: view.volumeSpace ? "Том Windows · занято " + view.bytes(view.volumeSpace.used)
+                + " из " + view.bytes(view.volumeSpace.total) + " · свободно " + view.bytes(view.volumeSpace.free) : "" }
+        Bar { visible: view.volumeSpace?.total > 0; Layout.fillWidth: true; implicitHeight: 3; ink: Theme.blue
+            value: view.volumeSpace?.total ? 100 * view.volumeSpace.used / view.volumeSpace.total : 0 }
+    }
     RowLayout {
+        visible: view.result.updated != null
         Layout.fillWidth: true; spacing: 6
         Glyph { symbol: "clock"; color: Theme.muted; Layout.preferredWidth: 15; Layout.preferredHeight: 15 }
         Txt { Layout.fillWidth: true; size: 13; color: Theme.muted
-            text: view.result.updated != null ? "Последняя успешная сверка · " + Theme.observationTime(new Date(view.result.updated*1000))
-                                      : "Полная сверка ещё не завершена" }
+            text: view.result.updated != null ? "Последняя успешная сверка · " + Theme.observationTime(new Date(view.result.updated*1000)) : "" }
     }
     RowLayout {
         visible: view.working || (!!view.stageText && !!view.result.error)
@@ -115,37 +168,40 @@ Card {
                       ].filter(Boolean).join(" · ") }
             Txt { objectName: "indexRate"; Layout.fillWidth: true; strong: true; size: 14
                 visible: view.working; text: view.rate(view.result.entries_per_second) }
+            Txt { objectName: "indexQueue"; Layout.fillWidth: true; size: 13; color: Theme.muted
+                visible: view.working && !!view.result.work
+                text: view.result.work ? "Каталогов в очереди: "
+                    + view.number(view.result.work.pending_deep + view.result.work.pending_shallow)
+                    + " · сверка прежних записей: " + view.number(view.result.work.sweeps_pending) : "" }
         }
-    }
-    Notice {
-        objectName: "indexDiagnosis"
-        visible: !!view.issueText || !!view.result.skipped || !!view.result.withheld_paths
-        Layout.fillWidth: true; warning: true
-        message: [view.issueText,
-                  view.result.skipped ? "Недоступных каталогов: " + view.number(view.result.skipped) : "",
-                  view.result.withheld_paths ? "Строк исключено из рейтингов после проверки доступа: " + view.number(view.result.withheld_paths) : ""
-                 ].filter(Boolean).join("  ")
     }
     Txt { Layout.fillWidth: true; visible: !!view.result.rebuilt_after_damage; color: Theme.amber
         text: "Повреждённая копия сохранена. System восстанавливает индекс." }
+    Txt { objectName: "indexCoverage"; Layout.fillWidth: true; strong: true
+        text: view.coverageText; color: view.complete && view.hasTotals ? Theme.green : Theme.muted }
     GridLayout {
-        Layout.fillWidth: true; columns: width < 505 ? 1 : 3
+        visible: view.hasTotals || view.sampleOnly
+        Layout.fillWidth: true; columns: width < 505 ? 1 : view.sampleOnly ? 2 : 3
         columnSpacing: 8; rowSpacing: 6; uniformCellWidths: true
         SummaryCard { objectName: "indexAreaSize"; Layout.fillWidth: true; Layout.fillHeight: true
-            glyph: "hard-drives"; ink: Theme.blue; title: "Размер области"
-            value: view.result.logical_bytes != null ? view.bytes(view.logicalBytes) : "—" }
+            glyph: "hard-drives"; ink: Theme.blue
+            title: view.sampleOnly ? "Объём выборки" : view.complete ? "Размер области" : "Учтённый объём"
+            value: view.bytes(view.sampleOnly ? view.sample.logical_bytes : view.result.logical_bytes) }
         SummaryCard { objectName: "indexFiles"; Layout.fillWidth: true; Layout.fillHeight: true
-            glyph: "file-text"; ink: Theme.green; title: "Файлов"
-            value: view.result.file_count != null ? view.number(view.result.file_count) : "—" }
+            glyph: "file-text"; ink: Theme.green
+            title: view.sampleOnly ? "Проверено файлов" : "Файлов"
+            value: view.sampleOnly ? view.number(view.sample.verified_files)
+                : view.result.file_count != null ? view.number(view.result.file_count) : "—" }
         SummaryCard { objectName: "indexFolders"; Layout.fillWidth: true; Layout.fillHeight: true
+            visible: !view.sampleOnly
             glyph: "folder"; ink: Theme.amber; title: "Каталогов"
-            value: view.measured ? view.number(view.result.directory_count) : "—" }
+            value: view.result.directory_count != null ? view.number(view.result.directory_count) : "—" }
     }
 
-    SectionTitle { visible: view.hasAnalytics; Layout.fillWidth: true; title: "По категориям"; glyph: "squares-four" }
+    SectionTitle { visible: view.detailed; Layout.fillWidth: true; title: "По категориям"; glyph: "squares-four" }
     Row {
         id: segments
-        visible: view.hasAnalytics && view.logicalBytes > 0
+        visible: view.detailed && view.logicalBytes > 0
         Layout.fillWidth: true; Layout.preferredHeight: 10
         Repeater {
             model: view.categories
@@ -157,6 +213,7 @@ Card {
         }
     }
     GridLayout {
+        visible: view.detailed
         Layout.fillWidth: true; columns: width < 520 ? 1 : width < 900 ? 2 : 3
         columnSpacing: 22; rowSpacing: 7; uniformCellWidths: true
         Repeater {
@@ -171,7 +228,7 @@ Card {
             }
         }
     }
-    Txt { visible: view.hasAnalytics && view.measured && !view.categories.length; Layout.fillWidth: true
+    Txt { visible: view.detailed && view.result.file_count === 0; Layout.fillWidth: true
         color: Theme.muted; text: "В доступной части области файлов пока нет." }
 
     component Ranking: ColumnLayout {
@@ -180,17 +237,21 @@ Card {
         required property string symbol
         required property color accent
         required property var entries
+        property bool expanded: false
+        Connections { target: view; function onSelectionChanged() { ranking.expanded = false } }
         Layout.fillWidth: true; Layout.alignment: Qt.AlignTop; spacing: 9
         SectionTitle { Layout.fillWidth: true; title: ranking.heading; glyph: ranking.symbol; ink: ranking.accent; titleSize: 17 }
         Repeater {
-            model: ranking.entries.slice(0,6)
+            model: ranking.expanded ? ranking.entries : ranking.entries.slice(0,6)
             ColumnLayout {
                 required property var modelData
                 Layout.fillWidth: true; spacing: 3
                 RowLayout {
                     Layout.fillWidth: true
                     Txt { Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.preferredWidth: 1
-                        text: modelData.path; size: 14; maximumLineCount: 1; wrapMode: Text.NoWrap; elide: Text.ElideMiddle
+                        objectName: ranking.objectName + "Name"
+                        text: view.sampleRanks && modelData.path === "." ? "Файлы в корне" : modelData.path
+                        size: 14; maximumLineCount: 1; wrapMode: Text.NoWrap; elide: Text.ElideMiddle
                         HoverHandler { id: hover }
                         ToolTip.visible: hover.hovered && truncated; ToolTip.text: text; ToolTip.delay: 450 }
                     Txt { text: view.bytes(modelData.bytes); size: 13; strong: true }
@@ -200,24 +261,61 @@ Card {
             }
         }
         Txt { visible: !ranking.entries.length; text: "Нет данных для сравнения"; size: 13; color: Theme.muted }
+        MarvinButton { objectName: ranking.objectName + "More"; visible: ranking.entries.length > 6
+            variant: "link"; text: ranking.expanded ? "Свернуть список" : "Ещё " + (ranking.entries.length - 6)
+            glyph: ranking.expanded ? "caret-down" : "caret-right"; onClicked: ranking.expanded = !ranking.expanded }
     }
+    Txt { objectName: "indexSampleCoverage"; visible: view.sampleRanks; Layout.fillWidth: true
+        size: 14; color: Theme.muted
+        text: !view.sampleRanks ? "" : (view.sampleOnly ? "Размеры каталогов ниже относятся к выборке."
+            : "Проверено файлов: " + view.number(view.sample.verified_files)
+                + " (" + view.bytes(view.sample.logical_bytes) + "). Размеры каталогов ниже относятся к выборке.")
+            + (view.moreVerifiedFiles.length ? " Список файлов дополнен проверенными записями индекса." : "") }
     GridLayout {
-        visible: view.hasAnalytics; Layout.fillWidth: true; columns: width < 600 ? 1 : 2
+        visible: view.detailed || view.rankedFiles.length > 0 || view.rankedFolders.length > 0
+        Layout.fillWidth: true; columns: width < 600 ? 1 : 2
         uniformCellWidths: true; columnSpacing: 24; rowSpacing: 12
-        Ranking { heading: "Крупнейшие каталоги"; symbol: "folder-open"; accent: Theme.amber; entries: view.result.folders || [] }
-        Ranking { heading: "Крупнейшие файлы"; symbol: "file-text"; accent: Theme.blue; entries: view.result.files || [] }
+        Ranking { objectName: "indexFolderRanking"; visible: view.detailed || entries.length > 0
+            heading: view.sampleRanks ? "Каталоги выборки" : view.complete ? "Крупнейшие каталоги" : "Крупные учтённые каталоги"
+            symbol: "folder-open"; accent: Theme.amber; entries: view.rankedFolders }
+        Ranking { objectName: "indexFileRanking"; visible: view.detailed || entries.length > 0
+            heading: view.complete ? "Крупнейшие файлы" : "Крупные проверенные файлы"
+            symbol: "file-text"; accent: Theme.blue; entries: view.rankedFiles }
     }
+    Notice {
+        objectName: "indexDiagnosis"
+        visible: !!view.issueText || !!view.result.skipped || !!view.result.withheld_paths
+        Layout.fillWidth: true; warning: true
+        message: [view.issueText,
+                  view.result.skipped ? "Недоступных каталогов: " + view.number(view.result.skipped) : "",
+                  view.result.withheld_paths ? "Строк исключено из рейтингов после проверки доступа: " + view.number(view.result.withheld_paths) : ""
+                 ].filter(Boolean).join("  ")
+    }
+    Txt { objectName: "indexFastStatus"; visible: !!view.fastStatus && !(view.paused && view.acceleration?.state === "available"); Layout.fillWidth: true
+        size: 14; color: Theme.muted; text: view.fastStatus }
     Flow {
         Layout.fillWidth: true; Layout.preferredHeight: childrenRect.height; spacing: 7
+        MarvinButton { objectName: "indexAccelerate"; text: "Ускоренная сводка NTFS"; glyph: "shield-check"
+            visible: view.canAccelerate; enabled: !!view.selection && !view.ticket
+            hint: "Прочитать метаданные для выбранной области после локального подтверждения Windows"
+            onClicked: view.fetch("accelerate") }
         MarvinButton { text: "Сверить индекс"; glyph: "arrows-clockwise"; enabled: !!view.selection && !view.ticket && !view.paused && !view.working; onClicked: view.fetch("reconcile")
             hint: "Проверить изменения в выбранной области" }
         MarvinButton { objectName: "indexPause"; text: view.paused ? "Продолжить" : "Пауза"; enabled: !!view.selection && !view.ticket; onClicked: view.fetch(view.paused ? "resume" : "pause") }
         MarvinButton { visible: view.working; enabled: !view.ticket; text: "Отменить"; onClicked: view.fetch("cancel") }
     }
     Disclosure {
-        Layout.fillWidth: true; title: "Сведения об индексе"
-        Txt { Layout.fillWidth: true; color: Theme.muted
+        objectName: "indexDetails"; Layout.fillWidth: true; title: "Сведения об индексе"
+        Txt { objectName: "indexChangeSource"; Layout.fillWidth: true; color: Theme.muted
             text: ({"usn":"NTFS · журнал изменений","directory_changes":"Уведомления Windows · сверка после перезапуска","reconcile":"Периодическая сверка каталогов"})[view.result.mechanism] || "Источник уточняется" }
+        Repeater {
+            model: view.timings
+            Pair { required property var modelData; objectName: "indexTime-" + index
+                required property int index
+                Layout.fillWidth: true; label: modelData.label
+                value: modelData.value > 0 && modelData.value < 0.01 ? "< 0,01 с"
+                    : modelData.value.toLocaleString(Qt.locale("ru_RU"), "f", 2) + " с" }
+        }
         Txt { visible: !!view.result.physical; Layout.fillWidth: true; color: Theme.muted
             text: "Выделено на диске: "+view.bytes(view.result.physical?.bytes) +
                 (view.result.physical?.unknown ? " · без измерения для "+view.result.physical.unknown+" файлов" : "") }
@@ -225,18 +323,19 @@ Card {
             text: "Размер области суммирует логические размеры файлов. Защищённые каталоги и точки повторной обработки исключены." }
     }
     Disclosure {
-        visible: view.hasAnalytics; Layout.fillWidth: true; title: "Временные файлы"
+        visible: view.detailed || (view.hasAnalytics && !!view.result.temporary_files?.length); Layout.fillWidth: true; title: "Временные файлы"
         id: temporary
         readonly property var summary: (view.result.categories || []).find(c => c.category === "Временные файлы")
         Txt { Layout.fillWidth:true; color:Theme.muted
-            text: temporary.summary ? temporary.summary.count+" файлов · "+view.bytes(temporary.summary.bytes) : "В доступной части индекса подходящих файлов пока нет" }
+            text: temporary.summary ? temporary.summary.count+" файлов · "+view.bytes(temporary.summary.bytes)
+                : view.result.temporary_files?.length ? "Файлы с подтверждённым доступом" : "В доступной части индекса подходящих файлов пока нет" }
         Repeater { model: view.result.temporary_files || []
             Pair { required property var modelData; Layout.fillWidth:true; label:modelData.path; value:view.bytes(modelData.bytes) } }
         Txt { Layout.fillWidth:true; color:Theme.muted; size:13
             text: "Учитываются поддерживаемые временные файлы и дампы старше семи суток. Очистка требует отдельного плана." }
     }
     Disclosure {
-        visible: view.hasAnalytics; Layout.fillWidth:true; title:"Динамика занятого места"
+        visible: view.detailed; Layout.fillWidth:true; title:"Динамика занятого места"
         Choice { model:["24 часа","7 дней","30 дней"]; onActivated:index=>{view.range=[24,168,720][index];view.fetch("read")} }
         Repeater { model:(view.result.growth || []).slice(0,6)
             Pair { required property var modelData; Layout.fillWidth:true; label:modelData.path; value:"+"+view.bytes(modelData.bytes) } }

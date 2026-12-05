@@ -6,6 +6,8 @@ from pydantic import Field
 
 from marvin.core.config import Model
 
+from .index_acceleration_status import IndexAccelerationStatus
+
 
 class RankedDirectory(Model):
     path: str
@@ -14,6 +16,21 @@ class RankedDirectory(Model):
 
 class RankedPath(RankedDirectory):
     allocated: int | None = None
+
+
+class VerifiedSize(Model):
+    path: str = Field(description="Scope-relative file name or first-level folder name.")
+    bytes: int = Field(ge=0, description="Verified logical length, or a sum over verified names in this group.")
+
+
+class PreliminaryReport(Model):
+    """Independently authorized files from a bounded candidate sample, counted per name."""
+
+    coverage: Literal["verified_sample"] = "verified_sample"
+    verified_files: int = Field(ge=1, le=32, description="Number of accessible file names with a matching live identity and observed logical size.")
+    logical_bytes: int = Field(ge=0, description="Sum of live logical bytes of those file names. This sample can cover only part of the scope.")
+    folders: list[VerifiedSize] = Field(max_length=32, description="Disjoint first-level folders ranked by the sum of verified sample bytes. A dot groups files directly under the scope.")
+    files: list[VerifiedSize] = Field(max_length=10, description="Up to ten largest verified files in the sample, ordered by current logical bytes.")
 
 
 class Category(Model):
@@ -25,6 +42,13 @@ class Category(Model):
 class Space(Model):
     bytes: int
     unknown: int
+
+
+class VolumeSpace(Model):
+    """Windows volume occupancy measured independently of indexed file names."""
+    used: int = Field(ge=0, description="Used bytes reported for the selected whole Windows volume.")
+    free: int = Field(ge=0, description="Free bytes reported by Windows for the current user.")
+    total: int = Field(ge=0, description="Total bytes reported by Windows for this volume.")
 
 
 class Hour(Model):
@@ -78,6 +102,9 @@ class IndexAnalytics(Model):
     directory_count: int | None = Field(None, ge=0, description="Unique indexed directory names below the selected root.")
     logical_bytes: int | None = Field(None, ge=0, description="Logical length in bytes, counted per file name.")
     withheld_paths: int = Field(0, ge=0, description="Ranking rows suppressed because metadata access could not be confirmed at read time.")
+    acceleration: IndexAccelerationStatus | None = Field(None, description="Availability and timings of the explicitly requested NTFS accelerator for this authorized volume.")
+    preliminary: PreliminaryReport | None = Field(None, description="Bounded read-time sample while indexing or partial. Null when no authorized sample is available.")
+    volume_space: VolumeSpace | None = Field(None, description="Current whole-volume occupancy in bytes. Requires both metadata and inventory grants. Null for directory scopes.")
     physical: Space | None = None
     categories: list[Category] = Field(default_factory=list)
     folders: list[RankedDirectory] = Field(default_factory=list)
