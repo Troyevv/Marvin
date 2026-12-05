@@ -211,13 +211,14 @@ def settings(profile_name, output, profile, restart=False):
         trace.append({"checkpoint": name, **state()})
 
     def reserve(modifiers, key, expected=True):
-        marker = profile / f"reservation-{len(owners)}.json"
+        marker = profile / f"reservation-{os.getpid()}-{len(owners)}.json"
         diagnostic("reservation.launch", modifiers=modifiers, key=key, expected=expected)
         process = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "reserve",
                                     str(modifiers), str(key), str(marker), str(output)])
         owners.append((process, marker))
         wait(marker.exists, 10)
         result = json.loads(marker.read_text(encoding="utf-8"))
+        assert result["pid"] == process.pid, ("Reservation marker belongs to another process", result["pid"], process.pid)
         diagnostic("reservation.observed", **result)
         trace.append({"reservation": result, "modifiers": modifiers, "key": key})
         assert result["registered"] == expected, result
