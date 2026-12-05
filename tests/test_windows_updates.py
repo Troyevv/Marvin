@@ -21,6 +21,37 @@ from marvin.updates import feed, service
 from marvin.updates.transaction import duplicate_profile, migrate
 
 
+class InstalledCycleHarness(unittest.TestCase):
+    def test_offline_request_contains_only_id_and_waits_for_exact_rule_state(self):
+        import runpy
+        cycle = runpy.run_path(str(Path(__file__).resolve().parents[1] / "packaging/update-cycle.py"))
+        request = cycle["firewall"]
+        packages = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        control = packages / "control"
+        control.mkdir()
+        receipt = packages / "firewall-state"
+        signal = control / "firewall-transaction"
+        ident = "ab" * 16
+        transitions = []
+
+        def apply(_, ready, timeout):
+            self.assertFalse(ready(), "accepted stale acknowledgement")
+            desired = signal.read_text() if signal.exists() else "off"
+            transitions.append(desired)
+            receipt.write_text(desired)
+            self.assertTrue(ready())
+
+        receipt.write_text("off")
+        transaction = packages / "ordinary-user" / "updates" / ident
+        with patch.dict(os.environ, MARVIN_QA_RELEASES=str(packages)), patch.dict(request.__globals__, wait=apply):
+            request(transaction)
+            request(transaction, remove=True)
+            with self.assertRaises(ValueError):
+                request(packages / "not-a-transaction")
+        self.assertEqual(transitions, [ident, "off"])
+        self.assertFalse(signal.exists())
+
+
 class UpdateSchedule(unittest.IsolatedAsyncioTestCase):
     async def test_manual_check_sets_next_automatic_deadline(self):
         with patch.object(service.tx, "installed", return_value=False):

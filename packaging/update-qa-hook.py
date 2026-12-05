@@ -12,7 +12,7 @@ def attach():
     from marvin.ui.panel import RuntimePanel
     from PySide6.QtCore import QPointF, QTimer
 
-    lab = Path(os.environ["MARVIN_QA_RELEASES"])
+    lab = Path(os.environ["MARVIN_QA_RELEASES"]) / "control"
     evidence = Path(os.environ["MARVIN_QA_EVIDENCE"])
     class Body(httpx.SyncByteStream):
         def __init__(self, path):
@@ -28,11 +28,11 @@ def attach():
             raise httpx.ConnectError("offline recovery test", request=request)
         if request.url.host == "api.github.com":
             version = (lab / "offer").read_text()
-            files = (lab / version).iterdir()
+            files = (lab.parent / version).iterdir()
             return httpx.Response(200, json=[dict(draft=False, prerelease="-preview." in version, tag_name=version,
                                                    assets=[dict(name=p.name) for p in files])])
         tag, name = request.url.path.split("/")[-2:]
-        return httpx.Response(200, stream=Body(lab / tag / name))
+        return httpx.Response(200, stream=Body(lab.parent / tag / name))
     service.client = lambda: httpx.Client(transport=httpx.MockTransport(fixture))
     def visible(item, name):
         if item.objectName() == name and item.isVisible():
@@ -223,7 +223,7 @@ if os.environ.get("MARVIN_QA_RELEASES") and "marvinapp" in str(sys.executable).l
 
 def instrument_worker(namespace):
     """Test-only synchronization at the real NTFS rename and rollback boundaries."""
-    lab = Path(os.environ["MARVIN_QA_RELEASES"])
+    lab = Path(os.environ["MARVIN_QA_RELEASES"]) / "control"
     original_move = namespace["move"]
     original_rollback = namespace["rollback"]
 

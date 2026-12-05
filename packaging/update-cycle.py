@@ -144,15 +144,52 @@ def launch_during_profile_switch(lab, port):
 
 
 def firewall(transaction, *, remove=False):
-    command = ["pwsh", "-NoProfile", "-NonInteractive", "-File", str(Path("packaging/update-offline.ps1").resolve()),
-               "-Transaction", str(transaction)]
-    subprocess.run(command + (["-Remove"] if remove else []), check=True, timeout=90)
+    # The ordinary owner can request only its current transaction. The privileged
+    # harness derives program paths from the disposable account's OS profile.
+    import uuid
+    transaction = Path(transaction)
+    ident = transaction.name
+    assert uuid.UUID(hex=ident).hex == ident
+    packages = Path(os.environ["MARVIN_QA_RELEASES"])
+    signal = packages / "control" / "firewall-transaction"
+    if remove:
+        signal.unlink(missing_ok=True)
+    else:
+        temp = signal.with_suffix(".tmp")
+        temp.write_text(ident, encoding="ascii")
+        temp.replace(signal)
+    expected = "off" if remove else ident
+    def applied():
+        try:
+            return (packages / "firewall-state").read_text(encoding="ascii").strip() == expected
+        except PermissionError:
+            return False
+    wait("scoped recovery firewall " + ("off" if remove else "on"), applied, 90)
+
+
+def ordinary_owner(pid):
+    import win32api
+    import win32con
+    import win32security
+    process = win32api.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    try:
+        token = win32security.OpenProcessToken(process, win32con.TOKEN_QUERY)
+        try:
+            user = win32security.GetTokenInformation(token, win32security.TokenUser)[0]
+            label = win32security.GetTokenInformation(token, win32security.TokenIntegrityLevel)[0]
+            integrity = label.GetSubAuthority(label.GetSubAuthorityCount() - 1)
+            elevated = win32security.GetTokenInformation(token, win32security.TokenElevation)
+            assert not elevated and integrity < 0x3000, "installed acceptance requires an ordinary Windows token"
+            return win32security.ConvertSidToStringSid(user)
+        finally:
+            token.Close()
+    finally:
+        process.Close()
 
 
 def block_recovery_network(lab, txn):
     # Leave the Actions agent connected while enforcing offline recovery for
     # both native engines and the old/new interpreters, including the shortcut.
-    (lab / "firewall-transaction").write_text(str(txn), encoding="utf-8")
     firewall(txn)
     address = socket.gethostbyname("api.github.com")
     check = ("import socket,sys\ntry: socket.create_connection((sys.argv[1],443),3).close()"
@@ -186,12 +223,17 @@ def interrupt_and_recover(lab):
 
 def main():
     app = QCoreApplication([])
-    lab = Path(os.environ["MARVIN_QA_RELEASES"])
+    from win32com.shell import shell, shellcon
+    owner = ordinary_owner(os.getpid())
+    known_local = Path(shell.SHGetFolderPath(0, shellcon.CSIDL_LOCAL_APPDATA, None, 0))
+    assert tx.ROOT == known_local / "MarvinApp" and tx.DATA == known_local / "Marvin", "wrong per-user update profile"
+    packages = Path(os.environ["MARVIN_QA_RELEASES"])
+    lab = packages / "control"
     evidence = Path(os.environ["MARVIN_QA_EVIDENCE"])
     initial_version, stable, broken, interrupted, final = ("v0.1.0-preview.31", "v0.1.0", "v0.1.1-preview.1", "v0.1.1-preview.2", "v0.1.2")
     if tx.ROOT.exists() or tx.DATA.exists():
         raise RuntimeError("QA requires a clean Windows user account")
-    setup, = (lab / initial_version).glob("*-Setup.exe")
+    setup, = (packages / initial_version).glob("*-Setup.exe")
     (lab / "offer").write_text(initial_version)
     subprocess.run([str(setup), "--silent"], check=True, timeout=180)
     with socket.socket() as sock:
@@ -202,6 +244,7 @@ def main():
     clean = subprocess.Popen([str(tx.CURRENT / "Marvin.exe"), "--port", str(port)])
     try:
         fresh = wait("first installed welcome", lambda: ipc.request(tx.PROFILE, "status"))
+        assert ordinary_owner(fresh["pid"]) == owner, "installed welcome belongs to another Windows account"
         assert fresh["onboarding"]["installed"] and fresh["onboarding"]["mode"] == "new"
         assert fresh["updates"]["enabled"]
         (lab / "panel-action").write_text("finish-local")
@@ -280,18 +323,17 @@ def main():
             expected = stable if should_fail else candidate
             if os.environ.get("MARVIN_QA_PREPARING_FIXTURES") == "1":
                 def signed_fixture_ready():
-                    failure = lab / "fixtures-failed.txt"
+                    failure = packages / "fixtures-failed.txt"
                     if failure.exists():
                         raise ChildProcessError(f"Fixture build failed: {failure.read_text(encoding='utf-8-sig')}")
-                    return (lab / (candidate + ".ready")).is_file()
+                    return (packages / (candidate + ".ready")).is_file()
                 wait("signed QA package " + candidate, signed_fixture_ready)
-            checksum = tx.read(lab / candidate / "marvin-update.json")["sha256"]
+            checksum = tx.read(packages / candidate / "marvin-update.json")["sha256"]
             (lab / "offer").write_text(candidate)
             control = lab / "panel-action"
             marker = lab / "firewall-transaction"
             if marker.exists():
                 firewall(marker.read_text(encoding="utf-8"), remove=True)
-                marker.unlink()
                 (lab / "offline").unlink()
             if candidate == stable:
                 control.write_text("autostart")
@@ -318,7 +360,9 @@ def main():
                 # The next generation must retain a real populated System index through snapshot and rollback.
                 permitted = lab / "permitted-index"
                 permitted.mkdir()
-                shutil.copyfile(lab / candidate / "marvin-update.json", permitted / "release.json")
+                shutil.copyfile(packages / candidate / "marvin-update.json", permitted / "release.json")
+                assert ordinary_owner(status()["pid"]) == owner, "installed System did not inherit its ordinary owner"
+                print("Installed System and update owner have the same ordinary token identity", flush=True)
                 control.write_text("index-release-files")
                 index_path = tx.PROFILE / "file-index.sqlite"
                 def populated_index():
@@ -329,7 +373,20 @@ def main():
                             return db.execute("SELECT scope,bytes FROM nodes WHERE path='release.json'").fetchone()
                         except sql.OperationalError:
                             return False
-                observed = wait("permitted release indexed by installed System", populated_index)
+                try:
+                    observed = wait("permitted release indexed by installed System", populated_index)
+                except RuntimeError:
+                    flags = {"action_pending": control.exists(), "database_present": index_path.is_file()}
+                    if flags["database_present"]:
+                        with closing(sql.connect(index_path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+                            try:
+                                flags["roots"] = db.execute(
+                                    "SELECT state, stage, reason, paused FROM roots LIMIT 3"
+                                ).fetchall()
+                            except sql.DatabaseError as exc:
+                                flags["database_code"] = getattr(exc, "sqlite_errorcode", None)
+                    print("Installed index status", json.dumps(flags), flush=True)
+                    raise
                 assert observed[1] == (permitted / "release.json").stat().st_size
             control.write_text("confirm")
             wait("local consent", lambda: not control.exists(), 40)
