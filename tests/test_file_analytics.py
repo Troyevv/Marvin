@@ -242,6 +242,68 @@ class FileAnalyticsTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "permission_denied"):
             self.analysis.completion_receipt(identifier)
 
+    async def test_native_completion_time_is_published_before_core_callback_and_never_retimed(self):
+        class FrozenElapsedSnapshot(RunningSnapshot):
+            def status(self):
+                value = super().status()
+                if self.state == "completed":
+                    value.update(elapsed_ns=2_000_000_000, traversal_ns=2_000_000_000)
+                return value
+
+        for first_reader in ("report", "completion_receipt"):
+            with self.subTest(first_reader=first_reader):
+                self.next_types.append(FrozenElapsedSnapshot)
+                identifier = await self.analysis.submit(".", first_reader, self.selection, force=True)
+                waiting, resume, callback_entered, callback_release = (asyncio.Event() for _ in range(4))
+                callbacks = []
+
+                async def hold_provider():
+                    waiting.set()
+                    await resume.wait()
+
+                async def hold_callback(request, receipt):
+                    callbacks.append((request, receipt))
+                    callback_entered.set()
+                    await callback_release.wait()
+
+                self.analysis.completed_callback = hold_callback
+                clock = [time.time() + 500]  # Native open is later than the queued request.
+                with patch("marvin.system.file_analytics.time", SimpleNamespace(
+                    time=lambda: clock[0], monotonic=time.monotonic
+                )), patch.object(self.analysis.changed, "wait", hold_provider):
+                    running = asyncio.create_task(self.run_one())
+                    try:
+                        await asyncio.wait_for(waiting.wait(), 3)
+                        snapshot = self.snapshot(identifier)
+                        self.assertEqual(snapshot.created, clock[0])
+                        self.assertIsNone(self.analysis.report(identifier)["completed_at"])
+                        self.assertIsNone(self.analysis.completion_receipt(identifier))
+                        snapshot.native.state = "completed"
+                        expected = snapshot.created + 2
+                        clock[0] += 3600  # A late first read is not the source completion time.
+                        first = getattr(self.analysis, first_reader)(identifier)
+                        self.assertEqual((first["state"], first["completed_at"]), ("completed", expected))
+                        self.assertEqual(self.job(identifier)["state"], "running")
+                        for advance in (60, 3600):
+                            clock[0] += advance
+                            self.assertEqual(self.files.find(identifier)["completed_at"], expected)
+                            self.assertEqual(self.analysis.completion_receipt(identifier)["completed_at"], expected)
+                        resume.set()
+                        await asyncio.wait_for(callback_entered.wait(), 3)
+                        self.assertEqual(self.job(identifier)["state"], "running")
+                        self.assertEqual(callbacks[0][0], identifier)
+                        self.assertEqual(callbacks[0][1]["completed_at"], expected)
+                        clock[0] += 3600
+                        self.assertEqual(self.analysis.report(identifier)["completed_at"], expected)
+                        callback_release.set()
+                        await asyncio.wait_for(running, 3)
+                        self.assertEqual(self.job(identifier)["state"], "succeeded")
+                        self.assertEqual(self.analysis.completion_receipt(identifier)["completed_at"], expected)
+                    finally:
+                        resume.set()
+                        callback_release.set()
+                        await asyncio.wait_for(running, 3)
+
     async def test_cancel_during_native_open_joins_and_closes_the_unpublished_session(self):
         entered, release = threading.Event(), threading.Event()
         original = self.analysis.native_factory

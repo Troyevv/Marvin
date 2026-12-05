@@ -309,11 +309,11 @@ class FileAnalytics:
             guard = factory(self.scope, request["selection"], directory=request["directory"],
                             invalidate=invalidate, authorize=authority)
             try:
-                created = time.time()
                 started = time.monotonic()
                 if guard.check()["visibility"] == "unverified":
                     raise ValueError("snapshot_visibility_unavailable")
                 requested = request["admission"] == "immediate"
+                created = time.time()
                 native = self.native_factory(self.scope, request["selection"], directory=request["directory"],
                                              workers=min(4, os.cpu_count() or 2),
                                              memory_limit_bytes=budget, requested=requested)
@@ -333,6 +333,16 @@ class FileAnalytics:
                     raise ValueError("unsupported") from exc
                 raise
 
+    def _status(self, snapshot):
+        status = snapshot.native.status()
+        if status["state"] in TERMINAL:
+            with self.lock:
+                if snapshot.completed is None:
+                    # Native elapsed freezes at termination. Use the native-open
+                    # wall anchor, never the time of a late read or Core callback.
+                    snapshot.completed = snapshot.created + status["elapsed_ns"] / 1e9
+        return status
+
     async def execute(self, identifier, plan, progress):
         request = plan[0]
         snapshot = None
@@ -351,7 +361,7 @@ class FileAnalytics:
             while True:
                 self.changed.clear()
                 self.authorize(request, work=True)
-                status = await asyncio.to_thread(snapshot.native.status)
+                status = await asyncio.to_thread(self._status, snapshot)
                 visibility = await asyncio.to_thread(snapshot.guard.check)
                 if visibility["visibility"] == "unverified" and visibility["reason"] != "namespace_pending":
                     raise ValueError("snapshot_visibility_unavailable")
@@ -376,8 +386,6 @@ class FileAnalytics:
                     await asyncio.to_thread(snapshot.native.resume)
                 with suppress(TimeoutError):
                     await asyncio.wait_for(self.changed.wait(), .25)
-            if snapshot.completed is None:
-                snapshot.completed = time.time()
             if status["state"] == "cancelled" and not snapshot.stop_reason:
                 raise asyncio.CancelledError()
             if status["state"] == "failed":
@@ -427,7 +435,7 @@ class FileAnalytics:
         request, plan = self._request(identifier, selection)
         with self.lock:
             snapshot = self.snapshots.get(self.requests.get(identifier))
-            state = snapshot.native.status()["state"] if snapshot else request["state"]
+            state = self._status(snapshot)["state"] if snapshot else request["state"]
             reason = snapshot.stop_reason if snapshot else None
             if reason == "memory_pressure":
                 state = "resource_limit"
@@ -489,7 +497,7 @@ class FileAnalytics:
             requested_directory = canonical(directory) if directory is not None else plan["directory"]
             if not inside(requested_directory, plan["directory"]):
                 raise ValueError("permission_denied")
-            status = snapshot.native.status()
+            status = self._status(snapshot)
             result = dict(schema_version=3, request_id=identifier, snapshot_id=snapshot.identifier,
                           scope_id=plan["selection"], directory=requested_directory,
                           state="resource_limit" if snapshot.stop_reason == "memory_pressure" else status["state"], reason=snapshot.stop_reason, created_at=snapshot.created,

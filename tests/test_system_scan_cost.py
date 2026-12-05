@@ -5,17 +5,246 @@ checks full coverage, consumer reuse and absence of file-record persistence.
 """
 
 import asyncio
+from collections import deque
+from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
 import statistics
 import tempfile
+import threading
 import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
 import psutil
+
+
+class ReuseTrace:
+    """Bounded test-only observations; never add a status/check/poll call."""
+
+    LIMIT = 32
+
+    def __init__(self, analysis, enter):
+        from marvin.system.snapshot_visibility import SnapshotVisibility
+
+        self.analysis, self.enter = analysis, enter
+        self.lock = threading.RLock()
+        self.events, self.last, self.polls, self.guards = deque(maxlen=self.LIMIT), {}, {}, {}
+        self.natives = {}
+        self.count, self.phase = 0, "initial"
+        factory = analysis.guard_factory or SnapshotVisibility
+
+        def guard_factory(*args, **kwargs):
+            guard = factory(*args, **kwargs)
+            label = f"guard{len(self.guards) + 1}"
+            self.guards[id(guard)] = label
+            for name in ("security", "attributes", "data", "names"):
+                watch = getattr(guard, name)
+                if watch is not None:
+                    source = label + "." + name
+                    self.observe(watch, "poll", source,
+                                 lambda value, source=source, names=name == "names": self.poll(source, value, names))
+            self.observe(guard, "check", label + ".check",
+                         lambda value: self.record(label + ".check", dict(value), transition=True))
+            return guard
+
+        enter(patch.object(analysis, "guard_factory", guard_factory))
+        original_native_factory = analysis.native_factory
+
+        def native_factory(*args, **kwargs):
+            native = original_native_factory(*args, **kwargs)
+            label = f"native{len(self.natives) + 1}"
+            self.natives[id(native)] = label
+            self.observe(native, "status", label + ".status",
+                         lambda value: self.record(label + ".status",
+                                                   {key: value[key] for key in ("state", "error", "revision", "entries")},
+                                                   transition=True))
+            return native
+
+        enter(patch.object(analysis, "native_factory", native_factory))
+        original_find = analysis._find
+
+        def find(request):
+            result = original_find(request)
+            access = analysis.module.probe.access
+            with access.lock:
+                metadata_epoch = access.changed_at["system_file_metadata"].value
+            candidates = [dict(snapshot_id=s.identifier, selection=s.selection, epoch=s.epoch,
+                               guard=self.guards.get(id(s.guard)), native=self.natives.get(id(s.native)),
+                               native_observed=self.last.get(self.natives.get(id(s.native), "") + ".status"),
+                               native_error=self.last.get(self.natives.get(id(s.native), "") + ".status.error"),
+                               guard_observed=self.last.get(self.guards.get(id(s.guard), "") + ".check"),
+                               completed=s.completed is not None)
+                          for s in analysis.snapshots.values()]
+            self.record("find", dict(request={key: request[key] for key in
+                                              ("selection", "epoch", "admission", "local", "force", "origin")},
+                                     metadata_epoch=metadata_epoch, candidates=candidates,
+                                     selected=result.identifier if result else None))
+            return result
+
+        enter(patch.object(analysis, "_find", find))
+
+    def observe(self, owner, method, source, note):
+        original = getattr(owner, method)
+
+        def observed(*args, **kwargs):
+            try:
+                value = original(*args, **kwargs)
+            except Exception as exc:
+                with self.lock:
+                    self.last.pop(source, None)
+                self.record(source + ".error", dict(kind=type(exc).__name__, errno=getattr(exc, "errno", None),
+                                                    winerror=getattr(exc, "winerror", None)), transition=True)
+                raise
+            with self.lock:
+                self.last.pop(source + ".error", None)
+            note(value)
+            return value
+
+        self.enter(patch.object(owner, method, observed))
+
+    def record(self, source, value, *, transition=False):
+        with self.lock:
+            if transition and self.last.get(source) == value:
+                return
+            self.last[source] = value
+            self.count += 1
+            self.events.append(dict(sequence=self.count, phase=self.phase, source=source, value=value))
+
+    def poll(self, source, value, names):
+        with self.lock:
+            counts = self.polls.setdefault(source, dict(calls=0, positive_calls=0, notices=0))
+            counts["calls"] += 1
+            if value:
+                counts["positive_calls"] += 1
+                counts["notices"] += len(value) if names else 0
+                if counts["positive_calls"] == 1:
+                    self.record(source, dict(positive=True, notice_count=len(value) if names else None))
+
+    def evidence(self, original, scoped):
+        def report(value):
+            result = {key: value.get(key) for key in
+                      ("request_id", "snapshot_id", "state", "fresh", "visibility", "reason", "revision", "coverage")}
+            result["mode"] = (value.get("progress") or {}).get("mode")
+            return result
+
+        with self.analysis.lock:
+            retained = list(self.analysis.snapshots)
+            attached = {key: self.analysis.requests.get(value["request_id"])
+                        for key, value in (("original", original), ("scoped", scoped))}
+        with self.lock:
+            return dict(original=report(original), scoped=report(scoped), retained_snapshot_ids=retained,
+                        original_present=original["snapshot_id"] in retained, attached=attached,
+                        trace=list(self.events), omitted_events=max(0, self.count - self.LIMIT),
+                        last_find=self.last.get("find"),
+                        observed_polls={key: dict(value) for key, value in self.polls.items()})
+
+
+class ReuseDiagnostics(unittest.TestCase):
+    def fixture(self):
+        guard = SimpleNamespace(**{name: SimpleNamespace(poll=Mock(return_value=False))
+                                   for name in ("security", "attributes", "data", "names")})
+        guard.check = Mock(return_value=dict(fresh=True, visibility="verified", reason=None, change_generation=0))
+        native = SimpleNamespace(status=Mock(return_value=dict(state="completed", error=0, revision=3, entries=10)))
+        access = SimpleNamespace(lock=threading.RLock(), changed_at={"system_file_metadata": SimpleNamespace(value=7)})
+        analysis = SimpleNamespace(lock=threading.RLock(), guard_factory=Mock(return_value=guard), native_factory=Mock(return_value=native),
+                                   _find=Mock(return_value=None),
+                                   module=SimpleNamespace(probe=SimpleNamespace(access=access)), snapshots={}, requests={})
+        return analysis, guard
+
+    def test_records_existing_calls_without_polling_or_disclosing_names(self):
+        analysis, guard = self.fixture()
+        factory, check, names, security = analysis.guard_factory, guard.check, guard.names.poll, guard.security.poll
+        native_factory = analysis.native_factory
+        native, status = native_factory.return_value, native_factory.return_value.status
+        names.return_value = [(1, "do-not-log-this-name")]
+        snapshot = SimpleNamespace(identifier="snapshot", selection="scope", epoch=7, guard=guard, native=native, completed=1)
+        analysis.snapshots["snapshot"] = snapshot
+        analysis.requests["request"] = "snapshot"
+        analysis._find.return_value = snapshot
+        request = dict(selection="scope", epoch=7, admission="immediate", local=True, force=False, origin="mcp")
+        with ExitStack() as stack:
+            trace = ReuseTrace(analysis, stack.enter_context)
+            self.assertIs(analysis.guard_factory(), guard)
+            self.assertIs(analysis.native_factory(), native)
+            self.assertIs(native.status(), status.return_value)
+            self.assertIs(native.status(), status.return_value)
+            self.assertIs(guard.check(), check.return_value)
+            self.assertIs(guard.check(), check.return_value)
+            self.assertIs(guard.names.poll(), names.return_value)
+            self.assertIs(analysis._find(request), snapshot)
+            report = dict(request_id="request", snapshot_id="snapshot")
+            evidence = trace.evidence(report, report)
+            self.assertEqual(factory.call_count, 1)
+            self.assertEqual(native_factory.call_count, 1)
+            self.assertEqual(status.call_count, 2)
+            self.assertEqual(check.call_count, 2)
+            self.assertEqual(names.call_count, 1)
+            security.assert_not_called()
+            self.assertEqual(evidence["observed_polls"]["guard1.names"], dict(calls=1, positive_calls=1, notices=1))
+            self.assertEqual([event["source"] for event in evidence["trace"]],
+                             ["native1.status", "guard1.check", "guard1.names", "find"])
+            self.assertEqual(evidence["trace"][-1]["value"]["selected"], "snapshot")
+            self.assertTrue(evidence["original_present"])
+            self.assertNotIn("do-not-log-this-name", json.dumps(evidence))
+
+    def test_find_status_failures_are_observed_without_extra_reads(self):
+        from marvin.system.file_analytics import FileAnalytics
+
+        analysis, guard = self.fixture()
+        native, status = analysis.native_factory.return_value, analysis.native_factory.return_value.status
+        analysis.module.probe.access.generation = Mock(return_value=7)
+        analysis._find = FileAnalytics._find.__get__(analysis)
+        snapshot = SimpleNamespace(identifier="snapshot", selection="scope", epoch=7, directory=".",
+                                   guard=guard, native=native, completed=1)
+        analysis.snapshots["snapshot"] = snapshot
+        request = dict(directory="g1", selection="scope", epoch=7, admission="immediate", local=True, force=False, origin="mcp")
+        status.side_effect = [OSError(5, "do-not-log-this-path"),
+                              dict(state="failed", error=5, revision=3, entries=10),
+                              dict(state="completed", error=0, revision=3, entries=10)]
+        check = guard.check
+        with ExitStack() as stack:
+            trace = ReuseTrace(analysis, stack.enter_context)
+            analysis.guard_factory()
+            analysis.native_factory()
+            self.assertIsNone(analysis._find(request))
+            self.assertIsNone(analysis._find(request))
+            self.assertIs(analysis._find(request), snapshot)
+            self.assertEqual(status.call_count, 3)
+            self.assertEqual(check.call_count, 2)
+            events = list(trace.events)
+            self.assertEqual([event["value"]["state"] for event in events if event["source"] == "native1.status"],
+                             ["failed", "completed"])
+            self.assertEqual(events[0]["source"], "native1.status.error")
+            self.assertEqual(events[0]["value"]["errno"], 5)
+            findings = [event["value"] for event in events if event["source"] == "find"]
+            self.assertEqual(findings[0]["candidates"][0]["native_error"]["errno"], 5)
+            self.assertEqual(findings[1]["candidates"][0]["native_observed"]["state"], "failed")
+            self.assertIsNone(findings[2]["candidates"][0]["native_error"])
+            self.assertNotIn("do-not-log-this-path", json.dumps(events))
+
+    def test_trace_is_bounded_and_preserves_original_exceptions(self):
+        analysis, guard = self.fixture()
+        failure = OSError(5, "do-not-log-this-path")
+        check = guard.check
+        with ExitStack() as stack:
+            trace = ReuseTrace(analysis, stack.enter_context)
+            analysis.guard_factory()
+            for number in range(100):
+                check.return_value = dict(fresh=False, visibility="partial", reason=None, change_generation=number)
+                guard.check()
+            check.side_effect = failure
+            with self.assertRaises(OSError) as caught:
+                guard.check()
+            self.assertIs(caught.exception, failure)
+            self.assertEqual(check.call_count, 101)
+            evidence = trace.evidence(dict(request_id="request", snapshot_id="snapshot"),
+                                      dict(request_id="related", snapshot_id="other"))
+            self.assertEqual(len(evidence["trace"]), trace.LIMIT)
+            self.assertEqual(evidence["omitted_events"], 101 - trace.LIMIT)
+            self.assertNotIn("do-not-log-this-path", json.dumps(evidence))
 
 
 class ProbePauseBoundary(unittest.TestCase):
@@ -124,6 +353,7 @@ class ScanCost(unittest.IsolatedAsyncioTestCase):
                         logical += size
             fixture = ServiceFixture(root, Path(profile))
             try:
+                reuse_trace = ReuseTrace(fixture.files.analysis, self.enterContext)
                 before = counters()
                 started = time.perf_counter()
                 identifier = await fixture.start()
@@ -152,8 +382,10 @@ class ScanCost(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(report["progress"]["mode"], "requested")
 
                 # Both related requests attach to the same completed native tree.
+                reuse_trace.phase = "related"
                 related = await fixture.start("g1", "related")
                 scoped = await fixture.complete(related)
+                print("FILE_ANALYSIS_REUSE " + json.dumps(reuse_trace.evidence(report, scoped), separators=(",", ":")), flush=True)
                 self.assertEqual(scoped["snapshot_id"], report["snapshot_id"])
                 self.assertEqual(scoped["summary"]["file_count"], files // 4)
                 original = fixture.files.analysis.snapshots[report["snapshot_id"]].native.status()

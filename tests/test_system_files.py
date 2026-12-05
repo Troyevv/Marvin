@@ -194,8 +194,9 @@ class FileTests(unittest.IsolatedAsyncioTestCase):
 
         result = subprocess.run(
             [sys.executable, str(Path(__file__).with_name("system_scan_panel.py"))],
-            env=os.environ | {"QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
-            capture_output=True, text=True, timeout=40,
+            env=os.environ | {"QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software",
+                              "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"},
+            capture_output=True, encoding="utf-8", timeout=40,
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
