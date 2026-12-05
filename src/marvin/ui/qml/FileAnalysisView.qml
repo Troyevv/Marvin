@@ -255,7 +255,7 @@ ColumnLayout {
             Layout.fillWidth: true; Layout.margins: view.width < 600 ? 17 : 22
             columns: view.width > 990 ? 3 : view.width > 590 ? 2 : 1; columnSpacing: 30; rowSpacing: 15
             ColumnLayout { Layout.fillWidth: true; spacing: 4
-                Txt { text: view.working ? "Учтено в проверенной части" : "Файлы в доступной части области"; size: 13; color: Theme.muted }
+                Txt { text: view.working ? "Учтено в проверенной части" : "Файлы, учтённые при обходе"; size: 13; color: Theme.muted }
                 RowLayout { spacing: 4
                     Txt { objectName: "analysis-amount"; text: view.size(view.summary?.logical_bytes).value; size: 33; strong: true }
                     Txt { text: view.size(view.summary?.logical_bytes).unit; size: 17; color: Theme.muted; Layout.alignment: Qt.AlignBottom; Layout.bottomMargin: 5 }
@@ -272,9 +272,11 @@ ColumnLayout {
             }
             ColumnLayout { Layout.fillWidth: true; spacing: 7
                 Txt { objectName: "analysis-snapshot-time"; Layout.fillWidth: true; size: 12; color: Theme.muted
-                    text: view.result.created_at ? "Снимок · " + Theme.observationTime(new Date(view.result.created_at * 1000)) : "Время снимка неизвестно" }
-                Txt { Layout.fillWidth: true; size: 12; color: view.result.fresh === false ? Theme.amber : Theme.muted
-                    text: view.result.fresh === false ? "После начала анализа были изменения" : "Данные на момент проверки" }
+                    text: view.result.created_at ? "Обход · " + Theme.observationTime(new Date(view.result.created_at * 1000))
+                        + " — " + (view.result.completed_at ? Theme.observationTime(new Date(view.result.completed_at * 1000)) : "идёт") : "Время обхода неизвестно" }
+                Txt { objectName: "analysis-history"; Layout.fillWidth: true; size: 12; color: view.result.fresh === false ? Theme.amber : Theme.muted
+                    text: (view.result.fresh === false ? "Обнаружены изменения. " : "")
+                        + "Доступ к показанным объектам проверен. Итоги обхода могут учитывать файлы, доступ к которым с тех пор закрыт." }
             }
         }
         Rectangle {

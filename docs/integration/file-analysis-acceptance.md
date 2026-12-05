@@ -63,7 +63,7 @@ python tests/file_analysis_acceptance.py measurements.csv
 
 - `tests/native_snapshot_windows.py`: реальный ordinary-token NTFS, широкая и глубокая формы дерева, полное независимое сравнение всех retained объектов, hard links и allocation, ACL/namespace, пагинация, Unicode-фильтры, категории поддерева, исключение RAM-веток, pause/cancel и лимит RAM. Парный эталон здесь — прежний низкоуровневый нативный reader, **не WinDirStat**.
 - `tests/test_system_scan_cost.py`: полный общий снимок через Core Jobs/Files, повторное использование связанных запросов, детализация всех каталогов и отсутствие таблиц файлового индекса.
-- `tests/test_snapshot_visibility_windows.py`: реальные Windows-события и актуальная безопасность публикации после изменения файловой системы; этот gate выполняется отдельно от раннего native benchmark.
+- `tests/test_snapshot_visibility_windows.py`: реальные Windows-события и доступ к каждой возвращаемой строке, исторические агрегаты до обнаружения изменения ACL и прекращение выдачи после сигнала; этот gate выполняется отдельно от раннего native benchmark.
 - `tests/system_volume_acceptance.py`: опциональное чтение системного тома временного CI-хоста. Значения не относятся к физическому C: владельца.
 - `tests/installed_system_cost.py`: установленный runtime, IPC и Qt, стоимость выключенного/включённого мониторинга, явного анализа и детализации. Проверка требует обычного токена; поднятый процесс не считается успешным измерением файловой аналитики.
 

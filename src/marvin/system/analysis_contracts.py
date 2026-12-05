@@ -1,6 +1,7 @@
 """Bounded v3 snapshot views; node data is returned only as a requested page."""
 
 from typing import Literal
+from pydantic import Field
 from marvin.core.config import Model
 
 
@@ -55,13 +56,14 @@ class AnalysisView(AnalysisReceipt):
     created_at: float | None = None
     completed_at: float | None = None
     revision: int = 0
-    fresh: bool = False
+    aggregate_basis: Literal["scan_interval"] = "scan_interval"
+    fresh: bool = Field(False, description="No change detected since scan start. Contributors may have lost access since observation.")
     visibility: Literal["verified", "partial", "unverified"] = "unverified"
     progress: dict[str, int | str | None] | None = None
     coverage: dict[str, int] | None = None
     memory: dict[str, int] | None = None
     timings: dict[str, float | None] | None = None
     summary: AnalysisSummary | None = None
-    items: list[AnalysisEntry]
+    items: list[AnalysisEntry] = Field(description="Paths and identities checked for current metadata access before publication. Sizes are scan observations.")
     next_offset: int | None
     total_matches: int | None = None

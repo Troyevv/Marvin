@@ -186,6 +186,9 @@ def run():
         QTest.qWait(40)
         click(w,"fileScopeChoice-option-1")
         settle(lambda: value(page(),"selection")==scope, "selected approved scope")
+        assert "Доступ к показанным объектам проверен" in visual_item(w, "analysis-history").property("text")
+        interval = visual_item(w, "analysis-snapshot-time").property("text")
+        assert "Обход" in interval and " — " in interval, interval
         snapshot = state()["snapshot_id"]
         assert state()["summary"]["file_count"] == 67, state()
 

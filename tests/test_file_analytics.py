@@ -210,6 +210,33 @@ class FileAnalyticsTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "permission_denied"):
             self.analysis.report(child, directory="beta")
 
+    async def test_related_request_reuses_historical_data_until_explicit_refresh(self):
+        first = await self.complete()
+        snapshot = self.snapshot(first)
+        snapshot.guard.fresh = False
+        related = await self.complete("related", directory="alpha")
+        page = self.analysis.report(related)
+        self.assertEqual(page["snapshot_id"], snapshot.identifier)
+        self.assertFalse(page["fresh"])
+        self.assertEqual(page["created_at"], snapshot.created)
+        self.assertEqual(page["summary"]["logical_bytes"], 112)
+        refreshed = await self.complete("rescan", directory="alpha", force=True)
+        self.assertNotEqual(self.snapshot(refreshed).identifier, snapshot.identifier)
+        self.assertEqual(len(self.native), 2)
+
+    async def test_filtered_empty_page_still_checks_the_named_directory(self):
+        first = await self.complete()
+        snapshot = self.snapshot(first)
+        def deny_directory(page):
+            if any(row["path"] == "alpha" for row in page["items"]):
+                page["items"] = []
+
+        snapshot.guard.on_rows = deny_directory
+        report = self.analysis.report(first, directory="alpha", name_contains="absent")
+        self.assertIsNone(report["summary"])
+        self.assertIsNone(report["total_matches"])
+        self.assertEqual(report["state"], "unverified")
+
     async def test_idempotency_and_panel_reconnect_choose_new_pending_refresh(self):
         original = await self.complete()
         pending = await self.analysis.submit(".", "refresh", self.selection, force=True)
@@ -479,7 +506,8 @@ class FileAnalyticsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((len(first["items"]), len(second["items"]), first["total_matches"]), (7, 7, 41))
         self.assertFalse({item["node_id"] for item in first["items"]} & {item["node_id"] for item in second["items"]})
         self.assertEqual(len(self.native), 1)
-        self.assertEqual([call[4] for call in self.native[0].query_calls], [7, 7])
+        self.assertEqual([(call[0], call[4]) for call in self.native[0].query_calls],
+                         [("files", 7), ("node", 1), ("files", 7), ("node", 1)])
         with self.assertRaisesRegex(ValueError, "snapshot_revision_required"):
             self.analysis.report(identifier, directory="beta", offset=7, limit=7)
         self.native[0].revision += 1

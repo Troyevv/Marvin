@@ -548,8 +548,15 @@
                 "title": "Revision",
                 "type": "integer"
               },
+              "aggregate_basis": {
+                "const": "scan_interval",
+                "default": "scan_interval",
+                "title": "Aggregate Basis",
+                "type": "string"
+              },
               "fresh": {
                 "default": false,
+                "description": "No change detected since scan start. Contributors may have lost access since observation.",
                 "title": "Fresh",
                 "type": "boolean"
               },
@@ -652,6 +659,7 @@
                 "default": null
               },
               "items": {
+                "description": "Paths and identities checked for current metadata access before publication. Sizes are scan observations.",
                 "items": {
                   "$ref": "#/$defs/AnalysisEntry"
                 },
@@ -7740,7 +7748,7 @@
     },
     "system_request_file_analysis": {
       "name": "system_request_file_analysis",
-      "description": "Request a complete ordinary-token native RAM analysis of an approved folder/drive.\n        Immediate admission requires system_file_analysis in addition to metadata and jobs;\n        an effective standing grant requires no separate confirmation. when_idle waits for local\n        inactivity, no fullscreen app and acceptable load. Client assertions of user origin are\n        not accepted. Related requests reuse one traversal/current snapshot; refresh starts a new\n        scan only when no covering traversal is active. Results expire with the Marvin session.\n        Read progress/results with system_get_file_analysis; cancel with system_cancel_file_analysis.\n        This grants no permission to read content or change files.",
+      "description": "Request a complete ordinary-token native RAM analysis of an approved folder/drive.\n        Immediate admission requires system_file_analysis in addition to metadata and jobs;\n        an effective standing grant requires no separate confirmation. when_idle waits for local\n        inactivity, no fullscreen app and acceptable load. Client assertions of user origin are\n        not accepted. Related requests reuse a covering traversal or historical snapshot, including after data changes; refresh starts a new\n        scan only when no covering traversal is active. Results expire with the Marvin session.\n        Read progress/results with system_get_file_analysis; cancel with system_cancel_file_analysis.\n        This grants no permission to read content or change files.",
       "inputSchema": {
         "properties": {
           "idempotency_key": {
@@ -7962,7 +7970,7 @@
     },
     "system_get_file_analysis": {
       "name": "system_get_file_analysis",
-      "description": "Read a bounded v3 page and native subtree summary from the shared session snapshot.\n        This never starts a scan. Drill down with a relative directory under the request root.\n        Partial results include all observed entries, not a sampled ten-file substitute.\n        Logical sizes count names; allocated_bytes also counts names, while root\n        allocated_unique_bytes deduplicates hard links. Unknown allocation is null.\n        During traversal total_entries is null: there is no invented percentage.\n        Use revision from this page for offset>0; on snapshot_revision_changed restart at zero.\n        Times are source observations, not the time of this read. Freshness notifications never\n        rescan or synchronize the tree. Revoked access withholds affected records/aggregates.",
+      "description": "Read a bounded v3 page and native subtree summary from the shared session snapshot.\n        This never starts a scan. Drill down with a relative directory under the request root.\n        Partial results include all observed entries, not a sampled ten-file substitute.\n        Logical sizes count names; allocated_bytes also counts names, while root\n        allocated_unique_bytes deduplicates hard links. Unknown allocation is null.\n        During traversal total_entries is null: there is no invented percentage.\n        Use revision from this page for offset>0; on snapshot_revision_changed restart at zero.\n        Totals, category counts, directory ranks and total_matches describe the scan interval\n        (created_at through completed_at, open while running). They can include contributions\n        from files whose ACL changed after observation until the change is detected. fresh\n        means no change was detected. Returned objects have current metadata access and\n        identity checks. Revoking the local Marvin grant stops access to the snapshot.",
       "inputSchema": {
         "properties": {
           "request_id": {
@@ -8364,8 +8372,15 @@
                 "title": "Revision",
                 "type": "integer"
               },
+              "aggregate_basis": {
+                "const": "scan_interval",
+                "default": "scan_interval",
+                "title": "Aggregate Basis",
+                "type": "string"
+              },
               "fresh": {
                 "default": false,
+                "description": "No change detected since scan start. Contributors may have lost access since observation.",
                 "title": "Fresh",
                 "type": "boolean"
               },
@@ -8468,6 +8483,7 @@
                 "default": null
               },
               "items": {
+                "description": "Paths and identities checked for current metadata access before publication. Sizes are scan observations.",
                 "items": {
                   "$ref": "#/$defs/AnalysisEntry"
                 },

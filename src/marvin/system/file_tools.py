@@ -98,7 +98,7 @@ def register(gateway, files):
         Immediate admission requires system_file_analysis in addition to metadata and jobs;
         an effective standing grant requires no separate confirmation. when_idle waits for local
         inactivity, no fullscreen app and acceptable load. Client assertions of user origin are
-        not accepted. Related requests reuse one traversal/current snapshot; refresh starts a new
+        not accepted. Related requests reuse a covering traversal or historical snapshot, including after data changes; refresh starts a new
         scan only when no covering traversal is active. Results expire with the Marvin session.
         Read progress/results with system_get_file_analysis; cancel with system_cancel_file_analysis.
         This grants no permission to read content or change files."""
@@ -126,8 +126,11 @@ def register(gateway, files):
         allocated_unique_bytes deduplicates hard links. Unknown allocation is null.
         During traversal total_entries is null: there is no invented percentage.
         Use revision from this page for offset>0; on snapshot_revision_changed restart at zero.
-        Times are source observations, not the time of this read. Freshness notifications never
-        rescan or synchronize the tree. Revoked access withholds affected records/aggregates."""
+        Totals, category counts, directory ranks and total_matches describe the scan interval
+        (created_at through completed_at, open while running). They can include contributions
+        from files whose ACL changed after observation until the change is detected. fresh
+        means no change was detected. Returned objects have current metadata access and
+        identity checks. Revoking the local Marvin grant stops access to the snapshot."""
         try:
             value = await asyncio.to_thread(files.analysis.report, request_id, scope_id,
                 directory=directory, kind=view, revision=revision, offset=offset, limit=limit,

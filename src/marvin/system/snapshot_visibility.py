@@ -6,7 +6,7 @@ boundaries, and closes it when releasing the snapshot. Native ``invalidate``
 removes a known relative node and its contributions; it must do no filesystem
 I/O and return False only when that exact spelling is absent/already hidden.
 
-Security changes anywhere on the volume revoke the generation (hard-link ACLs
+Detected security changes anywhere on the volume revoke the generation (hard-link ACLs
 are shared across names). Volume attributes only make historical observations
 stale: an external alias cannot add a reparse target's contents to this RAM
 snapshot. Scoped route changes and freshly checked result rows exclude reparse
@@ -275,7 +275,7 @@ class _Publication:
 
 
 class SnapshotVisibility:
-    """Small, monotonic guard. Initial denied branches do not invalidate its proof."""
+    """Guard the local binding, observed changes, and current access to returned rows."""
 
     def __init__(self, scope, token, directory=".", *, invalidate=None, authorize=None):
         self.scope, self.token, self.directory = scope, token, _relative(directory)

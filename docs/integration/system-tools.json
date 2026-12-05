@@ -3410,8 +3410,15 @@
                 "title": "Revision",
                 "type": "integer"
               },
+              "aggregate_basis": {
+                "const": "scan_interval",
+                "default": "scan_interval",
+                "title": "Aggregate Basis",
+                "type": "string"
+              },
               "fresh": {
                 "default": false,
+                "description": "No change detected since scan start. Contributors may have lost access since observation.",
                 "title": "Fresh",
                 "type": "boolean"
               },
@@ -3514,6 +3521,7 @@
                 "default": null
               },
               "items": {
+                "description": "Paths and identities checked for current metadata access before publication. Sizes are scan observations.",
                 "items": {
                   "$ref": "#/$defs/AnalysisEntry"
                 },

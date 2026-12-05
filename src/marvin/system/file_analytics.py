@@ -171,7 +171,7 @@ class FileAnalytics:
                 continue
             if visibility["visibility"] not in {"verified", "partial"}:
                 continue
-            if state not in TERMINAL or (state == "completed" and visibility["fresh"] and not request["force"]):
+            if state not in TERMINAL or (state == "completed" and not request["force"]):
                 return snapshot
         return None
 
@@ -521,6 +521,10 @@ class FileAnalytics:
                     node, _ = snapshot.native.resolve(within(requested_directory, snapshot.directory))
                     page = snapshot.native.view(kind, node, revision, offset, limit,
                                                 name_contains=name_contains, min_bytes=min_bytes, candidates_only=candidates_only)
+                    if node:
+                        directory_page = snapshot.native.query("node", node, page["revision"], limit=1)
+                        if not snapshot.guard.revalidate_rows(directory_page)["items"]:
+                            continue
                     summary = page.pop("summary")
                     page = snapshot.guard.revalidate_rows(page)
                     current = snapshot.native.status()
