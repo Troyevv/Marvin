@@ -94,7 +94,8 @@ def register(gateway, module):
     async def system_request_file_index_analysis(scope_id: Identifier) -> Result[IndexAnalysisRequest]:
         """Request ordinary user-priority metadata analysis for a locally authorized scope.
         Requires system_file_metadata. Poll system_get_file_index for results and coverage.
-        Repeating an active request shares the current analysis. A request after completion can start a new pass.
+        Repeating an active request shares the current analysis. A current committed index is reused
+        with ordinary.origin=cached; traversal and durable build timings stay null for a cache hit.
         A manually paused scope returns index_paused. The request never resumes it or changes the background
         policy, grants, or files. This uses the ordinary directory reader under the current Windows user."""
         await asyncio.to_thread(module.index.command, scope_id, "analyze")
@@ -123,7 +124,8 @@ def register(gateway, module):
         ordinary reports effective load policy, ordinary reader budget and current-process timings; null timings were
         not measured. first_ranking_seconds, traversal_seconds and durable_seconds are separate milestones.
         wall_seconds accounts for the owner timeline including unattributed time; worker_seconds adds overlapping
-        reader service times and is separate. Reading status does not request higher priority or start an analysis.
+        reader service times and is separate. A warm analysis may return ordinary.origin=cached, with no new
+        traversal. Reading status does not request higher priority or start an analysis.
         verified_folders contains complete live observations of selected leaf folders with at most 64 regular files.
         Each item has a scope-relative path, logical bytes and file_count. Empty means no folder was verified.
         volume_space (used/free/total bytes) is independently measured for a whole Windows volume only

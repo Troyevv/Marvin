@@ -2,7 +2,7 @@
 
 from contextlib import contextmanager
 import ctypes as c
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cache
 import os
 from pathlib import Path, PureWindowsPath
@@ -11,7 +11,8 @@ import threading
 import time
 
 
-_HEADER = struct.Struct("<QQIIII")
+_HEADER = struct.Struct("<QQIIII10Q")
+_PHASES = ("pin", "page", "size", "acl", "cache", "backpressure")
 _ROW = struct.Struct("<HHQQqqqq")
 _CAPACITY = 128 * 1024
 _U64 = (1 << 64) - 1
@@ -29,6 +30,11 @@ class ScanPage:
     error: int
     enumerate_ns: int
     skipped: int = 0
+    worker_timing_ns: dict = field(default_factory=dict)
+    cache_hits: int = 0
+    cache_misses: int = 0
+    page_facts: int = 0
+    live_size_reads: int = 0
 
 
 def require_ordinary_token():
@@ -96,8 +102,8 @@ def _identity(value):
 def _decode(raw, classify):
     if not _HEADER.size <= len(raw) <= _CAPACITY:
         raise ValueError("invalid_native_page")
-    job, elapsed, error, skipped, count, done = _HEADER.unpack_from(raw)
-    if not job or done not in (0, 1) or count > 128 or (not done and (error or skipped)) or (done and count):
+    job, elapsed, error, skipped, count, done, *work = _HEADER.unpack_from(raw)
+    if not job or done not in (0, 1) or count > 128 or (not done and (error or skipped)) or (error and count):
         raise ValueError("invalid_native_page")
     rows = []
     offset = _HEADER.size
@@ -126,7 +132,7 @@ def _decode(raw, classify):
                      None if allocated == -1 else allocated, modified, created, category, temporary))
     if offset != len(raw):
         raise ValueError("invalid_native_page")
-    return ScanPage(job, rows, bool(done), error, elapsed, skipped)
+    return ScanPage(job, rows, bool(done), error, elapsed, skipped, dict(zip(_PHASES, work[:6])), *work[6:])
 
 
 class NativeDirectoryScan:

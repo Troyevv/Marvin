@@ -7,8 +7,8 @@ $ErrorActionPreference = 'Stop'
 $work = Join-Path $env:RUNNER_TEMP ('r31-' + [guid]::NewGuid().ToString('N'))
 New-Item -Type Directory $work | Out-Null
 Copy-Item tests/test_system_diagnostics.py, tests/test_system_files.py, tests/test_system_lifecycle.py, tests/test_system_journal.py, tests/test_system_index.py, tests/test_system_scan_cost.py $work
-Copy-Item tests/index_cost95.py, tests/test_index_worker_recovery95.py, tests/test_index_storage95.py, tests/test_system_index_status.py $work
-Copy-Item tests/test_index_preliminary.py, tests/index_ordinary_windows.py $work
+Copy-Item tests/index_cost95.py, tests/test_system_index_status.py, tests/index_ordinary_windows.py $work
+Copy-Item tests/test_index_*.py, tests/test_directory_*.py, tests/test_native_directory_scan.py $work
 Copy-Item tests/index_status_capture.py, tests/system_scan_panel.py, tests/control_center_capture.py, tests/test_operations.py, docs/integration/system-tools.json $work
 $beforeDir = $null
 if (!$VolumeScan -and $env:MARVIN_ORDINARY_BEFORE_SRC) {
@@ -63,8 +63,10 @@ if (!$VolumeScan) {
     $trials = if ($MillionIndex) { 20 } else { 3 }
     $baseArg = if ($baseDir) { "--baseline-src '$baseDir'" } else { '' }
     $costCommand = @"
-& '$Python' -I -m unittest discover -s '$work' -p 'test_index_*.py' -v *>> '$log'
-if (`$LASTEXITCODE) { exit `$LASTEXITCODE }
+foreach (`$suite in 'test_index_*.py', 'test_directory_*.py', 'test_native_directory_scan.py') {
+    & '$Python' -I -m unittest discover -s '$work' -p `$suite -v *>> '$log'
+    if (`$LASTEXITCODE) { exit `$LASTEXITCODE }
+}
 & '$Python' -I '$work/index_cost95.py' --files 100000 --trials $trials $baseArg *>> '$log'
 if (`$LASTEXITCODE) { exit `$LASTEXITCODE }
 "@

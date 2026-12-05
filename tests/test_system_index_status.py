@@ -67,6 +67,52 @@ class IndexStatusTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(denied.isError)
         self.assertEqual(denied.structuredContent["code"], "permission_denied")
 
+    async def test_request_on_ready_reuses_committed_index_without_claiming_a_new_traversal(self):
+        self.index.module.monitor = SimpleNamespace(hardware={}, settings={})
+        for name in ("keep-a", "keep-b"):
+            (self.root / name).write_bytes(b"retained")
+        self.index.start()
+        before = await self.until("ready")
+        self.index.command(self.token, "analyze")
+        # The getter may still see the old committed ready row immediately after the request.
+        for _ in range(300):
+            after = self.index.report(self.token, 24)
+            if after["ordinary"]["origin"] == "cached":
+                break
+            await asyncio.sleep(.02)
+        self.assertEqual(after["file_count"], before["file_count"])
+        self.assertEqual(after["logical_bytes"], before["logical_bytes"])
+        self.assertEqual(after["ordinary"]["origin"], "cached")
+        self.assertEqual(after["ordinary"]["enumerated"], 0)
+        self.assertEqual(after["ordinary"]["committed"], 0)
+        self.assertEqual(after["processed"], before["processed"])
+        self.assertIsNone(after["ordinary"]["traversal_seconds"])
+        self.assertIsNone(after["ordinary"]["durable_seconds"])
+        self.assertIsNone(after["ordinary"]["first_ranking_seconds"])
+
+    async def test_committed_timing_partitions_actual_writer_turns(self):
+        self.index.module.monitor = SimpleNamespace(hardware={}, settings={})
+        for dirname in ("games", "photos"):
+            folder = self.root / dirname
+            folder.mkdir()
+            for n in range(8):
+                (folder / str(n)).write_bytes(b"some metadata")
+        self.index.command(self.token, "analyze")
+        self.index.start()
+        report = await self.until("ready")
+        ordinary = report["ordinary"]
+        wall = ordinary["wall_seconds"]
+        self.assertLessEqual(ordinary["traversal_seconds"], ordinary["durable_seconds"])
+        self.assertEqual(ordinary["origin"], "requested")
+        self.assertEqual(ordinary["durable_seconds"], ordinary["elapsed_seconds"])
+        self.assertAlmostEqual(sum(wall.values()), ordinary["elapsed_seconds"], places=6)
+        self.assertLessEqual(wall["unattributed"], max(.05, .05 * ordinary["elapsed_seconds"]))
+        for phase in ("schedule", "sql_apply", "sql_commit", "dispatch"):
+            self.assertGreater(wall[phase], 0, phase)
+        # Read-only polls cannot renew a completed user-priority run.
+        self.assertFalse(self.index.activity.requested(self.token))
+        self.assertEqual(ordinary["elapsed_seconds"], (await self.read_tool())[1]["data"]["ordinary"]["elapsed_seconds"])
+
     async def test_live_rate_during_reconciliation_of_a_populated_index(self):
         from contextlib import closing
         from unittest.mock import patch

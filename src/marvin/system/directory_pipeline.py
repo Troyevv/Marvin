@@ -18,6 +18,7 @@ class Ticket:
     generation: int
     had_children: bool
     sequence: int = 0
+    comparison: object = None
 
 
 @dataclass
@@ -62,7 +63,7 @@ class DirectoryPipeline:
 
     @property
     def capacity(self):
-        return self.workers if self.native is not None else 1
+        return 2 * self.workers if self.native is not None else 1
 
     def submit(self, ticket):
         with self.guard:
@@ -131,6 +132,8 @@ class DirectoryPipeline:
             self.iterator = None
 
     def close(self):
+        if self.closed.is_set():
+            return
         self.closed.set()
         if self.native is not None:
             self.native.cancel()

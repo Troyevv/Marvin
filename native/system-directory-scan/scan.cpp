@@ -57,16 +57,19 @@ class Pool {
     std::atomic<DWORD> fatal{0};
 
     void check() const { if (stopped.load()) throw Error{ERROR_CANCELLED}; }
-    void reserve(bool& own) {
+    void reserve(bool& own, const std::function<void()>& on_wait) {
         if (own) return;
         std::unique_lock lock(mutex);
-        changed.wait(lock, [&] { return stopped.load() || pages.size() + reserved < limit; });
+        if (pages.size() + reserved >= limit) {
+            lock.unlock(); on_wait(); lock.lock();
+            changed.wait(lock, [&] { return stopped.load() || pages.size() + reserved < limit; });
+        }
         check(); ++reserved; own = true;
     }
     void output(Page&& page, bool& own) {
         std::lock_guard lock(mutex);
         check();
-        if (!own || !reserved || page.data.size() + 32 > max_page) throw Error{ERROR_INVALID_DATA};
+        if (!own || !reserved || page.data.size() + 112 > max_page) throw Error{ERROR_INVALID_DATA};
         pages.push_back(std::move(page));
         own = false; --reserved;
         changed.notify_all();
@@ -75,22 +78,31 @@ class Pool {
         Impersonate user(token.get());
         // Thread-only CPU/I/O scheduling; never change process or desktop priorities.
         SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
+        Ancestors cache;
         for (;;) {
             Task task{};
             {
                 std::unique_lock lock(mutex);
+                if (jobs.empty() && !cache.prefix.empty()) {
+                    // Allow one brief hand-off from the SQLite scheduler. Do not
+                    // pin user directories indefinitely when no work is queued.
+                    auto until = (std::min)(cache.expires, Clock::now() + std::chrono::milliseconds(20));
+                    changed.wait_until(lock, until, [&] { return stopped.load() || !jobs.empty(); });
+                    if (jobs.empty()) { lock.unlock(); cache.clear(); lock.lock(); }
+                }
                 changed.wait(lock, [&] { return stopped.load() || !jobs.empty(); });
                 if (stopped.load()) return;
                 task = std::move(jobs.front()); jobs.pop_front();
             }
             bool own = false;
-            auto get_space = [&] { reserve(own); };
+            auto get_space = [&](const std::function<void()>& on_wait) { reserve(own, on_wait); };
             auto send = [&](Page&& p) { output(std::move(p), own); };
             try {
-                enumerate(grant, task, [&] { check(); }, get_space, send);
+                enumerate(grant, task, cache, [&] { check(); }, get_space, send);
             } catch (const Error& e) {
                 if (stopped.load()) return;
-                get_space();
+                cache.clear();
+                get_space([] {});
                 send({task.job, 0, e.code, 0, 0, true, {}});
             }
         }
@@ -145,12 +157,14 @@ public:
         if (fatal.load()) return fatal.load();
         check();
         const auto& p = pages.front();
-        size = static_cast<unsigned>(32 + p.data.size());
+        size = static_cast<unsigned>(112 + p.data.size());
         if (capacity < size) return ERROR_INSUFFICIENT_BUFFER;
         auto* output = static_cast<unsigned char*>(dst);
         const unsigned flags = p.done ? 1u : 0u;
         auto copy = [&](auto value) { std::memcpy(output, &value, sizeof(value)); output += sizeof(value); };
         copy(p.job); copy(p.elapsed_ns); copy(p.error); copy(p.skipped); copy(p.rows); copy(flags);
+        copy(p.work.pin); copy(p.work.page); copy(p.work.size); copy(p.work.acl); copy(p.work.cache);
+        copy(p.work.backpressure); copy(p.work.hits); copy(p.work.misses); copy(p.work.page_facts); copy(p.work.live_size_reads);
         if (!p.data.empty()) std::memcpy(output, p.data.data(), p.data.size());
         if (p.done) active.erase(p.job);
         pages.pop_front(); changed.notify_all(); return ERROR_SUCCESS;

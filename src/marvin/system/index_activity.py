@@ -39,6 +39,7 @@ def fullscreen_direct3d():
 class Scan:
     started: int
     explicit: bool = False
+    reused: bool = False
     requested: bool = False
     backend: str | None = None
     enumerated: int = 0
@@ -102,6 +103,11 @@ class IndexActivity:
                 else:
                     scan.parked = "wait", now
 
+    def cached(self, token):
+        """The existing committed index satisfied the request without another filesystem pass."""
+        with self.lock:
+            self.scans[token] = Scan(self.clock(), reused=True)
+
     def discard(self, token):
         with self.lock:
             self.scans.pop(token, None)
@@ -115,7 +121,7 @@ class IndexActivity:
         with self.lock:
             now = self.clock()
             scan = self.scans.get(token)
-            if not scan or "durable" in scan.marks:
+            if not scan or scan.reused or "durable" in scan.marks:
                 # Idle polls and later background updates leave an explicit measurement intact.
                 if not active or (scan and scan.explicit):
                     return
@@ -154,7 +160,7 @@ class IndexActivity:
             now = self.clock()
             self.owner_turns[token] = now
             scan = self.scans.get(token)
-            if scan and "durable" not in scan.marks:
+            if scan and not scan.reused and "durable" not in scan.marks:
                 scan.turn_started = now
                 scan.turn_previous_ns = sum(scan.wall.values())
 
@@ -181,7 +187,7 @@ class IndexActivity:
             raise ValueError("invalid parked stage")
         with self.lock:
             scan = self.scans.get(token)
-            if scan and not scan.parked and "durable" not in scan.marks:
+            if scan and not scan.reused and not scan.parked and "durable" not in scan.marks:
                 now = self.clock()
                 self._end_turn(scan, now)
                 scan.parked = stage, now
@@ -198,7 +204,7 @@ class IndexActivity:
         """An independent, possibly concurrent report request; never part of owner wall sums."""
         with self.lock:
             scan = self.scans.get(token)
-            if scan and "durable" not in scan.marks:
+            if scan and "durable" not in scan.marks and (not scan.reused or scan.report_ns is None):
                 scan.report_ns = elapsed_ns
 
     def milestone(self, token, name):
@@ -206,7 +212,7 @@ class IndexActivity:
             raise ValueError(f"unknown ordinary scan milestone {name!r}")
         with self.lock:
             scan = self.scans.get(token)
-            if scan is None:
+            if scan is None or scan.reused:
                 return
             if name == "durable":
                 self.unpark(token)
@@ -238,6 +244,11 @@ class IndexActivity:
             result = dict(background_mode=policy, mode=mode, mode_reason=reason, workers=BUDGETS[mode].workers)
             scan = self.scans.get(token)
             if scan is None:
+                return result
+            if scan.reused:
+                result.update(origin="cached", enumerated=0, committed=0)
+                if scan.report_ns is not None:
+                    result["last_report_seconds"] = scan.report_ns / 1e9
                 return result
             end = scan.marks.get("durable", self.clock())
             elapsed = end - scan.started

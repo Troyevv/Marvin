@@ -20,7 +20,8 @@ DOMAIN_TESTS = {
     "edgpt": {"test_edgpt", "test_edgpt_queries", "test_game_projections", "test_edgpt_cockpit"},
     "system": {"test_system_diagnostics", "test_system_files", "test_system_index",
                "test_system_index_status", "test_index_storage95", "test_index_worker_recovery95",
-               "test_index_preliminary", "test_index_activity", "test_native_directory_scan", "test_system_journal"},
+               "test_index_preliminary", "test_index_activity", "test_index_directory_pipeline",
+               "test_directory_analytics", "test_native_directory_scan", "test_system_journal"},
     "desktop": {"test_desktop_capture", "test_desktop_visual_geometry"},
     "dot": {"test_dot", "test_dot_runtime", "test_dot_ui", "test_dot_companion",
             "test_dot_dev_profiles", "test_dot_lifecycle", "test_dot_local_monitor",
@@ -65,6 +66,9 @@ def plan(paths, protected=()):
             updater = True
         if name in {"src/marvin/codex/setup.py", "src/marvin/codex/installation.py"}:
             full = True
+        if name == "tests/index_ordinary_windows.py":
+            domains.add("system")
+            continue
         if name in {"packaging/windows-release.py", "packaging/windows-bundle.ps1",
                     "packaging/windows-package.ps1", "packaging/windows-acceptance.ps1",
                     "packaging/windows-smoke.py", "tests/test_windows_release.py"}:

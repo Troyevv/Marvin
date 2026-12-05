@@ -136,14 +136,14 @@ class OrdinaryScan(Model):
     mode_reason: Literal["setting", "user", "fullscreen_direct3d"]
     workers: int = Field(ge=1, le=4, description="Reader concurrency budget.")
     backend: str | None = None
-    origin: Literal["background", "requested"] | None = Field(None, description="A completed explicit measurement is retained through later background work, until another explicit analysis or lifecycle reset.")
+    origin: Literal["background", "requested", "cached"] | None = Field(None, description="Cached means the existing committed index was reused; no traversal or durable-build duration is reported. A completed explicit scan measurement survives later background activity.")
     elapsed_seconds: float | None = Field(None, ge=0, description="Measured wall seconds from accepted explicit request or observed background backlog.")
     enumerated: int | None = Field(None, ge=0, description="Entries enumerated during this observation.")
     committed: int | None = Field(None, ge=0, description="Entries committed during this observation.")
     worker_seconds: float | None = Field(None, ge=0, description="Sum of reader service times, overlapping with the owner and other readers.")
     reader_seconds: ReaderSeconds | None = None
     reader_counts: ReaderCounts | None = None
-    last_report_seconds: float | None = Field(None, ge=0, description="Duration of the latest authorized report sampled while this scan was active. Report and writer can run concurrently.")
+    last_report_seconds: float | None = Field(None, ge=0, description="Duration of an authorized report during the measured run or the first report served after reusing the cache. Report and writer can run concurrently.")
     wall_seconds: WallSeconds | None = None
     first_ranking_seconds: float | None = Field(None, ge=0, description="First observed useful ranking of distinct positive-size folders. Includes report polling latency.")
     traversal_seconds: float | None = Field(None, ge=0, description="Elapsed time until the ordinary directory traversal finished.")

@@ -78,14 +78,16 @@ Card {
     readonly property var ordinary: result.ordinary || null
     readonly property var liveFolders: ["waiting", "indexing", "partial", "ready"].includes(result.state)
         ? (result.live_folders || []).map(r => ({path:r.path, bytes:r.logical_bytes, file_count:r.file_count, coverage:r.coverage})) : []
-    readonly property string modeText: !ordinary ? "" : ordinary.mode === "requested" ? "Приоритет анализа выбранной области"
+    readonly property string modeText: !ordinary ? "" : ordinary.origin === "cached" ? "Использован готовый индекс"
+        : ordinary.mode === "requested" ? "Приоритет анализа выбранной области"
         : ordinary.mode_reason === "fullscreen_direct3d" ? "Тихий фон · полноэкранное приложение Direct3D"
         : ordinary.mode === "game" ? "Тихий фон для игр" : "Фоновая индексация"
     readonly property var timings: !ordinary ? [] : [
         {label: "До первого рейтинга каталогов", value: ordinary.first_ranking_seconds},
         {label: "До завершения обхода", value: ordinary.traversal_seconds},
         {label: "До сохранения и сверки индекса", value: ordinary.durable_seconds},
-        {label: "Прошло с начала замера", value: ordinary.elapsed_seconds}
+        {label: "Прошло с начала замера", value: ordinary.elapsed_seconds},
+        {label: "Чтение отчёта", value: ordinary.last_report_seconds}
     ].filter(row => typeof row.value === "number")
     readonly property bool sampleOnly: !!sample && !hasTotals
     readonly property bool sampleRanks: !!sample && !(hasAnalytics && hasTotals)
@@ -318,12 +320,16 @@ Card {
         objectName: "indexDetails"; Layout.fillWidth: true; title: "Сведения об индексе"
         Txt { objectName: "indexChangeSource"; Layout.fillWidth: true; color: Theme.muted
             text: ({"usn":"NTFS · журнал изменений","directory_changes":"Уведомления Windows · сверка после перезапуска","reconcile":"Периодическая сверка каталогов"})[view.result.mechanism] || "Источник уточняется" }
+        Txt { objectName: "indexOrdinaryCounts"; Layout.fillWidth: true; color: Theme.muted
+            visible: view.ordinary?.enumerated != null && view.ordinary?.committed != null
+            text: visible ? "Имена за время замера · прочитано " + view.number(view.ordinary.enumerated)
+                + " · сохранено " + view.number(view.ordinary.committed) : "" }
         MarvinButton { objectName: "indexGamePolicy"; visible: !!view.ordinary
             text: view.ordinary?.background_mode === "game" ? "Тихий фон для игр включён" : "Включить тихий фон для игр"
             selected: view.ordinary?.background_mode === "game"; enabled: !!view.selection && !view.ticket
             hint: "Ограничить фоновые чтения для всех областей. Явный анализ получает повышенный приоритет."
             onClicked: view.fetch(selected ? "background" : "game") }
-        Txt { visible: !!view.ordinary?.origin; Layout.fillWidth: true; strong: true; size: 14
+        Txt { visible: ["background", "requested"].includes(view.ordinary?.origin); Layout.fillWidth: true; strong: true; size: 14
             text: view.ordinary?.origin === "requested" ? "Замер запрошенного анализа" : "Замер фонового обхода" }
         Repeater {
             model: view.timings

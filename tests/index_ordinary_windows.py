@@ -57,6 +57,11 @@ def populate(root):
                 directory(path)
                 if depth in (4, 8, 12) or (depth == 15 and (i + stem) % 2):
                     file(path / "payload.bin", 11 + depth)
+                if depth == 8:
+                    # The physical snapshot's p95 was 20 immediate children.
+                    # These branches also have one child directory and payload.bin.
+                    for leaf in range(18):
+                        file(path / f"entry-{leaf:02}.bin", 9 + leaf)
     edit = root / "group-00" / "active.bin"
     file(edit, 73)
     alias = root / "group-01" / "linked.bin"
@@ -68,7 +73,7 @@ def populate(root):
                  depth_p95=percentile(depths, .95), children_p50=statistics.median(sizes0),
                  children_p95=percentile(sizes0, .95), empty_directories=sizes0.count(0))
     require(shape["depth_p50"] == 11 and shape["depth_p95"] == 15 and shape["children_p50"] <= 2
-            and shape["children_p95"] <= 20, "fixture lost the migrated-volume tree shape")
+            and shape["children_p95"] == 20, "fixture lost the migrated-volume tree shape")
     return sizes, shape, edit, alias
 
 
@@ -136,6 +141,19 @@ def assert_native_loaded():
     require(target.samefile(name.value), "ordinary backend loaded from another location")
 
 
+def verify_phase_accounting(ordinary):
+    require(ordinary and ordinary["backend"] == "native_directory", "packaged backend not observed")
+    require(ordinary["enumerated"] > 0 and ordinary["committed"] > 0, "native work was not accounted")
+    elapsed = ordinary["elapsed_seconds"]
+    wall = ordinary["wall_seconds"]
+    require(elapsed > 0 and abs(sum(wall.values()) - elapsed) < .01, "owner accounting does not close")
+    require(wall["unattributed"] <= max(.05, .05 * elapsed), "excess unattributed owner time")
+    require(all(wall[stage] > 0 for stage in ("sql_apply", "sql_commit", "journal")),
+            "ordinary owner stage was never measured")
+    require(ordinary["worker_seconds"] > 0 and ordinary["reader_seconds"]["page"] > 0
+            and ordinary["reader_counts"]["page_facts"] > 0, "native enumeration was never measured")
+
+
 def wait_report(index, token, condition, timeout=45):
     end = time.monotonic() + timeout
     while time.monotonic() < end:
@@ -166,6 +184,7 @@ def paired_pass(root, peer, profile, candidate, requested=False):
     index, token, other = owner(root, profile, peer)
     edit_cut = None
     first = first_coverage = durable = comparable = None
+    policies, workers = set(), set()
     expected = totals(root, sizes)
     started = time.monotonic()
     try:
@@ -175,6 +194,9 @@ def paired_pass(root, peer, profile, candidate, requested=False):
         index.start()
         while time.monotonic() - started < 240:
             report = index.report(token, 24)
+            if candidate and report["state"] == "indexing" and (activity := report.get("ordinary")):
+                policies.add(activity["mode"])
+                workers.add(activity["workers"])
             if first is None and (coverage := ranking(report, expected)):
                 first, first_coverage = time.monotonic() - started, coverage
             if report["state"] == "indexing" and edit_cut is None and index.database_ready.is_set():
@@ -209,8 +231,9 @@ def paired_pass(root, peer, profile, candidate, requested=False):
                 and checkpoint(index.path, other) == peer_cursor, "second volume advanced despite its manual pause")
         ordinary = report.get("ordinary")
         if candidate:
-            require(ordinary and ordinary["backend"] == "native_directory", "packaged backend not observed")
-            require(ordinary["enumerated"] > 0 and ordinary["committed"] > 0, "native work was not accounted")
+            verify_phase_accounting(ordinary)
+            require(bool(workers) and (("requested" in policies) == requested),
+                    "observed scan policy differs from the requested scenario")
             assert_native_loaded()
         with read_only(index.path) as db:
             rows = db.execute("SELECT fid,bytes FROM nodes WHERE scope=? AND path IN (?,?)",
@@ -218,7 +241,8 @@ def paired_pass(root, peer, profile, candidate, requested=False):
             require(len(rows) == 2 and rows[0] == rows[1] and rows[0][1] == sizes[edit],
                     "persisted hard-link identities or updated sizes disagree")
         result = dict(shape=shape, files=len(sizes), logical_bytes=sum(sizes.values()),
-                      requested=requested, paused_peer_processed=peer_processed,
+                      requested=requested, observed_policies=sorted(policies), worker_budgets=sorted(workers),
+                      report_poll_sleep_seconds=.05, paused_peer_processed=peer_processed,
                       first_ranking_seconds=first, first_ranking_coverage=first_coverage,
                       comparable_seconds=comparable, durable_usn_seconds=durable,
                       stages=ordinary, work=report.get("work"))
@@ -269,7 +293,6 @@ def paired_pass(root, peer, profile, candidate, requested=False):
 
 def check_scope_lifecycle(scratch):
     """Ordinary NTFS listings, reparse filtering, persisted identity and live grant revocation."""
-    from _winapi import CreateJunction
     import win32api
     import win32security as sec
     from marvin.system.file_index import FileIndex
@@ -291,13 +314,15 @@ def check_scope_lifecycle(scratch):
         outside = lab / "outside"
         outside.mkdir()
         (outside / "outside.bin").touch()
-        CreateJunction(str(outside), str(root / "junction"))
+        system32 = Path(os.environ["SystemRoot"]) / "System32"
+        subprocess.run([str(system32 / "cmd.exe"), "/d", "/c", "mklink", "/J",
+                        str(root / "junction"), str(outside)], check=True, stdout=subprocess.DEVNULL)
         token_handle = sec.OpenProcessToken(win32api.GetCurrentProcess(), 8)
         try:
             sid = "*" + sec.ConvertSidToStringSid(sec.GetTokenInformation(token_handle, sec.TokenUser)[0])
         finally:
             token_handle.Close()
-        acl = str(Path(os.environ["SystemRoot"]) / "System32" / "icacls.exe")
+        acl = str(system32 / "icacls.exe")
         subprocess.run([acl, str(denied), "/deny", f"{sid}:(RD)"], check=True, stdout=subprocess.DEVNULL)
         try:
             index, token, _ = owner(root, profile)
@@ -354,6 +379,9 @@ def main():
             "disposable NTFS test volume required")
     if args.before_source:
         sys.path.insert(0, str(args.before_source.resolve(strict=True)))
+        from marvin.system import file_index
+        require(Path(file_index.__file__).resolve().is_relative_to(args.before_source.resolve()),
+                "before process did not import the acceptance.429 source")
     with ExitStack() as cleanup:
         root = Path(cleanup.enter_context(tempfile.TemporaryDirectory(dir=scratch))) / "scope"
         profile = Path(cleanup.enter_context(tempfile.TemporaryDirectory())).resolve()

@@ -44,7 +44,7 @@ struct Ancestors {
 };
 struct Page { U64 job, elapsed_ns; unsigned error, skipped, rows; bool done; Bytes data; Work work{}; };
 constexpr unsigned max_page = 128 * 1024, max_rows = 128;
-using Reserve = std::function<void()>;
+using Reserve = std::function<void(const std::function<void()>&)>;
 using Output = std::function<void(Page&&)>;
 using Check = std::function<void()>;
 template<class T> void append(Bytes& data, T value) {

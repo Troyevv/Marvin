@@ -383,12 +383,67 @@ def refresh_link_sizes(db, grants, token, folder, batch, history, measure):
         batch[i] = (*row[:3], *measured[fid], *row[5:])
 
 
+class DirectoryComparison:
+    """Exact, RAM-only membership for one in-flight multi-page directory ticket."""
+    max_names = 1024
+    max_characters = 128 * 1024
+
+    def __init__(self):
+        self.paths = set()
+        self.characters = 0
+
+    def materialize(self, db, scope, generation):
+        # Once the budget or proof fails, restore the ordinary sweep invariant:
+        # every already observed live row has this ticket's generation marker.
+        if self.paths is not None:
+            db.executemany(
+                "UPDATE nodes SET seen=? WHERE scope=? AND path=? AND seen IS NOT ?",
+                ((generation, scope, path, generation) for path in self.paths),
+            )
+            self.paths = None
+
+    def observe(self, db, scope, paths, generation):
+        if self.paths is None:
+            return False
+        length = sum(map(len, paths))
+        if (len(self.paths) + len(paths) > self.max_names
+                or self.characters + length > self.max_characters
+                or not self.paths.isdisjoint(paths)):
+            self.materialize(db, scope, generation)
+            return False
+        self.paths.update(paths)
+        self.characters += length
+        return True
+
+    def finish(self, db, scope, parent, generation):
+        # Compare exact namespace membership after this final page's inserts.
+        # LIMIT bounds the keyset even if a previously huge directory shrank.
+        actual = {row[0] for row in db.execute(
+            "SELECT path FROM nodes INDEXED BY children WHERE scope=? AND parent=? LIMIT ?",
+            (scope, parent, len(self.paths) + 1),
+        )}
+        if actual == self.paths:
+            return True
+        self.materialize(db, scope, generation)
+        return False
+
+
 def update(db, scope, parent, rows, generation, deep, history, complete_directory=False,
-           enumerate_ns=0, apply_started=None):
+           enumerate_ns=0, apply_started=None, comparison=None):
     """Return true only when this page accounts for every previously indexed child."""
     if apply_started is None:
         apply_started = time.perf_counter_ns()
     paths = [r[0] if parent == "." else os.path.join(parent, r[0]) for r in rows]
+    if len(set(paths)) < len(paths):
+        # A changing directory may repeat a name in one native page. Preserve
+        # ordered visit/growth semantics and never infer coverage from duplicates.
+        if comparison is not None:
+            comparison.materialize(db, scope, generation)
+        for index, row in enumerate(rows):
+            update(db, scope, parent, [row], generation, deep, history, False,
+                   enumerate_ns if index == 0 else 0, apply_started if index == 0 else None)
+        return False
+    deferred = comparison is not None and comparison.observe(db, scope, paths, generation)
     old = {
         r["path"]: r
         for r in db.execute(
@@ -400,7 +455,7 @@ def update(db, scope, parent, rows, generation, deep, history, complete_director
     # Each matching path is a unique child of this parent. One bounded probe of
     # the covering children index proves there are no other children. This avoids
     # rewriting every unchanged node and rescanning the directory to retire none.
-    covered = complete_directory and db.execute(
+    covered = comparison is None and complete_directory and db.execute(
         """SELECT 1 FROM nodes INDEXED BY children WHERE scope=? AND parent=?
            LIMIT 1 OFFSET ?""",
         (scope, parent, len(old)),
@@ -430,11 +485,13 @@ def update(db, scope, parent, rows, generation, deep, history, complete_director
             pending.append((scope, path, deep))
         else:
             delta += size
-    if not covered:
+    if not covered and not deferred:
         db.executemany("UPDATE nodes SET seen=? WHERE scope=? AND path=?", seen)
     db.executemany("INSERT INTO nodes VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", inserts)
     db.executemany(_QUEUE, pending)
     folder_delta(db, scope, parent, delta, history)
+    if deferred and complete_directory:
+        covered = comparison.finish(db, scope, parent, generation)
     db.execute(
         """UPDATE roots SET processed=processed+?, work_new_names=work_new_names+?,
            work_changed_names=work_changed_names+?, work_unchanged_names=work_unchanged_names+?,

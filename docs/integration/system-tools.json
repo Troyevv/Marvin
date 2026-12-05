@@ -3077,7 +3077,7 @@
     },
     "system_get_file_index": {
       "name": "system_get_file_index",
-      "description": "Read the cached index for one scope_id from system_list_file_scopes. Requires system_file_metadata.\n        hours is the growth/history lookback (1–720, default 24). The call is read-only and repeatable.\n        data.schema_version=2. Only ready indicates full directory coverage. Paused preserves user intent.\n        Check stage, reason, system_code and retry_at for progress or recovery. updated is the last successful\n        reconciliation in Unix seconds. processed counts visits, file_count and directory_count count names.\n        work contains committed queue sizes, new/changed/unchanged visits and stage times since work.since.\n        Whole-volume scopes may report checkpoint advances and whether the last sample reached the USN tail.\n        Categories count logical bytes per name; physical.bytes counts known allocations once per identity\n        within this scope, physical.unknown counts identities without an allocation reading. Nested scopes overlap.\n        Up to 10 scope-relative paths per ranking (largest files/folders, growth, age-eligible temporary files).\n        Identity and current metadata access are rechecked for ranked names. Withheld rows suppress historical\n        series; a changed current object also suppresses directory, category and scope totals until verified.\n        preliminary is a bounded sample: current logical bytes per verified name, its largest files, and\n        disjoint first-level directory sums within the sample. A dot groups files directly under the scope.\n        live_folders ranks distinct first-level folders by their independently checked logical subtotals.\n        Check each row's coverage (verified_subtotal or complete); these branches can materialize before a full scan.\n        ordinary reports effective load policy, ordinary reader budget and current-process timings; null timings were\n        not measured. first_ranking_seconds, traversal_seconds and durable_seconds are separate milestones.\n        wall_seconds accounts for the owner timeline including unattributed time; worker_seconds adds overlapping\n        reader service times and is separate. Reading status does not request higher priority or start an analysis.\n        verified_folders contains complete live observations of selected leaf folders with at most 64 regular files.\n        Each item has a scope-relative path, logical bytes and file_count. Empty means no folder was verified.\n        volume_space (used/free/total bytes) is independently measured for a whole Windows volume only\n        with the additional system_inventory grant; otherwise it is null. It is independent of index coverage.\n        Revoked scope or metadata grant: permission_denied. Live listing is bounded and nonrecursive. File contents and cleanup actions are outside this report.",
+      "description": "Read the cached index for one scope_id from system_list_file_scopes. Requires system_file_metadata.\n        hours is the growth/history lookback (1–720, default 24). The call is read-only and repeatable.\n        data.schema_version=2. Only ready indicates full directory coverage. Paused preserves user intent.\n        Check stage, reason, system_code and retry_at for progress or recovery. updated is the last successful\n        reconciliation in Unix seconds. processed counts visits, file_count and directory_count count names.\n        work contains committed queue sizes, new/changed/unchanged visits and stage times since work.since.\n        Whole-volume scopes may report checkpoint advances and whether the last sample reached the USN tail.\n        Categories count logical bytes per name; physical.bytes counts known allocations once per identity\n        within this scope, physical.unknown counts identities without an allocation reading. Nested scopes overlap.\n        Up to 10 scope-relative paths per ranking (largest files/folders, growth, age-eligible temporary files).\n        Identity and current metadata access are rechecked for ranked names. Withheld rows suppress historical\n        series; a changed current object also suppresses directory, category and scope totals until verified.\n        preliminary is a bounded sample: current logical bytes per verified name, its largest files, and\n        disjoint first-level directory sums within the sample. A dot groups files directly under the scope.\n        live_folders ranks distinct first-level folders by their independently checked logical subtotals.\n        Check each row's coverage (verified_subtotal or complete); these branches can materialize before a full scan.\n        ordinary reports effective load policy, ordinary reader budget and current-process timings; null timings were\n        not measured. first_ranking_seconds, traversal_seconds and durable_seconds are separate milestones.\n        wall_seconds accounts for the owner timeline including unattributed time; worker_seconds adds overlapping\n        reader service times and is separate. A warm analysis may return ordinary.origin=cached, with no new\n        traversal. Reading status does not request higher priority or start an analysis.\n        verified_folders contains complete live observations of selected leaf folders with at most 64 regular files.\n        Each item has a scope-relative path, logical bytes and file_count. Empty means no folder was verified.\n        volume_space (used/free/total bytes) is independently measured for a whole Windows volume only\n        with the additional system_inventory grant; otherwise it is null. It is independent of index coverage.\n        Revoked scope or metadata grant: permission_denied. Live listing is bounded and nonrecursive. File contents and cleanup actions are outside this report.",
       "inputSchema": {
         "properties": {
           "scope_id": {
@@ -3793,7 +3793,8 @@
                   {
                     "enum": [
                       "background",
-                      "requested"
+                      "requested",
+                      "cached"
                     ],
                     "type": "string"
                   },
@@ -3802,7 +3803,7 @@
                   }
                 ],
                 "default": null,
-                "description": "A completed explicit measurement is retained through later background work, until another explicit analysis or lifecycle reset.",
+                "description": "Cached means the existing committed index was reused; no traversal or durable-build duration is reported. A completed explicit scan measurement survives later background activity.",
                 "title": "Origin"
               },
               "elapsed_seconds": {
@@ -3894,7 +3895,7 @@
                   }
                 ],
                 "default": null,
-                "description": "Duration of the latest authorized report sampled while this scan was active. Report and writer can run concurrently.",
+                "description": "Duration of an authorized report during the measured run or the first report served after reusing the cache. Report and writer can run concurrently.",
                 "title": "Last Report Seconds"
               },
               "wall_seconds": {
@@ -4402,7 +4403,7 @@
     },
     "system_request_file_index_analysis": {
       "name": "system_request_file_index_analysis",
-      "description": "Request ordinary user-priority metadata analysis for a locally authorized scope.\n        Requires system_file_metadata. Poll system_get_file_index for results and coverage.\n        Repeating an active request shares the current analysis. A request after completion can start a new pass.\n        A manually paused scope returns index_paused. The request never resumes it or changes the background\n        policy, grants, or files. This uses the ordinary directory reader under the current Windows user.",
+      "description": "Request ordinary user-priority metadata analysis for a locally authorized scope.\n        Requires system_file_metadata. Poll system_get_file_index for results and coverage.\n        Repeating an active request shares the current analysis. A current committed index is reused\n        with ordinary.origin=cached; traversal and durable build timings stay null for a cache hit.\n        A manually paused scope returns index_paused. The request never resumes it or changes the background\n        policy, grants, or files. This uses the ordinary directory reader under the current Windows user.",
       "inputSchema": {
         "properties": {
           "scope_id": {

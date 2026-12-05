@@ -6,6 +6,16 @@ from pr_scope import DOMAIN_TESTS, plan
 
 
 class RoutingTests(unittest.TestCase):
+    def test_ordinary_index_uses_the_system_runtime_and_packaged_acceptance(self):
+        for module in ("test_index_directory_pipeline", "test_directory_analytics", "test_native_directory_scan",
+                       "test_index_activity", "test_index_storage95", "test_index_worker_recovery95"):
+            with self.subTest(module=module):
+                self.assertIn(module, DOMAIN_TESTS["system"])
+                self.assertTrue(plan([f"tests/{module}.py"])["system"])
+        workload = plan(["tests/index_ordinary_windows.py"])
+        self.assertTrue(workload["system"])
+        self.assertFalse(workload["full"])
+
     def test_only_text_can_skip_windows(self):
         for files in (["ROADMAP.md", "docs/integration/Onboarding.md"], ["AGENTS.md"], ["README.md", "DEVELOPMENT.md"],
                       ["docs/design/r4.3.3/catalog.png", "docs/design/r4.3.3/edgpt-pilot/measurements.zip"],

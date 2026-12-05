@@ -82,7 +82,7 @@ def capture(directory):
                 ("indexing", {"state": "indexing", "stage": "enumerate", "processed": 4898684,
                   "entries_per_second": 28.0, "file_count": 278626, "logical_bytes": 64170844,
                   "directory_count": 39693, "work": work, "preliminary": sample, "live_folders": live, "volume_space": disk,
-                  "mechanism": "directory_changes", "ordinary": bg}, "Идёт индексация"),
+                  "mechanism": "directory_changes", "ordinary": dict(bg, enumerated=320, committed=256)}, "Идёт индексация"),
                 ("partial", {"state": "partial", "skipped": 2, "stage": "idle", "directory_count": 45,
                   "ordinary": dict(bg, mode="game", background_mode="game", workers=1),
                   "categories": [{"category": "Архивы", "bytes": 51412586, "count": 120}],
@@ -114,6 +114,7 @@ def capture(directory):
                 ("paused", {"state": "paused", "paused": True, "reason": "manual_pause",
                             "ordinary": bg}, "На паузе"),
                 ("ready", {"state": "ready", "updated": 1796512200, "directory_count": 5,
+                  "ordinary": dict(bg, origin="cached", enumerated=0, committed=0, last_report_seconds=.012),
                   "categories": [{"category": "Документы", "bytes": 6200000, "count": 54}],
                   "files": [{"path": "analysis.pdf", "bytes": 5120000, "allocated": 5124096}],
                   "folders": [{"path": "analysis", "bytes": 6200000}]}, "Индекс готов"),
@@ -159,6 +160,8 @@ def capture(directory):
                             details.setProperty("expanded", True)
                             source = wait_for(lambda: visual_item(window, "indexChangeSource"), "change source")
                             assert source.property("text") == "Уведомления Windows · сверка после перезапуска"
+                            assert visual_item(window, "indexOrdinaryCounts").property("text") == (
+                                "Имена за время замера · прочитано 320 · сохранено 256")
                             details.setProperty("expanded", False)
                             for reading, expected in ((None, "Идёт замер скорости"),
                                                       (0, "Скорость · 0 зап./с"),
@@ -230,6 +233,8 @@ def capture(directory):
                             assert not analyze.isVisible()
                             assert not rate.isVisible()
                         if fields["state"] == "ready":
+                            assert visual_item(window, "indexMode").property("text") == "Использован готовый индекс"
+                            assert list(view.property("timings").toVariant()) == [{"label": "Чтение отчёта", "value": .012}]
                             assert coverage == "Полная сверка доступной области"
                             assert visual_item(window, "indexFiles").property("value") == "54"
                         assert len(control_requests) == before + int(case in ("indexing", "partial"))

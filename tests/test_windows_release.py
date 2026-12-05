@@ -3,6 +3,7 @@
 import hashlib
 import importlib.util
 import json
+import runpy
 import subprocess
 import tempfile
 import unittest
@@ -15,6 +16,33 @@ SPEC = importlib.util.spec_from_file_location("windows_release", SCRIPT)
 release = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(release)
 REPO = "Troyevv/Marvin"
+
+
+class SystemScannerWheelTests(unittest.TestCase):
+    def test_native_system_file_requires_the_windows_tag_and_packaged_dll(self):
+        verify = runpy.run_path(str(SCRIPT.with_name("check-wheel.py")))["verify"]
+        source = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        system = source / "src/marvin/system"
+        system.mkdir(parents=True)
+        (system / "__init__.py").touch()
+        (source / "pyproject.toml").write_text("[tool.hatch.build.targets.wheel.force-include]\n")
+
+        for tag, include_dll, pure, valid in (
+            ("win_amd64", True, False, True), ("win_amd64", False, False, False),
+            ("win_amd64", True, True, False), ("any", True, False, False),
+        ):
+            with self.subTest(tag=tag, include_dll=include_dll, pure=pure), patch("sysconfig.get_platform", return_value="win-amd64"):
+                wheel = source / f"marvin-0.1.0-py3-none-{tag}.whl"
+                with ZipFile(wheel, "w") as archive:
+                    archive.writestr("marvin/system/__init__.py", "")
+                    if include_dll:
+                        archive.writestr("marvin/system/MarvinDirectoryScan.dll", b"package inventory fixture")
+                    archive.writestr("marvin-0.1.0.dist-info/WHEEL", f"Root-Is-Purelib: {str(pure).lower()}\nTag: py3-none-{tag}\n")
+                if valid:
+                    verify(wheel, source)
+                else:
+                    with self.assertRaises(ValueError):
+                        verify(wheel, source)
 
 
 class PlanTests(unittest.TestCase):

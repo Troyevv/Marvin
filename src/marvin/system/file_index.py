@@ -75,6 +75,8 @@ class FileIndex:
         self.waiting_pages = set()
         self.next_slice = {}
         self.final_poll = set()
+        self.requested_check = {}
+        self.checking_cache = set()
         self.scope = module.files.scope
         self.path = module.jobs.profile / "file-index.sqlite"
         self.thread = None
@@ -267,8 +269,13 @@ class FileIndex:
         if action == "analyze":
             with self.lock:
                 will_pause = any(item[0] == token and item[2] in ("pause", "cancel") for item in self.commands)
-                if will_pause or (self.path.exists() and store.status(self.path, token).get("paused")):
+                saved = store.status(self.path, token) if self.path.exists() else {}
+                if will_pause or saved.get("paused"):
                     raise ValueError("index_paused")
+                if not self.activity.requested(token) and saved.get("state") in ("ready", "partial"):
+                    # SQLite's last state is only a candidate. Sample the live
+                    # notification source before calling this a cache hit.
+                    self.requested_check[token] = epoch
                 self.activity.start(token)
                 self.next_slice.pop(token, None)
             self.wake.set()
@@ -291,6 +298,9 @@ class FileIndex:
         self.native_unsupported.discard(token)
         self.next_slice.pop(token, None)
         self.final_poll.discard(token)
+        self.checking_cache.discard(token)
+        with self.lock:
+            self.requested_check.pop(token, None)
         self.waiting_pages.discard(token)
         watch = self.opened.pop(token, None)
         if watch:
@@ -524,8 +534,15 @@ class FileIndex:
     def schedule(self, db, token, epoch):
         pipeline = self.readers.get(token)
         budget = self.activity.budget(token)
+        if pipeline and pipeline.native is not None and pipeline.workers != budget.workers:
+            # Preserve already issued tickets on a policy change. Recreate only an
+            # empty pool; no directory is replayed solely to change its priority.
+            if pipeline.jobs:
+                return True
+            self.close_reader(token)
+            pipeline = None
         occupied = {t.folder for t in pipeline.jobs.values()} if pipeline else set()
-        slots = min(budget.workers, pipeline.capacity if pipeline else budget.workers) - len(occupied)
+        slots = (pipeline.capacity if pipeline else 2 * budget.workers) - len(occupied)
         if slots <= 0:
             return bool(occupied)
         work = store.pending_batch(db, token, len(occupied) + slots)
@@ -551,10 +568,12 @@ class FileIndex:
                                    live_size_reads=getattr(page, "live_size_reads", 0))
             pipeline = DirectoryPipeline(
                 self.scope, token, lambda: self.permit(token, epoch), records, observe, self.page_available,
-                workers=4, use_native=token not in self.native_unsupported,
+                workers=budget.workers, use_native=token not in self.native_unsupported,
             )
             self.readers[token] = pipeline
+            slots = min(slots, pipeline.capacity)
         self.final_poll.add(token)
+        self.checking_cache.discard(token)
         self.activity.step(token, backend=pipeline.backend, active=True)
         for rowid, folder, serial, deep, fid in work:
             if folder in occupied:
@@ -648,7 +667,8 @@ class FileIndex:
             self.activity.step(token, stage="schedule", elapsed_ns=time.perf_counter_ns() - scheduling)
             pipeline = self.readers.get(token)
             if not available and (pipeline is None or not pipeline.jobs):
-                self.activity.milestone(token, "traversal")
+                if token not in self.checking_cache:
+                    self.activity.milestone(token, "traversal")
                 self.close_reader(token)
                 if token in self.final_poll:
                     self.final_poll.discard(token)
@@ -798,9 +818,11 @@ class FileIndex:
             store.refresh_link_sizes(
                 db, self.scope, token, folder, batch, historical, link_sizes
             )
+        if task.had_children and not last_batch and task.comparison is None:
+            task.comparison = store.DirectoryComparison()
         covered = store.update(
             db, token, folder, batch, task.generation, task.deep, historical,
-            task.had_children and last_batch, page.enumerate_ns, apply_started,
+            task.had_children and last_batch, page.enumerate_ns, apply_started, task.comparison,
         )
         if last_batch:
             pipeline.finish(task.job)
@@ -944,6 +966,10 @@ class FileIndex:
             root, _ = self.scope.current(token)
             if token in self.validated and self.validated[token] != epoch:
                 self.detach(token)
+            with self.lock:
+                if self.requested_check.pop(token, None) == epoch:
+                    self.checked[token] = 0
+                    self.checking_cache.add(token)
             budget = self.activity.budget(token)
             delay = self.next_slice.get(token, 0) - time.monotonic()
             if delay > 0 and not self.activity.requested(token):
@@ -971,7 +997,11 @@ class FileIndex:
                     else:
                         self.rate_windows.pop(token, None)
                         if row[1] in ("ready", "partial"):
-                            self.activity.milestone(token, "durable")
+                            if token in self.checking_cache:
+                                self.checking_cache.discard(token)
+                                self.activity.cached(token)
+                            else:
+                                self.activity.milestone(token, "durable")
                     self.validated[token] = epoch
             self.failures.pop(token, None)
             self.retry.pop(token, None)

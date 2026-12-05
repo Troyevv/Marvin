@@ -239,7 +239,6 @@ void enumerate(const Grant& g, const Task& task, Ancestors& cache, const Check& 
     auto started = Clock::now();
     auto initial = chain.pin(&cache, work);
     auto directory = std::move(initial.back());
-    initial.clear();
     alignas(FILE_ID_EXTD_DIR_INFO) std::array<unsigned char, 64 * 1024> raw{};
     auto mode = FileIdExtdDirectoryRestartInfo;
     unsigned skips = 0;
@@ -259,7 +258,8 @@ void enumerate(const Grant& g, const Task& task, Ancestors& cache, const Check& 
         auto next = current ? read() : std::nullopt;
         const size_t count = current ? current->size() : 0;
         for (size_t first = 0; first < count || (first == 0 && !count && !next); first += max_rows) {
-            { Measure pause{work.backpressure}; reserve(); }
+            { Measure pause{work.backpressure}; reserve([&] { initial.clear(); cache.clear(); }); }
+            if (initial.empty()) initial = chain.pin(&cache, work);
             cache.expire();
             const size_t end = (std::min)(first + max_rows, count);
             const bool done = !next && end == count;
@@ -295,6 +295,7 @@ void enumerate(const Grant& g, const Task& task, Ancestors& cache, const Check& 
             page.skipped = done ? skips : 0;
             output(std::move(page));
             if (done) return;
+            initial.clear();
             started = Clock::now(); work = {};
         }
         current = std::move(next);

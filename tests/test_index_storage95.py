@@ -99,6 +99,73 @@ class IndexStorage(unittest.TestCase):
             self.assertIsNone(db.execute("SELECT 1 FROM nodes WHERE path='file-191'").fetchone())
             self.assertEqual(db.execute("SELECT bytes FROM space WHERE scope='a'").fetchone()[0], 192 * 4096)
 
+    def test_multi_page_replay_has_no_seen_writes_across_the_eof_boundary(self):
+        with closing(store.open_index(self.path)) as db, db:
+            for size in (255, 256, 257, 1024):
+                scope = str(size)
+                db.execute("INSERT INTO roots(scope,mechanism,state) VALUES(?,'usn','indexing')", (scope,))
+                rows = [metadata(f"f-{i:04}", i + 1, 2, 4096) for i in range(size)]
+                store.update(db, scope, ".", rows, -1, False, False)
+                comparison = store.DirectoryComparison() if size >= 256 else None
+                before = db.total_changes
+                for start in range(0, size + 1, 256):
+                    page = rows[start:start+256]
+                    covered = store.update(db, scope, ".", page, -2, False, False, len(page) < 256,
+                                           comparison=comparison)
+                self.assertTrue(covered, size)
+                self.assertEqual(db.total_changes-before, size//256+1)
+                self.assertEqual(db.execute("SELECT count(*) FROM nodes WHERE scope=? AND seen!=-1",
+                                            (scope,)).fetchone()[0], 0)
+
+    def test_multi_page_missing_duplicate_and_oversize_proofs_materialize_all_prior_pages(self):
+        for kind in ("missing", "duplicate", "long", "budget"):
+            with self.subTest(kind=kind), closing(store.open_index(self.path)) as db, db:
+                db.execute("INSERT INTO roots(scope,mechanism,state) VALUES(?,'usn','indexing')", (kind,))
+                base = [metadata(f"f-{i:03}", i+1, 1, 4096) for i in range(300)]
+                store.update(db, kind, ".", base, -1, False, False)
+                comp = store.DirectoryComparison()
+                first, final = base[:256], base[256:]
+                if kind == "missing":
+                    final = [*final[:-1], metadata("replacement", 300, 8, 4096)]
+                elif kind == "duplicate":
+                    final = [first[0], *final, metadata(final[0][0],257,9,4096)]
+                elif kind == "long":
+                    comp.max_characters = sum(len(r[0]) for r in first) + 1
+                else:
+                    comp.max_names = 270
+                self.assertFalse(store.update(db, kind, ".", first, -2, False, False, comparison=comp))
+                self.assertFalse(store.update(db, kind, ".", final, -2, False, False, True, comparison=comp))
+                store.sweep(db, kind, ".", -2, False)
+                while store.drain(db, kind):
+                    pass
+                self.assertEqual(db.execute("SELECT count(*) FROM nodes WHERE scope=?", (kind,)).fetchone()[0],300)
+                expected = 307 if kind == "missing" else 308 if kind == "duplicate" else 300
+                self.assertEqual(db.execute("SELECT bytes FROM totals WHERE scope=?", (kind,)).fetchone()[0],expected)
+                self.assertEqual(db.execute("SELECT count(*) FROM nodes WHERE scope=? AND seen IS NOT -2",
+                                            (kind,)).fetchone()[0],0)
+
+    def test_crash_after_deferred_page_retains_ticket_and_replays_current_names(self):
+        base = [metadata(f"f-{i:03}", i+1, 3, 4096) for i in range(350)]
+        with closing(store.open_index(self.path)) as db, db:
+            db.execute("INSERT INTO roots(scope,mechanism,state,journal,position) VALUES('a','usn','indexing','4',90)")
+            store.update(db, "a", ".", base, -1, False, False)
+            store.queue(db, "a", ".")
+            store.update(db, "a", ".", base[:256], -2, False, False,
+                         comparison=store.DirectoryComparison())
+        with closing(store.open_index(self.path)) as db, db:
+            self.assertEqual(tuple(db.execute("SELECT path,serial FROM pending").fetchone()), (".",1))
+            comp = store.DirectoryComparison()
+            current = base[1:]
+            self.assertFalse(store.update(db, "a", ".", current[:256], -3, False, False, comparison=comp))
+            self.assertFalse(store.update(db, "a", ".", current[256:], -3, False, False, True, comparison=comp))
+            store.sweep(db, "a", ".", -3, False)
+            store.finish_directory(db, "a", ".", 1)
+            while store.drain(db, "a"):
+                pass
+            self.assertEqual(tuple(db.execute("SELECT count,bytes FROM totals").fetchone()), (349,1047))
+            self.assertEqual(tuple(db.execute("SELECT journal,position FROM roots").fetchone()),("4",90))
+            self.assertFalse(db.execute("SELECT 1 FROM nodes WHERE path='f-000'").fetchone())
+
     def test_committed_work_gauges_and_visit_classes_survive_migration_and_rollback(self):
         self.legacy()
         with closing(store.open_index(self.path)) as db:

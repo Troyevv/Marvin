@@ -21,7 +21,7 @@ MAX_BRANCHES = 4
 class FolderEvidence:
     path: str
     fid: str | None
-    members: tuple  # (basename, identity, directory, observed logical length)
+    members: tuple[tuple[str, str, bool, int], ...]  # basename, ID, directory flag, observed length
     complete: bool
 
 
@@ -39,17 +39,17 @@ class _Folder:
     eof: bool = False
     omitted: bool = False
     weight: int = 0
-    members: dict = field(default_factory=dict)
-    large_files: list = field(default_factory=list)
+    members: dict[str, tuple[str, bool, int]] = field(default_factory=dict)
+    large_files: list[tuple[int, str, str]] = field(default_factory=list)
 
 
 @dataclass(slots=True)
 class _Scope:
     epoch: int
-    folders: dict = field(default_factory=dict)
+    folders: dict[str, _Folder] = field(default_factory=dict)
     members: int = 0
     newest_ticket: int = -1
-    retired: dict = field(default_factory=dict)
+    retired: dict[str, int] = field(default_factory=dict)
     minimum_ticket: int = -1
 
 
@@ -70,7 +70,7 @@ class DirectoryAnalytics:
                 return
             fence = max(scope.newest_ticket, ticket if ticket is not None else -1)
             if folder == "." or len(scope.retired) >= 1024:
-                self._scopes[token] = _Scope(epoch, minimum_ticket=fence)
+                self._scopes[token] = _Scope(epoch, newest_ticket=fence, minimum_ticket=fence)
                 return
             prefix = folder + os.sep
             for path in tuple(scope.folders):
@@ -84,7 +84,8 @@ class DirectoryAnalytics:
 
     def observe(self, token, epoch, ticket, folder, rows, done, *, sequence, folder_fid=None):
         """Ingest an authorized page, even if its SQLite transaction is still waiting."""
-        if len(folder) > 2048:
+        if (not folder or len(folder) > 2048 or os.path.isabs(folder)
+                or os.path.splitdrive(folder)[0] or ".." in folder.split(os.sep)):
             return
         with self._lock:
             scope = self._scopes.get(token)
