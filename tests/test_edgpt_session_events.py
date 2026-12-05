@@ -111,17 +111,21 @@ class SessionProducerTests(JournalFixture, unittest.TestCase):
                     stamp=(datetime.now(UTC) - timedelta(hours=1)).isoformat())
         self.module = self.make_module()
         self.module.publish_observation = CATALOG.events.bind("edgpt", lambda *args: self.fail("historical entry"))
-        self.scan()
+        with patch.object(self.module, "observe_game") as process:
+            self.scan()
+        self.assertNotIn(call(force=True), process.call_args_list)
         self.assertEqual(self.outbox()[0]["status"], "historical")
         # Simulate committed live projection with a producer crash before its
         # admission transaction. Restart must not turn recovery into a toast.
         self.append(("LoadGame", {"FID": "F-SYNTHETIC"}))
-        with patch.object(self.module.session_events, "stage", return_value={"queued": 0, "more": False}):
+        with patch.object(self.module.session_events, "stage", return_value={"queued": 0, "more": False, "fresh_login": False}):
             self.scan()
         self.module.collector.close()
         self.module = self.make_module()
         self.module.publish_observation = CATALOG.events.bind("edgpt", lambda *args: self.fail("recovered entry"))
-        self.scan()
+        with patch.object(self.module, "observe_game") as process:
+            self.scan()
+        self.assertNotIn(call(force=True), process.call_args_list)
         self.assertEqual([row["status"] for row in self.outbox()], ["historical", "historical"])
 
     def test_atomic_cursor_outbox_rollback_and_lost_ack_retry(self):
@@ -251,6 +255,53 @@ class SessionProducerTests(JournalFixture, unittest.TestCase):
         self.assertIn(call(force=True), observe.call_args_list)
         self.assertEqual(len(self.received), 1)
         self.assertEqual(self.received[0].transition, "entered")
+
+    def test_denied_source_still_refreshes_local_game_on_fresh_login(self):
+        self.access.set_grant("edgpt_game", False)
+        self.module.game_running = False
+        self.module.game.game_started = None
+        self.file = self.logs / "Journal.local-only.log"
+        timestamp = datetime.now(UTC).isoformat()
+        (self.logs / "Status.json").write_text(json.dumps({
+            "timestamp": timestamp, "event": "Status", "Flags": 0, "Flags2": 0,
+        }), encoding="utf-8")
+        self.append(("Fileheader", {"part": 1, "gameversion": "4.4.0.3"}),
+                    ("LoadGame", {"FID": "F-SYNTHETIC", "Ship": "python", "ShipID": 42}),
+                    ("Location", {"StarSystem": "Synthetic System", "SystemAddress": 123,
+                                  "StarPos": [0, 0, 0]}), stamp=timestamp)
+        process_started = time.time()
+
+        def process(force=False):
+            if force:
+                self.module.game_running = True
+                self.module.game.game_started = process_started
+
+        with patch.object(self.module, "observe_game", side_effect=process) as observe:
+            self.scan()
+        self.assertEqual(observe.call_args_list.count(call(force=True)), 1)
+        self.assertTrue(self.module.game_running)
+        self.assertEqual(self.received, [])
+        self.assertEqual([(row["status"], row["observation"]) for row in self.outbox()],
+                         [("permission_denied", None)])
+        scope = self.module.game.scopes()["sessions"][0]["scope"]
+        local = self.module.game.state(scope, "navigation")
+        self.assertTrue(local["collector"]["game_running"])
+        self.assertTrue(local["collector"]["source_available"])
+        location = next(item for item in local["items"] if item.get("key") == "location")
+        self.assertEqual(location["freshness"], "observed")
+        with self.module.game.read() as (db, control):
+            context = self.module.game.scope_context(db, control, scope)
+            self.assertTrue(self.module.game.session_live(context, local["collector"]))
+        # Regrant, replay and idle collection may not retry this old external
+        # event or turn the accepted boundary into repeated process polling.
+        self.access.set_grant("edgpt_game", True)
+        rebuild(self.game_store)
+        with patch.object(self.module, "observe_game") as observe:
+            self.scan()
+            self.scan()
+        self.assertNotIn(call(force=True), observe.call_args_list)
+        self.assertEqual(self.received, [])
+        self.assertEqual(self.outbox()[0]["status"], "permission_denied")
 
     def test_recent_new_file_does_not_reannounce_an_existing_process(self):
         self.file = self.logs / "Journal.recovered.log"

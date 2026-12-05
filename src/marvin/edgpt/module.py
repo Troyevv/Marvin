@@ -88,9 +88,10 @@ class EDGPT(Module):
                 self.next_scan = time.monotonic() + self.settings["interval"]
         projecting = self.store.run(advance)
         staged = self.session_events.stage(watch_since=watch_since)
-        if staged["queued"]:
-            # A fresh LoadGame may precede the cached process check. Confirm the
-            # game now instead of discarding the event on a stale negative.
+        if staged["fresh_login"]:
+            # Local game freshness cannot depend on external Dot permissions.
+            # A valid new login bypasses the cached negative even when its
+            # notification is terminally denied by the source grant.
             self.observe_game(force=True)
         if not staged["more"]:
             self.session_events.drain(

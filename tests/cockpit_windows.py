@@ -245,6 +245,7 @@ def exercise(root, profile_name, mode, output):
         def trace(stage, **details):
             input_trace.append({"stage": stage, "time": time.monotonic(),
                                 "foreground": gui.GetForegroundWindow(),
+                                "left_async_state": win32api.GetAsyncKeyState(win32con.VK_LBUTTON),
                                 "game_events": events(marker), "other_events": events(other_marker), **details})
 
         def identity(pid):

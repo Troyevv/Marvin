@@ -213,6 +213,17 @@ def exercise(scenario, profile, directory):
             assert entry.isVisible() and not hud.isVisible()
             assert entry.property("compact") is True
             assert entry.width() < 180, "Idle entry became a blank telemetry card"
+            # A late async-key-state sample cannot revoke an already admitted,
+            # unchanged input zone after its own consumed release.
+            desktop.held = True
+            host.sync()
+            assert entry.isVisible()
+            desktop.target = replace(desktop.target, area=desktop.target.area.translated(15, 0))
+            host.sync()
+            assert not entry.isVisible(), "A moved hit zone appeared inside a foreign hold"
+            desktop.held = False
+            host.sync()
+            assert entry.isVisible()
             open_by_mouse()
             assert panel.flight.ui["section"] == "navigation"
             click(command, "flightCloseButton")

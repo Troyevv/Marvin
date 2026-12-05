@@ -164,10 +164,13 @@ class FlightHost(QObject):
             # take that gesture's release away from the game.
             owned = self.native and self.native.guard.phase in {"held", "releasing"}
             foreign_hold = not owned and getattr(self.desktop, "button_down", lambda: False)()
-            if foreign_hold:
-                self.entry.hide()
+            was_visible, previous_layout = self.entry.isVisible(), self.layout_key
             if self.layout():
-                self.entry.setVisible(not foreign_hold)
+                # Admission protects a newly appearing/moved hit zone. Do not
+                # destroy an existing stable button while it is receiving input:
+                # a consumed low-level up can trail the async-key-state sample.
+                new_zone = not was_visible or previous_layout != self.layout_key
+                self.entry.setVisible(not (foreign_hold and new_zone))
                 self.hud.setVisible(self.hud_allowed)
         finally:
             self._syncing = False

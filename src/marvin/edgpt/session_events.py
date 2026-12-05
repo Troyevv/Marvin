@@ -82,7 +82,7 @@ class SessionEvents:
             ).fetchone()
             after = cursor[0] if cursor else 0
             if control <= after:
-                return {"queued": 0, "more": False}
+                return {"queued": 0, "more": False, "fresh_login": False}
             db.execute("BEGIN IMMEDIATE")
             rows = db.execute(
                 """SELECT o.*,coalesce(l.published,0) AS live FROM observations o
@@ -92,13 +92,16 @@ class SessionEvents:
                 (after, control, *BOUNDARIES, limit),
             ).fetchall()
             queued = 0
+            fresh_login = False
             for row in rows:
-                queued += self._boundary(db, row, watch_since)
+                admitted, fresh = self._boundary(db, row, watch_since)
+                queued += admitted
+                fresh_login |= fresh
             if rows:
                 self._counts = None
             end = rows[-1]["seq"] if len(rows) == limit else control
             db.execute("INSERT OR REPLACE INTO replay_cursors VALUES(?,1,?)", (CONSUMER, end))
-            return {"queued": queued, "more": len(rows) == limit}
+            return {"queued": queued, "more": len(rows) == limit, "fresh_login": fresh_login}
 
         return self.store.run(save)
 
@@ -130,17 +133,18 @@ class SessionEvents:
         )
 
     def _boundary(self, db, row, watch_since):
+        """Return external admission count and an independent fresh local login."""
         try:
             body = json.loads(row["raw"])
         except (ValueError, TypeError, RecursionError):
-            return 0
+            return 0, False
         if row["event"] == "Fileheader":
             self._header(db, row, body)
-            return 0
+            return 0, False
         stream = db.execute("SELECT * FROM session_event_streams WHERE generation=?",
                             (row["generation"],)).fetchone()
         if not stream or not stream["world"]:
-            return 0
+            return 0, False
         if stream["source"] != row["source"]:
             # A verified append can follow an explicit source-folder change;
             # the raw generation remains the same while its active input moves.
@@ -153,15 +157,15 @@ class SessionEvents:
             if type(part) is int and stream["part"] and part == stream["part"] + 1 and observed:
                 db.execute("UPDATE session_event_streams SET continued_part=?,continued_at=? WHERE generation=?",
                            (part, observed.timestamp(), row["generation"]))
-            return 0
+            return 0, False
         fid = body.get("FID")
         if kind in {"Commander", "NewCommander"}:
             if isinstance(fid, str) and fid and stream["fid"] not in (None, fid):
                 db.execute("UPDATE session_event_streams SET subject=NULL,inherited=0,loaded=0 WHERE generation=?",
                            (row["generation"],))
-            return 0
+            return 0, False
         if not observed or kind not in {"LoadGame", "Shutdown", "ClearSavedGame"}:
-            return 0
+            return 0, False
         received = stamp(row["observed_at"])
         since = max(self.started.timestamp(), watch_since or self.started.timestamp())
         # The generic archive correctly quarantines first reads of new files.
@@ -175,22 +179,22 @@ class SessionEvents:
         historical = not (row["live"] or new_stream) or not received or received < self.started
         if kind == "LoadGame":
             if not isinstance(fid, str) or not fid or fid != row["commander"]:
-                return 0
+                return 0, False
             if stream["inherited"] and stream["fid"] == fid and not stream["closed"]:
                 db.execute("UPDATE session_event_streams SET inherited=0,loaded=1 WHERE generation=?",
                            (row["generation"],))
-                return 0
+                return 0, False
             # An orphaned continued part is recovery, not proof of a new login.
             historical |= bool(stream["part"] and stream["part"] > 1 and not stream["loaded"])
             if not row["session"]:
-                return 0
+                return 0, False
             _, offset = row["session"].split(":")
             anchor = db.execute(
                 "SELECT prefix_hash FROM observations WHERE generation=? AND end_offset>? ORDER BY end_offset LIMIT 1",
                 (row["generation"], int(offset)),
             ).fetchone()
             if not anchor:
-                return 0
+                return 0, False
             subject = subject_id(stream["world"], fid, anchor[0].hex())
             # A new confirmed login supersedes unsent starts from the prior
             # subject in this input. Do not invent a Journal.Shutdown.
@@ -202,16 +206,16 @@ class SessionEvents:
         else:
             subject = stream["subject"]
             if not subject:
-                return 0
+                return 0, False
             transition = "cleared"
             db.execute("UPDATE session_event_streams SET closed=1,continued_part=NULL WHERE subject=?", (subject,))
         source_id = "journal." + row["prefix_hash"].hex()
         if db.execute("SELECT 1 FROM observation_outbox WHERE source_id=?", (source_id,)).fetchone():
-            return 0
+            return 0, False
         try:
             item = payload(source_id, subject, transition, observed, historical)
         except (ValueError, OverflowError):
-            return 0
+            return 0, False
         grant, status = None, "historical" if historical else None
         if not historical:
             try:
@@ -224,7 +228,7 @@ class SessionEvents:
                     since if transition == "entered" and not row["live"] else None))
         if status:
             db.execute("UPDATE observation_outbox SET observation=NULL,status=? WHERE source_id=?", (status, source_id))
-        return int(status is None)
+        return int(status is None), transition == "entered" and not historical
 
     def drain(self, publish, *, source, game_running, game_started, force=False):
         """The collector's existing worker retries; no timer or subscription added."""

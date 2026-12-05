@@ -139,7 +139,7 @@ class MouseGuard(QObject):
         if not self._install():
             return False
         self.box, self.cut, self.phase, self.cancelled = box, cut, "held", False
-        # A stuck physical button may not keep an input hook alive indefinitely.
+        # A long hold loses its opening intent; still own its matching release.
         self.timer.start(10000)
         return True
 
