@@ -6,6 +6,75 @@ import time
 from pathlib import Path
 
 
+def release_analysis(panel, data, action, lab, evidence):
+    """Drive only the installed panel's existing local analysis commands."""
+    folder = (lab / "permitted-analysis").resolve()
+    command = lab / "panel-action"
+    task = getattr(panel, "_qa_analysis", None)
+    if task is None:
+        previous = (json.loads((evidence / "analyze-release-files.json").read_text(encoding="utf-8"))
+                    if action == "inspect-release-files" else None)
+        task = panel._qa_analysis = dict(action=action, ticket="", request_id=None,
+                                        selected=False, latest=None, previous=previous)
+        panel.grantPolicy("system_file_metadata", "session")
+        if action == "analyze-release-files":
+            panel.grantPolicy("jobs", "session")
+
+        def finish(payload):
+            receipt = dict(runtime_pid=data["pid"], scope_path=str(folder), **payload)
+            (evidence / (action + ".json")).write_text(json.dumps(receipt), encoding="utf-8")
+            panel.inspectionReady.disconnect(ready)
+            panel._qa_analysis = None
+            command.unlink()
+
+        def ready(ticket, page):
+            if ticket != task["ticket"]:
+                return
+            task["ticket"] = ""
+            if action == "inspect-release-files":
+                if task["latest"] is None:
+                    if page.get("error"):
+                        finish(dict(error=page["error"]))
+                    else:
+                        task["latest"] = page
+                else:
+                    finish(dict(latest=task["latest"], previous=page))
+            elif page.get("error"):
+                finish(dict(error=page["error"]))
+            else:
+                task["request_id"] = page.get("request_id") or task["request_id"]
+                if page.get("state") in {"completed", "failed", "cancelled", "expired", "unverified", "resource_limit"}:
+                    finish(dict(report=page))
+
+        task["finish"] = finish
+        panel.inspectionReady.connect(ready)
+    assert task["action"] == action
+    if task["ticket"]:
+        return
+    system = next(item for item in data["modules"] if item["name"] == "system")
+    scope = next((item for item in system.get("file_scopes", []) if Path(item["path"]) == folder), None)
+    if scope is None:
+        if action == "inspect-release-files":
+            task["finish"](dict(error="analysis_scope_not_restored"))
+        elif not task["selected"]:
+            task["selected"] = True
+            panel.request("file_folder", {"path": str(folder)}, trusted=True)
+        return
+    fields = dict(scope_id=scope["id"], directory=".", view="children", action="read")
+    if action == "inspect-release-files":
+        old = task["previous"]["report"]
+        if scope["id"] != old["scope_id"]:
+            task["finish"](dict(error="analysis_scope_identity_changed"))
+            return
+        if task["latest"] is not None:
+            fields["request_id"] = old["request_id"]
+    elif task["request_id"]:
+        fields["request_id"] = task["request_id"]
+    else:
+        fields.update(action="analyze", refresh=True)
+    task["ticket"] = panel.inspectPage("file_analysis", fields)
+
+
 def attach():
     import httpx
     from marvin.updates import feed, service
@@ -95,14 +164,8 @@ def attach():
                 self._qa_dot_phase = "enable"
                 command.unlink()
             return
-        if action == "index-release-files":
-            if getattr(self,"_qa_index_requested",False):
-                return
-            folder = (lab / "permitted-index").resolve()
-            self.grantPolicy("system_file_metadata","session")
-            self._qa_index_requested = True
-            self.request("file_folder", {"path":str(folder)}, trusted=True)
-            command.unlink()
+        if action in {"analyze-release-files", "inspect-release-files"}:
+            release_analysis(self, data, action, lab, evidence)
             return
         if action in {"postpone-restart","restart-package"} and phase == "ready":
             if not self.window.isVisible():

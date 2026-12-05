@@ -362,6 +362,38 @@ class FileAnalyticsTests(unittest.IsolatedAsyncioTestCase):
         for field in ("summary", "progress", "coverage", "total_matches"):
             self.assertIsNone(blocked[field], field)
 
+    async def test_resolve_uses_errno_only_when_winerror_is_unset(self):
+        callbacks = []
+
+        def guard(*args, **kwargs):
+            callbacks.append(kwargs["invalidate"])
+            return FakeGuard(*args, **kwargs)
+
+        self.analysis.guard_factory = guard
+        identifier = await self.complete()
+        snapshot = self.snapshot(identifier)
+        for code, native_code, missing in ((2, None, True), (2, 2, True),
+                                           (13, None, False), (2, 5, False), (2, 3, False)):
+            with self.subTest(errno=code, winerror=native_code):
+                error = OSError(code, "resolve_fixture")
+                # Also reproduces the Windows OSError shape on Linux.
+                error.winerror = native_code
+                with patch.object(snapshot.native, "resolve", side_effect=error):
+                    if missing:
+                        result = self.analysis.report(identifier, directory="missing")
+                        self.assertEqual(result["reason"], "directory_not_observed")
+                        self.assertEqual(result["items"], [])
+                        for field in ("summary", "progress", "coverage", "total_matches"):
+                            self.assertIsNone(result[field], field)
+                        self.assertFalse(callbacks[0]("missing"))
+                    else:
+                        with self.assertRaises(OSError) as raised:
+                            self.analysis.report(identifier, directory="missing")
+                        self.assertIs(raised.exception, error)
+                        with self.assertRaises(OSError) as raised:
+                            callbacks[0]("missing")
+                        self.assertIs(raised.exception, error)
+
     async def test_revocation_at_final_row_check_never_returns_a_snapshot(self):
         identifier = await self.complete()
         snapshot = self.snapshot(identifier)

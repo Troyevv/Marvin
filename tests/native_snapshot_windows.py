@@ -1101,7 +1101,7 @@ def main():
             report["special_allocation"] = {}
             special_allocation_case(parent, report["special_allocation"])
             local_root = os.environ.get("MARVIN_TEST_LOCAL_FS_ROOT")
-            require(local_root is not None, "select the isolated non-NTFS capability fixture")
+            require(bool(local_root), "select the isolated non-NTFS capability fixture")
             report["local_filesystem"] = {}
             local_filesystem_case(Path(local_root), report["local_filesystem"])
             report["passed"] = all(shape["summary"]["passed"] for shape in report["shapes"])

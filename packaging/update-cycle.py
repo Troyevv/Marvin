@@ -306,6 +306,58 @@ def main():
         wait(action, lambda: not (lab / "panel-action").exists() and (evidence / (action + ".png")).is_file(), 90)
         return tx.read(evidence / (action + ".json"))
 
+    permitted = lab / "permitted-analysis"
+    observed = None
+    analysis_owner = None
+    analysis_history = []
+
+    def analysis_action(action):
+        receipt = evidence / (action + ".json")
+        receipt.unlink(missing_ok=True)
+        control = lab / "panel-action"
+        control.write_text(action)
+        wait(action, lambda: not control.exists() and receipt.is_file(), 90)
+        value = tx.read(receipt)
+        assert not value.get("error"), value
+        assert Path(value["scope_path"]) == permitted.resolve(), value
+        assert not (tx.PROFILE / "file-index.sqlite").exists(), "on-demand analysis created a persistent file index"
+        return value
+
+    def analyze_release(stage):
+        nonlocal observed, analysis_owner
+        value = analysis_action("analyze-release-files")
+        report = value["report"]
+        expected_size = (permitted / "release.json").stat().st_size
+        assert report["state"] == "completed" and report["visibility"] == "verified", report
+        assert report["snapshot_id"] and report["summary"]["file_count"] == 1, report
+        assert report["summary"]["logical_bytes"] == expected_size, report
+        assert [(row["path"], row["directory"], row["logical_bytes"]) for row in report["items"]] == [
+            ("release.json", False, expected_size)], report
+        if observed is not None:
+            assert report["scope_id"] == observed["scope_id"], "the permitted scope did not survive restart"
+            assert report["snapshot_id"] != observed["snapshot_id"], "a new explicit scan reused a previous process snapshot"
+        assert ordinary_owner(value["runtime_pid"]) == owner
+        analysis_owner = psutil.Process(value["runtime_pid"])
+        observed = report
+        analysis_history.append(dict(stage=stage, runtime_pid=value["runtime_pid"], scope_id=report["scope_id"],
+                                     request_id=report["request_id"], snapshot_id=report["snapshot_id"],
+                                     logical_bytes=report["summary"]["logical_bytes"]))
+        (evidence / "file-analysis-lifecycle.json").write_text(json.dumps(analysis_history), encoding="utf-8")
+
+    def analysis_restarted(stage):
+        assert analysis_owner is not None and not analysis_owner.is_running(), "previous snapshot owner still holds OS handles"
+        # No snapshot is restored or started by metadata permission/read. The
+        # installed panel grants this new session before querying the old ID.
+        value = analysis_action("inspect-release-files")
+        assert value["latest"]["state"] == "empty", value
+        assert value["latest"]["summary"] is None and value["latest"]["items"] == [], value
+        assert value["previous"] == {"error": "snapshot_expired"}, value
+        # Exercise real Windows namespace access after native/watch teardown.
+        moved = permitted.with_name("permitted-analysis-closed")
+        permitted.rename(moved)
+        moved.rename(permitted)
+        analyze_release(stage)
+
     try:
         def started():
             if initial.poll() is not None:
@@ -357,37 +409,13 @@ def main():
                     db.execute("""INSERT INTO jobs (id,owner,kind,params,state,created,updated)
                                   VALUES ('qa-active','user','qa-active','{}','running',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)""")
             if candidate == broken:
-                # The next generation must retain a real populated System index through snapshot and rollback.
-                permitted = lab / "permitted-index"
+                # Leave a real retained native RAM snapshot/watch open during
+                # ordinary restart and the subsequent installed update cycle.
                 permitted.mkdir()
                 shutil.copyfile(packages / candidate / "marvin-update.json", permitted / "release.json")
                 assert ordinary_owner(status()["pid"]) == owner, "installed System did not inherit its ordinary owner"
                 print("Installed System and update owner have the same ordinary token identity", flush=True)
-                control.write_text("index-release-files")
-                index_path = tx.PROFILE / "file-index.sqlite"
-                def populated_index():
-                    if not index_path.is_file():
-                        return False
-                    with closing(sql.connect(index_path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
-                        try:
-                            return db.execute("SELECT scope,bytes FROM nodes WHERE path='release.json'").fetchone()
-                        except sql.OperationalError:
-                            return False
-                try:
-                    observed = wait("permitted release indexed by installed System", populated_index)
-                except RuntimeError:
-                    flags = {"action_pending": control.exists(), "database_present": index_path.is_file()}
-                    if flags["database_present"]:
-                        with closing(sql.connect(index_path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
-                            try:
-                                flags["roots"] = db.execute(
-                                    "SELECT state, stage, reason, paused FROM roots LIMIT 3"
-                                ).fetchall()
-                            except sql.DatabaseError as exc:
-                                flags["database_code"] = getattr(exc, "sqlite_errorcode", None)
-                    print("Installed index status", json.dumps(flags), flush=True)
-                    raise
-                assert observed[1] == (permitted / "release.json").stat().st_size
+                analyze_release("before-ordinary-restart")
             control.write_text("confirm")
             wait("local consent", lambda: not control.exists(), 40)
             def downloading_candidate():
@@ -417,6 +445,7 @@ def main():
                         wait("prepared offer survives an ordinary offline restart",
                              lambda: status()["updates"]["phase"] == "ready" and status()["updates"]["consent"] == checksum)
                         assert not tx.JOURNAL.exists() and not status()["updates"]["readyPrompt"]
+                        analysis_restarted("after-ordinary-restart")
                     finally:
                         (lab / "offline").unlink(missing_ok=True)
                     with closing(sql.connect(tx.PROFILE / "core.sqlite")) as db, db:
@@ -479,7 +508,7 @@ def main():
                 return panel["state"] == "visible"
             wait("original profile returned with visible panel " + expected, automatically_visible, 90)
             if candidate != stable:
-                assert populated_index() == observed
+                analysis_restarted("after-update-" + candidate)
             if should_fail:
                 assert not status(allow_error=True)["updates"].get("whatsNew", {}).get("pending")
             else:

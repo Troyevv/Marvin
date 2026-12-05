@@ -7,6 +7,7 @@ No test changes an actual volume-root ACL or follows a junction target.
 
 import os
 import json
+from contextlib import ExitStack
 from pathlib import Path
 import subprocess
 import tempfile
@@ -54,27 +55,131 @@ class SnapshotVisibilityWindows(unittest.TestCase):
         path = self.root / name
         return dict(path=name, directory=False, file_id=str(path.stat().st_ino), logical_bytes=path.stat().st_size)
 
+    def acl_writer_cleanup_probe(self, alias):
+        """Close the modifying FileObject while an independent handle can restore.
+
+        Both handles are opened before denial; no duplicated handle shares the
+        writer's FileObject. This diagnostic runs after the publication boundary.
+        """
+        import win32api
+        import win32file
+        import win32security as security
+
+        with ExitStack() as opened:
+            token = security.OpenProcessToken(win32api.GetCurrentProcess(), 8)
+            opened.callback(token.Close)
+            sid = security.GetTokenInformation(token, security.TokenUser)[0]
+            restore = win32file.CreateFile(str(alias), 0x60000, 7, None, 3, 0x02200000, None)
+            opened.callback(restore.Close)
+            writer = win32file.CreateFile(str(alias), 0x60000, 7, None, 3, 0x02200000, None)
+
+            def close_writer():
+                nonlocal writer
+                if writer is not None:
+                    handle, writer = writer, None
+                    handle.Close()
+
+            opened.callback(close_writer)
+            previous = security.GetSecurityInfo(restore, security.SE_FILE_OBJECT, security.DACL_SECURITY_INFORMATION)
+            protected = previous.GetSecurityDescriptorControl()[0] & 0x1000
+            flag = security.PROTECTED_DACL_SECURITY_INFORMATION if protected else security.UNPROTECTED_DACL_SECURITY_INFORMATION
+            opened.callback(security.SetSecurityInfo, restore, security.SE_FILE_OBJECT,
+                            security.DACL_SECURITY_INFORMATION | flag,
+                            None, None, previous.GetSecurityDescriptorDacl(), None)
+            watch = visibility._Signal(visibility.volume_guid(self.root), 0x100)
+            opened.callback(watch.close)
+
+            def observe():
+                try:
+                    with visibility.filesystem_errors():
+                        visibility._current_metadata(self.root / "shared.bin", False)
+                except OSError as exc:
+                    error = getattr(exc, "winerror", None)
+                else:
+                    error = 0
+                return dict(metadata_error=error, security_signal=watch.poll())
+
+            facts = dict(before=watch.poll())
+            acl = security.ACL()
+            acl.AddAccessDeniedAceEx(security.ACL_REVISION, 0, 0x100080, sid)
+            acl.AddAccessAllowedAceEx(security.ACL_REVISION, 0, 0x1F01FF, sid)
+            security.SetSecurityInfo(writer, security.SE_FILE_OBJECT,
+                                     security.DACL_SECURITY_INFORMATION | security.PROTECTED_DACL_SECURITY_INFORMATION,
+                                     None, None, acl, None)
+            facts["writer_open"] = observe()
+            close_writer()
+            facts["writer_closed_before_restore"] = observe()
+            return facts
+
     def test_acl_via_external_hardlink_blocks_immediate_publication_and_cannot_rearm_old_proof(self):
         from native_snapshot_windows import denied
 
         alias = self.outside / "external-alias.bin"
         os.link(self.root / "shared.bin", alias)
+        diagnostics = {}
+        # Distinguish a basic volume-GUID notification failure from interaction
+        # with the guard's other handles. No ReadDirectoryChangesW/guard exists
+        # during this standalone control and no wait or sleep is introduced.
+        standalone = visibility._Signal(visibility.volume_guid(self.root), 0x100)
+        self.addCleanup(standalone.close)
+        diagnostics["standalone_before"] = standalone.poll()
+        with denied(alias, 0x100080) as evidence:
+            self.assertTrue(evidence["matches"], evidence)
+            diagnostics["standalone_writer_open"] = standalone.poll()
+        diagnostics["standalone_restored_and_closed"] = standalone.poll()
+        standalone.close()
         guard = self.guard()
+        controls = {}
+        for name, path in (("volume_dos", Path(self.root.anchor)),
+                           ("volume_guid", guard.binding.volume),
+                           ("scope", self.root), ("alias_parent", self.outside)):
+            signal = controls[name] = visibility._Signal(path, 0x100)
+            self.addCleanup(signal.close)
+
+        def signals():
+            return dict(guard_volume=guard.security.poll(),
+                        **{name: signal.poll() for name, signal in controls.items()})
+
+        diagnostics["before"] = signals()
         # A different visible row models a ranking that does not include the
         # revoked contributor. Only the volume-wide security signal can protect
         # the old aggregate here; checking the ranking alone is insufficient.
         ticket = guard.begin()
         page = guard.revalidate_rows(dict(items=[self.row("kept.bin")], total=1, next_offset=None))
         self.assertEqual(len(page["items"]), 1)
-        with denied(alias, 0x100080) as evidence:
-            self.assertTrue(evidence["matches"], evidence)
-            with self.assertRaises(OSError):
-                with visibility.filesystem_errors():
-                    visibility._current_metadata(self.root / "shared.bin", False)
-            # No pump, debounce or arbitrary sleep before the publication check.
-            self.assertFalse(guard.end(ticket))
-            self.assertEqual(guard.check()["visibility"], "unverified")
-            self.assertEqual(guard.check()["reason"], "security_changed")
+        try:
+            with denied(alias, 0x100080) as evidence:
+                self.assertTrue(evidence["matches"], evidence)
+                with self.assertRaises(OSError) as denied_open:
+                    with visibility.filesystem_errors():
+                        visibility._current_metadata(self.root / "shared.bin", False)
+                # Check the original publication boundary before any diagnostic
+                # polling. A later notification must never turn this into a pass.
+                immediate = guard.end(ticket)
+                diagnostics["metadata_error"] = getattr(denied_open.exception, "winerror", None)
+                diagnostics["publication_allowed"] = immediate
+                diagnostics["writer_open"] = signals()
+                diagnostics["writer_open_state"] = guard.check()
+                self.assertEqual(diagnostics["metadata_error"], 5, diagnostics)
+                self.assertFalse(immediate, diagnostics)
+                self.assertEqual(guard.check()["visibility"], "unverified")
+                self.assertEqual(guard.check()["reason"], "security_changed")
+        finally:
+            # The fixture restored its ACL and closed its retained WRITE_DAC
+            # handle. Label both actions: this alone cannot prove which one
+            # produced a notification. These are synthetic paths, no names leak.
+            diagnostics["restored_and_closed"] = signals()
+            diagnostics["restored_and_closed_state"] = guard.check()
+            try:
+                diagnostics["cleanup_probe"] = self.acl_writer_cleanup_probe(alias)
+            except Exception as exc:
+                diagnostics["cleanup_probe"] = dict(error=type(exc).__name__, winerror=getattr(exc, "winerror", None))
+            print("snapshot_visibility_acl=" + json.dumps(diagnostics, sort_keys=True))
+        probe = diagnostics["cleanup_probe"]
+        self.assertNotIn("error", probe, probe)
+        self.assertFalse(probe["before"], probe)
+        for phase in ("writer_open", "writer_closed_before_restore"):
+            self.assertEqual(probe[phase]["metadata_error"], 5, probe)
         self.assertIsNone(guard.begin())
         self.assertEqual(self.hidden, [])
 

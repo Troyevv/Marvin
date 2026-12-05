@@ -63,12 +63,17 @@ def check():
                 ],
                 "activity": [[-4, -2, 0], [-2, 0, 4]],
             }
+            scopes = [
+                dict(id="c" * 32, path="C:/", default=True),
+                dict(id="d" * 32, path="D:/", default=False),
+            ]
             p.display(
                 dict(
                     modules=[
                         dict(
                             name="system",
                             state="running",
+                            file_scopes=scopes,
                         ),
                         dict(
                             name="edgpt",
@@ -80,9 +85,10 @@ def check():
                     ]
                 )
             )
-            p.access.configure({"system_inventory", "system_event_metadata", "jobs", "edgpt_game"})
+            p.access.configure({"system_inventory", "system_event_metadata", "system_file_metadata", "jobs", "edgpt_game"})
             p.sync_grants()
             original_request = p.request
+            analysis_reads = []
 
             def request(op, args=None, callback=None, **options):
                 if op == "system_inspection":
@@ -91,6 +97,9 @@ def check():
                     rows = [r for r in rows if (not level or r["level"] == level)
                             and args["query"].lower() in r["name"].lower()]
                     QTimer.singleShot(0, lambda: callback(dict(state="ready", items=rows, snapshot_id="test")))
+                elif op == "file_analysis":
+                    analysis_reads.append(dict(args))
+                    QTimer.singleShot(0, lambda: callback(dict(state="empty", scope_id=args["scope_id"], items=[])))
                 elif op == "game_projection" and args["tab"] == 5:
                     source = next(m for m in p.snapshot["modules"] if m["name"] == "edgpt")
                     QTimer.singleShot(0, lambda: callback({"stats": source["collector"]}))
@@ -114,6 +123,16 @@ def check():
                         words.append(child.property("text"))
                     words.extend(visible_text(child))
                 return words
+
+            def text_button(root, label):
+                for child in root.childItems():
+                    if not child.isVisible():
+                        continue
+                    if child.property("text") == label and child.metaObject().indexOfSignal("clicked()") >= 0:
+                        return child
+                    found = text_button(child, label)
+                    if found is not None:
+                        return found
 
             assert "Alpha" in visible_text(section) and "Beta" in visible_text(section)
             click(w, "levelFilter")
@@ -160,6 +179,14 @@ def check():
             QTest.qWait(100)
             detail = visual_item(w, "moduleDetail")
             assert detail.property("drive") == "C:/"
+            assert detail.property("activeCategory") == "files"
+            analysis = visual_item(w, "fileAnalysisAnalytics")
+            assert analysis.property("selection") == scopes[0]["id"]
+            assert analysis_reads[-1]["scope_id"] == scopes[0]["id"]
+            click(w, "analysis-volumes")
+            QTest.qWait(100)
+            assert detail.property("activeCategory") == "storage"
+            assert not analysis.isVisible()
             click(w, "choose-drive-1")
             QTest.qWait(120)
             assert detail.property("drive") == "D:/"
@@ -176,6 +203,20 @@ def check():
                     w.resize(width, height)
                     QTest.qWait(230)
                     assert w.grabWindow().save(str(dest / (name + ".png")))
+            # The storage sub-tab returns to the same approved analytics scope;
+            # use its label because both main and secondary tabs have tab-0.
+            back_to_analysis = text_button(detail, "Анализ файлов")
+            assert back_to_analysis is not None
+            back_to_analysis.forceActiveFocus()
+            QTest.keyClick(w, Qt.Key.Key_Space)
+            QTest.qWait(100)
+            assert detail.property("activeCategory") == "files"
+            assert detail.property("drive") == "D:/"
+            analysis = visual_item(w, "fileAnalysisAnalytics")
+            assert analysis.property("selection") == scopes[1]["id"]
+            assert analysis.property("folder") == "D:/"
+            assert analysis_reads[-1]["scope_id"] == scopes[1]["id"]
+            assert all(read["action"] == "read" for read in analysis_reads)
             w.resize(1920, 1080)
             w.go("modules", "edgpt", 0)
             QTest.qWait(60)

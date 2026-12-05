@@ -76,26 +76,72 @@ try {
         return $child.ExitCode
     }
     if ($SnapshotProbe) {
-        # A separate tiny non-NTFS volume verifies capability-based refusal or
-        # success without changing the paired NTFS fixture or its filesystem.
-        $localImage = Join-Path $env:RUNNER_TEMP ('analysis-local-' + [guid]::NewGuid().ToString('N') + '.vhdx')
-        $localAttach = Join-Path $work 'attach-local.txt'
-        @("create vdisk file=`"$localImage`" maximum=128 type=expandable", 'attach vdisk') | Set-Content $localAttach -Encoding ascii
-        & diskpart.exe /s $localAttach | Out-Null
-        if ($LASTEXITCODE) { throw 'Isolated non-NTFS VHDX attach failed' }
-        $localDisk = Get-DiskImage -ImagePath $localImage | Get-Disk
-        if (!$localDisk -or $localDisk.IsBoot -or $localDisk.IsSystem -or $localDisk.PartitionStyle -ne 'RAW' -or
-            $localDisk.Size -lt 128MB -or $localDisk.Size -gt 129MB) { throw 'Unexpected non-NTFS scratch disk' }
-        Initialize-Disk -InputObject $localDisk -PartitionStyle GPT
-        $localPart = New-Partition -DiskNumber $localDisk.Number -UseMaximumSize -AssignDriveLetter
-        $localVolume = Format-Volume -Partition $localPart -FileSystem exFAT -NewFileSystemLabel 'Marvin local QA' -Confirm:$false
-        $localDrive = [string]$localVolume.DriveLetter + ':'
-        if ($localDrive -eq $env:SystemDrive -or !(Get-Volume -DriveLetter $localVolume.DriveLetter).FileSystemLabel.Equals('Marvin local QA')) { throw 'Non-NTFS scratch volume identity mismatch' }
-        $localRoot = New-Item -ItemType Directory -Path (Join-Path ($localDrive + '\') 'permitted')
         $snapshotScript = Join-Path $work 'snapshot.ps1'
         $snapshotLog = Join-Path $work 'snapshot.log'
         $snapshotResult = Join-Path $work 'native-snapshot.json'
         $snapshotEvidence = Join-Path $evidence 'snapshot'
+        New-Item -ItemType Directory -Path $snapshotEvidence -Force | Out-Null
+        # A separate tiny non-NTFS volume verifies capability-based refusal or
+        # success without changing the paired NTFS fixture or its filesystem.
+        # A setup failure must preserve the earlier NTFS evidence. The Python
+        # gate still requires this root after the NTFS tests; it never skips it.
+        $localImage = Join-Path $env:RUNNER_TEMP ('analysis-local-' + [guid]::NewGuid().ToString('N') + '.vhdx')
+        $localLabel = 'MRVLOCALQA'
+        $localRoot = $null
+        $localSetupFailure = $null
+        $localSetup = [ordered]@{ image = $localImage; requested_label = $localLabel; phase = 'attach';
+            disk = $null; partition = $null; formatted_volume = $null; volume = $null;
+            bound_disk = $null; mounted_partition = $null; passed = $false; error = $null }
+        try {
+            $localAttach = Join-Path $work 'attach-local.txt'
+            @("create vdisk file=`"$localImage`" maximum=128 type=expandable", 'attach vdisk') | Set-Content $localAttach -Encoding ascii
+            & diskpart.exe /s $localAttach | Out-Null
+            if ($LASTEXITCODE) { throw 'Isolated non-NTFS VHDX attach failed' }
+            $localDisk = Get-DiskImage -ImagePath $localImage | Get-Disk
+            $localSetup.disk = $localDisk | Select-Object Number, Size, PartitionStyle, IsBoot, IsSystem
+            if (!$localDisk -or $localDisk.IsBoot -or $localDisk.IsSystem -or $localDisk.PartitionStyle -ne 'RAW' -or
+                $localDisk.Size -lt 128MB -or $localDisk.Size -gt 129MB) { throw 'Unexpected non-NTFS scratch disk' }
+            $localSetup.phase = 'partition'
+            Initialize-Disk -InputObject $localDisk -PartitionStyle GPT
+            $localPart = New-Partition -DiskNumber $localDisk.Number -UseMaximumSize -AssignDriveLetter
+            $localSetup.partition = $localPart | Select-Object DiskNumber, PartitionNumber, DriveLetter, Size
+            if ($localPart.DiskNumber -ne $localDisk.Number -or [string]$localPart.DriveLetter -notmatch '^[A-Za-z]$' -or
+                ([string]$localPart.DriveLetter + ':') -eq $env:SystemDrive) { throw 'Unsafe non-NTFS scratch partition' }
+            $localSetup.phase = 'format'
+            $formattedVolume = Format-Volume -Partition $localPart -FileSystem exFAT -NewFileSystemLabel $localLabel -Confirm:$false
+            $localSetup.formatted_volume = $formattedVolume | Select-Object DriveLetter, FileSystem, FileSystemType, FileSystemLabel, UniqueId
+            $localSetup.phase = 'identity'
+            # Re-resolve through the created disk/partition, not the formatter's
+            # returned drive letter. Verify the drive still names that partition.
+            $boundDisk = Get-DiskImage -ImagePath $localImage | Get-Disk
+            $localPart = Get-Partition -DiskNumber $localDisk.Number -PartitionNumber $localPart.PartitionNumber
+            $localVolume = Get-Volume -Partition $localPart
+            $localSetup.partition = $localPart | Select-Object DiskNumber, PartitionNumber, DriveLetter, Size
+            $localSetup.volume = $localVolume | Select-Object DriveLetter, FileSystem, FileSystemType, FileSystemLabel, UniqueId
+            $localSetup.bound_disk = $boundDisk | Select-Object Number, Size, PartitionStyle, IsBoot, IsSystem
+            if ([string]$localPart.DriveLetter -notmatch '^[A-Za-z]$') { throw 'Non-NTFS scratch volume has no drive letter' }
+            $localDrive = [string]$localPart.DriveLetter + ':'
+            $mountedPart = Get-Partition -DriveLetter $localPart.DriveLetter
+            $localSetup.mounted_partition = $mountedPart | Select-Object DiskNumber, PartitionNumber, DriveLetter, Size
+            if (!$boundDisk -or $boundDisk.Number -ne $localDisk.Number -or $boundDisk.IsBoot -or $boundDisk.IsSystem -or
+                $boundDisk.Size -lt 128MB -or $boundDisk.Size -gt 129MB -or
+                $mountedPart.DiskNumber -ne $boundDisk.Number -or $mountedPart.PartitionNumber -ne $localPart.PartitionNumber -or
+                $localDrive -eq $env:SystemDrive -or $localVolume.DriveLetter -ne $localPart.DriveLetter -or
+                ![string]::Equals([string]$localVolume.FileSystem, 'exFAT', [StringComparison]::OrdinalIgnoreCase) -or
+                ![string]::Equals([string]$localVolume.FileSystemLabel, $localLabel, [StringComparison]::OrdinalIgnoreCase)) {
+                throw 'Non-NTFS scratch volume identity mismatch'
+            }
+            $localSetup.phase = 'fixture_root'
+            $localRoot = New-Item -ItemType Directory -Path (Join-Path ($localDrive + '\') 'permitted')
+            $localSetup.passed = $true
+        } catch {
+            $localSetupFailure = $_
+            $localSetup.error = $_.Exception.Message
+            Write-Warning ('Non-NTFS fixture setup failed; collecting NTFS evidence before failing the gate: ' + $localSetup.error)
+        } finally {
+            $localSetup | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $snapshotEvidence 'local-filesystem-setup.json') -Encoding utf8
+            Write-Host ('LOCAL_FILESYSTEM_SETUP ' + ($localSetup | ConvertTo-Json -Depth 5 -Compress))
+        }
         @"
 `$env:TEMP = '$work'
 `$env:TMP = '$work'
@@ -114,6 +160,7 @@ exit `$LASTEXITCODE
             }
             if (Test-Path -LiteralPath $snapshotLog) { Get-Content -LiteralPath $snapshotLog }
         }
+        if ($localSetupFailure) { throw $localSetupFailure }
         if ($snapshotExit -ne 0) { throw 'Early native RAM snapshot gate failed' }
         return
     }

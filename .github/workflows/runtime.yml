@@ -1,7 +1,7 @@
 name: PR CI
 on:
   pull_request:
-    types: [opened, reopened, synchronize, edited, ready_for_review]
+    types: [opened, reopened, synchronize]
   merge_group:
   workflow_dispatch:
     inputs:
@@ -219,6 +219,16 @@ jobs:
         working-directory: 'Marvin исходники'
         shell: pwsh
         run: ./tests/codex_standard_windows.ps1
+      - name: Build the native scanner beside the editable source package
+        if: runner.os == 'Windows' && matrix.client == '0.0.21' && hashFiles('Marvin исходники/native/system-directory-scan/CMakeLists.txt') != ''
+        working-directory: 'Marvin исходники'
+        shell: pwsh
+        run: |
+          cmake -S native/system-directory-scan -B "$env:RUNNER_TEMP/directory-scan-build" -A x64 -DBUILD_TESTING=OFF
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build "$env:RUNNER_TEMP/directory-scan-build" --config Release --target MarvinDirectoryScan
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item -LiteralPath "$env:RUNNER_TEMP/directory-scan-build/Release/MarvinDirectoryScan.dll" -Destination src/marvin/system/MarvinDirectoryScan.dll -Force -ErrorAction Stop
       - name: Integration tests
         if: matrix.client == '0.0.21'
         working-directory: 'Marvin исходники'

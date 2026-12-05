@@ -22,6 +22,85 @@ from marvin.updates.transaction import duplicate_profile, migrate
 
 
 class InstalledCycleHarness(unittest.TestCase):
+    def analysis_fixture(self, action):
+        import runpy
+        from types import SimpleNamespace
+        from uuid import uuid4
+        from marvin.core.ipc import FileAnalysisView, FileFolder
+
+        hook = runpy.run_path(str(Path(__file__).resolve().parents[1] / "packaging/update-qa-hook.py"))
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        lab, evidence = root / "control", root / "evidence"
+        lab.mkdir()
+        evidence.mkdir()
+        folder = lab / "permitted-analysis"
+        folder.mkdir()
+        command = lab / "panel-action"
+        command.write_text(action)
+        callbacks, calls = [], []
+        panel = SimpleNamespace(grantPolicy=Mock(), inspectionReady=SimpleNamespace(
+            connect=callbacks.append, disconnect=callbacks.remove))
+
+        def request(op, fields, **options):
+            self.assertTrue(options["trusted"])
+            FileFolder(op=op, panel_token="a" * 64, **fields)
+
+        def inspect(op, fields):
+            ticket = "inspect-" + uuid4().hex
+            FileAnalysisView(op=op, panel_token="a" * 64, key=ticket[8:], **fields)
+            calls.append((ticket, fields))
+            return ticket
+
+        panel.request = Mock(side_effect=request)
+        panel.inspectPage = Mock(side_effect=inspect)
+        data = dict(pid=123, modules=[dict(name="system", file_scopes=[])])
+        return SimpleNamespace(panel=panel, data=data, folder=folder, evidence=evidence,
+                               command=command, calls=calls,
+                               drive=lambda: hook["release_analysis"](panel, data, action, lab, evidence),
+                               reply=lambda page: callbacks[0](calls[-1][0], page))
+
+    def test_installed_analysis_explicitly_starts_then_reads_the_same_request(self):
+        fixture = self.analysis_fixture("analyze-release-files")
+        fixture.drive()
+        fixture.panel.request.assert_called_once_with("file_folder", {"path": str(fixture.folder)}, trusted=True)
+        scope, request = "b" * 32, "c" * 32
+        fixture.data["modules"][0]["file_scopes"] = [dict(id=scope, path=str(fixture.folder))]
+        fixture.drive()
+        self.assertEqual(fixture.calls[-1][1]["action"], "analyze")
+        self.assertTrue(fixture.calls[-1][1]["refresh"])
+        fixture.reply(dict(state="queued", request_id=request))
+        fixture.drive()
+        self.assertEqual(fixture.calls[-1][1], dict(scope_id=scope, directory=".", view="children",
+                                                  action="read", request_id=request))
+        report = dict(state="completed", request_id=request, scope_id=scope, snapshot_id="d" * 32)
+        fixture.reply(report)
+        self.assertFalse(fixture.command.exists())
+        receipt = json.loads((fixture.evidence / "analyze-release-files.json").read_text())
+        self.assertEqual(receipt, dict(runtime_pid=123, scope_path=str(fixture.folder), report=report))
+        self.assertEqual(fixture.panel.grantPolicy.call_args_list,
+                         [unittest.mock.call("system_file_metadata", "session"), unittest.mock.call("jobs", "session")])
+
+    def test_installed_restart_checks_expiry_without_starting_or_reselecting_a_scope(self):
+        fixture = self.analysis_fixture("inspect-release-files")
+        scope, request = "b" * 32, "c" * 32
+        fixture.data["modules"][0]["file_scopes"] = [dict(id=scope, path=str(fixture.folder))]
+        (fixture.evidence / "analyze-release-files.json").write_text(json.dumps(dict(
+            report=dict(scope_id=scope, request_id=request))))
+        fixture.drive()
+        self.assertEqual(fixture.calls[-1][1], dict(scope_id=scope, directory=".", view="children", action="read"))
+        empty = dict(state="empty", items=[], summary=None)
+        fixture.reply(empty)
+        fixture.drive()
+        self.assertEqual(fixture.calls[-1][1]["request_id"], request)
+        self.assertTrue(all(fields["action"] == "read" for _, fields in fixture.calls))
+        fixture.reply(dict(error="snapshot_expired"))
+        self.assertFalse(fixture.command.exists())
+        fixture.panel.request.assert_not_called()
+        fixture.panel.grantPolicy.assert_called_once_with("system_file_metadata", "session")
+        receipt = json.loads((fixture.evidence / "inspect-release-files.json").read_text())
+        self.assertEqual(receipt["latest"], empty)
+        self.assertEqual(receipt["previous"], {"error": "snapshot_expired"})
+
     def test_offline_request_contains_only_id_and_waits_for_exact_rule_state(self):
         import runpy
         cycle = runpy.run_path(str(Path(__file__).resolve().parents[1] / "packaging/update-cycle.py"))

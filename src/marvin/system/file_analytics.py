@@ -43,6 +43,12 @@ def joined(parent, child):
     return child if parent == "." else parent if child == "." else parent + "\\" + child
 
 
+def _file_not_found(error):
+    # An errno-constructed OSError can have winerror=None on Windows.
+    native = getattr(error, "winerror", None)
+    return (error.errno if native is None else native) == 2
+
+
 @dataclass
 class Snapshot:
     identifier: str
@@ -291,7 +297,7 @@ class FileAnalytics:
                     native.hide(node)
                     return True
                 except OSError as exc:
-                    if getattr(exc, "winerror", exc.errno) == 2:
+                    if _file_not_found(exc):
                         return False
                     raise
 
@@ -542,7 +548,7 @@ class FileAnalytics:
                     if revision or attempt:
                         raise
                 except OSError as exc:
-                    if getattr(exc, "winerror", exc.errno) != 2:
+                    if not _file_not_found(exc):
                         raise
                     publication = snapshot.guard.publication_state(ticket)
                     result.update(reason="directory_not_observed" if publication else "visibility_changed",

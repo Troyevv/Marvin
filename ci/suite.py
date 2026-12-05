@@ -63,6 +63,20 @@ def run_ordinary_cases(selected):
         return subprocess.run(arguments).returncode
 
 
+def preflight_native_analysis():
+    """Require the actual source-package DLL before ordinary integration tests."""
+    from marvin.system import native_directory_scan as reader, native_file_snapshot as snapshot
+
+    reader.require_ordinary_token()
+    image = Path(reader.__file__).with_name("MarvinDirectoryScan.dll").resolve(strict=True)
+    library = snapshot._snapshot_library()  # Resolves all exports and verifies ABI 2.
+    print("NATIVE_ANALYSIS_RUNTIME " + json.dumps({
+        "path": str(image), "reader_abi": library.marvin_scan_abi(),
+        "snapshot_abi": library.marvin_snapshot_abi(), "permission_context": "ordinary user",
+    }), flush=True)
+    os.environ["MARVIN_REQUIRE_STANDARD_DIAGNOSTICS"] = "1"
+
+
 if __name__ == "__main__":
     mode = sys.argv[1]
     loader = unittest.defaultTestLoader
@@ -81,6 +95,9 @@ if __name__ == "__main__":
         import ctypes
         if os.name != "nt" or ctypes.windll.shell32.IsUserAnAdmin():
             raise SystemExit("File analysis integration requires an ordinary Windows test account")
+        if (os.getenv("LEGACY_REVISION", "").lower() != "true"
+                or (Path.cwd() / "src/marvin/system/native_file_snapshot.py").is_file()):
+            preflight_native_analysis()
         names = Path(sys.argv[2]).read_text(encoding="utf8").splitlines()
         suite = loader.loadTestsFromNames(names)
         if not names or [case.id() for case in cases(suite)] != names:
@@ -119,6 +136,11 @@ if __name__ == "__main__":
         unavailable.add("disposable Windows runner")
     missed = [(case.id(), reason) for case, reason in result.skipped
               if mode in {"events", "legacy-wire"} or reason in unavailable]
+    print("CI_SUITE_RESULT " + json.dumps({
+        "mode": mode, "ordinary_tests": ordinary_count, "ordinary_exit_code": ordinary_result,
+        "main_tests": result.testsRun, "main_success": result.wasSuccessful(),
+        "mandatory_skips": len(missed),
+    }), flush=True)
     if missed:
         raise SystemExit(f"Mandatory scenarios skipped: {missed}")
     sys.exit(bool(ordinary_result) or not result.wasSuccessful() or result.testsRun + ordinary_count == 0)
