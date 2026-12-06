@@ -4,7 +4,7 @@ from pathlib import PureWindowsPath
 
 
 class DirectoryWatch:
-    def __init__(self, path):
+    def __init__(self, path, *, mask=0x15F, buffer_size=32768):
         import pywintypes
         import win32event
         import win32file
@@ -12,7 +12,8 @@ class DirectoryWatch:
         self.handle = win32file.CreateFile(str(path), 1, 7, None, 3, 0x42200000, None)
         self.overlapped = pywintypes.OVERLAPPED()
         self.overlapped.hEvent = win32event.CreateEvent(None, True, False, None)
-        self.buffer = win32file.AllocateReadBuffer(32768)
+        self.buffer = win32file.AllocateReadBuffer(buffer_size)
+        self.mask = mask
         try:
             self.arm()
         except BaseException:
@@ -27,7 +28,7 @@ class DirectoryWatch:
         win32event.ResetEvent(self.overlapped.hEvent)
         # name, directory name, attributes, size, last write, creation and ACL
         win32file.ReadDirectoryChangesW(
-            self.handle, self.buffer, True, 0x15F, self.overlapped
+            self.handle, self.buffer, True, self.mask, self.overlapped
         )
 
     def changes(self):

@@ -144,15 +144,52 @@ def launch_during_profile_switch(lab, port):
 
 
 def firewall(transaction, *, remove=False):
-    command = ["pwsh", "-NoProfile", "-NonInteractive", "-File", str(Path("packaging/update-offline.ps1").resolve()),
-               "-Transaction", str(transaction)]
-    subprocess.run(command + (["-Remove"] if remove else []), check=True, timeout=90)
+    # The ordinary owner can request only its current transaction. The privileged
+    # harness derives program paths from the disposable account's OS profile.
+    import uuid
+    transaction = Path(transaction)
+    ident = transaction.name
+    assert uuid.UUID(hex=ident).hex == ident
+    packages = Path(os.environ["MARVIN_QA_RELEASES"])
+    signal = packages / "control" / "firewall-transaction"
+    if remove:
+        signal.unlink(missing_ok=True)
+    else:
+        temp = signal.with_suffix(".tmp")
+        temp.write_text(ident, encoding="ascii")
+        temp.replace(signal)
+    expected = "off" if remove else ident
+    def applied():
+        try:
+            return (packages / "firewall-state").read_text(encoding="ascii").strip() == expected
+        except PermissionError:
+            return False
+    wait("scoped recovery firewall " + ("off" if remove else "on"), applied, 90)
+
+
+def ordinary_owner(pid):
+    import win32api
+    import win32con
+    import win32security
+    process = win32api.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    try:
+        token = win32security.OpenProcessToken(process, win32con.TOKEN_QUERY)
+        try:
+            user = win32security.GetTokenInformation(token, win32security.TokenUser)[0]
+            label = win32security.GetTokenInformation(token, win32security.TokenIntegrityLevel)[0]
+            integrity = label.GetSubAuthority(label.GetSubAuthorityCount() - 1)
+            elevated = win32security.GetTokenInformation(token, win32security.TokenElevation)
+            assert not elevated and integrity < 0x3000, "installed acceptance requires an ordinary Windows token"
+            return win32security.ConvertSidToStringSid(user)
+        finally:
+            token.Close()
+    finally:
+        process.Close()
 
 
 def block_recovery_network(lab, txn):
     # Leave the Actions agent connected while enforcing offline recovery for
     # both native engines and the old/new interpreters, including the shortcut.
-    (lab / "firewall-transaction").write_text(str(txn), encoding="utf-8")
     firewall(txn)
     address = socket.gethostbyname("api.github.com")
     check = ("import socket,sys\ntry: socket.create_connection((sys.argv[1],443),3).close()"
@@ -186,12 +223,17 @@ def interrupt_and_recover(lab):
 
 def main():
     app = QCoreApplication([])
-    lab = Path(os.environ["MARVIN_QA_RELEASES"])
+    from win32com.shell import shell, shellcon
+    owner = ordinary_owner(os.getpid())
+    known_local = Path(shell.SHGetFolderPath(0, shellcon.CSIDL_LOCAL_APPDATA, None, 0))
+    assert tx.ROOT == known_local / "MarvinApp" and tx.DATA == known_local / "Marvin", "wrong per-user update profile"
+    packages = Path(os.environ["MARVIN_QA_RELEASES"])
+    lab = packages / "control"
     evidence = Path(os.environ["MARVIN_QA_EVIDENCE"])
     initial_version, stable, broken, interrupted, final = ("v0.1.0-preview.31", "v0.1.0", "v0.1.1-preview.1", "v0.1.1-preview.2", "v0.1.2")
     if tx.ROOT.exists() or tx.DATA.exists():
         raise RuntimeError("QA requires a clean Windows user account")
-    setup, = (lab / initial_version).glob("*-Setup.exe")
+    setup, = (packages / initial_version).glob("*-Setup.exe")
     (lab / "offer").write_text(initial_version)
     subprocess.run([str(setup), "--silent"], check=True, timeout=180)
     with socket.socket() as sock:
@@ -202,6 +244,7 @@ def main():
     clean = subprocess.Popen([str(tx.CURRENT / "Marvin.exe"), "--port", str(port)])
     try:
         fresh = wait("first installed welcome", lambda: ipc.request(tx.PROFILE, "status"))
+        assert ordinary_owner(fresh["pid"]) == owner, "installed welcome belongs to another Windows account"
         assert fresh["onboarding"]["installed"] and fresh["onboarding"]["mode"] == "new"
         assert fresh["updates"]["enabled"]
         (lab / "panel-action").write_text("finish-local")
@@ -263,6 +306,58 @@ def main():
         wait(action, lambda: not (lab / "panel-action").exists() and (evidence / (action + ".png")).is_file(), 90)
         return tx.read(evidence / (action + ".json"))
 
+    permitted = lab / "permitted-analysis"
+    observed = None
+    analysis_owner = None
+    analysis_history = []
+
+    def analysis_action(action):
+        receipt = evidence / (action + ".json")
+        receipt.unlink(missing_ok=True)
+        control = lab / "panel-action"
+        control.write_text(action)
+        wait(action, lambda: not control.exists() and receipt.is_file(), 90)
+        value = tx.read(receipt)
+        assert not value.get("error"), value
+        assert Path(value["scope_path"]) == permitted.resolve(), value
+        assert not (tx.PROFILE / "file-index.sqlite").exists(), "on-demand analysis created a persistent file index"
+        return value
+
+    def analyze_release(stage):
+        nonlocal observed, analysis_owner
+        value = analysis_action("analyze-release-files")
+        report = value["report"]
+        expected_size = (permitted / "release.json").stat().st_size
+        assert report["state"] == "completed" and report["visibility"] == "verified", report
+        assert report["snapshot_id"] and report["summary"]["file_count"] == 1, report
+        assert report["summary"]["logical_bytes"] == expected_size, report
+        assert [(row["path"], row["directory"], row["logical_bytes"]) for row in report["items"]] == [
+            ("release.json", False, expected_size)], report
+        if observed is not None:
+            assert report["scope_id"] == observed["scope_id"], "the permitted scope did not survive restart"
+            assert report["snapshot_id"] != observed["snapshot_id"], "a new explicit scan reused a previous process snapshot"
+        assert ordinary_owner(value["runtime_pid"]) == owner
+        analysis_owner = psutil.Process(value["runtime_pid"])
+        observed = report
+        analysis_history.append(dict(stage=stage, runtime_pid=value["runtime_pid"], scope_id=report["scope_id"],
+                                     request_id=report["request_id"], snapshot_id=report["snapshot_id"],
+                                     logical_bytes=report["summary"]["logical_bytes"]))
+        (evidence / "file-analysis-lifecycle.json").write_text(json.dumps(analysis_history), encoding="utf-8")
+
+    def analysis_restarted(stage):
+        assert analysis_owner is not None and not analysis_owner.is_running(), "previous snapshot owner still holds OS handles"
+        # No snapshot is restored or started by metadata permission/read. The
+        # installed panel grants this new session before querying the old ID.
+        value = analysis_action("inspect-release-files")
+        assert value["latest"]["state"] == "empty", value
+        assert value["latest"]["summary"] is None and value["latest"]["items"] == [], value
+        assert value["previous"] == {"error": "snapshot_expired"}, value
+        # Exercise real Windows namespace access after native/watch teardown.
+        moved = permitted.with_name("permitted-analysis-closed")
+        permitted.rename(moved)
+        moved.rename(permitted)
+        analyze_release(stage)
+
     try:
         def started():
             if initial.poll() is not None:
@@ -280,18 +375,17 @@ def main():
             expected = stable if should_fail else candidate
             if os.environ.get("MARVIN_QA_PREPARING_FIXTURES") == "1":
                 def signed_fixture_ready():
-                    failure = lab / "fixtures-failed.txt"
+                    failure = packages / "fixtures-failed.txt"
                     if failure.exists():
                         raise ChildProcessError(f"Fixture build failed: {failure.read_text(encoding='utf-8-sig')}")
-                    return (lab / (candidate + ".ready")).is_file()
+                    return (packages / (candidate + ".ready")).is_file()
                 wait("signed QA package " + candidate, signed_fixture_ready)
-            checksum = tx.read(lab / candidate / "marvin-update.json")["sha256"]
+            checksum = tx.read(packages / candidate / "marvin-update.json")["sha256"]
             (lab / "offer").write_text(candidate)
             control = lab / "panel-action"
             marker = lab / "firewall-transaction"
             if marker.exists():
                 firewall(marker.read_text(encoding="utf-8"), remove=True)
-                marker.unlink()
                 (lab / "offline").unlink()
             if candidate == stable:
                 control.write_text("autostart")
@@ -315,22 +409,13 @@ def main():
                     db.execute("""INSERT INTO jobs (id,owner,kind,params,state,created,updated)
                                   VALUES ('qa-active','user','qa-active','{}','running',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)""")
             if candidate == broken:
-                # The next generation must retain a real populated System index through snapshot and rollback.
-                permitted = lab / "permitted-index"
+                # Leave a real retained native RAM snapshot/watch open during
+                # ordinary restart and the subsequent installed update cycle.
                 permitted.mkdir()
-                shutil.copyfile(lab / candidate / "marvin-update.json", permitted / "release.json")
-                control.write_text("index-release-files")
-                index_path = tx.PROFILE / "file-index.sqlite"
-                def populated_index():
-                    if not index_path.is_file():
-                        return False
-                    with closing(sql.connect(index_path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
-                        try:
-                            return db.execute("SELECT scope,bytes FROM nodes WHERE path='release.json'").fetchone()
-                        except sql.OperationalError:
-                            return False
-                observed = wait("permitted release indexed by installed System", populated_index)
-                assert observed[1] == (permitted / "release.json").stat().st_size
+                shutil.copyfile(packages / candidate / "marvin-update.json", permitted / "release.json")
+                assert ordinary_owner(status()["pid"]) == owner, "installed System did not inherit its ordinary owner"
+                print("Installed System and update owner have the same ordinary token identity", flush=True)
+                analyze_release("before-ordinary-restart")
             control.write_text("confirm")
             wait("local consent", lambda: not control.exists(), 40)
             def downloading_candidate():
@@ -360,6 +445,7 @@ def main():
                         wait("prepared offer survives an ordinary offline restart",
                              lambda: status()["updates"]["phase"] == "ready" and status()["updates"]["consent"] == checksum)
                         assert not tx.JOURNAL.exists() and not status()["updates"]["readyPrompt"]
+                        analysis_restarted("after-ordinary-restart")
                     finally:
                         (lab / "offline").unlink(missing_ok=True)
                     with closing(sql.connect(tx.PROFILE / "core.sqlite")) as db, db:
@@ -373,6 +459,7 @@ def main():
                 control.write_text("restart-package")
                 wait("explicit restart consent", lambda: not control.exists(), 45)
             last_phase = None
+            (lab / "desktop-available").unlink(missing_ok=True)
             def completed():
                 nonlocal last_phase
                 if (lab / "profile-gap").exists() and not (lab / "profile-gap-continue").exists():
@@ -413,10 +500,15 @@ def main():
                 if not receipt.is_file():
                     return False
                 panel = tx.read(receipt)
-                return panel["pid"] == current["ui_pid"] and panel["version"] == expected and panel["state"] == "visible"
+                if panel["pid"] != current["ui_pid"] or panel["version"] != expected:
+                    return False
+                if panel["state"] == "deferred" and not (lab / "desktop-available").exists():
+                    print("Installed panel deferred on secondary logon; resuming the desktop", flush=True)
+                    (lab / "desktop-available").touch()
+                return panel["state"] == "visible"
             wait("original profile returned with visible panel " + expected, automatically_visible, 90)
             if candidate != stable:
-                assert populated_index() == observed
+                analysis_restarted("after-update-" + candidate)
             if should_fail:
                 assert not status(allow_error=True)["updates"].get("whatsNew", {}).get("pending")
             else:
@@ -490,7 +582,8 @@ def main():
             pass
         ipc.request(dev, "shutdown")
         dev_runtime.wait(timeout=30)
-        for p in (tx.WORK / "error.json", tx.JOURNAL, tx.WORK / "result.json", tx.PROFILE / "runtime.log", tx.DATA / "launcher.log"):
+        for p in (tx.WORK / "error.json", tx.JOURNAL, tx.WORK / "result.json", tx.WORK / "panel-return.json",
+                  tx.PROFILE / "runtime.log", tx.DATA / "launcher.log"):
             if p.exists():
                 shutil.copy(p, evidence)
                 print(p.name, p.read_text(encoding="utf-8", errors="replace")[-3500:], flush=True)

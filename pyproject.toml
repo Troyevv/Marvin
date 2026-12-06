@@ -29,6 +29,10 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/marvin"]
+exclude = ["/src/marvin/system/MarvinDirectoryScan.dll"]
+
+[tool.hatch.build.targets.wheel.hooks.custom]
+path = "packaging/directory-scan-wheel.py"
 
 [tool.uv]
 environments = [

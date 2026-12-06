@@ -41,16 +41,23 @@ class IntegratedProfile(unittest.TestCase):
                                      env=env, stdout=log, stderr=subprocess.STDOUT)
             try:
                 deadline = time.monotonic() + 90
+                last_error = None
                 while time.monotonic() < deadline:
                     self.assertIsNone(child.poll(), "Runtime exited during startup")
                     try:
                         status = ipc.request(self.profile, "status")
-                    except (FileNotFoundError, ConnectionError):
-                        time.sleep(.05)
+                    except PermissionError as exc:
+                        # Windows may temporarily deny the first open during endpoint publication.
+                        if exc.filename != str(self.profile / "instance.json"):
+                            raise
+                        last_error = exc
+                    except (FileNotFoundError, ConnectionError) as exc:
+                        last_error = exc
                     else:
                         break
+                    time.sleep(.05)
                 else:
-                    self.fail("Runtime did not publish its endpoint: " + (self.root / "runtime-output.log").read_text(errors="replace")[-2500:])
+                    self.fail(f"Runtime did not publish its endpoint ({last_error}): " + (self.root / "runtime-output.log").read_text(errors="replace")[-2500:])
                 with httpx.Client(base_url=f"http://127.0.0.1:{port}", trust_env=False) as client:
                     def tools(with_schemas=False):
                         reply = client.post("/mcp", headers={"Accept": "application/json, text/event-stream"},
@@ -83,12 +90,12 @@ class IntegratedProfile(unittest.TestCase):
             self.assertTrue(set(represented.values()) <= tools())
             catalogue = tools(with_schemas=True)
             self.assertIn("codex_analyze_screenshot", catalogue)
-            initiative = {"dot_get_discovery_scope","dot_begin_research","dot_complete_research","dot_investigate_event","dot_propose_probe_operation","dot_get_delegation_availability",
+            initiative = {"dot_request_file_analysis","dot_get_discovery_scope","dot_begin_research","dot_complete_research","dot_investigate_event","dot_propose_probe_operation","dot_get_delegation_availability",
                           "dot_delegate_event","dot_get_delegation","dot_cancel_delegation",
                           "dot_get_latest_briefing","dot_update_briefing_for_event"}
             self.assertTrue(initiative <= catalogue.keys())
             diagnostics = {"system_collect_snapshot", "system_get_snapshot",
-                           "system_list_snapshots", "system_get_observations", "system_get_current_load", "system_get_process_history", "system_get_file_index"}
+                           "system_list_snapshots", "system_get_observations", "system_get_current_load", "system_get_process_history", "system_get_file_index", "system_request_file_index_analysis"}
             from jsonschema import validate
             published = json.loads((self.source.parent / "docs/integration/system-tools.json").read_text(encoding="utf8"))
             self.assertEqual(diagnostics, set(published["tools"]))

@@ -6,6 +6,7 @@ No production entry point imports this driver.
 
 import argparse
 import base64
+import faulthandler
 import json
 import os
 import socket
@@ -24,6 +25,14 @@ from PySide6.QtWidgets import QApplication
 from marvin import runtime
 from marvin.ui.panel import RuntimePanel
 from test_operations import Markers
+
+
+def phase(name):
+    print("capture-lifecycle", json.dumps({
+        "pid": os.getpid(), "utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "mode": "measure-only" if os.environ.get("MARVIN_MEASURE_ONLY") else "capture",
+        "phase": name,
+    }), flush=True)
 
 
 class CaptureMarkers(Markers):
@@ -81,9 +90,14 @@ def click(window, name):
 
 
 def capture_panel(channel, access, profile, focus, shutdown, token, opened=None):
+    phase("ui.enter")
+    # Keep this one-shot dump armed through interpreter/thread-pool shutdown,
+    # including a stall after the callback returns. Never stop the scenario.
+    faulthandler.dump_traceback_later(180, repeat=False, exit=False)
     out = Path(os.environ["MARVIN_CAPTURE_DEST"])
     app = QApplication([])
     panel = RuntimePanel(channel, access, profile, focus, shutdown, token, opened)
+    phase("ui.ready")
     win = panel.window
     # Render the full-size evidence surface even on a smaller CI monitor.
     win.setMaximumWidth(8192)
@@ -560,11 +574,20 @@ def capture_panel(channel, access, profile, focus, shutdown, token, opened=None)
         )
     except BaseException:
         (out / "failure.txt").write_text(traceback.format_exc(), encoding="utf8")
+        phase("ui.scenario.failed")
     finally:
+        phase("ui.cleanup.enter")
         pool.shutdown(wait=False, cancel_futures=True)
+        phase("ui.quitRuntime.before")
         panel.quitRuntime()
+        phase("ui.quitRuntime.after")
+        phase("ui.spin.before")
         spin(1)
+        phase("ui.spin.after")
+        phase("ui.close.before")
         panel.close()
+        phase("ui.close.after")
+        phase("ui.return")
 
 
 def launch(profile, port):
@@ -608,6 +631,9 @@ if __name__ == "__main__":
     dest = args.directory.resolve()
     if args.measure_only:
         os.environ["MARVIN_MEASURE_ONLY"] = "1"
+    phase("cli.enter")
+    # As in the UI process, normal process exit releases the diagnostic timer.
+    faulthandler.dump_traceback_later(180, repeat=False, exit=False)
     dest.mkdir(parents=True, exist_ok=True)
     if any(dest.iterdir()):
         raise SystemExit("Для снимков нужен пустой каталог.")
@@ -620,10 +646,13 @@ if __name__ == "__main__":
             MARVIN_CAPTURE_PORT=str(port),
             ELITE_JOURNAL_DIR=str(Path(tmp) / "Journal"),
         )
+        phase("runtime.enter")
         launch(Path(tmp), port)
+        phase("runtime.return")
     if not (dest / "verified.txt").exists():
         raise SystemExit(
             (dest / "failure.txt").read_text()
             if (dest / "failure.txt").exists()
             else "UI завершён до проверки"
         )
+    phase("cli.return")

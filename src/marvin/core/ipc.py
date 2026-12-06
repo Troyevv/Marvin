@@ -132,11 +132,19 @@ class CockpitRead(RetryComponent):
     hull: Annotated[int, Field(ge=10, le=90)] = 40
 
 
-class FileIndexView(RetryComponent):
-    op: Literal["file_index"]
-    action: Literal["read","pause","cancel","resume","reconcile"] = "read"
+class FileAnalysisView(RetryComponent):
+    op: Literal["file_analysis"]
+    action: Literal["read", "analyze", "cancel", "release"] = "read"
     scope_id: Id
-    hours: int = Field(24, ge=1, le=720)
+    key: Id
+    request_id: Id | None = None
+    directory: str = Field(".", max_length=2048)
+    view: Literal["children", "directories", "files"] = "directories"
+    refresh: bool = False
+    revision: int = Field(0, ge=0, le=2**53-1)
+    offset: int = Field(0, ge=0, le=2**53-1)
+    query: str = Field("", max_length=128)
+    candidates: bool = False
 
 
 class MonitorRead(RetryComponent):
@@ -324,7 +332,7 @@ Command = Annotated[
     | CockpitRead
     | LifecycleInventory
     | LifecycleRequest
-    | FileIndexView
+    | FileAnalysisView
     | MonitorRead
     | MonitorSetting
     | SensorComponent
@@ -461,22 +469,34 @@ class Server:
         self.endpoint = Endpoint(registry=CATALOG.fingerprint, name="marvin-" + uuid4().hex, instance=uuid4().hex)
         self.loop = asyncio.get_running_loop()
         self.stop_event = threading.Event()
+        self.listening = threading.Event()
         self.ready = threading.Event()
         self.failure = None
         self.thread = threading.Thread(target=self.run, name="local-ipc")
 
     def start(self):
         self.thread.start()
-        if not self.ready.wait(5) or self.failure:
+        if not self.listening.wait(5):
+            self.stop_event.set()
+            self.thread.join()
+            raise RuntimeError("Локальный IPC не открыл канал вовремя") from self.failure
+        # The listener is bound. Wait for the atomic endpoint publication (including fsync)
+        # to finish before advertising readiness, even on a busy installation volume.
+        self.ready.wait()
+        if self.failure:
             raise RuntimeError("Ошибка запуска локального IPC") from self.failure
 
     def run(self):
-        server = QLocalServer()
-        server.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
-        server.setMaxPendingConnections(12)
+        server = None
         try:
+            server = QLocalServer()
+            server.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
+            server.setMaxPendingConnections(12)
             if not server.listen(self.endpoint.name):
                 raise RuntimeError(server.errorString())
+            self.listening.set()
+            if self.stop_event.is_set():
+                return
             atomic_write(
                 self.profile / "instance.json", self.endpoint.model_dump_json().encode()
             )
@@ -524,15 +544,18 @@ class Server:
                     sock.disconnectFromServer()
                     sock.setParent(None)
                     del sock
-        except (OSError, ValueError, RuntimeError) as exc:
-            self.failure = exc
+        except Exception as exc:
+            self.failure = exc  # Propagate worker startup/serving errors to start() or close().
         finally:
-            server.close()
             try:
+                if server is not None:
+                    server.close()
                 remove_endpoint(self.profile / "instance.json")
-            except OSError as exc:
-                self.failure = exc
-            self.ready.set()
+            except (OSError, RuntimeError) as exc:
+                self.failure = self.failure or exc
+            finally:
+                self.listening.set()
+                self.ready.set()
 
     async def close(self):
         self.stop_event.set()

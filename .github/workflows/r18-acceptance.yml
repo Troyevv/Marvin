@@ -23,7 +23,7 @@ permissions:
 jobs:
   package:
     runs-on: windows-latest
-    timeout-minutes: ${{ inputs.scan_system_volume && 130 || 20 }}
+    timeout-minutes: ${{ inputs.scan_system_volume && 130 || inputs.system && 60 || 20 }}
     outputs:
       sha256: ${{ steps.digest.outputs.sha256 }}
       archive: ${{ steps.upload.outputs.artifact-id }}
@@ -37,7 +37,18 @@ jobs:
       - name: Build and start the portable Windows distribution
         shell: pwsh
         run: ./packaging/windows-acceptance.ps1
-      - name: Test the packaged providers with a standard Windows token
+      - name: Measure the native RAM snapshot before the integration matrix
+        if: inputs.system
+        shell: pwsh
+        run: ./tests/system_standard_windows.ps1 -Python "$env:RUNNER_TEMP/Приёмка Marvin x64/python/python.exe" -SnapshotProbe
+      - name: Publish early native snapshot measurements
+        if: always() && inputs.system
+        uses: actions/upload-artifact@v4
+        with:
+          name: System-native-snapshot-probe
+          path: ${{ runner.temp }}/system-analysis-evidence/snapshot
+          if-no-files-found: warn
+      - name: Test RAM analysis and providers with a standard Windows token
         if: ${{ inputs.system && !inputs.scan_system_volume }}
         shell: pwsh
         run: ./tests/system_standard_windows.ps1 -Python "$env:RUNNER_TEMP/Приёмка Marvin x64/python/python.exe"
@@ -52,6 +63,13 @@ jobs:
         if: inputs.scan_system_volume
         shell: pwsh
         run: ./tests/system_standard_windows.ps1 -Python "$env:RUNNER_TEMP/Приёмка Marvin x64/python/python.exe" -VolumeScan
+      - name: Publish System RAM analysis and ordinary-token evidence
+        if: always() && (inputs.system || inputs.scan_system_volume)
+        uses: actions/upload-artifact@v4
+        with:
+          name: System-analysis-acceptance
+          path: ${{ runner.temp }}/system-analysis-evidence
+          if-no-files-found: warn
       - id: digest
         shell: pwsh
         run: |

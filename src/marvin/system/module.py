@@ -40,8 +40,6 @@ class SystemDiagnostics(System):
             self.sensor_package = SensorPackage(self)
             from .lifecycle import Lifecycle
             self.files = Files(self)
-            from .file_index import FileIndex
-            self.index = FileIndex(self)
             self.lifecycle = Lifecycle(self)
             self.jobs.register_handler(KIND, self.execute)
 
@@ -57,15 +55,15 @@ class SystemDiagnostics(System):
         await super().start()
         if hasattr(self, "monitor"):
             self.loop = asyncio.get_running_loop()
+            self.files.analysis.start()
             self.monitor.start()
-            self.index.start()
         if self.probe and self.delivery is None and self.publish_observation:
             self.changed.set()
             self.delivery = asyncio.create_task(self.deliver_observations())
 
     async def stop(self):
         if hasattr(self, "monitor"):
-            await self.index.stop()
+            await self.files.analysis.stop()
             await self.monitor.stop()
             if self.sensor_package.task:
                 await self.sensor_package.task
@@ -76,7 +74,6 @@ class SystemDiagnostics(System):
             self.delivery = None
         if self.jobs and self.probe:
             await asyncio.to_thread(self.jobs.cancel_provider, KIND)
-            await asyncio.to_thread(self.jobs.cancel_provider, "system_disk_scan")
             await self.lifecycle.stop()
 
     async def deliver_observations(self):
@@ -120,31 +117,12 @@ class SystemDiagnostics(System):
                 await self.changed.wait()
 
     def authorize_observation(self, kind, scope):
-        if kind != "system.folder_growth":
-            raise ValueError("permission_denied")
-        self.index.permit(scope)
-        try:
-            with self.files.scope.pinned(".", scope, directory=True):
-                self.index.permit(scope)
-        except (OSError, ValueError):
-            raise ValueError("permission_denied") from None
-
-    def record_folder_growth(self, token, epoch, delta, interval):
-        from datetime import timedelta
-        from marvin.core.observations import Observation, enqueue
-
-        at = datetime.now(UTC)
-        pos = int(at.timestamp()*1_000_000)
-        observation = Observation(schema_version=1, source_event_id=f"{token}.{pos}", kind="system.folder_growth",
-            subject_id=token, position=pos, observed_at=at, expires_at=at+timedelta(minutes=10), transition="point",
-            historical=False, facts=dict(scope_id=token, logical_growth_bytes=delta, interval_seconds=interval))
-        def save(db):
-            self.index.permit(token, epoch)
-            db.execute("BEGIN IMMEDIATE")
-            enqueue(db, observation)
-            self.index.permit(token, epoch)
-        self.store.run(save)
-        self.loop.call_soon_threadsafe(self.changed.set)
+        if kind == "system.file_analysis_completed":
+            self.files.analysis.completion_receipt(scope)
+            return
+        # Legacy folder-growth witnesses belonged to the removed persistent index.
+        # They must not acquire authority from a new session's RAM snapshot.
+        raise ValueError("permission_denied")
 
     def register_tools(self, gateway):
         if self.probe and self.jobs:

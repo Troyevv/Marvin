@@ -86,5 +86,10 @@ SCHEMA = (
             "ALTER TABLE significant_events ADD COLUMN first_attempt_at REAL",
             "ALTER TABLE significant_events ADD COLUMN delivered_at REAL",
         ),
+        (
+            "ALTER TABLE significant_events ADD COLUMN work_request_id TEXT",
+            "ALTER TABLE significant_events ADD COLUMN work_digest TEXT",
+            "CREATE INDEX significant_work ON significant_events(work_request_id) WHERE state='pending_work'",
+        ),
     ),
 )

@@ -4,6 +4,8 @@ import json
 import os
 from pathlib import Path
 import sys
+import statistics
+from uuid import uuid4
 import time
 import traceback
 from unittest.mock import patch
@@ -69,17 +71,19 @@ class ProcessFamily:
 
 
 def snapshot(processes, profile):
-    cpu = reads = writes = rss = 0
+    cpu = reads = writes = rss = private = 0
     for process in processes:
         with process.oneshot():
             counter = process.cpu_times()
             io = process.io_counters()
             cpu += counter.user + counter.system
-            rss += process.memory_info().rss
+            memory = process.memory_info()
+            rss += memory.rss
+            private += getattr(memory, "private", memory.vms)
             reads += io.read_bytes
             writes += io.write_bytes
     sizes = {p.name: p.stat().st_size for p in profile.glob("*.sqlite*") if p.is_file()}
-    return dict(cpu=cpu, rss=rss, reads=reads, writes=writes, database=sizes)
+    return dict(cpu=cpu, rss=rss, private=private, reads=reads, writes=writes, database=sizes)
 
 
 def operate(channel, access, profile, focus, shutdown, token, opened=None):
@@ -87,7 +91,8 @@ def operate(channel, access, profile, focus, shutdown, token, opened=None):
     panel = RuntimePanel(channel, access, profile, focus, shutdown, token, opened)
     w = panel.window
     out = Path(os.environ["MARVIN_AUDIT_OUTPUT"])
-    proof = {}
+    proof = {"measurement_scope": "installed runtime + Qt on a disposable profile",
+             "physical_user_acceptance": False, "io_definition": "process-family IO counters, not physical device traffic"}
     folder = Path.cwd().resolve()  # Real source tree on the runner. No owner profile.
 
     def system():
@@ -108,15 +113,28 @@ def operate(channel, access, profile, focus, shutdown, token, opened=None):
         def phase(name, action):
             family_before = family.counters()
             before = snapshot(processes, profile)
+            peak = {key: before[key] for key in ("rss", "private")}
+            sampler = QTimer()
+            def sample():
+                current = snapshot(processes, profile)
+                for key in peak:
+                    peak[key] = max(peak[key], current[key])
+            sampler.timeout.connect(sample)
+            sampler.start(25)
             start = time.perf_counter()
-            result = action()
-            elapsed = time.perf_counter() - start
-            after = snapshot(processes, profile)
+            try:
+                result = action()
+                elapsed = time.perf_counter() - start
+                sample()
+                after = snapshot(processes, profile)
+            finally:
+                sampler.stop()
             proof[name] = dict(
                 seconds=elapsed,
                 cpu_seconds=after["cpu"] - before["cpu"],
                 rss_before=before["rss"],
-                rss_after=after["rss"],
+                rss_after=after["rss"], rss_sampled_peak=peak["rss"], private_sampled_peak=peak["private"],
+                sample_period_ms=25, cpu_machine_percent=100 * (after["cpu"] - before["cpu"]) / max(elapsed * (os.cpu_count() or 1), .001),
                 read_bytes=after["reads"] - before["reads"],
                 write_bytes=after["writes"] - before["writes"],
                 db_before=before["database"],
@@ -144,24 +162,53 @@ def operate(channel, access, profile, focus, shutdown, token, opened=None):
         wait_ms(5000)
         phase("hidden_monitor", lambda: wait_ms(70000))
 
-        def index_tree():
+        from marvin.system.native_directory_scan import require_ordinary_token
+        require_ordinary_token()
+
+        def analyze_tree():
             ipc.request(profile, "file_folder", path=str(folder), panel_token=token)
             scopes = until(lambda: system().get("file_scopes"), "Granted scope missing")
-            scope = next(s["id"] for s in scopes if Path(s["path"]) == folder)
+            scope = next(item["id"] for item in scopes if Path(item["path"]) == folder)
+            key = uuid4().hex
+            response = ipc.request(profile, "file_analysis", action="analyze", refresh=True,
+                                   scope_id=scope, directory=".", view="children", key=key, panel_token=token)
+            if response.get("error"):
+                raise AssertionError(response["error"])
+            identifier = response["request_id"]
 
             def read():
-                r = ipc.request(
-                    profile, "file_index", scope_id=scope, panel_token=token
-                )
-                if r.get("error"):
-                    raise AssertionError(r["error"])
-                return r if r.get("state") == "ready" else None
+                result = ipc.request(profile, "file_analysis", scope_id=scope, request_id=identifier,
+                                     directory=".", view="children", key=key, panel_token=token)
+                if result.get("error") or result.get("state") in {"failed", "cancelled", "expired", "resource_limit", "unverified"}:
+                    raise AssertionError(result.get("error") or (result.get("state"), result.get("reason")))
+                return result if result.get("state") == "completed" and result.get("summary") else None
 
-            return until(read, "Index did not complete", 150)
+            report = until(read, "On-demand RAM analysis did not complete", 150)
+            assert report["summary"]["file_count"] and report["summary"]["directory_count"] > 1
+            assert report["summary"]["logical_bytes"] and report["items"]
+            assert report["progress"]["total_entries"] is None
+            proof["analysis"] = dict(timings=report["timings"], memory=report["memory"], coverage=report["coverage"],
+                                      files=report["summary"]["file_count"], directories=report["summary"]["directory_count"],
+                                      logical_bytes=report["summary"]["logical_bytes"],
+                                      allocated_unique_bytes=report["summary"]["allocated_unique_bytes"],
+                                      ui_acceptance="separate approved file-analysis UI gate")
+            return report, scope, identifier, key
 
-        report = phase("background_index", index_tree)
-        assert report["latest"]["used"] and report["files"] and report["folders"]
-        proof["index"] = {k: report[k] for k in ("processed", "skipped", "mechanism")}
+        report, scope, identifier, key = phase("on_demand_analysis", analyze_tree)
+
+        def query_tree():
+            branch = next(row["path"] for row in report["items"] if row["directory"])
+            queries = []
+            for _ in range(25):
+                started = time.perf_counter()
+                detail = ipc.request(profile, "file_analysis", scope_id=scope, request_id=identifier,
+                                     directory=branch, view="children", key=key, panel_token=token)
+                queries.append(time.perf_counter() - started)
+                assert detail.get("snapshot_id") == report["snapshot_id"] and detail.get("summary")
+            proof["analysis"].update(drilldown_median_ms=1000 * statistics.median(queries),
+                                     drilldown_p95_ms=1000 * sorted(queries)[23])
+
+        phase("snapshot_drilldown", query_tree)
         w.showNormal()
         w.setMaximumWidth(4096)
         w.setMaximumHeight(2160)
@@ -175,46 +222,6 @@ def operate(channel, access, profile, focus, shutdown, token, opened=None):
         click(w, "tab-1")
         detail = visual_item(w, "moduleDetail")
         detail.setProperty("selectedDisk", folder.anchor)
-        for theme in ("marvin", "covas"):
-            panel.preference("assistant", theme)
-            wait_ms(750)
-            view = visual_item(w, "fileIndexAnalytics")
-            until(lambda: variant(view, "result").get("latest"), "Index not displayed")
-            current = variant(view, "result")
-            counts = {
-                k: int("".join(visual_item(w, k).property("value").split()))
-                for k in ("indexFiles", "indexFolders")
-            }
-            assert counts["indexFolders"] == current["directory_count"] > 0
-            assert (
-                counts["indexFiles"]
-                == sum(row["count"] for row in current["categories"])
-                > 0
-            )
-            proof["index"].update(
-                files=counts["indexFiles"], directories=counts["indexFolders"]
-            )
-            for width, height, suffix in ((1920, 1080, ""), (470, 350, "-compact")):
-                w.resize(width, height)
-                wait_ms(350)
-                scroll = visual_item(w, "pageScroll")
-                scroll.setProperty(
-                    "contentY",
-                    min(
-                        max(0, scroll.property("contentHeight") - scroll.height()),
-                        max(
-                            0,
-                            scroll.property("contentY")
-                            + view.mapToScene(QPointF()).y()
-                            - (52 if suffix else 85),
-                        ),
-                    ),
-                )
-                wait_ms(300)
-                assert w.grabWindow().save(
-                    str(out / (theme + "-index" + suffix + ".png"))
-                )
-            w.resize(1920, 1080)
         # Visit the normal pages without creating a diagnostics job, even on an empty profile.
         proof["automatic"] = {}
         for theme in ("marvin", "covas"):

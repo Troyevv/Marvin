@@ -6,14 +6,89 @@ import time
 from pathlib import Path
 
 
+def release_analysis(panel, data, action, lab, evidence):
+    """Drive only the installed panel's existing local analysis commands."""
+    folder = (lab / "permitted-analysis").resolve()
+    command = lab / "panel-action"
+    task = getattr(panel, "_qa_analysis", None)
+    if task is None:
+        previous = (json.loads((evidence / "analyze-release-files.json").read_text(encoding="utf-8"))
+                    if action == "inspect-release-files" else None)
+        task = panel._qa_analysis = dict(action=action, ticket="", request_id=None,
+                                        selected=False, latest=None, previous=previous)
+        panel.grantPolicy("system_file_metadata", "session")
+        if action == "analyze-release-files":
+            panel.grantPolicy("jobs", "session")
+
+        def finish(payload):
+            receipt = dict(runtime_pid=data["pid"], scope_path=str(folder), **payload)
+            (evidence / (action + ".json")).write_text(json.dumps(receipt), encoding="utf-8")
+            panel.inspectionReady.disconnect(ready)
+            panel._qa_analysis = None
+            command.unlink()
+
+        def ready(ticket, page):
+            if ticket != task["ticket"]:
+                return
+            task["ticket"] = ""
+            if action == "inspect-release-files":
+                if task["latest"] is None:
+                    if page.get("error"):
+                        finish(dict(error=page["error"]))
+                    else:
+                        task["latest"] = page
+                else:
+                    finish(dict(latest=task["latest"], previous=page))
+            elif page.get("error"):
+                finish(dict(error=page["error"]))
+            else:
+                task["request_id"] = page.get("request_id") or task["request_id"]
+                if page.get("state") in {"completed", "failed", "cancelled", "expired", "unverified", "resource_limit"}:
+                    finish(dict(report=page))
+
+        task["finish"] = finish
+        panel.inspectionReady.connect(ready)
+    assert task["action"] == action
+    if task["ticket"]:
+        return
+    system = next(item for item in data["modules"] if item["name"] == "system")
+    scope = next((item for item in system.get("file_scopes", []) if Path(item["path"]) == folder), None)
+    if scope is None:
+        if action == "inspect-release-files":
+            task["finish"](dict(error="analysis_scope_not_restored"))
+        elif not task["selected"]:
+            task["selected"] = True
+            panel.request("file_folder", {"path": str(folder)}, trusted=True)
+        return
+    fields = dict(scope_id=scope["id"], directory=".", view="children", action="read")
+    if action == "inspect-release-files":
+        old = task["previous"]["report"]
+        if scope["id"] != old["scope_id"]:
+            task["finish"](dict(error="analysis_scope_identity_changed"))
+            return
+        if task["latest"] is not None:
+            fields["request_id"] = old["request_id"]
+    elif task["request_id"]:
+        fields["request_id"] = task["request_id"]
+    else:
+        fields.update(action="analyze", refresh=True)
+    task["ticket"] = panel.inspectPage("file_analysis", fields)
+
+
 def attach():
     import httpx
     from marvin.updates import feed, service
+    from marvin.ui import panel
     from marvin.ui.panel import RuntimePanel
     from PySide6.QtCore import QPointF, QTimer
 
-    lab = Path(os.environ["MARVIN_QA_RELEASES"])
+    lab = Path(os.environ["MARVIN_QA_RELEASES"]) / "control"
     evidence = Path(os.environ["MARVIN_QA_EVIDENCE"])
+    # A secondary CI logon can remain in Windows' "user not present" state.
+    # After the real panel defers, the driver simulates the user returning.
+    shell_busy = getattr(panel, "defer_update_panel", None)
+    if shell_busy is not None:  # The real preview.31 donor predates automatic panel return.
+        panel.defer_update_panel = lambda: not (lab / "desktop-available").exists() and shell_busy()
     class Body(httpx.SyncByteStream):
         def __init__(self, path):
             self.path = path
@@ -28,11 +103,11 @@ def attach():
             raise httpx.ConnectError("offline recovery test", request=request)
         if request.url.host == "api.github.com":
             version = (lab / "offer").read_text()
-            files = (lab / version).iterdir()
+            files = (lab.parent / version).iterdir()
             return httpx.Response(200, json=[dict(draft=False, prerelease="-preview." in version, tag_name=version,
                                                    assets=[dict(name=p.name) for p in files])])
         tag, name = request.url.path.split("/")[-2:]
-        return httpx.Response(200, stream=Body(lab / tag / name))
+        return httpx.Response(200, stream=Body(lab.parent / tag / name))
     service.client = lambda: httpx.Client(transport=httpx.MockTransport(fixture))
     def visible(item, name):
         if item.objectName() == name and item.isVisible():
@@ -89,14 +164,8 @@ def attach():
                 self._qa_dot_phase = "enable"
                 command.unlink()
             return
-        if action == "index-release-files":
-            if getattr(self,"_qa_index_requested",False):
-                return
-            folder = (lab / "permitted-index").resolve()
-            self.grantPolicy("system_file_metadata","session")
-            self._qa_index_requested = True
-            self.request("file_folder", {"path":str(folder)}, trusted=True)
-            command.unlink()
+        if action in {"analyze-release-files", "inspect-release-files"}:
+            release_analysis(self, data, action, lab, evidence)
             return
         if action in {"postpone-restart","restart-package"} and phase == "ready":
             if not self.window.isVisible():
@@ -223,7 +292,7 @@ if os.environ.get("MARVIN_QA_RELEASES") and "marvinapp" in str(sys.executable).l
 
 def instrument_worker(namespace):
     """Test-only synchronization at the real NTFS rename and rollback boundaries."""
-    lab = Path(os.environ["MARVIN_QA_RELEASES"])
+    lab = Path(os.environ["MARVIN_QA_RELEASES"]) / "control"
     original_move = namespace["move"]
     original_rollback = namespace["rollback"]
 

@@ -1,0 +1,59 @@
+{
+  "head": "d941c7845c81567fd6d4f3554578da778197dc9b",
+  "run_id": 47573643449,
+  "job_id": 145841994416,
+  "job_url": "https://github.com/Troyevv/Marvin/actions/runs/47573643449/job/145841994416",
+  "log_timestamp": "2026-12-05T21:54:48.2172065Z",
+  "test": "SnapshotVisibilityWindows.test_acl_via_external_hardlink_blocks_immediate_publication_and_cannot_rearm_old_proof",
+  "evidence": {
+    "before": {
+      "alias_parent": false,
+      "guard_volume": false,
+      "scope": false,
+      "volume_dos": false,
+      "volume_guid": false
+    },
+    "cleanup_probe": {
+      "before": false,
+      "writer_closed_before_restore": {
+        "metadata_error": 5,
+        "security_signal": true
+      },
+      "writer_open": {
+        "metadata_error": 5,
+        "security_signal": false
+      }
+    },
+    "metadata_error": 5,
+    "publication_allowed": true,
+    "restored_and_closed": {
+      "alias_parent": true,
+      "guard_volume": true,
+      "scope": false,
+      "volume_dos": true,
+      "volume_guid": true
+    },
+    "restored_and_closed_state": {
+      "change_generation": 2,
+      "fresh": false,
+      "reason": "security_changed",
+      "visibility": "unverified"
+    },
+    "standalone_before": false,
+    "standalone_restored_and_closed": true,
+    "standalone_writer_open": false,
+    "writer_open": {
+      "alias_parent": false,
+      "guard_volume": false,
+      "scope": false,
+      "volume_dos": false,
+      "volume_guid": false
+    },
+    "writer_open_state": {
+      "change_generation": 0,
+      "fresh": true,
+      "reason": null,
+      "visibility": "verified"
+    }
+  }
+}

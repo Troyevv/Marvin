@@ -1,6 +1,7 @@
 """Capture Codex in the native control center with isolated, reproducible task states."""
 
 import asyncio
+import faulthandler
 import os
 import sys
 import tempfile
@@ -84,52 +85,49 @@ class Capture(AdapterTests):
             self.assertEqual((shot.width(), shot.height()), (1920, 1080))
             self.assertTrue(shot.save(str(destination / f"{profile}-{label}.png")))
 
-        for label, health, snap, details in snapshots:
+        # Feed successive observations to one live control center, as the runtime does.
+        snap, details = snapshots[0][2:]
 
-            def respond(
-                _panel,
-                command,
-                args=None,
-                callback=None,
-                *,
-                snapshot=snap,
-                results=details,
-                **_,
-            ):
-                if command == "codex_page" and callback:
-                    callback(snapshot)
-                elif command == "codex_task" and callback:
-                    callback(results[args["id"]])
+        def respond(_panel, command, args=None, callback=None, **_):
+            if command == "codex_page" and callback:
+                callback(snap)
+            elif command == "codex_task" and callback:
+                callback(details[args["id"]])
 
-            with (
-                patch.object(RuntimePanel, "tick", lambda self: None),
-                patch.object(RuntimePanel, "request", respond),
-            ):
-                self.access.module("codex", health["state"] == "running")
-                if health["state"] == "running":
-                    self.access.configure({"codex", "image"})
-                p = RuntimePanel(Mock(), self.access, self.root, Mock(), Mock(), "")
-                try:
+        with (
+            patch.object(RuntimePanel, "tick", lambda self: None),
+            patch.object(RuntimePanel, "request", respond),
+        ):
+            p = RuntimePanel(Mock(), self.access, self.root, Mock(), Mock(), "")
+            try:
+                win = p.window
+                width = round(1920 / win.devicePixelRatio())
+                height = round(1080 / win.devicePixelRatio())
+                win.setMinimumWidth(width)
+                win.setMaximumWidth(width)
+                win.setMinimumHeight(height)
+                win.setMaximumHeight(height)
+                for label, health, snap, details in snapshots:
+                    print("Codex capture", label, flush=True)
+                    self.access.module("codex", health["state"] == "running")
+                    if health["state"] == "running":
+                        self.access.configure({"codex", "image"})
+                    p.sync_grants()
                     p.display({"modules": [health, *other_modules], "pid": os.getpid()})
-                    win = p.window
-                    width = round(1920 / win.devicePixelRatio())
-                    height = round(1080 / win.devicePixelRatio())
-                    win.setMinimumWidth(width)
-                    win.setMaximumWidth(width)
-                    win.setMinimumHeight(height)
-                    win.setMaximumHeight(height)
                     for profile in ("marvin", "covas"):
                         p.preference("assistant", profile)
-                        win.resize(
-                            round(1920 / win.devicePixelRatio()),
-                            round(1080 / win.devicePixelRatio()),
-                        )
+                        win.resize(width, height)
                         win.go("modules", "codex", 0)
                         QTest.qWait(260)
                         page = visual_item(win, "codexPage")
                         # Deliver an IPC refresh as on the panel's next polling tick.
                         page.load()
                         QTest.qWait(250)
+                        shown = page.property("snapshot")
+                        if hasattr(shown, "toVariant"):
+                            shown = shown.toVariant()
+                        for key in ("auth", "active", "tasks"):
+                            self.assertEqual(shown.get(key), snap.get(key), (profile, label, key))
                         save(win, profile, label)
                         if label == "03-empty":
                             route = visual_item(win, "codexRouteDetails")
@@ -146,8 +144,8 @@ class Capture(AdapterTests):
                             QTest.qWait(240)
                             save(win, profile, "08-diagnostics")
                             diagnostic.setProperty("expanded", False)
-                finally:
-                    p.close()
+            finally:
+                p.close()
 
 
 async def official_snapshot():
@@ -172,6 +170,7 @@ async def official_snapshot():
 
 
 if __name__ == "__main__":
+    faulthandler.dump_traceback_later(120, repeat=False)
     app = QApplication([])
     real_signed_out = asyncio.run(official_snapshot())
     result = unittest.TextTestRunner().run(unittest.TestSuite([Capture("runTest")]))
