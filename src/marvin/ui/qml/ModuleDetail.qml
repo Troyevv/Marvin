@@ -1,11 +1,12 @@
 import QtQuick
+import QtCore as Core
 import QtQuick.Layouts
 import "ModulePages.js" as Pages
 
 ColumnLayout {
     id: detail
     objectName: "moduleDetail"
-    spacing: ed ? 12 : 24
+    spacing: ed ? 12 : system && activeCategory === "files" ? 18 : 24
     readonly property var m: shell.modules.find(item => item.name === shell.moduleId) || ({})
     readonly property bool system: shell.moduleId === "system"
     readonly property bool ed: shell.moduleId === "edgpt"
@@ -15,15 +16,35 @@ ColumnLayout {
                                                              "Источники", "Справочник", "Полёт"] : []
     Connections {
         target: shell
-        function onModuleIdChanged() {
-            detail.tab = 0;
-            detail.selectedDisk = "";
-        }
+        function onModuleIdChanged() { detail.restoreCategory() }
     }
     property int tab: 0
+    Core.Settings {
+        id: systemNavigation
+        location: panel.systemNavigationLocation
+        property string selectedCategory: "hardware"
+        property string scopeId: ""
+    }
+    function restoreCategory() {
+        const saved = system ? systemNavigation.selectedCategory : ""
+        const group = categories.findIndex(items => items.includes(saved))
+        tab = group < 0 ? 0 : group
+        categoryIndex = group < 0 ? 0 : categories[group].indexOf(saved)
+    }
+    Component.onCompleted: restoreCategory()
     property string selectedDisk: ""
+    readonly property var fileScopes: m.file_scopes || []
+    readonly property var savedScope: fileScopes.find(s => s.id === systemNavigation.scopeId)
+    readonly property bool revokedScope: system && m.file_scopes !== undefined
+        && !!systemNavigation.scopeId && !savedScope
+    Timer {
+        interval: 0; running: detail.revokedScope
+        onTriggered: if (detail.revokedScope) systemNavigation.scopeId = ""
+    }
+    function driveKey(path) { return path.replace(/\\/g, "/").toLowerCase().split("/")[0] }
     readonly property var disks: panel.hardware.disks || []
-    readonly property string drive: disks.some(d => d.path === selectedDisk) ? selectedDisk : (disks[0]?.path || "")
+    readonly property string drive: disks.some(d => d.path === selectedDisk) ? selectedDisk
+        : (savedScope && disks.find(d => driveKey(d.path) === driveKey(savedScope.path))?.path) || disks[0]?.path || ""
     readonly property bool canReadGame: ed && m.state === "running" && panel.grants.some(g=>g.name==="edgpt_game" && g.enabled)
     readonly property string gameRevision: ed ? JSON.stringify([m.collector?.projection_revision, m.game_running]) : ""
     readonly property bool canReadTab: tab === 5 ? ed : canReadGame
@@ -91,7 +112,7 @@ ColumnLayout {
             onClicked: panel.module(shell.moduleId, !m.paused && (detail.ed ? !m.collecting : m.state !== "running"))
         }
     }
-    ModuleInstrument { visible: !detail.desktop && shell.moduleId !== "codex"; module:detail.m; Layout.fillWidth:true }
+    ModuleInstrument { visible: !detail.desktop && shell.moduleId !== "codex" && !(detail.system && detail.activeCategory === "files"); module:detail.m; Layout.fillWidth:true }
     Notice {
         visible: m.state !== "running" && shell.moduleId !== "codex"
         Layout.fillWidth: true
@@ -100,20 +121,27 @@ ColumnLayout {
     }
     Tabs {
         visible: tabs.length > 0
-        Layout.bottomMargin: 20
+        Layout.bottomMargin: detail.system && detail.activeCategory === "files" ? 0 : 20
         labels: detail.tabs
         selected: detail.tab
-        onPick: index => detail.tab = index
+        onPick: index => {
+            detail.tab = index
+            if (detail.system) systemNavigation.selectedCategory = detail.activeCategory
+        }
         Layout.fillWidth: true
     }
     readonly property var volumeCards: observation("disks").cards || []
     readonly property var volume: volumeCards.find(row=>row.path === drive) || volumeCards[0] || ({})
     DriveCards {
-        visible: detail.system && detail.tab === 1
+        visible: detail.system && detail.tab === 1 && detail.activeCategory !== "files"
         Layout.fillWidth: true
         volumes: detail.volumeCards
         selected: detail.drive
-        onChoose: path => detail.selectedDisk = path
+        onChoose: path => {
+            detail.selectedDisk = path
+            if (!detail.savedScope || detail.driveKey(detail.savedScope.path) !== detail.driveKey(path))
+                systemNavigation.scopeId = detail.fileScopes.find(s => detail.driveKey(s.path) === detail.driveKey(path))?.id || ""
+        }
     }
     readonly property var categories: [["hardware","resources","gpu","temperatures"],["files","storage"],["processes"],["startup"],["services","scheduler"],["applications"],["adapters","connections","reachability"],["events"]]
     readonly property var names: ({startup:"При входе в Windows",hardware:"Конфигурация",resources:"Ресурсы",gpu:"Графика",temperatures:"Датчики",files:"Анализ файлов",storage:"Накопители",processes:"Диагностика процессов",services:"Службы",scheduler:"Планировщик",applications:"Источники установки",adapters:"Адаптеры",connections:"Соединения",reachability:"Доступность сети",events:"Журнал System"})
@@ -140,12 +168,25 @@ ColumnLayout {
             MetricCard { Layout.fillWidth: true; spark: true }
         }
     }
-    Tabs {visible:detail.system && detail.availableCategories.length>1;Layout.fillWidth:true
-        labels:detail.availableCategories.map(k=>detail.names[k]);selected:detail.categoryIndex;onPick:index=>detail.categoryIndex=index}
+    Tabs {visible:detail.system && detail.availableCategories.length>1 && detail.activeCategory !== "files";Layout.fillWidth:true
+        labels:detail.availableCategories.map(k=>detail.names[k]);selected:detail.categoryIndex
+        onPick: index => {
+            detail.categoryIndex = index
+            systemNavigation.selectedCategory = detail.activeCategory
+        }
+    }
     Loader {
         active:detail.system && !!detail.activeCategory; visible:active;Layout.fillWidth:true
         sourceComponent:InspectionPage {objectName:files?"section-storage":"section-"+category;category:detail.activeCategory;title:detail.names[category]||"";
-            drive:detail.drive;scopes:detail.m.file_scopes||[];running:detail.m.state==="running"}
+            drive:detail.drive;scopes:detail.m.file_scopes||[];running:detail.m.state==="running"
+            savedScope: systemNavigation.scopeId
+            onScopeChosen: token => {
+                systemNavigation.scopeId = token
+                const selected = detail.fileScopes.find(s => s.id === token)
+                if (selected) detail.selectedDisk = detail.disks.find(d => detail.driveKey(d.path) === detail.driveKey(selected.path))?.path || ""
+            }
+            onStorageRequested: { detail.categoryIndex = 1; systemNavigation.selectedCategory = "storage" }
+        }
     }
     Loader {
         active: detail.system && detail.tab === 0 && detail.m.state === "running"
@@ -262,11 +303,11 @@ ColumnLayout {
             Layout.fillWidth: true; title: "Источник данных"
             Pair {
                 Layout.fillWidth: true; label: "Источник"
-                value: detail.ed ? "Журналы Elite Dangerous и Status.json" : detail.desktop ? "Рабочий стол Windows" : detail.system ? "Диагностика Windows" : "Codex"
+                value: detail.ed ? "Журналы Elite Dangerous и Status.json" : detail.desktop ? "Рабочий стол Windows" : detail.system ? (detail.activeCategory === "files" ? "Проверка выбранного диска или каталога" : "Диагностика Windows") : "Codex"
             }
             Pair {
-                visible: !detail.desktop; Layout.fillWidth: true; label: "Хранилище"
-                value: detail.ed ? "edgpt.sqlite" : detail.system ? "system.sqlite" : "codex.sqlite"
+                visible: !detail.desktop; Layout.fillWidth: true; label: detail.system && detail.activeCategory === "files" ? "Результаты" : "Хранилище"
+                value: detail.ed ? "edgpt.sqlite" : detail.system ? (detail.activeCategory === "files" ? "В памяти текущего сеанса Marvin" : "system.sqlite") : "codex.sqlite"
             }
         }
         MarvinButton {

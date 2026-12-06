@@ -1,44 +1,65 @@
 """Local panel adapter. System owns snapshots and exact scan selection; Core owns jobs."""
 
 import asyncio
+from datetime import UTC, datetime
 from pathlib import Path
 from .contracts import EventFilter
 
 from . import cleanup_batch, history
 from .file_operations import Change
-from .file_service import SCAN
 from .module import KIND
+
+
+async def analysis_view(module, cmd):
+    files = module.files
+    files.check("system_file_metadata")
+    files.scope.current(cmd.scope_id)
+    identifier = cmd.request_id or files.analysis.latest(cmd.scope_id, cmd.directory)
+    if cmd.action == "analyze":
+        identifier = await files.submit(cmd.directory, cmd.key, cmd.scope_id,
+                                        local=True, force=cmd.refresh)
+    elif cmd.action == "cancel" and identifier:
+        await files.analysis.cancel(identifier, cmd.scope_id)
+    elif cmd.action == "release" and identifier:
+        await asyncio.to_thread(files.analysis.release, identifier, cmd.scope_id)
+        identifier = None
+    if identifier is None:
+        return dict(schema_version=3, state="empty", scope_id=cmd.scope_id,
+                    directory=cmd.directory, items=[], summary=None, next_offset=None)
+    value = await asyncio.to_thread(files.analysis.report, identifier, cmd.scope_id,
+        directory=cmd.directory, kind=cmd.view, revision=cmd.revision, offset=cmd.offset,
+        name_contains=cmd.query, candidates_only=cmd.candidates, limit=50)
+    value["volume_space"] = await asyncio.to_thread(files.volume_space, cmd.scope_id)
+    return value
 
 
 async def inspect(module, cmd):
     files = module.files
-    disk = cmd.category == "files"
-    epoch = files.check("system_file_metadata") if disk else module.check(cmd.category)
-    root = files.scope.current(cmd.scope_id)[0] if disk and cmd.scope_id else None
-    if disk and (not root or not root.is_relative_to(Path(cmd.drive))):
-        return {"state": "select_folder", "items": []}
-    selection = cmd.scope_id
+    if cmd.category == "files":
+        files.check("system_file_metadata")
+        if not cmd.scope_id:
+            return {"state": "select_folder", "items": []}
+        root = files.scope.current(cmd.scope_id)[0]
+        if cmd.drive and not root.is_relative_to(Path(cmd.drive)):
+            return {"state": "select_folder", "items": []}
+        identifier = cmd.job or files.analysis.latest(cmd.scope_id)
+        if cmd.action == "collect":
+            identifier = await files.submit(".", cmd.key, cmd.scope_id, local=True, force=True)
+        if not identifier:
+            return {"state": "empty", "items": []}
+        return await asyncio.to_thread(files.analysis.report, identifier, cmd.scope_id, kind="files",
+            name_contains=cmd.query, min_bytes=cmd.min_bytes, candidates_only=cmd.candidates,
+            offset=cmd.offset, limit=15)
+
+    epoch = module.check(cmd.category)
     if cmd.action == "collect":
-        job = (
-            await files.submit(".", cmd.key, selection)
-            if disk
-            else await module.submit(
-                cmd.category,
-                cmd.key,
-                EventFilter.model_validate(cmd.events)
-                if cmd.events is not None
-                else None,
-            )
+        job = await module.submit(
+            cmd.category, cmd.key,
+            EventFilter.model_validate(cmd.events) if cmd.events is not None else None,
         )
         return {"state": "queued", "job": job, "items": []}
 
     def latest(db):
-        if disk:
-            entry = db.execute(
-                "SELECT id FROM file_scans WHERE selection=? ORDER BY rowid DESC LIMIT 1",
-                (selection,),
-            ).fetchone()
-            return entry[0] if entry else None
         page = history.history(db, cmd.category, None, 1)
         if not page.items:
             return None, None
@@ -51,8 +72,8 @@ async def inspect(module, cmd):
         return newest, None
 
     from .slow_monitor import INTERVALS, SETTINGS
-    enabled = disk or module.monitor.settings.get(SETTINGS.get(cmd.category, cmd.category), True)
-    if not disk and not cmd.job and not cmd.snapshot:
+    enabled = module.monitor.settings.get(SETTINGS.get(cmd.category, cmd.category), True)
+    if not cmd.job and not cmd.snapshot:
         module.monitor.observe_page(cmd.category)
         if cmd.category == "connections" and enabled:
             cached = module.monitor.connections
@@ -68,73 +89,34 @@ async def inspect(module, cmd):
     if cmd.job:
         files.check("jobs", epoch)
         task = await asyncio.to_thread(module.jobs.get, cmd.job)
-        if task["kind"] != (SCAN if disk else KIND):
+        if task["kind"] != KIND:
             raise ValueError("invalid_argument")
         if task["state"] != "succeeded":
-            progress = None
-            if disk and task["state"] == "running":
-                try:
-                    page = await asyncio.to_thread(
-                        files.find, cmd.job, "", 0, False, 0, 1, scope_id=selection
-                    )
-                    progress = page.get("progress_entries")
-                except ValueError as exc:
-                    if str(exc) != "source_unavailable":
-                        raise
             return dict(
                 state=task["state"],
                 job=cmd.job,
                 current=task["checkpoint"],
                 total=task["total"],
-                progress_entries=progress,
                 error=task["error"],
                 items=[],
             )
-        identifier = task["result"]["scan_id" if disk else "snapshot_id"]
+        identifier = task["result"]["snapshot_id"]
     stale = False
     failure = None
     if not identifier:
-        current = await asyncio.to_thread(module.store.run, latest)
-        if not disk:
-            current, failure = current
-        if not disk and current:
-            from datetime import UTC, datetime
+        current, failure = await asyncio.to_thread(module.store.run, latest)
+        if current:
             age = (datetime.now(UTC) - current.completed_at).total_seconds()
             stale = cmd.category in INTERVALS and age > INTERVALS[cmd.category] * 2 + 60
             identifier = current.snapshot_id
         else:
             identifier = current
-    if disk:
-        files.check("system_file_metadata", epoch)
-        files.scope.current(selection)
-    else:
-        module.check(cmd.category, epoch)
+    module.check(cmd.category, epoch)
     revision = failure.snapshot_id if failure else identifier
-    if not disk and cmd.known and revision == cmd.known:
+    if cmd.known and revision == cmd.known:
         return {"unchanged": True, "monitoring": enabled, "stale": stale or bool(failure)}
     if not identifier:
-        return {"state": "empty", "items": [], "monitoring": True if disk else enabled}
-    if disk:
-        result = await asyncio.to_thread(
-            files.find,
-            identifier,
-            cmd.query,
-            cmd.min_bytes,
-            cmd.candidates,
-            cmd.offset,
-            15,
-            scope_id=selection,
-        )
-        # A legal Windows filename can be long. Bound IPC pages by bytes as well as rows.
-        import json
-
-        while (
-            len(result["items"]) > 1
-            and len(json.dumps(result, ensure_ascii=False).encode()) > 90000
-        ):
-            result["items"].pop()
-            result["next_offset"] = cmd.offset + len(result["items"])
-        return dict(result, state="ready", snapshot_id=identifier)
+        return {"state": "empty", "items": [], "monitoring": enabled}
     result = await module.read(
         cmd.category,
         history.page,
@@ -196,6 +178,7 @@ async def file_action(module, cmd):
             changes,
             epoch,
             empty=empty,
+            scan=cmd.scan,
             scope_id=token,
         )
     return {"operation": plan.plan.operation_id}

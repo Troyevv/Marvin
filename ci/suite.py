@@ -2,7 +2,9 @@
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
+import tempfile
 import unittest
 
 from pr_scope import DOMAIN_TESTS
@@ -36,9 +38,50 @@ def cases(suite):
             yield item
 
 
+def ordinary_analysis_case(test_id):
+    module = test_id.split(".")[0]
+    if os.getenv("LEGACY_REVISION", "").lower() == "true" and (
+        module.startswith("test_index_") or module in {"test_system_index", "test_system_index_status"}
+    ):
+        # Historical release recovery uses the historical tests, not a second
+        # current product pipeline. Preserve its original ordinary-token gate.
+        return test_id != "test_system_index_status.IndexStatusTests.test_elevated_index_refusal_keeps_the_public_reason_and_hides_analytics"
+    return module in {
+        "test_system_files", "test_file_analytics", "test_system_scan_cost", "test_native_file_snapshot", "test_native_directory_scan",
+        "test_snapshot_visibility", "test_snapshot_visibility_windows", "test_file_analytics_migration", "test_volume_history",
+        "test_file_analysis_security",
+    }
+
+
+def run_ordinary_cases(selected):
+    with tempfile.TemporaryDirectory() as directory:
+        selection = Path(directory, "cases.txt")
+        selection.write_text("\n".join(selected), encoding="utf8")
+        script = Path(__file__).resolve()
+        arguments = ["pwsh", "-NoProfile", "-NonInteractive", "-File", str(script.with_name("analysis-test-account.ps1")),
+                     "-Python", sys.executable, "-Suite", str(script), "-Selection", str(selection)]
+        return subprocess.run(arguments).returncode
+
+
+def preflight_native_analysis():
+    """Require the actual source-package DLL before ordinary integration tests."""
+    from marvin.system import native_directory_scan as reader, native_file_snapshot as snapshot
+
+    reader.require_ordinary_token()
+    image = Path(reader.__file__).with_name("MarvinDirectoryScan.dll").resolve(strict=True)
+    library = snapshot._snapshot_library()  # Resolves all exports and verifies ABI 2.
+    print("NATIVE_ANALYSIS_RUNTIME " + json.dumps({
+        "path": str(image), "reader_abi": library.marvin_scan_abi(),
+        "snapshot_abi": library.marvin_snapshot_abi(), "permission_context": "ordinary user",
+    }), flush=True)
+    os.environ["MARVIN_REQUIRE_STANDARD_DIAGNOSTICS"] = "1"
+
+
 if __name__ == "__main__":
     mode = sys.argv[1]
     loader = unittest.defaultTestLoader
+    ordinary_result = 0
+    ordinary_count = 0
     if mode == "legacy-wire":
         suite = loader.loadTestsFromNames(WIRE)
     elif mode == "windows-shard":
@@ -48,6 +91,17 @@ if __name__ == "__main__":
         suite = loader.loadTestsFromNames(sorted(names))
     elif mode == "events":
         suite = loader.loadTestsFromName(WIRE[5])
+    elif mode == "selected-analysis":
+        import ctypes
+        if os.name != "nt" or ctypes.windll.shell32.IsUserAnAdmin():
+            raise SystemExit("File analysis integration requires an ordinary Windows test account")
+        if (os.getenv("LEGACY_REVISION", "").lower() != "true"
+                or (Path.cwd() / "src/marvin/system/native_file_snapshot.py").is_file()):
+            preflight_native_analysis()
+        names = Path(sys.argv[2]).read_text(encoding="utf8").splitlines()
+        suite = loader.loadTestsFromNames(names)
+        if not names or [case.id() for case in cases(suite)] != names:
+            raise SystemExit("Could not load the exact selected analysis cases")
     elif mode == "runtime":
         plan = json.loads(os.environ["PR_PLAN"])
         if plan["full"] or "shared" in plan["visuals"]:
@@ -57,7 +111,22 @@ if __name__ == "__main__":
                                            if case.id().split(".")[0] not in WINDOWS_SHARD)
         else:
             files = COMMON.union(*(DOMAIN_TESTS[d] for d in plan["domains"]))
+            if os.getenv("LEGACY_REVISION", "").lower() == "true":
+                files = {name for name in files if (TESTS / (name + ".py")).is_file()}
             suite = loader.loadTestsFromNames(sorted(files))
+        if os.name == "nt":
+            import ctypes
+            if ctypes.windll.shell32.IsUserAnAdmin():
+                ordinary, runner = [], unittest.TestSuite()
+                for case in cases(suite):
+                    if ordinary_analysis_case(case.id()):
+                        ordinary.append(case.id())
+                    else:
+                        runner.addTest(case)
+                if ordinary:
+                    ordinary_count = len(ordinary)
+                    ordinary_result = run_ordinary_cases(ordinary)
+                    suite = runner
     else:
         raise ValueError(mode)
     result = unittest.TextTestRunner(verbosity=2, durations=10).run(suite)
@@ -67,6 +136,11 @@ if __name__ == "__main__":
         unavailable.add("disposable Windows runner")
     missed = [(case.id(), reason) for case, reason in result.skipped
               if mode in {"events", "legacy-wire"} or reason in unavailable]
+    print("CI_SUITE_RESULT " + json.dumps({
+        "mode": mode, "ordinary_tests": ordinary_count, "ordinary_exit_code": ordinary_result,
+        "main_tests": result.testsRun, "main_success": result.wasSuccessful(),
+        "mandatory_skips": len(missed),
+    }), flush=True)
     if missed:
         raise SystemExit(f"Mandatory scenarios skipped: {missed}")
-    sys.exit(not result.wasSuccessful() or result.testsRun == 0)
+    sys.exit(bool(ordinary_result) or not result.wasSuccessful() or result.testsRun + ordinary_count == 0)

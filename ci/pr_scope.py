@@ -21,11 +21,15 @@ DOMAIN_TESTS = {
     "edgpt": {"test_edgpt", "test_edgpt_queries", "test_game_projections", "test_edgpt_cockpit",
               "test_edgpt_session_events", "test_flight_state", "test_flight_host", "test_flight_input",
               "test_flight_hotkey_settings"},
-    "system": {"test_system_diagnostics", "test_system_files"},
+    "system": {"test_system_diagnostics", "test_system_files", "test_system_lifecycle", "test_system_scan_cost",
+               "test_file_analytics", "test_native_file_snapshot", "test_native_directory_scan",
+               "test_snapshot_visibility", "test_snapshot_visibility_windows", "test_file_analytics_migration",
+               "test_volume_history", "test_file_analysis_acceptance", "test_file_analysis_security"},
     "desktop": {"test_desktop_capture", "test_desktop_visual_geometry"},
     "dot": {"test_dot", "test_dot_runtime", "test_dot_ui", "test_dot_companion",
             "test_dot_dev_profiles", "test_dot_lifecycle", "test_dot_local_monitor",
-            "test_dot_channel_registration", "test_dot_permission_contention", "test_discoveries", "test_proactive"},
+            "test_dot_channel_registration", "test_dot_permission_contention", "test_dot_file_analysis",
+            "test_discoveries", "test_proactive"},
     "codex": {"test_codex", "test_codex_route_wire"},
 }
 
@@ -66,6 +70,10 @@ def plan(paths, protected=()):
             updater = True
         if name in {"src/marvin/codex/setup.py", "src/marvin/codex/installation.py"}:
             full = True
+        if name in {"tests/native_snapshot_windows.py", "tests/file_analysis_acceptance.py",
+                    "tests/system_volume_acceptance.py", "tests/installed_system_cost.py"}:
+            domains.add("system")
+            continue
         if name in {"packaging/windows-release.py", "packaging/windows-bundle.ps1",
                     "packaging/windows-package.ps1", "packaging/windows-acceptance.ps1",
                     "packaging/windows-smoke.py", "tests/test_windows_release.py"}:

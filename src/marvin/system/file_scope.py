@@ -1,6 +1,7 @@
 """Locally selected volume boundary and handle checks shared by every file provider."""
 
 from contextlib import contextmanager, ExitStack
+from functools import cache
 import json
 import os
 from pathlib import Path, PureWindowsPath
@@ -82,16 +83,27 @@ def local_path(path):
     return path
 
 
-def require_normalized_handle(handle, path):
-    """Compare the normalized DOS name of the opened object, including its leaf."""
+@cache
+def _final_name_api():
     import ctypes
     from ctypes import wintypes
 
     fn = ctypes.WinDLL("kernel32", use_last_error=True).GetFinalPathNameByHandleW
     fn.argtypes = [wintypes.HANDLE, wintypes.LPWSTR, wintypes.DWORD, wintypes.DWORD]
     fn.restype = wintypes.DWORD
-    buffer = ctypes.create_unicode_buffer(32768)
+    return fn
+
+
+def require_normalized_handle(handle, path):
+    """Compare the normalized DOS name of the opened object, including its leaf."""
+    import ctypes
+
+    fn = _final_name_api()
+    buffer = ctypes.create_unicode_buffer(512)
     length = fn(int(handle), buffer, len(buffer), 0)
+    if len(buffer) <= length <= 32768:
+        buffer = ctypes.create_unicode_buffer(length)
+        length = fn(int(handle), buffer, len(buffer), 0)
     if not length:
         raise ctypes.WinError(ctypes.get_last_error())
     if length >= len(buffer):
@@ -109,8 +121,46 @@ def require_normalized_handle(handle, path):
         raise ValueError("permission_denied")
 
 
+@cache
+def _identity_query():
+    import ctypes
+    from ctypes import wintypes
+
+    query = ctypes.WinDLL("kernel32", use_last_error=True).GetFileInformationByHandleEx
+    query.argtypes = (wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD)
+    query.restype = wintypes.BOOL
+    return query
+
+
+def handle_identity(handle):
+    """Read FILE_ID_INFO from the held handle, or None for an unsupported provider."""
+    import ctypes
+
+    data = ctypes.create_string_buffer(24)
+    if _identity_query()(int(handle), 18, data, len(data)):
+        return int.from_bytes(data.raw[:8], "little"), int.from_bytes(data.raw[8:], "little")
+    error = ctypes.get_last_error()
+    if error in (1, 50, 87):
+        return None
+    raise ctypes.WinError(error)
+
+
+def _directory_identity(path, listing_handle):
+    # directory_lock has already checked the normalized name, directory flag and
+    # every reparse attribute on this non-renameable handle. FILE_ID_INFO matches
+    # CPython's 64-bit st_dev and 128-bit st_ino on Windows.
+    if listing_handle is not None:
+        identity = handle_identity(listing_handle)
+        if identity is not None and all(identity):
+            return identity
+    info = path.stat(follow_symlinks=False)
+    if is_link(info) or not stat.S_ISDIR(info.st_mode):
+        raise ValueError("permission_denied")
+    return info.st_dev, info.st_ino
+
+
 @contextmanager
-def directory_lock(path):
+def directory_lock(path, *, list_contents=False):
     if os.name != "nt":
         yield
         return
@@ -120,14 +170,14 @@ def directory_lock(path):
     # Open the directory entry itself and exclude FILE_SHARE_DELETE so an ancestor
     # cannot be renamed or replaced while a child is inspected or mutated.
     h = win32file.CreateFile(
-        str(path), 0x80, 3, None, wc.OPEN_EXISTING, 0x02200000, None
+        str(path), 0x81 if list_contents else 0x80, 3, None, wc.OPEN_EXISTING, 0x02200000, None
     )
     try:
         require_normalized_handle(h, path)
         attrs = win32file.GetFileInformationByHandle(h)[0]
         if attrs & 0x400 or not attrs & 0x10:
             raise ValueError("permission_denied")
-        yield
+        yield h
     finally:
         h.Close()
 
@@ -270,11 +320,10 @@ class FileScope:
 
     reserved_names = frozenset({"$recycle.bin", "system volume information", "startup", "winsxs"})
 
-    def blocked_child(self, folder, name):
-        # Caller holds the entire already-authorized parent chain. This name was
-        # returned by directory enumeration, never by an IPC or MCP request.
-        return (name.startswith(".") or name.casefold() in self.reserved_names
-                or folder / name in self.protected)
+    def excluded_children(self, folder):
+        # A pinned, already-authorized parent excludes all its protected ancestors.
+        # Compare child names using the host filesystem's path case convention.
+        return {os.path.normcase(p.name) for p in self.protected if p.parent == folder}
 
     def blocked(self, path):
         return any(path.is_relative_to(p) for p in self.protected) or any(
@@ -283,6 +332,14 @@ class FileScope:
             in self.reserved_names
             for part in path.parts
         )
+
+    def blocked_metadata(self, path):
+        """Reading metadata does not grant the more restrictive mutation policy.
+
+        Ordinary Windows ACLs decide access to OS/hidden directories. Marvin's
+        own code, profiles and security material remain private in both paths.
+        """
+        return any(path.is_relative_to(p) for p in self.private_roots)
 
     def profile_directory(self, directory):
         return (directory / "core.sqlite").is_file() and any(
@@ -311,7 +368,7 @@ class FileScope:
 
     def _add(self, entries, path):
         root = local_path(path)
-        if self.blocked(root) or any(is_link(p.lstat()) for p in directories(root)):
+        if self.blocked_metadata(root) or any(is_link(p.lstat()) for p in directories(root)):
             raise ValueError("permission_denied")
         actual = root.resolve(strict=True)
         if os.name == "nt" and actual != root:
@@ -320,7 +377,7 @@ class FileScope:
         with directory_lock(root):
             st = root.stat()
             guid = volume_guid(root)
-        if self.blocked(root) or any(
+        if self.blocked_metadata(root) or any(
             self.profile_directory(p) for p in directories(root)
         ):
             raise ValueError("permission_denied")
@@ -385,7 +442,7 @@ class FileScope:
                 raise ValueError("permission_denied")
             return self.entries[token][0], token
 
-    def path(self, rel, selection, inventory=False):
+    def path(self, rel, selection, inventory=False, *, metadata=False):
         root, token = self.current(selection)
         parts = rel.replace("\\", "/").split("/")
         if rel == ".":
@@ -400,16 +457,35 @@ class FileScope:
         ):
             raise ValueError("invalid_argument")
         path = root.joinpath(*parts)
-        if self.blocked(path) and not (inventory and self.aggregate_only(path)):
+        blocked = self.blocked_metadata(path) if metadata else self.blocked(path)
+        if blocked and not (inventory and not metadata and self.aggregate_only(path)):
             raise ValueError("permission_denied")
         return path
 
     @contextmanager
     def pinned(self, rel, selection, directory=False, inventory=False):
+        with self._pin(rel, selection, directory, inventory, listing=False) as (path, _):
+            yield path
+
+    def pinned_listing(self, rel, selection):
+        """Return the pinned directory and its ACL-authorized listing handle (Windows)."""
+        return self._pin(rel, selection, directory=True, inventory=False, listing=True)
+
+    @contextmanager
+    def metadata_pinned(self, rel, selection, *, directory=False, listing=False):
+        """Read-only boundary; never use this to authorize a file operation."""
+        with self._pin(rel, selection, directory, False, listing=listing, metadata=True) as (path, _):
+            yield path
+
+    def metadata_listing(self, rel, selection):
+        return self._pin(rel, selection, True, False, listing=True, metadata=True)
+
+    @contextmanager
+    def _pin(self, rel, selection, directory, inventory, *, listing, metadata=False):
         with ExitStack() as stack:
             stack.enter_context(filesystem_errors())
             with self.lock:
-                path = self.path(rel, selection, inventory)
+                path = self.path(rel, selection, inventory, metadata=metadata)
                 root, _ = self.current(selection)
                 local_path(root)
                 identity = self.identity_for(selection)
@@ -417,24 +493,24 @@ class FileScope:
                 if not parent.is_relative_to(root):
                     raise ValueError("permission_denied")
                 for p in directories(parent):
-                    stack.enter_context(directory_lock(p))
-                    st = p.stat(follow_symlinks=False)
-                    if is_link(st) or not stat.S_ISDIR(st.st_mode):
+                    handle = stack.enter_context(
+                        directory_lock(p, list_contents=listing and p == parent)
+                    )
+                    component = _directory_identity(p, handle if listing else None)
+                    # The Windows lock already compared the kernel's normalized
+                    # path to p and prevents renaming each pinned component.
+                    if self.profile_directory(p):
                         raise ValueError("permission_denied")
-                    if (
-                        self.profile_directory(p)
-                        or p.is_relative_to(root)
-                        and self.blocked(p.resolve(strict=True))
-                        and not (
-                            inventory and self.aggregate_only(p.resolve(strict=True))
-                        )
-                    ):
-                        raise ValueError("permission_denied")
-                    if p == root and (st.st_dev, st.st_ino) != identity:
+                    if p.is_relative_to(root):
+                        normalized = p if listing and os.name == "nt" else p.resolve(strict=True)
+                        blocked = self.blocked_metadata(normalized) if metadata else self.blocked(normalized)
+                        if blocked and not (inventory and not metadata and self.aggregate_only(normalized)):
+                            raise ValueError("permission_denied")
+                    if p == root and component != identity:
                         raise ValueError("stale_target")
-                    if p.is_relative_to(root) and st.st_dev != identity[0]:
+                    if p.is_relative_to(root) and component[0] != identity[0]:
                         raise ValueError("permission_denied")
-            yield path
+            yield path, handle
 
 
 def native_stamp(handle):
@@ -502,19 +578,45 @@ def file_info(path):
     return stamp(st)
 
 
+@cache
+def _temp_path_api():
+    import ctypes
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True, winmode=0x800)
+    query = kernel.GetTempPathW
+    query.argtypes = (wintypes.DWORD, wintypes.LPWSTR)
+    query.restype = wintypes.DWORD
+    return query
+
+
+def _user_temp_directory():
+    if os.name != "nt":
+        return Path(tempfile.gettempdir())
+    import ctypes
+
+    # Match the native snapshot's provider, not Python's separately cached
+    # TMPDIR/TEMP/TMP choice. Re-read it before each proposed/current effect.
+    buffer = ctypes.create_unicode_buffer(32768)
+    length = _temp_path_api()(len(buffer), buffer)
+    return Path(buffer.value) if 0 < length < len(buffer) else None
+
+
+def temp_provider_directory(folder):
+    providers = {}
+    temporary = _user_temp_directory()
+    if temporary is not None and folder == temporary:
+        providers[".tmp"] = "user_temp"
+    local = os.environ.get("LOCALAPPDATA")
+    if local and folder == Path(local) / "CrashDumps":
+        providers[".dmp"] = "user_crash_dumps"
+    return providers
+
+
 def temp_provider(path, modified, now):
     if now - modified < 7 * 86400:
         return None
-    if path.parent == Path(tempfile.gettempdir()) and path.suffix.casefold() == ".tmp":
-        return "user_temp"
-    local = os.environ.get("LOCALAPPDATA")
-    if (
-        local
-        and path.parent == Path(local) / "CrashDumps"
-        and path.suffix.casefold() == ".dmp"
-    ):
-        return "user_crash_dumps"
-    return None
+    return temp_provider_directory(path.parent).get(path.suffix.casefold())
 
 
 @contextmanager

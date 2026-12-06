@@ -16,6 +16,7 @@ from pydantic import Field, model_validator
 from marvin.core.discoveries import RepositoryName
 from marvin.core.notification import InitiativeCorrelation as Correlation
 from marvin.core.observations import Observation, Receipt, advance
+from marvin.system.analysis_events import requested_completion
 from .activity import dot_reports, initiative_messages
 from .contracts import Contract
 from .events import EventSubscription
@@ -130,6 +131,7 @@ class SignificantEvents(EventSubscription):
         self.source_access = None
         self.operations = None
         self.codex = None
+        self.file_analysis = None
         from .delegation import Delegations
 
         self.delegation = Delegations(self)
@@ -151,7 +153,7 @@ class SignificantEvents(EventSubscription):
         self.service.store.run(lambda db: db.execute(
             """UPDATE significant_events SET grant_id=NULL,
                state=CASE WHEN state='answered' THEN state ELSE 'revoked' END
-               WHERE state IN ('waiting','sending','delivered','answered')"""
+               WHERE state IN ('pending_work','waiting','sending','delivered','answered')"""
         ))
         self.signal()
 
@@ -188,7 +190,7 @@ class SignificantEvents(EventSubscription):
             put(db, "initiative", updated.model_dump())
             db.execute(
                 """UPDATE significant_events SET grant_id=NULL,state=CASE WHEN state='answered' THEN state ELSE 'revoked' END WHERE
-                state IN ('waiting','sending','delivered','answered') AND
+                state IN ('pending_work','waiting','sending','delivered','answered') AND
                 (?='off' OR category NOT IN (SELECT value FROM json_each(?)))""",
                 (updated.level, json.dumps(updated.categories)),
             )
@@ -325,7 +327,7 @@ class SignificantEvents(EventSubscription):
                 ),
             )
             db.execute(
-                "DELETE FROM significant_events WHERE created<?", (now - 30 * 86400,)
+                "DELETE FROM significant_events WHERE created<? AND state!='pending_work'", (now - 30 * 86400,)
             )
             return Receipt(status="accepted", event_id=event)
 
@@ -338,6 +340,14 @@ class SignificantEvents(EventSubscription):
             if self.source_access is None:
                 raise ValueError("permission_denied")
             self.source_access(row["provider"], kind, row["subject"])
+
+    @staticmethod
+    def permitted_row(cfg, row, now):
+        if requested_completion(row):
+            # An accepted request's answer is not a new unsolicited initiative.
+            # Explicit category/initiative withdrawal still revokes its receipt.
+            return cfg.level != "off" and row["category"] in cfg.categories
+        return permitted(cfg, row["category"], row["priority"], now)
 
     def authorize_row(self, row, sub, now, *, fresh=True):
         self.authorize(sub)
@@ -389,7 +399,7 @@ class SignificantEvents(EventSubscription):
                     or row["reply_by"] <= now
                 )
             )
-            or not permitted(policy(db), row["category"], row["priority"], now)
+            or not self.permitted_row(policy(db), row, now)
         ):
             raise ValueError("permission_denied")
         result = dict(row)
@@ -454,7 +464,7 @@ class SignificantEvents(EventSubscription):
                     self.authorize_row(row, self.sub, time.time())
                 except ValueError:
                     continue
-                if permitted(cfg, row["category"], row["priority"], time.time()):
+                if self.permitted_row(cfg, row, time.time()):
                     result.append("initiative." + row["id"])
             return result
 
@@ -636,12 +646,12 @@ class SignificantEvents(EventSubscription):
                     (reason, row["id"]),
                 )
 
-            if not permitted(cfg, row["category"], row["priority"], now):
+            if not self.permitted_row(cfg, row, now):
                 terminal("suppressed")
                 continue
-            if row["first_sent"] is None:
+            if row["first_sent"] is None and not requested_completion(row):
                 count, latest = db.execute(
-                    "SELECT count(*),max(first_sent) FROM significant_events WHERE first_sent>?",
+                    "SELECT count(*),max(first_sent) FROM significant_events WHERE first_sent>? AND work_request_id IS NULL",
                     (now - 86400,),
                 ).fetchone()
                 if count >= cfg.per_day or latest and latest + cfg.interval > now:
@@ -701,6 +711,8 @@ class SignificantEvents(EventSubscription):
                         if str(exc) not in {"queue_full", "unavailable"}:
                             raise
                 self.reconcile()
+                if self.file_analysis:
+                    await self.file_analysis.reconcile()
                 sub = self.sub
                 self.authorize(sub)
                 event = await asyncio.to_thread(self.service.store.run, self.claim, sub)
@@ -717,12 +729,7 @@ class SignificantEvents(EventSubscription):
                                 raise ValueError("expired")
                             if (
                                 row["state"] != "sending"
-                                or not permitted(
-                                    policy(db),
-                                    row["category"],
-                                    row["priority"],
-                                    time.time(),
-                                )
+                                or not self.permitted_row(policy(db), row, time.time())
                             ):
                                 raise ValueError("permission_denied")
 

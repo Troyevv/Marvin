@@ -2,8 +2,8 @@ from marvin.core.contract import Manifest, Permission
 
 from marvin.core.observations import OUTBOX_SCHEMA, EventKind
 from .contracts import ErrorFacts, FolderGrowthFacts, FreeSpaceDropFacts, HealthFacts, LoadFacts, ResourceFacts, VolumeFacts
-
-INDEX_DATABASE = ("file-index", 1297500473, 1)
+from .file_analytics_migration import FILE_ANALYTICS_MIGRATION, INDEX_DATABASE
+from .analysis_events import KIND as FILE_ANALYSIS_COMPLETED, FileAnalysisFacts
 
 SYSTEM_SCHEMA = (
     0x4D5603,
@@ -53,6 +53,7 @@ SYSTEM_SCHEMA = (
             "CREATE INDEX scan_measured ON scan_measurements(observed)",
             "CREATE TABLE process_hours(hour INTEGER,pid INTEGER,born REAL,name TEXT,cpu REAL,ram INTEGER,io REAL,observed INTEGER,PRIMARY KEY(hour,pid,born)) WITHOUT ROWID",
         ),
+        FILE_ANALYTICS_MIGRATION,
     ),
 )
 
@@ -65,6 +66,7 @@ DESCRIPTOR = Manifest(
     auxiliary_databases=(INDEX_DATABASE,),
     provider="marvin.system.module",
     event_kinds=(
+        EventKind(FILE_ANALYSIS_COMPLETED, "system", "system_file_metadata", ("point",), FileAnalysisFacts, scoped=True),
         EventKind("system.folder_growth", "system", "system_file_metadata", ("point",), FolderGrowthFacts, scoped=True),
         EventKind("system.free_space_drop", "system", "system_inventory", ("point",), FreeSpaceDropFacts),
         EventKind("system.resource_alert", "system", "system_inventory", ("entered", "cleared"), ResourceFacts),
@@ -97,7 +99,8 @@ DESCRIPTOR = Manifest(
     permissions=(
         Permission("system_app_inventory", "Процессы и программы, включая пути запуска", "read"),
         Permission("system_app_control", "Управление приложениями и процессами по плану", "control"),
-        Permission("system_file_metadata", "Анализ файлов в разрешённых областях", "read"),
+        Permission("system_file_metadata", "Метаданные файлов в разрешённых областях", "read"),
+        Permission("system_file_analysis", "Немедленный ресурсоёмкий анализ файлов по запросу MCP", "control"),
         Permission("system_file_read", "Содержимое файла по разовому согласию", "read"),
         Permission("system_file_changes", "Файловые операции и очистка по плану", "control"),
         Permission("operations", "Планы системных операций", "control"),

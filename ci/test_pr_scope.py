@@ -2,10 +2,30 @@ import json
 import unittest
 
 from gate import verify
-from pr_scope import plan
+from pr_scope import DOMAIN_TESTS, plan
+from suite import ordinary_analysis_case
 
 
 class RoutingTests(unittest.TestCase):
+    def test_analysis_uses_system_runtime_and_packaged_acceptance(self):
+        for module in ("test_system_files", "test_file_analytics", "test_native_file_snapshot", "test_native_directory_scan",
+                       "test_snapshot_visibility", "test_snapshot_visibility_windows", "test_file_analytics_migration", "test_volume_history", "test_file_analysis_security"):
+            with self.subTest(module=module):
+                self.assertIn(module, DOMAIN_TESTS["system"])
+                self.assertTrue(plan([f"tests/{module}.py"])["system"])
+                self.assertTrue(ordinary_analysis_case(f"{module}.Tests.test_case"))
+        for script in ("native_snapshot_windows", "file_analysis_acceptance", "system_volume_acceptance", "installed_system_cost"):
+            workload = plan([f"tests/{script}.py"])
+            self.assertTrue(workload["system"])
+            self.assertFalse(workload["full"])
+        self.assertFalse(ordinary_analysis_case("test_windows_updates.Tests.test_case"))
+        self.assertFalse(ordinary_analysis_case("test_proactive.ProactiveTests.test_measurement_hysteresis_reordering_and_quiet_hours"))
+        self.assertTrue(ordinary_analysis_case("test_system_files.FileTests.test_qt_panel_reopens_live_manual_scan"))
+        self.assertIn("test_dot_file_analysis", DOMAIN_TESTS["dot"])
+        dot = plan(["tests/test_dot_file_analysis.py"])
+        self.assertIn("dot", dot["domains"])
+        self.assertFalse(dot["full"])
+
     def test_only_text_can_skip_windows(self):
         for files in (["ROADMAP.md", "docs/integration/Onboarding.md"], ["AGENTS.md"], ["README.md", "DEVELOPMENT.md"],
                       ["docs/design/r4.3.3/catalog.png", "docs/design/r4.3.3/edgpt-pilot/measurements.zip"],
@@ -22,6 +42,13 @@ class RoutingTests(unittest.TestCase):
         self.assertFalse(plan(["src/marvin/ui/qml/DotRequests.qml"])["updater"])
         self.assertTrue(plan([])["full"])
         self.assertTrue(plan(["src/marvin/system/files.py", "docs/moved.md"])["system"])
+
+    def test_system_changes_include_snapshot_security_and_migration(self):
+        for suite in ("test_file_analytics", "test_snapshot_visibility", "test_file_analytics_migration", "test_volume_history"):
+            self.assertIn(suite, DOMAIN_TESTS["system"])
+            selected = plan([f"tests/{suite}.py"])
+            self.assertTrue(selected["system"])
+            self.assertFalse(selected["full"])
 
     def test_module_consumers_and_risk_expansion(self):
         route = plan(["src/marvin/edgpt/collector.py"])

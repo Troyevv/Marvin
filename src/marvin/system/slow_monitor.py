@@ -194,6 +194,22 @@ async def run(monitor):
                     if not item:
                         continue
                     key, free = item.subject_id, item.facts.free_bytes
+                    def save_capacity(db):
+                        from . import volume_history
+                        authorize()
+                        at = item.observed_at.timestamp()
+                        volume_history.add(db, row.device_id.lower(), observed_at=at,
+                            capacity=item.facts.capacity_bytes, used=item.facts.capacity_bytes-free, free=free)
+                        delta = volume_history.change24h(db, row.device_id.lower(), now=at)
+                        previous_episode = db.execute("SELECT active FROM monitor_episodes WHERE kind='space_drop_24h' AND subject=?", (key,)).fetchone()
+                        active = bool(previous_episode and previous_episode[0])
+                        loss = -delta["free_delta"] if delta["quality"] == "observed" else None
+                        threshold = max((1 if active else 2) * 1024**3, int((.025 if active else .05) * item.facts.capacity_bytes))
+                        current = loss is not None and loss >= threshold
+                        db.execute("INSERT OR REPLACE INTO monitor_episodes VALUES('space_drop_24h',?,?)", (key, int(current)))
+                        if current and not active:
+                            publish_loss(db, item, loss, delta["interval_seconds"], authorize, "space_drop_24h")
+                    await asyncio.to_thread(module.store.run, save_capacity)
                     previous = previous_space.get(key)
                     if previous and previous[0] == epoch and 0 < now - previous[1] <= 180:
                         loss = previous[2] - free
@@ -210,16 +226,17 @@ async def run(monitor):
                 await asyncio.sleep(2)
 
 
-def publish_loss(db, item, lost, elapsed, authorize):
+def publish_loss(db, item, lost, elapsed, authorize, source="space_drop"):
     from marvin.core.observations import Observation, enqueue
 
     authorize()
-    db.execute("BEGIN IMMEDIATE")
+    if not db.in_transaction:
+        db.execute("BEGIN IMMEDIATE")
     event = item.model_dump(mode="json")
     event.update(
         kind="system.free_space_drop",
         transition="point",
-        source_event_id=history.opaque("space_drop", item.source_event_id),
+        source_event_id=history.opaque(source, item.source_event_id),
     )
     event["facts"].update(lost_bytes=lost, interval_seconds=elapsed)
     enqueue(db, Observation.model_validate(event))

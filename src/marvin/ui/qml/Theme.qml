@@ -120,7 +120,8 @@ QtObject {
         return ({
                     codex: "Анализ Codex",
                     backup: "Резервная копия",
-                    system_disk_scan: "Сканирование файловой области",
+                    system_file_analysis: "Анализ файлов",
+                    system_disk_scan: "Прежний анализ файлов",
                     edgpt_import: "Импорт журналов Elite Dangerous",
                     verify_storage: "Проверка хранилищ",
                     operation: "Системная операция"
@@ -129,6 +130,12 @@ QtObject {
     function error(s) {
         return ({
                     permission_denied: "Доступ отозван или запрос отклонён.",
+                    snapshot_expired: "Результаты сеанса освобождены. Запустите анализ снова.",
+                    snapshot_revision_changed: "Результаты изменились. Откройте первую страницу.",
+                    snapshot_visibility_unavailable: "Не удалось подтвердить доступ к области. Повторите анализ.",
+                    analysis_incomplete: "Дождитесь завершения анализа.",
+                    analysis_busy: "Анализ ещё выполняется.",
+                    resource_limit: "Для анализа недостаточно свободных ресурсов.",
                     local_action_required: "Проверьте окно приложения или установщика. Может потребоваться локальное действие.",
                     verification_timeout: "Время проверки истекло. Сверьте результат в Windows перед новым запросом.",
                     restart_required: "Windows Installer запросил перезагрузку. Проверьте состояние программы локально.",

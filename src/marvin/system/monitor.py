@@ -317,6 +317,10 @@ class Monitor:
                     interval = 1.5 if now < self.want_processes else 10 if busy else 6
                     if now - self.last_process >= interval:
                         await self.sample_processes(now, epoch)
+                # Only pending/active on-demand work samples idle/fullscreen/load.
+                # It uses this existing local sampler wake, never Dot polling.
+                if hasattr(self.module, "files"):
+                    await self.work(self.module.files.analysis.observe_load, self.hardware)
             except Exception as exc:
                 LOG.warning("System monitor: %s", type(exc).__name__)
             if not self.stopped:

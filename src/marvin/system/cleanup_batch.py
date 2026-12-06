@@ -37,14 +37,7 @@ def prepare(files, ops, key, scan, epoch, scope_id=None):
         def snapshot(db):
             files.check("system_file_changes", epoch)
             files.check("system_file_metadata", epoch)
-            if not db.execute(
-                "SELECT 1 FROM file_scans WHERE id=? AND selection=?", (scan, selection)
-            ).fetchone():
-                raise ValueError("source_unavailable")
-            rows = db.execute(
-                "SELECT path,bytes,provider,identity,NULL FROM file_entries WHERE scan=? AND provider IS NOT NULL ORDER BY path",
-                (scan,),
-            )
+            rows = files.analysis.candidate_rows(scan, selection, epoch)
             return manifest(
                 db, files, oid, profile, root, selection, expires, key, "scan", rows
             )

@@ -109,7 +109,9 @@ def measure(panel, stage, seconds=5):
     def swapped():
         swaps.append(time.perf_counter())
 
-    panel.window.frameSwapped.connect(swapped, Qt.ConnectionType.DirectConnection)
+    # Deliver the Python callback on the GUI thread. With the threaded Windows
+    # renderer a direct callback can wait for the GIL while the GUI waits for sync.
+    panel.window.frameSwapped.connect(swapped, Qt.ConnectionType.QueuedConnection)
     initial = cpu()
     started = time.monotonic()
     loop = QEventLoop()

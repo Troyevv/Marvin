@@ -153,6 +153,13 @@ jobs:
       - name: Install locked environment
         working-directory: 'Marvin исходники'
         run: uv sync --locked --python 3.12
+      - name: Verify the bounded native RAM store with an independent portable oracle
+        if: runner.os == 'Linux' && matrix.client == '0.0.21' && fromJSON(needs.scope.outputs.plan).system && (!inputs.legacy_revision || hashFiles('Marvin исходники/native/system-directory-scan/snapshot_store.cpp') != '')
+        working-directory: 'Marvin исходники'
+        run: |
+          cmake -S native/system-directory-scan -B "$RUNNER_TEMP/snapshot-store" -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/snapshot-store" --parallel 2
+          ctest --test-dir "$RUNNER_TEMP/snapshot-store" --output-on-failure --no-tests=error
       - name: Qt libraries for offscreen Linux tests
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1 libpulse0
@@ -212,6 +219,16 @@ jobs:
         working-directory: 'Marvin исходники'
         shell: pwsh
         run: ./tests/codex_standard_windows.ps1
+      - name: Build the native scanner beside the editable source package
+        if: runner.os == 'Windows' && matrix.client == '0.0.21' && hashFiles('Marvin исходники/native/system-directory-scan/CMakeLists.txt') != ''
+        working-directory: 'Marvin исходники'
+        shell: pwsh
+        run: |
+          cmake -S native/system-directory-scan -B "$env:RUNNER_TEMP/directory-scan-build" -A x64 -DBUILD_TESTING=OFF
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build "$env:RUNNER_TEMP/directory-scan-build" --config Release --target MarvinDirectoryScan
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item -LiteralPath "$env:RUNNER_TEMP/directory-scan-build/Release/MarvinDirectoryScan.dll" -Destination src/marvin/system/MarvinDirectoryScan.dll -Force -ErrorAction Stop
       - name: Integration tests
         if: matrix.client == '0.0.21'
         working-directory: 'Marvin исходники'
