@@ -41,16 +41,23 @@ class IntegratedProfile(unittest.TestCase):
                                      env=env, stdout=log, stderr=subprocess.STDOUT)
             try:
                 deadline = time.monotonic() + 90
+                last_error = None
                 while time.monotonic() < deadline:
                     self.assertIsNone(child.poll(), "Runtime exited during startup")
                     try:
                         status = ipc.request(self.profile, "status")
-                    except (FileNotFoundError, ConnectionError):
-                        time.sleep(.05)
+                    except PermissionError as exc:
+                        # Windows may temporarily deny the first open during endpoint publication.
+                        if exc.filename != str(self.profile / "instance.json"):
+                            raise
+                        last_error = exc
+                    except (FileNotFoundError, ConnectionError) as exc:
+                        last_error = exc
                     else:
                         break
+                    time.sleep(.05)
                 else:
-                    self.fail("Runtime did not publish its endpoint: " + (self.root / "runtime-output.log").read_text(errors="replace")[-2500:])
+                    self.fail(f"Runtime did not publish its endpoint ({last_error}): " + (self.root / "runtime-output.log").read_text(errors="replace")[-2500:])
                 with httpx.Client(base_url=f"http://127.0.0.1:{port}", trust_env=False) as client:
                     def tools(with_schemas=False):
                         reply = client.post("/mcp", headers={"Accept": "application/json, text/event-stream"},
