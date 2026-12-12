@@ -566,6 +566,11 @@ class Management:
                 await asyncio.to_thread(
                     History(self.jobs.core).set_days, cmd.category, cmd.days
                 )
+            case "edgpt_station_search":
+                module = self.registry.modules.get("edgpt")
+                if not module or module.state != "running":
+                    raise ValueError("source_unavailable")
+                return await module.galaxy.command(cmd)
             case "edgpt_cockpit":
                 module = self.registry.modules.get("edgpt")
                 if not hasattr(module, "read_cockpit"):

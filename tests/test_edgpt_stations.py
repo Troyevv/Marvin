@@ -1,0 +1,191 @@
+"""E1 through real Collector/projections, in-process IPC and an offline provider."""
+import asyncio
+import json
+import time
+import unittest
+from datetime import UTC, datetime
+from unittest.mock import patch
+
+import httpx
+import test_edgpt_cockpit as cockpit
+from pydantic import ValidationError
+
+from marvin.core.ipc import StationSearch
+from marvin.edgpt.galaxy import GalaxySearch
+from marvin.edgpt.projections import rebuild
+from marvin.edgpt.spansh import Spansh, URL
+from marvin.edgpt.stations import StationFilter
+
+SOL = 10477373803
+BIG = 2**63 + 95
+TRADERS = ["raw", "manufactured", "encoded"]
+
+
+def response(**changes):
+    port = dict(type="Orbis Starport", name="Example", market_id=BIG, system_name="Example System",
+                system_id64=BIG + 1, distance=5, distance_to_arrival=456, large_pads=2,
+                material_trader="Raw", updated_at=datetime.now(UTC).isoformat(),
+                services=[{"name": "Repair"}, {"name": "Refuel"}, {"name": "Material Trader"}])
+    return {"reference": {"name": "Sol", "id64": SOL}, "results": [{**port, **changes}], "count": 40}
+
+
+def ipc(action, **kwargs):
+    return StationSearch(op="edgpt_station_search", panel_token="a"*64, intent="d"*32, action=action, **kwargs)
+
+
+class Stations(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        f = self.f = cockpit.Flight()
+        self.addCleanup(f.doCleanups)
+        f.setUp()
+        events = [("Loadout", {"Ship": "anaconda", "ShipID": 42, "Modules": []})]
+        for i, trader in enumerate([*TRADERS, "raw", None, None, None]):
+            system = dict(StarSystem=f"Star {i}", SystemAddress=100+i, StarPos=[i+1, 0, 0])
+            dock = dict(StationType="FleetCarrier" if i == 6 else "Coriolis",
+                        MarketID=BIG+i, StationName=f"Station {i}", DistFromStarLS=500-i*50,
+                        StationServices=["Repair", "Refuel", "MaterialTrader"], **system)
+            if i != 5:
+                dock["LandingPads"] = dict(Small=2, Medium=1, Large=int(i != 3))
+            events.extend([("FSDJump", system), ("Docked", dock)])
+            if trader:
+                events.append(("MaterialTrade", dict(MarketID=BIG+i, TraderType=trader.title(),
+                    Paid={"Material":"iron","Quantity":1}, Received={"Material":"carbon","Quantity":2})))
+        f.append(*events, ("FSDJump", dict(StarSystem="Sol", SystemAddress=SOL, StarPos=[0, 0, 0])))
+        self.g = GalaxySearch(f.module)
+        self.calls = []
+        self.result = httpx.Response(200, json=response())
+
+        def serve(request):
+            self.calls.append(request)
+            if isinstance(self.result, Exception):
+                raise self.result
+            return self.result
+        self.g.spansh = Spansh(httpx.MockTransport(serve))
+        self.q = StationFilter(trader="raw")
+
+    async def test_journal_filter_sort_ship_and_replay(self):
+        for i, trader in enumerate(TRADERS):
+            page = await self.g.search(StationFilter(trader=trader))
+            self.assertEqual((page.origin, page.origin_mode, page.ship_pad), ("Sol", "live", "L"))
+            self.assertEqual([(s.market_id, s.distance_ly, s.eligibility) for s in page.items],
+                             [(str(BIG+i), i+1, "eligible")])
+        q = StationFilter(services=["repair","refuel"])
+        page = await self.g.search(q, sort="arrival_ls")
+        self.assertEqual([s.name for s in page.items], ["Station 4","Station 2","Station 1","Station 0","Station 5"])
+        self.assertEqual(page.items[-1].reasons, ["pad_unknown"])
+        self.assertFalse((await self.g.search(StationFilter(services=["shipyard","repair"]))).items)
+        self.assertFalse((await self.g.search(StationFilter(max_ls=10))).items)
+        first = await self.g.search(q, limit=2)
+        tail = await self.g.search(q, cursor=first.next_cursor)
+        self.assertEqual(first.items + tail.items, (await self.g.search(q)).items)
+        with self.assertRaisesRegex(ValueError, "stale_cursor"):
+            await self.g.search(q, cursor=first.next_cursor, origin="Star 4")
+        rebuild(self.f.store)
+        self.assertEqual((await self.g.search(q)).items, first.items + tail.items)
+        with self.assertRaisesRegex(ValueError, "stale_cursor"):
+            await self.g.search(q, cursor=first.next_cursor)
+        self.f.append(("Loadout", {"Ship":"python","ShipID":73,"Modules":[]}))
+        page = await self.g.search(self.q, origin="star 4")
+        self.assertEqual((page.ship_pad, page.origin_mode), ("M", "manual"))
+        self.assertEqual([r.name for r in page.items], ["Station 3", "Station 0"])
+        self.assertIn("unknown_origin", (await self.g.search(q, origin="Anywhere")).limitations)
+        self.f.append(("FSDJump", dict(StarSystem="Star 4", SystemAddress=801, StarPos=[10, 0, 0])))
+        self.assertIn("ambiguous_origin", (await self.g.search(q, origin="Star 4")).limitations)
+        self.assertFalse(self.calls)
+
+    async def test_opt_in_command_paging_and_egress(self):
+        with self.assertRaises(ValidationError):
+            StationSearch(op="edgpt_station_search", action="access", intent="d"*32, access="mcp")
+        await self.g.search(self.q)
+        await self.g.command(ipc("access", access="command"))
+        await self.g.search(self.q, grant=3)
+        await self.g.search(self.q, external=False)
+        self.assertFalse(self.calls)
+        cmd = ipc("start", external=True, trader="raw", services=["repair","refuel"], max_ly=70, max_ls=1200)
+        self.assertEqual((await self.g.command(cmd))["status"], "loading")
+        await self.g.task
+        reply = await self.g.command(ipc("read"))
+        port, = reply["page"]["items"]
+        self.assertEqual(port["market_id"], str(BIG))
+        self.assertIn("limited_sample", reply["page"]["limitations"])
+        req, = self.calls
+        self.assertEqual((req.method, str(req.url)), ("POST", URL))
+        data = json.loads(req.content)
+        self.assertEqual(set(data), {"reference_system","filters","sort","size","page"})
+        self.assertEqual(data["reference_system"], "Sol")
+        self.assertEqual(set(data["filters"]), {"type","services","distance","distance_to_arrival",
+                                                "has_large_pad","material_trader"})
+        self.assertEqual(data["size"], 12)
+        await self.g.command(cmd)
+        await self.g.command(ipc("cancel"))
+        self.assertEqual((await self.g.command(ipc("read")))["status"], "cancelled")
+        await self.g.command(ipc("access", access="off"))
+        self.assertFalse(self.g.spansh.cache)
+        self.assertEqual(len(self.calls), 1)
+
+    async def test_429_stale_and_negative_cache(self):
+        self.g.configure("mcp")
+        a, b = await asyncio.gather(*(self.g.search(self.q, grant=1) for _ in range(2)))
+        self.assertEqual(a.items, b.items)
+        self.assertNotEqual(a.cached, b.cached)
+        adapter = self.g.spansh
+        key = next(iter(adapter.cache))
+        adapter.cache[key] = time.monotonic()-301, adapter.cache[key][1]
+        adapter.next_call = 0
+        self.result = httpx.Response(429, headers={"Retry-After":"90"})
+        page = await self.g.search(self.q, grant=1)
+        self.assertEqual((page.provider, page.retry_after_s, page.cached), ("rate_limited",90,True))
+        self.assertEqual(page.items[0].freshness, "stale")
+        self.assertEqual(page.items[0].eligibility, "unverified")
+        adapter.cache[key] = time.monotonic()-3601, adapter.cache[key][1]
+        self.assertEqual((await self.g.search(self.q, grant=1)).source, "Journal")
+        self.assertEqual(len(self.calls), 2)
+        adapter.next_call = adapter.blocked_until = 0
+        self.result = httpx.Response(200, json={**response(), "results":[], "count":0})
+        self.assertEqual((await self.g.search(self.q)).items, [])
+        self.assertTrue((await self.g.search(self.q)).cached)
+        self.assertEqual(len(self.calls), 3)
+
+    async def test_reject_bad_response_and_unavailable_source(self):
+        self.g.configure("command")
+        for result, reason in [
+            (httpx.ReadTimeout("test"), "timeout"), (httpx.ConnectError("test"), "offline"),
+            (httpx.Response(503), "server_error"), (httpx.Response(302), "provider_rejected"),
+            (httpx.Response(200, content=b"not json"), "schema_changed"),
+            (httpx.Response(200, json=response(market_id=True)), "schema_changed"),
+            (httpx.Response(200, json={**response(), "reference":{"name":"Sol","id64":77}}), "ambiguous_origin"),
+            (httpx.Response(200, content=b"A"*2048), "response_too_large"),
+        ]:
+            self.g.spansh.next_call = self.g.spansh.blocked_until = 0
+            self.result = result
+            with patch("marvin.edgpt.spansh.MAX_BYTES", 1024):
+                page = await self.g.search(self.q)
+            self.assertEqual((page.provider,page.source), (reason,"Journal"))
+        self.f.module.game_running = False
+        self.assertEqual((await self.g.search(self.q)).provider, "confirm_origin")
+
+    async def test_revoke_in_flight_or_move(self):
+        for mode in ("access","grant","jump"):
+            self.g.configure("mcp")
+            self.g.spansh.next_call = 0
+            allowed = True
+
+            def check():
+                if not allowed:
+                    raise ValueError("permission_denied")
+
+            def serve(request):
+                nonlocal allowed
+                if mode == "access":
+                    self.g.configure("off")
+                elif mode == "grant":
+                    allowed = False
+                else:
+                    self.f.append(("FSDJump", dict(StarSystem="Away", SystemAddress=802, StarPos=[1,0,0])))
+                return httpx.Response(200, json=response())
+
+            self.g.spansh.transport = httpx.MockTransport(serve)
+            with self.assertRaisesRegex(ValueError, "stale_cursor" if mode=="jump" else "permission_denied"):
+                await self.g.search(self.q, grant=1, check_grant=check)
+            if mode != "jump":
+                self.assertFalse(self.g.spansh.cache)

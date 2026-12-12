@@ -21,6 +21,7 @@ from .contracts import (
     Scope,
     Short,
 )
+from .stations import Origin, Sort, StationFilter, StationPage
 from .knowledge import Notebook
 from .legacy import Legacy
 from .queries import SECTION_TOOLS
@@ -93,6 +94,27 @@ def register(gateway, module):
         response.meta.source_time = data["source_time"]
         response.meta.limitations = data["limitations"]
         response.meta.completeness = "partial" if data["limitations"] else "complete"
+        return response
+
+    @gateway.guarded(GAME, annotations=READ)
+    async def edgpt_search_galaxy(
+        kind: Literal["station"],
+        station: StationFilter,
+        scope: DefaultScope = "",
+        origin: Origin | None = None,
+        sort: Sort = "distance_ly",
+        limit: Limit = 10,
+        cursor: Cursor | None = None,
+    ) -> Result[StationPage]:
+        """Find stationary Elite Dangerous ports. Requires edgpt_game. Example {"kind":"station","station":{"trader":"raw","pad":"auto","max_ly":70}}. Omit origin for the current system or pass an exact system name. Pad auto uses the active ship. All services AND trader must match one port. Sort by straight-line distance_ly or arrival_ls from arrival star, verified matches first. Returns items, origin mode, ship, source times, eligibility, provider state and coverage limits. Empty/partial samples do not prove absence. Check permits in game. Repeat identical filters with next_cursor, restart on stale_cursor. No route edits. Local Journal only unless the player explicitly enables Spansh for MCP in Command. Then sends only reference system and filters on demand. Errors/429 may return dated cache or local records."""
+        access = gateway.probe.access
+        epoch = access.require(GAME)
+        page = await module.galaxy.search(station, scope=scope, origin=origin, sort=sort,
+            limit=limit, cursor=cursor, grant=access.generation(GAME),
+            check_grant=lambda: gateway.probe.check(GAME, epoch))
+        response = result(page, page.source, revision=page.revision)
+        response.meta.completeness = "partial"
+        response.meta.limitations = page.limitations
         return response
 
     def section_tool(section, name):

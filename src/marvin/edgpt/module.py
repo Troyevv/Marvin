@@ -31,6 +31,8 @@ class EDGPT(Module):
         self.game = GameData(store, lambda: {"state": self.state, "game_running": self.game_running,
                                            "source_available": self.available, "error": self.error})
         self.queries = Queries(self.game)
+        from .galaxy import GalaxySearch
+        self.galaxy = GalaxySearch(self)
         self.jobs = jobs
         self.reports = None
         self.task = self.collector = None
@@ -173,6 +175,7 @@ class EDGPT(Module):
             self.task = asyncio.create_task(self.collect())
 
     async def stop(self):
+        self.galaxy.configure("off")
         self.queries.views.clear()
         if self.reports:
             from .reports import KIND

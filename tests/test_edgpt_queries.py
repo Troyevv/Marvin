@@ -731,6 +731,46 @@ class PublicQueries(unittest.IsolatedAsyncioTestCase):
 class QueryWire(WireHarness):
     runtime_jobs = True
 
+    async def test_station_search_consent_and_legacy_grant(self):
+        import httpx
+        from test_edgpt_stations import response
+
+        module = self.registry.modules["edgpt"]
+        scope = load(module, self.profile / "game")["scope"]
+        self.access.module("edgpt", True)
+        self.access.configure({"edgpt_game"})
+        name = "edgpt_search_galaxy"
+        calls = []
+
+        def serve(request):
+            calls.append(json.loads(request.content))
+            return httpx.Response(200, json=response())
+
+        module.galaxy.spansh.transport = httpx.MockTransport(serve)
+        async with self.connect() as session:
+            tool = next(t for t in (await session.list_tools()).tools if t.name == name)
+            args = {"kind":"station", "scope":scope, "origin":"Sol", "station":{"trader":"raw"}}
+            Draft202012Validator(tool.inputSchema).validate(args)
+            for mode in ("off", "command", "mcp"):
+                module.galaxy.configure(mode)
+                answer = await session.call_tool(name, args)
+                self.assertFalse(answer.isError, answer.content)
+                Draft202012Validator(tool.outputSchema).validate(answer.structuredContent)
+                data = answer.structuredContent["data"]
+                self.assertEqual(data["ship_pad"], "M")
+                self.assertEqual(data["source"], "Spansh" if mode == "mcp" else "Journal")
+                self.assertEqual(len(calls), int(mode == "mcp"))
+            self.assertEqual(data["items"][0]["trader"], "raw")
+            self.assertNotIn(scope, json.dumps(calls))
+            self.access.configure(set())
+            denied = await session.call_tool(name, args)
+            self.assertTrue(denied.isError)
+            self.assertEqual(json.loads(denied.content[0].text)["code"], "permission_denied")
+            self.access.configure({"edgpt_game"})
+            restored = await session.call_tool(name, args)
+            self.assertEqual(restored.structuredContent["data"]["provider"], "disabled")
+            self.assertEqual(len(calls), 1)
+
     async def test_discovered_contracts_and_legacy_results(self):
         module = self.registry.modules["edgpt"]
         data = load(module, self.profile / "game")

@@ -2288,6 +2288,620 @@
         "readOnlyHint": true,
         "openWorldHint": false
       }
+    },
+    "edgpt_search_galaxy": {
+      "name": "edgpt_search_galaxy",
+      "description": "Find stationary Elite Dangerous ports. Requires edgpt_game. Example {\"kind\":\"station\",\"station\":{\"trader\":\"raw\",\"pad\":\"auto\",\"max_ly\":70}}. Omit origin for the current system or pass an exact system name. Pad auto uses the active ship. All services AND trader must match one port. Sort by straight-line distance_ly or arrival_ls from arrival star, verified matches first. Returns items, origin mode, ship, source times, eligibility, provider state and coverage limits. Empty/partial samples do not prove absence. Check permits in game. Repeat identical filters with next_cursor, restart on stale_cursor. No route edits. Local Journal only unless the player explicitly enables Spansh for MCP in Command. Then sends only reference system and filters on demand. Errors/429 may return dated cache or local records.",
+      "inputSchema": {
+        "properties": {
+          "kind": {
+            "const": "station",
+            "title": "Kind",
+            "type": "string"
+          },
+          "station": {
+            "additionalProperties": false,
+            "properties": {
+              "services": {
+                "description": "All requested services must match the same stationary port.",
+                "items": {
+                  "enum": [
+                    "repair",
+                    "refuel",
+                    "restock",
+                    "outfitting",
+                    "shipyard",
+                    "market",
+                    "material_trader",
+                    "technology_broker",
+                    "interstellar_factors",
+                    "cartographics"
+                  ],
+                  "type": "string"
+                },
+                "maxItems": 10,
+                "title": "Services",
+                "type": "array"
+              },
+              "trader": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "raw",
+                      "manufactured",
+                      "encoded"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Trader"
+              },
+              "pad": {
+                "default": "auto",
+                "description": "Minimum pad. Auto uses the active hull.",
+                "enum": [
+                  "auto",
+                  "S",
+                  "M",
+                  "L"
+                ],
+                "title": "Pad",
+                "type": "string"
+              },
+              "max_ly": {
+                "anyOf": [
+                  {
+                    "maximum": 100000,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Straight-line light years.",
+                "title": "Max Ly"
+              },
+              "max_ls": {
+                "anyOf": [
+                  {
+                    "maximum": 1000000000.0,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Light seconds from arrival.",
+                "title": "Max Ls"
+              }
+            },
+            "title": "StationFilter",
+            "type": "object"
+          },
+          "scope": {
+            "default": "",
+            "description": "Opaque scope returned by edgpt_list_sessions. Empty selects the default.",
+            "maxLength": 2048,
+            "title": "Scope",
+            "type": "string"
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "maxLength": 96,
+                "minLength": 1,
+                "pattern": "^[^\\x00-\\x1f]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Origin"
+          },
+          "sort": {
+            "default": "distance_ly",
+            "enum": [
+              "distance_ly",
+              "arrival_ls"
+            ],
+            "title": "Sort",
+            "type": "string"
+          },
+          "limit": {
+            "default": 10,
+            "description": "Maximum records or fragments per page, 1–50.",
+            "maximum": 50,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "description": "Opaque continuation from an identical query. Restart on stale_cursor.",
+                "maxLength": 180,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cursor"
+          }
+        },
+        "required": [
+          "kind",
+          "station"
+        ],
+        "title": "edgpt_search_galaxyArguments",
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$defs": {
+          "Metadata": {
+            "properties": {
+              "source": {
+                "title": "Source",
+                "type": "string"
+              },
+              "source_time": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Source Time"
+              },
+              "observed_at": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Observed At"
+              },
+              "generated_at": {
+                "title": "Generated At",
+                "type": "string"
+              },
+              "revision": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Revision"
+              },
+              "completeness": {
+                "enum": [
+                  "complete",
+                  "partial"
+                ],
+                "title": "Completeness",
+                "type": "string"
+              },
+              "limitations": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Limitations",
+                "type": "array"
+              }
+            },
+            "required": [
+              "source",
+              "source_time",
+              "observed_at",
+              "generated_at",
+              "revision",
+              "completeness",
+              "limitations"
+            ],
+            "title": "Metadata",
+            "type": "object"
+          },
+          "Station": {
+            "additionalProperties": false,
+            "properties": {
+              "market_id": {
+                "title": "Market Id",
+                "type": "string"
+              },
+              "system_address": {
+                "title": "System Address",
+                "type": "string"
+              },
+              "system": {
+                "title": "System",
+                "type": "string"
+              },
+              "name": {
+                "title": "Name",
+                "type": "string"
+              },
+              "port_type": {
+                "title": "Port Type",
+                "type": "string"
+              },
+              "services": {
+                "items": {
+                  "enum": [
+                    "repair",
+                    "refuel",
+                    "restock",
+                    "outfitting",
+                    "shipyard",
+                    "market",
+                    "material_trader",
+                    "technology_broker",
+                    "interstellar_factors",
+                    "cartographics"
+                  ],
+                  "type": "string"
+                },
+                "title": "Services",
+                "type": "array"
+              },
+              "trader": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "raw",
+                      "manufactured",
+                      "encoded"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Trader"
+              },
+              "pads": {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "title": "Pads",
+                "type": "object"
+              },
+              "distance_ly": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Distance Ly"
+              },
+              "arrival_ls": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Arrival Ls"
+              },
+              "source": {
+                "enum": [
+                  "Journal",
+                  "Spansh"
+                ],
+                "title": "Source",
+                "type": "string"
+              },
+              "source_time": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Source Time"
+              },
+              "trader_time": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Trader Time"
+              },
+              "fetched_at": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Fetched At"
+              },
+              "freshness": {
+                "default": "unknown",
+                "enum": [
+                  "recent",
+                  "stale",
+                  "unknown"
+                ],
+                "title": "Freshness",
+                "type": "string"
+              },
+              "eligibility": {
+                "default": "unverified",
+                "enum": [
+                  "eligible",
+                  "unverified"
+                ],
+                "title": "Eligibility",
+                "type": "string"
+              },
+              "reasons": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Reasons",
+                "type": "array"
+              }
+            },
+            "required": [
+              "market_id",
+              "system_address",
+              "system",
+              "name",
+              "port_type",
+              "services",
+              "trader",
+              "pads",
+              "distance_ly",
+              "arrival_ls",
+              "source",
+              "source_time",
+              "trader_time"
+            ],
+            "title": "Station",
+            "type": "object"
+          },
+          "StationPage": {
+            "additionalProperties": false,
+            "properties": {
+              "items": {
+                "items": {
+                  "$ref": "#/$defs/Station"
+                },
+                "title": "Items",
+                "type": "array"
+              },
+              "origin": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Origin"
+              },
+              "origin_mode": {
+                "default": "unknown",
+                "enum": [
+                  "live",
+                  "last_known",
+                  "manual",
+                  "unknown"
+                ],
+                "title": "Origin Mode",
+                "type": "string"
+              },
+              "origin_time": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Origin Time"
+              },
+              "ship": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Ship"
+              },
+              "ship_pad": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "S",
+                      "M",
+                      "L"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Ship Pad"
+              },
+              "required_pad": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "S",
+                      "M",
+                      "L"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Required Pad"
+              },
+              "sort": {
+                "enum": [
+                  "distance_ly",
+                  "arrival_ls"
+                ],
+                "title": "Sort",
+                "type": "string"
+              },
+              "total": {
+                "default": 0,
+                "title": "Total",
+                "type": "integer"
+              },
+              "next_cursor": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Next Cursor"
+              },
+              "source": {
+                "default": "Journal",
+                "enum": [
+                  "Journal",
+                  "Spansh"
+                ],
+                "title": "Source",
+                "type": "string"
+              },
+              "provider": {
+                "default": "disabled",
+                "title": "Provider",
+                "type": "string"
+              },
+              "limitations": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Limitations",
+                "type": "array"
+              },
+              "revision": {
+                "default": "",
+                "title": "Revision",
+                "type": "string"
+              },
+              "cached": {
+                "default": false,
+                "title": "Cached",
+                "type": "boolean"
+              },
+              "retry_after_s": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Retry After S"
+              }
+            },
+            "required": [
+              "sort"
+            ],
+            "title": "StationPage",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "schema_version": {
+            "const": "1",
+            "default": "1",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "status": {
+            "const": "ok",
+            "default": "ok",
+            "title": "Status",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/$defs/StationPage"
+          },
+          "meta": {
+            "$ref": "#/$defs/Metadata"
+          },
+          "error": {
+            "default": null,
+            "title": "Error",
+            "type": "null"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Result[StationPage]",
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
     }
   },
   "outputSchemas": {
@@ -3586,6 +4200,15 @@
     "get_elite_state": {},
     "get_status": {},
     "get_navroute": {},
-    "get_recent_events": {}
+    "get_recent_events": {},
+    "edgpt_search_galaxy": {
+      "kind": "station",
+      "station": {
+        "trader": "raw",
+        "pad": "auto",
+        "max_ly": 70,
+        "max_ls": 1200
+      }
+    }
   }
 }
