@@ -34,8 +34,18 @@ class Core:
 def locked_profile(profile: Path):
     if os.geteuid() == 0:
         raise PermissionError("Запуск от root запрещён")
-    if profile.resolve() != profile.absolute():
-        raise ValueError("Нужен прямой путь к профилю без ссылок")
+    profile = profile.absolute()
+    if not profile.name or ".." in profile.parts:
+        raise ValueError("Нужен прямой путь к профилю")
+    # Check from the filesystem root down. In a sticky directory (e.g. /tmp)
+    # other users cannot rename the next component owned by root or this UID.
+    for parent in reversed(profile.parents):
+        if parent == parent.parent:
+            continue
+        info = parent.lstat()
+        if (not stat.S_ISDIR(info.st_mode) or info.st_uid not in (0, os.geteuid())
+                or (info.st_mode & 0o022 and not info.st_mode & stat.S_ISVTX)):
+            raise PermissionError("Недоверенный родительский каталог профиля")
     profile.mkdir(mode=0o700, exist_ok=True)
     fd = os.open(profile, os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
@@ -43,12 +53,17 @@ def locked_profile(profile: Path):
         if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700:
             raise PermissionError("Требуется собственный каталог с правами 0700")
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        for path in profile.iterdir():
+        if not os.path.samestat(info, profile.lstat()):
+            raise PermissionError("Путь профиля изменился при блокировке")
+        # PolicyFiles and Store take paths. Keep them relative to the locked
+        # directory even if its original name is replaced after validation.
+        locked = Path("/proc/self/fd") / str(fd)
+        for path in locked.iterdir():
             info = path.lstat()
             if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
                     or info.st_nlink != 1 or info.st_mode & 0o077):
                 raise PermissionError("Небезопасный файл профиля")
-        yield
+        yield locked
     finally:
         os.close(fd)
 
@@ -73,8 +88,7 @@ def read_device(path: Path) -> str:
 
 @contextmanager
 def open_core(profile: Path):
-    profile = profile.absolute()
-    with locked_profile(profile):
+    with locked_profile(profile) as profile:
         fresh = not any(profile.iterdir())
         database = profile / "core.sqlite"
         policy = profile / "access-policy.json"

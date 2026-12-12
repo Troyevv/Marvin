@@ -1,5 +1,6 @@
 """Run against the installed Linux wheel in an isolated Python 3.12 environment."""
 
+import fcntl
 import json
 import os
 import select
@@ -11,6 +12,7 @@ from contextlib import closing, contextmanager
 from importlib.util import find_spec
 from pathlib import Path
 from unittest.mock import patch
+from types import SimpleNamespace
 from uuid import UUID
 
 import pysqlite3 as sql
@@ -194,6 +196,91 @@ class HeadlessTests(unittest.TestCase):
         os.link(other, self.database)
         self.rejected()
         self.assertEqual(other.read_bytes(), before)
+
+    def test_parent_chain_checked_before_creation(self):
+        outer = self.root / "outer"
+        inner = outer / "inner"
+        inner.mkdir(parents=True, mode=0o700)
+        for mode in (0o770, 0o707):
+            with self.subTest(mode=mode):
+                outer.chmod(mode)
+                with self.assertRaises(PermissionError):
+                    with open_core(inner / "new"):
+                        self.fail("writable ancestor accepted")
+                self.assertFalse((inner / "new").exists())
+        outer.chmod(0o700)
+        alias = self.root / "alias"
+        alias.symlink_to(inner)
+        with self.assertRaises((ValueError, OSError)):
+            with open_core(alias / "new"):
+                self.fail("symlink ancestor accepted")
+        self.assertFalse((inner / "new").exists())
+
+    def test_sticky_parent_still_requires_trusted_owner_and_private_files(self):
+        parent = self.root / "shared"
+        parent.mkdir()
+        parent.chmod(0o1777)
+        profile = parent / "private"
+        lstat = Path.lstat
+
+        def foreign_owner(path):
+            info = lstat(path)
+            if path == parent:
+                return SimpleNamespace(st_uid=os.geteuid() + 1, st_mode=info.st_mode)
+            return info
+
+        with patch.object(Path, "lstat", foreign_owner), self.assertRaises(PermissionError):
+            with open_core(profile):
+                self.fail("foreign parent accepted")
+        self.assertFalse(profile.exists())
+        with open_core(profile):
+            pass
+        policy = profile / "access-policy.json"
+        policy.chmod(0o640)
+        with self.assertRaises(PermissionError):
+            with open_core(profile):
+                self.fail("shared policy accepted")
+        self.assertEqual(policy.stat().st_mode & 0o777, 0o640)
+
+    def test_replacement_after_lock_cannot_redirect_profile_writes(self):
+        original = self.root / "locked"
+        other = self.root / "other"
+        other.mkdir(mode=0o700)
+        lock = fcntl.flock
+
+        def replace_path(fd, flags):
+            lock(fd, flags)
+            self.profile.rename(original)
+            self.profile.symlink_to(other)
+
+        with patch("fcntl.flock", replace_path), self.assertRaises(PermissionError):
+            with open_core(self.profile):
+                self.fail("replaced profile accepted")
+        self.assertEqual(list(other.iterdir()), [])
+        self.assertEqual(list(original.iterdir()), [])
+
+    def test_replacement_before_sqlite_open_does_not_escape_lock(self):
+        from marvin.mcp.policy import PolicyFiles
+
+        original = self.root / "locked"
+        other = self.root / "other"
+        other.mkdir(mode=0o700)
+        save = PolicyFiles.save
+
+        def replace_after_policy(policy, *args, **kwargs):
+            result = save(policy, *args, **kwargs)
+            self.profile.rename(original)
+            self.profile.symlink_to(other)
+            return result
+
+        with patch.object(PolicyFiles, "save", replace_after_policy), open_core(self.profile) as core:
+            self.assertTrue((original / "core.sqlite").is_file())
+            self.assertEqual(list(other.iterdir()), [])
+            with self.assertRaises(BlockingIOError):
+                with open_core(original):
+                    self.fail("lock was lost")
+        with open_core(original) as reopened:
+            self.assertEqual(reopened.device_id, core.device_id)
 
     def test_explicit_schemas_also_govern_staged_restore(self):
         schemas = {"sample": (1234, (("CREATE TABLE test(value TEXT)",),))}
