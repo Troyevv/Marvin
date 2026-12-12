@@ -25,3 +25,24 @@ inject("// Invoke a UI thread to do updates", """
         }
         ExitProcess(0);""")
 src.write_text(s,encoding="utf-8-sig")
+# Scanner call sites, excluding UI and unrelated process activity.
+finder = src.with_name('FileFind.cpp')
+s = finder.read_text(encoding='utf-8-sig')
+s = s.replace('FileFindEnhanced::~FileFindEnhanced()', 'volatile LONG64 labCalls[5]{};\nFileFindEnhanced::~FileFindEnhanced()')
+for i,marker in enumerate(['if (const NTSTATUS status = NtOpenFile', 'const NTSTATUS Status = NtQueryDirectoryFile', 'DWORD lowPart = GetCompressedFileSize', 'm_CurrentInfo->FileAttributes = GetFileAttributes', 'if (m_Handle != nullptr) NtClose']):
+    inject(marker, f'InterlockedIncrement64(&labCalls[{i}]);')
+finder.write_text(s,encoding='utf-8-sig')
+s = src.read_text(encoding='utf-8-sig')
+inject('LARGE_INTEGER labFreq,', '''
+        extern volatile LONG64 labCalls[5];
+        FILETIME created{}, exitTime{}, kernel0{}, user0{}, kernel1{}, user1{};
+        auto ft = [](FILETIME t) { return (static_cast<ULONGLONG>(t.dwHighDateTime) << 32) | t.dwLowDateTime; };
+        GetProcessTimes(GetCurrentProcess(), &created, &exitTime, &kernel0, &user0);
+        for (auto& v : labCalls) v = 0;
+''')
+inject('fclose(labOut);', '''
+            GetProcessTimes(GetCurrentProcess(), &created, &exitTime, &kernel1, &user1);
+            fprintf(labOut, "%llu %lld %lld %lld %lld %lld\\n",
+                ft(kernel1)+ft(user1)-ft(kernel0)-ft(user0), labCalls[0],labCalls[1],labCalls[2],labCalls[3],labCalls[4]);
+''')
+src.write_text(s,encoding='utf-8-sig')

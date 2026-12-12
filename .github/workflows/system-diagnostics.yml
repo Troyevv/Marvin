@@ -21,6 +21,12 @@ jobs:
         with:
           python-version: '3.12'
       - uses: microsoft/setup-msbuild@v2
+      - name: Compile private RAM probe
+        run: |
+          python -m pip install --disable-pip-version-check pywin32==311 pydantic==2.12.5
+          python qa/scan/instrument.py "$env:RUNNER_TEMP/native"
+          cmake -S "$env:RUNNER_TEMP/native" -B "$env:RUNNER_TEMP/build" -A x64 -DBUILD_TESTING=OFF
+          cmake --build "$env:RUNNER_TEMP/build" --config Release --parallel 4
       - name: Build reference
         run: |
           python qa/scan/reference.py
@@ -28,3 +34,12 @@ jobs:
           msbuild reference/windirstat.sln /p:Configuration=Release /p:Platform=x64 /p:ExternalCompilerOptions=/DPRODUCTION=1 /v:minimal
           if ($LASTEXITCODE) { exit 1 }
           Get-ChildItem reference/build/*.exe
+
+      - name: Paired runs on a remounted read-only NTFS fixture
+        run: ./qa/scan/run.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: scan-120
+          path: data.jsonl
+          if-no-files-found: warn
