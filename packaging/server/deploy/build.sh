@@ -22,7 +22,7 @@ uv pip install --only-binary=:all: --link-mode copy --python "$python" \
     --target "$dist/python/lib/python3.12/site-packages" -c "$work/constraints.txt" "$work"/wheel/marvin_server-*.whl
 # Exclude builder-specific shebangs, absolute wheel URLs and cache timestamps.
 site="$dist/python/lib/python3.12/site-packages"
-rm -r "$site/bin" "$site"/marvin_server-*.dist-info/{direct_url,uv_cache}.json
+rm -rf -- "$site/bin" "$site"/marvin_server-*.dist-info/{direct_url,uv_cache}.json
 sed -i -E '/^bin\//d; /^marvin_server-.*\.dist-info\/(direct_url|uv_cache)\.json,/d' "$site"/*.dist-info/RECORD
 uv pip check --python "$python"
 "$python" -IB -m marvin.server --help >/dev/null

@@ -119,7 +119,7 @@ def query(*args):
 def access_files(approved_at):
     values = {}
     for path in (ROUTE, CONFIG / "control-plane", CONFIG / "tunnel.env"):
-        data, changed = private(path)
+        data, changed = private(path, os.geteuid())
         require(changed <= approved_at, "Изменились параметры доступа. Требуется решение владельца")
         if path.name == "tunnel.env":
             require(re.fullmatch(rb"CONTROL_PLANE_TUNNEL_ID=tunnel_[A-Za-z0-9_-]{1,128}\n?", data),
@@ -135,7 +135,7 @@ def pause_tunnel():
     approved_at = link.lstat().st_ctime_ns if enabled and link.is_symlink() else 0
     ctl("disable", "--now", TUNNEL)
     if enabled and active and approved_at:
-        directory(CONFIG, 0, 0o700, False)
+        directory(CONFIG, os.geteuid(), 0o700, False)
         return approved_at, access_files(approved_at)
     return None
 
@@ -180,13 +180,18 @@ def install(bundle, expected, work):
         for name in (SERVER, TUNNEL):
             require((UNITS / name).read_bytes() == (CURRENT / name).read_bytes()
                     and not query("-p", "DropInPaths", name), "Изменён unit " + name)
-        if (tree / TUNNEL).read_bytes() != (CURRENT / TUNNEL).read_bytes():
-            resume = None
+            if (tree / name).read_bytes() != (CURRENT / name).read_bytes():
+                resume = None
         ctl("stop", SERVER)
         as_server(CURRENT / "backup.py", PROFILE)
     publish(tree, expected)
     if first:
         provision(server.pw_uid)
+    activate(resume)
+    print("Marvin Server готов. Git SHA", (CURRENT / "REVISION").read_text().strip())
+
+
+def activate(resume):
     ctl("enable", "--now", SERVER)  # ExecStartPost waits for /readyz.
     if resume:
         approved_at, before = resume
@@ -199,7 +204,6 @@ def install(bundle, expected, work):
             raise
     else:
         print("Внешний вход не включён. Для подключения требуется решение владельца.")
-    print("Marvin Server готов. Git SHA", (CURRENT / "REVISION").read_text().strip())
 
 
 def main():
