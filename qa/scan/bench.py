@@ -134,7 +134,7 @@ def experiment(mode):
     lib = _snapshot_library()
     lib.lab_count.restype = ct.c_uint64
     lib.lab_config.restype = None
-    lib.lab_config(dict(A=0,B=1,F=3,C=2,L=2,D=2,R=4,N=2)[mode],int(mode in ('L','D','R','N')))
+    lib.lab_config(2 if mode=='N' else 0,dict(A=0,Q=1,P=2,N=1)[mode])
     scope = FileScope(here/'outside-profile')
     token = scope.select(root)
     def invalidate(name):
@@ -168,6 +168,8 @@ def experiment(mode):
                         allocated=state['allocated_unique_bytes'],ram=state['memory_peak_bytes'],
                         **mem(win32api.GetCurrentProcess()),**{k:lib.lab_count(i) for i,k in enumerate(keys)},
                         phases={k:v for k,v in state.items() if k.endswith('_ns') or k.startswith('cache_')})
+            if mode!='N': assert data['child_files']==12288 and data['child_dirs']==4612
+            if mode!='N': assert data['final']==41638 and data['pages']==9230
             if mode=='N':
                 node=scan.resolve('b0')[0]
                 mark=tick()

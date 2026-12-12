@@ -21,6 +21,7 @@ patch('directory.h', [("namespace marvin_scan {", """
 namespace lab {
 inline std::atomic<unsigned long long> calls[16]{};
 inline unsigned variant = 0;
+inline bool reuse = false;
 inline bool lifo = false;
 }
 #define LAB_API(N,F,...) (++lab::calls[N], F(__VA_ARGS__))
@@ -29,7 +30,7 @@ inline bool lifo = false;
 # Only one process / one snapshot, choices fixed before opening. A=0 B=1 C=2 F=3.
 patch('snapshot.cpp', [('using namespace marvin_snapshot;\nextern "C"', '''using namespace marvin_snapshot;
 extern "C" __declspec(dllexport) void lab_config(unsigned mode, unsigned lifo) {
-    lab::variant = mode; lab::lifo = lifo != 0;
+    lab::variant = mode; lab::lifo = lifo != 0; lab::reuse = lifo == 2;
 }
 extern "C" __declspec(dllexport) U64 lab_count(unsigned i) {
     return i < 16 ? lab::calls[i].load() : 0;
@@ -47,7 +48,7 @@ namespace lab { extern bool lifo; }'''),
     if (pending_tail_ == none) pending_head_ = id;''')])
 patch('directory.cpp', [
 ('if (reusable) cache->prefix.push_back({name, held});',
- 'if (reusable || (lab::variant == 4 && cache && i + 1 == parts.size() && i < 32)) cache->prefix.push_back({name, held});'),
+ 'if (reusable || ((lab::variant == 4 || lab::reuse) && cache && i + 1 == parts.size() && i < 32)) cache->prefix.push_back({name, held});'),
 ('auto initial = chain.pin(&cache, work);','''const bool fast = lab::variant == 1 || lab::variant == 2 || lab::variant == 4;
     std::vector<std::shared_ptr<Opened>> initial;
     if (lab::variant == 1) {

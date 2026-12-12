@@ -57,7 +57,7 @@ exit $LASTEXITCODE
         try {
             for ($i=0;$i -lt 30 -and !(Test-Path ./ready) -and !$trace.HasExited;++$i) { Start-Sleep -Seconds 1 }
             if (!(Test-Path ./ready)) { throw 'Trace did not start' }
-            foreach ($m in 'WABFCLRND'.ToCharArray()) {
+            foreach ($m in 'WAQP'.ToCharArray()) {
                 Dismount-DiskImage -ImagePath $image | Out-Null
                 $mounted=Mount-DiskImage -ImagePath $image -Access ReadOnly -PassThru
                 $v=$mounted | Get-Disk | Get-Partition | Get-Volume | Where-Object FileSystemLabel -eq 'Marvin analysis QA'
@@ -73,7 +73,7 @@ exit $LASTEXITCODE
         return
     }
     $turn=0
-    $orders = if ($env:GROUPED -eq 'true') { @('N','N','N') } else { @('ABFCLWRD','DRWLCFBA','CLRAWDBF') }
+    $orders = if ($env:GROUPED -eq 'true') { @('N','N','N') } else { @('WAQP','APWQ','QWPA','PQAW') }
     foreach ($order in $orders) {
         ++$turn
         foreach ($m in $order.ToCharArray()) {
