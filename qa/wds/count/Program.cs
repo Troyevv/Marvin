@@ -54,7 +54,8 @@ foreach (string line in File.ReadLines(args[0])) {
         var end=range[1].GetInt64();
         var calls=ticks.Count(t => t>=begin && t<end);
         Console.WriteLine($"ETW {mode} {trial} {segment.Name} {calls}");
-        if (calls == 0) return 4;
+        // A bounded RAM query can complete entirely in user mode.
+        if ((segment.Name == "scan" || segment.Name == "pub") && calls < 4613) return 4;
     }
 }
 return 0;
