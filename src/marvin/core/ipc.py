@@ -11,6 +11,7 @@ from typing import Annotated, Literal
 from uuid import uuid4
 
 from pydantic import Field
+from PySide6.QtCore import QEventLoop, QObject, Qt, Signal
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 
 from .file_plan import Hash, Identifier
@@ -463,21 +464,30 @@ def remove_endpoint(path):
             time.sleep(0.025)
 
 
+class _Wakeup(QObject):
+    stop = Signal()
+
+
 class Server:
     def __init__(self, profile, handler):
         self.profile, self.handler = profile, handler
         self.endpoint = Endpoint(registry=CATALOG.fingerprint, name="marvin-" + uuid4().hex, instance=uuid4().hex)
         self.loop = asyncio.get_running_loop()
         self.stop_event = threading.Event()
+        self._wakeup = _Wakeup()
         self.listening = threading.Event()
         self.ready = threading.Event()
         self.failure = None
         self.thread = threading.Thread(target=self.run, name="local-ipc")
 
+    def _stop(self):
+        self.stop_event.set()
+        self._wakeup.stop.emit()
+
     def start(self):
         self.thread.start()
         if not self.listening.wait(5):
-            self.stop_event.set()
+            self._stop()
             self.thread.join()
             raise RuntimeError("Локальный IPC не открыл канал вовремя") from self.failure
         # The listener is bound. Wait for the atomic endpoint publication (including fsync)
@@ -489,11 +499,17 @@ class Server:
     def run(self):
         server = None
         try:
+            # Create the thread dispatcher before listen() registers socket notifiers.
+            idle = QEventLoop()
             server = QLocalServer()
             server.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
             server.setMaxPendingConnections(12)
             if not server.listen(self.endpoint.name):
                 raise RuntimeError(server.errorString())
+            # Blocking Qt accept holds the GIL. Only dispatch events while idle,
+            # and queue stop so it survives the gap between the check and exec().
+            server.newConnection.connect(idle.quit)
+            self._wakeup.stop.connect(idle.quit, Qt.ConnectionType.QueuedConnection)
             self.listening.set()
             if self.stop_event.is_set():
                 return
@@ -503,11 +519,10 @@ class Server:
             self.ready.set()
             while not self.stop_event.is_set():
                 if not server.hasPendingConnections():
-                    server.waitForNewConnection(150)
+                    idle.exec()
+                    continue
                 sock = server.nextPendingConnection()
                 if sock is None:
-                    # Qt's blocking wait can retain the GIL. Give connection workers a turn.
-                    self.stop_event.wait(0.01)
                     continue
                 try:
                     sock.setReadBufferSize(LIMIT + 4)
@@ -558,7 +573,7 @@ class Server:
                 self.ready.set()
 
     async def close(self):
-        self.stop_event.set()
+        self._stop()
         await asyncio.to_thread(self.thread.join)
         if self.failure:
             raise RuntimeError("Ошибка завершения локального IPC") from self.failure
