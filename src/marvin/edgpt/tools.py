@@ -21,6 +21,8 @@ from .contracts import (
     Scope,
     Short,
 )
+from .guidance import Address, GuidanceState
+from .stations import Origin, Sort, StationFilter, StationPage
 from .knowledge import Notebook
 from .legacy import Legacy
 from .queries import SECTION_TOOLS
@@ -94,6 +96,62 @@ def register(gateway, module):
         response.meta.limitations = data["limitations"]
         response.meta.completeness = "partial" if data["limitations"] else "complete"
         return response
+
+    @gateway.guarded(GAME, annotations=READ)
+    async def edgpt_search_galaxy(
+        kind: Literal["station"],
+        station: StationFilter,
+        scope: DefaultScope = "",
+        origin: Origin | None = None,
+        sort: Sort = "distance_ly",
+        limit: Limit = 10,
+        cursor: Cursor | None = None,
+    ) -> Result[StationPage]:
+        """Find stationary Elite Dangerous ports. Requires edgpt_game. Example {"kind":"station","station":{"trader":"raw","pad":"auto","max_ly":70}}. Omit origin for the current system or pass an exact system name. Pad auto uses the active ship. All services AND trader must match one port. Sort by straight-line distance_ly or arrival_ls from arrival star, verified matches first. Returns items, origin mode, ship, source times, eligibility, provider state and coverage limits. Empty/partial samples do not prove absence. Check permits in game. Repeat identical filters with next_cursor, restart on stale_cursor. Use data.revision and an eligible item’s string system_address and market_id for edgpt_set_guidance only on explicit user request. No route edits. Local Journal only unless the player explicitly enables Spansh for MCP in Command. Then sends only reference system and filters on demand. Errors/429 may return dated cache or local records."""
+        access = gateway.probe.access
+        epoch = access.require(GAME)
+        page = await module.galaxy.search(station, scope=scope, origin=origin, sort=sort,
+            limit=limit, cursor=cursor, grant=access.generation(GAME),
+            check_grant=lambda: gateway.probe.check(GAME, epoch))
+        response = result(page, page.source, revision=page.revision)
+        response.meta.completeness = "partial"
+        response.meta.limitations = page.limitations
+        return response
+
+    def guidance_check():
+        probe = gateway.probe
+        ticket = probe.check("edgpt_guidance")
+        probe.check(GAME, ticket)
+
+        def verify():
+            probe.check("edgpt_guidance", ticket)
+            probe.check(GAME, ticket)
+            return ticket
+
+        return verify
+
+    def guidance_result(state):
+        return result(state, "EDGPT", state.observed_at)
+
+    @gateway.guarded(GAME, annotations=READ)
+    async def edgpt_get_guidance() -> Result[GuidanceState]:
+        """Read the current session's station target, Journal route match, docking and clipboard acknowledgement. Requires edgpt_game. No arguments or effects. None means no target. Pending is not confirmation of copying. Only docked proves arrival at this station."""
+        return guidance_result(await module.galaxy.guidance.get())
+
+    @gateway.guarded("edgpt_guidance", annotations=WRITE.model_copy(update={"destructiveHint": True}))
+    async def edgpt_set_guidance(
+        search_revision: Id, system_address: Address, market_id: Address, expected_target_id: Id | None = None
+    ) -> Result[GuidanceState]:
+        """Select one eligible station from edgpt_search_galaxy for the live session. Requires edgpt_game and edgpt_guidance. Use data.revision (search_revision) and both decimal string IDs from one item within five minutes. For replacement pass current target.target_id from edgpt_get_guidance or conflict. On stale_target search again. On success shows the target in Command/HUD and requests one automatic clipboard overwrite with the system name. Repeating the same current target does not copy again. Check clipboard status with edgpt_get_guidance. No game input, route edits or external queries."""
+        check = guidance_check()
+        state = await module.galaxy.guidance.set(search_revision, system_address, market_id, expected_target_id,
+            grant=gateway.probe.access.generation(GAME), check=check)
+        return guidance_result(state)
+
+    @gateway.guarded("edgpt_guidance", annotations=WRITE)
+    async def edgpt_cancel_guidance(target_id: Id) -> Result[GuidanceState]:
+        """Clear the current session's EDGPT station target by target.target_id from edgpt_get_guidance. Requires edgpt_game and edgpt_guidance. Returns none if already clear, conflict for a different target. No change to clipboard, game or NavRoute."""
+        return guidance_result(await module.galaxy.guidance.cancel(target_id, guidance_check()))
 
     def section_tool(section, name):
         async def query(
