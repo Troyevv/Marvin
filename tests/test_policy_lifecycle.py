@@ -101,6 +101,23 @@ class ModuleLifecycle(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(after_restart[-1][0], initial[0][0])
         self.assertEqual(after_restart[-1][-2:], (commander, save_epoch))
 
+    async def test_immediate_analysis_saved_rule_and_live_authority_are_independent(self):
+        grant = "system_file_analysis"
+        self.access.set_policy(grant, "always")
+        previous = self.access.require(grant)
+        self.access.configure(set())
+        self.assertTrue(self.access.permanent[grant].value)
+        self.assertFalse(self.access.live[grant].value)
+        self.access.restore_policy()
+        self.access.require(grant)
+        with self.assertRaisesRegex(ValueError, "permission_denied"):
+            self.access.require(grant, previous)
+        with tempfile.TemporaryDirectory() as other:
+            isolated = LocalAccess(Path(other))
+            isolated.restore_policy()
+            with self.assertRaisesRegex(ValueError, "permission_denied"):
+                isolated.require(grant)
+
     async def test_temporary_pause_is_local_drops_session_and_preserves_only_live_durable_rights(self):
         await self.command("module", name="desktop", running=True)
         self.access.set_policy("desktop_metadata", "always")

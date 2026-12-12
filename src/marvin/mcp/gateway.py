@@ -2,6 +2,7 @@
 
 import asyncio
 import inspect
+import logging
 import time
 from collections import deque
 from contextlib import contextmanager
@@ -15,6 +16,7 @@ from mcp.types import CallToolResult, TextContent
 from pydantic import BaseModel, ValidationError
 
 from marvin.core.models import now
+from .access import GrantDenied
 from .dependencies import track_grants
 
 
@@ -54,6 +56,20 @@ ERRORS = {
     "cancelled": "Операция остановлена.",
     "helper_unavailable": "Посмотрите состояние исполнителя в панели Marvin. При необходимости выберите «Повторить подготовку».",
 }
+
+
+def _analysis_denial(cause, phase, catalog):
+    if isinstance(cause, GrantDenied) and cause.grant in {"jobs", "system_file_analysis", "system_file_metadata"}:
+        right = catalog.permissions.get(cause.grant)
+        if right and cause.reason in {"missing", "paused"}:
+            state = "приостановлено" if cause.reason == "paused" else "не выдано"
+            return f" Разрешение «{right.title}» ({cause.grant}) {state}. Откройте Настройки → Доступ → Система."
+        if cause.reason in {"generation_changed", "revoked"}:
+            return " Разрешение отозвано или изменилось во время запроса. Проверьте доступ и повторите запрос."
+        return " Проверьте доступность модуля и политику текущего профиля."
+    if phase in {"primary", "final"}:
+        return " Проверьте подключение к локальной панели и текущий профиль."
+    return " Проверьте выбранную область и доступ к ней в разделе Настройки → Доступ → Система."
 
 
 class Gateway(FastMCP):
@@ -137,6 +153,7 @@ class Gateway(FastMCP):
 
     async def call_tool(self, name, arguments):
         request_id = uuid4().hex
+        phase = "primary"
         tunnel = getattr(self.probe.window, "tunnel", None)
         tag = None
         if tunnel is not None:
@@ -182,12 +199,14 @@ class Gateway(FastMCP):
             if arguments and arguments.keys() - self.parameters[name]:
                 raise ValueError("invalid_argument")
             with track_grants(self.probe.access, grant, epoch) as permissions:
+                phase = "provider"
                 token = call_id.set(request_id)
                 try:
                     async with asyncio.timeout(40):
                         reply = await super().call_tool(name, arguments)
                 finally:
                     call_id.reset(token)
+                phase = "final"
                 permissions.verify(self.probe.check)
                 success = not getattr(reply, "isError", False)
                 if getattr(self, "dot", None) and grant.startswith("dot_"):
@@ -239,6 +258,11 @@ class Gateway(FastMCP):
                 and code != "busy"
             ):
                 await asyncio.to_thread(self.dot.record, "tool." + code, name)
+            if code == "permission_denied" and grant == "system_file_metadata":
+                problem = _analysis_denial(cause, phase, self.probe.access.catalog)
+                logging.getLogger(__name__).info(
+                    "file_analysis transport_id=%s phase=gateway_%s reason=%s",
+                    request_id, phase, cause.reason if isinstance(cause, GrantDenied) else code)
             error = Failure(request_id=request_id, code=code, message=self.errors[code] + problem)
             return CallToolResult(
                 isError=True,

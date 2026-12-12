@@ -33,11 +33,14 @@ ColumnLayout {
     readonly property bool readable: running && allowed("system_file_metadata")
     readonly property bool canStart: readable && !!selection && allowed("jobs")
     readonly property bool canChange: readable && allowed("operations") && allowed("system_file_changes")
+    readonly property bool checking: result.state === "unverified" && ["namespace_pending", "visibility_changed"].includes(result.reason)
+    readonly property bool blocked: !readable || !!result.error || result.visibility === "unverified"
+        || ["unverified", "failed", "expired", "interrupted"].includes(result.state)
     readonly property bool active: ["queued", "running", "paused", "deferred"].includes(result.state)
     readonly property bool working: result.state === "running"
     readonly property bool deferred: ["queued", "paused", "deferred"].includes(result.state)
-    readonly property var summary: result.summary || null
-    readonly property var rows: readable ? result.items || [] : []
+    readonly property var summary: blocked ? null : result.summary || null
+    readonly property var rows: blocked ? [] : result.items || []
     readonly property var selectedRow: rows.find(r => r.path === selectedPath) || null
     readonly property var coverage: result.coverage || ({})
     readonly property bool partial: result.visibility === "partial" || !!summary?.partial
@@ -47,15 +50,21 @@ ColumnLayout {
     readonly property string kind: tab ? "files" : largestDirectories ? "directories" : "children"
     readonly property color statusInk: result.error || ["failed", "unverified"].includes(result.state) ? Theme.danger
         : partial || deferred ? Theme.amber : working ? Theme.blue : Theme.green
-    readonly property string stateText: working ? "Проверяем файлы" : deferred ? "Анализ отложен"
+    readonly property bool stopping: working && ["memory_pressure", "stopping"].includes(result.reason)
+    readonly property string stateText: stopping ? "Останавливаем анализ" : checking ? "Проверяем изменения"
+        : result.state === "expired" || result.error === "snapshot_expired" ? "Снимок освобождён"
+        : result.state === "interrupted" ? "Анализ прерван"
+        : working ? "Проверяем файлы" : deferred ? "Анализ отложен"
         : result.state === "completed" ? (partial ? "Завершено с пропусками" : "Анализ завершён")
         : result.state === "cancelled" ? "Остановлено"
         : result.state === "resource_limit" ? "Достигнут лимит ресурсов"
         : result.state === "unverified" ? "Нужен новый анализ"
         : result.state === "failed" || result.error ? "Не удалось выполнить анализ" : ""
-    readonly property string stateDetail: working ? "Прошло " + duration(result.timings?.elapsed_seconds) + " · результаты дополняются"
+    readonly property string stateDetail: stopping ? "Дожидаемся завершения текущих операций."
+        : working ? "Прошло " + duration(result.timings?.elapsed_seconds) + " · результаты дополняются"
         : deferred ? ({user_active: "Начнём, когда вы закончите работу", fullscreen: "Ждём завершения игры или полноэкранного приложения",
             system_load: "Ждём снижения нагрузки", memory_pressure: "Недостаточно свободной памяти", load_unavailable: "Проверяем, свободен ли компьютер"})[result.reason] || "Запрос сохранён. Можно запустить сейчас или отменить."
+        : result.state === "resource_limit" ? Theme.error(result.reason === "memory_pressure" ? result.reason : "resource_limit")
         : result.state === "cancelled" ? "Сохранена уже проверенная часть"
         : partial ? "Доступны результаты по проверенной части" : "Доступная область проверена"
     readonly property string coverageText: {
@@ -71,12 +80,14 @@ ColumnLayout {
         return parts.length ? parts.join(" · ") + ". Пропущенные данные не включены в суммы." : ""
     }
     readonly property string unavailableText: !running ? "Подсистема System выключена."
-        : !readable ? "Разрешите анализ файлов в локальных настройках доступа Marvin."
+        : !readable ? "Разрешите доступ к метаданным файлов в разделе «Настройки → Доступ → Система»."
         : !selection ? "Выберите диск или каталог. Область анализа задаёте вы."
         : result.state === "expired" || result.error === "snapshot_expired" ? "Результаты этого сеанса уже освобождены. Запустите анализ снова."
-        : result.state === "unverified" ? "Доступ или содержимое области изменились. Для безопасного просмотра нужен новый анализ."
-        : result.error ? Theme.error(result.error)
-        : result.state === "failed" ? "Не удалось прочитать выбранную область. Проверьте доступ и повторите анализ."
+        : checking || result.reason === "directory_not_observed" ? Theme.error(result.reason)
+        : result.state === "unverified" ? Theme.error("snapshot_visibility_unavailable")
+        : result.state === "interrupted" ? "Запустите анализ снова."
+        : result.state === "resource_limit" ? stateDetail
+        : result.error || result.state === "failed" ? failureText(result.error || result.reason)
         : result.state === "cancelled" ? "Анализ отменён до появления результатов."
         : "Крупные каталоги и файлы появятся по мере проверки выбранной области."
     readonly property var categoryStyles: [
@@ -97,6 +108,10 @@ ColumnLayout {
             items.push({path: path, name: part})
         })
         return items
+    }
+    function failureText(code) {
+        const message = Theme.error(code)
+        return message && message !== code ? message : "Не удалось прочитать выбранную область. Проверьте доступ и повторите анализ."
     }
     function number(n) { return typeof n === "number" ? n.toLocaleString(Qt.locale("ru_RU"), "f", 0) : "—" }
     function size(n) {
@@ -127,7 +142,7 @@ ColumnLayout {
     function analyze() {
         if (!canStart || ticket) return
         directory = "."; offset = 0; revision = 0; query = ""; search.text = ""
-        requestId = ""; pageNotice = ""; actionError = ""; retriedRevision = false
+        requestId = ""; result = ({}); selectedPath = ""; pageNotice = ""; actionError = ""; retriedRevision = false
         fetch("analyze")
     }
     function changeView(index) {
@@ -168,8 +183,10 @@ ColumnLayout {
     Timer { id: refresh; interval: 0; onTriggered: view.fetch("read") }
     Timer { id: searchDelay; interval: 180; onTriggered: { view.query = search.text; view.offset = 0; view.revision = 0; view.fetch("read") } }
     Timer {
-        interval: view.active && !view.query && view.tab !== 2 ? 600 : 5000; repeat: true
+        interval: (view.active || view.checking) && !view.query && view.tab !== 2 ? 600 : 5000; repeat: true
         running: view.shown && view.readable && !!view.selection && !!view.requestId
+            && !["failed", "expired", "interrupted"].includes(view.result.state)
+            && (view.result.state !== "unverified" || view.checking)
         onTriggered: if (!view.ticket) view.fetch("read")
     }
     Connections {
@@ -180,6 +197,7 @@ ColumnLayout {
             if (id !== view.ticket || !view.readable || !view.shown) return
             view.ticket = ""
             if (data.error === "snapshot_revision_changed" && !view.retriedRevision) {
+                view.result = ({}); view.selectedPath = ""
                 view.offset = 0; view.revision = 0; view.retriedRevision = true
                 view.pageNotice = "Снимок изменился. Показана первая страница."
                 refresh.restart(); return
@@ -213,8 +231,8 @@ ColumnLayout {
         RowLayout {
             spacing: 8
             MarvinButton { objectName: "analysis-start"; glyph: "arrows-clockwise"; variant: "primary"
-                text: view.working ? "Идёт анализ…" : view.deferred ? "Анализировать сейчас" : view.summary ? "Анализировать снова" : "Анализировать"
-                enabled: view.canStart && !view.ticket && !view.working
+                text: view.working ? "Идёт анализ…" : view.deferred ? "Анализировать сейчас" : view.summary || view.requestId ? "Анализировать снова" : "Анализировать"
+                enabled: view.canStart && !view.ticket && !view.working && !view.checking
                 spinning: view.working; onClicked: view.analyze() }
             MarvinButton { objectName: "analysis-cancel"; visible: view.active; text: "Отменить"; enabled: !!view.requestId && !view.ticket
                 onClicked: view.fetch("cancel") }

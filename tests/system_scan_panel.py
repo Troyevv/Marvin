@@ -68,7 +68,11 @@ def presentation(state):
                     policy_excluded=0,reparse_excluded=0,changed_entries=0,io_errors=0,visibility_excluded=0),
                 timings=dict(elapsed_seconds=42.0), memory={},
                 volume_space=dict(capacity=int(931.5*gib),used=int(533.4*gib),free=int(398.1*gib),observed_at=time.time()))
-    if state in {"empty", "deferred", "expired"}:
+    if state == "elevated":
+        return {"error": "ordinary_token_required"}
+    if state in {"failed", "unverified"}:
+        data.update(visibility="unverified", fresh=False, reason="snapshot_visibility_unavailable")
+    if state in {"empty", "deferred", "expired", "failed", "unverified"}:
         data.update(summary=None,items=[],snapshot_id=None,progress=None)
     if state == "empty":
         data["request_id"] = ""
@@ -253,6 +257,14 @@ def run():
         assert jobs.get(current)["state"]=="cancelled"
         assert [r["action"] for r in reads].count("cancel")==1
 
+        for visual_state, phrase in (("failed", "подтвердить доступ"), ("unverified", "подтвердить доступ"),
+                                     ("elevated", "без повышения прав")):
+            page().fetch("read")
+            settle(lambda: not value(page(), "ticket"), visual_state)
+            assert phrase in value(page(), "unavailableText"), value(page(), "unavailableText")
+            assert not value(page(), "rows") and not value(page(), "summary")
+        visual_state = None
+
         capture_dir = os.environ.get("MARVIN_95_CAPTURE_DIR")
         if capture_dir:
             out = Path(capture_dir)
@@ -284,7 +296,7 @@ def run():
                 frame = visual_item(w,"fileAnalysisAnalytics")
                 assert frame.width() <= visual_item(w,"pageScroll").width()+1
 
-            for mode in ("completed","running","partial","deferred","empty","expired","cancelled"):
+            for mode in ("completed","running","partial","deferred","empty","expired","cancelled","failed","unverified"):
                 visual_state = mode
                 page().reset()
                 settle(lambda: state().get("state")==("completed" if mode=="partial" else mode), "presentation "+mode)

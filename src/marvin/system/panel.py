@@ -22,7 +22,6 @@ async def analysis_view(module, cmd):
         await files.analysis.cancel(identifier, cmd.scope_id)
     elif cmd.action == "release" and identifier:
         await asyncio.to_thread(files.analysis.release, identifier, cmd.scope_id)
-        identifier = None
     if identifier is None:
         return dict(schema_version=3, state="empty", scope_id=cmd.scope_id,
                     directory=cmd.directory, items=[], summary=None, next_offset=None)

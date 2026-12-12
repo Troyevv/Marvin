@@ -27,6 +27,14 @@ def __getattr__(name):
     return tuple(key for key in CATALOG.modules if key != "core")
 
 
+class GrantDenied(ValueError):
+    """Describe the check that failed without re-reading a later policy state."""
+
+    def __init__(self, grant, reason):
+        super().__init__("permission_denied")
+        self.grant, self.reason = grant, reason
+
+
 class LocalAccess:
     def __init__(self, profile: Path | None = None, catalog=None):
         if catalog is None:
@@ -215,10 +223,23 @@ class LocalAccess:
         with self.lock:
             if (grant not in self.live or not self.live[grant].value
                     or not self.enabled(self.catalog.owners[grant])):
-                raise ValueError("permission_denied")
+                if grant not in self.live or self.policy_problem:
+                    reason = "profile_unavailable"
+                elif not self.enabled(self.catalog.owners[grant]):
+                    reason = "module_disabled"
+                elif epoch is not None:
+                    reason = "revoked"
+                elif self.permanent[grant].value:
+                    reason = "paused"
+                else:
+                    reason = "missing"
+                raise GrantDenied(grant, reason)
             changed = self.changed_at[grant].value
-            ticket = self._check_ticket(changed, epoch)
-            observe_grant(self, grant, changed)
+            try:
+                ticket = self._check_ticket(changed, epoch)
+                observe_grant(self, grant, changed)
+            except ValueError as exc:
+                raise GrantDenied(grant, "generation_changed") from exc
             return ticket
 
     def generation(self, grant: Grant, *others: Grant) -> int:

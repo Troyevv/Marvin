@@ -88,6 +88,7 @@ def drive_panel(driver, channel, access):
 
 class WireHarness(unittest.IsolatedAsyncioTestCase):
     runtime_jobs = False
+    file_provider = False
 
     async def asyncSetUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -121,7 +122,10 @@ class WireHarness(unittest.IsolatedAsyncioTestCase):
             for store in stores.values():
                 self.addCleanup(store.close)
             jobs = Jobs(stores, self.profile)
-            self.registry = Registry(stores, EventBus(), self.access)
+            providers = (jobs, probe) if self.file_provider else ()
+            self.registry = Registry(stores, EventBus(), self.access, *providers)
+            if self.file_provider:
+                self.addAsyncCleanup(self.registry.change, "system", False)
             await self.registry.change("system", True)
             self.ops = Operations(
                 stores["core"],
