@@ -59,6 +59,7 @@ jobs:
           sparse-checkout: ci
           persist-credentials: false
       - name: Validate release notes on the tested tree
+        id: notes
         if: ${{ !inputs.revision }}
         env:
           TESTED_MERGE: ${{ github.sha }}
@@ -67,9 +68,12 @@ jobs:
         env:
           LEGACY_REVISION: ${{ inputs.legacy_revision || false }}
           DIFF_HEAD: ${{ inputs.comparison_head }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || inputs.comparison_base }}
+          BASE_SHA: ${{ steps.notes.outputs.tested_base || github.event.merge_group.base_sha || inputs.comparison_base }}
         run: |
-          if [[ -n "$DIFF_HEAD" && -z "$BASE_SHA" ]]; then exit 1; fi
+          if [[ -z "$BASE_SHA" && ( "$GITHUB_EVENT_NAME" == pull_request || -n "$DIFF_HEAD" ) ]]; then
+            echo "::error::Missing verified comparison base"
+            exit 1
+          fi
           for commit in "$BASE_SHA" "$DIFF_HEAD"; do
             if [[ -z "$commit" ]]; then continue; fi
             [[ "$commit" =~ ^[0-9a-f]{40}$ ]]

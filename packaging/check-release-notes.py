@@ -25,12 +25,11 @@ def validated_fragments():
     return fragments
 
 
-def check(pr, tested_merge=None):
-    base, head = (pr[k]["sha"] for k in ("base", "head"))
-    # A shallow PR merge has the current base as its first parent. Compare
-    # these two trees to exclude unrelated updates to the target branch.
-    commits = [base, tested_merge] if tested_merge else [f"{base}...{head}"]
-    changed = subprocess.check_output(["git", "diff", "--name-only", "-z", *commits, "--", "changes"])
+def check(pr, tested_merge):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ci"))
+    from pr_base import tested_base
+    base = tested_base(pr, tested_merge)
+    changed = subprocess.check_output(["git", "diff", "--name-only", "-z", base, tested_merge, "--", "changes"])
     paths = {Path(os.fsdecode(p)) for p in changed.split(b"\0") if p}
     added = []
     for path, item in validated_fragments().items():
@@ -41,11 +40,14 @@ def check(pr, tested_merge=None):
     internal = re.search(r"^Без пользовательских изменений\s*[—:-]\s*(\S[^\r\n]*)$", pr.get("body") or "", re.M)
     if bool(added) == bool(internal):
         raise ValueError("Добавьте пользовательские фрагменты или укажите «Без пользовательских изменений — причина»")
+    return base
 
 
 if __name__ == "__main__":
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
     if "pull_request" in event:
-        check(event["pull_request"], os.environ.get("TESTED_MERGE"))
+        base = check(event["pull_request"], os.environ.get("TESTED_MERGE"))
+        with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+            print("tested_base=" + base, file=output)
     else:
         validated_fragments()
