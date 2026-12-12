@@ -33,6 +33,12 @@ try {
     foreach ($directory in @($proof, $control)) {
         icacls $directory /grant ("${sid}:(OI)(CI)M") | Out-Null
     }
+    if ($env:IPC_BENCHMARK -eq 'true') {
+        $probe = Join-Path $lab 'ipc-probe'
+        cmake -S packaging/ipc-qa -B $probe -A x64
+        cmake --build $probe --config Release
+        New-Item -ItemType File -Path (Join-Path $lab 'ipc-benchmark') | Out-Null
+    }
     $offline = [scriptblock]::Create([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'update-offline.ps1')))
     $state = Join-Path $lab 'firewall-state'
     'off' | Set-Content -LiteralPath $state -Encoding ascii
@@ -80,6 +86,10 @@ $env:PYTHONUTF8 = '1'
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 if (Test-Path -LiteralPath (Join-Path $Packages 'copy-benchmark')) {
     & $Python -u packaging/update-copy-benchmark.py
+    if ($LASTEXITCODE) { exit $LASTEXITCODE }
+}
+if (Test-Path -LiteralPath (Join-Path $Packages 'ipc-benchmark')) {
+    & $Python -u packaging/ipc-qa/experiment.py
 }
 exit $LASTEXITCODE
 '@ | Set-Content -LiteralPath $script -Encoding utf8BOM
