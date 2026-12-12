@@ -6,6 +6,9 @@ from functools import cache
 from pathlib import Path
 
 
+SHIPS = json.loads((Path(__file__).parent / "locales" / "ships.json").read_text(encoding="utf-8"))
+
+
 def name(value):
     """Accept an explicit display name, never a localization token, enum or opaque ID."""
     if not isinstance(value, str):

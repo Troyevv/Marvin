@@ -7,6 +7,7 @@ come from the existing EDGPT projection. View selection never changes NavRoute.
 import hashlib
 import json
 import math
+from datetime import datetime
 from functools import lru_cache
 
 from .live_cards import ROUTE, fact, label, number, route_card
@@ -45,7 +46,7 @@ def seal(snapshot):
     # The archive cursor can advance for an unrelated material observation.
     # Neither a read nor a projection rebuild is a new presentation event.
     snapshot["revision"] = digest({
-        k: v for k, v in snapshot.items() if k not in {"revision", "data_revision"}
+        k: v for k, v in snapshot.items() if k not in {"revision", "data_revision", "hud"}
     })
     return snapshot
 
@@ -160,6 +161,38 @@ def jump_unit(value):
     return "прыжок" if value % 10 == 1 else "прыжка" if 2 <= value % 10 <= 4 else "прыжков"
 
 
+def hud_context(db, base, session, location, location_seq):
+    """Keep flight manoeuvres separate from the route's semantic revision.
+
+    One indexed lookup per signal (query_history_action), including when there
+    is no NavRoute. A new location ends earlier local activity.
+    """
+    boundary = location_seq
+    local = bool(location.get("Docked"))
+    busy_until = 0
+    for action, seconds in (("StartJump", 30), ("UnderAttack", 6), ("Interdicted", 6),
+                            ("Touchdown", 0), ("Liftoff", 3)):
+        row = db.execute(
+            """SELECT h.session,h.seq,o.source_time FROM game_history h
+               JOIN observations o ON o.seq=h.seq
+               WHERE h.edition=? AND h.scope=? AND h.action=?
+               ORDER BY h.ordering DESC LIMIT 1""", (*base, action)
+        ).fetchone()
+        if not row or row["session"] != session["id"] or row["seq"] <= location_seq:
+            continue
+        if row["seq"] > boundary:
+            boundary = row["seq"]
+            local = action == "Touchdown"
+        if seconds:
+            try:
+                stamp = datetime.fromisoformat(row["source_time"])
+                if stamp.tzinfo:
+                    busy_until = max(busy_until, stamp.timestamp() + seconds)
+            except (TypeError, ValueError, OverflowError, OSError):
+                pass
+    return dict(boundary=boundary, local=local, busy_until=busy_until, ship=session["ship"])
+
+
 def snapshot(module, db, control, session, directory):
     game = module.game
     if session is None:
@@ -211,6 +244,7 @@ def snapshot(module, db, control, session, directory):
         "reason_text": REASONS.get(reason, ""),
         "commander": name(info.get("Commander") or info.get("Name")) or "Командир",
         "system": label(location.get("StarSystem")),
+        "hud": hud_context(db, base, session, location, (source or {}).get("seq", 0)),
         "source_time": (source or {}).get("source_time"),
         "observed_at": (source or {}).get("observed_at"),
         "route": None,

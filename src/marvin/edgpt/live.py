@@ -175,6 +175,8 @@ class Cockpit:
         section, action, d = c["section"], c["action"], c["details"]
         card = None
         if section == "missions" and c["object"]:
+            if live and action == "CargoDepot" and d.get("objective_progress") == d.get("previous_progress"):
+                return []
             data = mission_at(db, base, c)
             if action == "MissionCompleted":
                 visit = db.execute(
@@ -394,10 +396,14 @@ class Cockpit:
             ):
                 return fit_reply(result)
             floor = max(cmd.after, c["replay_revision"])
+            # Restoring an Active list is not a set of acceptances. Preserve
+            # actual transitions, and leave the complete list in history.
             rows = db.execute(
                 game.change_select()
                 + """ WHERE h.edition=? AND h.scope=? AND h.session=?
-                AND h.seq>? AND h.seq<=? AND l.published=1"""
+                AND h.seq>? AND h.seq<=? AND l.published=1
+                AND (h.action!='Missions' OR (json_extract(h.details,'$.previous_status') IS NOT NULL
+                     AND json_extract(h.details,'$.status')!='active'))"""
                 + PICKS
                 + " ORDER BY h.seq DESC,h.section,h.object LIMIT 48",
                 (*base, session["id"], floor, c["revision"], *ACTIONS, *SECTIONS),

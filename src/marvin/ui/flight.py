@@ -3,7 +3,7 @@
 import os
 import time
 
-from PySide6.QtCore import QObject, QPoint, QRect, Qt, QTimer
+from PySide6.QtCore import QObject, QPoint, QRect, Qt, QTimer, Slot
 from PySide6.QtGui import QCursor, QPolygon, QRegion
 from PySide6.QtQuick import QQuickWindow
 
@@ -35,9 +35,23 @@ class FlightHost(QObject):
             window.widthChanged.connect(self.schedule_layout)
             window.heightChanged.connect(self.schedule_layout)
             window.screenChanged.connect(self.schedule_layout)
+        self.prepared_key = ""
+        self.hud.afterAnimating.connect(self.prepare_hud_frame)
+        self.hud.frameSwapped.connect(self.hud_frame)
         panel.preferencesChanged.connect(self.sync)
         panel.overlay.visibleChanged.connect(self.sync)
         panel.notification.visibleChanged.connect(self.sync)
+
+    @Slot()
+    def prepare_hud_frame(self):
+        # A queued swap of the previous scene cannot confirm its replacement.
+        self.prepared_key = self.hud.property("recordKey") if self.hud.property("exposure") > 0 else ""
+
+    @Slot()
+    def hud_frame(self):
+        if (self.state.transients and self.hud.isVisible() and self.hud.isExposed()
+                and not self.hud.property("retiring") and self.hud.property("exposure") > 0):
+            self.state.presented(self.prepared_key)
 
     def schedule_layout(self, *_):
         # Size signals can fire inside a QML width/height binding evaluation.
@@ -80,7 +94,6 @@ class FlightHost(QObject):
 
     def update(self):
         self.state.stale(time.monotonic())
-        self.state.navigation_enabled = "navigation" in self.panel.prefs.gameplayCategories
         if self.opened_from_game and self.state.ui["mode"] != "command":
             self._hide()
         self.publish()
@@ -159,6 +172,7 @@ class FlightHost(QObject):
             self.state.select_section(section)
         # General Command access preserves the user's section and reading state.
         self.opened_from_game = from_game
+        self.state.suppress("command")
         self.state.ui["mode"] = "command"
         self.publish()
         self.layout(command=True)
@@ -207,6 +221,12 @@ class FlightHost(QObject):
             if value != self._settings_hotkey:
                 self._settings_hotkey = value
                 self.try_hotkey(value)
+            p = self.panel.prefs
+            categories = p.gameplayCategories if self.enabled() and not p.gameplayQuiet and not p.dnd else ()
+            if not categories:
+                self.state.restrict(())
+            if self.command.isVisible() or self.opened_from_game:
+                self.state.suppress("command")
             if not self.enabled():
                 self._hide()
                 return
@@ -214,6 +234,7 @@ class FlightHost(QObject):
                 self.layout(command=True)
                 return
             if not self.desktop:
+                self.state.restrict(())
                 self._hide(command=self.opened_from_game)
                 return
             foreground = self.desktop.foreground()
@@ -255,20 +276,28 @@ class FlightHost(QObject):
                 self._hide()
                 return
             game = self.desktop.game()
-            p = self.panel.prefs
             if not game or not self.state.view().get("active") or p.gameplayQuiet or p.dnd:
+                if not game:
+                    self.state.restrict(())
                 self._hide()
                 return
             if self.command.isVisible():
                 self._hide()
+            self.state.restrict(categories)
+            if self.target and game.identity != self.target.identity:
+                self.state.suppress("window")
+                self.state.navigation_until = 0
             self.target = game
-            if not self.state.view().get("primary"):
+            self.publish()
+            if not self.last_view.get("primary"):
                 if self.hud.isVisible():
                     self.hud.setProperty("retiring", True)
                 return
             self.hud.setProperty("retiring", False)
             if self.layout():
                 self.hud.show()
+            else:
+                self.state.suppress("layout")
         finally:
             self._syncing = False
 

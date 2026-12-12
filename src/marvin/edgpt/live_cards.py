@@ -1,9 +1,11 @@
 """Local cockpit presentation contract. Inputs are committed R2.2 projection facts."""
 
+import hashlib
+import json
 from dataclasses import asdict, dataclass, field
 from typing import Literal
 
-from .player_labels import material, mission_goal, mission_name, utc_time
+from .player_labels import SHIPS, material, mission_goal, mission_name, utc_time
 from .player_labels import name as display_name
 
 Category = Literal[
@@ -92,8 +94,16 @@ class Card:
 
     def wire(self, change):
         semantic_key = change["id"] + "/" + self.category
+        # An observation ID deduplicates transport. A subject distinguishes
+        # different materials / missions even when both lack a display name.
+        subject = [self.category, change.get("object")]
+        if self.category == "combat":
+            d = change["details"]
+            subject.extend((change["action"], d.get("VictimFaction"), d.get("Target"),
+                            d.get("AwardingFaction"), d.get("candidate_missions")))
         return {
             **self.view(),
+            "subject": hashlib.sha256(json.dumps(subject, sort_keys=True).encode()).hexdigest()[:24],
             "version": 1,
             "id": semantic_key,
             "semantic_key": semantic_key,
@@ -157,7 +167,7 @@ def mission_card(data, action="", previous=None):
             fact("Зачтено / цель", confirmed + " / " + number(total)),
             fact("Осталось", number(progress.get("remaining"))),
         ]
-    if progress.get("reason") == "journal_has_no_per_kill_mission_credit":
+    if progress.get("reason") == "journal_has_no_per_kill_mission_credit" and data.get("status") == "active":
         status += " · Journal не сообщает зачёт убийств"
     for name, value in (
         (
@@ -172,7 +182,7 @@ def mission_card(data, action="", previous=None):
         ),
         (
             "Награда",
-            number(data["Reward"], " CR") if data.get("Reward") is not None else None,
+            number(data["Reward"], " CR") if type(data.get("Reward")) is int and data["Reward"] >= 0 else None,
         ),
         ("Сдача", data.get("observed_handover")),
         ("Срок", utc_time(data.get("Expiry")) or None),
@@ -181,37 +191,38 @@ def mission_card(data, action="", previous=None):
             value = display_name(value)
         if value:
             facts.append(fact(name, value))
-    readings = []
-    if current is not None and previous and previous.get("confirmed") is not None:
-        readings.append(fact("Было", number(previous["confirmed"])))
-    if progress.get("remaining") is not None:
-        readings.append(fact("Осталось", number(progress["remaining"])))
-    for f in facts:
-        if f["label"] in ("Награда", "Сдача", "Станция назначения", "Цель"):
-            readings.append(f)
-    unknown = progress.get("reason") == "journal_has_no_per_kill_mission_credit"
-    state = (status.split(" · ")[0] + " · зачёт неизвестен") if unknown else status
     mode = data.get("status")
-    tone = (
-        "caution"
-        if unknown
-        else "success"
-        if mode in {"complete", "completed"}
-        or (current is not None and current == total)
-        else "danger"
-        if mode in {"failed", "abandoned"}
-        else "normal"
-    )
-    hud = Instrument(
-        "objective",
-        "crosshair" if progress.get("unit") == "kills" else "flag",
-        "ЗАЧТЕНО" if total is not None else "",
-        ("?" if unknown else number(current)) if total is not None else "",
-        "/ " + number(total) if total is not None else "",
-        state,
-        tone,
-        readings[:4],
-    )
+    finished = mode in {"completed", "failed", "abandoned", "no_longer_active"}
+    unknown = not finished and total is not None and current is None
+    tone = ("danger" if mode in {"failed", "abandoned"} else
+            "success" if mode in {"complete", "completed"} or (current is not None and current == total)
+            else "caution" if unknown else "normal")
+    fields = {f["label"]: f for f in facts}
+    order = ("Сдача", "Награда") if finished else ("Цель", "Станция назначения", "Назначение", "Награда")
+    caption, value, unit = "МИССИЯ", "", ""
+    state = status.split(" · ")[0]
+    if finished:
+        value = {"completed": "Сдана", "failed": "Провал", "abandoned": "Отказ"}.get(mode, "")
+        if mode != "completed":
+            order = ("Цель",)
+    elif total is not None:
+        caption, value, unit = "ЗАЧТЕНО", "?" if unknown else number(current), "/ " + number(total)
+        if unknown:
+            state += " · зачёт неизвестен"
+        elif progress.get("unit") == "items":
+            caption, value, unit = "ПОСТАВКА", number(current) + " / " + number(total), "ед."
+            order = ("Изменение", "Станция назначения", "Награда", "Назначение")
+            if action == "CargoDepot":
+                prior = (previous or {}).get("confirmed")
+                if current > 0 and (prior is None or current > prior):
+                    fields["Изменение"] = fact("Изменение", "Груз зачтён")
+                if progress.get("remaining"):
+                    state = "Осталось доставить " + number(progress["remaining"], " ед.")
+    elif action in {"MissionAccepted", "MissionRedirected"}:
+        value = "Принята" if action == "MissionAccepted" else "Новая цель"
+    readings = [fields[k] for k in order if k in fields][:2]
+    hud = Instrument("objective", "crosshair" if progress.get("unit") == "kills" else "flag",
+                     caption, value, unit, state, tone, readings)
     return Card("missions", title, status, facts, current, total, 2, hud)
 
 
@@ -356,10 +367,17 @@ def activity_card(change):
     d, a, section = change["details"], change["action"], change["section"]
     if section == "combat" and a in {"Bounty", "FactionKillBond", "CapShipBond"}:
         amount = d.get("TotalReward", d.get("Reward"))
+        if type(amount) is not int or not 0 <= amount <= 2**53 - 1:
+            amount = None
         candidates = d.get("candidate_missions", [])
         facts = [fact("Награда", number(amount, " CR"))]
+        target = str(d.get("Target") or "").casefold()
+        model = SHIPS.get(target, (None,))[0] or {"cobra": "Cobra"}.get(target)
+        if model:
+            facts.append(fact("Тип цели", model))
         if display_name(d.get("VictimFaction")):
             facts.append(fact("Фракция цели", display_name(d["VictimFaction"])))
+        readings = facts[1:3]
         links = [fact(title, goal) for title, goal in d.get("named_candidates", ())]
         facts.extend(links)
         status = (
@@ -370,12 +388,12 @@ def activity_card(change):
         hud = Instrument(
             "bounty",
             "crosshair",
-            "НАГРАДА",
-            number(amount),
-            "CR",
+            "НАЧИСЛЕНО" if amount is not None else "НАГРАДА",
+            number(amount) if amount is not None else "Учтена",
+            "CR · ваучер" if amount is not None else "Сумма неизвестна",
             status,
             "caution" if candidates else "normal",
-            links[:2] or facts[1:],
+            readings,
         )
         if len(links) > 2:
             hud.state += f" · ещё в хронологии: {len(links) - 2}"
@@ -387,14 +405,17 @@ def activity_card(change):
         and "delta" in d
     ):
         delta = d["delta"]
-        stock = fact("В запасе", number(d.get("count")))
+        if type(delta) is not int or not delta:
+            return None
+        count = d.get("count")
+        stock = fact("В запасе", number(count, " ед.") if type(count) is int and count >= 0 else "Неизвестно")
         hud = Instrument(
             "stock",
             "cube",
-            "ИЗМЕНЕНИЕ",
+            "ПОЛУЧЕНО" if delta > 0 else "ИЗРАСХОДОВАНО",
             ("+" if delta > 0 else "") + number(delta),
             "ед.",
-            "Получено" if delta > 0 else "Израсходовано",
+            "Материалы пополнены" if delta > 0 else "Материалы израсходованы",
             "success" if delta > 0 else "normal",
             [stock],
         )

@@ -109,10 +109,12 @@ class Gameplay:
 
     def enqueue(self, cards):
         if isinstance(getattr(self.panel, "flight", None), FlightState):
-            self.panel.flight.admit(
-                [card for card in cards if self.eligible(card)],
-                duration=self.panel.prefs.gameplaySeconds,
-            )
+            prefs = self.panel.prefs
+            enabled = prefs.gameplayEnabled and not prefs.gameplayQuiet and not prefs.dnd
+            categories = prefs.gameplayCategories if enabled else ()
+            if not getattr(self.panel, "flight_host", None):
+                self.panel.flight.restrict(categories)
+            self.panel.flight.admit(cards, duration=prefs.gameplaySeconds, categories=categories)
             return
         for card in sorted(cards, key=lambda x: x["revision"]):
             if not self.eligible(card) or any(
