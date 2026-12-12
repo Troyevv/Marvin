@@ -72,7 +72,7 @@ ApplicationWindow {
         Txt {
             Layout.fillWidth: true
             visible: !win.compact
-            text: "Сборка получит копию рабочего профиля с действующими подключениями и разрешениями. История теста удалится после возврата. Автоматические рассылки Dot в копии приостановлены."
+            text: "Сборка получит временную копию профиля с разрешениями. Dot Events и ручные запросы недоступны. Пока идёт проверка, рабочие подписки могут истечь. Для старых сборок доступен только локальный режим."
         }
         Txt { Layout.fillWidth: true; visible: !win.compact; text: panel.status; color: Theme.muted; Accessible.role: Accessible.StaticText }
         Item { Layout.fillHeight: true }

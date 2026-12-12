@@ -1,5 +1,7 @@
 """Short-lived coordinator belonging to the installed build, outside every candidate."""
+import hashlib
 import os
+import shutil
 from pathlib import Path
 import queue
 import subprocess
@@ -21,6 +23,7 @@ from marvin.core.tunnel import WindowsChild
 from marvin.mcp.policy import read_base
 from marvin.updates import transaction as tx
 from marvin.updates.feed import check_space
+from .isolation import MARKER
 
 ROOT = tx.DATA / "pr-testing"
 ACTIVE = ROOT / "active.json"
@@ -61,12 +64,50 @@ def open_window(theme, token):
         proc.stdin.write(token.encode("ascii"))
 
 
+def local_only(bundle):
+    """Classify only the verified, extracted archive, never the PR title or date."""
+    package = bundle / "python/Lib/site-packages/marvin"
+    capability = package / "pr_testing/isolation.py"
+    if capability.is_file():
+        if "DOT_EVENTS_ISOLATION = 1" in capability.read_text("utf-8").splitlines():
+            return False
+    else:
+        # Audited legacy Tunnel.start (86436c6) must publish marvin.yaml via
+        # os.replace before spawning a client, including manual connection tests.
+        tunnel = package / "core/tunnel.py"
+        if tunnel.is_file() and hashlib.sha256(tunnel.read_text("utf-8").encode()).hexdigest() == (
+            "c1c57bf6136804bc7beb3a9c3fd7778e62cb81aa549d34c691e52f61c5366cfb"
+        ):
+            return True
+    raise ValueError("Нельзя гарантировать изоляцию Dot Events в этой сборке. Выберите другую ревизию.")
+
+
+def offline_profile(profile):
+    if not (profile / MARKER).is_file() or profile.resolve() == tx.PROFILE.resolve():
+        raise ValueError("Ожидалась изолированная копия профиля")
+    for path in profile.iterdir():
+        if (path.name.casefold() in {"settings.json", "connection-commit.json"}
+                or path.match("settings.*.json") or path.match("key-*.dpapi")):
+            path.unlink()
+    directory = profile / "tunnel-profiles"
+    if directory.exists():
+        shutil.rmtree(directory)
+    # The audited client requires this exact directory on every start.
+    # A regular file prevents mkdir(exist_ok=True) even after manual re-entry.
+    directory.touch(exist_ok=False)
+
+
 def copy_profile(source, target):
     # Caller owns the original runtime lock until every test process has exited.
     size = tx.size(source, profile=True)
     check_space(target.parent, size * 2)
     tx.duplicate_profile(source, target)
     tx.verify_stage(target, tx.inventory(source))
+    (target / MARKER).touch()
+    # Strip primary credentials, rotation receipts and unfinished staged writes.
+    for path in target.iterdir():
+        if path.name.lstrip(".").casefold().startswith("dot-") and "subscription.bin" in path.name.casefold():
+            path.unlink()
     # duplicate_profile links the portable grant file for updater compatibility.
     # Give this copy an independent inode while preserving only valid grant IDs.
     base = target / "access-policy.json"
@@ -91,8 +132,13 @@ def copy_profile(source, target):
         from marvin.dot.service import get, put
 
         with closing(sql.connect(target / "dot.sqlite")) as db, db:
+            db.execute("DELETE FROM settings WHERE name IN ('device','initiative_setup_request') "
+                       "OR name LIKE 'disconnect:%' OR name LIKE 'revoked_receiver.%'")
+            db.execute("UPDATE requests SET device=''")
+            db.execute("UPDATE briefing_requests SET receiver=NULL, token_hash=NULL")
+            db.execute("UPDATE significant_events SET receiver=NULL")
             db.execute("UPDATE requests SET state='cancelled' WHERE state IN ('pending','sent','running')")
-            db.execute("UPDATE briefing_requests SET state='cancelled',token_hash=NULL "
+            db.execute("UPDATE briefing_requests SET state='cancelled' "
                        "WHERE state IN ('waiting','sending','retry','delivered','running')")
             db.execute("UPDATE significant_events SET grant_id=NULL,reply_by=NULL,state='revoked' "
                        "WHERE state IN ('pending_work','waiting','sending','delivered','answered')")
@@ -175,6 +221,7 @@ def restore_product(port):
 
 def run_session(first, incoming, token, notify):
     # A single dialog owns this lock for the entire selection / switch / return.
+    offline = local_only(first[1])
     session_id = uuid4().hex
     history = []
     with tx.exclusive(tx.WORK / "entry.lock", 5000):
@@ -203,15 +250,21 @@ def run_session(first, incoming, token, notify):
                     size = copy_profile(tx.PROFILE, profile)
                     if RETURN.exists():
                         break
-                    entry = dict(pr=build.pr, head=build.head, revision=build.revision,
+                    entry = dict(local_only=offline, pr=build.pr, head=build.head, revision=build.revision,
                                  artifact=build.artifact, bytes=size)
                     history.append(entry)
                     def status(message):
                         if message.startswith("Тестовый режим"):
+                            if offline:
+                                message += " · без туннеля"
                             entry["startup_seconds"] = round(time.monotonic() - started, 2)
                             tx.write(REPORT, dict(builds=history, result=message))
                         notify(message)
+                    if offline:
+                        offline_profile(profile)
                     current = monitor(build, bundle, profile, state["port"], set(state["stores"]), incoming, status)
+                    if current:
+                        offline = local_only(current[1])
     except Exception as exc:
         result = str(exc) if isinstance(exc, ValueError) else type(exc).__name__
         raise

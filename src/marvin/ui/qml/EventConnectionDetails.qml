@@ -8,11 +8,13 @@ ColumnLayout {
     property string advice: {
         if (!lease) return "Состояние канала пока неизвестно."
         switch (lease.state) {
+        case "pr_testing": return Categories.isolated + ". Вернитесь в рабочий Marvin для регистрации и отправки."
+        case "challenge_failed": return Categories.verification(lease)
         case "permission_error": return "Откройте доступ Dot и проверьте разрешение этого канала в Gateway."
         case "waiting_approval": return "Сверьте предложенного получателя и подтвердите его на этом устройстве."
         case "approved": return "Если регистрация ещё не продолжилась, запросите её у получателя через существующую задачу."
         case "verifying": return "Marvin проверяет ответ предложенного получателя."
-        case "expired": return "Срок истёк без успешного продления. Запросите регистрацию в существующей задаче Dot и подтвердите получателя."
+        case "expired": return Categories.expired
         case "revoked": return "Согласие отозвано. Чтобы подключиться снова, запросите регистрацию существующей задачи и подтвердите адрес."
         case "restore_required":
             if (lease.approval_reason === "unreadable")
@@ -32,6 +34,7 @@ ColumnLayout {
     Txt { Layout.fillWidth: true; visible: text.length > 0; text: connection.advice; color: Theme.muted; size: 14 }
     Disclosure {
         Layout.fillWidth: true
+        visible: connection.lease?.state !== "pr_testing"
         title: "Состояние канала и журнал"
         Pair { Layout.fillWidth: true; label: "Событие"; value: connection.lease?.event_name || "Нет сведений" }
         Pair { Layout.fillWidth: true; label: "Текущее право Gateway"; value: connection.lease?.catalog_available === true ? "Разрешено" : connection.lease?.catalog_available === false ? "Доступ закрыт" : "Нет сведений" }
