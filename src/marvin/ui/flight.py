@@ -223,8 +223,7 @@ class FlightHost(QObject):
                 self.try_hotkey(value)
             p = self.panel.prefs
             categories = p.gameplayCategories if self.enabled() and not p.gameplayQuiet and not p.dnd else ()
-            if not categories:
-                self.state.restrict(())
+            self.state.restrict(categories)
             if self.command.isVisible() or self.opened_from_game:
                 self.state.suppress("command")
             if not self.enabled():
@@ -234,7 +233,8 @@ class FlightHost(QObject):
                 self.layout(command=True)
                 return
             if not self.desktop:
-                self.state.restrict(())
+                self.state.suppress("desktop")
+                self.state.navigation_until = 0
                 self._hide(command=self.opened_from_game)
                 return
             foreground = self.desktop.foreground()
@@ -278,12 +278,12 @@ class FlightHost(QObject):
             game = self.desktop.game()
             if not game or not self.state.view().get("active") or p.gameplayQuiet or p.dnd:
                 if not game:
-                    self.state.restrict(())
+                    self.state.suppress("foreground")
+                    self.state.navigation_until = 0
                 self._hide()
                 return
             if self.command.isVisible():
                 self._hide()
-            self.state.restrict(categories)
             if self.target and game.identity != self.target.identity:
                 self.state.suppress("window")
                 self.state.navigation_until = 0

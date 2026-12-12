@@ -213,7 +213,7 @@ class FlightState:
             log.debug("HUD first frame P%d %s %.0f ms", c.level, c.card.get("category"),
                       (now - c.admitted) * 1000)
 
-    def admit(self, cards, *, duration, now=None, categories=None):
+    def admit(self, cards, *, duration, now=None):
         """At most one contextual episode, never a backlog behind a warning."""
         now = time.time() if now is None else now
         if not self.connected or not self.snapshot.get("active"):
@@ -249,7 +249,6 @@ class FlightState:
                     continue
                 self.last_revision = max(self.last_revision, revision)
             if ((self.allowed is not None and category not in self.allowed)
-                    or (categories is not None and category not in categories)
                     or not self._after_resume(category, card.get("effective_at") or card.get("observed_at"))):
                 log.debug("HUD suppressed settings %s", category)
                 continue
