@@ -136,9 +136,10 @@ public:
         for (size_t i = 0; i < parts.size(); ++i) {
             auto& part = parts[i];
             auto name = path.substr(0, part.end);
-            bool reusable = cache && i + 1 < parts.size() && i < 32;
+            const bool ancestor = i + 1 < parts.size();
+            const bool cacheable = cache && i < 32;
             std::shared_ptr<Opened> held;
-            if (reusable) {
+            if (cacheable && ancestor) {
                 Measure measure{work.cache};
                 if (i < cache->prefix.size()) {
                     held = cache->prefix[i].pin;
@@ -151,7 +152,9 @@ public:
             if (!held) {
                 Measure measure{cache ? work.pin : work.acl};
                 held = std::make_shared<Opened>(open_entry(g, name, part.id, true));
-                if (reusable) cache->prefix.push_back({name, held});
+                // A snapshot can retain this cursor as the next task's
+                // ancestor. Never reuse it as a cursor or for the final gate.
+                if (cacheable && (ancestor || g.metadata_read)) cache->prefix.push_back({name, held});
             }
             part.id = held->id;
             result.push_back(std::move(held));

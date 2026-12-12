@@ -101,7 +101,7 @@ class Store {
     void rank_remove(Index& root, Index id, unsigned which);
     Index rank_select(Index root, U64 offset, unsigned which) const;
     Index rank_next(Index id, unsigned which) const;
-    void enqueue(Index node);
+    void enqueue(Index node, bool retry = false);
     void complete_subtree(Index node);
     bool inside(Index node, Index ancestor) const;
     Index path_units(Index node) const;

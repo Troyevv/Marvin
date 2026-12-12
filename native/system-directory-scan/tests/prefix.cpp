@@ -149,7 +149,14 @@ void snapshot_parent() {
         expect(held.expired() && !next.hits && cache.tickets == 1, "stale parent survived its lease");
     }
 
+    fs::path deep;
+    for (int i = 0; i < 35; ++i) deep /= L"d";
+    create_leaf(test.path / deep);
+    complete(read(deep.wstring(), identify(test.path / deep).root_id));
+    expect(cache.prefix.size() <= 32, "snapshot exceeded the ancestor cap");
+
     // The requested directory itself must always be opened against its task ID.
+    complete(read(L"parent\\child", c.root_id));
     const auto stale = read(L"parent\\child", p.root_id);
     expect(stale.error == ERROR_FILE_INVALID && !stale.pages, "cached target bypassed identity");
     cache.clear();

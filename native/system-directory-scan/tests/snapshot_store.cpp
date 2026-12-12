@@ -212,17 +212,20 @@ void depth_first_claims() {
     assert(store.claim() == 3);
     store.requeue(3);
     store.requeue(3);
-    assert(store.queue_depth() == 2 && store.claim() == 3);
-    assert(store.claim() == 1 && store.claim() == none && !store.queue_depth());
+    assert(store.queue_depth() == 2 && store.claim() == 1); // Retry yields to an older sibling.
+    assert(store.claim() == 3 && store.claim() == none && !store.queue_depth());
+    store.requeue(3);
+    assert(store.queue_depth() == 1 && store.claim() == 3 && !store.queue_depth());
 }
 void visibility_during_scan_and_hardlinks() {
     Store store({1, 0}, 16ULL << 20, 1ULL << 20);
     assert(store.claim() == 0);
     Delta delta;
     assert(store.add(0, {u"revoked", {2, 0}, 0, -1, 0, 0, 1, 0}, delta));
+    store.apply(0, delta); delta = {};
+    assert(store.claim() == 1); // Already active when the next sibling arrives.
     assert(store.add(0, {u"allowed", {3, 0}, 0, -1, 0, 0, 1, 0}, delta));
     store.apply(0, delta); delta = {};
-    assert(store.claim() == 1);
     assert(store.add(1, {u"shared.txt", {4, 0}, 10, 4096, 0, 0, 0, 1}, delta));
     assert(store.add(1, {u"pending", {5, 0}, 0, -1, 0, 0, 1, 0}, delta));
     store.apply(1, delta); delta = {};

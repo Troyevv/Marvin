@@ -186,13 +186,22 @@ const Node& Store::node(Index id) const {
     return nodes_[id];
 }
 bool Store::visible(Index id) const { return id < nodes_.size() && !(nodes_[id].flags & hidden); }
-void Store::enqueue(Index id) {
+void Store::enqueue(Index id, bool retry) {
     auto& node = nodes_[id];
     if (node.enqueued || node.enumeration_done || !visible(id)) return;
-    node.next_pending = none; node.enqueued = true;
-    if (pending_tail_ == none) pending_head_ = id;
-    else nodes_[pending_tail_].next_pending = id;
-    pending_tail_ = id; ++status_.queue_depth;
+    // New descendants can reuse a recent parent pin. Keep retries at
+    // the tail so a repeatedly interrupted directory cannot starve its peers.
+    node.enqueued = true;
+    if (retry && pending_tail_ != none) {
+        node.next_pending = none;
+        nodes_[pending_tail_].next_pending = id;
+        pending_tail_ = id;
+    } else {
+        node.next_pending = pending_head_;
+        pending_head_ = id;
+        if (pending_tail_ == none) pending_tail_ = id;
+    }
+    ++status_.queue_depth;
 }
 Index Store::claim() {
     while (pending_head_ != none) {
@@ -205,7 +214,7 @@ Index Store::claim() {
     }
     return none;
 }
-void Store::requeue(Index id) { enqueue(id); }
+void Store::requeue(Index id) { enqueue(id, true); }
 bool Store::add(Index parent, const Entry& e, Delta& delta) {
     if (e.name.empty() || e.name.size() > 255 || e.logical < 0 || e.allocated < -1 ||
         e.identity == Identity{} || e.category >= MARVIN_SNAPSHOT_CATEGORIES || parent >= nodes_.size()) throw StoreError{13};
