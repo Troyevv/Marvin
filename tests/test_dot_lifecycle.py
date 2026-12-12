@@ -278,6 +278,63 @@ class DotSubscriptionLifecycle(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.module.requests.describe()["subscribed"])
 
 
+    async def test_update_and_rollback_preserve_expired_consent_and_live_leases(self):
+        from marvin.updates.transaction import duplicate_profile, migrate
+
+        self.channels[0].expire_lease(self.channels[0].sub.expires)
+        original = self.profile
+        expected = [c.file.load_consent() for c in self.channels]
+        saved = [c.file.load() for c in self.channels]
+        self.assertTrue(all(expected))
+        await self.module.stop()
+        candidate = Path(self.enterContext(tempfile.TemporaryDirectory())) / "trial"
+        await asyncio.to_thread(duplicate_profile, original, candidate)
+        await asyncio.to_thread(migrate, candidate)
+        for location in (candidate, original):
+            self.profile = location
+            self.stores = {name: Store(location, name) for name in ("core", "dot")}
+            for store in self.stores.values():
+                self.addCleanup(store.close)
+            self.open_runtime()
+            await self.registry.change("dot", self.registry.settings()["dot"])
+            self.access.restore_policy()
+            self.assertEqual([c.describe()["subscribed"] for c in self.channels], [False, True, True])
+            self.assertEqual([c.consent for c in self.channels], expected)
+            self.assertEqual([c.file.load() for c in self.channels], saved)
+            await self.module.stop()
+
+    async def test_primary_write_failure_cannot_leave_unrevocable_consent(self):
+        channel = self.channels[0]
+        channel.reset()
+        replace = Path.replace
+
+        def locked(source, dest):
+            if dest == channel.file.path:
+                raise PermissionError("locked primary")
+            return replace(source, dest)
+
+        with patch.object(Path, "replace", locked), self.assertRaisesRegex(ValueError, "storage_unavailable"):
+            await self.subscribe(channel)
+        self.assertFalse(channel.describe()["subscribed"])
+        self.assertTrue(channel.describe()["consent_saved"])
+        channel.reset()
+        self.assertIsNone(channel.file.load_consent())
+
+    async def test_refresh_does_not_consume_pending_replacement_decision(self):
+        channel = self.channels[0]
+        params = {"name": channel.name, "delivery": {"mode": "webhook", "url": "https://example.org/other",
+                  "secret": "whsec_" + base64.b64encode(b"B" * 32).decode()}}
+        channel.approval_seconds = .04
+        with self.assertRaisesRegex(ValueError, "approval_required"):
+            await channel.rpc("events/subscribe", params)
+        token = channel.describe()["proposal_token"]
+        await channel.rpc("events/subscribe", {"name": channel.name, "delivery": {
+            "mode": "webhook", "url": channel.sub.url,
+            "secret": "whsec_" + base64.b64encode(channel.sub.key).decode()}})
+        channel.approve(params["delivery"]["url"], token)
+        await channel.rpc("events/subscribe", params)
+        self.assertEqual(channel.sub.url, params["delivery"]["url"])
+
     async def test_rejection_expiry_and_queued_rotation_cannot_replace_a_withdrawal(self):
         for channel in self.channels:
             url = channel.sub.url

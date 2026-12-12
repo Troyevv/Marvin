@@ -73,15 +73,15 @@ class SubscriptionFile:
         staged.unlink(missing_ok=True)
         staged.with_name(staged.name + ".details").unlink(missing_ok=True)
 
+    def commit_consent(self, staged):
+        staged.with_name(staged.name + ".consent").replace(self.consent_path)
+
     def commit(self, staged):
         # Older installed versions read the primary file unchanged. Publish the
         # optional receipt first; only replacing the primary makes it current.
         fingerprint = hashlib.sha256(staged.read_bytes()).hexdigest()
         current = self.path.with_name(self.path.name + ".receipt-" + fingerprint)
         staged.with_name(staged.name + ".details").replace(current)
-        consent = staged.with_name(staged.name + ".consent")
-        if consent.exists():
-            consent.replace(self.consent_path)
         staged.replace(self.path)
         try:
             self.clean_details(keep=current)
@@ -114,6 +114,8 @@ class SubscriptionFile:
             atomic_write(staged, raw)
             atomic_write(staged.with_name(staged.name + ".details"), encode(details))
             if target is None:
+                if consent:
+                    self.commit_consent(staged)
                 self.commit(staged)
         finally:
             if target is None:

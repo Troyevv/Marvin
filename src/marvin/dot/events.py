@@ -16,7 +16,7 @@ import time
 from collections import deque
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -31,6 +31,8 @@ from .subscription import SubscriptionFile
 registration_attempt = ContextVar("dot_registration_attempt", default=None)
 
 DEFAULT_TTL_MS = 30 * 86400 * 1000
+UTC_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+UTC_LIMIT = (datetime.max.replace(tzinfo=UTC) - UTC_EPOCH).days * 86400 + 86400
 NAME = "marvin.request.created"
 DEFINITION = {
     "name": NAME,
@@ -507,18 +509,23 @@ class EventSubscription:
                 raise ValueError("invalid_argument")
             duration = DEFAULT_TTL_MS if ttl is None else ttl
             # Reject an unrepresentable UTC instant before consent or disk writes.
-            if duration >= 253402300800000:
+            if duration >= UTC_LIMIT * 1000:
                 raise ValueError("invalid_argument")
             duration /= 1000
-            if time.time() + duration >= 253402300800:
+            if time.time() + duration >= UTC_LIMIT:
                 raise ValueError("invalid_argument")
             offer_indefinite = ttl is None and self.permanent(self.permission)
             self.trace("subscription.lifetime", "indefinite" if ttl is None else
                        "default" if "ttlMs" not in params else "finite")
             # A late panel decision is usable only for the exact proposal.
-            binding = (url, hashlib.sha256(key).digest(), ttl, epoch)
+            grant_id = self.authority(self.permission)
+            binding = (url, hashlib.sha256(key).digest(), ttl, epoch, grant_id)
             decided = (self.phase == "approved" and self.proposal_binding == binding
                        and time.monotonic() < self.proposal_until)
+            if self.sub and self.sub.grant_id != grant_id:
+                self.reset()
+                self.approval_reason = "grant_changed"
+                decided = False
             same_receiver = self.sub and self.sub.url == url and not self.sub.expired
             key_changed = same_receiver and not hmac.compare_digest(self.sub.key, key)
             needs_term = offer_indefinite and (not self.sub or self.sub.expires is not None)
@@ -556,13 +563,13 @@ class EventSubscription:
                 self.approved_indefinite is True if approved_now else self.sub is not None and self.sub.expires is None
             )
             expires = None if indefinite else time.time() + duration
-            if expires is not None and expires >= 253402300800:
+            if expires is not None and expires >= UTC_LIMIT:
                 raise ValueError("invalid_argument")
-            deadline = None if indefinite else datetime.fromtimestamp(expires, UTC).isoformat()
+            deadline = None if indefinite else (UTC_EPOCH + timedelta(seconds=expires)).isoformat()
             sid = self.receiver_id(url)
-            sub = Subscription(sid, url, key, epoch, expires, grant_id=self.authority(self.permission))
+            sub = Subscription(sid, url, key, epoch, expires, grant_id=grant_id)
             old = self.sub
-            if (
+            verify = (
                 not old
                 or (indefinite and old.expires is not None)
                 or old.key != key
@@ -570,7 +577,8 @@ class EventSubscription:
                 or old.epoch != epoch
                 or old.expired
                 or self.verified_until <= time.monotonic()
-            ):
+            )
+            if verify:
                 challenge = secrets.token_urlsafe(32)
                 challenge_deadline = time.monotonic() + 8
                 verification_finished = threading.Event()
@@ -643,7 +651,6 @@ class EventSubscription:
                     self.trace("challenge.rejected")
                     raise ValueError("challenge_failed")
                 self.trace("challenge.verified")
-                self.verified_until = time.monotonic() + 600
             self.check(self.permission, epoch)
             if self.approved_url != url:
                 raise ValueError("permission_denied")
@@ -695,10 +702,13 @@ class EventSubscription:
                     self.cancel_pending("recipient_changed" if old.url != url else "expired")
                 if self.authority(self.permission) != sub.grant_id:
                     raise ValueError("permission_denied")
-                self.file.commit(staged)
                 if consent:
+                    # The verified decision stays visible and revocable even if the
+                    # separate technical registration cannot be published.
+                    self.file.commit_consent(staged)
                     self.consent = consent
                     self.trace("consent.saved")
+                self.file.commit(staged)
             except ValueError:
                 finish_interrupted_verification()
                 raise
@@ -708,17 +718,21 @@ class EventSubscription:
                 raise ValueError("storage_unavailable") from None
             finally:
                 self.file.discard(staged)
+            if verify:
+                self.verified_until = time.monotonic() + 600
             if continuous:
                 # Delivery workers retain this lease object. Rotate its credentials
                 # together only after the verified durable replacement is current.
                 vars(old).update(vars(sub))
             else:
                 self.sub = sub
-            self.approved_indefinite = None
+            # An unchanged refresh must not consume a pending proposal for
+            # another address or a new signing key.
+            if approved_now:
+                self.approved_indefinite = self.proposal_binding = None
             self.schedule_expiry()
             self.phase = "registered"
             self.service.record("subscribed", sid)
-            self.proposal_binding = None
             self.trace("subscription.refreshed" if continuous else "subscription.saved", deadline or "indefinite")
             return {
                 "id": sid,
