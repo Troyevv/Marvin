@@ -125,8 +125,11 @@ class Core:
             access.revoke_policy(owner)
 
 
-@contextmanager
-def locked_profile(profile: Path):
+# Private candidates and preserved originals must never be bootstrapped as Core.
+RECOVERY_PREFIX = ".marvin-recovery-"
+
+
+def profile_path(profile: Path):
     if os.geteuid() == 0:
         raise PermissionError("Запуск от root запрещён")
     profile = profile.absolute()
@@ -141,7 +144,14 @@ def locked_profile(profile: Path):
         if (not stat.S_ISDIR(info.st_mode) or info.st_uid not in (0, os.geteuid())
                 or (info.st_mode & 0o022 and not info.st_mode & stat.S_ISVTX)):
             raise PermissionError("Недоверенный родительский каталог профиля")
-    profile.mkdir(mode=0o700, exist_ok=True)
+    return profile
+
+
+@contextmanager
+def locked_profile(profile: Path, *, create=True):
+    profile = profile_path(profile)
+    if create:
+        profile.mkdir(mode=0o700, exist_ok=True)
     fd = os.open(profile, os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         info = os.fstat(fd)
@@ -225,9 +235,11 @@ def server_policy(path: Path):
 
 
 @contextmanager
-def open_core(profile: Path):
-    with locked_profile(profile) as (profile, fd):
-        fresh = not any(profile.iterdir())
+def open_core(profile: Path, *, create=True):
+    if profile.absolute().name.startswith(RECOVERY_PREFIX):
+        raise PermissionError("Запуск из рабочего каталога восстановления запрещён")
+    with locked_profile(profile, create=create) as (profile, fd):
+        fresh = create and not any(profile.iterdir())
         database = profile / "core.sqlite"
         policy = profile / "access-policy.json"
         if fresh:
