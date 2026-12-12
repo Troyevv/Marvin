@@ -22,7 +22,7 @@ UI_TESTS = {"test_dot_ui", "test_dot_companion", "test_overlay_geometry",
 DOMAIN_TESTS = {
     "server": set(),  # Discovered in tests/server against the separate Linux wheel.
     "edgpt": {"test_edgpt", "test_edgpt_queries", "test_game_projections", "test_edgpt_cockpit",
-              "test_edgpt_session_events", "test_flight_state", "test_flight_host", "test_flight_input",
+              "test_edgpt_session_events", "test_edgpt_stations", "test_flight_state", "test_flight_host", "test_flight_input",
               "test_flight_hotkey_settings"},
     "system": {"test_system_diagnostics", "test_system_files", "test_system_lifecycle", "test_system_scan_cost",
                "test_file_analytics", "test_native_file_snapshot", "test_native_directory_scan",
@@ -53,6 +53,15 @@ def document(name, protected=()):
         return False
     return (p.suffix.lower() in DOCUMENT_MEDIA | {".md"}
             or (p.parts[:2] == ("docs", "design") and p.suffix.lower() in DESIGN_EXPORTS))
+
+def consumers_of(domains):
+    selected = domains.copy()
+    while True:
+        consumers = selected.union(*(CONSUMERS[d] for d in selected))
+        if selected == consumers:
+            break
+        selected = consumers
+    return selected
 
 def plan(paths, protected=()):
     full = not paths
@@ -88,7 +97,8 @@ def plan(paths, protected=()):
                 domains.add(domain)
                 wire |= path.stem in {"tools", "events", "subscriptions", "transport"}
                 cockpit |= domain == "edgpt" and (
-                    path.stem in {"live", "live_cards", "tracking", "player_labels", "page_views", "flight_state"}
+                    path.stem in {"live", "live_cards", "tracking", "player_labels", "page_views", "flight_state",
+                                  "galaxy", "guidance", "stations", "spansh"}
                     or "locales" in path.parts
                 )
                 if (path.stem in {"contracts", "descriptor", "file_scope", "app_server", "proxy",
@@ -124,12 +134,7 @@ def plan(paths, protected=()):
         full = True
     if full or packaging:
         domains.update(DOMAINS)
-    selected = domains.copy()
-    while True:
-        consumers = selected.union(*(CONSUMERS[d] for d in selected))
-        if selected == consumers:
-            break
-        selected = consumers
+    selected = consumers_of(domains)
     if shared_ui or full:
         visuals.update(UI_DOMAINS)
         visuals.add("shared")
@@ -139,7 +144,7 @@ def plan(paths, protected=()):
                 wire=wire or full or packaging, cockpit=cockpit or "edgpt" in visuals,
                 server="server" in selected, system="system" in domains, package=full or packaging, domains=sorted(selected))
 
-def changed(base, head):
+def changed(base, head, changes=None):
     # Comparing base tree to the tested merge tree excludes base-only changes.
     # No rename detection: moving a file includes both the old and new names.
     raw = subprocess.check_output(["git", "diff", "--raw", "--no-renames", "-z", base, head, "--"])
@@ -148,6 +153,8 @@ def changed(base, head):
     for entry, filename in zip(fields[::2], fields[1::2], strict=True):
         name = os.fsdecode(filename)
         paths.append(name)
+        if changes is not None:
+            changes[name] = entry.split()[-1].decode('ascii')
         old_mode, new_mode = entry.lstrip(b":").split()[:2]
         if {old_mode, new_mode} - {b"000000", b"100644"}:
             protected.add(name)
@@ -214,8 +221,27 @@ def check_documents(paths, revision):
 if __name__ == "__main__":
     base = os.environ.get("BASE_SHA")
     revision = os.environ.get("DIFF_HEAD") or "HEAD"
-    paths, protected = changed(base, revision) if base else ([], set())
-    result = plan(paths, protected)
+    changes = {}
+    paths, protected = changed(base, revision, changes) if base else ([], set())
+    if os.getenv("PR_SHADOW_FILE") and os.getenv("GITHUB_EVENT_NAME") == "pull_request":
+        from concurrent.futures import ThreadPoolExecutor
+        import shadow
+
+        revision = os.environ["GITHUB_SHA"]
+        parents = subprocess.check_output(["git", "show", "-s", "--format=%H %P", "HEAD"],
+                                          text=True).split()
+        # Only the existing plan and clients below are exported to workflow conditions.
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            candidate = pool.submit(shadow.assess, base, revision, changes, protected)
+            result = plan(paths, protected)
+            impact = candidate.result()
+            if parents != [revision, base, os.environ["PR_SHADOW_HEAD"]]:
+                # A stale event base cannot justify a narrower profile.
+                impact["reasons"].append("unverified-merge-parents")
+            report = shadow.compare(base, revision, changes, protected, result, impact)
+            Path(os.environ["PR_SHADOW_FILE"]).write_text(json.dumps(report), encoding="utf8")
+    else:
+        result = plan(paths, protected)
     if os.getenv("LEGACY_REVISION", "").lower() == "true":
         result["updater"] = Path("packaging/windows-update-test.ps1").is_file()
         result["server"] = Path("packaging/server/pyproject.toml").is_file()

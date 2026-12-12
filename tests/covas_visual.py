@@ -19,6 +19,38 @@ from PySide6.QtTest import QSignalSpy, QTest
 from PySide6.QtWidgets import QApplication
 
 
+class SearchFixture(QObject):
+    changed = Signal()
+
+    def __init__(self, panel):
+        super().__init__(panel)
+        self.panel = panel
+        self.data = {"access":"command","phase":"done","filters":{"trader":"raw"}, "page":{
+            "origin":"Sol", "ship":"Anaconda","ship_pad":"L","required_pad":"L","source":"Spansh",
+            "provider":"ready","total":5,"items":[
+                dict(name=name, system=system, market_id=str(i+1), system_address=str(i+20),
+                     port_type="Ocellus" if i in (0,3) else "Coriolis", services=["repair","refuel","material_trader"],
+                     eligibility="eligible" if i<3 else "unverified", reasons=[] if i<3 else ["check_date"],
+                     source_time="2026-12-12T04:42:00Z", trader_time="2026-12-12T04:42:00Z",
+                     trader="raw", pads={"L":6}, distance_ly=ly, arrival_ls=ls, freshness="recent" if i<3 else "stale")
+                for i,(name,system,ly,ls) in enumerate([
+                    ("Broglie Terminal","61 Cygni",11.4,24.1), ("Bresnik Port","82 Eridani",19.7,94.9),
+                    ("Hooper Relay","Delta Pavonis",19.9,195.8), ("Horowitz Hub","LTT 3572",20.2,390.3),
+                    ("Gell-Mann Station","LHS 3836",22.2,276.3)])]}}
+
+    state = Property("QVariantMap", lambda s:s.data, notify=changed)
+
+    @Slot("QVariantMap", bool, str)
+    def search(self, filters, external, cursor):
+        self.data["filters"]=filters
+        self.panel.actions.append(("stations",filters,external))
+        self.changed.emit()
+
+    @Slot(int,str)
+    def act(self, index, action):
+        self.panel.actions.append((index,action))
+
+
 class FlightFixture(QObject):
     preferencesChanged = Signal()
     flightChanged = Signal()
@@ -31,9 +63,11 @@ class FlightFixture(QObject):
         self.ui = {"mode": "command", "section": "navigation", "selected_node": "sirius", "zoom": 1.0, "route_scroll": 0.0}
         self.view = fixture_state()
         self.actions = []
+        self.station_panel = SearchFixture(self)
         self.windows = {}
         self.active_hotkey = "Ctrl+F10"
 
+    stations = Property(QObject, lambda self: self.station_panel, constant=True)
     preferences = Property("QVariantMap", lambda self: self.prefs, notify=preferencesChanged)
     flightView = Property("QVariantMap", lambda self: self.view, notify=flightChanged)
     flightUi = Property("QVariantMap", lambda self: self.ui, notify=flightUiChanged)
@@ -256,6 +290,49 @@ def capture(profile, output):
     QTest.keyClick(command, Qt.Key_Right)
     assert panel.ui["selected_node"] == "procyon"
     snap(command, "node-selected")
+    click(command, "flightTab_encyclopedia")
+    snap(command, "stations")
+    assert item(command, "stationName0").property("text") == "Broglie Terminal"
+    assert "ОПОРЕ" in item(command,"stationCriterion0").property("text")
+    for action, hint in (("Guide","К сопровождению"), ("Copy","Копировать систему"), ("Compare","Сравнить с выбранной")):
+        button = item(command, "station" + action + "Icon0")
+        assert button.property("hint") == hint and button.property("hoverEnabled")
+    click(command, "stationSort_arrival_ls")
+    assert "ЗВЕЗДЕ" in item(command,"stationCriterion0").property("text")
+    click(command, "stationSort_distance_ly")
+    click(command, "copySystem")
+    assert panel.actions[-1] == (0, "system")
+    click(command, "stationGuide")
+    click(command, "confirmStation")
+    assert panel.actions[-1] == (0, "guide")
+    panel.selectFlightSection("navigation")
+    panel.selectFlightSection("encyclopedia")
+    command.setProperty("availableWidth", 914)
+    command.setProperty("availableHeight", 600)
+    snap(command, "stations-minimum")
+    for name in ("flightTab_encyclopedia","stationGuide","stationName0","stationFilters","copyStation"):
+        node = item(command, name)
+        bounds = node.mapRectToScene(node.boundingRect())
+        assert node.isVisible() and bounds.right() <= 914 and bounds.bottom() <= 600, (name,bounds)
+    click(command, "stationFilters")
+    snap(command, "stations-filters")
+    click(command, "applyFilters")
+    assert panel.actions[-1][0] == "stations", panel.actions[-1]
+    click(command, "preset_encoded")
+    assert panel.actions[-1][1]["trader"] == "encoded"
+    panel.station_panel.data["page"]["items"][0].update(
+        name="Technical Research and Industrial Logistics Orbital " * 2,
+        system="Synuefe Synthetic Long Name AB-C d123-45", reasons=["check_date"],
+        eligibility="unverified", freshness="stale")
+    panel.station_panel.changed.emit()
+    snap(command, "stations-stale")
+    assert not item(command, "stationGuide").isEnabled()
+    panel.station_panel.data["page"].update(items=[],total=0,provider="timeout",source="Journal")
+    panel.station_panel.changed.emit()
+    snap(command,"stations-timeout")
+    command.setProperty("availableWidth",1651)
+    command.setProperty("availableHeight",886)
+    QTest.qWait(100)
     click(command, "flightTab_missions")
     assert panel.ui["section"] == "missions"
     snap(command, "missions-handoff")
@@ -333,6 +410,35 @@ def capture(profile, output):
     QTest.qWait(30)
     QTest.keyClick(command, Qt.Key_Escape)
     assert panel.actions[-1] == "cancel_command", (panel.actions, command.isActive(), messages)
+    from marvin.ui.flight_state import FlightState
+    before = panel.view
+    target = dict(target_id="fixture", system="Epsilon Eridani", name="Example Terminal",
+                  system_address="42", market_id="51", clipboard="copied")
+    for status in ("awaiting_route", "en_route", "docked"):
+        flight = fixture_state()
+        if status != "en_route":
+            flight.update(route=None, primary=None)
+        else:
+            flight["primary"]["semantic_key"] = "navigation/test"
+            flight["route"]["destination_address"] = "42"
+        flight["guidance"] = dict(target=target,status=status)
+        presentation = FlightState()
+        presentation.accept(flight, now=100)
+        panel.view = presentation.view(now=101)
+        panel.flightChanged.emit()
+        if status == "awaiting_route":
+            panel.view["guide_confirmation"] = True
+            panel.flightChanged.emit()
+            panel.selectFlightSection("navigation")
+            snap(command, "station-confirmed")
+        for width in (557, 320):
+            hud.setProperty("availableWidth", width)
+            snap(hud, f"station-{status}-{width}")
+            assert "Example Terminal" in item(hud,"flightHudTitle").property("text")
+            assert not item(hud,"flightHudHero").property("truncated")
+        hud.hide()
+    panel.view = before
+    panel.flightChanged.emit()
     # HUD-A: real card builders, the same inputs as the approved comparisons.
     from marvin.edgpt.live_cards import activity_card, mission_card
     material = activity_card(dict(section="inventory", action="MaterialCollected",

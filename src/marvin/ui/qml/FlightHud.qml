@@ -77,7 +77,7 @@ Window {
             RowLayout {
                 Layout.fillWidth:true;spacing:7
                 Glyph { symbol:hud.route?"flag":hud.instrument.glyph || "info";color:hud.accent;Layout.preferredWidth:20;Layout.preferredHeight:20 }
-                Txt { text:hud.route ? hud.plan.destination || "Цель неизвестна" : hud.record.title || "";size:!hud.route && body.width<380 && text.length>28?17:22;strong:true;color:FlightTheme.paper;Layout.fillWidth:true;maximumLineCount:hud.route?2:3;elide:Text.ElideRight }
+                Txt { objectName:"flightHudTitle";text:hud.route ? (hud.plan.destination || "Цель неизвестна")+(hud.record.station_name?" · "+hud.record.station_name:"") : hud.record.title || "";size:!hud.route && body.width<380 && text.length>28?17:22;strong:true;color:FlightTheme.paper;Layout.fillWidth:true;maximumLineCount:hud.route?2:3;elide:Text.ElideRight }
                 Txt {
                     visible:hud.route && hud.plan.map_mode==="spatial"
                     text:body.width>=380?"ПРОЕКЦИЯ XYZ":"XYZ"
@@ -112,7 +112,7 @@ Window {
                 RowLayout {
                     id:nextRow;anchors.centerIn:parent;width:parent.width-24;spacing:7
                     Glyph { symbol:hud.arrived || hud.instrument.tone==="success"?"check-circle":"caret-right";color:hud.accent;Layout.preferredWidth:20;Layout.preferredHeight:20 }
-                    Txt { text:hud.gauge && hud.readings.length ? hud.instrument.state+" · "+hud.readings[0].value : hud.arrived?"Маршрут завершён":hud.route && hud.plan.next_system?"Далее · "+hud.plan.next_system:hud.instrument.state || hud.record.detail || ""
+                    Txt { objectName:"flightHudStatus";text:hud.gauge && hud.readings.length ? hud.instrument.state+" · "+hud.readings[0].value : hud.arrived?(hud.record.station_name?"Вы в системе · выберите станцию в игре":"Маршрут завершён"):hud.route && hud.plan.next_system?"Далее · "+hud.plan.next_system:hud.instrument.state || hud.record.detail || ""
                         size:16;strong:true;color:hud.arrived?FlightTheme.good:FlightTheme.bright;Layout.fillWidth:true;maximumLineCount:2;elide:Text.ElideRight }
                 }
             }

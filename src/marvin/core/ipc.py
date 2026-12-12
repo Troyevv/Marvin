@@ -121,6 +121,27 @@ class CodexConnection(RetryComponent):
     route: CodexRoute
 
 
+class StationSearch(RetryComponent):
+    op: Literal["edgpt_station_search"]
+    action: Literal["start", "read", "cancel", "access", "status", "guide", "release", "clipboard"]
+    search_revision: Id | None = None
+    target_id: Id | None = None
+    system_address: str | None = Field(None, pattern=r"^[1-9][0-9]{0,19}$")
+    market_id: str | None = Field(None, pattern=r"^[1-9][0-9]{0,19}$")
+    copied: bool = False
+    intent: Id
+    access: Literal["off", "command", "mcp"] = "off"
+    external: bool = False
+    origin: str | None = Field(None, min_length=1, max_length=96, pattern=r"^[^\x00-\x1f]+$")
+    services: list[Annotated[str, Field(max_length=32)]] = Field(default_factory=list, max_length=10)
+    trader: Literal["raw", "manufactured", "encoded"] | None = None
+    pad: Literal["auto", "S", "M", "L"] = "auto"
+    max_ly: float | None = Field(None, ge=0, le=100000, allow_inf_nan=False)
+    max_ls: float | None = Field(None, ge=0, le=1e9, allow_inf_nan=False)
+    sort: Literal["distance_ly", "arrival_ls"] = "distance_ly"
+    cursor: str | None = Field(None, max_length=180)
+
+
 class CockpitRead(RetryComponent):
     op: Literal["edgpt_cockpit"]
     after: Annotated[int, Field(ge=-1, le=2**63 - 1)] = -1
@@ -330,6 +351,7 @@ Command = Annotated[
     | CodexSetup
     | CodexConnection
     | CodexSelection
+    | StationSearch
     | CockpitRead
     | LifecycleInventory
     | LifecycleRequest
