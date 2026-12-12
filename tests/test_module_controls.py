@@ -134,24 +134,33 @@ def check():
                     if found is not None:
                         return found
 
-            assert "Alpha" in visible_text(section) and "Beta" in visible_text(section)
+            def expect_events(*names):
+                # Filtering is debounced and the inspection reply is delivered asynchronously.
+                deadline = time.monotonic() + 2
+                while True:
+                    rows = [text for text in visible_text(section) if text in ("Alpha", "Beta")]
+                    if rows == list(names):
+                        return
+                    if time.monotonic() >= deadline:
+                        raise AssertionError((
+                            names, rows, visual_item(w, "levelFilter").property("currentIndex"),
+                            visual_item(w, "filter-events").property("text"),
+                        ))
+                    QTest.qWait(15)
+
+            expect_events("Alpha", "Beta")
             click(w, "levelFilter")
             QTest.qWait(70)
             click(w, "levelFilter-option-1")
-            QTest.qWait(60)
-            assert "Alpha" in visible_text(section) and "Beta" not in visible_text(
-                section
-            )
+            expect_events("Alpha")
             visual_item(w, "levelFilter").forceActiveFocus()
             QTest.keyClick(w, Qt.Key.Key_Home)
-            QTest.qWait(90)
+            expect_events("Alpha", "Beta")
             click(w, "filter-events")
             QTest.keyClick(w, Qt.Key.Key_B)
             QTest.keyClick(w, Qt.Key.Key_E)
-            QTest.qWait(270)
-            assert "Beta" in visible_text(section) and "Alpha" not in visible_text(
-                section
-            )
+            assert visual_item(w, "filter-events").property("text").lower() == "be"
+            expect_events("Beta")
             disks = [
                 dict(
                     path="C:/",
