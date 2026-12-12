@@ -1,4 +1,5 @@
 """Manual QA only. Compare independent copies of the same installed Windows tree."""
+import asyncio
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
@@ -9,7 +10,9 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+import uuid
 
 import psutil
 
@@ -131,12 +134,39 @@ def controls(method, root):
         lock.Close()
 
 
-def sample(method, source, target):
+async def measure(method, source, target, listening):
+    """Keep thread placement constant. Vary only the idle production IPC listener."""
+    from marvin.core import ipc
+    from marvin.updates import transaction as tx
+
+    async def reject(_):
+        raise ValueError("No commands in the isolated copy benchmark")
+
+    def operation():
+        start = time.perf_counter()
+        if method == "size":
+            tx.size(source)
+        else:
+            copy(method, source, target)
+        return round(time.perf_counter() - start, 3)
+
+    if not listening:
+        return await asyncio.to_thread(operation)
+    with tempfile.TemporaryDirectory(dir=target.parent) as profile:
+        server = ipc.Server(Path(profile), reject)
+        await asyncio.to_thread(server.start)
+        try:
+            return await asyncio.to_thread(operation)
+        finally:
+            await server.close()
+
+
+def sample(method, source, target, listening=False):
     # Fresh worker for each copy. Sample its process tree, including robocopy.
     start = time.perf_counter()
     python = source / "python" / "python.exe" if os.name == "nt" else sys.executable
     result = target.parent / "duration"
-    child = subprocess.Popen([python, "-I", __file__, method, source, target, result])
+    child = subprocess.Popen([python, "-I", __file__, method, source, target, result, str(int(listening))])
     worker = psutil.Process(child.pid)
     peak, usage = 0, {}
     while child.poll() is None:
@@ -165,6 +195,52 @@ def sample(method, source, target):
                 write_mib=round(write / 2**20, 1))
 
 
+def qt_wait_probe(record):
+    """Compare equal idle intervals. Count long pauses in a second Python thread."""
+    from PySide6.QtCore import QCoreApplication
+    from PySide6.QtNetwork import QLocalServer
+
+    app = QCoreApplication.instance() or QCoreApplication([])
+    server = QLocalServer()
+    server.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
+    if not server.listen("qa-" + uuid.uuid4().hex):
+        raise RuntimeError("Could not start disposable Qt listener")
+    try:
+        for mode in ("sleep", "qt"):
+            gaps = []
+            ready = threading.Event()
+            stop = threading.Event()
+
+            def observe():
+                start = time.perf_counter()
+                ready.set()
+                while not stop.is_set():
+                    time.sleep(.005)
+                    now = time.perf_counter()
+                    gaps.append(now - start)
+                    start = now
+
+            thread = threading.Thread(target=observe)
+            thread.start()
+            try:
+                ready.wait()
+                for _ in range(12):
+                    if mode == "qt":
+                        server.waitForNewConnection(150)
+                        if server.hasPendingConnections():
+                            raise RuntimeError("Unexpected client in idle probe")
+                    else:
+                        time.sleep(.15)
+                    time.sleep(.01)
+            finally:
+                stop.set()
+                thread.join()
+            record(wait=mode, ticks=len(gaps), max_ms=round(1000 * max(gaps), 1),
+                   gaps_over_100ms=sum(gap > .1 for gap in gaps))
+    finally:
+        server.close()
+
+
 def benchmark():
     import ctypes
     import win32api
@@ -190,6 +266,7 @@ def benchmark():
     record(files=len(files), folders=len(folders), processors=os.cpu_count(),
            filesystem=win32api.GetVolumeInformation(tx.CURRENT.anchor)[-1],
            bytes=sum((tx.CURRENT / name).stat().st_size for name in files))
+    qt_wait_probe(record)
     failures = []
     for method in methods:
         try:
@@ -198,18 +275,21 @@ def benchmark():
         except Exception as exc:
             record(method=method, control_error=type(exc).__name__, winerror=getattr(exc, "winerror", None))
             failures.append(exc)
-    # Rotate order so every method runs first, second and third once.
+    # Balanced method order. Reverse each pair on alternate rounds.
     for i in range(len(methods)):
-        for method in methods[i:] + methods[:i]:
-            try:
-                with tempfile.TemporaryDirectory(dir=tx.WORK) as temp:
-                    target = Path(temp) / "runner"
-                    metrics = sample(method, tx.CURRENT, target)
-                    differences = verify(tx.CURRENT, target, reference, folders)
-                    record(method=method, trial=i + 1, differences=differences, **metrics)
-            except Exception as exc:
-                record(method=method, trial=i + 1, error=type(exc).__name__, winerror=getattr(exc, "winerror", None))
-                failures.append(exc)
+        for method in methods[i:] + methods[:i] + ["size"]:
+            for listening in ((True, False) if i % 2 else (False, True)):
+                label = dict(method=method, trial=i + 1, listener=listening)
+                try:
+                    with tempfile.TemporaryDirectory(dir=tx.WORK) as temp:
+                        target = Path(temp) / "runner"
+                        metrics = sample(method, tx.CURRENT, target, listening)
+                        if method != "size":
+                            metrics["differences"] = verify(tx.CURRENT, target, reference, folders)
+                        record(**label, **metrics)
+                except Exception as exc:
+                    record(**label, error=type(exc).__name__, winerror=getattr(exc, "winerror", None))
+                    failures.append(exc)
     if failures:
         raise ExceptionGroup("Copy benchmark checks failed", failures)
 
@@ -218,6 +298,7 @@ if __name__ == "__main__":
     if len(sys.argv) == 1:
         benchmark()
     else:
-        start = time.perf_counter()
-        copy(sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3]))
-        Path(sys.argv[4]).write_text(str(round(time.perf_counter() - start, 3)))
+        from PySide6.QtCore import QCoreApplication
+        app = QCoreApplication([])
+        elapsed = asyncio.run(measure(sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3]), sys.argv[5] == "1"))
+        Path(sys.argv[4]).write_text(str(elapsed))
