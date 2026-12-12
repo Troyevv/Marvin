@@ -15,7 +15,7 @@ import time
 
 log = logging.getLogger(__name__)
 
-SECTIONS = ("navigation", "missions", "research", "port", "ship", "combat", "advice")
+SECTIONS = ("navigation", "missions", "research", "port", "ship", "combat", "advice", "encyclopedia")
 CATEGORY_SECTION = {
     "navigation": "navigation", "warnings": "navigation", "missions": "missions",
     "exploration": "research", "station": "port", "inventory": "ship",
@@ -62,6 +62,33 @@ def combine(old, card):
                                                      caption=f"СУММА · {count}"))
 
 
+GUIDE_NOTES = {
+    "awaiting_route": "Проложите маршрут к системе в игре",
+    "other_route": "Игровой маршрут ведёт в другую систему",
+    "en_route": "Система совпадает с игровым маршрутом",
+    "in_system": "Вы в системе · выберите станцию в игре",
+    "docked": "Стыковка подтверждена журналом",
+    "unavailable": "Нет подтверждения игровой сессии",
+}
+
+
+def station_card(guide):
+    target, status = guide["target"], guide["status"]
+    arrived = status == "docked"
+    hero = {"docked": "Стыковка", "in_system": "В системе", "other_route": "Другой путь",
+            "en_route": "В пути"}.get(status, "Цель выбрана")
+    note = GUIDE_NOTES.get(status, "")
+    if target["clipboard"] == "failed":
+        note = "Система не скопирована · " + note
+    elif target["clipboard"] == "copied" and status == "awaiting_route":
+        note = "Система скопирована · проложите маршрут в игре"
+    return dict(semantic_key="guide/" + target["target_id"] + "/" + status, category="navigation",
+                category_name="Цель", level=2, current=True, title=target["name"],
+                instrument=dict(kind="dock", glyph="flag", caption="СОПРОВОЖДЕНИЕ", value=hero,
+                                tone="success" if arrived else "normal", state=note,
+                                readings=[dict(label="Система", value=target["system"])]))
+
+
 class FlightState:
     def __init__(self):
         self.snapshot = {}
@@ -77,6 +104,8 @@ class FlightState:
         self.resumed = {}
         self.navigation_until = 0.0
         self.route_event = None
+        self.guide_until = 0
+        self.confirm_on_close = False
 
     @property
     def scope(self):
@@ -124,6 +153,37 @@ class FlightState:
         budget = duration if status in {"en_route", "arrived"} else duration * 7 / 5
         self.navigation_until = min(now + budget, stamp.timestamp() + 30)
 
+    def _guidance(self, snapshot, duration, now, reset):
+        previous = self.snapshot.get("guidance") or {}
+        current = snapshot.get("guidance") or {}
+        target = current.get("target")
+        if not target or not snapshot.get("active") or reset or not self.navigation_enabled:
+            self.guide_until = 0
+            self.confirm_on_close = False
+            return
+        if target["target_id"] != (previous.get("target") or {}).get("target_id"):
+            self.confirm_on_close = self.ui["mode"] == "command"
+            self.guide_until = 0 if self.confirm_on_close else now + duration
+        elif current["status"] != previous.get("status"):
+            self.guide_until = 0
+            if current["status"] in ("in_system", "docked") and previous.get("status") != "docked":
+                try:
+                    stamp = datetime.fromisoformat(current["observed_at"])
+                    if stamp.tzinfo and -2 <= now - stamp.timestamp() < 30:
+                        self.guide_until = min(now + duration, stamp.timestamp() + 30)
+                except (ValueError, TypeError, OverflowError, OSError):
+                    pass
+
+    def update_guidance(self, packet, duration):
+        updated = dict(self.snapshot, **packet)
+        self._guidance(updated, duration, time.time(), False)
+        self.snapshot = updated
+
+    def return_to_game(self, duration):
+        if self.confirm_on_close and self.navigation_enabled and self.connected:
+            self.guide_until = time.time() + duration
+        self.confirm_on_close = False
+
     def accept(self, snapshot, *, monotonic=None, duration=5, now=None, reset=False):
         if not isinstance(snapshot, dict) or snapshot.get("version") != 1:
             self.disconnect()
@@ -149,7 +209,12 @@ class FlightState:
         if (snapshot.get("route") or {}).get("geometry_revision") != (self.snapshot.get("route") or {}).get("geometry_revision"):
             self.ui["route_scroll"] = 0.0
         now = time.time() if now is None else now
+        if (incoming_scope == previous_scope and snapshot.get("context") == self.snapshot.get("context")
+                and snapshot.get("guidance_version", 0) < self.snapshot.get("guidance_version", 0)):
+            snapshot = dict(snapshot, guidance=self.snapshot["guidance"],
+                            guidance_version=self.snapshot["guidance_version"])
         self._navigation(snapshot, duration, now, reset)
+        self._guidance(snapshot, duration, now, reset)
         self.snapshot = snapshot
         self.connected = True
         self.last_received = time.monotonic() if monotonic is None else monotonic
@@ -161,6 +226,8 @@ class FlightState:
 
     def disconnect(self):
         self.connected = False
+        self.guide_until = 0
+        self.confirm_on_close = False
         self.navigation_until = 0
         self.transients.clear()
 
@@ -192,7 +259,8 @@ class FlightState:
         self.allowed = categories
         self.navigation_enabled = "navigation" in categories
         if not self.navigation_enabled:
-            self.navigation_until = 0
+            self.navigation_until = self.guide_until = 0
+            self.confirm_on_close = False
         if any(c.card["category"] not in categories for c in self.transients.values()):
             self.suppress("visibility")
 
@@ -259,6 +327,11 @@ class FlightState:
             if previous and previous.level < level:
                 log.debug("HUD suppressed priority %s", category)
                 continue
+            if (category == "station" and level >= 2 and now < self.guide_until
+                    and (self.snapshot.get("guidance") or {}).get("status") == "docked"
+                    and (card.get("source") or {}).get("source_time") == self.snapshot.get("location_time")):
+                # The station arrival is already the selected navigation event.
+                continue
             if context.get("local") and category in {"inventory", "missions", "station", "exploration"}:
                 self.navigation_until = 0
             # Risks remain time-bounded even without a frame. Ordinary facts
@@ -283,8 +356,26 @@ class FlightState:
         self._expire(now)
         candidates = list(self.transients.values()) if value["active"] else []
         primary = value.get("primary")
-        if primary and value["active"] and self.navigation_enabled and now < self.navigation_until:
-            candidates.append(Candidate(primary.get("semantic_key", "navigation"), 2, primary, until=self.navigation_until, selected=True))
+        guide = value.get("guidance") or {}
+        target, status = guide.get("target"), guide.get("status")
+        if target:
+            value["guide_note"] = GUIDE_NOTES.get(status, "")
+            value["guide_confirmation"] = self.confirm_on_close
+        if value["active"] and self.navigation_enabled:
+            route = value.get("route") or {}
+            matched = target and (status == "en_route" or (
+                status == "in_system" and route.get("status") == "arrived"
+                and route.get("destination_address") == target["system_address"]))
+            if primary and matched and (now < self.navigation_until or now < self.guide_until):
+                primary = dict(primary, station_name=target["name"])
+                candidates.append(Candidate(primary.get("semantic_key", "navigation"), 2, primary,
+                                            until=max(self.navigation_until, self.guide_until), selected=True))
+            elif target and now < self.guide_until:
+                card = station_card(guide)
+                candidates.append(Candidate(card["semantic_key"], 2, card, until=self.guide_until, selected=True))
+            elif primary and now < self.navigation_until:
+                candidates.append(Candidate(primary.get("semantic_key", "navigation"), 2, primary,
+                                            until=self.navigation_until, selected=True))
         winner = choose(candidates, now, self.winner)
         self.winner = winner.key if winner else ""
         value["primary"] = winner.card if winner else None

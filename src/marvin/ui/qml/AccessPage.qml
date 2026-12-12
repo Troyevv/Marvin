@@ -128,6 +128,14 @@ ColumnLayout {
             }
             GrantRow {
                 Layout.fillWidth: true
+                grantName: "edgpt_guidance"
+                description: (!permission.available ? "Модуль выключен. " :
+                              permission.scope === "always" && !permission.enabled ? "Доступ приостановлен. " : "") +
+                             "Для выбора и отмены цели через ChatGPT нужно также разрешить чтение игровых данных. " +
+                             "При выборе цели Marvin автоматически заменит содержимое буфера обмена названием системы."
+            }
+            GrantRow {
+                Layout.fillWidth: true
                 grantName: "edgpt_knowledge"
                 description: "Чтение и ведение заметок. Архивирование подтверждается отдельно."
             }

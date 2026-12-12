@@ -24,6 +24,28 @@ class PresentationTests(unittest.TestCase):
         return dict(id=identity, semantic_key=identity, category="warnings", scope="live/A", session="s1",
                     live=True, level=level, source={"source_time": datetime.now(UTC).isoformat()})
 
+    def test_station_confirmation_respects_hud_a_priorities_and_does_not_replay(self):
+        for duration in (3, 5, 10):
+            state = FlightState()
+            target = dict(name="Port", system="Sol", target_id="1", clipboard="copied")
+            data = snapshot(guidance=dict(status="awaiting_route", target=target))
+            data.update(route=None, primary=None)
+            state.accept(data, duration=duration, now=100)
+            self.assertEqual(state.view(100)["primary"]["title"], "Port")
+            state.accept(data, duration=duration, now=102)
+            self.assertIsNone(state.view(100+duration)["primary"])
+            state.accept(dict(data, guidance=dict(status="awaiting_route", target=dict(target,target_id="2"))),
+                         duration=duration, now=120)
+            risk = dict(self.event(level=0), source={"source_time":datetime.fromtimestamp(120, UTC).isoformat()})
+            state.admit([risk], duration=duration, now=120)
+            self.assertEqual(state.view(120)["primary"]["level"], 0)
+            self.assertIsNone(state.view(120+duration)["primary"])
+            state.restrict([])
+            state.accept(data, duration=duration, now=140, reset=True)
+            state.restrict(["navigation"])
+            state.accept(data, duration=duration, now=141)
+            self.assertIsNone(state.view(141)["primary"])
+
     def test_route_deadlines_replay_reroute_jump_and_arrival(self):
         state = self.state
         def put(at, **changes):

@@ -35,6 +35,7 @@ DESCRIPTOR = Manifest(
     event_kinds=(EventKind("edgpt.session", "games", "edgpt_game", ("entered", "cleared"), Facts),),
     permissions=(
         Permission("edgpt_read", "Чтение состояния источника EDGPT", "read"),
+        Permission("edgpt_guidance", "Управление целью EDGPT и замена буфера обмена названием системы", "write"),
         Permission("edgpt_game", "Чтение игровых данных и отчётов EDGPT", "read"),
         Permission(
             "edgpt_knowledge", "Чтение и ведение личного справочника EDGPT", "write"
