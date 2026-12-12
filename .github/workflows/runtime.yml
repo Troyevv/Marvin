@@ -38,6 +38,7 @@ jobs:
     outputs:
       plan: ${{ steps.plan.outputs.plan }}
       clients: ${{ steps.plan.outputs.clients }}
+      shadow: ${{ steps.shadow.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -65,6 +66,8 @@ jobs:
         run: python3 packaging/check-release-notes.py
       - id: plan
         env:
+          PR_SHADOW_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_SHADOW_FILE: ${{ github.event_name == 'pull_request' && format('{0}/shadow-plan.json', runner.temp) || '' }}
           LEGACY_REVISION: ${{ inputs.legacy_revision || false }}
           DIFF_HEAD: ${{ inputs.comparison_head }}
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || inputs.comparison_base }}
@@ -77,6 +80,15 @@ jobs:
           done
           python3 -m unittest discover -s "${{ inputs.revision && inputs.revision != github.sha && '.ci-harness/ci' || 'ci' }}" -v
           python3 "${{ inputs.revision && inputs.revision != github.sha && '.ci-harness/ci/pr_scope.py' || 'ci/pr_scope.py' }}"
+
+      - name: Preserve both plans before the product checks
+        id: shadow
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: PR-shadow-plan-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/shadow-plan.json
+          if-no-files-found: error
 
   server:
     needs: scope
@@ -621,6 +633,9 @@ jobs:
       cold_uv: ${{ inputs.cold_uv || false }}
 
   gate:
+    permissions:
+      contents: read
+      actions: read
     # A manual diff replay on a PR head must never supply the required check.
     name: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'PR gate' || 'Acceptance gate' }}
     if: always()
@@ -638,3 +653,24 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
           RELEASE_BUILD: ${{ inputs.revision != '' }}
         run: python3 ci/gate.py
+      - name: Load this scope's shadow plan
+        if: always() && github.event_name == 'pull_request' && needs.scope.result == 'success' && needs.scope.outputs.shadow != ''
+        uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.scope.outputs.shadow }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/shadow
+      - name: Compare the proposed exclusions with actual job results
+        if: always() && github.event_name == 'pull_request' && needs.scope.result == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTIVE_PLAN: ${{ needs.scope.outputs.plan }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: python3 ci/shadow_report.py "$RUNNER_TEMP/shadow/shadow-plan.json" "$RUNNER_TEMP/shadow-report.json"
+      - name: Save PR shadow evidence
+        if: always() && github.event_name == 'pull_request' && needs.scope.result == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: PR-shadow-report-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/shadow-report.json
+          if-no-files-found: error
