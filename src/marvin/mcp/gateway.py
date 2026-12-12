@@ -1,8 +1,8 @@
 """One catalogue and authorization boundary for every runtime tool."""
 
+import logging
 import asyncio
 import inspect
-import logging
 import time
 from collections import deque
 from contextlib import contextmanager
@@ -152,8 +152,9 @@ class Gateway(FastMCP):
         ]
 
     async def call_tool(self, name, arguments):
-        request_id = uuid4().hex
         phase = "primary"
+        reply = None
+        request_id = uuid4().hex
         tunnel = getattr(self.probe.window, "tunnel", None)
         tag = None
         if tunnel is not None:
@@ -206,7 +207,6 @@ class Gateway(FastMCP):
                         reply = await super().call_tool(name, arguments)
                 finally:
                     call_id.reset(token)
-                phase = "final"
                 permissions.verify(self.probe.check)
                 success = not getattr(reply, "isError", False)
                 if getattr(self, "dot", None) and grant.startswith("dot_"):
@@ -259,6 +259,8 @@ class Gateway(FastMCP):
             ):
                 await asyncio.to_thread(self.dot.record, "tool." + code, name)
             if code == "permission_denied" and grant == "system_file_metadata":
+                if reply is not None:
+                    phase = "final"
                 problem = _analysis_denial(cause, phase, self.probe.access.catalog)
                 logging.getLogger(__name__).info(
                     "file_analysis transport_id=%s phase=gateway_%s reason=%s",
