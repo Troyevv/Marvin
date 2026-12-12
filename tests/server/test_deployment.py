@@ -2,13 +2,16 @@
 
 import hashlib
 import io
+import os
 import subprocess
 import sys
 import tarfile
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import call, patch
 
 import pysqlite3 as sql
@@ -79,34 +82,6 @@ class DeploymentTests(unittest.TestCase):
         with patch.object(installer, "CURRENT", self.root / "absent"), patch.object(installer, "DATA", self.profile):
             with self.assertRaisesRegex(ValueError, "прежнюю установку"):
                 installer.install(None, None, self.work)
-
-    def test_switch_repeat_and_return_to_verified_code_keep_profile_and_key(self):
-        base = self.root / "opt"
-        current = base / "current"
-        units = self.root / "units"
-        base.mkdir()
-        units.mkdir()
-        self.enterContext(patch.multiple(installer, BASE=base, CURRENT=current, UNITS=units))
-        device = rotate(self.profile, self.route)
-        key = self.route.read_bytes()
-        with open_core(self.profile) as core:
-            core.set_policy("server_read", "always")
-        original = {p: p.read_bytes() for p in self.profile.iterdir()}
-        for index, version in enumerate(("a", "a", "b", "a")):
-            tree = self.work / str(index)
-            tree.mkdir()
-            tree.chmod(0o755)
-            for unit in (installer.SERVER, installer.TUNNEL):
-                (tree / unit).write_text(version)
-            installer.publish(tree, version * 64)
-            self.assertEqual(current.readlink(), Path(version * 64))
-            self.assertEqual((units / installer.SERVER).read_text(), version)
-            self.assertEqual(self.route.read_bytes(), key)
-            self.assertEqual({p: p.read_bytes() for p in self.profile.iterdir()}, original)
-        self.assertTrue((base / ("b" * 64)).is_dir())
-        with open_core(self.profile) as core:
-            self.assertEqual(core.device_id, device)
-            self.assertTrue(core.registry.access.permanent["server_read"].value)
 
     def test_unit_boundaries(self):
         for name, user in [(installer.SERVER, "marvin"), (installer.TUNNEL, "marvin-tunnel")]:
@@ -179,3 +154,189 @@ class DeploymentTests(unittest.TestCase):
         self.route.symlink_to(self.root / "control-plane")
         with self.assertRaises(OSError):
             installer.access_files(2**63)
+
+
+class PublicationTests(unittest.TestCase):
+    """Real archive and filesystem operations, no privileged host operations."""
+
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        uid = os.geteuid()
+        self.enterContext(patch.object(installer, "account", side_effect=lambda name, first:
+                                       SimpleNamespace(pw_uid=uid if name == "marvin" else uid + 1)))
+        self.query = self.enterContext(patch.object(installer, "query", return_value=""))
+        self.ctl = self.enterContext(patch.object(installer, "ctl"))
+        self.run = self.enterContext(patch.object(installer, "as_server", side_effect=self.local_command))
+        self.enterContext(redirect_stdout(io.StringIO()))
+        self.addCleanup(os.umask, os.umask(0o022))
+        self.a = self.bundle("a")
+        self.b = self.bundle("b")
+        self.layout(self.root)
+
+    def layout(self, root):
+        self.base, self.units = root / "opt", root / "units"
+        self.base.mkdir()
+        self.units.mkdir()
+        self.current, self.pending = self.base / "current", self.base / ".next"
+        self.data, self.config = root / "data", root / "config"
+        self.profile, self.route = self.data / "state", self.config / "marvin-route"
+        self.enterContext(patch.multiple(installer, BASE=self.base, CURRENT=self.current, UNITS=self.units,
+                                         PROFILE=self.profile, CONFIG=self.config, DATA=self.data, ROUTE=self.route,
+                                         CLIENT_SHA=hashlib.sha256(b"client").hexdigest()))
+        self.enterContext(patch.object(installer, "unit_paths", return_value=[self.units]))
+
+    def local_command(self, *args, **kwargs):
+        if args[0] == "-m":
+            subprocess.run([sys.executable, "-IB", *args], stdout=subprocess.DEVNULL, check=True)
+
+    def bundle(self, version, **changes):
+        path = self.root / (version + ".tar.gz")
+        package = "python/lib/python3.12/site-packages/marvin/server/"
+        files = {installer.SERVER: version + "-server", installer.TUNNEL: version + "-tunnel",
+                 "REVISION": version * 40 + "\n", "tunnel-client": "client", "uv.lock": "lock",
+                 "backup.py": "backup", "ready.py": "ready", "python/bin/python3.12": "python",
+                 package + "__main__.py": "server", package + "recovery.py": "recovery"}
+        files.update(changes)
+        with tarfile.open(path, "w:gz") as tar:
+            for name, value in files.items():
+                if value is None:
+                    continue
+                item = tarfile.TarInfo(name)
+                item.size = len(value)
+                item.mode = 0o755 if name in ("tunnel-client", "python/bin/python3.12") else 0o644
+                tar.addfile(item, io.BytesIO(value.encode()))
+        return path, installer.digest(path)
+
+    def install(self, bundle):
+        with tempfile.TemporaryDirectory(dir=self.base) as work:
+            installer.install(*bundle, Path(work))
+
+    def state(self):
+        return self.route.read_bytes(), {p: p.read_bytes() for p in self.profile.iterdir()}
+
+    def test_switch_repeat_and_return_to_verified_code_keep_profile_and_key(self):
+        self.install(self.a)
+        with open_core(self.profile) as core:
+            core.set_policy("server_read", "always")
+            device = core.device_id
+        original = self.state()
+        for bundle in (self.a, self.b, self.a):
+            self.install(bundle)
+            self.assertEqual(self.current.readlink(), Path(bundle[1]))
+            self.assertEqual(self.state(), original)
+        self.assertTrue((self.base / self.b[1]).is_dir())
+        with open_core(self.profile) as core:
+            self.assertEqual(core.device_id, device)
+            self.assertTrue(core.registry.access.permanent["server_read"].value)
+
+    def test_invalid_delivery_does_not_pause_either_service(self):
+        self.install(self.a)
+        self.ctl.reset_mock()
+        self.run.reset_mock()
+        original = self.state()
+        for bad in [(self.b[0], "0" * 64), self.bundle("c", **{"../escape": "x"}),
+                    self.bundle("d", **{installer.TUNNEL: None}),
+                    self.bundle("e", **{"ready.py": ""}), self.bundle("f", **{"tunnel-client": "wrong"})]:
+            with self.subTest(bad=bad), self.assertRaises((ValueError, OSError, tarfile.TarError)):
+                self.install(bad)
+        (self.current / "ready.py").write_text("local change")
+        with self.assertRaisesRegex(ValueError, "отличается"):
+            self.install(self.a)
+        self.ctl.assert_not_called()
+        self.run.assert_not_called()
+        self.assertEqual(self.state(), original)
+        self.assertEqual(self.current.readlink(), Path(self.a[1]))
+        self.assertFalse(self.pending.exists())
+
+    def interrupt(self, step):
+        pid = os.fork()
+        if pid == 0:
+            def stop_after(func):
+                def write(src, dst, *args, **kwargs):
+                    result = func(src, dst, *args, **kwargs)
+                    if Path(dst) == step:
+                        os._exit(81)
+                    return result
+                return write
+            try:
+                with patch.object(os, "symlink", stop_after(os.symlink)), \
+                     patch.object(os, "replace", stop_after(os.replace)), \
+                     patch.object(os, "rename", stop_after(os.rename)):
+                    self.install(self.b)
+            except BaseException:
+                os._exit(82)
+            os._exit(83)
+        self.assertEqual(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]), 81)
+
+    def test_crash_and_retry_every_publication_boundary(self):
+        for fresh in (True, False):
+            for step in ("release", ".next", installer.SERVER, installer.TUNNEL, "current"):
+                with self.subTest(first=fresh, step=step), tempfile.TemporaryDirectory() as root:
+                    self.layout(Path(root))
+                    target = {"release": self.base / self.b[1], ".next": self.pending, "current": self.current}
+                    self.check_interruption(fresh, target.get(step, self.units / step))
+
+    def check_interruption(self, fresh, step):
+        if not fresh:
+            self.install(self.a)
+        self.ctl.reset_mock()
+        self.interrupt(step)
+        original = self.state() if self.profile.exists() else None
+        with patch.object(installer, "pause_tunnel", return_value=(0, {}) if self.pending.exists() else None):
+            self.install(self.b)
+        self.assertFalse(os.path.lexists(self.pending))
+        self.assertEqual(self.current.readlink(), Path(self.b[1]))
+        for name in (installer.SERVER, installer.TUNNEL):
+            self.assertEqual((self.units / name).read_bytes(), (self.current / name).read_bytes())
+        if original:
+            self.assertEqual(self.state(), original)
+        if not fresh:
+            self.assertEqual((self.base / self.a[1] / installer.SERVER).read_text(), "a-server")
+        self.ctl.assert_called_with("enable", "--now", installer.SERVER)
+        self.assertNotIn(call("start", installer.TUNNEL), self.ctl.call_args_list)
+        self.assertNotIn(call("enable", installer.TUNNEL), self.ctl.call_args_list)
+
+    def test_no_repair_without_marker_even_if_unit_matches_candidate(self):
+        self.install(self.a)
+        self.ctl.reset_mock()
+        server = self.units / installer.SERVER
+        server.write_text("b-server")
+        with self.assertRaisesRegex(ValueError, "Неоднозначное"):
+            self.install(self.b)
+        self.assertEqual(server.read_text(), "b-server")
+        self.ctl.assert_not_called()
+
+    def test_reject_unknown_units_wrong_order_dropins_and_other_bundle(self):
+        self.install(self.a)
+        self.interrupt(self.units / installer.SERVER)
+        server, tunnel = self.units / installer.SERVER, self.units / installer.TUNNEL
+        self.ctl.reset_mock()
+        original = self.state()
+        with self.assertRaisesRegex(ValueError, "та же проверенная"):
+            self.install(self.a)
+        for left, right in (("custom", "a-tunnel"), ("b-server", "custom"), ("a-server", "b-tunnel")):
+            server.write_text(left)
+            tunnel.write_text(right)
+            with self.assertRaisesRegex(ValueError, "Неоднозначное"):
+                self.install(self.b)
+            self.assertEqual((server.read_text(), tunnel.read_text()), (left, right))
+        server.write_text("b-server")
+        tunnel.write_text("a-tunnel")
+        drop = self.units / (installer.TUNNEL + ".d") / "local.conf"
+        drop.parent.mkdir()
+        drop.write_text("[Service]\n")
+        with self.assertRaisesRegex(ValueError, "drop-in"):
+            self.install(self.b)
+        drop.unlink()
+        self.query.return_value = "/run/systemd/system/marvin-tunnel.service.d/local.conf"
+        with self.assertRaisesRegex(ValueError, "drop-in"):
+            self.install(self.b)
+        self.query.return_value = ""
+        server.unlink()
+        server.symlink_to(self.pending / installer.SERVER)
+        with self.assertRaisesRegex(ValueError, "тип"):
+            self.install(self.b)
+        self.assertTrue(server.is_symlink())
+        self.ctl.assert_not_called()
+        self.assertEqual(self.current.readlink(), Path(self.a[1]))
+        self.assertEqual(self.state(), original)

@@ -48,11 +48,22 @@ def unpack(bundle, expected, work):
     tree.mkdir()
     with tarfile.open(archive, "r:gz") as source:
         source.extractall(tree, filter="data")
+    validate(tree)
+    return tree
+
+
+def validate(tree):
+    server = "python/lib/python3.12/site-packages/marvin/server/"
+    for name in (SERVER, TUNNEL, "REVISION", "uv.lock", "python/bin/python3.12", "tunnel-client",
+                 "ready.py", "backup.py", server + "__main__.py", server + "recovery.py"):
+        path = tree / name
+        info = path.lstat()
+        require(stat.S_ISREG(info.st_mode) and info.st_size and info.st_nlink == 1
+                and path.resolve() == path and info.st_mode & 0o004, "Неверный файл поставки " + name)
+        if name in ("python/bin/python3.12", "tunnel-client"):
+            require(info.st_mode & 0o001, "Нет права запуска " + name)
     require(re.fullmatch("[a-f0-9]{40}\n", (tree / "REVISION").read_text()), "Нет Git SHA")
     require(digest(tree / "tunnel-client") == CLIENT_SHA, "Неверный tunnel-client")
-    for name in (SERVER, TUNNEL, "python/bin/python3.12", "ready.py", "backup.py"):
-        require((tree / name).is_file(), "Неполная поставка")
-    return tree
 
 
 def account(name, first):
@@ -91,14 +102,14 @@ def private(path, uid=0):
         return stream.read(4097), info.st_ctime_ns
 
 
-def as_server(*args):
-    subprocess.run(["runuser", "-u", "marvin", "--", PYTHON, "-IB", *args], check=True)
+def as_server(*args, python=PYTHON):
+    subprocess.run(["runuser", "-u", "marvin", "--", python, "-IB", *args], check=True)
 
 
-def provision(uid):
+def provision(uid, release):
     output = DATA / "initial-route"
     as_server("-m", "marvin.server.recovery", "--profile", PROFILE,
-              "--mode", "rotate", "--new-route-key", output)
+              "--mode", "rotate", "--new-route-key", output, python=release / "python/bin/python3.12")
     key, _ = private(output, uid)
     require(re.fullmatch(b"[0-9a-f]{64}", key), "Неверный локальный секрет")
     with os.fdopen(os.open(ROUTE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as stream:
@@ -140,53 +151,108 @@ def pause_tunnel():
     return None
 
 
-def publish(tree, expected):
+def stage(tree, expected):
     release = BASE / expected
-    if release.exists():
-        # A repeated install or rollback must use the same verified bytes.
-        subprocess.run(["diff", "-qr", "--no-dereference", tree, release], check=True)
+    if os.path.lexists(release):
+        # Also check a previously unpacked target before stopping either service.
+        directory(release, os.geteuid(), 0o755, False)
+        validate(release)
+        check = subprocess.run(["diff", "-qr", "--no-dereference", tree, release], stdout=subprocess.DEVNULL)
+        require(check.returncode == 0, "Сохранённая версия отличается от проверенной поставки")
     else:
         tree.rename(release)
-    directory(release, os.geteuid(), 0o755, False)
-    link = tree.parent / "current"
-    link.symlink_to(expected)
-    os.replace(link, CURRENT)
+    return release
+
+
+def unit_paths():
+    paths = subprocess.check_output(["systemd-analyze", "unit-paths"], text=True).splitlines()
+    return [Path(path) for path in paths]
+
+
+def unit_pair():
+    # The manager can still have the old view until daemon-reload.
+    roots = unit_paths()
+    pair = []
     for name in (SERVER, TUNNEL):
+        for root in roots:
+            require(root == UNITS or not os.path.lexists(root / name), "Другой источник unit " + name)
+            for folder in (name + ".d", "marvin-.service.d", "service.d"):
+                require(not any((root / folder).glob("*.conf")), "Найден drop-in для " + name)
+        path = UNITS / name
+        if not os.path.lexists(path):
+            pair.append(None)
+            continue
+        info = path.lstat()
+        require(info.st_mode == stat.S_IFREG | 0o644 and info.st_uid == os.geteuid()
+                and info.st_nlink == 1 and not query("-p", "DropInPaths", name),
+                "Проверьте владельца, тип, права и drop-in для " + name)
+        pair.append(path.read_bytes())
+    return pair
+
+
+def publish(release, pending, retry, before, after):
+    # Keep current as the reference for old units until BOTH replacements
+    # complete. The final rename consumes the only evidence of an unfinished run.
+    require(unit_pair() == before, "Unit-файлы изменились во время установки")
+    if not retry:
+        pending.symlink_to(release.name)
+    for name, old, new in zip((SERVER, TUNNEL), before, after, strict=True):
+        if old == new:
+            continue
         with tempfile.NamedTemporaryFile(dir=UNITS, delete=False) as unit:
-            unit.write((release / name).read_bytes())
+            unit.write(new)
         os.chmod(unit.name, 0o644)
         os.replace(unit.name, UNITS / name)
+    require(pending.is_symlink() and os.readlink(pending) == release.name, "Изменилась ссылка .next")
+    os.replace(pending, CURRENT)
 
 
 def install(bundle, expected, work):
     first = not os.path.lexists(CURRENT)
-    if first:
+    pending = BASE / ".next"
+    retry = os.path.lexists(pending)
+    if first and not retry:
         for path in (DATA, CONFIG, UNITS / SERVER, UNITS / TUNNEL):
             require(not os.path.lexists(path), f"Уже существует {path}. Проверьте прежнюю установку")
-    else:
-        require(CURRENT.is_symlink() and re.fullmatch("[0-9a-f]{64}", os.readlink(CURRENT)),
-                "Неизвестная установка")
-    resume = None if first else pause_tunnel()
     tree = unpack(bundle, expected, work)
-    server = account("marvin", first)
-    tunnel = account("marvin-tunnel", first)
-    require(server.pw_uid != tunnel.pw_uid, "Требуются разные UID")
-    directory(CONFIG, 0, 0o700, first)
-    directory(DATA, server.pw_uid, 0o700, first)
+    if retry:
+        require(pending.is_symlink() and os.readlink(pending) == expected
+                and pending.lstat().st_uid == os.geteuid() and pending.is_dir(),
+                "Незавершённая публикация. Нужна та же проверенная поставка и исправная ссылка .next")
+    names = (SERVER, TUNNEL)
+    previous = [None, None]
     if not first:
+        require(CURRENT.is_symlink() and CURRENT.lstat().st_uid == os.geteuid()
+                and re.fullmatch("[0-9a-f]{64}", os.readlink(CURRENT)),
+                "Неизвестная установка")
+        directory(BASE / os.readlink(CURRENT), os.geteuid(), 0o755, False)
+        previous = [(CURRENT / name).read_bytes() for name in names]
+    before = unit_pair()
+    after = [(tree / name).read_bytes() for name in names]
+    # Only a prefix of the ordered writes is possible, and only with .next.
+    require(before == previous or retry and before in ([after[0], previous[1]], after),
+            "Неоднозначное состояние unit-файлов. Сверьте current, .next и обе службы")
+    release = stage(tree, expected)
+    fresh = first and not retry
+    server = account("marvin", fresh)
+    tunnel = account("marvin-tunnel", fresh)
+    require(server.pw_uid != tunnel.pw_uid, "Требуются разные UID")
+    directory(CONFIG, os.geteuid(), 0o700, fresh)
+    directory(DATA, server.pw_uid, 0o700, fresh)
+    if fresh:
+        provision(server.pw_uid, release)
+    else:
         directory(PROFILE, server.pw_uid, 0o700, False)
-        require(re.fullmatch(b"[0-9a-f]{64}", private(ROUTE)[0]), "Проверьте секрет маршрута")
-        for name in (SERVER, TUNNEL):
-            require((UNITS / name).read_bytes() == (CURRENT / name).read_bytes()
-                    and not query("-p", "DropInPaths", name), "Изменён unit " + name)
-            if (tree / name).read_bytes() != (CURRENT / name).read_bytes():
-                resume = None
+        require(re.fullmatch(b"[0-9a-f]{64}", private(ROUTE, os.geteuid())[0]), "Проверьте секрет маршрута")
+    resume = None
+    if not first:
+        resume = pause_tunnel()
+        if retry or previous != after:
+            resume = None
         ctl("stop", SERVER)
         as_server(CURRENT / "backup.py", PROFILE)
-    publish(tree, expected)
+    publish(release, pending, retry, before, after)
     ctl("daemon-reload")
-    if first:
-        provision(server.pw_uid)
     activate(resume)
     print("Marvin Server готов. Git SHA", (CURRENT / "REVISION").read_text().strip())
 
