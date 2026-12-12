@@ -27,7 +27,7 @@ class FlightHostTests(unittest.TestCase):
             ]
             (root / "screens.json").write_text(json.dumps({"screens": screens}), encoding="utf-8")
             for profile in ("marvin", "covas"):
-                for scenario in ("compact", "navigation", "lifecycle", "hotkey_context", "geometry", "small_client", "answers"):
+                for scenario in ("compact", "hud_cards", "navigation", "lifecycle", "hotkey_context", "geometry", "small_client", "answers"):
                     with self.subTest(profile=profile, scenario=scenario):
                         directory = root / (profile + "-" + scenario)
                         directory.mkdir()
@@ -233,6 +233,73 @@ def exercise(scenario, profile, directory):
             assert desktop.restores == [(101, 202, 303)]
             feed(dict(value, active=False, revision="inactive", data_revision=2))
             no_flight_windows()
+
+        elif scenario == "hud_cards":
+            from test_edgpt_cockpit import Flight
+            from datetime import timedelta
+            clock = Flight()
+            try:
+                clock.setUp()
+                def deliver(*events):
+                    if events:
+                        clock.append(*events)
+                    result = clock.page(dashboard=False)
+                    panel.request = lambda op, fields, accept, **kw: accept(result)
+                    with patch("time.time", return_value=clock.clock.timestamp()):
+                        panel.gameplay.poll(clock.clock.timestamp())
+                        settle()
+                    return result
+
+                deliver(("NavRoute", {"Route": clock.route_stops()}))
+                assert hud.isVisible() and find(hud, "flightHudHero").property("text") == "7"
+                event = ("MaterialCollected", {"Name": "iron", "Count": 2})
+                page = deliver(("Materials", {"Raw": [], "Encoded": [], "Manufactured": []}), event)
+                key = page["cards"][0]["id"]
+                assert panel.flight.transients[key].shown is None
+                clock.clock += timedelta(seconds=6)
+                deliver()
+                assert hud.isVisible() and hud.isExposed()
+                assert find(hud, "flightHudHero").property("text") == "+2"
+                assert panel.flight.transients[key].shown == clock.clock.timestamp()
+                assert hud.property("readings").toVariant()[0]["value"] == "2 ед."
+                assert desktop.foreground_id == desktop.target.hwnd and not desktop.restores
+                desktop.foreground_id = 999
+                host.sync()
+                no_flight_windows()
+                desktop.foreground_id = 101
+                host.sync()
+                no_flight_windows()
+                assert not panel.flight.transients
+                for setting in ("gameplayQuiet", "dnd"):
+                    deliver(event)
+                    assert hud.isVisible()
+                    panel.prefs = panel.prefs.model_copy(update={setting: True})
+                    panel.preferencesChanged.emit()
+                    no_flight_windows()
+                    muted = deliver(event)
+                    panel.prefs = panel.prefs.model_copy(update={setting: False})
+                    panel.preferencesChanged.emit()
+                    panel.gameplay.enqueue(muted["cards"])
+                    host.update()
+                    no_flight_windows()
+                for mission, screen in enumerate(app.screens(), 11):
+                    desktop.move(screen=screen, area=QRect(screen.geometry().topLeft(), QSize(914, 600)))
+                    deliver(("MissionAccepted", {"MissionID": mission, "LocalisedName": "Доставка груза " * 6}),
+                            ("CargoDepot", {"MissionID": mission, "ItemsDelivered": 1, "TotalItemsToDeliver": 3}))
+                    assert hud.width() == 320
+                    assert find(hud, "flightHudHero").property("text") == "1 / 3"
+                    within(hud, desktop.target.area)
+                    deliver(("Bounty", {"Target": "cobra", "VictimFaction": "Raiders", "TotalReward": 200}))
+                    # An active P2 is not supplanted by a lower-priority P3.
+                    assert find(hud, "flightHudHero").property("text") == "1 / 3"
+                    clock.clock += timedelta(seconds=6)
+                    deliver(("Bounty", {"Target": "cobra", "VictimFaction": "Raiders", "TotalReward": 200}))
+                    assert find(hud, "flightHudHero").property("text") == "200"
+                    assert [r["value"] for r in hud.property("readings").toVariant()] == ["Cobra", "Raiders"]
+                    within(hud, desktop.target.area)
+                assert desktop.foreground_id == desktop.target.hwnd and not desktop.restores
+            finally:
+                clock.doCleanups()
 
         elif scenario == "navigation":
             feed(value)
