@@ -8,18 +8,31 @@ from uuid import uuid4
 
 from pydantic import ValidationError
 
-from marvin.core.catalog import CATALOG
 from .dependencies import observe_grant, observe_module
 from .policy import GrantPolicy as GrantPolicy, PolicyFiles
 
 Grant = str
-OWNERS = CATALOG.owners
-GRANTS = tuple(OWNERS)
-MODULES = tuple(name for name in CATALOG.modules if name != "core")
+
+
+def __getattr__(name):
+    # Compatibility for callers inspecting the default Windows catalog.
+    if name not in {"OWNERS", "GRANTS", "MODULES"}:
+        raise AttributeError(name)
+    from marvin.core.catalog import CATALOG
+
+    if name == "OWNERS":
+        return CATALOG.owners
+    if name == "GRANTS":
+        return tuple(CATALOG.owners)
+    return tuple(key for key in CATALOG.modules if key != "core")
 
 
 class LocalAccess:
-    def __init__(self, profile: Path | None = None, catalog=CATALOG):
+    def __init__(self, profile: Path | None = None, catalog=None):
+        if catalog is None:
+            from marvin.core.catalog import CATALOG
+
+            catalog = CATALOG
         self.session_id = uuid4().hex
         self.catalog = catalog
         self.policy_file = profile / "access-policy.json" if profile else None

@@ -9,10 +9,16 @@ from pathlib import Path
 
 import pysqlite3 as sql
 
-from .catalog import CATALOG
 from .models import Receipt, now
 
-SCHEMAS = CATALOG.schemas
+
+def __getattr__(name):
+    # Preserve the Windows SCHEMAS import without composing its providers on Linux.
+    if name == "SCHEMAS":
+        from .catalog import CATALOG
+
+        return CATALOG.schemas
+    raise AttributeError(name)
 
 
 def legacy_identity(db, name, actual, version):
@@ -54,17 +60,22 @@ def invalidate_restored_jobs(db):
 
 
 class Store:
-    def __init__(self, profile: Path, name: str, *, migration_backup=True):
+    def __init__(self, profile: Path, name: str, *, migration_backup=True, schemas=None):
         if sql.sqlite_version_info < (3, 51, 3):
             raise RuntimeError(
                 f"Требуется SQLite 3.51.3+; обнаружена {sql.sqlite_version}"
             )
+        if schemas is None:
+            from .catalog import CATALOG
+
+            schemas = CATALOG.schemas
+        self.schemas = schemas
+        ident, migrations = schemas[name]
         self.name = name
         self.path = profile / (name + ".sqlite")
         self.lock = threading.RLock()
         self.db = sql.connect(str(self.path), check_same_thread=False, timeout=3)
         self.db.row_factory = sql.Row
-        ident, migrations = SCHEMAS[name]
         try:
             version = self.db.execute("pragma user_version").fetchone()[0]
             actual = self.db.execute("pragma application_id").fetchone()[0]
@@ -125,7 +136,7 @@ class Store:
             with closing(
                 sql.connect(source.resolve().as_uri() + "?mode=ro", uri=True)
             ) as src:
-                ident, migrations = SCHEMAS[self.name]
+                ident, migrations = self.schemas[self.name]
                 version = src.execute("pragma user_version").fetchone()[0]
                 actual = src.execute("pragma application_id").fetchone()[0]
                 migrate_id = legacy_identity(src, self.name, actual, version)
@@ -133,7 +144,7 @@ class Store:
                     raise ValueError("Копия другой БД или неизвестной версии схемы")
                 snapshot(src, Path(tmp) / self.path.name)
             # Reuse the normal migration path on the staged copy.
-            with closing(Store(Path(tmp), self.name)) as staged:
+            with closing(Store(Path(tmp), self.name, schemas=self.schemas)) as staged:
                 stage = staged.db
                 if self.name == "core":
                     with stage:
