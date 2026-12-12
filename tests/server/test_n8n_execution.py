@@ -615,3 +615,28 @@ class RaceTests(Loopback):
         with self.assertRaisesRegex(CatalogueError, "workflow_publication_changed"):
             self.apply("enable", manifest=contract())
         self.assertEqual(len(self.peer.posts), 1)
+
+    def test_reconciling_one_of_two_lost_responses_does_not_release_the_other(self):
+        current = contract()
+        self.apply("create", manifest=current)
+        arrived = threading.Barrier(2)
+        self.peer.execute = lambda peer, body: arrived.wait(5)
+        with ThreadPoolExecutor(2) as workers:
+            calls = [workers.submit(self.run_echo) for _ in range(2)]
+            for call in calls:
+                with self.assertRaisesRegex(WorkflowError, "workflow_invalid_response") as failure:
+                    call.result(8)
+                self.assertTrue(failure.exception.unknown)
+        self.apply("disable")
+        first, second = self.calls.drain("echo", 1).unknown
+        for i, key in enumerate((first, second)):
+            self.completed[key] = dict(request_id=key, execution_id=str(i + 10), device_id=self.core.device_id,
+                                       workflow_id="echo", n8n_workflow_id="wf1", revision=1,
+                                       publication_fingerprint=current.publication_fingerprint, outcome="succeeded")
+        self.calls.reconcile("echo", first)
+        self.assertEqual(self.calls.drain("echo", 1).unknown, (second,))
+        with self.assertRaisesRegex(CatalogueError, "needs_review"):
+            self.apply("enable", manifest=current)
+        self.calls.reconcile("echo", second)
+        self.assertEqual(self.calls.drain("echo", 1).state, "drained")
+        self.assertEqual(len(self.peer.posts), 2)
