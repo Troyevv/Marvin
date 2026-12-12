@@ -8,9 +8,11 @@ import subprocess
 import tomllib
 from urllib.parse import unquote, urlsplit
 
-DOMAINS = {"edgpt", "system", "desktop", "dot", "codex"}
+UI_DOMAINS = {"edgpt", "system", "desktop", "dot", "codex"}
+DOMAINS = UI_DOMAINS | {"server"}
 # Consumers of data, events and provider contracts in the current monolith.
 CONSUMERS = {
+    "server": set(),
     "edgpt": {"dot"}, "system": {"dot"}, "desktop": {"codex", "dot"},
     "codex": {"dot", "desktop"}, "dot": {"codex"},
 }
@@ -18,6 +20,7 @@ UI_TESTS = {"test_dot_ui", "test_dot_companion", "test_overlay_geometry",
             "test_desktop_visual_geometry", "test_control_center", "test_startup_landing",
             "test_flight_host", "test_flight_input", "test_flight_hotkey_settings"}
 DOMAIN_TESTS = {
+    "server": set(),  # Discovered in tests/server against the separate Linux wheel.
     "edgpt": {"test_edgpt", "test_edgpt_queries", "test_game_projections", "test_edgpt_cockpit",
               "test_edgpt_session_events", "test_flight_state", "test_flight_host", "test_flight_input",
               "test_flight_hotkey_settings"},
@@ -104,8 +107,11 @@ def plan(paths, protected=()):
                     visuals.add(surface)
                 else:
                     shared_ui = True
-                    domains.update(DOMAINS)
+                    domains.update(UI_DOMAINS)
                 continue
+        if path.parent == PurePosixPath("tests/server") and path.match("test_*.py"):
+            domains.add("server")
+            continue
         if path.parent == PurePosixPath("tests") and path.suffix == ".py":
             owners = {d for d, files in DOMAIN_TESTS.items() if path.stem in files}
             if owners:
@@ -125,13 +131,13 @@ def plan(paths, protected=()):
             break
         selected = consumers
     if shared_ui or full:
-        visuals.update(DOMAINS)
+        visuals.update(UI_DOMAINS)
         visuals.add("shared")
     code = bool(domains) or full
     return dict(code=code, updater=updater or full or packaging, full=full or packaging, ui=bool(visuals), visuals=sorted(visuals),
                 frame=packaging or "shared" in visuals,
                 wire=wire or full or packaging, cockpit=cockpit or "edgpt" in visuals,
-                system="system" in domains, package=full or packaging, domains=sorted(selected))
+                server="server" in selected, system="system" in domains, package=full or packaging, domains=sorted(selected))
 
 def changed(base, head):
     # Comparing base tree to the tested merge tree excludes base-only changes.
@@ -212,6 +218,7 @@ if __name__ == "__main__":
     result = plan(paths, protected)
     if os.getenv("LEGACY_REVISION", "").lower() == "true":
         result["updater"] = Path("packaging/windows-update-test.ps1").is_file()
+        result["server"] = Path("packaging/server/pyproject.toml").is_file()
         # Features introduced after this released revision cannot be exercised on it.
         for key, workflow in (("cockpit", "edgpt-cockpit"), ("system", "system-diagnostics")):
             result[key] = Path(f".github/workflows/{workflow}.yml").is_file()
