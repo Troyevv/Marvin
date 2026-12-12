@@ -33,6 +33,11 @@ def drive(channel, access, profile, focus, shutdown, token, opened=None):
         def select(grant, choice):
             click(window, "grant-" + grant)
             QTest.qWait(90)
+            # The preceding edit triggers real status/history IPC. Finish that
+            # refresh before another policy write takes the shared access lock.
+            # The parent still enforces the original deadline for this stage.
+            while panel.pending:
+                QTest.qWait(10)
             click(window, f"grant-{grant}-option-{choice}")
             QTest.qWait(90)
 

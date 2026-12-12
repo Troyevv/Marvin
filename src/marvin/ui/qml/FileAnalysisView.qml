@@ -186,12 +186,12 @@ ColumnLayout {
         interval: (view.active || view.checking) && !view.query && view.tab !== 2 ? 600 : 5000; repeat: true
         running: view.shown && view.readable && !!view.selection && !!view.requestId
             && !["failed", "expired", "interrupted"].includes(view.result.state)
-            && (view.result.state !== "unverified" || view.checking)
+            && (view.result.state !== "unverified" || view.checking || !view.result.completed_at)
         onTriggered: if (!view.ticket) view.fetch("read")
     }
     Connections {
         target: panel
-        function onInspectionPulse() { if (view.shown && view.readable && !view.ticket && !view.requestId) refresh.restart() }
+        function onInspectionPulse() { if (view.shown && view.readable && !view.ticket && !view.requestId && !view.result.error) refresh.restart() }
         function onInspectionReady(id, data) {
             if (id === view.actionTicket) { view.actionTicket = ""; view.actionError = data.error ? Theme.error(data.error) : ""; return }
             if (id !== view.ticket || !view.readable || !view.shown) return

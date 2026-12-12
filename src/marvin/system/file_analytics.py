@@ -176,7 +176,7 @@ class FileAnalytics:
                     # Core may return an old idempotency key, including failures.
                     # It must never acquire the data of a later successful job.
                     job = self.jobs.provider_request(KIND, identifier)
-                    if job["state"] not in {"queued", "running"} or identifier in self.requests:
+                    if job["state"] != "queued" or identifier in self.requests:
                         return
                     self.pending[identifier] = request
                     snapshot = self._find(request)
@@ -211,6 +211,9 @@ class FileAnalytics:
             snapshot.local_requested = snapshot.local_requested or request["local"]
             if not request["local"]:
                 snapshot.requested_epoch = request["epoch"]
+        if identifier != snapshot.owner and identifier not in snapshot.requests:
+            record("attach", "reused", job=identifier, snapshot=snapshot.identifier,
+                   origin="panel" if request["local"] else request["origin"], selection=snapshot.selection)
         self.requests[identifier] = snapshot.identifier
         snapshot.requests.add(identifier)
         snapshot.accessed = time.monotonic()
@@ -274,7 +277,7 @@ class FileAnalytics:
             with suppress(Exception):
                 status = snapshot.native.status()
         target = None
-        if status and status["state"] == "failed":
+        if status and status["state"] == "failed" and phase == "worker":
             # Only a failed directory enumeration sets the node error. Never
             # guess a child path or attribute a worker exception to the root.
             with suppress(Exception):
@@ -351,9 +354,14 @@ class FileAnalytics:
                 if len(self.snapshots) >= self.RETAINED or sum(s.native.status()["memory_bytes"] for s in self.snapshots.values()) > self.TARGET_BYTES // 2:
                     self._drop(old, "eviction")
             retained = sum(s.native.status()["memory_bytes"] for s in self.snapshots.values())
-            if len(self.snapshots) >= self.RETAINED:
-                raise ValueError("resource_limit")
-            budget = self.activity.budget(retained, self.TARGET_BYTES)
+            try:
+                if len(self.snapshots) >= self.RETAINED:
+                    raise ValueError("resource_limit")
+                budget = self.activity.budget(retained, self.TARGET_BYTES)
+            except ValueError as exc:
+                record("open", failure_code(exc), job=identifier, selection=request["selection"],
+                       origin="panel" if request["local"] else request["origin"], retained_bytes=retained)
+                raise
             from .snapshot_visibility import SnapshotVisibility
             factory = self.guard_factory or SnapshotVisibility
             native = None

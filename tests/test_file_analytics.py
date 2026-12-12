@@ -440,6 +440,44 @@ class FileAnalyticsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((report["state"], report["reason"]), ("failed", "source_unavailable"))
         self.assertFalse(report["summary"] or report["items"])
 
+    async def test_worker_error_is_local_and_precedes_cancel(self):
+        class BrokenRoot(FakeSnapshot):
+            def status(self):
+                return super().status() | dict(state="failed", error=5, active_workers=0)
+
+            def summary(self):
+                return {"error": 5}
+
+        self.next_types.append(BrokenRoot)
+        identifier = await self.analysis.submit(".", "broken-root", self.selection)
+        with self.assertLogs("marvin.system", level="INFO") as captured:
+            await self.run_one()
+        log = captured.output[0]
+        for marker in ('"error":5', '"target":"root"', '"phase":"enumerate"', identifier):
+            self.assertIn(marker, log)
+        result = self.analysis.report(identifier)
+        self.assertEqual((result["state"], result["reason"]), ("failed", "source_unavailable"))
+        self.assertNotIn("error", result)
+        self.assertIsNone(result["summary"])
+
+    async def test_pending_names_delay_completion_without_failing_or_reopening(self):
+        self.next_types.append(RunningSnapshot)
+        identifier = await self.analysis.submit(".", "backlog", self.selection)
+        await self.jobs.start()
+        await self.wait(lambda: identifier in self.analysis.requests)
+        snapshot = self.snapshot(identifier)
+        snapshot.guard.visibility, snapshot.guard.reason = "unverified", "namespace_pending"
+        snapshot.native.state = "completed"
+        self.analysis.changed.set()
+        await self.wait(lambda: snapshot.completed is not None)
+        self.assertEqual(self.job(identifier)["state"], "running")
+        self.assertIsNone(self.analysis.report(identifier)["summary"])
+        snapshot.guard.visibility, snapshot.guard.reason = "verified", None
+        self.analysis.changed.set()
+        await self.wait(lambda: self.job(identifier)["state"] == "succeeded")
+        self.assertTrue(self.analysis.report(identifier)["items"])
+        self.assertEqual(len(self.native), 1)
+
     async def test_failed_key_never_attaches_to_a_new_snapshot(self):
         with patch.object(self.analysis, "native_factory", side_effect=OSError("private")):
             failed = await self.analysis.submit(".", "failed", self.selection)

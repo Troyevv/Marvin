@@ -1,8 +1,9 @@
 from dataclasses import replace
 from pathlib import Path
+import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from marvin.system.file_scope import FileScope
 from marvin.system import snapshot_visibility as visibility
@@ -56,6 +57,7 @@ class SnapshotVisibilityTests(unittest.TestCase):
         self.security, self.attributes, self.data = Signal(), Signal(), Signal()
         self.names = Names()
         self.enterContext(patch.object(visibility, "_Signal", side_effect=[self.security, self.attributes, self.data]))
+        self.native_names = visibility._Names
         self.enterContext(patch.object(visibility, "_Names", return_value=self.names))
         self.known = {".", "folder", "folder\\one.bin", "two.bin"}
         self.hidden = []
@@ -179,16 +181,30 @@ class SnapshotVisibilityTests(unittest.TestCase):
         self.capture.return_value = self.binding
         self.assertIsNone(self.guard.begin())
 
-    def test_watch_gap_is_latched_before_close(self):
-        with patch.object(self.names, "poll", side_effect=OSError("snapshot_watch_gap")):
+    def drain(self, size):
+        # Exercise the actual bounded drain on every OS. Only the kernel
+        # completion queue is synthetic and permanently signalled.
+        names = self.native_names.__new__(self.native_names)
+        names.watch = Mock()
+        event = Mock(WAIT_TIMEOUT=258, WAIT_OBJECT_0=0)
+        event.WaitForSingleObject.return_value = 0
+        files = Mock()
+        files.GetOverlappedResult.return_value = size
+        files.FILE_NOTIFY_INFORMATION.return_value = [(1, "private-name")]
+        with patch.dict(sys.modules, win32event=event, win32file=files), patch.object(self.guard, "names", names):
             self.assertEqual(self.guard.check()["reason"], "evidence_unavailable")
+        return names.watch.arm.call_count
+
+    def test_watch_gap_is_latched_before_close(self):
+        self.assertEqual(self.drain(0), 0)
         self.guard.close()
         self.assertEqual(self.guard.failure["cause"], "watch_gap")
+        self.assertEqual(self.guard.failure["api"], "GetOverlappedResult")
 
     def test_watch_batch_budget_is_distinct_from_gap_and_pending(self):
-        with patch.object(self.names, "poll", side_effect=OSError("snapshot_watch_budget")):
-            self.assertEqual(self.guard.check()["reason"], "evidence_unavailable")
+        self.assertEqual(self.drain(64), visibility._MAX_PAGES)
         self.assertEqual(self.guard.failure["cause"], "watch_budget")
+        self.assertNotIn("private-name", str(self.guard.failure))
 
     def test_binding_failure_only_captures_numeric_error(self):
         error = OSError("private-secret")

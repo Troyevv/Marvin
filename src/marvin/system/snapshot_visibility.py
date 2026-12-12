@@ -155,15 +155,19 @@ class _Names:
                 raise gap
             # pywin32 materializes independent names before this native buffer is
             # rearmed. Every completed page is examined, never silently discarded.
-            records = win32file.FILE_NOTIFY_INFORMATION(self.watch.buffer, size)
+            try:
+                records = win32file.FILE_NOTIFY_INFORMATION(self.watch.buffer, size)
+            except (TypeError, ValueError, RuntimeError) as exc:
+                raise ValueError("snapshot_invalid_notice") from exc
             self.watch.arm()
             if not records:
                 raise ValueError("snapshot_invalid_notice")
             if len(result) + len(records) > _MAX_NOTICES:
                 raise OSError("snapshot_watch_budget")
             result.extend(records)
-        if win32event.WaitForSingleObject(self.watch.overlapped.hEvent, 0) != win32event.WAIT_TIMEOUT:
-            raise OSError("snapshot_watch_budget")
+        status = win32event.WaitForSingleObject(self.watch.overlapped.hEvent, 0)
+        if status != win32event.WAIT_TIMEOUT:
+            raise OSError("snapshot_watch_budget" if status == win32event.WAIT_OBJECT_0 else "snapshot_watch_wait")
         return result
 
     def close(self):
