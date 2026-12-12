@@ -176,7 +176,8 @@ class PolicyTests(unittest.TestCase):
             events = core.registry.core.run(lambda db: [event for event, in db.execute(
                 "SELECT event FROM audit WHERE object_id='server_read' ORDER BY id")])
             self.assertEqual(events, ["grant.disabled", "policy.session", "grant.enabled",
-                                      "policy.always", "policy.denied", "grant.disabled"])
+                                      "policy.pending", "policy.always", "policy.pending",
+                                      "policy.denied", "grant.disabled"])
         with open_core(self.profile.parent / "other") as other:
             with self.assertRaisesRegex(ValueError, "policy_unavailable"):
                 core.set_policy("server_read", "always")

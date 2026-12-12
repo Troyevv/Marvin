@@ -20,26 +20,86 @@ from marvin.mcp.policy import GrantPolicy, PolicyFiles
 from .descriptor import CATALOG
 
 
+# One negative marker per affected grant. Only PolicyFiles can grant access.
+_PENDING = "server.policy.pending."
+
+
+def begin_change(db, grants, scope):
+    for grant in grants:
+        db.execute("INSERT OR REPLACE INTO local_preferences VALUES (?, ?)", (_PENDING + grant, scope))
+        audit(db, "policy.pending", grant)
+
+
+def finish_change(db, grants, event, targets):
+    for grant in grants:
+        db.execute("DELETE FROM local_preferences WHERE name=?", (_PENDING + grant,))
+    for target in targets:
+        audit(db, event, target)
+
+
 @dataclass(frozen=True)
 class Core:
     device_id: str
     instance_id: str
     registry: Registry
     _journal: PermissionJournal
+    _profile_fd: int
+
+    def _recover_policy(self):
+        # Before restore_policy, also discard an interrupted new approval.
+        store = self.registry.core
+        pending = store.run(lambda db: {
+            key.removeprefix(_PENDING) for key, in db.execute(
+                "SELECT name FROM local_preferences WHERE name GLOB ?", (_PENDING + "*",))
+        })
+        if not pending:
+            return
+        access = self.registry.access
+        if not pending <= access.catalog.owners.keys():
+            raise ValueError("Неизвестное право в незавершённом решении")
+        self._remove_permanent(pending)
+        store.run(finish_change, pending, "policy.recovered", pending)
+
+    def _remove_permanent(self, grants):
+        access = self.registry.access
+        keep = {g for g, flag in access.permanent.items() if flag.value and g not in grants}
+        access.write_policy(keep)
+        os.fsync(self._profile_fd)
+
+    def _prepare_change(self, changing, scope):
+        # Commit intent in SQLite (WAL, synchronous=FULL) before file replacement.
+        if changing:
+            try:
+                self.registry.core.run(begin_change, changing, scope)
+            except sql.Error:
+                # If only SQLite is unavailable, still persist removals.
+                if scope != "always":
+                    self._remove_permanent(changing)
+                raise
 
     @contextmanager
-    def _policy_change(self):
-        # One local decision and its journal snapshot, before another request
-        # can observe a newly enabled grant. LocalAccess uses a reentrant lock.
-        access = self.registry.access
+    def _policy_change(self, grants, scope, target):
+        access, store = self.registry.access, self.registry.core
         with access.lock:
             if access.policy_problem:
                 raise ValueError("policy_unavailable")
+            changing = {g for g in grants if bool(access.permanent[g].value) != (scope == "always")}
             try:
                 try:
+                    self._prepare_change(changing, scope)
                     yield access
+                    # atomic_write fsyncs the file. Make its rename durable too,
+                    # including a retry after an earlier directory sync failure.
+                    os.fsync(self._profile_fd)
+                    store.run(finish_change, grants, "policy." + scope, (target,))
+                except OSError:
+                    # A failed fsync can follow a successful in-memory change.
+                    for grant in grants:
+                        access.set_grant(grant, False)
+                        if grant in changing:
+                            access.permanent[grant].value = False
+                    raise
                 finally:
-                    # A failed disk revoke still disarms the grant in memory.
                     self._journal.record()
             except sql.Error:
                 access.configure(set())
@@ -47,17 +107,17 @@ class Core:
                 raise
 
     def set_policy(self, grant: str, scope: str):
-        with self._policy_change() as access:
+        if grant not in self.registry.access.catalog.owners or scope not in {"session", "always", "denied"}:
+            raise ValueError("invalid_policy")
+        with self._policy_change({grant}, scope, grant) as access:
             access.set_policy(grant, scope)
-            # A session-to-always change need not change the effective flag.
-            self.registry.core.run(audit, "policy." + scope, grant)
 
     def revoke_policy(self, owner: str):
-        with self._policy_change() as access:
-            if owner not in access.catalog.modules:
-                raise ValueError("invalid_policy")
+        grants = {g for g, module in self.registry.access.catalog.owners.items() if module == owner}
+        if not grants:
+            raise ValueError("invalid_policy")
+        with self._policy_change(grants, "revoked", owner) as access:
             access.revoke_policy(owner)
-            self.registry.core.run(audit, "policy.revoked", owner)
 
 
 @contextmanager
@@ -93,7 +153,7 @@ def locked_profile(profile: Path):
             if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
                     or info.st_nlink != 1 or info.st_mode & 0o077):
                 raise PermissionError("Небезопасный файл профиля")
-        yield locked
+        yield locked, fd
     finally:
         os.close(fd)
 
@@ -144,7 +204,7 @@ def validate_policy(disk: PolicyFiles):
 
 @contextmanager
 def open_core(profile: Path):
-    with locked_profile(profile) as profile:
+    with locked_profile(profile) as (profile, fd):
         fresh = not any(profile.iterdir())
         database = profile / "core.sqlite"
         policy = profile / "access-policy.json"
@@ -172,11 +232,13 @@ def open_core(profile: Path):
             registry = Registry({"core": store}, EventBus(), access)
             journal = PermissionJournal(store, access)
             instance_id = str(uuid4())
+            core = Core(device_id, instance_id, registry, journal, fd)
+            core._recover_policy()
             access.restore_policy()
             journal.record()
             store.run(audit, "server.started", instance_id)
             try:
-                yield Core(device_id, instance_id, registry, journal)
+                yield core
             finally:
                 with access.lock:
                     access.configure(set())
