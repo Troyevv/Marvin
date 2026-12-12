@@ -27,7 +27,7 @@ class FlightHostTests(unittest.TestCase):
             ]
             (root / "screens.json").write_text(json.dumps({"screens": screens}), encoding="utf-8")
             for profile in ("marvin", "covas"):
-                for scenario in ("compact", "hud_cards", "navigation", "lifecycle", "hotkey_context", "geometry", "small_client", "answers"):
+                for scenario in ("compact", "hud_cards", "stations", "navigation", "lifecycle", "hotkey_context", "geometry", "small_client", "answers"):
                     with self.subTest(profile=profile, scenario=scenario):
                         directory = root / (profile + "-" + scenario)
                         directory.mkdir()
@@ -300,6 +300,165 @@ def exercise(scenario, profile, directory):
                 assert desktop.foreground_id == desktop.target.hwnd and not desktop.restores
             finally:
                 clock.doCleanups()
+
+        elif scenario == "stations":
+            from marvin.core.ipc import StationSearch
+            from test_edgpt_stations import BIG, Stations
+            import asyncio
+
+            sample = Stations()
+            with asyncio.Runner() as runner:
+                try:
+                    sample.setUp()
+                    def request(op, fields, callback=None, **kw):
+                        assert op == "edgpt_station_search" and kw["trusted"]
+                        cmd = StationSearch(op=op, panel_token="a"*64, **fields)
+                        reply = runner.run(sample.g.command(cmd))
+                        if cmd.action == "start":
+                            runner.run(asyncio.wait_for(sample.g.task, 2))
+                        if callback:
+                            callback(reply)
+                    panel.request = request
+                    sample.f.append(("Loadout", {"Ship":"python_nx","ShipID":73,"Modules":[]}))
+                    value = sample.f.page()["flight"]
+                    assert not value.get("route")
+                    feed(value)
+                    open_by_toggle()
+                    panel.selectFlightSection("encyclopedia")
+                    settle()
+                    QTest.qWait(240)
+                    assert panel.stations.phase == "done", (panel.stations.phase, messages[-4:])
+                    assert find(command, "stationHull").property("text") == "Python Mk II · M"
+                    assert not sample.calls
+                    click(command, "stationOrigin")
+                    settle()
+                    find(command, "manualSystem").setProperty("text","Sol")
+                    click(command, "applyOrigin")
+                    QTest.qWait(240)
+                    assert panel.stations.page["origin"] == "Sol"
+                    click(command, "copyStation")
+                    assert app.clipboard().text() == "Station 0"
+                    click(command, "stationGuide")
+                    settle()
+                    guide = sample.g.guidance
+                    assert guide.target is None and app.clipboard().text() == "Station 0"
+                    click(command, "confirmStation")
+                    settle()
+                    assert guide.target.market_id == str(BIG)
+                    assert runner.run(guide.get()).status == "awaiting_route"
+                    assert not sample.f.page()["flight"].get("route")
+                    assert panel.flight.ui["section"] == "navigation"
+                    assert "Система скопирована" in find(command,"stationGuideStatus").property("text")
+                    copied = app.clipboard().text()
+                    click(command, "flightCloseButton")
+                    settle()
+                    assert copied == "Star 0" and hud.isVisible(), (copied, hud.isVisible(), panel.flight.view()["primary"])
+                    assert find(hud, "flightHudTitle").property("text") == "Station 0"
+                    assert desktop.foreground_id == desktop.target.hwnd
+                    app.clipboard().setText("Keep this")
+
+                    def observe(*events):
+                        sample.f.append(*events)
+                        result = sample.f.page()
+                        guide.attach(result["flight"])
+                        with patch("time.time", return_value=sample.f.clock.timestamp()):
+                            feed(result["flight"])
+                            panel.gameplay.enqueue(result["cards"])
+                            host.update()
+                            settle()
+                            return panel.flight.view()
+
+                    sol = dict(StarSystem="Sol", SystemAddress=10477373803, StarPos=[0,0,0])
+                    dest = dict(StarSystem="Star 0", SystemAddress=100, StarPos=[1,0,0])
+                    other = dict(StarSystem="Other", SystemAddress=999, StarPos=[20,0,0])
+                    state = observe(("NavRoute", {"Route":[sol,other]}))
+                    assert state["guidance"]["status"] == "other_route"
+                    assert "Station 0" not in find(hud,"flightHudTitle").property("text")
+                    state = observe(("NavRoute", {"Route":[sol,other,dest]}))
+                    assert state["guidance"]["remaining_jumps"] == 2
+                    assert find(hud,"flightHudHero").property("text") == "2"
+                    assert "Station 0" in find(hud,"flightHudTitle").property("text")
+                    assert observe(("FSDJump", other))["guidance"]["remaining_jumps"] == 1
+                    assert observe(("FSDJump", dest))["guidance"]["status"] == "in_system"
+                    assert "Вы в системе" in find(hud,"flightHudStatus").property("text")
+                    dock = dict(dest, StationName="Station 0", StationType="Orbis")
+                    assert observe(("Docked", dict(dock, MarketID=BIG+1)))["guidance"]["status"] == "in_system"
+                    state = observe(("Undocked",{}), ("Docked", dict(dock, MarketID=BIG)))
+                    assert state["guidance"]["status"] == "docked"
+                    assert "Стыковка подтверждена" in find(hud,"flightHudStatus").property("text"), state["primary"]
+                    assert app.clipboard().text() == "Keep this"
+                    open_by_toggle()
+                    assert "Стыковка подтверждена" in find(command,"stationGuideStatus").property("text")
+                    panel.stations.release()
+                    assert guide.target is None
+                    # The same cockpit/panel path handles commands originating from MCP.
+                    panel.access.module("edgpt", True)
+                    panel.access.configure({"edgpt_game", "edgpt_guidance"})
+                    from marvin.edgpt.stations import StationFilter
+                    grant = panel.access.generation("edgpt_game")
+
+                    def search():
+                        page = runner.run(sample.g.search(StationFilter(trader="raw"), grant=grant))
+                        row = next(r for r in page.items if r.market_id == str(BIG+3))
+                        return page.revision, row.system_address, row.market_id
+
+                    def mcp_select(args):
+                        runner.run(guide.set(*args, grant=grant,
+                            check=lambda: panel.access.require("edgpt_guidance")))
+                        reply = sample.f.page()
+                        guide.attach(reply["flight"])
+                        return reply
+
+                    def poll(reply):
+                        def dispatch(op, fields, callback=None, **kw):
+                            if op == "edgpt_cockpit":
+                                callback(reply)
+                            else:
+                                request(op, fields, callback, **kw)
+                        panel.request = dispatch
+                        panel.gameplay.last = 0
+                        panel.gameplay.poll(sample.f.clock.timestamp())
+                        settle()
+                    # The route is already plotted in the game before the first MCP selection.
+                    star = dict(StarSystem="Star 3", SystemAddress=103, StarPos=[4,0,0])
+                    sample.f.append(("NavRoute", {"Route": [dest, star]}))
+                    route = sample.f.page()["flight"]["route"]
+                    args = search()
+                    clipboard = app.clipboard()
+                    user_copy = clipboard.setText
+                    with patch.object(clipboard, "setText", wraps=user_copy) as writes:
+                        reply = mcp_select(args)
+                        key = guide.target.target_id
+                        assert reply["flight"]["guidance"]["status"] == "en_route"
+                        pending = mcp_select(args)
+                        assert guide.target.target_id == key
+                        writes.assert_not_called()
+                        poll(deepcopy(reply))
+                        assert clipboard.text() == "Star 3" and guide.target.clipboard == "copied"
+                        writes.assert_called_once_with("Star 3")
+
+                        # A user copy must survive pending packet replays and duplicate requests.
+                        user_copy("Keep this")
+                        poll(pending)
+                        poll(reply)
+                        for selection in (args, search()):
+                            duplicate = mcp_select(selection)
+                            assert guide.target.target_id == key and guide.target.clipboard == "copied"
+                            assert duplicate["flight"]["route"] == route
+                            poll(duplicate)
+                        writes.assert_called_once_with("Star 3")
+                        assert clipboard.text() == "Keep this"
+                    panel.stations.release()
+                    assert guide.target is None
+                    reply = mcp_select(search())
+                    panel.access.configure({"edgpt_game"})
+                    panel.access.configure({"edgpt_game", "edgpt_guidance"})
+                    poll(reply)
+                    assert guide.target.clipboard == "failed" and app.clipboard().text() == "Keep this"
+                    feed(dict(value, context="other", scope="other"))
+                    assert not panel.stations.filters
+                finally:
+                    sample.doCleanups()
 
         elif scenario == "navigation":
             feed(value)

@@ -105,6 +105,7 @@ class FlightHost(QObject):
 
     def _hide(self, *, command=True):
         self.close_intent = None
+        self.state.confirm_on_close = False
         if self.native:
             self.native.cancel_context()
         self.hud.hide()
@@ -204,6 +205,8 @@ class FlightHost(QObject):
                         and (self.desktop is None or self.desktop.foreground() == int(self.command.winId())))
         if intent[3] and self.opened_from_game and self.desktop:
             self.desktop.restore(self.target, self.command)
+        if intent[3] and self.opened_from_game:
+            self.state.return_to_game(self.panel.prefs.gameplaySeconds)
         self.command.hide()
         self.opened_from_game = False
         self.state.ui["mode"] = "hud"
@@ -234,7 +237,7 @@ class FlightHost(QObject):
                 return
             if not self.desktop:
                 self.state.suppress("desktop")
-                self.state.navigation_until = 0
+                self.state.navigation_until = self.state.guide_until = 0
                 self._hide(command=self.opened_from_game)
                 return
             foreground = self.desktop.foreground()
@@ -279,14 +282,14 @@ class FlightHost(QObject):
             if not game or not self.state.view().get("active") or p.gameplayQuiet or p.dnd:
                 if not game:
                     self.state.suppress("foreground")
-                    self.state.navigation_until = 0
+                    self.state.navigation_until = self.state.guide_until = 0
                 self._hide()
                 return
             if self.command.isVisible():
                 self._hide()
             if self.target and game.identity != self.target.identity:
                 self.state.suppress("window")
-                self.state.navigation_until = 0
+                self.state.navigation_until = self.state.guide_until = 0
             self.target = game
             self.publish()
             if not self.last_view.get("primary"):

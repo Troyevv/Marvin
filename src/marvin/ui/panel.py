@@ -144,6 +144,8 @@ class RuntimePanel(QObject):
         self.last_briefing_notice = ""
         self.submitted_briefing_frames = set()
         self.flight = FlightState()
+        from .stations import StationPanel
+        self.station_panel = StationPanel(self)
         self.flight_host = None
         self.flight_hotkey_capturing = False
         self.flight_hotkey_capture_error = ""
@@ -465,6 +467,10 @@ class RuntimePanel(QObject):
                 edition = key.removeprefix("briefing-paint-")
                 self.submitted_briefing_frames.discard(edition)
                 self.briefingFrameFailed.emit(edition)
+                return
+            if key.startswith("station-"):
+                if callback:
+                    callback({"status": "unavailable"})
                 return
             if key.startswith("notebook-"):
                 self.notebookPage.emit(key.removeprefix("notebook-"), {"error":str(exc)})
@@ -1630,6 +1636,7 @@ class RuntimePanel(QObject):
 
     gameplayView = Property("QVariantMap", lambda s: s.gameplay.dashboard, notify=gameplayChanged)
     gameplayDetailSection = Property(int, lambda s: s.gameplay_detail_section, notify=gameplayChanged)
+    stations = Property(QObject, lambda s: s.station_panel, constant=True)
     flightView = Property("QVariantMap", lambda s: s.flight.view(), notify=flightChanged)
     flightUi = Property("QVariantMap", lambda s: s.flight.ui, notify=flightUiChanged)
     flightHotkeyActive = Property(str, lambda s: s.flight_host.active_hotkey if s.flight_host else "",
