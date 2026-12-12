@@ -17,12 +17,13 @@ $creds = [pscredential]::new("$env:COMPUTERNAME\$user",$secret)
 $sid = '*' + $account.SID.Value
 $image = Join-Path $env:RUNNER_TEMP ('lab-' + [guid]::NewGuid().ToString('N') + '.vhdx')
 try {
+    $mb = if ($env:LARGE -eq 'true') { 1536 } else { 512 }
     $diskpart = Join-Path $env:RUNNER_TEMP 'attach.txt'
-    @("create vdisk file=`"$image`" maximum=512 type=expandable",'attach vdisk') | Set-Content $diskpart -Encoding ascii
+    @("create vdisk file=`"$image`" maximum=$mb type=expandable",'attach vdisk') | Set-Content $diskpart -Encoding ascii
     & diskpart.exe /s $diskpart
     if ($LASTEXITCODE) { throw 'VHDX creation failed' }
     $disk = Get-DiskImage -ImagePath $image | Get-Disk
-    if (!$disk -or $disk.IsBoot -or $disk.IsSystem -or $disk.PartitionStyle -ne 'RAW' -or $disk.Size -ne 512MB) { throw 'Not our scratch disk' }
+    if (!$disk -or $disk.IsBoot -or $disk.IsSystem -or $disk.PartitionStyle -ne 'RAW' -or $disk.Size -ne ($mb * 1MB)) { throw 'Not our scratch disk' }
     Initialize-Disk -InputObject $disk -PartitionStyle GPT
     $part = New-Partition -DiskNumber $disk.Number -UseMaximumSize -AssignDriveLetter
     $vol = Format-Volume -Partition $part -FileSystem NTFS -NewFileSystemLabel 'Marvin analysis QA' -Confirm:$false
@@ -36,10 +37,10 @@ try {
     Start-Service seclogon
     $launcher = "$work/launch.ps1"
     @'
-param($python,$root,$mode,$trial)
+param($python,$root,$mode,$trial,$mb)
 $env:TEMP=$PSScriptRoot
 $env:TMP=$PSScriptRoot
-& $python -I -u "$PSScriptRoot/bench.py" $root $mode $trial *> "$PSScriptRoot/last.log"
+& $python -I -u "$PSScriptRoot/bench.py" $root $mode $trial $mb *> "$PSScriptRoot/last.log"
 exit $LASTEXITCODE
 '@ | Set-Content $launcher -Encoding utf8BOM
     function Invoke-Probe($mode,$trial) {
@@ -49,7 +50,7 @@ exit $LASTEXITCODE
             Copy-Item "$env:RUNNER_TEMP/build/Release/MarvinDirectoryScan.dll" "$work/src/marvin/system/MarvinDirectoryScan.dll" -Force
         }
         Write-Host "$mode $trial $(Get-Date -Format o)"
-        $p=Start-Process "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Credential $creds -LoadUserProfile -WorkingDirectory $work -PassThru -ArgumentList "-NoProfile -NonInteractive -File `"$launcher`" `"$Python`" $root $mode $trial"
+        $p=Start-Process "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Credential $creds -LoadUserProfile -WorkingDirectory $work -PassThru -ArgumentList "-NoProfile -NonInteractive -File `"$launcher`" `"$Python`" $root $mode $trial $mb"
         if (!$p.WaitForExit(300000)) { $p.Kill($true); throw 'Probe timeout' }
         Get-Content "$work/last.log"
         if ($p.ExitCode) { throw "$mode $trial failed" }

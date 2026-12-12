@@ -1,4 +1,4 @@
-// Isolated test harness. The combined WinDirStat program is subject to GPL-2.0-or-later.
+// Isolated test harness. The combined WinDirStat program is subject to GPL v2.
 // Fixture-only analytics shared by the reference and extracted reader.
 // No index: keep 20 rows per query and discard them after serialization.
 #pragma once

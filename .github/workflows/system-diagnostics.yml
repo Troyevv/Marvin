@@ -2,6 +2,10 @@ name: Isolated WinDirStat 2.2.2 trial
 on:
   workflow_dispatch:
     inputs:
+      large:
+        type: boolean
+        default: false
+        description: Eight times the fixture
       trace:
         type: boolean
         default: false
@@ -54,6 +58,7 @@ jobs:
         run: msbuild reference/windirstat.sln /p:Configuration=Release /p:Platform=x64 /p:ExternalCompilerOptions=/DPRODUCTION=1 /v:minimal
       - name: Compare on a disposable NTFS volume
         env:
+          LARGE: ${{ inputs.large }}
           TRACE: ${{ inputs.trace }}
         run: ./qa/wds/run.ps1
       - uses: actions/upload-artifact@v4

@@ -1,4 +1,4 @@
-// Isolated test harness. The combined WinDirStat program is subject to GPL-2.0-or-later.
+// Isolated test harness. The combined WinDirStat program is subject to GPL v2.
 // Only for the sealed, read-only synthetic lab disk. No production interface.
 #include "FileFind.h"
 #include "BlockingQueue.h"

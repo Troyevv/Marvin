@@ -47,7 +47,7 @@ inject('fclose(labOut);', '''
 ''')
 src.write_text(s,encoding='utf-8-sig')
 
-# GPL-2.0-or-later. Lab only. Do not distribute resulting binaries.
+# GPL v2. Lab only. Do not distribute resulting binaries.
 import shutil
 qa=Path(__file__).parent
 shutil.copyfile(qa/'answers.h',src.with_name('answers.h'))

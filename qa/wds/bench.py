@@ -24,6 +24,7 @@ assert base.name == 'permitted' and base.parent == Path(base.anchor)
 assert win32api.GetVolumeInformation(base.anchor)[0] == "Marvin analysis QA"
 root = base / "lab"
 mode, trial = sys.argv[2:4]
+scale={512:1,1536:8}[int(sys.argv[4])]
 clock = time.perf_counter
 cpu = time.process_time
 intervals = {}
@@ -52,9 +53,9 @@ def create():
         top.mkdir()
         dirs += 1
         # Broad directories plus deep chains, small directories and empty leaves.
-        for i in range(1024):
-            write(top, f'f{i}.bin', 2048 + i)
-        for g in range(128):
+        for i in range(1024*scale):
+            write(top, f'f{i}.bin', 2048 + i%1024)
+        for g in range(128*scale):
             parent = top / f'g{g}'
             for level in range(8):
                 parent.mkdir()
@@ -85,7 +86,7 @@ def reference():
     exe='ref.exe' if mode=='W' else 'extract.exe'
     target = here / 'wds.txt'
     target.unlink(missing_ok=True)
-    t=clock()
+    launch=tick()
     with subprocess.Popen([str(here/exe),str(root)],cwd=here) as p:
         try:
             p.wait(timeout=45)
@@ -98,7 +99,7 @@ def reference():
     hz,start,end,pub,nf,nd,size,alloc,ticks,opens,pages,sizes,attrs,closed=numbers[:14]
     intervals['scan']=[start,end]
     intervals['pub']=[start,pub]
-    out=dict(pid=p.pid,walk=(end-start)/hz,ready=(pub-start)/hz,cpu=ticks/1e7,
+    out=dict(launch_ready=(pub-launch)/hz,pid=p.pid,walk=(end-start)/hz,ready=(pub-start)/hz,cpu=ticks/1e7,
              files=nf,dirs=nd,logical=size,allocated=alloc,opens=opens,pages=pages,
              sizes=sizes,attrs=attrs,digest=numbers[-1],**m)
     for i,k in enumerate(kinds):
@@ -170,10 +171,10 @@ if mode=='create':
 else:
     truth=json.loads((here/'truth.json').read_text())
     result=reference() if mode in 'WP' else marvin()
-    result.update(mode=mode,trial=trial,intervals=intervals)
+    result.update(mode=mode,trial=trial,intervals=intervals,scale=scale)
     print(json.dumps(result),flush=True)
     assert [result[k] for k in ('files','dirs','logical','digest')]==truth,truth
-    assert result['allocated']==83361792 and result['children_bytes']==truth[2]
+    assert result['allocated']==83361792*scale and result['children_bytes']==truth[2]
     file=here/'data.jsonl'
     if file.exists():
         first=json.loads(file.read_text().splitlines()[0])
