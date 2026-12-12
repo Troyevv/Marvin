@@ -11,13 +11,14 @@ from uuid import UUID, uuid4
 
 import pysqlite3 as sql
 
-from marvin.core.modules import EventBus, Registry
+from marvin.core.modules import EventBus
 from marvin.core.schema import CORE_SCHEMA
 from marvin.core.storage import PermissionJournal, Store, audit, verified
 from marvin.mcp.access import LocalAccess
 from marvin.mcp.policy import GrantPolicy, PolicyFiles
 
 from .descriptor import CATALOG
+from .providers import ServerRegistry
 
 
 # One negative marker per affected grant. Only PolicyFiles can grant access.
@@ -41,7 +42,7 @@ def finish_change(db, grants, event, targets):
 class Core:
     device_id: str
     instance_id: str
-    registry: Registry
+    registry: ServerRegistry
     _journal: PermissionJournal
     _profile_fd: int
 
@@ -229,7 +230,7 @@ def open_core(profile: Path):
                     "INSERT INTO local_preferences VALUES ('server.device_id', ?)", (device_id,)
                 ))
                 store.verify()
-            registry = Registry({"core": store}, EventBus(), access)
+            registry = ServerRegistry({"core": store}, EventBus(), access, device_id)
             journal = PermissionJournal(store, access)
             instance_id = str(uuid4())
             core = Core(device_id, instance_id, registry, journal, fd)
