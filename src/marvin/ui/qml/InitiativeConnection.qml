@@ -113,7 +113,7 @@ ColumnLayout {
             onClicked: panel.dotAction("connect_initiative","",{})
         }
         EventApprovalButton {
-            objectName: "approveDotReceiver"
+            buttonName: "approveDotReceiver"
             visible: connection.stage === "approve"; glyph: "shield-check"; variant: "primary"; text: "Подтвердить адрес"
             approvalAction: "approve_initiative"; lease: connection.sub
         }
