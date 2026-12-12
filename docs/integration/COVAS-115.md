@@ -17,3 +17,20 @@
 | Движение | Сдвиг содержимого на 14 px при открытии, резкое скрытие, скачок масштаба | Боковое раскрытие COVAS и оптическое движение MARVIN, последовательное появление деталей, плавный масштаб, конечный кадр при отключении движения |
 
 Этап ограничен представлением и политикой показа. Сборщик, SQLite, проекции, snapshot, Core, MCP и Dot сохраняют существующие контракты. Приёмка владельцем в игре обязательна до слияния.
+
+## Сравнение работающего Qt Quick
+
+Клиент 1920×1080, 100%, Qt 6.11.3 software offscreen, один набор координат из прототипа. Окна сняты через QQuickWindow.grabWindow без фона игры. Оригиналы открываются по клику. Ширины миниатюр заданы пропорционально исходным пикселям. Макет Command включает окружение и демонстрационные данные. Референс HUD — художественная пластина с другим маршрутом. Для холодной темы действуют токены MARVIN.
+
+| Эталон #111 | main | #115 |
+|---|---|---|
+| <img src="../design/edgpt-flight/command/frames/navigation-analysis.webp" width="269" alt="Command в прототипе"> | <img src="covas-115/before/covasFlightCommand.png" width="211" alt="Command COVAS до"> | <img src="covas-115/after/covasFlightCommand.png" width="264" alt="Command COVAS после"> |
+| <img src="../design/edgpt-flight/compact-hud/approved/references/01-navigation.png" width="268" alt="Пластина HUD"> | <img src="covas-115/before/covasFlightHud.png" width="70" alt="HUD COVAS до"> | <img src="covas-115/after/covasFlightHud.png" width="89" alt="HUD COVAS после"> |
+| Command · MARVIN | <img src="covas-115/before/marvinFlightCommand.png" width="211" alt="Command MARVIN до"> | <img src="covas-115/after/marvinFlightCommand.png" width="264" alt="Command MARVIN после"> |
+| HUD · MARVIN | <img src="covas-115/before/marvinFlightHud.png" width="70" alt="HUD MARVIN до"> | <img src="covas-115/after/marvinFlightHud.png" width="89" alt="HUD MARVIN после"> |
+
+В #115 проекция строится по координатам EDGPT. Ориентация пути отличается от иллюстрации, где станции расставлены вручную. Подписи WISE и Luhman разведены вокруг настоящих точек. В тесной группе часть подписей может скрыться, все переданные узлы доступны в списке. Расстояния вынесены в Command по текстовой поправке Supplement. На малой ширине карта и этапы переключаются без потери выбора. Прогресс и длины участков используют уже переданные числа, неизвестное значение отмечено прочерком.
+
+При независимой сверке выявлены пропуски отрисовки кнопок при смене ширины, выход за границы раскрывающейся рамки, переносы чисел и недоступность следующего шага на первом экране малого окна, ориентация пилота и ошибочная единица в тестовом кадре прибытия. Проверки включают цвет активной вкладки на реальном растре, проход к этапам на малой ширине и сохранение выбора, конечность движения и отсутствие перерисовки скрытых окон.
+
+[Протокол живой приёмки](COVAS-Shell.md#pr-testing-в-elite-dangerous) · [Запуски, Windows-кадры, производительность и сборка](https://github.com/Troyevv/Marvin/pull/125). В артефакте EDGPT-cockpit-Windows файлы *-native.png сняты на отдельном тестовом окне, *-motion-* и *-hud-in/out — последовательности движения. Контрольные точки привязывают результаты к конкретному SHA.
