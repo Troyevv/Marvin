@@ -27,7 +27,7 @@ class FlightHostTests(unittest.TestCase):
             ]
             (root / "screens.json").write_text(json.dumps({"screens": screens}), encoding="utf-8")
             for profile in ("marvin", "covas"):
-                for scenario in ("compact", "hud_cards", "navigation", "lifecycle", "hotkey_context", "geometry", "small_client", "answers"):
+                for scenario in ("compact", "hud_cards", "stations", "navigation", "lifecycle", "hotkey_context", "geometry", "small_client", "answers"):
                     with self.subTest(profile=profile, scenario=scenario):
                         directory = root / (profile + "-" + scenario)
                         directory.mkdir()
@@ -300,6 +300,60 @@ def exercise(scenario, profile, directory):
                 assert desktop.foreground_id == desktop.target.hwnd and not desktop.restores
             finally:
                 clock.doCleanups()
+
+        elif scenario == "stations":
+            from marvin.core.ipc import StationSearch
+            from test_edgpt_stations import BIG, Stations
+            import asyncio
+
+            sample = Stations()
+            with asyncio.Runner() as runner:
+                try:
+                    sample.setUp()
+                    def request(op, fields, callback=None, **kw):
+                        assert op == "edgpt_station_search" and kw["trusted"]
+                        cmd = StationSearch(op=op, panel_token="a"*64, **fields)
+                        reply = runner.run(sample.g.command(cmd))
+                        if cmd.action == "start":
+                            runner.run(asyncio.wait_for(sample.g.task, 2))
+                        if callback:
+                            callback(reply)
+                    panel.request = request
+                    value.update(context="pilot", system="Sol", system_address="10477373803")
+                    feed(value)
+                    open_by_toggle()
+                    panel.selectFlightSection("encyclopedia")
+                    settle()
+                    QTest.qWait(240)
+                    assert panel.stations.phase == "done", (panel.stations.phase, messages[-4:])
+                    assert not sample.calls
+                    click(command, "stationOrigin")
+                    settle()
+                    find(command, "manualSystem").setProperty("text","Star 1")
+                    click(command, "applyOrigin")
+                    QTest.qWait(240)
+                    assert panel.stations.page["origin"] == "Star 1"
+                    click(command, "copyStation")
+                    assert app.clipboard().text() == "Station 0"
+                    click(command, "stationGuide")
+                    settle()
+                    assert "station_target" not in panel.flight.ui
+                    click(command, "confirmStation")
+                    settle()
+                    assert panel.flight.ui["station_target"]["market_id"] == str(BIG)
+                    assert panel.flight.ui["section"] == "navigation"
+                    value.update(system_address="100", system="Star 0", docked_market=str(BIG+1))
+                    feed(value)
+                    status = find(command, "stationGuideStatus")
+                    assert "Вы в системе" in status.property("text")
+                    value.update(docked_market=str(BIG))
+                    feed(value)
+                    assert "Стыковка подтверждена" in status.property("text")
+                    feed(dict(value, context="other", scope="other"))
+                    assert "station_target" not in panel.flight.ui
+                    assert not panel.stations.filters
+                finally:
+                    sample.doCleanups()
 
         elif scenario == "navigation":
             feed(value)

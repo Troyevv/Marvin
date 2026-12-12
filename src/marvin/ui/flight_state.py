@@ -15,7 +15,7 @@ import time
 
 log = logging.getLogger(__name__)
 
-SECTIONS = ("navigation", "missions", "research", "port", "ship", "combat", "advice")
+SECTIONS = ("navigation", "missions", "research", "port", "ship", "combat", "advice", "encyclopedia")
 CATEGORY_SECTION = {
     "navigation": "navigation", "warnings": "navigation", "missions": "missions",
     "exploration": "research", "station": "port", "inventory": "ship",

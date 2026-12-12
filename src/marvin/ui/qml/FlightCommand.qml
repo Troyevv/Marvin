@@ -30,7 +30,8 @@ Window {
         {key:"port",title:"Станции",glyph:"cube"},
         {key:"ship",title:"Корабль",glyph:"gear-six"},
         {key:"combat",title:"Бой",glyph:"crosshair"},
-        {key:"advice",title:"Помощник",glyph:"pulse"}
+        {key:"advice",title:"Помощник",glyph:"pulse"},
+        {key:"encyclopedia",title:"Энциклопедия",glyph:"book-open"}
     ]
     readonly property var currentSection:sections.find(s=>s.key===section) || sections[0]
     readonly property var destinations:({
@@ -50,16 +51,23 @@ Window {
             content.forceActiveFocus();
             if(panel.preferences.animations) opening.restart();
             else exposure=1;
-        } else { opening.stop();exposure=1;if(!flight.active) loaded=false }
+        } else {
+            opening.stop();exposure=1
+            if(section==="encyclopedia" && page.item && page.item.busy)panel.stations.cancel()
+            if(!flight.active) loaded=false
+        }
     }
     NumberAnimation { id:opening;target:command;property:"exposure";from:0;to:1;duration:Theme.warm?440:300;easing.type:Easing.BezierSpline;easing.bezierCurve:[.2,.8,.2,1,1,1] }
-    Shortcut { sequence:"Escape";context:Qt.WindowShortcut;enabled:command.visible;onActivated:panel.cancelFlightCommand() }
+    Shortcut { sequence:"Escape";context:Qt.WindowShortcut;enabled:command.visible;onActivated:{
+        if(command.section==="encyclopedia" && page.item && page.item.form){page.item.restore();page.item.form=""}
+        else panel.cancelFlightCommand()
+    } }
     Item {
         id:content
         width:command.width/command.contentScale;height:command.height/command.contentScale
         scale:command.contentScale;transformOrigin:Item.TopLeft
         focus:true
-        readonly property bool narrow:width<1320
+        readonly property bool narrow:width<1430
         readonly property bool short:height<650
 
         // Grow the shell and reveal its contents through the same bounds.
@@ -122,10 +130,34 @@ Window {
                         color:FlightTheme.caution;size:13;Layout.fillWidth:true
                     }
                 }
+                FlightFrame {
+                    id:guide
+                    visible:command.section==="navigation" && !!command.ui.station_target
+                    Layout.fillWidth:true; implicitHeight:68; cut:9
+                    readonly property var target:command.ui.station_target || ({})
+                    readonly property bool here:command.flight.active && !!target.system_address && command.flight.system_address===target.system_address
+                    readonly property bool plotted:command.flight.active && !!target.system_address && (command.flight.route||{}).destination_address===target.system_address && ["plotted","en_route"].includes((command.flight.route||{}).status)
+                    RowLayout {
+                        anchors.fill:parent; anchors.margins:10; spacing:10
+                        Glyph { symbol:"flag";color:FlightTheme.ink }
+                        ColumnLayout {
+                            Layout.fillWidth:true;spacing:2
+                            Txt { objectName:"stationGuideTitle"; text:"Цель сопровождения · "+(guide.target.system||"")+" · "+(guide.target.name||"");strong:true;color:FlightTheme.paper;Layout.fillWidth:true;maximumLineCount:1;elide:Text.ElideRight }
+                            Txt {
+                                objectName:"stationGuideStatus"
+                                text: !command.flight.active ? "Нет подтверждения игровой сессии" :
+                                    guide.here && command.flight.docked_market===guide.target.market_id ? "Стыковка подтверждена журналом" :
+                                    guide.here ? "Вы в системе · выберите станцию в игре" : guide.plotted ? "Система совпадает с игровым маршрутом" : "Проложите маршрут к системе в игре"
+                                color:FlightTheme.bright;size:14;Layout.fillWidth:true
+                            }
+                        }
+                        FlightButton { text:"Снять цель";onClicked:panel.stations.release() }
+                    }
+                }
                 Loader {
                     id:page
                     Layout.fillWidth:true;Layout.fillHeight:true
-                    sourceComponent:command.section==="navigation" ? navigationPage : existingPage
+                    sourceComponent:command.section==="navigation" ? navigationPage : command.section==="encyclopedia" ? stationPage : existingPage
                     active:command.loaded
                 }
                 Rectangle { Layout.fillWidth:true;height:1;color:FlightTheme.edge }
@@ -142,11 +174,16 @@ Window {
                     visible:command.sourceExpanded
                     Layout.fillWidth:true;spacing:5
                     Txt { text:"Игра → локальная телеметрия EDGPT. Время наблюдения: "+Theme.observationTime(command.flight.source_time);size:14;color:FlightTheme.muted;Layout.fillWidth:true }
+                    Txt { visible:command.section==="encyclopedia";text:"Journal содержит только посещённые порты. Spansh доступен по запросу с локального разрешения. Даты и ограничения приведены в досье.";size:14;color:FlightTheme.bright;Layout.fillWidth:true }
                     Txt { visible:command.section==="navigation";text:"Маршрут: "+Theme.observationTime((command.flight.route || {}).source_time)+"  ·  Подтверждённый переход: "+Theme.observationTime((command.flight.route || {}).progress_time);size:14;color:FlightTheme.muted;Layout.fillWidth:true }
                     Txt { visible:command.section==="navigation";text:"Выбор системы и масштаб меняют только просмотр. Маршрут в игре остаётся под вашим управлением.";size:14;color:FlightTheme.bright;Layout.fillWidth:true }
                 }
             }
         }
+    }
+    Component {
+        id:stationPage
+        FlightStations { flight:command.flight }
     }
     Component {
         id:navigationPage
