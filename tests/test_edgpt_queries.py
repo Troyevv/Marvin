@@ -803,7 +803,7 @@ class QueryWire(WireHarness):
             found = await call("search_galaxy", kind="station", origin="Sol", station={"trader":"raw"})
             args = dict(search_revision=found["revision"], **{k:found["items"][0][k] for k in ("system_address","market_id")})
             await call("set_guidance", "permission_denied", **args)
-            self.access.configure({"edgpt_game", "edgpt_guidance"})
+            self.access.set_policy("edgpt_guidance", "session")
             await call("set_guidance", "stale_target", **dict(args, market_id="777"))
             await call("set_guidance", "stale_target", **dict(args, system_address="888"))
             first = await call("set_guidance", **args)
@@ -823,6 +823,26 @@ class QueryWire(WireHarness):
             refreshed = await call("search_galaxy", kind="station", origin="Sol", station={"trader":"raw"})
             current = await call("set_guidance", **dict(args, search_revision=refreshed["revision"]))
             key = current["target"]["target_id"]
+            replacement = dict(other, search_revision=refreshed["revision"], expected_target_id=key)
+
+            # A policy change while EDGPT reads the Journal must disarm the original request.
+            def revoke_during(read):
+                def interrupted(*args, **kwargs):
+                    value = read(*args, **kwargs)
+                    self.access.set_policy("edgpt_guidance", "denied")
+                    self.access.set_policy("edgpt_guidance", "session")
+                    return value
+                return interrupted
+
+            with patch.object(module.galaxy, "read", revoke_during(module.galaxy.read)):
+                await call("set_guidance", "permission_denied", **replacement)
+            guidance = module.galaxy.guidance
+            with patch.object(guidance, "flight", revoke_during(guidance.flight)):
+                await call("cancel_guidance", "permission_denied", target_id=key)
+            self.access.set_policy("edgpt_guidance", "denied")
+            await call("set_guidance", "permission_denied", **replacement)
+            await call("cancel_guidance", "permission_denied", target_id=key)
+            self.assertEqual((await call("get_guidance"))["target"], current["target"])
             self.access.configure({"edgpt_guidance"})
             await call("cancel_guidance", "permission_denied", target_id=key)
             self.access.configure({"edgpt_game","edgpt_guidance"})

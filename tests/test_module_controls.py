@@ -303,6 +303,24 @@ def check():
                 "Последние замеры",
                 "UnknownSyntheticEvent",
             } <= facts(), facts()
+            access_button = text_button(detail, "Инструменты и доступ")
+            assert access_button is not None
+            access_button.forceActiveFocus()
+            QTest.keyClick(w, Qt.Key.Key_Space)
+            QTest.qWait(100)
+            guidance = visual_item(w, "grant-edgpt_guidance")
+            assert guidance.property("currentIndex") == 0
+            assert any("автоматически заменит содержимое буфера обмена" in text
+                       for text in visible_text(w.contentItem()) if isinstance(text, str))
+            for choice in (1, 0, 2, 0):
+                click(w, "grant-edgpt_guidance")
+                QTest.qWait(90)
+                click(w, f"grant-edgpt_guidance-option-{choice}")
+                QTest.qWait(90)
+                assert guidance.property("currentIndex") == choice
+                assert bool(p.access.live["edgpt_guidance"].value) == bool(choice)
+                assert bool(p.access.permanent["edgpt_guidance"].value) == (choice == 2)
+                p.access.require("edgpt_game")
             with patch.object(p, "request"):
                 w.go("modules", "codex", 0)
                 QTest.qWait(100)

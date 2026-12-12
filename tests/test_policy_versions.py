@@ -88,6 +88,29 @@ class GrantCompatibility(unittest.TestCase):
         self.assertIn("codex", json.loads(self.extra.read_bytes())["inactive"])
         self.denied(self.open(CATALOG), "codex")
 
+    def test_edgpt_guidance_requires_its_own_explicit_decision(self):
+        self.denied(self.open(CATALOG), "edgpt_guidance")
+        previous = Catalog(
+            replace(m, permissions=tuple(p for p in m.permissions if p.id != "edgpt_guidance"))
+            for m in CATALOG.modules.values()
+        )
+        self.open(previous).set_policy("edgpt_game", "always")
+        current = self.open(CATALOG)
+        current.require("edgpt_game")
+        self.denied(current, "edgpt_guidance")
+        current.set_policy("edgpt_guidance", "session")
+        current.require("edgpt_guidance")
+        reopened = self.open(CATALOG)
+        self.denied(reopened, "edgpt_guidance")
+        reopened.set_policy("edgpt_guidance", "always")
+        restored = self.open(CATALOG)
+        restored.require("edgpt_guidance")
+        restored.set_policy("edgpt_guidance", "denied")
+        self.denied(restored, "edgpt_guidance")
+        after = self.open(CATALOG)
+        self.denied(after, "edgpt_guidance")
+        after.require("edgpt_game")
+
     def test_old_writer_cannot_resurrect_a_module_after_global_revoke(self):
         policy = self.open()
         policy.set_policy("dot_events", "always")
