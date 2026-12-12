@@ -25,6 +25,7 @@ class Jobs:
         self.core = stores["core"]
         self.wake = asyncio.Event()
         self.stopping = False
+        self.recovered = False
         self.worker = None
         self.operations = None
         self.codex_completed = None
@@ -554,10 +555,15 @@ class Jobs:
                     ),
                 )
 
-    async def start(self):
+    def recover_queue(self):
         if self.operations:
-            await asyncio.to_thread(self.operations.recover)
-        await asyncio.to_thread(self.core.run, self.recover)
+            self.operations.recover()
+        self.core.run(self.recover)
+        self.recovered = True
+
+    async def start(self):
+        if not self.recovered:
+            await asyncio.to_thread(self.recover_queue)
         self.worker = asyncio.create_task(self.work())
 
     async def stop(self):

@@ -11,6 +11,7 @@ from uuid import UUID, uuid4
 
 import pysqlite3 as sql
 
+from marvin.core.jobs import Jobs
 from marvin.core.modules import EventBus
 from marvin.core.schema import CORE_SCHEMA
 from marvin.core.storage import PermissionJournal, Store, audit, verified
@@ -18,6 +19,7 @@ from marvin.mcp.access import LocalAccess
 from marvin.mcp.policy import GrantPolicy, PolicyFiles
 
 from .descriptor import CATALOG
+from .operations import ServerOperations
 from .providers import ServerRegistry
 
 
@@ -43,6 +45,8 @@ class Core:
     device_id: str
     instance_id: str
     registry: ServerRegistry
+    operations: ServerOperations
+    jobs: Jobs
     _journal: PermissionJournal
     _profile_fd: int
 
@@ -224,7 +228,9 @@ def open_core(profile: Path):
         access = LocalAccess(profile, catalog=CATALOG)
         if access.policy_problem:
             raise ValueError("Повреждена политика доступа")
-        with closing(Store(profile, "core", schemas=CATALOG.schemas)) as store:
+        # Policy changes write to Core under access.lock. Operation transactions
+        # check access while writing. Use one reentrant lock in both directions.
+        with closing(Store(profile, "core", schemas=CATALOG.schemas, lock=access.lock)) as store:
             if fresh:
                 store.run(lambda db: db.execute(
                     "INSERT INTO local_preferences VALUES ('server.device_id', ?)", (device_id,)
@@ -233,10 +239,14 @@ def open_core(profile: Path):
             registry = ServerRegistry({"core": store}, EventBus(), access, device_id)
             journal = PermissionJournal(store, access)
             instance_id = str(uuid4())
-            core = Core(device_id, instance_id, registry, journal, fd)
+            jobs = Jobs({"core": store}, profile)
+            operations = ServerOperations(jobs, access, device_id, instance_id)
+            jobs.operations = operations
+            core = Core(device_id, instance_id, registry, operations, jobs, journal, fd)
             core._recover_policy()
             access.restore_policy()
             journal.record()
+            jobs.recover_queue()
             store.run(audit, "server.started", instance_id)
             try:
                 yield core

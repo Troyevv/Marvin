@@ -1,11 +1,24 @@
 """Run the headless Core in the foreground without a network listener."""
 
 import argparse
+import asyncio
 import json
 import signal
 import sys
 from pathlib import Path
-from threading import Event
+
+
+async def serve(core):
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        loop.add_signal_handler(sig, stop.set)
+    await core.jobs.start()
+    try:
+        print(json.dumps({"device_id": core.device_id, "instance_id": core.instance_id}), flush=True)
+        await stop.wait()
+    finally:
+        await core.jobs.stop()
 
 
 def main():
@@ -19,13 +32,9 @@ def main():
 
     from .runtime import open_core
 
-    stop = Event()
-    for sig in (signal.SIGTERM, signal.SIGINT):
-        signal.signal(sig, lambda *_: stop.set())
     try:
         with open_core(args.profile) as core:
-            print(json.dumps({"device_id": core.device_id, "instance_id": core.instance_id}), flush=True)
-            stop.wait()
+            asyncio.run(serve(core))
     except BlockingIOError:
         parser.exit(1, "Профиль уже занят.\n")
     except (OSError, ValueError, RuntimeError, sql.Error) as exc:

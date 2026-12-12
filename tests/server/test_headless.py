@@ -58,7 +58,8 @@ class HeadlessTests(unittest.TestCase):
     def test_installed_wheel_and_catalog_are_headless(self):
         with open_core(self.profile) as core:
             for name in ("PySide6", "shiboken6", "win32api", "winrt", "marvin.runtime",
-                         "marvin.core.catalog", "marvin.ui", "marvin.system", "marvin.desktop",
+                         "marvin.core.catalog", "marvin.core.markers", "marvin.core.elevation",
+                         "marvin.ui", "marvin.system", "marvin.desktop",
                          "marvin.edgpt", "marvin.dot", "marvin.codex"):
                 self.assertIsNone(find_spec(name), name)
             self.assertFalse(list(Path(sys.prefix).rglob("*.dll")))
