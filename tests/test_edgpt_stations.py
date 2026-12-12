@@ -100,6 +100,7 @@ class Stations(unittest.IsolatedAsyncioTestCase):
             await self.g.search(normal, cursor=page.next_cursor)
         tail = await self.g.search(query, cursor=page.next_cursor)
         self.assertEqual([x.freshness for x in tail.items], ["stale", "unknown", "recent"])
+        self.assertIsNone(tail.items[1].model_dump()["outfitting_updated_at"])
         for row in tail.items:
             self.assertEqual(row.eligibility, "unverified")
             with self.assertRaisesRegex(ValueError, "stale_target"):

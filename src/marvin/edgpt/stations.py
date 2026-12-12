@@ -5,7 +5,7 @@ import os
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 
-from pydantic import Field
+from pydantic import Field, model_serializer
 from marvin.core.config import Model
 from marvin.core.station_search import ModuleFilter
 from .module_search import ModuleOffer, journal_offer
@@ -74,6 +74,15 @@ class Station(Model):
     freshness: Literal["recent", "stale", "unknown"] = "unknown"
     eligibility: Literal["eligible", "unverified"] = "unverified"
     reasons: list[str] = Field(default_factory=list)
+
+    @model_serializer(mode="wrap")
+    def station_fields(self, serialize):
+        # E1 clients reject additional properties. Keep a null date for undated E2 offers.
+        fields = serialize(self)
+        if self.matched_module is None:
+            fields.pop("matched_module", None)
+            fields.pop("outfitting_updated_at", None)
+        return fields
 
 
 class StationPage(Model):

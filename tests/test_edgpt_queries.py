@@ -761,6 +761,9 @@ class QueryWire(WireHarness):
                 self.assertEqual(data["source"], "Spansh" if mode == "mcp" else "Journal")
                 self.assertEqual(len(calls), int(mode == "mcp"))
             self.assertEqual(data["items"][0]["trader"], "raw")
+            # E1 declares additionalProperties=false, including for nullable keys.
+            self.assertNotIn("matched_module", data["items"][0])
+            self.assertNotIn("outfitting_updated_at", data["items"][0])
             self.assertNotIn(scope, json.dumps(calls))
             self.access.configure(set())
             denied = await session.call_tool(name, args)
