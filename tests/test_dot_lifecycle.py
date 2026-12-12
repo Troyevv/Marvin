@@ -67,7 +67,7 @@ class DotSubscriptionLifecycle(unittest.IsolatedAsyncioTestCase):
             await pending[2]
         self.assertEqual(self.module.state, "running" if enabled else "stopped")
 
-    async def subscribe(self, channel, *, ttl=3600000):
+    async def subscribe(self, channel, *, ttl=3600000, indefinite=False):
         uri = "https://example.org/" + channel.name
         params = {"name": channel.name, "ttlMs": ttl, "delivery": {
             "mode": "webhook", "url": uri,
@@ -81,7 +81,7 @@ class DotSubscriptionLifecycle(unittest.IsolatedAsyncioTestCase):
                        self.channels[2]: "approve_initiative"}
             await self.runtime.handle(ipc.DotCommand(
                 op="dot_panel", action=actions[channel], key=uri,
-                changes={"proposal_token": channel.describe().get("proposal_token")},
+                changes={"proposal_token": channel.describe().get("indefinite_token" if indefinite else "proposal_token")},
                 panel_token=self.runtime.windows.panel_token,
             ))
         return await operation
@@ -468,3 +468,43 @@ class DotSubscriptionLifecycle(unittest.IsolatedAsyncioTestCase):
             await self.module.requests.submit("after restore")
         await self.subscribe(self.module.requests)
         self.assertTrue(self.module.requests.describe()["subscribed"])
+
+    async def test_explicit_null_requires_separate_consent_and_survives_offline_restart(self):
+        original = [(c.sub.id, c.sub.grant_id, c.sub.reply_key) for c in self.channels]
+        for channel in self.channels:
+            result = await self.subscribe(channel, ttl=None, indefinite=True)
+            self.assertIsNone(result["refreshBefore"])
+            self.assertIsNone(channel.expiry_timer)
+            self.assertTrue(channel.describe()["indefinite"])
+        await self.toggle(False)
+        self.open_runtime()
+        await self.registry.change("dot", False)
+        self.access.restore_policy()
+        with patch("time.time", return_value=time.time() + 86400):
+            with self.assertRaisesRegex(ValueError, "permission_denied"):
+                await self.module.requests.submit("paused")
+            await self.toggle(True)
+            for c, identity in zip(self.channels, original, strict=True):
+                self.assertTrue(c.describe()["subscribed"])
+                self.assertEqual((c.sub.id, c.sub.grant_id, c.sub.reply_key), identity)
+                self.assertIsNone(c.sub.expires)
+            self.assertFalse(self.delivered)
+            await self.policy("dot_events", "denied")
+            await self.policy("dot_events", "always")
+            self.assertEqual([c.describe()["subscribed"] for c in self.channels], [False, False, True])
+
+    async def test_expiry_keeps_last_verified_times_without_restoring_credentials(self):
+        c = self.channels[0]
+        await self.subscribe(c, ttl=60000)
+        dates = c.sub.registered_at, c.sub.last_renewed_at, c.sub.expires
+        await self.toggle(False)
+        with patch("time.time", return_value=dates[-1] + 30):
+            await self.toggle(True)
+            self.assertEqual(c.describe()["state"], "expired")
+            self.assertFalse(c.file.path.exists())
+            await self.toggle(False)
+            await self.toggle(True)
+            status = c.describe()
+            self.assertEqual(tuple(status[k] for k in ("registered_at", "last_renewed_at", "lease_expires_at")), dates)
+            self.assertFalse(status["subscribed"])
+            self.assertEqual([x.describe()["subscribed"] for x in self.channels[1:]], [True, True])
