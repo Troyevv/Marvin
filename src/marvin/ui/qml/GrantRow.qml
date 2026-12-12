@@ -5,7 +5,10 @@ SettingRow {
     required property string grantName
     readonly property var permission: panel.grants.find(item => item.name === grantName) || ({})
     title: permission.title || grantName
-    description: permission.available ? "" : "Модуль выключен"
+    property string hint: ""
+    description: [!permission.available ? "Модуль выключен" :
+                  permission.scope === "always" && !permission.enabled ? "Доступ приостановлен" : "",
+                  hint].filter(Boolean).join(" · ")
     MarvinButton {
         visible: !permission.available && permission.scope === "always"
         text: "Отозвать"

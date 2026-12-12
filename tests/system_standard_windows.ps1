@@ -12,6 +12,7 @@ if ($SnapshotProbe) {
     Copy-Item tests/test_snapshot_visibility.py, tests/test_snapshot_visibility_windows.py $work
     Copy-Item tests/test_file_analytics_migration.py, tests/test_volume_history.py, tests/test_file_analysis_security.py $work
     Copy-Item tests/snapshot_fixture.py, tests/native_snapshot_windows.py $work
+    Copy-Item tests/test_probe.py, tests/tunnel_loopback.py $work
     Copy-Item tests/system_scan_panel.py, tests/control_center_capture.py, tests/test_operations.py, docs/integration/system-tools.json $work
     if ($VolumeScan) { Copy-Item tests/system_volume_acceptance.py $work }
 }

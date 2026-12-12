@@ -107,11 +107,18 @@ class SnapshotVisibilityWindows(unittest.TestCase):
 
             denied_page = row_guard.revalidate_rows(dict(items=[shared], total=1, next_offset=None))
             self.assertEqual(denied_page["items"], [])
-            self.assertTrue("shared.bin" in self.hidden or row_guard.begin() is None)
+            self.assertIn("shared.bin", self.hidden)
+            self.assertEqual(row_guard.check()["reason"], "security_changed")
             close_writer()
-            self.assertIsNone(guard.begin())
             self.assertEqual(guard.check()["reason"], "security_changed")
-        self.assertIsNone(guard.begin())  # Restoring the DACL cannot revive this snapshot.
+            self.assertEqual(guard.check()["visibility"], "partial")
+            ticket = guard.begin()
+            self.assertEqual(guard.revalidate_rows(dict(items=[kept]))["items"], [kept])
+            self.assertTrue(guard.end(ticket))
+            self.assertEqual(guard.revalidate_rows(dict(items=[shared]))["items"], [])
+        # Restoration cannot make the aggregate trustworthy again.
+        self.assertEqual(guard.check()["reason"], "security_changed")
+        self.assertEqual(row_guard.revalidate_rows(dict(items=[shared]))["items"], [])
 
     def test_root_security_fingerprint_catches_a_change_not_reported_by_its_own_watch(self):
         from native_snapshot_windows import denied
@@ -299,6 +306,7 @@ class SnapshotVisibilityWindows(unittest.TestCase):
         self.assertFalse(guard.end(ticket))
         self.assertEqual(guard.check()["visibility"], "unverified")
         self.assertEqual(guard.check()["reason"], "evidence_unavailable")
+        self.assertEqual(guard.failure["cause"], "watch_gap")
         self.assertEqual(self.hidden, [])
         guard.close()
         second = self.guard()
@@ -306,6 +314,7 @@ class SnapshotVisibilityWindows(unittest.TestCase):
         second.names.close()
         self.assertFalse(second.end(ticket))
         self.assertEqual(second.check()["visibility"], "unverified")
+        self.assertEqual(second.failure["cause"], "watch_lost")
 
 
 if __name__ == "__main__":

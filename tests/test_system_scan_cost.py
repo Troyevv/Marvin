@@ -197,7 +197,7 @@ class ReuseDiagnostics(unittest.TestCase):
         native, status = analysis.native_factory.return_value, analysis.native_factory.return_value.status
         analysis.module.probe.access.generation = Mock(return_value=7)
         analysis._find = FileAnalytics._find.__get__(analysis)
-        snapshot = SimpleNamespace(identifier="snapshot", selection="scope", epoch=7, directory=".",
+        snapshot = SimpleNamespace(identifier="snapshot", selection="scope", epoch=7, directory=".", retired=False,
                                    guard=guard, native=native, completed=1)
         analysis.snapshots["snapshot"] = snapshot
         request = dict(directory="g1", selection="scope", epoch=7, admission="immediate", local=True, force=False, origin="mcp")
@@ -318,10 +318,10 @@ class ServiceFixture:
     async def report(self, identifier, **kwargs):
         return await asyncio.to_thread(self.files.analysis.report, identifier, self.token, **kwargs)
 
-    async def complete(self, identifier, *, timeout=60):
+    async def complete(self, identifier, *, timeout=60, local_panel=False):
         started = time.perf_counter()
         while time.perf_counter() - started < timeout:
-            value = await self.report(identifier)
+            value = await self.report(identifier, local_panel=local_panel)
             if value["state"] == "completed" and value.get("summary") is not None:
                 return value
             if value["state"] in {"failed", "cancelled", "resource_limit", "expired", "unverified"}:
@@ -339,6 +339,63 @@ class ServiceFixture:
 
 @unittest.skipUnless(os.name == "nt" and os.getenv("MARVIN_TEST_NTFS_ROOT"), "Disposable ordinary NTFS integration")
 class ScanCost(unittest.IsolatedAsyncioTestCase):
+    async def test_unrelated_volume_dacl_during_native_walk_preserves_local_ranking(self):
+        from native_snapshot_windows import denied
+
+        with tempfile.TemporaryDirectory(dir=os.environ["MARVIN_TEST_NTFS_ROOT"]) as tree, tempfile.TemporaryDirectory() as profile:
+            outside = Path(tree) / "outside.bin"
+            outside.write_bytes(b"x")
+            root = Path(tree) / "scope"
+            for name, size in (("large", 3), ("small", 1)):
+                folder = root / name
+                folder.mkdir(parents=True)
+                for i in range(1024):
+                    (folder / f"part-{i}.gguf").write_bytes(b"x" * size)
+            fixture = ServiceFixture(root, Path(profile))
+            try:
+                analysis = fixture.files.analysis
+                factory = analysis.native_factory
+                opened = []
+
+                def during_walk(*args, **kwargs):
+                    snapshot = factory(*args, **kwargs)
+                    try:
+                        # Hold the incomplete real scan at a worker boundary.
+                        snapshot.pause()
+                        deadline = time.monotonic() + 5
+                        while snapshot.status()["active_workers"]:
+                            self.assertLess(time.monotonic(), deadline, "native workers failed to pause")
+                            time.sleep(.005)
+                        self.assertEqual(snapshot.status()["state"], "paused")
+                        with denied(outside, 0x80) as acl:
+                            self.assertTrue(acl["matches"])
+                        opened.append(snapshot)
+                        snapshot.resume()
+                        return snapshot
+                    except BaseException:
+                        snapshot.close()
+                        raise
+
+                analysis.native_factory = during_walk
+                identifier = await fixture.start()
+                await asyncio.wait_for(asyncio.gather(*fixture.tasks), 30)
+                local = await fixture.report(identifier, local_panel=True, kind="directories")
+                self.assertEqual(local["state"], "completed", local.get("reason"))
+                self.assertEqual(local["reason"], "security_changed")
+                self.assertEqual(local["summary"]["logical_bytes"], 4096)
+                self.assertEqual([row["logical_bytes"] for row in local["items"]], [3072, 1024])
+                remote = await fixture.report(identifier, kind="directories")
+                self.assertEqual(remote["snapshot_id"], local["snapshot_id"])
+                self.assertEqual(remote["items"], [])
+                self.assertIsNone(remote["summary"])
+                files = await fixture.report(identifier, kind="files", name_contains=".gguf", limit=2)
+                self.assertEqual(len(files["items"]), 2)
+                self.assertIsNone(files["total_matches"])
+                self.assertEqual(files["next_offset"], 2)
+                self.assertEqual(len(opened), 1)
+            finally:
+                await fixture.close()
+
     async def test_full_shared_snapshot_without_record_persistence(self):
         with tempfile.TemporaryDirectory(dir=os.environ["MARVIN_TEST_NTFS_ROOT"]) as tree, tempfile.TemporaryDirectory() as profile:
             root = Path(tree)

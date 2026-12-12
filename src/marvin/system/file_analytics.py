@@ -15,6 +15,7 @@ import time
 from uuid import uuid4
 
 from marvin.core.jobs import ProviderDeferred
+from .analysis_diagnostics import evidence, failure_code, record
 from .native_file_snapshot import NativeFileSnapshot, SnapshotChanged
 from .native_directory_scan import NativeUnavailable, require_ordinary_token
 from .scan_admission import Admission
@@ -68,6 +69,10 @@ class Snapshot:
     first_ranking: float | None = None
     publication_seconds: float | None = None
     stop_reason: str | None = None
+    owner: str | None = None
+    origin: str | None = None
+    published_revision: int | None = None
+    retired: bool = False
 
 
 class FileAnalytics:
@@ -129,25 +134,50 @@ class FileAnalytics:
             admission = "when_idle"
         if admission not in ("immediate", "when_idle"):
             raise ValueError("invalid_argument")
-        _, selection = self.scope.current(selection)
-        plan = self.plan(directory, selection, admission, local, force, origin)
-        request = plan[0]
+        from marvin.mcp.gateway import call_id
 
-        def verify():
-            try:
-                require_ordinary_token()
-            except PermissionError as exc:
-                raise ValueError("ordinary_token_required") from exc
-            self.authorize(request, work=True)
-            with self.scope.metadata_pinned(request["directory"], selection, directory=True, listing=True):
+        transport = call_id.get()
+        source = "panel" if local else origin
+        phase = "scope"
+        try:
+            _, selection = self.scope.current(selection)
+            phase = "generation"
+            plan = self.plan(directory, selection, admission, local, force, origin)
+            request = plan[0]
+
+            def verify():
+                nonlocal phase
+                phase = "authorize"
+                try:
+                    require_ordinary_token()
+                except PermissionError as exc:
+                    raise ValueError("ordinary_token_required") from exc
                 self.authorize(request, work=True)
+                phase = "pin"
+                with self.scope.metadata_pinned(request["directory"], selection, directory=True, listing=True):
+                    self.authorize(request, work=True)
 
-        await asyncio.to_thread(verify)
+            await asyncio.to_thread(verify)
+        except (ValueError, OSError) as exc:
+            record(phase, failure_code(exc), transport=transport, selection=selection, origin=source,
+                   error=evidence(phase, exc), target="root")
+            raise
         async with self.submit_lock:
-            identifier = await asyncio.to_thread(self.jobs.submit_provider, KIND, "mcp-analysis-" + key,
-                                                 plan, lambda: self.authorize(request, work=True), reuse_active=True)
+            try:
+                identifier = await asyncio.to_thread(self.jobs.submit_provider, KIND, "mcp-analysis-" + key,
+                                                     plan, lambda: self.authorize(request, work=True), reuse_active=True)
+            except (ValueError, OSError) as exc:
+                record("admission", failure_code(exc), transport=transport, selection=selection, origin=source)
+                raise
+            record("admission", "accepted", transport=transport, selection=selection, origin=source, job=identifier)
+
             def attach():
                 with self.lock:
+                    # Core may return an old idempotency key, including failures.
+                    # It must never acquire the data of a later successful job.
+                    job = self.jobs.provider_request(KIND, identifier)
+                    if job["state"] != "queued" or identifier in self.requests:
+                        return
                     self.pending[identifier] = request
                     snapshot = self._find(request)
                     if snapshot:
@@ -161,7 +191,7 @@ class FileAnalytics:
 
     def _find(self, request):
         for snapshot in reversed(tuple(self.snapshots.values())):
-            if (snapshot.selection != request["selection"] or not inside(request["directory"], snapshot.directory)
+            if (snapshot.retired or snapshot.selection != request["selection"] or not inside(request["directory"], snapshot.directory)
                     or snapshot.epoch != self.module.probe.access.generation("system_file_metadata")):
                 continue
             try:
@@ -181,6 +211,9 @@ class FileAnalytics:
             snapshot.local_requested = snapshot.local_requested or request["local"]
             if not request["local"]:
                 snapshot.requested_epoch = request["epoch"]
+        if identifier != snapshot.owner and identifier not in snapshot.requests:
+            record("attach", "reused", job=identifier, snapshot=snapshot.identifier,
+                   origin="panel" if request["local"] else request["origin"], selection=snapshot.selection)
         self.requests[identifier] = snapshot.identifier
         snapshot.requests.add(identifier)
         snapshot.accessed = time.monotonic()
@@ -238,16 +271,54 @@ class FileAnalytics:
                 loop.call_soon_threadsafe(self.jobs.wake.set)
         self.expire()
 
-    def _drop(self, snapshot):
-        snapshot.native.close()
-        snapshot.guard.close()
+    def _transition(self, snapshot, phase, reason, *, status=None, release=None, exc=None):
+        # Another guard poll here could consume a different notification.
+        if status is None:
+            with suppress(Exception):
+                status = snapshot.native.status()
+        target = None
+        if status and status["state"] == "failed" and phase == "worker":
+            # Only a failed directory enumeration sets the node error. Never
+            # guess a child path or attribute a worker exception to the root.
+            with suppress(Exception):
+                if snapshot.native.summary()["error"]:
+                    target = "root"
+                    phase = "enumerate"
+        record(phase, reason, job=snapshot.owner, snapshot=snapshot.identifier, target=target,
+               selection=snapshot.selection, origin=snapshot.origin, status=status,
+               published_revision=snapshot.published_revision, release=release,
+               guard=snapshot.guard,
+               error=evidence(reason, exc) if exc else None)
+
+    @staticmethod
+    def _cleanup(target, method, identifier):
+        try:
+            getattr(target, method)()
+        except Exception as exc:
+            record("release", method + "_failed", job=identifier, error=evidence(method, exc))
+
+    def _close(self, snapshot):
+        self._cleanup(snapshot.native, "close", snapshot.owner)
+        self._cleanup(snapshot.guard, "close", snapshot.owner)
         self.snapshots.pop(snapshot.identifier, None)
+
+    def _drop(self, snapshot, reason, *, phase="release", exc=None, status=None):
+        if snapshot.retired:
+            return
+        self._transition(snapshot, phase, reason, release=reason, exc=exc, status=status)
+        snapshot.retired = True
         for identifier in snapshot.requests:
             self.requests.pop(identifier, None)
+        if phase != "release" or snapshot.pins:
+            self._cleanup(snapshot.native, "cancel", snapshot.owner)
+        # A pinned reader must finish its native call and reject publication.
+        # Charge the store against the budget until the final pin closes it.
+        if not snapshot.pins:
+            self._close(snapshot)
 
-    def _discard(self, snapshot):
+    def _discard(self, snapshot, reason, phase, exc, status):
         with self.lock:
-            self._drop(snapshot)
+            self._drop(snapshot, reason, phase=phase, exc=exc, status=status)
 
     def expire(self):
         with self.lock:
@@ -264,7 +335,8 @@ class FileAnalytics:
                     and (time.monotonic() - snapshot.accessed >= self.IDLE_SECONDS
                          or 0 < self.activity.available < 256 * 1024**2)
                 )):
-                    self._drop(snapshot)
+                    self._drop(snapshot, "revoked" if revoked else
+                               "idle" if time.monotonic() - snapshot.accessed >= self.IDLE_SECONDS else "memory_pressure")
 
     def _open(self, identifier, request, abandoned=None):
         with self.lock:
@@ -280,11 +352,16 @@ class FileAnalytics:
                                 s.native.status()["state"] in TERMINAL), key=lambda s: s.accessed)
             for old in completed:
                 if len(self.snapshots) >= self.RETAINED or sum(s.native.status()["memory_bytes"] for s in self.snapshots.values()) > self.TARGET_BYTES // 2:
-                    self._drop(old)
+                    self._drop(old, "eviction")
             retained = sum(s.native.status()["memory_bytes"] for s in self.snapshots.values())
-            if len(self.snapshots) >= self.RETAINED:
-                raise ValueError("resource_limit")
-            budget = self.activity.budget(retained, self.TARGET_BYTES)
+            try:
+                if len(self.snapshots) >= self.RETAINED:
+                    raise ValueError("resource_limit")
+                budget = self.activity.budget(retained, self.TARGET_BYTES)
+            except ValueError as exc:
+                record("open", failure_code(exc), job=identifier, selection=request["selection"],
+                       origin="panel" if request["local"] else request["origin"], retained_bytes=retained)
+                raise
             from .snapshot_visibility import SnapshotVisibility
             factory = self.guard_factory or SnapshotVisibility
             native = None
@@ -306,9 +383,12 @@ class FileAnalytics:
                 self.files.check("system_file_metadata", metadata_epoch)
                 return metadata_epoch
 
-            guard = factory(self.scope, request["selection"], directory=request["directory"],
-                            invalidate=invalidate, authorize=authority)
+            snapshot_id = uuid4().hex
+            origin = "panel" if request["local"] else request["origin"]
+            guard = None
             try:
+                guard = factory(self.scope, request["selection"], directory=request["directory"],
+                                invalidate=invalidate, authorize=authority)
                 started = time.monotonic()
                 if guard.check()["visibility"] == "unverified":
                     raise ValueError("snapshot_visibility_unavailable")
@@ -320,15 +400,21 @@ class FileAnalytics:
                 if self.stopping or (abandoned is not None and abandoned.is_set()):
                     raise ValueError("cancelled")
                 self.authorize(request, work=True)
-                snapshot = Snapshot(uuid4().hex, request["selection"], request["directory"],
-                                    metadata_epoch, created, native, guard, started=started)
+                snapshot = Snapshot(snapshot_id, request["selection"], request["directory"],
+                                    metadata_epoch, created, native, guard, started=started,
+                                    owner=identifier, origin=origin)
                 self._attach(identifier, request, snapshot)
                 self.snapshots[snapshot.identifier] = snapshot
                 return snapshot
             except BaseException as exc:
+                reason = "unsupported" if isinstance(exc, NativeUnavailable) else failure_code(exc)
+                record("open", reason, job=identifier, snapshot=snapshot_id, origin=origin,
+                       selection=request["selection"], guard=guard, release="open_failed",
+                       error=evidence(reason, exc), target="root")
                 if native:
-                    native.close()
-                guard.close()
+                    self._cleanup(native, "close", identifier)
+                if guard is not None:
+                    self._cleanup(guard, "close", identifier)
                 if isinstance(exc, NativeUnavailable):
                     raise ValueError("unsupported") from exc
                 raise
@@ -347,8 +433,11 @@ class FileAnalytics:
         request = plan[0]
         snapshot = None
         deferred = False
+        status = None
+        phase = "authorize"
         try:
             self.authorize(request, work=True)
+            phase = "open"
             abandoned = threading.Event()
             opening = asyncio.create_task(asyncio.to_thread(self._open, identifier, request, abandoned))
             try:
@@ -360,11 +449,15 @@ class FileAnalytics:
                 raise
             while True:
                 self.changed.clear()
+                phase = "authorize"
                 self.authorize(request, work=True)
+                phase = "worker"
                 status = await asyncio.to_thread(self._status, snapshot)
+                phase = "guard"
                 visibility = await asyncio.to_thread(snapshot.guard.check)
                 if visibility["visibility"] == "unverified" and visibility["reason"] != "namespace_pending":
                     raise ValueError("snapshot_visibility_unavailable")
+                phase = "worker"
                 if status["state"] in TERMINAL:
                     if visibility["visibility"] == "unverified":
                         with suppress(TimeoutError):
@@ -390,9 +483,14 @@ class FileAnalytics:
                 raise asyncio.CancelledError()
             if status["state"] == "failed":
                 raise ValueError("source_unavailable")
+            phase = "publish"
+            if status["state"] == "resource_limit" or snapshot.stop_reason:
+                self._transition(snapshot, "worker", snapshot.stop_reason or "resource_limit", status=status)
             await progress(1)
             receipt = dict(request_id=identifier, snapshot_id=snapshot.identifier,
                            state="resource_limit" if snapshot.stop_reason == "memory_pressure" else status["state"], completed_at=snapshot.completed)
+            if visibility["reason"] == "security_changed":
+                self._transition(snapshot, "publish", "security_changed", status=status)
             if self.completed_callback:
                 try:
                     await self.completed_callback(identifier, receipt)
@@ -403,20 +501,25 @@ class FileAnalytics:
             return receipt
         except asyncio.CancelledError:
             if snapshot:
-                await asyncio.to_thread(snapshot.native.cancel)
                 try:
-                    while (await asyncio.to_thread(snapshot.native.status))["active_workers"]:
+                    await asyncio.to_thread(snapshot.native.cancel)
+                    while (status := await asyncio.to_thread(snapshot.native.status))["active_workers"]:
                         await asyncio.sleep(.01)
-                except (ValueError, OSError):
-                    # Revocation cannot strand workers or block lane teardown.
-                    await asyncio.to_thread(self._discard, snapshot)
+                    visibility = await asyncio.to_thread(snapshot.guard.check)
+                    if visibility["visibility"] == "unverified" and visibility["reason"] != "namespace_pending":
+                        raise ValueError("snapshot_visibility_unavailable")
+                    self._transition(snapshot, "worker", "cancelled", status=status)
+                except (ValueError, OSError, RuntimeError) as exc:
+                    await asyncio.to_thread(self._discard, snapshot, failure_code(exc), "guard", exc, status)
             raise
         except ProviderDeferred:
             raise
-        except BaseException:
+        except BaseException as exc:
             if snapshot:
-                await asyncio.to_thread(snapshot.native.cancel)
-                await asyncio.to_thread(self._discard, snapshot)
+                await asyncio.to_thread(self._discard, snapshot, failure_code(exc), phase, exc, status)
+            elif phase == "authorize":
+                record(phase, failure_code(exc), job=identifier, selection=request["selection"],
+                       origin="panel" if request["local"] else request["origin"])
             raise
         finally:
             if not deferred:
@@ -436,9 +539,15 @@ class FileAnalytics:
         with self.lock:
             snapshot = self.snapshots.get(self.requests.get(identifier))
             state = self._status(snapshot)["state"] if snapshot else request["state"]
-            reason = snapshot.stop_reason if snapshot else None
-            if reason == "memory_pressure":
+            reason = snapshot.stop_reason if snapshot else request["error"]
+            if state == "succeeded":
+                state, reason = "expired", "snapshot_expired"
+            if state == "failed" and snapshot:
+                reason = "source_unavailable"
+            if reason == "memory_pressure" and state in TERMINAL and state != "failed":
                 state = "resource_limit"
+            if state == "resource_limit" and not reason:
+                reason = "resource_limit"
             if state == "queued" and plan["admission"] == "when_idle":
                 state, reason = "deferred", self.activity.current()
             return dict(request_id=identifier, snapshot_id=snapshot.identifier if snapshot else None,
@@ -459,7 +568,7 @@ class FileAnalytics:
         with self.lock:
             snapshot = self.snapshots.get(value["snapshot_id"])
             return dict(request_id=identifier, snapshot_id=snapshot.identifier if snapshot else None,
-                        state="completed" if state == "succeeded" and snapshot else "expired" if state == "succeeded" else state,
+                        state=state,
                         completed_at=snapshot.completed if snapshot else None)
 
     @contextmanager
@@ -476,22 +585,70 @@ class FileAnalytics:
         try:
             yield snapshot, plan
             self.authorize(plan)
+            with self.lock:
+                if snapshot.retired:
+                    raise ValueError("snapshot_expired")
         finally:
             with self.lock:
                 snapshot.pins -= 1
+                if not snapshot.pins and snapshot.retired:
+                    self._close(snapshot)
+                elif (not snapshot.retired and not snapshot.requests.intersection(self.pending)
+                      and snapshot.guard.visibility == "unverified"
+                      and snapshot.guard.reason != "namespace_pending"):
+                    # The worker has already committed. Revoke this RAM binding
+                    # after the rejecting read; the Core receipt remains historical.
+                    self._drop(snapshot, "snapshot_visibility_unavailable", phase="publish")
 
-    def report(self, identifier, selection=None, *, directory=None, kind="children", revision=0,
+    @staticmethod
+    def _withhold(result, state, reason):
+        result.update(state=state, reason=reason, progress=None, coverage=None,
+                      visibility="unverified", fresh=False)
+        return result
+
+    def _blocked_page(self, result, snapshot, status, request):
+        if status["state"] == "failed":
+            return self._withhold(result, "failed", "source_unavailable")
+        if status["active_workers"] and (request["cancel_requested"] or snapshot.stop_reason
+                                         or status.get("error") or status["state"] in TERMINAL):
+            return self._withhold(result, "running", snapshot.stop_reason or "stopping")
+        return None
+
+    @staticmethod
+    def _restricted_files(snapshot, node, revision, offset, limit, filters):
+        # A match outside this page may no longer be accessible. Verify one
+        # extra row in the same ranked query before advertising another page.
+        try:
+            page = snapshot.native.query("files", node, revision, offset, min(limit + 1, 256), **filters)
+        except OSError as exc:
+            # Do not expose the unverified match count by probing offsets.
+            # Store::query rejects offsets past the end with ERROR_INVALID_PARAMETER.
+            if not offset or getattr(exc, "winerror", None) != 87:
+                raise
+            page = dict(items=[], revision=revision, next_offset=None)
+        if len(page["items"]) <= limit and page["next_offset"] is not None:
+            # The native byte buffer can fill before the row limit.
+            following = snapshot.native.query("files", node, page["revision"], page["next_offset"], 1, **filters)
+            if not snapshot.guard.revalidate_rows(following)["items"]:
+                return None
+        page = snapshot.guard.revalidate_rows(page)
+        if len(page["items"]) > limit:
+            page["items"].pop()
+            page["next_offset"] = offset + limit
+        return page
+
+    def report(self, identifier, selection=None, *, local_panel=False, directory=None, kind="children", revision=0,
                offset=0, limit=50, name_contains="", min_bytes=0, candidates_only=False):
         request, plan = self._request(identifier, selection)
         with self.lock:
             snapshot = self.snapshots.get(self.requests.get(identifier))
             if snapshot is None:
-                pending = request["state"] in {"queued", "running"}
-                state = ("deferred" if pending and plan["admission"] == "when_idle"
+                state = ("deferred" if request["state"] == "queued" and plan["admission"] == "when_idle"
                          else "expired" if request["state"] == "succeeded" else request["state"])
                 return dict(schema_version=3, request_id=identifier, snapshot_id=None,
                             state=state,
-                            reason=self.activity.current() if pending else request["error"] or ("snapshot_expired" if state == "expired" else None), scope_id=plan["selection"],
+                            reason=self.activity.current() if state == "deferred" else request["error"] or ("snapshot_expired" if state == "expired" else None),
+                            scope_id=plan["selection"],
                             directory=plan["directory"], items=[], summary=None, next_offset=None, revision=0)
         with self.pin(identifier, selection) as (snapshot, plan):
             requested_directory = canonical(directory) if directory is not None else plan["directory"]
@@ -508,35 +665,65 @@ class FileAnalytics:
                           timings=dict(first_ranking_seconds=snapshot.first_ranking, traversal_seconds=(status["traversal_ns"] / 1e9 if status["traversal_ns"] else None),
                                        publication_seconds=snapshot.publication_seconds, elapsed_seconds=status["elapsed_ns"] / 1e9),
                           items=[], summary=None, next_offset=None, total_matches=None)
+            if blocked := self._blocked_page(result, snapshot, status, request):
+                return blocked
             result["progress"]["total_entries"] = None
             result["progress"]["mode"] = status["mode"]
             visibility = snapshot.guard.check()
             result.update(fresh=visibility["fresh"], visibility=visibility["visibility"])
             if visibility["visibility"] not in {"verified", "partial"}:
-                result.update(reason=visibility["reason"], state="unverified", progress=None, coverage=None)
-                return result
+                return self._withhold(result, "unverified", visibility["reason"])
             for attempt in range(2):
                 ticket = snapshot.guard.begin()
+                if ticket is None:
+                    break
                 try:
+                    # Reader identity is set only by the internal panel adapter.
+                    # A panel-owned job can be read by MCP and vice versa.
+                    restricted = not local_panel and snapshot.guard.reason == "security_changed"
+                    if restricted and kind != "files":
+                        # Both sorting and individual directory entries expose totals.
+                        if snapshot.guard.publication_state(ticket) is None:
+                            continue
+                        return self._withhold(result, result["state"], "security_changed")
                     node, _ = snapshot.native.resolve(within(requested_directory, snapshot.directory))
-                    page = snapshot.native.view(kind, node, revision, offset, limit,
-                                                name_contains=name_contains, min_bytes=min_bytes, candidates_only=candidates_only)
+                    filters = dict(name_contains=name_contains, min_bytes=min_bytes, candidates_only=candidates_only)
+                    if restricted:
+                        page = self._restricted_files(snapshot, node, revision, offset, limit, filters)
+                        if page is None:
+                            continue
+                    else:
+                        page = snapshot.native.view(kind, node, revision, offset, limit, **filters)
+                        summary = page.pop("summary")
                     if node:
                         directory_page = snapshot.native.query("node", node, page["revision"], limit=1)
                         if not snapshot.guard.revalidate_rows(directory_page)["items"]:
                             continue
-                    summary = page.pop("summary")
-                    page = snapshot.guard.revalidate_rows(page)
+                    if not restricted:
+                        page = snapshot.guard.revalidate_rows(page)
                     current = snapshot.native.status()
                     publication = snapshot.guard.publication_state(ticket)
+                    if blocked := self._blocked_page(result, snapshot, current, request):
+                        return blocked
                     if publication is None:
+                        continue
+                    if not local_panel and publication["reason"] == "security_changed" and not restricted:
                         continue
                     for row in page["items"]:
                         row["path"] = joined(snapshot.directory, row["path"])
+                    if restricted:
+                        result.update(items=page["items"], revision=page["revision"], next_offset=page["next_offset"],
+                                      fresh=False, visibility="partial", reason="security_changed",
+                                      progress=None, coverage=None)
+                        return result
                     result.update(items=page["items"], revision=page["revision"], next_offset=page["next_offset"],
                                   total_matches=page["total"], summary=summary)
                     result.update(fresh=publication["fresh"], visibility=publication["visibility"],
                                   reason=snapshot.stop_reason or publication["reason"])
+                    if result["state"] in {"cancelled", "resource_limit"}:
+                        summary.update(partial=True, complete=False)
+                        if result["state"] == "resource_limit":
+                            result["reason"] = snapshot.stop_reason or "resource_limit"
                     if snapshot.first_ranking is None and (status["state"] == "completed" or (
                         current["files"] >= 1024 and sum(row["directory"] and row["logical_bytes"] > 0 for row in page["items"]) >= 2
                     )):
@@ -555,6 +742,8 @@ class FileAnalytics:
                                    allocated_unique_bytes=current["allocated_unique_bytes"] if same_root_revision else None,
                                    allocated_unknown_files=current["allocated_unknown_files"] if same_root_revision else None)
                     self.authorize(plan)
+                    with self.lock:
+                        snapshot.published_revision = page["revision"]
                     return result
                 except SnapshotChanged:
                     if revision or attempt:
@@ -563,14 +752,14 @@ class FileAnalytics:
                     if not _file_not_found(exc):
                         raise
                     publication = snapshot.guard.publication_state(ticket)
-                    result.update(reason="directory_not_observed" if publication else "visibility_changed",
-                                  progress=None, coverage=None,
-                                  fresh=publication["fresh"] if publication else False,
-                                  visibility=publication["visibility"] if publication else "unverified")
+                    if publication is None:
+                        break
+                    result.update(reason="directory_not_observed", progress=None, coverage=None,
+                                  fresh=publication["fresh"], visibility=publication["visibility"])
                     return result
-            result.update(state="unverified", reason="visibility_changed", progress=None, coverage=None,
-                          visibility="unverified", fresh=False)
-            return result
+            final = snapshot.guard.check()
+            reason = final["reason"] if final["visibility"] == "unverified" else "visibility_changed"
+            return self._withhold(result, "unverified", reason)
 
     def latest(self, selection, directory="."):
         with self.lock:
@@ -611,6 +800,10 @@ class FileAnalytics:
             offset = 0
             while True:
                 page = snapshot.native.query("files", node, revision, offset, 256, candidates_only=True)
+                if snapshot.guard.reason == "security_changed":
+                    checked = snapshot.guard.revalidate_rows(page)
+                    if len(checked["items"]) != len(page["items"]) or not snapshot.guard.end(ticket):
+                        raise ValueError("stale_target")
                 for row in page["items"]:
                     self.files.check("system_file_changes", epoch)
                     self.files.check("system_file_metadata", epoch)
@@ -659,7 +852,7 @@ class FileAnalytics:
                 return
             if snapshot.pins or snapshot.native.status()["state"] not in TERMINAL:
                 raise ValueError("analysis_busy")
-            self._drop(snapshot)
+            self._drop(snapshot, "explicit")
 
     async def stop(self):
         self.stopping = True
@@ -668,6 +861,6 @@ class FileAnalytics:
         def close():
             with self.lock:
                 for snapshot in tuple(self.snapshots.values()):
-                    self._drop(snapshot)
+                    self._drop(snapshot, "shutdown")
                 self.pending.clear()
         await asyncio.to_thread(close)

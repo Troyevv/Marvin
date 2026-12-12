@@ -1,6 +1,7 @@
 """Cross-version grant persistence, explicit re-authorization and interrupted migration."""
 
 import json
+import re
 import tempfile
 import unittest
 from dataclasses import replace
@@ -43,6 +44,28 @@ class GrantCompatibility(unittest.TestCase):
         for name in names:
             with self.assertRaisesRegex(ValueError, "permission_denied"):
                 policy.require(name)
+
+    def test_windows_catalog_has_local_controls_including_specialized_pages(self):
+        qml = Path(__file__).resolve().parents[1] / "src/marvin/ui/qml"
+        controls = set()
+        for page in ("AccessPage", "CodexGrant", "DotPolicy", "InitiativeSettings"):
+            source = (qml / f"{page}.qml").read_text(encoding="utf-8")
+            controls.update(re.findall(r'GrantRow\s*\{[^{}]*grantName:\s*"(\w+)"', source))
+            for model in re.findall(r'model:[^\n]*?(\["[^\n]+?\])[^\n]*\s+GrantRow\s*\{[^{}]*grantName: modelData', source):
+                controls.update(json.loads(model))
+        self.assertEqual(set(CATALOG.permissions), controls)
+
+    def test_upgraded_profile_does_not_infer_immediate_analysis(self):
+        previous = Catalog(
+            replace(m, permissions=tuple(p for p in m.permissions if p.id != "system_file_analysis"))
+            for m in CATALOG.modules.values()
+        )
+        old = self.open(previous)
+        for name in ("jobs", "system_file_metadata"):
+            old.set_policy(name, "always")
+        current = self.open(CATALOG)
+        current.generation("jobs", "system_file_metadata")
+        self.denied(current, "system_file_analysis")
 
     def test_r15_and_r17_names_survive_without_authority(self):
         foreign = ["codex", "desktop_capture", "desktop_metadata", "Future.read/v3"]

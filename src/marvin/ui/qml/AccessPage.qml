@@ -77,7 +77,7 @@ ColumnLayout {
                 strong: true
             }
             Repeater {
-                model: ["system_inventory", "system_app_inventory", "system_app_control", "system_network", "system_event_metadata", "system_file_metadata", "system_file_read", "system_file_changes"]
+                model: ["system_inventory", "system_app_inventory", "system_app_control", "system_network", "system_event_metadata", "system_file_metadata", "system_file_analysis", "system_file_read", "system_file_changes"]
                 GrantRow {
                     required property string modelData
                     Layout.fillWidth: true
@@ -105,6 +105,7 @@ ColumnLayout {
             GrantRow {
                 Layout.fillWidth: true
                 grantName: "jobs"
+                hint: "Нужно и для запуска задач файлового анализа."
             }
         }
         Card {

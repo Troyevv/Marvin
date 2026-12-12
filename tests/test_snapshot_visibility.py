@@ -1,8 +1,9 @@
 from dataclasses import replace
 from pathlib import Path
+import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from marvin.system.file_scope import FileScope
 from marvin.system import snapshot_visibility as visibility
@@ -56,6 +57,7 @@ class SnapshotVisibilityTests(unittest.TestCase):
         self.security, self.attributes, self.data = Signal(), Signal(), Signal()
         self.names = Names()
         self.enterContext(patch.object(visibility, "_Signal", side_effect=[self.security, self.attributes, self.data]))
+        self.native_names = visibility._Names
         self.enterContext(patch.object(visibility, "_Names", return_value=self.names))
         self.known = {".", "folder", "folder\\one.bin", "two.bin"}
         self.hidden = []
@@ -90,14 +92,36 @@ class SnapshotVisibilityTests(unittest.TestCase):
         self.assertTrue(self.guard.end(second))
         self.assertEqual(self.hidden, [])
 
-    def test_external_security_change_permanently_revokes_generation(self):
+    def test_external_security_change_invalidates_ticket_and_permanently_restricts_aggregates(self):
         ticket = self.guard.begin()
         self.security.changed = True
         self.assertFalse(self.guard.end(ticket))
         self.assertEqual(self.guard.check()["reason"], "security_changed")
-        self.security.changed = False  # A new/quiet watch cannot repair old authority.
-        self.assertIsNone(self.guard.begin())
+        self.security.changed = False
+        state = self.guard.check()
+        self.assertEqual((state["visibility"], state["fresh"]), ("partial", False))
+        self.assertTrue(self.guard.end(self.guard.begin()))
         self.assertEqual(self.hidden, [])
+        self.names.notices = [(2, "folder")]
+        self.assertEqual(self.guard.check()["reason"], "security_changed")
+        self.assertEqual(self.hidden, ["folder"])
+        self.capture.return_value = replace(self.binding, root_security=b"revoked")
+        self.assertIsNone(self.guard.begin())
+        self.assertEqual(self.guard.check()["reason"], "binding_changed")
+
+    def test_security_after_stale_still_invalidates_publication_and_drains_names(self):
+        self.data.changed = True
+        ticket = self.guard.begin()
+        self.security.changed = True
+        self.names.notices = [(2, "folder")]
+        self.assertFalse(self.guard.end(ticket))
+        self.assertEqual(self.hidden, ["folder"])
+        self.assertEqual(self.guard.check()["reason"], "security_changed")
+        self.assertTrue(self.guard.end(self.guard.begin()))
+        self.assertEqual(self.guard.failure, None)
+        self.names.close()
+        self.assertIsNone(self.guard.begin())
+        self.assertEqual(self.guard.check()["reason"], "evidence_unavailable")
 
     def test_final_publication_state_reports_post_retry_freshness_and_visibility(self):
         ticket = self.guard.begin()
@@ -179,17 +203,53 @@ class SnapshotVisibilityTests(unittest.TestCase):
         self.capture.return_value = self.binding
         self.assertIsNone(self.guard.begin())
 
+    def drain(self, size):
+        # Exercise the actual bounded drain on every OS. Only the kernel
+        # completion queue is synthetic and permanently signalled.
+        names = self.native_names.__new__(self.native_names)
+        names.watch = Mock()
+        event = Mock(WAIT_TIMEOUT=258, WAIT_OBJECT_0=0)
+        event.WaitForSingleObject.return_value = 0
+        files = Mock()
+        files.GetOverlappedResult.return_value = size
+        files.FILE_NOTIFY_INFORMATION.return_value = [(1, "private-name")]
+        with patch.dict(sys.modules, win32event=event, win32file=files), patch.object(self.guard, "names", names):
+            self.assertEqual(self.guard.check()["reason"], "evidence_unavailable")
+        return names.watch.arm.call_count
+
+    def test_watch_gap_is_latched_before_close(self):
+        self.assertEqual(self.drain(0), 0)
+        self.guard.close()
+        self.assertEqual(self.guard.failure["cause"], "watch_gap")
+        self.assertEqual(self.guard.failure["api"], "GetOverlappedResult")
+
+    def test_watch_batch_budget_is_distinct_from_gap_and_pending(self):
+        self.assertEqual(self.drain(64), visibility._MAX_PAGES)
+        self.assertEqual(self.guard.failure["cause"], "watch_budget")
+        self.assertNotIn("private-name", str(self.guard.failure))
+
+    def test_binding_failure_only_captures_numeric_error(self):
+        error = OSError("private-secret")
+        error.winerror = 5
+        self.capture.side_effect = error
+        self.assertEqual(self.guard.check()["reason"], "evidence_unavailable")
+        self.assertEqual(self.guard.failure["cause"], "binding_error")
+        self.assertEqual(self.guard.failure["winerror"], 5)
+        self.assertNotIn("private-secret", str(self.guard.failure))
+
     def test_invalid_notice_path_fails_closed_without_private_errors(self):
         self.names.notices = [(2, "..\\outside")]
         self.assertEqual(self.guard.check()["visibility"], "unverified")
         self.assertEqual(self.guard.check()["reason"], "evidence_unavailable")
         self.assertNotIn("outside", str(self.guard.check()))
+        self.assertEqual(self.guard.failure["cause"], "invalid_notice")
 
     def test_lost_watch_fails_closed(self):
         ticket = self.guard.begin()
         self.data.close()
         self.assertFalse(self.guard.end(ticket))
         self.assertEqual(self.guard.check()["reason"], "evidence_unavailable")
+        self.assertEqual(self.guard.failure["cause"], "watch_lost")
 
     def test_native_callback_failure_fails_closed_without_private_errors(self):
         self.guard.invalidate = lambda _: (_ for _ in ()).throw(RuntimeError("private fixture path"))
@@ -198,6 +258,8 @@ class SnapshotVisibilityTests(unittest.TestCase):
         self.assertEqual(state["visibility"], "unverified")
         self.assertEqual(state["reason"], "evidence_unavailable")
         self.assertNotIn("private", str(state))
+        self.assertEqual(self.guard.failure["cause"], "native_invalidation")
+        self.assertNotIn("private", str(self.guard.failure))
 
     def test_partial_arm_failure_releases_already_opened_notifications(self):
         security, attributes = Signal(), Signal()

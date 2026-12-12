@@ -33,15 +33,31 @@ def drive(channel, access, profile, focus, shutdown, token, opened=None):
         def select(grant, choice):
             click(window, "grant-" + grant)
             QTest.qWait(90)
+            # The preceding edit triggers real status/history IPC. Finish that
+            # refresh before another policy write takes the shared access lock.
+            # The parent still enforces the original deadline for this stage.
+            while panel.pending:
+                QTest.qWait(10)
             click(window, f"grant-{grant}-option-{choice}")
             QTest.qWait(90)
 
+        analysis = "system_file_analysis"
+        choice = visual_item(window, "grant-" + analysis)
+        assert choice.property("currentIndex") == (2 if stage in ("restored", "revoke") else 0)
         if stage == "write":
             select("read", 2)
             select("jobs", 1)
+            select(analysis, 1)
+            access.require(analysis)
+            select(analysis, 0)
+            assert not access.live[analysis].value
+            select(analysis, 2)
+            access.require(analysis)
         elif stage == "revoke":
             assert visual_item(window, "grant-read").property("currentIndex") == 2
             assert visual_item(window, "grant-jobs").property("currentIndex") == 0
+            select(analysis, 0)
+            assert not access.live[analysis].value
             select("read", 0)
         (profile / "ready").write_text(str(os.getpid()))
         app.exec()

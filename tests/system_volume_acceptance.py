@@ -23,7 +23,7 @@ class VolumeBenchmark(unittest.IsolatedAsyncioTestCase):
                 before = counters()
                 started = time.perf_counter()
                 identifier = await fixture.start()
-                result = await fixture.complete(identifier, timeout=3600)
+                result = await fixture.complete(identifier, timeout=3600, local_panel=True)
                 summary = result["summary"]
                 self.assertGreater(summary["file_count"], 1000)
                 self.assertGreater(summary["logical_bytes"], 0)

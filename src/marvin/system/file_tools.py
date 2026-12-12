@@ -71,7 +71,7 @@ def register(gateway, files):
         snapshot_revision_required="Для следующей страницы передайте revision предыдущего ответа.",
         analysis_incomplete="Для подготовки всей очистки требуется завершённый снимок.",
         analysis_busy="Снимок ещё используется. Отмените анализ перед освобождением.",
-        resource_limit="Недостаточно свободной памяти. Доступная часть снимка сохранена.",
+        resource_limit="Для анализа недостаточно свободных ресурсов.",
     )
 
     def wrap(value):
@@ -153,7 +153,7 @@ def register(gateway, files):
         All related views expire; immutable file-operation plans remain independently valid."""
         value = await asyncio.to_thread(files.analysis.receipt, request_id, scope_id)
         await asyncio.to_thread(files.analysis.release, request_id, scope_id)
-        return result(AnalysisReceipt(**(value | dict(state="expired", snapshot_id=None))), "system_file_analysis")
+        return result(AnalysisReceipt(**(value | dict(state="expired", snapshot_id=None, reason="snapshot_expired"))), "system_file_analysis")
 
     @gateway.guarded("system_file_metadata", annotations=ANALYSIS,
                      conditions=(("analysis task", "jobs", "additional"),
