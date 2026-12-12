@@ -13,6 +13,8 @@ class StationPanel(QObject):
         self.panel = panel
         self.intent = ""
         self.identity = None
+        self.delivered = None
+        self.guide_error = ""
         self.anchor = None
         self.filters = {}
         self.page = {}
@@ -28,7 +30,7 @@ class StationPanel(QObject):
 
     state = Property("QVariantMap", lambda s: dict(page=s.page, phase=s.phase,
                      access=s.access, filters=s.filters, external=s.external,
-                     continuation=s.continuation), notify=changed)
+                     continuation=s.continuation, guideError=s.guide_error), notify=changed)
 
     def expire(self):
         if self.phase == "done":
@@ -40,11 +42,9 @@ class StationPanel(QObject):
         identity = flight.get("context")
         anchor = (flight.get("system_address"), flight.get("system"),
                   (flight.get("hud") or {}).get("ship"), flight.get("active"))
-        if flight.get("reason") in ("module_stopped", "session_closed", "game_stopped"):
-            self.panel.flight.ui.pop("station_target", None)
         if self.identity != identity:
             self.filters = {}
-            self.panel.flight.ui.pop("station_target", None)
+            self.guide_error = ""
         elif self.anchor == anchor:
             return
         self.identity, self.anchor = identity, anchor
@@ -110,6 +110,7 @@ class StationPanel(QObject):
         self.context_changed()
         self.cancel()
         self.external, self.continuation = external, bool(cursor)
+        self.guide_error = ""
         self.filters = filters
         self.page, self.phase, self.intent = {}, "loading", uuid4().hex
         self.elapsed = 0
@@ -125,11 +126,60 @@ class StationPanel(QObject):
         if action in ("name", "system"):
             QGuiApplication.clipboard().setText(port[action])
         elif action == "guide" and port["eligibility"] == "eligible" and self.panel.flightView.get("active"):
-            self.panel.flight.ui["station_target"] = {k: port[k] for k in
-                ("market_id", "system_address", "system", "name", "source", "source_time")}
-            self.panel.selectFlightSection("navigation")
+            self.change_goal("guide", search_revision=self.page["revision"],
+                             market_id=port["market_id"], system_address=port["system_address"])
 
     @Slot()
     def release(self):
-        self.panel.flight.ui.pop("station_target", None)
-        self.panel.flight_host.publish()
+        self.change_goal("release")
+
+    def change_goal(self, action, **fields):
+        flight = self.panel.flight
+        context = flight.snapshot.get("context")
+        current = (flight.snapshot.get("guidance") or {}).get("target") or {}
+        intent = uuid4().hex
+        self.guide_error = ""
+
+        def receive(reply):
+            if context != flight.snapshot.get("context"):
+                return
+            if "guidance" not in reply:
+                self.guide_error = "Цель или данные изменились. Проверьте выбор и повторите."
+                self.changed.emit()
+                return
+            if reply["guidance_version"] < flight.snapshot.get("guidance_version", 0):
+                return
+            self.deliver(reply)
+            flight.update_guidance(reply, self.panel.prefs.gameplaySeconds)
+            if action == "guide":
+                self.panel.selectFlightSection("navigation")
+            else:
+                self.panel.flight_host.publish()
+
+        self.panel.request("edgpt_station_search", dict(action=action, intent=intent,
+            target_id=current.get("target_id"), **fields), receive, key="station-" + intent, trusted=True)
+
+    def deliver(self, packet):
+        """Only the trusted Qt panel can write the clipboard. Never replay a delivered target."""
+        target = (packet.get("guidance") or {}).get("target")
+        if not target or target["clipboard"] != "pending" or not packet.get("active", self.panel.flight.connected):
+            return
+        key = target["target_id"]
+        if self.delivered and self.delivered[0] == key:
+            target["clipboard"] = self.delivered[1]
+            return
+        copied = False
+        try:
+            if target["selected_by"] == "mcp":
+                ticket = int(packet["clipboard_ticket"])
+                self.panel.access.require("edgpt_game", ticket)
+                self.panel.access.require("edgpt_guidance", ticket)
+            clipboard = QGuiApplication.clipboard()
+            clipboard.setText(target["system"])
+            copied = clipboard.text() == target["system"]
+        except (KeyError, ValueError, RuntimeError):
+            pass
+        target["clipboard"] = "copied" if copied else "failed"
+        self.delivered = key, target["clipboard"]
+        self.panel.request("edgpt_station_search", dict(action="clipboard", intent=uuid4().hex,
+                           target_id=key, copied=copied), key="station-ack-" + key, trusted=True)

@@ -293,6 +293,13 @@ def capture(profile, output):
     click(command, "flightTab_encyclopedia")
     snap(command, "stations")
     assert item(command, "stationName0").property("text") == "Broglie Terminal"
+    assert "ОПОРЕ" in item(command,"stationCriterion0").property("text")
+    for action, hint in (("Guide","К сопровождению"), ("Copy","Копировать систему"), ("Compare","Сравнить с выбранной")):
+        button = item(command, "station" + action + "Icon0")
+        assert button.property("hint") == hint and button.property("hoverEnabled")
+    click(command, "stationSort_arrival_ls")
+    assert "ЗВЕЗДЕ" in item(command,"stationCriterion0").property("text")
+    click(command, "stationSort_distance_ly")
     click(command, "copySystem")
     assert panel.actions[-1] == (0, "system")
     click(command, "stationGuide")
@@ -403,6 +410,35 @@ def capture(profile, output):
     QTest.qWait(30)
     QTest.keyClick(command, Qt.Key_Escape)
     assert panel.actions[-1] == "cancel_command", (panel.actions, command.isActive(), messages)
+    from marvin.ui.flight_state import FlightState
+    before = panel.view
+    target = dict(target_id="fixture", system="Epsilon Eridani", name="Example Terminal",
+                  system_address="42", market_id="51", clipboard="copied")
+    for status in ("awaiting_route", "en_route", "docked"):
+        flight = fixture_state()
+        if status != "en_route":
+            flight.update(route=None, primary=None)
+        else:
+            flight["primary"]["semantic_key"] = "navigation/test"
+            flight["route"]["destination_address"] = "42"
+        flight["guidance"] = dict(target=target,status=status)
+        presentation = FlightState()
+        presentation.accept(flight, now=100)
+        panel.view = presentation.view(now=101)
+        panel.flightChanged.emit()
+        if status == "awaiting_route":
+            panel.view["guide_confirmation"] = True
+            panel.flightChanged.emit()
+            panel.selectFlightSection("navigation")
+            snap(command, "station-confirmed")
+        for width in (557, 320):
+            hud.setProperty("availableWidth", width)
+            snap(hud, f"station-{status}-{width}")
+            assert "Example Terminal" in item(hud,"flightHudTitle").property("text")
+            assert not item(hud,"flightHudHero").property("truncated")
+        hud.hide()
+    panel.view = before
+    panel.flightChanged.emit()
     # HUD-A: real card builders, the same inputs as the approved comparisons.
     from marvin.edgpt.live_cards import activity_card, mission_card
     material = activity_card(dict(section="inventory", action="MaterialCollected",

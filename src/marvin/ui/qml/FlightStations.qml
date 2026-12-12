@@ -36,6 +36,12 @@ Item {
     property bool compact:false
     property string form:""
     property string notice:""
+    readonly property string currentTarget:flight.guidance?.target?.target_id || ""
+    property string expectedTarget:""
+    onFormChanged:if(form==="guide")expectedTarget=currentTarget
+    onCurrentTargetChanged:if(form==="guide" && expectedTarget!==currentTarget){
+        form="";notice="Цель изменилась. Подтвердите выбор заново.";clear.restart()
+    }
     property bool ready:false
     readonly property bool external:!!state.external
     readonly property string providerNote:(errors[page.provider]||"")+(page.retry_after_s?" · повтор через "+page.retry_after_s+" с":"")
@@ -157,7 +163,7 @@ Item {
             StationArt { visible:!root.compact && (tile.lead||tile.width>470);kind:tile.port.port_type||"";Layout.preferredWidth:tile.lead?tile.width*.22:68;Layout.fillHeight:true }
             ColumnLayout {
                 spacing:tile.lead?5:2;Layout.fillWidth:true
-                LabelLine { visible:tile.lead && root.firstPage && tile.port.eligibility==="eligible";text:"⊙  РЕКОМЕНДУЕМАЯ СТАНЦИЯ";color:FlightTheme.bright;size:13;font.letterSpacing:.8 }
+                LabelLine { visible:tile.lead && root.firstPage && tile.port.eligibility==="eligible";objectName:"stationCriterion"+tile.position;text:root.sort==="distance_ly"?"⊙  БЛИЖЕ ВСЕГО К ОПОРЕ В ВЫБОРКЕ":"⊙  БЛИЖЕ ВСЕГО К ЗВЕЗДЕ В ВЫБОРКЕ";color:FlightTheme.bright;size:13;font.letterSpacing:.8 }
                 LabelLine { objectName:"stationName"+tile.position;text:tile.port.name||"";strong:true;size:tile.lead?28:root.small?17:19;Layout.fillWidth:true }
                 LabelLine { text:(tile.port.system||"")+" · "+(root.ports[tile.port.port_type]||"Порт");color:FlightTheme.muted;Layout.fillWidth:true }
                 LabelLine { text:root.match(tile.port)+" · "+root.freshness(tile.port);size:13;color:tile.port.eligibility==="eligible"?FlightTheme.good:FlightTheme.caution;Layout.fillWidth:true }
@@ -165,9 +171,9 @@ Item {
             Readout {port:tile.port;big:tile.lead}
             GridLayout {
                 columns:tile.big||root.compact||root.small?3:1;columnSpacing:3;rowSpacing:2
-                SmallButton {glyph:"rocket";hint:"К сопровождению";implicitWidth:30;implicitHeight:30;enabled:tile.port.eligibility==="eligible" && !!root.flight.active;onClicked:{root.pick(tile.position);root.form="guide"}}
-                SmallButton {glyph:"copy";hint:"Копировать систему";implicitWidth:30;implicitHeight:30;onClicked:root.copy(tile.position,"system")}
-                SmallButton {glyph:"stack";hint:"Сравнить с выбранной";implicitWidth:30;implicitHeight:30;enabled:root.items.length>1;onClicked:root.pair(tile.position)}
+                SmallButton {objectName:"stationGuideIcon"+tile.position;glyph:"rocket";hint:"К сопровождению";implicitWidth:30;implicitHeight:30;enabled:tile.port.eligibility==="eligible" && !!root.flight.active;onClicked:{root.pick(tile.position);root.form="guide"}}
+                SmallButton {objectName:"stationCopyIcon"+tile.position;glyph:"copy";hint:"Копировать систему";implicitWidth:30;implicitHeight:30;onClicked:root.copy(tile.position,"system")}
+                SmallButton {objectName:"stationCompareIcon"+tile.position;glyph:"stack";hint:"Сравнить с выбранной";implicitWidth:30;implicitHeight:30;enabled:root.items.length>1;onClicked:root.pair(tile.position)}
             }
         }
     }
@@ -182,7 +188,7 @@ Item {
                 Layout.maximumWidth:root.width*.26; text:(root.origin?"Опора  ":root.page.origin_mode==="last_known"?"Последняя  ":"Система  ")+(root.origin||root.page.origin||root.flight.system||"—")
                 strong:true
             }
-            LabelLine { Layout.maximumWidth:root.width*.18; text:(root.page.ship?root.page.ship[0].toUpperCase()+root.page.ship.slice(1):"Корабль неизвестен")+" · "+(root.page.ship_pad||"?");color:FlightTheme.muted }
+            LabelLine { objectName:"stationHull";Layout.maximumWidth:root.width*.18; text:(root.page.ship||"Корабль неизвестен")+" · "+(root.page.ship_pad||"?");color:FlightTheme.muted }
             SmallButton {objectName:"stationOrigin";text:"Сменить опору";onClicked:root.openForm("origin")}
         }
         RowLayout {
@@ -448,10 +454,11 @@ Item {
                     }
                     ColumnLayout {
                         visible:root.form==="guide";Layout.fillWidth:true;spacing:12
+                        Txt {visible:!!root.state.guideError;Layout.fillWidth:true;color:FlightTheme.caution;text:root.state.guideError||""}
                         Txt {Layout.fillWidth:true;text:(root.selected.system||"")+" · "+(root.selected.name||"");strong:true;size:22;color:FlightTheme.paper}
-                        Txt {Layout.fillWidth:true;color:FlightTheme.muted;text:"Marvin будет сверять цель с журналом до конца сеанса. Проложите маршрут в игре самостоятельно и проверьте допуск к стыковке."}
+                        Txt {Layout.fillWidth:true;color:FlightTheme.muted;text:"Marvin скопирует название системы. Проложите маршрут в Elite Dangerous. Цель появится в HUD при включённых уведомлениях навигации. Сопровождение действует до конца сеанса."}
                         RowLayout {
-                            SmallButton {objectName:"confirmStation";text:"Подтвердить цель";enabled:root.canGuide;glyph:"flag";onClicked:panel.stations.act(root.choice,"guide")}
+                            SmallButton {objectName:"confirmStation";text:root.currentTarget?"Заменить цель":"Подтвердить цель";enabled:root.canGuide && root.expectedTarget===root.currentTarget;glyph:"flag";onClicked:panel.stations.act(root.choice,"guide")}
                             SmallButton {text:"Копировать систему";onClicked:root.copy(root.choice,"system")}
                         }
                     }

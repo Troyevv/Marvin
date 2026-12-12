@@ -132,22 +132,22 @@ Window {
                 }
                 FlightFrame {
                     id:guide
-                    visible:command.section==="navigation" && !!command.ui.station_target
+                    readonly property var progress:command.flight.guidance || ({})
+                    readonly property var target:progress.target || ({})
+                    visible:command.section==="navigation" && !!progress.target
                     Layout.fillWidth:true; implicitHeight:68; cut:9
-                    readonly property var target:command.ui.station_target || ({})
-                    readonly property bool here:command.flight.active && !!target.system_address && command.flight.system_address===target.system_address
-                    readonly property bool plotted:command.flight.active && !!target.system_address && (command.flight.route||{}).destination_address===target.system_address && ["plotted","en_route"].includes((command.flight.route||{}).status)
                     RowLayout {
                         anchors.fill:parent; anchors.margins:10; spacing:10
                         Glyph { symbol:"flag";color:FlightTheme.ink }
                         ColumnLayout {
                             Layout.fillWidth:true;spacing:2
-                            Txt { objectName:"stationGuideTitle"; text:"Цель сопровождения · "+(guide.target.system||"")+" · "+(guide.target.name||"");strong:true;color:FlightTheme.paper;Layout.fillWidth:true;maximumLineCount:1;elide:Text.ElideRight }
+                            Txt { objectName:"stationGuideTitle"; text:"Цель выбрана · "+(guide.target.system||"")+" · "+(guide.target.name||"");strong:true;color:FlightTheme.paper;Layout.fillWidth:true;maximumLineCount:1;elide:Text.ElideRight }
                             Txt {
                                 objectName:"stationGuideStatus"
                                 text: !command.flight.active ? "Нет подтверждения игровой сессии" :
-                                    guide.here && command.flight.docked_market===guide.target.market_id ? "Стыковка подтверждена журналом" :
-                                    guide.here ? "Вы в системе · выберите станцию в игре" : guide.plotted ? "Система совпадает с игровым маршрутом" : "Проложите маршрут к системе в игре"
+                                    (panel.stations.state.guideError || (guide.target.clipboard==="failed"?"Не удалось скопировать систему · ":
+                                    command.flight.guide_confirmation && guide.target.clipboard==="copied"?"Система скопирована · ":"") + (command.flight.guide_note||""))
+                                maximumLineCount:2;elide:Text.ElideRight
                                 color:FlightTheme.bright;size:14;Layout.fillWidth:true
                             }
                         }
