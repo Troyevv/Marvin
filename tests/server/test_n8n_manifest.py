@@ -82,6 +82,42 @@ class ManifestTests(unittest.TestCase):
             with self.subTest(schema=schema), self.assertRaises(ValidationError):
                 Manifest(**(example() | {"output_schema": schema}))
 
+    def test_enum_membership_keeps_scalar_types_for_input_and_output(self):
+        for kind, choices, good, bad in (
+            ("boolean", [True, False], True, [1, 0, 1.0, -0.0]),
+            ("integer", [0, 1], 1, [True, False, 1.0, -0.0]),
+            ("number", [1], 1, [True, 1.0, "1", float("nan")]),
+            ("number", [1.0], 1.0, [True, 1]),
+            ("number", [-0.0], 0.0, [False, 0]),
+            ("number", [0], 0, [False, -0.0, 0.0]),
+        ):
+            schema = closed({"x": dict(type=kind, enum=choices)}, ["x"])
+            raw = example() | dict(input_schema=schema, output_schema=schema)
+            contract = Manifest.model_validate_json(json.dumps(raw))
+            for validate, code in ((contract.validate_input, "invalid_argument"),
+                                   (contract.validate_output, "workflow_invalid_response")):
+                result = validate({"x": good})["x"]
+                self.assertIs(type(result), type(good))
+                self.assertEqual(result, good)
+                for value in bad:
+                    with self.subTest(kind=kind, choices=choices, value=value, code=code):
+                        with self.assertRaisesRegex(ValueError, f"^{code}$"):
+                            validate({"x": value})
+
+    def test_enum_uniqueness_and_schema_types(self):
+        for kind, values in (
+            ("boolean", [True, True]), ("boolean", [0]), ("integer", [1.0]),
+            ("number", [True]), ("number", [1, 1]), ("number", [1.0, 1.0]),
+            ("number", [0.0, -0.0]), ("number", [float("nan")]), ("number", [float("inf")]),
+        ):
+            schema = closed({"x": dict(type=kind, enum=values)})
+            with self.subTest(kind=kind, values=values), self.assertRaises(ValidationError):
+                Manifest(**(example() | {"input_schema": schema}))
+        schema = closed({"x": dict(type="number", enum=[1, 1.0])})
+        contract = Manifest(**(example() | {"input_schema": schema}))
+        for value in (1, 1.0):
+            self.assertIs(type(contract.validate_input({"x": value})["x"]), type(value))
+
     def test_nested_typed_inputs_and_results(self):
         item = closed({"value": dict(type="number", minimum=-1, maximum=2),
                        "flag": dict(type="boolean"), "mode": dict(type="string", enum=["a", "b"])},

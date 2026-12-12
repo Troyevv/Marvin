@@ -69,20 +69,51 @@ def candidates(body: bytes, *, allowed_ids: frozenset[str]) -> tuple[Candidate, 
     return tuple(result)
 
 
+def _main_targets(connections, by_name):
+    # Validate all channels, including disconnected and disabled portions of the graph.
+    targets = {}
+    for source, outputs in connections.items():
+        if source not in by_name or not isinstance(outputs, dict):
+            raise ValueError(UNVERIFIED)
+        targets[source] = []
+        for channel, branches in outputs.items():
+            if not channel.strip() or not isinstance(branches, list):
+                raise ValueError(UNVERIFIED)
+            for branch in branches:
+                if not isinstance(branch, list):
+                    raise ValueError(UNVERIFIED)
+                for edge in branch:
+                    if (not isinstance(edge, dict) or edge.get("type") != channel
+                            or type(edge.get("index")) is not int or edge["index"] < 0
+                            or not isinstance(edge.get("node"), str) or edge["node"] not in by_name):
+                        raise ValueError(UNVERIFIED)
+                    if channel == "main":
+                        targets[source].append(edge["node"])
+    return targets
+
+
 def _check_route(nodes: list, connections: dict, path: str, credential_id: str):
     by_name = {}
     for node in nodes:
-        name = node["name"]
-        if (not isinstance(name, str) or not name or name in by_name
-                or not isinstance(node["type"], str) or not node["type"]
-                or type(node["typeVersion"]) not in (int, float) or node["typeVersion"] <= 0
-                or not isinstance(node["parameters"], dict)
+        if not isinstance(node, dict):
+            raise ValueError(UNVERIFIED)
+        name = node.get("name")
+        if (not isinstance(name, str) or not name.strip() or name in by_name
+                or not isinstance(node.get("type"), str) or not node["type"].strip()
+                or type(node.get("typeVersion")) not in (int, float) or node["typeVersion"] <= 0
+                or not isinstance(node.get("parameters"), dict)
                 or type(node.get("disabled", False)) is not bool):
             raise ValueError(UNVERIFIED)
-        for reference in node.get("credentials", {}).values():
-            if not isinstance(reference["id"], str) or not reference["id"].strip():
+        credentials = node.get("credentials", {})
+        if not isinstance(credentials, dict):
+            raise ValueError(UNVERIFIED)
+        for alias, reference in credentials.items():
+            if (not alias.strip() or not isinstance(reference, dict)
+                    or not isinstance(reference.get("id"), str) or not reference["id"].strip()
+                    or ("name" in reference and not isinstance(reference["name"], str))):
                 raise ValueError(UNVERIFIED)
         by_name[name] = node
+    targets = _main_targets(connections, by_name)
     hooks = [node for node in nodes if node["type"] == WEBHOOK and not node.get("disabled")
              and node["parameters"]["path"] == path]
     if len(hooks) != 1:
@@ -106,16 +137,7 @@ def _check_route(nodes: list, connections: dict, path: str, credential_id: str):
             continue
         seen.add(name)
         found |= node["type"] == RESPOND
-        branches = connections.get(name, {}).get("main", [])
-        if not isinstance(branches, list):
-            raise ValueError(UNVERIFIED)
-        for branch in branches:
-            if not isinstance(branch, list):
-                raise ValueError(UNVERIFIED)
-            for edge in branch:
-                if edge["type"] != "main" or type(edge["index"]) is not int or edge["index"] < 0:
-                    raise ValueError(UNVERIFIED)
-                pending.append(edge["node"])
+        pending.extend(targets.get(name, ()))
     if not found:
         raise ValueError(CHANGED)
 

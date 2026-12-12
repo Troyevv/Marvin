@@ -116,6 +116,72 @@ class PublicationTests(unittest.TestCase):
             with self.subTest(patch=patch), self.assertRaisesRegex(ValueError, "^workflow_publication_unverified$"):
                 check(self.manifest, data)
 
+    def assert_unverified(self, data):
+        for manifest in (self.manifest, self.pinned):
+            with self.subTest(manifest=type(manifest).__name__):
+                with self.assertRaisesRegex(ValueError, "^workflow_publication_unverified$"):
+                    check(manifest, data)
+
+    def test_invalid_nodes_credentials_and_edges_are_controlled(self):
+        # Replace one field at a time in an otherwise valid response.
+        node = ("nodes", 0)
+        cred = (*node, "credentials", "httpHeaderAuth")
+        outputs = ("connections", "Start")
+        edge = (*outputs, "main", 0, 0)
+        for path in (node, (*node, "parameters"), (*node, "credentials"), cred, outputs, edge):
+            for bad in (None, [], "private", 1):
+                data = publication()
+                parent = data["activeVersion"]
+                for key in path[:-1]:
+                    parent = parent[key]
+                parent[path[-1]] = bad
+                with self.subTest(path=path, bad=bad):
+                    self.assert_unverified(data)
+
+        for path, keys in ((node, ("name", "type", "parameters", "typeVersion", "credentials")),
+                           (cred, ("id",)), (edge, ("node", "type", "index"))):
+            for key in keys:
+                data = publication()
+                obj = data["activeVersion"]
+                for part in path:
+                    obj = obj[part]
+                del obj[key]
+                with self.subTest(path=path, missing=key):
+                    self.assert_unverified(data)
+
+    def test_other_channels_do_not_establish_main_reachability(self):
+        outputs = self.data["activeVersion"]["connections"]["Start"]
+        outputs["ai_tool"] = [[dict(node="Return", type="ai_tool", index=0)]]
+        check(self.manifest, self.data)
+        del outputs["main"]
+        with self.assertRaisesRegex(ValueError, "^workflow_publication_changed$"):
+            check(self.manifest, self.data)
+
+    def test_invalid_connections_outside_the_main_route(self):
+        for source, channel, branches in (
+            ("Missing", "main", []), ("Other", "main", None), ("Other", "main", "private"),
+            ("Other", "main", [None]), ("Other", "main", [[[]]]), ("Other", "main", [[{}]]),
+            ("Other", "main", [[dict(node="Missing", type="main", index=0)]]),
+            ("Other", "main", [[dict(node=[], type="main", index=0)]]),
+            ("Other", "main", [[dict(node="Return", type="main", index=True)]]),
+            ("Start", "ai_tool", [[None]]), ("Start", "ai_tool", [[dict(node="Return", type=1, index=0)]]),
+        ):
+            data = publication()
+            graph = data["activeVersion"]
+            graph["nodes"].append(dict(name="Other", type="example", typeVersion=1, parameters={}))
+            graph["connections"].setdefault(source, {})[channel] = branches
+            with self.subTest(source=source, channel=channel, branches=branches):
+                self.assert_unverified(data)
+
+    def test_incomplete_names_and_credential_references_outside_route(self):
+        for patch in ({"name": " "}, {"type": " "}, {"credentials": {"": {"id": "other"}}},
+                      {"credentials": {"alias": {"id": "other", "name": []}}}):
+            data = publication()
+            data["activeVersion"]["nodes"].append(
+                dict(name="Other", type="example", typeVersion=1, parameters={}) | patch)
+            with self.subTest(patch=patch):
+                self.assert_unverified(data)
+
     def test_unknown_or_rebound_header_alias(self):
         with self.assertRaisesRegex(ValueError, "^workflow_publication_unverified$"):
             check(self.manifest, self.data, {})

@@ -79,12 +79,17 @@ class Parameter(Model, frozen=True, allow_inf_nan=False):
             if self.items is None or self.maxItems is None:
                 raise ValueError("unbounded_array")
         elif self.enum is not None:
-            if len(set(self.enum)) != len(self.enum):
+            if len(self._choices) != len(self.enum):
                 raise ValueError("duplicate_enum")
             validator = TypeAdapter(self.scalar())
             for value in self.enum:
                 validator.validate_python(value, strict=True)
         return self
+
+    @cached_property
+    def _choices(self):
+        # A number permits both int and float, but each enum entry has its own type.
+        return frozenset((type(value), value) for value in self.enum)
 
     def scalar(self):
         if self.type == "string":
@@ -110,7 +115,7 @@ class Parameter(Model, frozen=True, allow_inf_nan=False):
             return self.scalar()
 
         def member(value):
-            if value not in self.enum:
+            if (type(value), value) not in self._choices:
                 raise ValueError("invalid_choice")
             return value
 
