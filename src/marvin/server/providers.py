@@ -48,7 +48,11 @@ class ServerRegistry(Registry):
         if self._gateway is None:
             from marvin.mcp.gateway import Gateway
 
-            gateway = Gateway("Marvin Server", probe=self, device_id=self.device_id)
+            gateway = Gateway(
+                "Marvin Server", probe=self, device_id=self.device_id,
+                host="127.0.0.1", stateless_http=True, json_response=True,
+                max_request_body_size=64 * 1024, log_level="WARNING",
+            )
             with self.access.lock:
                 if self._gateway is None:
                     self._gateway = gateway
