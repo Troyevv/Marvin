@@ -2,6 +2,7 @@
 import asyncio
 import base64
 import json
+import tempfile
 import threading
 import time
 import unittest
@@ -354,14 +355,12 @@ class ChannelRegistrationTests(unittest.IsolatedAsyncioTestCase):
         await self.requests.close()
         directory = self.profile
         self.addCleanup(self.store.close)
-        import tempfile
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.profile = root / "Marvin/pr-testing/session-fixture/profile"
         self.profile.parent.mkdir(parents=True)
         tx.duplicate_profile(directory, self.profile)
         self.core, self.store = (Store(self.profile, name) for name in ("core", "dot"))
         self.addCleanup(self.core.close)
-        self.addCleanup(self.store.close)
         with patch.dict("os.environ", LOCALAPPDATA=str(root)):
             self.access = LocalAccess(self.profile)
             self.access.module("dot", True)
@@ -381,7 +380,7 @@ class ChannelRegistrationTests(unittest.IsolatedAsyncioTestCase):
                 "clientInfo":{"name":"test","version":"1"}, "capabilities":{}})
             catalog = await rpc("events/list", {})
             tools = await rpc("tools/list", {})
-        self.assertTrue(all("error" in r and "result" not in r for r in replies))
+        self.assertTrue(all(r.get("error", {}).get("message") == "busy" and "result" not in r for r in replies))
         self.assertNotIn("events", hello["result"]["capabilities"])
         self.assertFalse(catalog["result"]["events"])
         self.assertTrue(tools["result"]["tools"])

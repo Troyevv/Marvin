@@ -537,6 +537,7 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(ValueError, "challenge_failed"):
                 await self.requests.rpc("events/subscribe", params)
             self.assertIsNone(self.requests.sub)
+            self.assertEqual(self.requests.describe()["state"], "challenge_failed")
             params["delivery"]["secret"] = "private-malformed-key"
             with self.assertRaisesRegex(ValueError, "invalid_argument"):
                 await self.requests.rpc("events/subscribe", params)

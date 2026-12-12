@@ -6,6 +6,7 @@ ColumnLayout {
     id: page
     required property var controller
     readonly property var snapshot: controller.snapshot
+    readonly property bool isolated: snapshot.state === "pr_testing"
     readonly property var requests: snapshot.requests || []
     property var cursors: []
     property var olderPage: null
@@ -44,9 +45,9 @@ ColumnLayout {
         Layout.fillWidth: true
         icon: "chat-text"
         kicker: "Запрос с устройства"
-        title: page.names[page.last.state] || (page.snapshot.pending_url ? "Подтвердите получателя" : page.snapshot.subscribed ? "Можно отправить запрос" : "Подписка отсутствует")
-        detail: page.failure ? (page.last.state === "expired" ? "В срок не пришёл коррелированный ответ. При необходимости отправьте новый запрос." : "Проверьте подписку и доступность получателя перед следующей отправкой.") : page.last.state === "running" ? "Получатель подтвердил начало работы над этим запросом." : page.last.state === "sent" ? "Получатель принял событие. Ответ появится в истории этого устройства." : page.last.state === "answered" ? "Ответ сохранён вместе с исходным вопросом." : page.snapshot.subscribed ? "Введите вопрос и отправьте его Dot." : "Подключите фонового получателя и подтвердите его адрес на этом устройстве."
-        ink: page.failure ? Theme.danger : page.last.state === "answered" ? Theme.green : Theme.blue
+        title: page.isolated ? "Ручные запросы приостановлены" : page.names[page.last.state] || (page.snapshot.pending_url ? "Подтвердите получателя" : page.snapshot.subscribed ? "Можно отправить запрос" : "Подписка отсутствует")
+        detail: page.isolated ? Categories.isolated + ". История доступна для просмотра." : page.failure ? (page.last.state === "expired" ? "В срок не пришёл коррелированный ответ. При необходимости отправьте новый запрос." : "Проверьте подписку и доступность получателя перед следующей отправкой.") : page.last.state === "running" ? "Получатель подтвердил начало работы над этим запросом." : page.last.state === "sent" ? "Получатель принял событие. Ответ появится в истории этого устройства." : page.last.state === "answered" ? "Ответ сохранён вместе с исходным вопросом." : page.snapshot.subscribed ? "Введите вопрос и отправьте его Dot." : "Подключите фонового получателя и подтвердите его адрес на этом устройстве."
+        ink: page.isolated ? Theme.muted : page.failure ? Theme.danger : page.last.state === "answered" ? Theme.green : Theme.blue
         DotSync {
             visible: page.controller.wide
             phase: page.last.state || "idle"
@@ -131,7 +132,7 @@ ColumnLayout {
                 }
                 Txt {
                     Layout.fillWidth: true
-                    text: page.snapshot.subscribed ? page.snapshot.receiver_host : "Нет активной подписки"
+                    text: page.isolated ? "Рабочий получатель изолирован" : page.snapshot.subscribed ? page.snapshot.receiver_host : "Нет активной подписки"
                 }
             }
             ColumnLayout {
@@ -170,6 +171,7 @@ ColumnLayout {
             }
             Entry {
                 id: question
+                enabled: !page.isolated
                 objectName: "dotQuestion"
                 text: page.controller.draft
                 onTextEdited: page.controller.draft = text

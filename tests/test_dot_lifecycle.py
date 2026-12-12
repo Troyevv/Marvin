@@ -375,8 +375,11 @@ class DotSubscriptionLifecycle(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.module.requests.proactive.snapshot()["policy"]["level"], "off")
         with self.assertRaises(ValueError):
             await self.module.requests.submit("no delivery")
+        # The history may contain a cancelled full-start request from the donor.
+        previous = self.module.requests.briefings.snapshot()
         self.assertFalse(self.module.requests.briefings.request(True))
-        self.assertFalse(self.module.requests.briefings.snapshot().get("id"))
+        self.assertEqual(self.module.requests.briefings.snapshot(), previous)
+        self.assertNotIn(previous.get("state"), {"waiting","waiting_registration","sending","retry","running"})
         await self.toggle(False)
 
         self.profile, self.stores = original

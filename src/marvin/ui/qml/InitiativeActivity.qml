@@ -71,7 +71,7 @@ ColumnLayout {
                 MarvinButton { visible: !!selected.dataRow.discovery; text: "Открыть находку"; onClicked: panel.openDiscovery(selected.dataRow.discovery) }
                 MarvinButton { visible: !!selected.dataRow.task; text: "Отменить задачу"; onClicked: panel.dotAction("cancel_delegation",selected.dataRow.task,{}) }
                 MarvinButton { visible: !!selected.dataRow.message; text: "Открыть сообщение"; onClicked: panel.messageDetails(selected.dataRow.message) }
-                MarvinButton { visible: !!selected.dataRow.event; text: "Ответить"; onClicked: feed.replying = selected.dataRow.event }
+                MarvinButton { visible: !!selected.dataRow.event && panel.dot.state !== "pr_testing"; text: "Ответить"; onClicked: feed.replying = selected.dataRow.event }
             }
             Entry { id: reply; visible: !!feed.replying && feed.replying === selected.dataRow.event; Layout.fillWidth: true; maximumLength: 500; placeholderText: "Продолжить обсуждение" }
             MarvinButton { visible: reply.visible; enabled: !!reply.text.trim(); text: "Отправить"; onClicked: { panel.dotAction("follow_initiative", feed.replying, {question:reply.text}); reply.clear(); feed.replying = "" } }

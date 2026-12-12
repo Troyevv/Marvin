@@ -63,6 +63,8 @@ class BriefingRequests(EventSubscription):
         self.boot_checked = False
 
     def request(self, manual=False):
+        if self.isolated:
+            return None
         now = time.time()
         day = datetime.now().date().isoformat()
 

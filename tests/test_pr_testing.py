@@ -131,7 +131,8 @@ class AcceptanceTest(unittest.TestCase):
         copied.save(set())
         self.assertEqual(PolicyFiles(path, CATALOG.bindings).allowed, rights)
         with closing(Store(target, 'dot')) as dot:
-            self.assertEqual(dot.db.execute("SELECT value FROM settings WHERE name='device'").fetchone()[0], '"owner"')
+            self.assertIsNone(dot.db.execute("SELECT value FROM settings WHERE name='device'").fetchone())
+            self.assertEqual(stores['dot'].db.execute("SELECT value FROM settings WHERE name='device'").fetchone()[0], '"owner"')
             self.assertEqual(tuple(dot.db.execute("SELECT state,token_hash FROM briefing_requests").fetchone()), ('cancelled', None))
         self.assertEqual(stores['dot'].db.execute("SELECT state FROM briefing_requests").fetchone()[0], 'retry')
         self.assertEqual(set(tx.database_files(source)), set(tx.database_files(target)))
@@ -153,6 +154,22 @@ class AcceptanceTest(unittest.TestCase):
         shutil.copyfile(tunnel.__file__, package / "core/tunnel.py")
         return bundle
 
+    def test_legacy_warning_can_cancel_before_switching_or_queueing(self):
+        from marvin.pr_testing.window import Acceptance, QMessageBox
+        window = Acceptance("token", "marvin", self.root)
+        bundle = self.legacy_package()
+        self.assertTrue(session.local_only(bundle))
+        build = Mock(pr=137, revision="a"*40)
+        for active in (False, True):
+            window.running = active
+            with (patch.object(QMessageBox, "warning", return_value=QMessageBox.StandardButton.No) as warning,
+                  patch.object(window, "background") as start):
+                window.switch((build, bundle, True))
+                warning.assert_called_once()
+                start.assert_not_called()
+                self.assertTrue(window.incoming.empty())
+                self.assertEqual(window.running, active)
+
     def test_unknown_package_is_refused_before_handoff(self):
         with (patch.object(session.ipc, "request", side_effect=AssertionError("premature handoff")) as ipc,
               patch.multiple(session, ROOT=self.root, ACTIVE=self.root/"active", RETURN=self.root/"return", REPORT=self.root/"report"),
@@ -167,8 +184,7 @@ class AcceptanceTest(unittest.TestCase):
         from marvin.core.config import load
         source = self.root / "source"
         source.mkdir()
-        with closing(Store(source, "core")):
-            pass
+        self.enterContext(closing(Store(source, "core")))
         for name in ("settings.json", "settings.previous.json", "connection-commit.json"):
             tx.write(source/name, {"tunnel_id":"tunnel_fixture", "connect_at_start":True})
         (source/"key-tunnel_fixture.dpapi").write_bytes(b"fixture")
@@ -186,11 +202,14 @@ class AcceptanceTest(unittest.TestCase):
             self.assertFalse(list(profile.glob("key-*.dpapi")))
             self.assertFalse((profile/"connection-commit.json").exists())
             self.assertFalse((profile/"settings.previous.json").exists())
-            if os.name == "nt":
-                alternate = profile / "new.yaml"
-                alternate.write_bytes(b"manual")
-                with self.assertRaises(PermissionError):
-                    alternate.replace(profile/"tunnel-profiles/marvin.yaml")
+            from marvin.core import tunnel
+            client = tunnel.Tunnel(profile, 12345, "fixture")
+            with (patch.object(tunnel, "resolve", return_value=(Mock(path="test-client"), [])),
+                  patch.object(tunnel, "cli") as init, patch.object(tunnel, "spawn") as spawn):
+                client.start(load(source))
+                self.assertIn("FileExistsError", client.error)
+                init.assert_not_called()
+                spawn.assert_not_called()
             seen.append(True)
         with (patch.multiple(session, ROOT=self.root, ACTIVE=self.root/"active", RETURN=self.root/"return",
                              REPORT=self.root/"result.json"),
