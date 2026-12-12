@@ -12,9 +12,11 @@ ColumnLayout {
         case "waiting_approval": return "Сверьте предложенного получателя и подтвердите его на этом устройстве."
         case "approved": return "Если регистрация ещё не продолжилась, запросите её у получателя через существующую задачу."
         case "verifying": return "Marvin проверяет ответ предложенного получателя."
-        case "expired": return "Срок аренды закончился. Для новой регистрации нужен запрос получателя."
+        case "expired": return "Срок истёк без успешного продления. Запросите регистрацию в существующей задаче Dot и подтвердите получателя."
         case "revoked": return "Согласие отозвано. Чтобы подключиться снова, запросите регистрацию существующей задачи и подтвердите адрес."
         case "restore_required":
+            if (lease.approval_reason === "unreadable")
+                return "Marvin не смог прочитать сохранённую подписку. Проверьте профиль Windows и повторите регистрацию существующей задачи."
             if (lease.approval_reason === "identity_changed")
                 return "Сохранённая подписка относится к другому устройству или каналу. Запросите повторную регистрацию в существующей задаче и подтвердите получателя для этого устройства."
             if (lease.approval_reason === "grant_changed")
@@ -40,7 +42,8 @@ ColumnLayout {
                 required property var modelData
                 Layout.fillWidth: true; label: modelData[0]
                 readonly property var stamp: connection.lease?.[modelData[1]]
-                value: stamp ? Categories.stamp(stamp * 1000) : "Нет отметки"
+                value: modelData[1] === "lease_expires_at" && connection.lease?.indefinite ? "До отзыва"
+                       : stamp ? Categories.stamp(stamp * 1000) : "Нет отметки"
             }
         }
         Repeater {

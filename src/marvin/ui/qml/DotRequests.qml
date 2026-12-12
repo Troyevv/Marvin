@@ -148,7 +148,7 @@ ColumnLayout {
                     Layout.fillWidth: true
                 }
                 EventApprovalButton {
-                    objectName: "approveManualReceiver"
+                    buttonName: "approveManualReceiver"
                     text: "Разрешить этот адрес"
                     glyph: "shield-check"
                     approvalAction: "approve_callback"; lease: page.snapshot
