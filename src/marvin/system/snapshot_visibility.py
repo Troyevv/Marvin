@@ -6,8 +6,8 @@ boundaries, and closes it when releasing the snapshot. Native ``invalidate``
 removes a known relative node and its contributions; it must do no filesystem
 I/O and return False only when that exact spelling is absent/already hidden.
 
-Detected security changes anywhere on the volume revoke the generation (hard-link ACLs
-are shared across names). Volume attributes only make historical observations
+A volume SECURITY signal permanently restricts aggregate disclosure for this
+snapshot. Authorized local history can survive it. Volume attributes make observations
 stale: an external alias cannot add a reparse target's contents to this RAM
 snapshot. Scoped route changes and freshly checked result rows exclude reparse
 objects. Ordinary writes/archive flags therefore do not erase whole analytics.
@@ -331,6 +331,16 @@ class SnapshotVisibility:
             self.fresh = False
             self.change_generation += 1
 
+    def _restrict_aggregates(self):
+        # The volume signal has no object identity. It may concern an external
+        # hard link. Invalidate the current publication even if data was stale
+        # already, then keep checking the binding, namespace and individual rows.
+        if self.visibility != "unverified" and self.reason != "security_changed":
+            self.fresh = False
+            self.visibility = "partial"
+            self.reason = "security_changed"
+            self.change_generation += 1
+
     def _revoke(self, reason, exc=None):
         self._stale()
         self.pending = False
@@ -383,7 +393,8 @@ class SnapshotVisibility:
                 self.hidden.add(candidate)
                 self.hidden_bytes += charged
                 self.visibility = "partial"
-                self.reason = "namespace_changed"
+                if self.reason != "security_changed":
+                    self.reason = "namespace_changed"
                 self.change_generation += 1
                 return
         if parents:
@@ -424,8 +435,7 @@ class SnapshotVisibility:
 
     def _poll(self):
         if self.security.poll():
-            self._revoke("security_changed")
-            return
+            self._restrict_aggregates()
         if self.attributes.poll() or self.data.poll():
             self._stale()
         checked_parents = set()
@@ -457,7 +467,7 @@ class SnapshotVisibility:
                 return
         # Poll the kernel again after any blocking path checks/native callbacks.
         if self.security.poll():
-            self._revoke("security_changed")
+            self._restrict_aggregates()
 
     def _binding_changed(self):
         self._operation = "binding_error"
@@ -480,7 +490,7 @@ class SnapshotVisibility:
                                 if self._binding_changed():
                                     self._revoke("binding_changed")
                                 elif self.security.poll():
-                                    self._revoke("security_changed")
+                                    self._restrict_aggregates()
                                 if self.visibility != "unverified":
                                     self.pending = self.names.pending()
                 except (OSError, ValueError, TypeError, RuntimeError) as exc:
@@ -559,6 +569,9 @@ class SnapshotVisibility:
                         self._operation = "path_authority_changed"
                         self._revoke("path_authority_changed", exc)
                         break
+                    if isinstance(exc, PermissionError):
+                        # A DACL can take effect before the writer closes its handle.
+                        self._restrict_aggregates()
                     try:
                         self._hide(failed)
                     except (OSError, ValueError, TypeError, RuntimeError) as exc:

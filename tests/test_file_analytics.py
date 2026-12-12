@@ -401,6 +401,94 @@ class FileAnalyticsTests(unittest.IsolatedAsyncioTestCase):
             if cancel is not None:
                 await asyncio.gather(cancel, return_exceptions=True)
 
+    async def test_volume_security_signal_during_scan_keeps_one_store_and_separates_readers(self):
+        from marvin.system import snapshot_visibility as visibility
+        from marvin.system.panel import analysis_view
+
+        signal = Mock()
+        signal.poll.return_value = False
+        quiet = Mock()
+        quiet.poll.return_value = False
+        names = Mock()
+        names.poll.return_value, names.pending.return_value = [], False
+        binding = SimpleNamespace(root=self.root, grant_root=self.root, volume="volume",
+                                  root_identity=(7, 42), policy=frozenset())
+        def metadata(path, directory):
+            info = path.stat()
+            return (7, info.st_ino), info.st_size, path.is_dir()
+        self.enterContext(patch.object(visibility, "_capture_binding", return_value=binding))
+        self.enterContext(patch.object(visibility, "_Signal", side_effect=[signal, quiet, quiet]))
+        self.enterContext(patch.object(visibility, "_Names", return_value=names))
+        self.enterContext(patch.object(visibility, "_current_metadata", side_effect=metadata))
+        self.analysis.guard_factory = visibility.SnapshotVisibility
+        self.next_types.append(RunningSnapshot)
+        identifier = await self.analysis.submit(".", "panel", self.selection, local=True)
+        await self.jobs.start()
+        await self.wait(lambda: identifier in self.analysis.requests)
+        snapshot = self.snapshot(identifier)
+        cmd = SimpleNamespace(scope_id=self.selection, request_id=identifier, action="read",
+                              directory=".", view="directories", revision=0, offset=0,
+                              query="", candidates=False)
+        before = self.analysis.report(identifier)
+        self.assertEqual(before["summary"]["logical_bytes"], 143)
+        signal.poll.return_value = True
+        snapshot.native.state = "completed"
+        self.analysis.changed.set()
+        await self.wait(lambda: self.job(identifier)["state"] in ("failed", "succeeded"))
+        self.assertEqual(self.job(identifier)["state"], "succeeded")
+        panel = await analysis_view(self.module, cmd)
+        self.assertEqual((panel["state"], panel["visibility"], panel["reason"]),
+                         ("completed", "partial", "security_changed"))
+        self.assertFalse(panel["fresh"])
+        self.assertEqual(panel["summary"]["logical_bytes"], 143)
+        self.assertEqual([r["logical_bytes"] for r in panel["items"]], [112, 31])
+        for kind in ("directories", "children", "files"):
+            public = self.analysis.report(identifier, kind=kind, limit=1)
+            self.assertEqual(public["snapshot_id"], panel["snapshot_id"])
+            self.assertEqual(public["reason"], "security_changed")
+            for key in ("summary", "coverage", "progress", "total_matches"):
+                self.assertIsNone(public[key])
+            if kind != "files":
+                self.assertEqual(public["items"], [])
+                self.assertIsNone(public["next_offset"])
+        self.assertEqual(public["items"][0]["logical_bytes"], 101)
+        self.assertEqual(public["next_offset"], 1)
+        second = self.files.find(identifier, offset=1, revision=public["revision"], limit=2)
+        self.assertEqual([row["logical_bytes"] for row in second["items"]], [31, 11])
+        self.assertIsNone(second["next_offset"])
+        self.assertIsNone(second["total_matches"])
+        # A denied lookahead must not disclose a second match or retain its bytes.
+        def deny_small(path, directory):
+            if path.name == "small.bin":
+                raise PermissionError("test denial")
+            return metadata(path, directory)
+        with patch.object(visibility, "_current_metadata", side_effect=deny_small):
+            safe = self.analysis.report(identifier, directory="alpha", kind="files", limit=1)
+        self.assertEqual([r["logical_bytes"] for r in safe["items"]], [101])
+        self.assertIsNone(safe["next_offset"])
+        self.assertIsNone(safe["total_matches"])
+        self.assertEqual((await analysis_view(self.module, cmd))["summary"]["logical_bytes"], 132)
+        self.assertEqual(len(self.native), 1)
+        self.assertFalse(snapshot.native.closed)
+        self.access.set_grant("system_file_metadata", False)
+        with self.assertRaisesRegex(ValueError, "permission_denied"):
+            self.analysis.report(identifier, kind="files")
+
+    async def test_security_signal_during_publication_cannot_leak_directory_totals(self):
+        identifier = await self.complete()
+        snapshot = self.snapshot(identifier)
+        def change(_):
+            snapshot.guard.on_rows = None
+            snapshot.guard.visibility, snapshot.guard.reason = "partial", "security_changed"
+            snapshot.guard.fresh = False
+            snapshot.guard.generation += 1
+        snapshot.guard.on_rows = change
+        page = self.analysis.report(identifier, kind="directories", name_contains="alpha")
+        self.assertFalse(page["items"])
+        self.assertIsNone(page["total_matches"])
+        self.assertIsNone(page["summary"])
+        self.assertFalse(snapshot.native.closed)
+
     async def test_guard_failure_is_logged_before_cancel_and_never_replaced_by_cleanup(self):
         class LostGuard(FakeGuard):
             def check(self):
@@ -497,10 +585,10 @@ class FileAnalyticsTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(pending["summary"])
         snapshot.guard.visibility, snapshot.guard.reason = "verified", None
         self.assertTrue(self.analysis.report(identifier)["items"])
-        snapshot.guard.visibility, snapshot.guard.reason = "unverified", "security_changed"
+        snapshot.guard.visibility, snapshot.guard.reason = "unverified", "binding_changed"
         with self.assertLogs("marvin.system", level="INFO") as captured:
             blocked = self.analysis.report(identifier)
-        self.assertIn("security_changed", str(captured.output))
+        self.assertIn("binding_changed", str(captured.output))
         self.assertEqual(blocked["state"], "unverified")
         self.assertFalse(blocked["items"] or blocked["summary"] or blocked["progress"])
         self.assertTrue(snapshot.native.closed)
@@ -555,7 +643,7 @@ class FileAnalyticsTests(unittest.IsolatedAsyncioTestCase):
         read = asyncio.create_task(asyncio.to_thread(self.analysis.report, identifier))
         try:
             self.assertTrue(await asyncio.to_thread(entered.wait, 2))
-            snapshot.guard.visibility, snapshot.guard.reason = "unverified", "security_changed"
+            snapshot.guard.visibility, snapshot.guard.reason = "unverified", "binding_changed"
             self.analysis.changed.set()
             await self.wait(lambda: self.job(identifier)["state"] == "failed")
             self.assertFalse(snapshot.native.closed)
@@ -775,6 +863,25 @@ class AnalysisWireTest(WireHarness):
             self.assertEqual(analysis.native_factory.call_count, 1)
             self.assertFalse(self.access.live["system_file_read"].value)
             self.assertFalse(self.access.live["system_file_changes"].value)
+
+            guard = analysis.snapshots[page["snapshot_id"]].guard
+            guard.visibility, guard.reason, guard.fresh = "partial", "security_changed", False
+            guard.generation += 1
+            for tool, params in (
+                ("system_get_file_analysis", dict(request_id=identifier, scope_id=scope, view="directories")),
+                ("system_get_file_index", dict(scope_id=scope)),
+                ("system_get_file_analysis", dict(request_id=identifier, scope_id=scope, view="files", name_contains=".gguf")),
+                ("system_find_files", dict(scan_id=identifier, scope_id=scope, name_contains=".gguf")),
+            ):
+                answer = (await session.call_tool(tool, params)).structuredContent
+                self.assertEqual(answer["meta"]["completeness"], "partial")
+                data = answer["data"]
+                self.assertEqual(data["schema_version"], 3)
+                self.assertEqual(data["reason"], "security_changed")
+                self.assertEqual([r["path"] for r in data["items"]], ["private.GGUF"] if "name_contains" in params else [])
+                for field in ("summary", "total_matches", "coverage", "progress"):
+                    self.assertIsNone(data.get(field))
+            analysis.native_factory.assert_called_once()
 
             # A later revocation must block Gateway's reply and the queued work.
             self.access.set_grant("system_file_analysis", True)

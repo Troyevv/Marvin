@@ -25,7 +25,7 @@ async def analysis_view(module, cmd):
     if identifier is None:
         return dict(schema_version=3, state="empty", scope_id=cmd.scope_id,
                     directory=cmd.directory, items=[], summary=None, next_offset=None)
-    value = await asyncio.to_thread(files.analysis.report, identifier, cmd.scope_id,
+    value = await asyncio.to_thread(files.analysis.report, identifier, cmd.scope_id, local_panel=True,
         directory=cmd.directory, kind=cmd.view, revision=cmd.revision, offset=cmd.offset,
         name_contains=cmd.query, candidates_only=cmd.candidates, limit=50)
     value["volume_space"] = await asyncio.to_thread(files.volume_space, cmd.scope_id)
@@ -46,7 +46,7 @@ async def inspect(module, cmd):
             identifier = await files.submit(".", cmd.key, cmd.scope_id, local=True, force=True)
         if not identifier:
             return {"state": "empty", "items": []}
-        return await asyncio.to_thread(files.analysis.report, identifier, cmd.scope_id, kind="files",
+        return await asyncio.to_thread(files.analysis.report, identifier, cmd.scope_id, local_panel=True, kind="files",
             name_contains=cmd.query, min_bytes=cmd.min_bytes, candidates_only=cmd.candidates,
             offset=cmd.offset, limit=15)
 

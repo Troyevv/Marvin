@@ -489,6 +489,8 @@ class FileAnalytics:
             await progress(1)
             receipt = dict(request_id=identifier, snapshot_id=snapshot.identifier,
                            state="resource_limit" if snapshot.stop_reason == "memory_pressure" else status["state"], completed_at=snapshot.completed)
+            if visibility["reason"] == "security_changed":
+                self._transition(snapshot, "publish", "security_changed", status=status)
             if self.completed_callback:
                 try:
                     await self.completed_callback(identifier, receipt)
@@ -612,7 +614,30 @@ class FileAnalytics:
             return self._withhold(result, "running", snapshot.stop_reason or "stopping")
         return None
 
-    def report(self, identifier, selection=None, *, directory=None, kind="children", revision=0,
+    @staticmethod
+    def _restricted_files(snapshot, node, revision, offset, limit, filters):
+        # A match outside this page may no longer be accessible. Verify one
+        # extra row in the same ranked query before advertising another page.
+        try:
+            page = snapshot.native.query("files", node, revision, offset, min(limit + 1, 256), **filters)
+        except OSError as exc:
+            # Do not expose the unverified match count by probing offsets.
+            # Store::query rejects offsets past the end with ERROR_INVALID_PARAMETER.
+            if not offset or getattr(exc, "winerror", None) != 87:
+                raise
+            page = dict(items=[], revision=revision, next_offset=None)
+        if len(page["items"]) <= limit and page["next_offset"] is not None:
+            # The native byte buffer can fill before the row limit.
+            following = snapshot.native.query("files", node, page["revision"], page["next_offset"], 1, **filters)
+            if not snapshot.guard.revalidate_rows(following)["items"]:
+                return None
+        page = snapshot.guard.revalidate_rows(page)
+        if len(page["items"]) > limit:
+            page["items"].pop()
+            page["next_offset"] = offset + limit
+        return page
+
+    def report(self, identifier, selection=None, *, local_panel=False, directory=None, kind="children", revision=0,
                offset=0, limit=50, name_contains="", min_bytes=0, candidates_only=False):
         request, plan = self._request(identifier, selection)
         with self.lock:
@@ -653,23 +678,44 @@ class FileAnalytics:
                 if ticket is None:
                     break
                 try:
+                    # Reader identity is set only by the internal panel adapter.
+                    # A panel-owned job can be read by MCP and vice versa.
+                    restricted = not local_panel and snapshot.guard.reason == "security_changed"
+                    if restricted and kind != "files":
+                        # Both sorting and individual directory entries expose totals.
+                        if snapshot.guard.publication_state(ticket) is None:
+                            continue
+                        return self._withhold(result, result["state"], "security_changed")
                     node, _ = snapshot.native.resolve(within(requested_directory, snapshot.directory))
-                    page = snapshot.native.view(kind, node, revision, offset, limit,
-                                                name_contains=name_contains, min_bytes=min_bytes, candidates_only=candidates_only)
+                    filters = dict(name_contains=name_contains, min_bytes=min_bytes, candidates_only=candidates_only)
+                    if restricted:
+                        page = self._restricted_files(snapshot, node, revision, offset, limit, filters)
+                        if page is None:
+                            continue
+                    else:
+                        page = snapshot.native.view(kind, node, revision, offset, limit, **filters)
+                        summary = page.pop("summary")
                     if node:
                         directory_page = snapshot.native.query("node", node, page["revision"], limit=1)
                         if not snapshot.guard.revalidate_rows(directory_page)["items"]:
                             continue
-                    summary = page.pop("summary")
-                    page = snapshot.guard.revalidate_rows(page)
+                    if not restricted:
+                        page = snapshot.guard.revalidate_rows(page)
                     current = snapshot.native.status()
                     publication = snapshot.guard.publication_state(ticket)
                     if blocked := self._blocked_page(result, snapshot, current, request):
                         return blocked
                     if publication is None:
                         continue
+                    if not local_panel and publication["reason"] == "security_changed" and not restricted:
+                        continue
                     for row in page["items"]:
                         row["path"] = joined(snapshot.directory, row["path"])
+                    if restricted:
+                        result.update(items=page["items"], revision=page["revision"], next_offset=page["next_offset"],
+                                      fresh=False, visibility="partial", reason="security_changed",
+                                      progress=None, coverage=None)
+                        return result
                     result.update(items=page["items"], revision=page["revision"], next_offset=page["next_offset"],
                                   total_matches=page["total"], summary=summary)
                     result.update(fresh=publication["fresh"], visibility=publication["visibility"],
@@ -754,6 +800,10 @@ class FileAnalytics:
             offset = 0
             while True:
                 page = snapshot.native.query("files", node, revision, offset, 256, candidates_only=True)
+                if snapshot.guard.reason == "security_changed":
+                    checked = snapshot.guard.revalidate_rows(page)
+                    if len(checked["items"]) != len(page["items"]) or not snapshot.guard.end(ticket):
+                        raise ValueError("stale_target")
                 for row in page["items"]:
                     self.files.check("system_file_changes", epoch)
                     self.files.check("system_file_metadata", epoch)

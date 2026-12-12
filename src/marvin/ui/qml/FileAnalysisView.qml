@@ -43,7 +43,8 @@ ColumnLayout {
     readonly property var rows: blocked ? [] : result.items || []
     readonly property var selectedRow: rows.find(r => r.path === selectedPath) || null
     readonly property var coverage: result.coverage || ({})
-    readonly property bool partial: result.visibility === "partial" || !!summary?.partial
+    readonly property bool historical: result.reason === "security_changed"
+    readonly property bool partial: (result.visibility === "partial" && !historical) || !!summary?.partial
         || ["cancelled", "resource_limit"].includes(result.state)
         || ["inaccessible_directories", "inaccessible_files", "policy_excluded", "reparse_excluded", "changed_entries", "io_errors", "visibility_excluded"].some(k => coverage[k] > 0)
     readonly property var volume: result.volume_space || null
@@ -66,6 +67,7 @@ ColumnLayout {
             system_load: "Ждём снижения нагрузки", memory_pressure: "Недостаточно свободной памяти", load_unavailable: "Проверяем, свободен ли компьютер"})[result.reason] || "Запрос сохранён. Можно запустить сейчас или отменить."
         : result.state === "resource_limit" ? Theme.error(result.reason === "memory_pressure" ? result.reason : "resource_limit")
         : result.state === "cancelled" ? "Сохранена уже проверенная часть"
+        : historical ? "Итоги за время обхода"
         : partial ? "Доступны результаты по проверенной части" : "Доступная область проверена"
     readonly property string coverageText: {
         let parts = []
@@ -293,7 +295,9 @@ ColumnLayout {
                     text: view.result.created_at ? "Обход · " + Theme.observationTime(new Date(view.result.created_at * 1000))
                         + " — " + (view.result.completed_at ? Theme.observationTime(new Date(view.result.completed_at * 1000)) : "идёт") : "Время обхода неизвестно" }
                 Txt { objectName: "analysis-history"; Layout.fillWidth: true; size: 12; color: view.result.fresh === false ? Theme.amber : Theme.muted
-                    text: (view.result.fresh === false ? "Обнаружены изменения. " : "")
+                    text: view.historical
+                        ? "На диске изменились права доступа. Показанные объекты проверены. Суммы могут включать файлы, доступ к которым уже закрыт."
+                        : (view.result.fresh === false ? "Обнаружены изменения. " : "")
                         + "Доступ к показанным объектам проверен. Итоги обхода могут учитывать файлы, доступ к которым с тех пор закрыт." }
             }
         }

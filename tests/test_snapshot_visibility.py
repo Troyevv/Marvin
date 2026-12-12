@@ -92,14 +92,36 @@ class SnapshotVisibilityTests(unittest.TestCase):
         self.assertTrue(self.guard.end(second))
         self.assertEqual(self.hidden, [])
 
-    def test_external_security_change_permanently_revokes_generation(self):
+    def test_external_security_change_invalidates_ticket_and_permanently_restricts_aggregates(self):
         ticket = self.guard.begin()
         self.security.changed = True
         self.assertFalse(self.guard.end(ticket))
         self.assertEqual(self.guard.check()["reason"], "security_changed")
-        self.security.changed = False  # A new/quiet watch cannot repair old authority.
-        self.assertIsNone(self.guard.begin())
+        self.security.changed = False
+        state = self.guard.check()
+        self.assertEqual((state["visibility"], state["fresh"]), ("partial", False))
+        self.assertTrue(self.guard.end(self.guard.begin()))
         self.assertEqual(self.hidden, [])
+        self.names.notices = [(2, "folder")]
+        self.assertEqual(self.guard.check()["reason"], "security_changed")
+        self.assertEqual(self.hidden, ["folder"])
+        self.capture.return_value = replace(self.binding, root_security=b"revoked")
+        self.assertIsNone(self.guard.begin())
+        self.assertEqual(self.guard.check()["reason"], "binding_changed")
+
+    def test_security_after_stale_still_invalidates_publication_and_drains_names(self):
+        self.data.changed = True
+        ticket = self.guard.begin()
+        self.security.changed = True
+        self.names.notices = [(2, "folder")]
+        self.assertFalse(self.guard.end(ticket))
+        self.assertEqual(self.hidden, ["folder"])
+        self.assertEqual(self.guard.check()["reason"], "security_changed")
+        self.assertTrue(self.guard.end(self.guard.begin()))
+        self.assertEqual(self.guard.failure, None)
+        self.names.close()
+        self.assertIsNone(self.guard.begin())
+        self.assertEqual(self.guard.check()["reason"], "evidence_unavailable")
 
     def test_final_publication_state_reports_post_retry_freshness_and_visibility(self):
         ticket = self.guard.begin()

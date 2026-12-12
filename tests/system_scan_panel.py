@@ -48,7 +48,7 @@ def presentation(state):
                  file_count=int(counts[i]*factor), directory_count=(i+1)*813, category="other",
                  modified_ns=None, created_ns=None, error=0)
             for i, (name, size) in enumerate(zip(names, sizes))]
-    partial = state == "partial"
+    partial = state in {"partial", "historical"}
     public_state = "completed" if partial else state
     data = dict(schema_version=3, request_id="a"*32, snapshot_id="b"*32, scope_id="c"*32,
                 directory=".", state=public_state, reason=None, created_at=time.time()-42,
@@ -68,6 +68,8 @@ def presentation(state):
                     policy_excluded=0,reparse_excluded=0,changed_entries=0,io_errors=0,visibility_excluded=0),
                 timings=dict(elapsed_seconds=42.0), memory={},
                 volume_space=dict(capacity=int(931.5*gib),used=int(533.4*gib),free=int(398.1*gib),observed_at=time.time()))
+    if state == "historical":
+        data.update(fresh=False, reason="security_changed")
     if state == "elevated":
         return {"error": "ordinary_token_required"}
     if state in {"failed", "unverified"}:
@@ -296,10 +298,14 @@ def run():
                 frame = visual_item(w,"fileAnalysisAnalytics")
                 assert frame.width() <= visual_item(w,"pageScroll").width()+1
 
-            for mode in ("completed","running","partial","deferred","empty","expired","cancelled","failed","unverified"):
+            for mode in ("completed","running","partial","historical","deferred","empty","expired","cancelled","failed","unverified"):
                 visual_state = mode
                 page().reset()
-                settle(lambda: state().get("state")==("completed" if mode=="partial" else mode), "presentation "+mode)
+                settle(lambda: state().get("state")==("completed" if mode in {"partial", "historical"} else mode), "presentation "+mode)
+                if mode == "historical":
+                    assert "изменились права" in visual_item(w, "analysis-history").property("text")
+                    assert value(page(), "summary")["logical_bytes"] > 0 and value(page(), "rows")
+                    assert "пропусками" in value(page(), "stateText")
                 for theme in ("marvin","covas"):
                     capture(theme,mode)
                 if mode=="completed":
