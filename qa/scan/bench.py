@@ -26,6 +26,12 @@ root = base / "lab"
 mode, trial = sys.argv[2:4]
 clock = time.perf_counter
 cpu = time.process_time
+intervals = {}
+def tick():
+    n=ct.c_longlong()
+    assert ct.windll.kernel32.QueryPerformanceCounter(ct.byref(n))
+    return n.value
+
 def create():
     root.mkdir()
     files = dirs = logical = 0
@@ -72,7 +78,9 @@ def reference():
         assert p.returncode == 0, p.returncode
         m = mem(int(p._handle))
     hz,start,end,pub,nf,nd,size,alloc,ticks,opens,pages,sizes,attrs,closed = map(int,target.read_text().split())
-    return dict(walk=(end-start)/hz, publication=(pub-start)/hz, cpu=ticks/1e7, wall=elapsed,
+    intervals['scan']=[start,end]
+    intervals['pub']=[start,pub]
+    return dict(pid=p.pid,walk=(end-start)/hz, publication=(pub-start)/hz, cpu=ticks/1e7, wall=elapsed,
                 files=nf,dirs=nd,logical=size,allocated=alloc,opens=opens,pages=pages,
                 sizes=sizes,attrs=attrs,closed=closed,**m)
 
@@ -134,9 +142,11 @@ def experiment(mode):
         return True
     before = io_counts()
     t,pc = clock(),cpu()
+    begin=tick()
     guard = SnapshotVisibility(scope,token,invalidate=invalidate)
     try:
         assert guard.check()['visibility'] == 'verified', guard.reason
+        opening=tick()
         with NativeFileSnapshot(scope,token,workers=4,requested=True) as scan:
             while True:
                 state = scan.status()
@@ -144,30 +154,44 @@ def experiment(mode):
                     break
                 assert state['state']=='running' and clock()-t<120,state['state']
                 time.sleep(.002)
+            intervals['scan']=[opening,tick()]
             ticket = guard.begin()
             page = scan.view('children',0,state['revision'],limit=50)
             checked = guard.revalidate_rows(page)
             assert len(checked['items'])==4 and guard.end(ticket) and guard.reason is None,guard.reason
+            intervals['pub']=[begin,tick()]
             pub,process = clock()-t,cpu()-pc
             assert page['summary']['complete'] and state['error']==0
             keys = 'opens info info_ex normalize file_type markers closed pages batches child_dirs child_files pins final'.split()
-            data = dict(io=[x-y for x,y in zip(io_counts(),before)],walk=state['traversal_ns']/1e9,publication=pub,cpu=process,
+            data = dict(pid=os.getpid(),io=[x-y for x,y in zip(io_counts(),before)],walk=state['traversal_ns']/1e9,publication=pub,cpu=process,
                         files=state['files'],dirs=state['directories']-1,logical=state['logical_bytes'],
                         allocated=state['allocated_unique_bytes'],ram=state['memory_peak_bytes'],
                         **mem(win32api.GetCurrentProcess()),**{k:lib.lab_count(i) for i,k in enumerate(keys)},
                         phases={k:v for k,v in state.items() if k.endswith('_ns') or k.startswith('cache_')})
             if mode=='N':
                 node=scan.resolve('b0')[0]
+                mark=tick()
                 data['full']=grouped(scan,guard,state,0)
+                intervals['full']=[mark,tick()]
+                mark=tick()
                 data['branch']=grouped(scan,guard,state,node)
+                intervals['branch']=[mark,tick()]
+                mark=tick()
                 data['full2']=grouped(scan,guard,state,0)
+                intervals['full2']=[mark,tick()]
                 assert data['full']['checked']==state['entries']
                 assert data['branch']['checked']==state['entries']//4-1
             if mode=='D':
+                mark=tick()
                 data['rows']=disclose(scan,guard,state,['files'],50)
+                intervals['rows']=[mark,tick()]
                 node=scan.resolve('b0')[0]
+                mark=tick()
                 data['branch']=disclose(scan,guard,state,['directories','files'],parent=node)
+                intervals['branch']=[mark,tick()]
+                mark=tick()
                 data['full']=disclose(scan,guard,state,['directories','files'])
+                intervals['full']=[mark,tick()]
                 assert data['full']['checked']==state['entries'] and data['full']['logical']==state['logical_bytes']
                 data['rows2']=disclose(scan,guard,state,['files'],50)
                 data['after']=mem(win32api.GetCurrentProcess())
@@ -184,7 +208,7 @@ elif mode=='create':
 else:
     truth=json.loads((here/'truth.json').read_text())
     result=reference() if mode=='W' else experiment(mode)
-    result.update(mode=mode, trial=trial)
+    result.update(mode=mode, trial=trial, intervals=intervals)
     print(json.dumps(result),flush=True)
     assert [result[k] for k in ('files','dirs','logical')]==truth
     assert result['allocated']==83361792, result['allocated']

@@ -2,6 +2,10 @@ name: 120 single snapshot measurement
 on:
   workflow_dispatch:
     inputs:
+      trace:
+        type: boolean
+        default: false
+        description: Separate real-time call count, no traces persisted
       grouped:
         type: boolean
         default: false
@@ -31,6 +35,9 @@ jobs:
         with:
           python-version: '3.12'
       - uses: microsoft/setup-msbuild@v2
+      - name: Compile offline system call counter
+        if: inputs.trace
+        run: dotnet publish qa/scan/count/count.csproj -c Release -o "$env:RUNNER_TEMP/tool"
       - name: Compile private RAM probe
         run: |
           python -m pip install --disable-pip-version-check pywin32==311 pydantic==2.12.5
@@ -48,6 +55,7 @@ jobs:
 
       - name: Paired runs on a remounted read-only NTFS fixture
         env:
+          TRACE: ${{ inputs.trace }}
           GROUPED: ${{ inputs.grouped }}
           BOUNDARIES: ${{ inputs.boundaries }}
         run: ./qa/scan/run.ps1
