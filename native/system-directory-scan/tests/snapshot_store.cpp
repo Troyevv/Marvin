@@ -199,6 +199,22 @@ void overflow_has_no_phantom_entry() {
     MarvinSnapshotStatus status{}; store.fill(status);
     assert(status.files == 2 && store.node(0).logical == 2 * U64(INT64_MAX));
 }
+void depth_first_claims() {
+    Store store({1, 0}, 16ULL << 20, 1ULL << 20);
+    assert(store.claim() == 0);
+    Delta delta;
+    assert(store.add(0, {u"older", {2, 0}, 0, -1, 0, 0, MARVIN_SNAPSHOT_DIRECTORY, 0}, delta));
+    assert(store.add(0, {u"parent", {3, 0}, 0, -1, 0, 0, MARVIN_SNAPSHOT_DIRECTORY, 0}, delta));
+    store.apply(0, delta); delta = {};
+    assert(store.queue_depth() == 2 && store.claim() == 2);
+    assert(store.add(2, {u"child", {4, 0}, 0, -1, 0, 0, MARVIN_SNAPSHOT_DIRECTORY, 0}, delta));
+    store.apply(2, delta);
+    assert(store.claim() == 3);
+    store.requeue(3);
+    store.requeue(3);
+    assert(store.queue_depth() == 2 && store.claim() == 3);
+    assert(store.claim() == 1 && store.claim() == none && !store.queue_depth());
+}
 void visibility_during_scan_and_hardlinks() {
     Store store({1, 0}, 16ULL << 20, 1ULL << 20);
     assert(store.claim() == 0);
@@ -297,5 +313,5 @@ void atomic_bounded_view() {
 }
 int main() {
     topology_and_pagination(); hardlinks_and_replay(); bounded_failure_keeps_accepted_rows(); overflow_has_no_phantom_entry();
-    visibility_during_scan_and_hardlinks(); direct_node_boundaries(); atomic_bounded_view();
+    depth_first_claims(); visibility_during_scan_and_hardlinks(); direct_node_boundaries(); atomic_bounded_view();
 }

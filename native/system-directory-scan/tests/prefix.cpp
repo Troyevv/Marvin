@@ -93,6 +93,72 @@ Observation scan(U64 job, const Grant& grant, const std::wstring& relative, Id i
 void complete(const Observation& page) {
     expect(page.error == 0 && page.done && page.rows == 1, "missing verified fixture row");
 }
+void snapshot_parent() {
+    Fixture test;
+    const auto parent = test.path / L"parent";
+    const auto child = parent / L"child";
+    create_leaf(child);
+    auto grant = identify(test.path);
+    grant.metadata_read = true;
+    validate(grant);
+    const auto p = identify(parent), c = identify(child);
+    Ancestors cache;
+    U64 job = 0;
+    auto read = [&](const std::wstring& path, Id id, const Check& before = [] {}) {
+        Observation seen;
+        try {
+            enumerate_entries(grant, {++job, path, id}, cache, [] {}, [&](const auto&) { before(); },
+                [&](DirectoryBatch&& batch) {
+                    seen.rows += static_cast<unsigned>(batch.entries.size());
+                    seen.hits += batch.work.hits;
+                    ++seen.pages;
+                    seen.done = batch.done;
+                });
+        } catch (const Error& e) { seen.error = e.code; }
+        return seen;
+    };
+
+    bool reused = false;
+    for (int attempt = 0; attempt < 4 && !reused; ++attempt) {
+        cache.clear();
+        complete(read(L"parent", p.root_id));
+        if (!cache.tickets) continue; // A preemption can exhaust the lease.
+        expect(!cache.prefix.empty() && cache.prefix.back().name == p.root, "snapshot lost the parent pin");
+        std::weak_ptr<Opened> held = cache.prefix.back().pin;
+        const auto deadline = cache.expires;
+        const auto depth = cache.prefix.size();
+        const auto next = read(L"parent\\child", c.root_id);
+        complete(next);
+        if (Clock::now() >= deadline) continue;
+        expect(next.hits == depth && !held.expired(), "snapshot reopened the parent");
+        expect(cache.tickets == 2 && cache.expires == deadline, "reuse renewed the lease");
+        reused = true;
+    }
+    expect(reused, "no snapshot pair finished within one lease");
+
+    // Expiry and the ticket bound must each drop the shared ancestor.
+    for (bool expire : {false, true}) {
+        cache.clear();
+        complete(read(L"parent", p.root_id));
+        expect(!cache.prefix.empty(), "missing prefix");
+        std::weak_ptr<Opened> held = cache.prefix.back().pin;
+        if (expire) cache.expires = Clock::now();
+        else cache.tickets = 8;
+        const auto next = read(L"parent\\child", c.root_id);
+        complete(next);
+        expect(held.expired() && !next.hits && cache.tickets == 1, "stale parent survived its lease");
+    }
+
+    // The requested directory itself must always be opened against its task ID.
+    const auto stale = read(L"parent\\child", p.root_id);
+    expect(stale.error == ERROR_FILE_INVALID && !stale.pages, "cached target bypassed identity");
+    cache.clear();
+    complete(read(L"parent", p.root_id));
+    DeniedList deny(parent);
+    const auto withheld = read(L"parent\\child", c.root_id, [&] { deny.apply(); });
+    expect(deny.applied && withheld.error == ERROR_ACCESS_DENIED && !withheld.pages,
+           "retained parent bypassed final LIST check");
+}
 void scenario() {
     Fixture test;
     const auto shared = test.path / L"common";
@@ -151,6 +217,7 @@ int main() {
             return 77;
         }
         scenario();
+        snapshot_parent();
         return 0;
     } catch (const Error& e) { std::cerr << "Win32 error " << e.code << '\n'; }
       catch (const std::exception& e) { std::cerr << e.what() << '\n'; }
