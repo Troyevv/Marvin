@@ -1,18 +1,64 @@
-name: R3.1 Windows diagnostics
+name: Isolated WinDirStat 2.2.2 trial
 on:
   workflow_dispatch:
     inputs:
-      scan_system_volume:
-        description: Read-only full volume benchmark on a disposable standard account
+      trace:
         type: boolean
         default: false
+        description: Count syscalls independently
 permissions:
   contents: read
 jobs:
-  acceptance:
-    uses: ./.github/workflows/r18-acceptance.yml
-    with:
-      revision: ${{ github.sha }}
-      system: true
-      frame: false
-      scan_system_volume: ${{ inputs.scan_system_volume }}
+  probe:
+    if: github.ref == 'refs/heads/codex/120-wds-probe'
+    runs-on: windows-2022
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: windirstat/windirstat
+          ref: 2a696e21fbee3041439f8f17fc5f4a751278888e
+          path: reference
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 0cfef7f8cfac292b202df79d197d8abef27ce399
+          path: pr161
+          persist-credentials: false
+          sparse-checkout: native/system-directory-scan
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: microsoft/setup-msbuild@v2
+      - name: Compile isolated reader without MFC
+        run: |
+          python qa/wds/reference.py
+          if ($LASTEXITCODE) { exit 1 }
+          cmake -S standalone -B standalone/build -A x64
+          cmake --build standalone/build --config Release
+      - name: Compile counter
+        if: inputs.trace
+        run: dotnet publish qa/wds/count/count.csproj -c Release -o "$env:RUNNER_TEMP/tool"
+      - name: Build native scanners without product patches
+        run: |
+          python -m pip install --disable-pip-version-check pywin32==311 pydantic==2.12.5
+          cmake -S native/system-directory-scan -B "$env:RUNNER_TEMP/build" -A x64 -DBUILD_TESTING=OFF
+          cmake --build "$env:RUNNER_TEMP/build" --config Release --parallel 4
+          if ($LASTEXITCODE) { exit 1 }
+          cmake -S pr161/native/system-directory-scan -B "$env:RUNNER_TEMP/second" -A x64 -DBUILD_TESTING=OFF
+          cmake --build "$env:RUNNER_TEMP/second" --config Release --parallel 4
+      - name: Compile WinDirStat 2.2.2
+        run: msbuild reference/windirstat.sln /p:Configuration=Release /p:Platform=x64 /p:ExternalCompilerOptions=/DPRODUCTION=1 /v:minimal
+      - name: Compare on a disposable NTFS volume
+        env:
+          TRACE: ${{ inputs.trace }}
+        run: ./qa/wds/run.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: measurements
+          path: data.jsonl
+          if-no-files-found: warn
