@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 from pr_scope import DOMAIN_TESTS
@@ -53,14 +54,34 @@ def ordinary_analysis_case(test_id):
     }
 
 
-def run_ordinary_cases(selected):
+def run_suites(suite, selected):
+    runner = unittest.TextTestRunner(verbosity=2, durations=10)
+    if not selected:
+        return runner.run(suite), 0
     with tempfile.TemporaryDirectory() as directory:
         selection = Path(directory, "cases.txt")
         selection.write_text("\n".join(selected), encoding="utf8")
         script = Path(__file__).resolve()
         arguments = ["pwsh", "-NoProfile", "-NonInteractive", "-File", str(script.with_name("analysis-test-account.ps1")),
                      "-Python", sys.executable, "-Suite", str(script), "-Selection", str(selection)]
-        return subprocess.run(arguments).returncode
+        if os.getenv("GITHUB_EVENT_NAME") != "pull_request" or os.getenv("LEGACY_REVISION", "").lower() == "true":
+            ordinary_exit = subprocess.run(arguments).returncode
+            return runner.run(suite), ordinary_exit
+
+        # The existing child has its own Windows identity, TEMP and offscreen Qt.
+        # Start it before unittest can patch the parent environment. Keep its exact
+        # selection alive and logs separate until both results have been collected.
+        log = Path(directory, "analysis.log")
+        with log.open("wb") as output, subprocess.Popen(
+            arguments, stdout=output, stderr=subprocess.STDOUT
+        ) as child:
+            result = runner.run(suite)
+            start = time.monotonic()
+            ordinary_exit = child.wait()
+            join_seconds = time.monotonic() - start
+        print(log.read_text(encoding="utf8", errors="replace"), end="")
+        print(f"CI_ANALYSIS_JOIN seconds={join_seconds:.3f}", flush=True)
+        return result, ordinary_exit
 
 
 def preflight_native_analysis():
@@ -80,8 +101,7 @@ def preflight_native_analysis():
 if __name__ == "__main__":
     mode = sys.argv[1]
     loader = unittest.defaultTestLoader
-    ordinary_result = 0
-    ordinary_count = 0
+    ordinary = []
     if mode == "legacy-wire":
         suite = loader.loadTestsFromNames(WIRE)
     elif mode == "windows-shard":
@@ -117,19 +137,18 @@ if __name__ == "__main__":
         if os.name == "nt":
             import ctypes
             if ctypes.windll.shell32.IsUserAnAdmin():
-                ordinary, runner = [], unittest.TestSuite()
+                runner = unittest.TestSuite()
                 for case in cases(suite):
                     if ordinary_analysis_case(case.id()):
                         ordinary.append(case.id())
                     else:
                         runner.addTest(case)
                 if ordinary:
-                    ordinary_count = len(ordinary)
-                    ordinary_result = run_ordinary_cases(ordinary)
                     suite = runner
     else:
         raise ValueError(mode)
-    result = unittest.TextTestRunner(verbosity=2, durations=10).run(suite)
+    ordinary_count = len(ordinary)
+    result, ordinary_result = run_suites(suite, ordinary)
     unavailable = {"requires official tunnel-client", "official Codex and OpenSSL",
                    "official Codex CLI 0.173.0", "online official release download"}
     if os.name == "nt":

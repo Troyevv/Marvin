@@ -17,8 +17,10 @@ from unittest.mock import Mock, patch
 SUITE_PATH = Path(__file__).with_name("suite.py")
 
 
-def named_case(name, succeeds=True):
+def named_case(name, succeeds=True, trace=None):
     def body():
+        if trace is not None:
+            trace.append("main")
         if not succeeds:
             raise AssertionError("deliberate main-shard fixture failure")
     case = unittest.FunctionTestCase(body)
@@ -26,7 +28,7 @@ def named_case(name, succeeds=True):
     return case
 
 
-def execute(mode, *, image_exists=True, load_error=None, ordinary_exit=0, main_success=True):
+def execute(mode, *, image_exists=True, load_error=None, ordinary_exit=0, main_success=True, event="pull_request"):
     output, errors = io.StringIO(), io.StringIO()
     with tempfile.TemporaryDirectory() as directory:
         image = Path(directory, "Marvin исходники", "MarvinDirectoryScan.dll")
@@ -49,9 +51,10 @@ def execute(mode, *, image_exists=True, load_error=None, ordinary_exit=0, main_s
         windows.name = "nt"
         native = SimpleNamespace(shell32=SimpleNamespace(IsUserAnAdmin=lambda: mode == "runtime"))
         ordinary = named_case("test_system_files.FileTests.test_scan")
+        trace = []
         selected = [ordinary]
         if mode == "runtime":
-            selected.append(named_case("test_runtime.RuntimeTests.test_runtime", main_success))
+            selected.append(named_case("test_runtime.RuntimeTests.test_runtime", main_success, trace))
         suite = unittest.TestSuite(selected)
         selection = Path(directory, "cases.txt")
         selection.write_text(ordinary.id(), encoding="utf8")
@@ -59,12 +62,33 @@ def execute(mode, *, image_exists=True, load_error=None, ordinary_exit=0, main_s
         loader.discover.return_value = suite
         loader.loadTestsFromNames.return_value = suite
         result = SimpleNamespace(code=None, error=None, reader=reader, snapshot=snapshot, image=str(image))
+        result.trace = trace
+
+        class Analysis:
+            def __init__(self, args, *, stdout, stderr):
+                trace.append("start")
+                self.selection = Path(args[-1])
+                result.selected = self.selection.read_text(encoding="utf8").splitlines()
+                stdout.write(b"ordinary evidence\n")
+
+            def __enter__(self):
+                return self
+
+            def wait(self):
+                trace.append("wait")
+                result.list_still_present = self.selection.exists()
+                return ordinary_exit
+
+            def __exit__(self, *exc):
+                trace.append("closed")
+
         with (patch.dict(sys.modules, {"os": windows, "marvin": package, "marvin.system": system,
                                       reader.__name__: reader, snapshot.__name__: snapshot}),
               patch.dict(os.environ, {"PR_PLAN": json.dumps({"full": True, "visuals": [], "domains": []}),
-                                      "LEGACY_REVISION": "false"}),
+                                      "LEGACY_REVISION": "false", "GITHUB_EVENT_NAME": event}),
               patch.object(ctypes, "windll", native, create=True),
               patch.object(unittest, "defaultTestLoader", loader),
+              patch.object(subprocess, "Popen", Analysis),
               patch.object(subprocess, "run", return_value=SimpleNamespace(returncode=ordinary_exit)) as child,
               patch.object(sys, "argv", [str(SUITE_PATH), mode, str(selection)]),
               patch.object(sys, "path", list(sys.path)), redirect_stdout(output), redirect_stderr(errors)):
@@ -75,7 +99,7 @@ def execute(mode, *, image_exists=True, load_error=None, ordinary_exit=0, main_s
             except Exception as exc:
                 result.error = exc
             result.required = os.environ.get("MARVIN_REQUIRE_STANDARD_DIAGNOSTICS")
-            result.child_called = child.called
+            result.child_called = child.called or "start" in trace
         result.output, result.errors = output.getvalue(), errors.getvalue()
         return result
 
@@ -108,8 +132,21 @@ class SuiteBoundaryTests(unittest.TestCase):
             "path": result.image, "reader_abi": 1, "snapshot_abi": 2, "permission_context": "ordinary user",
         })
 
+    def test_pr_overlaps_only_existing_account_and_joins_before_summary(self):
+        result = execute("runtime")
+        self.assertEqual(result.trace, ["start", "main", "wait", "closed"])
+        self.assertEqual(result.selected, ["test_system_files.FileTests.test_scan"])
+        self.assertTrue(result.list_still_present)
+        self.assertLess(result.output.index("ordinary evidence"), result.output.index("CI_SUITE_RESULT"))
+
+    def test_release_retains_the_serial_account_path(self):
+        result = execute("runtime", event="push", ordinary_exit=9)
+        self.assertTrue(result.child_called)
+        self.assertEqual(result.trace, ["main"])
+        self.assertNotEqual(result.code, 0)
+
     def test_ordinary_and_main_failures_both_reach_the_final_exit_and_summary(self):
-        for ordinary_exit, main_success in ((7, True), (0, False), (0, True)):
+        for ordinary_exit, main_success in ((7, True), (0, False), (7, False), (0, True)):
             with self.subTest(ordinary_exit=ordinary_exit, main_success=main_success):
                 result = execute("runtime", ordinary_exit=ordinary_exit, main_success=main_success)
                 self.assertIsNone(result.error)
