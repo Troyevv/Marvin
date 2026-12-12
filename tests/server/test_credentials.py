@@ -6,11 +6,13 @@ import os
 import secrets
 import select
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
 import unittest
 from contextlib import contextmanager
+from itertools import permutations
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -215,6 +217,34 @@ class CredentialTests(unittest.TestCase):
             with self.assertRaises(PermissionError):
                 credentials._private(42, 4)
 
+    def test_acl_order_and_excess_permissions_for_file_and_directory(self):
+        # Linux posix_acl_valid fixes the tag order for a single named UID.
+        # Exercise the serialized xattr only, without granting real permissions.
+        def entry(tag, rights, qualifier=0xFFFFFFFF):
+            return struct.pack("<HHI", tag, rights, qualifier)
+
+        for mode, rights in ((stat.S_IFREG | 0o440, 4), (stat.S_IFDIR | 0o550, 5)):
+            info = SimpleNamespace(st_uid=0, st_mode=mode)
+            owner, user = entry(1, rights), entry(2, rights, 1000)
+            group, mask, other = entry(4, 0), entry(16, rights), entry(32, 0)
+            valid = (owner, user, group, mask, other)
+            with (self.subTest(mode=mode), patch.object(os, "fstat", return_value=info),
+                  patch.object(os, "geteuid", return_value=1000), patch.object(os, "getxattr") as read):
+                for order in permutations(valid):
+                    read.return_value = struct.pack("<I", 2) + b"".join(order)
+                    self.assertEqual(credentials._private(42, rights), order == valid)
+                for invalid in (
+                    (owner, user, entry(2, rights, 1001), group, mask, other),
+                    (owner, user, group, entry(8, rights, 1001), mask, other),
+                    (owner, entry(2, rights | 2, 1000), group, mask, other),
+                    (owner, user, entry(4, rights), mask, other),
+                    (owner, user, group, entry(16, rights | 2), other),
+                    (owner, user, group, mask, entry(32, rights)),
+                    (owner, user, group, other),
+                ):
+                    read.return_value = struct.pack("<I", 2) + b"".join(invalid)
+                    self.assertFalse(credentials._private(42, rights))
+
     def test_sqlite_uses_only_current_binding_full_remains_closed_without_one(self):
         output = self.root / "new"
         recovery.rotate(self.profile, output, device_id=self.device)
@@ -302,15 +332,30 @@ class CredentialTests(unittest.TestCase):
             with self.subTest(mode=mode, point=point):
                 with open_core(self.profile) as core:
                     previous = core.registry.core.run(fingerprint)
+                old_key = self.credential.read_bytes()
+                self.assertEqual(digest(old_key), previous)
                 output = self.root / f"{mode}-{point}"
                 child = subprocess.run([sys.executable, "-I", "-c", CRASH, self.profile, self.device,
                                         output, mode, point, self.snapshot], capture_output=True, timeout=10)
                 self.assertEqual(child.returncode, 73, child.stderr)
                 self.assertEqual(output.exists(), point != "file")
                 committed = point in ("commit", "exchange")
+                # The operator has not switched the LoadCredential source yet.
+                # Probe startup before any other process can checkpoint the WAL.
+                if committed:
+                    self.rejected()
+                elif point == "transaction":
+                    self.install(route_secret(output))
+                    self.rejected()
+                    self.install(old_key)
                 with open_core(self.profile) as core, patch.dict(os.environ, self.env):
                     store = core.registry.core
                     self.assertEqual(store.run(fingerprint), digest(output.read_bytes()) if committed else previous)
+                    if committed:
+                        with self.assertRaises(PermissionError):
+                            service_secret(store)
+                    else:
+                        self.assertTrue(service_secret(store) == old_key)
                     if output.exists():
                         generated = route_secret(output)
                         self.assertFalse(generated in child.stdout + child.stderr)
@@ -331,6 +376,25 @@ class CredentialTests(unittest.TestCase):
                     self.install(retry.read_bytes())
                     self.assertTrue(service_secret(core.registry.core) == retry.read_bytes())
 
+    def test_crash_after_unbound_full_then_replay_of_old_snapshot(self):
+        rotated = self.root / "rotated"
+        recovery.rotate(self.profile, rotated, device_id=self.device)
+        self.install(rotated.read_bytes())
+        child = subprocess.run([sys.executable, "-I", "-c", CRASH, self.profile, self.device,
+                                "", "full", "exchange", self.snapshot], capture_output=True, timeout=10)
+        self.assertEqual(child.returncode, 73, child.stderr)
+        self.rejected()
+        for mode in ("sqlite", "full", "sqlite"):
+            self.restore(mode)
+            with open_core(self.profile) as core, patch.dict(os.environ, self.env):
+                store = core.registry.core
+                self.assertIsNone(store.run(fingerprint))
+                for key in (self.old, rotated.read_bytes()):
+                    self.install(key)
+                    with self.assertRaises(PermissionError):
+                        service_secret(store)
+        self.assertFalse(self.local.exists())
+
 
 # Kill the process inside the real file/transaction lifecycle. No production fault switches.
 CRASH = """
@@ -340,7 +404,8 @@ from unittest.mock import patch
 from marvin.server import recovery as r
 
 profile, device, output, mode, point, backup = sys.argv[1:]
-profile, output, backup = map(Path, (profile, output, backup))
+profile, backup = Path(profile), Path(backup)
+output = Path(output) if output else None
 publish, bind, run = r._publish, r._bind, r.Store.run
 
 def exchange(parent, source, dest, existing):
