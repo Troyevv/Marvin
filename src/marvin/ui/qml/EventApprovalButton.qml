@@ -1,20 +1,44 @@
 import QtQuick
+import QtQuick.Layouts
 
-MarvinButton {
+ColumnLayout {
+    id: choice
     required property var lease
     required property string approvalAction
-    property var pressedProposal: null
-    enabled: !!lease?.proposal_token
-    function presentedProposal() {
-        return { url: lease?.pending_url, token: lease?.proposal_token };
+    required property string text
+    property alias glyph: confirm.glyph
+    property alias variant: confirm.variant
+    property alias buttonName: confirm.objectName
+    readonly property string offer: lease?.indefinite_token || ""
+    onOfferChanged: lifetime.checked = false
+    spacing: 4
+
+    RowLayout {
+        visible: !!choice.offer
+        Switcher {
+            id: lifetime
+            objectName: choice.buttonName + "Indefinite"
+            label: "Разрешить подписку до отзыва"
+        }
+        Txt { text: "Без срока, до отзыва"; size: 14 }
     }
-    onPressed: pressedProposal = presentedProposal()
-    onCanceled: pressedProposal = null
-    onClicked: {
-        // The panel may refresh between press and release, including for the same URL.
-        const decision = pressedProposal || presentedProposal();
-        pressedProposal = null;
-        if (decision.url && decision.token)
-            panel.dotAction(approvalAction, decision.url, { proposal_token: decision.token });
+    MarvinButton {
+        id: confirm
+        property var pressedProposal: null
+        enabled: !!choice.lease?.proposal_token
+        text: !choice.offer ? choice.text : lifetime.checked ? "Подтвердить до отзыва" : "Разрешить на час"
+        function presentedProposal() {
+            return { url: choice.lease?.pending_url,
+                     token: lifetime.checked && choice.offer ? choice.offer : choice.lease?.proposal_token };
+        }
+        onPressed: pressedProposal = presentedProposal()
+        onCanceled: pressedProposal = null
+        onClicked: {
+            // Refreshing either the address or term cannot change a decision in flight.
+            const decision = pressedProposal || presentedProposal();
+            pressedProposal = null;
+            if (decision.url && decision.token)
+                panel.dotAction(choice.approvalAction, decision.url, { proposal_token: decision.token });
+        }
     }
 }

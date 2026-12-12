@@ -294,6 +294,11 @@ class BriefingRequests(EventSubscription):
 
         def permitted():
             self.authorize(sub)
+            # An ACK or publication can arrive during the retry's TLS handshake.
+            if not self.service.store.run(lambda db: db.execute(
+                "SELECT 1 FROM briefing_requests WHERE id=? AND state='sending'", (rid,)
+            ).fetchone()):
+                raise ValueError("cancelled")
             if (
                 time.time()
                 >= datetime.fromisoformat(event["data"]["expires_at"]).timestamp()

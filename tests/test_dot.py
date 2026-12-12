@@ -1791,3 +1791,37 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
         )
         History(self.core).message()
         self.assertEqual(box.status("local:expired").delivery, "expired")
+
+    async def test_briefing_retry_rechecks_ack_after_connect(self):
+        from dot_receipt_peer import DelayedReceiver
+
+        self.authorize()
+        self.dot.configure({"generation_retries": 1})
+        await self.register_briefing()
+        channel = self.requests.briefings
+        connecting = DelayedReceiver()
+        writes = []
+
+        def receive(sub, event, key, check):
+            if writes:
+                connecting(sub, event, key, check)
+            check()
+            writes.append(key)
+            if len(writes) == 1:
+                raise ConnectionResetError("lost receipt")
+            return 202, b""
+
+        channel.sender = receive
+        rid = channel.request(True)
+        await channel.tick()
+        self.store.run(lambda db: db.execute("UPDATE briefing_requests SET retry_at=0"))
+        retry = asyncio.create_task(channel.tick())
+        try:
+            data = await asyncio.wait_for(connecting.event, 3)
+            auth = {k: data[k] for k in ("request_id", "device_id", "reply_token")}
+            self.assertEqual((await self.call("dot_acknowledge_briefing", correlation=auth))["state"], "running")
+        finally:
+            connecting.release.set()
+            await retry
+        self.assertEqual(writes, [rid])
+        self.assertEqual(channel.snapshot()["state"], "running")

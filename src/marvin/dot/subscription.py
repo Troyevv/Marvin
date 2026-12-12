@@ -74,6 +74,8 @@ class SubscriptionFile:
             "grant_id": sub.grant_id,
             "key": base64.b64encode(sub.key).decode(),
         }
+        if sub.expires is None:
+            document["indefinite"] = True
         if sub.correlation_key is not None:
             document["correlation_key"] = base64.b64encode(sub.correlation_key).decode()
         raw = encode(document)
@@ -102,7 +104,7 @@ class SubscriptionFile:
             if not isinstance(data, dict) or data.get("primary") != fingerprint:
                 return {}
             dates = {k: data[k] for k in ("registered_at", "last_renewed_at")
-                     if type(data.get(k)) in (int, float) and 0 < data[k] <= expires}
+                     if type(data.get(k)) in (int, float) and 0 < data[k] <= (time.time() if expires is None else expires)}
             until = data.get("until")
             if type(until) in (int, float) and time.time() < until <= time.time() + 30:
                 previous = base64.b64decode(data["previous"], validate=True)
@@ -121,14 +123,22 @@ class SubscriptionFile:
             raise ValueError("invalid_argument")
         raw = self.path.read_bytes()
         document = decode(raw)
-        if not isinstance(document, dict) or set(document) - {"id", "url", "expires", "grant_id", "key", "correlation_key"}:
+        if not isinstance(document, dict):
+            raise ValueError("unreadable_subscription")
+        # A missing or damaged finite deadline must never become open-ended.
+        if document.get("expires") is None:
+            if (document.pop("indefinite", None) is not True or not document.get("grant_id")
+                    or "correlation_key" not in document or "expires" not in document):
+                raise ValueError("unreadable_subscription")
+        elif type(document["expires"]) not in (int, float) or not math.isfinite(document["expires"]):
+            raise ValueError("unreadable_subscription")
+        if set(document) - {"id", "url", "expires", "grant_id", "key", "correlation_key"}:
             raise ValueError("unreadable_subscription")
         if not (isinstance(document["id"], str) and re.fullmatch(r"sub_[0-9a-f]{32}", document["id"])
                 and isinstance(document["url"], str) and 0 < len(document["url"]) <= 2048
-                and type(document["expires"]) in (int, float) and math.isfinite(document["expires"])
                 and isinstance(document.get("grant_id", ""), str)):
             raise ValueError("unreadable_subscription")
-        if not keep_expired and document["expires"] <= time.time():
+        if not keep_expired and document["expires"] is not None and document["expires"] <= time.time():
             self.clear()
             return None
         document["key"] = base64.b64decode(document["key"], validate=True)
