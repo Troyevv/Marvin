@@ -1,18 +1,30 @@
-name: R3.1 Windows diagnostics
-on:
-  workflow_dispatch:
-    inputs:
-      scan_system_volume:
-        description: Read-only full volume benchmark on a disposable standard account
-        type: boolean
-        default: false
+name: 120 single snapshot measurement
+on: workflow_dispatch
 permissions:
   contents: read
 jobs:
-  acceptance:
-    uses: ./.github/workflows/r18-acceptance.yml
-    with:
-      revision: ${{ github.sha }}
-      system: true
-      frame: false
-      scan_system_volume: ${{ inputs.scan_system_volume }}
+  lab:
+    if: github.ref == 'refs/heads/codex/120-snapshot-lab'
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: windirstat/windirstat
+          ref: 2a696e21fbee3041439f8f17fc5f4a751278888e
+          path: reference
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: microsoft/setup-msbuild@v2
+      - name: Build reference
+        run: |
+          python qa/scan/reference.py
+          if ($LASTEXITCODE) { exit 1 }
+          msbuild reference/windirstat.sln /p:Configuration=Release /p:Platform=x64 /p:ExternalCompilerOptions=/DPRODUCTION=1 /v:minimal
+          if ($LASTEXITCODE) { exit 1 }
+          Get-ChildItem reference/build/*.exe
