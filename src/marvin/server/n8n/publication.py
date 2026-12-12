@@ -1,0 +1,161 @@
+"""Inspect bounded API responses offline. A matching GET never grants permission to POST."""
+
+from collections.abc import Mapping
+import json
+import math
+from typing import Literal
+
+from marvin.core.config import Model
+from marvin.core.operations import canonical, sha
+
+from .manifest import Identifier, Manifest, PublishedManifest, Text
+
+CHANGED = "workflow_publication_changed"
+UNVERIFIED = "workflow_publication_unverified"
+WEBHOOK = "n8n-nodes-base.webhook"
+RESPOND = "n8n-nodes-base.respondToWebhook"
+
+
+class Candidate(Model, frozen=True):
+    n8n_workflow_id: Identifier
+    title: Text
+    n8n_published_version_id: Identifier
+    compatibility: Literal["requires_verification"] = "requires_verification"
+
+
+def _unique(pairs):
+    obj = {}
+    for name, value in pairs:
+        if name in obj:
+            raise ValueError(UNVERIFIED)
+        obj[name] = value
+    return obj
+
+
+def _finite(value):
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError(UNVERIFIED)
+    return number
+
+
+def _decode(body: bytes) -> dict:
+    # The transport must bound the bytes before handing them to the decoder.
+    try:
+        data = json.loads(body.decode("utf-8"), object_pairs_hook=_unique, parse_float=_finite, parse_constant=_finite)
+        if isinstance(data, dict):
+            return data
+    except (ValueError, RecursionError):
+        pass
+    raise ValueError(UNVERIFIED)
+
+
+def candidates(body: bytes, *, allowed_ids: frozenset[str]) -> tuple[Candidate, ...]:
+    """Reduce a single list page. A project filter alone is not an access boundary."""
+    page = _decode(body).get("data")
+    if not isinstance(page, list):
+        raise ValueError(UNVERIFIED)
+    result = []
+    for item in page:
+        if (not isinstance(item, dict) or not isinstance(item.get("id"), str)
+                or item["id"] not in allowed_ids or item.get("active") is not True
+                or item.get("isArchived", False) is not False or not item.get("activeVersionId")):
+            continue
+        try:
+            result.append(Candidate(n8n_workflow_id=item["id"], title=item.get("name"),
+                                    n8n_published_version_id=item["activeVersionId"]))
+        except ValueError:
+            raise ValueError(UNVERIFIED) from None
+    return tuple(result)
+
+
+def _check_route(nodes: list, connections: dict, path: str, credential_id: str):
+    by_name = {}
+    for node in nodes:
+        name = node["name"]
+        if (not isinstance(name, str) or not name or name in by_name
+                or not isinstance(node["type"], str) or not node["type"]
+                or type(node["typeVersion"]) not in (int, float) or node["typeVersion"] <= 0
+                or not isinstance(node["parameters"], dict)
+                or type(node.get("disabled", False)) is not bool):
+            raise ValueError(UNVERIFIED)
+        for reference in node.get("credentials", {}).values():
+            if not isinstance(reference["id"], str) or not reference["id"].strip():
+                raise ValueError(UNVERIFIED)
+        by_name[name] = node
+    hooks = [node for node in nodes if node["type"] == WEBHOOK and not node.get("disabled")
+             and node["parameters"]["path"] == path]
+    if len(hooks) != 1:
+        raise ValueError(CHANGED)
+    hook = hooks[0]
+    params = hook["parameters"]
+    if (params["httpMethod"] != "POST"
+            or params.get("multipleMethods", False) is not False
+            or params["authentication"] != "headerAuth" or params["responseMode"] != "responseNode"
+            or hook["credentials"]["httpHeaderAuth"]["id"] != credential_id):
+        raise ValueError(CHANGED)
+
+    # Check structural reachability only. Executing the graph is never a readiness probe.
+    pending = [hook["name"]]
+    seen = set()
+    found = False
+    while pending:
+        name = pending.pop()
+        node = by_name[name]
+        if name in seen or node.get("disabled"):
+            continue
+        seen.add(name)
+        found |= node["type"] == RESPOND
+        branches = connections.get(name, {}).get("main", [])
+        if not isinstance(branches, list):
+            raise ValueError(UNVERIFIED)
+        for branch in branches:
+            if not isinstance(branch, list):
+                raise ValueError(UNVERIFIED)
+            for edge in branch:
+                if edge["type"] != "main" or type(edge["index"]) is not int or edge["index"] < 0:
+                    raise ValueError(UNVERIFIED)
+                pending.append(edge["node"])
+    if not found:
+        raise ValueError(CHANGED)
+
+
+def _fingerprint(data: dict, manifest: Manifest, credential_id: str) -> str:
+    if data["active"] is False or data.get("isArchived") is True or data["activeVersionId"] is None:
+        raise ValueError(CHANGED)
+    version = data["activeVersion"]
+    nodes, connections = version["nodes"], version["connections"]
+    if (data["active"] is not True or data.get("isArchived", False) is not False
+            or not data["activeVersionId"] or version["versionId"] != data["activeVersionId"]
+            or version.get("workflowId", data["id"]) != data["id"]
+            or not isinstance(nodes, list) or not nodes or not isinstance(connections, dict)
+            or not isinstance(data["settings"], dict)
+            or ("settings" in version and not isinstance(version["settings"], dict))):
+        raise ValueError(UNVERIFIED)
+    if data["id"] != manifest.n8n_workflow_id or data["activeVersionId"] != manifest.n8n_published_version_id:
+        raise ValueError(CHANGED)
+    _check_route(nodes, connections, manifest.webhook_path, credential_id)
+    # Top-level nodes and connections are the draft. Settings can affect the published
+    # graph even when versionId is unchanged. Include scoped settings if exposed.
+    return sha(canonical([data["id"], version["versionId"], nodes, connections,
+                          data["settings"], version.get("settings")]))
+
+
+def check_publication(
+    manifest: Manifest, body: bytes, *, allowed_ids: frozenset[str], header_ids: Mapping[str, str],
+) -> PublishedManifest:
+    """Bind an initial manifest or compare a fresh observation with its stored fingerprint."""
+    if manifest.n8n_workflow_id not in allowed_ids:
+        raise ValueError("permission_denied")
+    credential_id = header_ids.get(manifest.credential_ref)
+    if not isinstance(credential_id, str) or not credential_id.strip():
+        raise ValueError(UNVERIFIED)
+    try:
+        fingerprint = _fingerprint(_decode(body), manifest, credential_id)
+    except (KeyError, TypeError, AttributeError, RecursionError):
+        raise ValueError(UNVERIFIED) from None
+    if isinstance(manifest, PublishedManifest):
+        if manifest.publication_fingerprint != fingerprint:
+            raise ValueError(CHANGED)
+        return manifest
+    return PublishedManifest(**manifest.normalized(), publication_fingerprint=fingerprint)
