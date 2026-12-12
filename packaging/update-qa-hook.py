@@ -1,4 +1,5 @@
 """Loaded only by the disposable packages built by windows-update-test.ps1."""
+from functools import partial
 import json
 import os
 import sys
@@ -124,9 +125,15 @@ def attach():
                                                    assets=[dict(name=p.name) for p in files])])
         tag, name = request.url.path.split("/")[-2:]
         return httpx.Response(200, stream=Body(lab.parent / tag / name))
+    # Keep nested operations separate from the enclosing prepare duration.
+    for name in ("prepare_profile", "previous_package", "size", "validate_package", "cleanup_retired"):
+        setattr(service.tx, name, partial(timed, name, getattr(service.tx, name)))
+    service.download = partial(timed, "download", service.download)
     prepare = service.tx.prepare
+
     def timed_prepare(release, port):
         return timed("prepare:" + release.version, prepare, release, port)
+
     service.tx.prepare = timed_prepare
     service.client = lambda: httpx.Client(transport=httpx.MockTransport(fixture))
     def visible(item, name):
@@ -336,6 +343,8 @@ def instrument_worker(namespace):
             barrier("partial-install")
         return timed("rollback:" + state["new"]["version"], original_rollback, txn, state)
 
+    for name in ("duplicate_profile", "apply", "validate_package", "finish_commit"):
+        namespace[name] = partial(timed, "worker:" + name, namespace[name])
     namespace.update(move=move, rollback=rollback)
 
 
@@ -364,6 +373,7 @@ if __name__ == "__main__":
     copy = 'shutil.copytree(CURRENT, txn / "runner",'
     assert source.count(copy) == source.count('def prepare(release, port):') == 1
     source = source.replace(copy, 'timed("copy_runner", shutil.copytree, CURRENT, txn / "runner",')
+    source = source.replace('shutil.rmtree(other)', 'timed("remove_old", shutil.rmtree, other)')
     source = source.replace('def prepare(release, port):', 'def prepare(release, port):\n    from marvin_update_qa import timed')
     path.write_text(source.replace(entry, entry + "\n    from marvin_update_qa import instrument_worker\n    instrument_worker(globals())"),
                     encoding="utf-8")

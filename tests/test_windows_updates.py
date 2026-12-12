@@ -64,6 +64,38 @@ class InstalledCycleHarness(unittest.TestCase):
                 publish(packages, "v0.1.1-preview.1")
             self.assertEqual(offer.read_text(), stable)
 
+    def test_copy_benchmark_detects_corruption_and_shared_file_identity(self):
+        import runpy
+        bench = runpy.run_path(str(Path(__file__).resolve().parents[1] / "packaging/update-copy-benchmark.py"))
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        source = root / "source"
+        source.mkdir()
+        (source / "__pycache__").mkdir()
+        (source / "__pycache__" / "skip.pyc").touch()
+        (source / "empty").mkdir()
+        file = source / "файл тест.dll"
+        file.write_bytes(b"original")
+        folders, files = bench["inventory"](source)
+        self.assertEqual(files, [Path(file.name)])
+        reference = {files[0]: bench["fingerprint"](file)}
+        for method in ("copytree", "copy2-4"):
+            target = root / method
+            bench["copy"](method, source, target)
+            self.assertFalse((target / "__pycache__").exists())
+            def verify():
+                return bench["verify"](source, target, reference, folders)
+            self.assertEqual(verify()["mtime"], 0)
+            new = target / file.name
+            new.write_bytes(b"modified")
+            with self.assertRaises(AssertionError):
+                verify()
+            new.unlink()
+            with self.assertRaises(AssertionError):
+                verify()
+            os.link(file, new)
+            with self.assertRaises(AssertionError):
+                verify()
+
     def analysis_fixture(self, action):
         import runpy
         from types import SimpleNamespace

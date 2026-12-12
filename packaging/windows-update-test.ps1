@@ -51,6 +51,9 @@ try {
     }
     # The installer, the interactive panel, HKCU and DPAPI all belong to the same
     # ordinary per-user installation. The signed fixture producer remains separate.
+    if ($env:COPY_BENCHMARK -eq 'true') {
+        New-Item -ItemType File -Path (Join-Path $lab 'copy-benchmark') | Out-Null
+    }
     $script = Join-Path $lab 'cycle.ps1'
     @'
 param($Python, $Packages, $Evidence, $ExpectedSid)
@@ -74,6 +77,10 @@ $env:MARVIN_QA_PREPARING_FIXTURES = '1'
 $env:QT_QUICK_BACKEND = 'software'
 $env:PYTHONUTF8 = '1'
 & $Python -u packaging/update-cycle.py
+if ($LASTEXITCODE) { exit $LASTEXITCODE }
+if (Test-Path -LiteralPath (Join-Path $Packages 'copy-benchmark')) {
+    & $Python -u packaging/update-copy-benchmark.py
+}
 exit $LASTEXITCODE
 '@ | Set-Content -LiteralPath $script -Encoding utf8BOM
     Start-Service seclogon
@@ -111,9 +118,11 @@ exit $LASTEXITCODE
     if ($fixtures.State -ne 'Completed') { throw "Fixture producer ended with $($fixtures.State)" }
     # Native QA processes have shut down. Staging files can now be removed,
     # including .pyd files that Windows locks while an installed client runs.
+    $cleanup = [Diagnostics.Stopwatch]::StartNew()
     foreach ($n in 1..5) {
         Remove-Item -LiteralPath (Join-Path $lab "bundle-$n") -Recurse -Force
     }
+    Write-Output "QA_CLEANUP bundles_ms=$($cleanup.ElapsedMilliseconds)"
     # Supplement the native desktop captures on hosted VMs with a 1024px monitor.
     $env:QT_QPA_PLATFORM = 'offscreen'
     & $python packaging/update-layout.py
