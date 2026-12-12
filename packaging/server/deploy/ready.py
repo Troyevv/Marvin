@@ -1,5 +1,6 @@
 """Bounded startup check for systemd. Never forward proxy environment or credentials."""
 
+import json
 import time
 from http.client import HTTPConnection, HTTPException
 
@@ -8,8 +9,13 @@ def ready():
     conn = HTTPConnection("127.0.0.1", 8766, timeout=1)
     try:
         conn.request("GET", "/readyz")
-        return conn.getresponse().status == 200
-    except (OSError, HTTPException):
+        reply = conn.getresponse()
+        if reply.status != 200:
+            return False
+        data = json.loads(reply.read(4096))
+        return (isinstance(data, dict) and data.get("transport") == "loopback"
+                and all(data.get(name) is True for name in ("core", "policy", "gateway")))
+    except (OSError, HTTPException, ValueError):
         return False
     finally:
         conn.close()

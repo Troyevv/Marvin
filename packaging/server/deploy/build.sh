@@ -4,7 +4,8 @@ set -euo pipefail
 umask 022
 out=$(realpath -m "${1:?output directory required}")
 revision=$(git rev-parse --verify HEAD)
-export SOURCE_DATE_EPOCH=$(git show -s --format=%ct HEAD)
+SOURCE_DATE_EPOCH=$(git show -s --format=%ct HEAD)
+export SOURCE_DATE_EPOCH
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 mkdir "$work/source" "$work/release" "$work/wheel" "$out"
@@ -19,6 +20,10 @@ uv build packaging/server --python "$python" --wheel --out-dir "$work/wheel"
 uv export --quiet --locked --no-dev --no-emit-project --python "$python" -o "$work/constraints.txt"
 uv pip install --only-binary=:all: --link-mode copy --python "$python" \
     --target "$dist/python/lib/python3.12/site-packages" -c "$work/constraints.txt" "$work"/wheel/marvin_server-*.whl
+# Exclude builder-specific shebangs, absolute wheel URLs and cache timestamps.
+site="$dist/python/lib/python3.12/site-packages"
+rm -r "$site/bin" "$site"/marvin_server-*.dist-info/{direct_url,uv_cache}.json
+sed -i -E '/^bin\//d; /^marvin_server-.*\.dist-info\/(direct_url|uv_cache)\.json,/d' "$site"/*.dist-info/RECORD
 uv pip check --python "$python"
 "$python" -IB -m marvin.server --help >/dev/null
 curl -fsSL --retry 3 https://github.com/openai/tunnel-client/releases/download/v0.0.23/tunnel-client-v0.0.23-linux-amd64.zip -o client.zip

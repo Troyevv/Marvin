@@ -1,6 +1,7 @@
 """Snapshot a stopped service as its own UID, including committed WAL pages."""
 
 import hashlib
+import os
 import sys
 import tempfile
 from contextlib import closing
@@ -9,22 +10,32 @@ from pathlib import Path
 import pysqlite3 as sql
 
 from marvin.core.storage import snapshot
-from marvin.server.runtime import locked_profile, read_device, server_policy
+from marvin.server.runtime import check_device, locked_profile, server_policy
 
 
 def backup(profile):
     with locked_profile(profile, create=False) as (locked, _):
         source = locked / "core.sqlite"
-        device = read_device(source)
         server_policy(locked / "access-policy.json")
         directory = Path(tempfile.mkdtemp(dir=profile.parent, prefix="backup-"))
         target = directory / "core.sqlite"
         with closing(sql.connect(source.as_uri() + "?mode=ro", uri=True)) as db:
+            device = check_device(db)
             snapshot(db, target)
-        if read_device(target) != device:
-            raise ValueError("Другое устройство в снимке")
+        # A normal read-only open of a WAL database can create empty sidecars.
+        # Recovery accepts only a standalone snapshot.
+        with closing(sql.connect(target.as_uri() + "?immutable=1", uri=True)) as copy:
+            if check_device(copy) != device:
+                raise ValueError("Другое устройство в снимке")
         with target.open("rb") as stream:
+            os.fsync(stream.fileno())
             checksum = hashlib.file_digest(stream, "sha256").hexdigest()
+        for parent in (directory, directory.parent):
+            fd = os.open(parent, os.O_DIRECTORY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
         print(f"device_id={device}\nbackup={target}\nsha256={checksum}", flush=True)
 
 

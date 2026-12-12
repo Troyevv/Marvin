@@ -63,6 +63,8 @@ def account(name, first):
         subprocess.run(["useradd", "--system", "--user-group", "--no-create-home",
                         "--home-dir", "/nonexistent", "--shell", "/usr/sbin/nologin", name], check=True)
         user = pwd.getpwnam(name)
+    else:
+        require(not first, "Имя пользователя уже занято " + name)
     group = grp.getgrgid(user.pw_gid)
     require(0 < user.pw_uid < 1000 and user.pw_gid != 0 and group.gr_name == name
             and user.pw_shell == "/usr/sbin/nologin" and user.pw_dir == "/nonexistent"
@@ -120,7 +122,7 @@ def access_files(approved_at):
         data, changed = private(path)
         require(changed <= approved_at, "Изменились параметры доступа. Требуется решение владельца")
         if path.name == "tunnel.env":
-            require(re.fullmatch(rb"CONTROL_PLANE_TUNNEL_ID=tunnel_[A-Za-z0-9_-]+\n?", data),
+            require(re.fullmatch(rb"CONTROL_PLANE_TUNNEL_ID=tunnel_[A-Za-z0-9_-]{1,128}\n?", data),
                     "Ожидается только ID туннеля")
         values[path] = hashlib.sha256(data).digest()
     return values
@@ -133,13 +135,17 @@ def pause_tunnel():
     approved_at = link.lstat().st_ctime_ns if enabled and link.is_symlink() else 0
     ctl("disable", "--now", TUNNEL)
     if enabled and active and approved_at:
+        directory(CONFIG, 0, 0o700, False)
         return approved_at, access_files(approved_at)
     return None
 
 
 def publish(tree, expected):
     release = BASE / expected
-    if not release.exists():
+    if release.exists():
+        # A repeated install or rollback must use the same verified bytes.
+        subprocess.run(["diff", "-qr", "--no-dereference", tree, release], check=True)
+    else:
         tree.rename(release)
     directory(release, 0, 0o755, False)
     link = tree.parent / "current"
@@ -185,8 +191,8 @@ def install(bundle, expected, work):
     if resume:
         approved_at, before = resume
         require(access_files(approved_at) == before, "Конфигурация доступа изменилась")
-        ctl("start", TUNNEL)
         try:
+            ctl("start", TUNNEL)
             ctl("enable", TUNNEL)
         except BaseException:
             ctl("disable", "--now", TUNNEL)
