@@ -64,8 +64,8 @@ class HeadlessTests(unittest.TestCase):
             self.assertFalse(list(Path(sys.prefix).rglob("*.dll")))
             self.assertIs(core.registry.catalog, CATALOG)
             self.assertIs(core.registry.core.schemas, CATALOG.schemas)
-            self.assertEqual(set(CATALOG.modules), {"core"})
-            self.assertEqual(CATALOG.bindings, {"server_read": "core/1/read"})
+            self.assertEqual(set(CATALOG.modules), {"core", "linux", "n8n"})
+            self.assertEqual(CATALOG.bindings["server_read"], "core/1/read")
             self.assertEqual(core.registry.modules, {})
             for grant in ("server_read", "read", "desktop_capture", "unknown"):
                 with self.assertRaisesRegex(ValueError, "permission_denied"):
@@ -99,20 +99,20 @@ class HeadlessTests(unittest.TestCase):
 
     def test_policy_is_scoped_and_session_and_revoked_rights_expire(self):
         with open_core(self.profile) as first:
-            first.registry.access.set_policy("server_read", "session")
+            first.set_policy("server_read", "session")
             first.registry.access.require("server_read")
         with self.assertRaises(ValueError):
             first.registry.access.require("server_read")
         with open_core(self.profile) as second:
             with self.assertRaises(ValueError):
                 second.registry.access.require("server_read")
-            second.registry.access.set_policy("server_read", "always")
+            second.set_policy("server_read", "always")
         with open_core(self.profile) as third:
             third.registry.access.require("server_read")
             with open_core(self.root / "other") as other:
                 with self.assertRaises(ValueError):
                     other.registry.access.require("server_read")
-            third.registry.access.set_policy("server_read", "denied")
+            third.set_policy("server_read", "denied")
         with open_core(self.profile) as fourth:
             with self.assertRaises(ValueError):
                 fourth.registry.access.require("server_read")
@@ -122,7 +122,7 @@ class HeadlessTests(unittest.TestCase):
             pass
         other = self.root / "other"
         with open_core(other) as core:
-            core.registry.access.set_policy("server_read", "always")
+            core.set_policy("server_read", "always")
         modules = self.profile / "access-policy.modules.json"
         saved = (other / modules.name).read_bytes()
         modules.touch(mode=0o600)

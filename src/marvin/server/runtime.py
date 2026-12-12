@@ -2,6 +2,7 @@
 
 import fcntl
 import os
+import re
 import stat
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
@@ -10,16 +11,13 @@ from uuid import UUID, uuid4
 
 import pysqlite3 as sql
 
-from marvin.core.contract import Catalog, Manifest, Permission
 from marvin.core.modules import EventBus, Registry
 from marvin.core.schema import CORE_SCHEMA
 from marvin.core.storage import PermissionJournal, Store, audit, verified
 from marvin.mcp.access import LocalAccess
 from marvin.mcp.policy import GrantPolicy, PolicyFiles
 
-CATALOG = Catalog((Manifest("core", 1, builtin=True, schema=CORE_SCHEMA, permissions=(
-    Permission("server_read", "Чтение сведений о сервере", "read"),
-)),))
+from .descriptor import CATALOG
 
 
 @dataclass(frozen=True)
@@ -27,7 +25,39 @@ class Core:
     device_id: str
     instance_id: str
     registry: Registry
-    journal: PermissionJournal
+    _journal: PermissionJournal
+
+    @contextmanager
+    def _policy_change(self):
+        # One local decision and its journal snapshot, before another request
+        # can observe a newly enabled grant. LocalAccess uses a reentrant lock.
+        access = self.registry.access
+        with access.lock:
+            if access.policy_problem:
+                raise ValueError("policy_unavailable")
+            try:
+                try:
+                    yield access
+                finally:
+                    # A failed disk revoke still disarms the grant in memory.
+                    self._journal.record()
+            except sql.Error:
+                access.configure(set())
+                access.policy_problem = "Журнал разрешений недоступен"
+                raise
+
+    def set_policy(self, grant: str, scope: str):
+        with self._policy_change() as access:
+            access.set_policy(grant, scope)
+            # A session-to-always change need not change the effective flag.
+            self.registry.core.run(audit, "policy." + scope, grant)
+
+    def revoke_policy(self, owner: str):
+        with self._policy_change() as access:
+            if owner not in access.catalog.modules:
+                raise ValueError("invalid_policy")
+            access.revoke_policy(owner)
+            self.registry.core.run(audit, "policy.revoked", owner)
 
 
 @contextmanager
@@ -86,6 +116,32 @@ def read_device(path: Path) -> str:
         return row[0]
 
 
+def validate_policy(disk: PolicyFiles):
+    # Only a v3 extension can carry server grants. Unlike older Windows
+    # writers the server has always persisted an identity for each grant.
+    saved = disk.saved
+    if saved is None:
+        return
+    allowed = set(saved.allowed)
+    inactive = set(saved.inactive)
+    identities = set(saved.grant_ids.values())
+    if (saved.version != 3 or saved.base_revision != disk.revision
+            or saved.portable_identities is not None or saved.model_extra
+            or not (allowed | inactive) <= disk.known or allowed & inactive
+            or len(saved.allowed) != len(allowed) or len(saved.inactive) != len(inactive)
+            or set(saved.bindings) != allowed or set(saved.grant_ids) != allowed
+            or len(identities) != len(allowed)):
+        raise ValueError("Несовместимые файлы политики")
+    # Let LocalAccess park well-formed but obsolete bindings in inactive.
+    for binding in saved.bindings.values():
+        if not re.fullmatch(r"[a-z][a-z0-9_]{0,63}/[1-9][0-9]*/[a-z][a-z0-9_]*", binding):
+            raise ValueError("Повреждена привязка разрешения")
+    for value in identities:
+        identity = UUID(value)
+        if identity.version != 4 or identity.hex != value:
+            raise ValueError("Повреждён идентификатор разрешения")
+
+
 @contextmanager
 def open_core(profile: Path):
     with locked_profile(profile) as profile:
@@ -101,12 +157,8 @@ def open_core(profile: Path):
             base = GrantPolicy.model_validate_json(policy.read_bytes())
             if base.model_fields_set != {"version", "allowed"} or base.allowed:
                 raise ValueError("Чужая или неполная политика доступа")
-            # A server has no legacy writer. Refuse an inconsistent pair before
-            # LocalAccess can migrate it or rebind grants from another profile.
-            disk = PolicyFiles(policy, CATALOG.bindings)
-            if disk.needs_migration or (disk.saved and disk.saved.base_revision != disk.revision):
-                raise ValueError("Несовместимые файлы политики")
             device_id = read_device(database)
+            validate_policy(PolicyFiles(policy, CATALOG.bindings))
 
         access = LocalAccess(profile, catalog=CATALOG)
         if access.policy_problem:
@@ -126,6 +178,8 @@ def open_core(profile: Path):
             try:
                 yield Core(device_id, instance_id, registry, journal)
             finally:
-                access.configure(set())
-                journal.record()
-                store.run(audit, "server.stopped", instance_id)
+                with access.lock:
+                    access.configure(set())
+                    access.policy_problem = "Серверный профиль закрыт"
+                    journal.record()
+                    store.run(audit, "server.stopped", instance_id)
