@@ -40,6 +40,11 @@ class SearchFixture(QObject):
 
     state = Property("QVariantMap", lambda s:s.data, notify=changed)
 
+    @Slot(result="QVariantList")
+    def equipment(self):
+        from marvin.edgpt.module_search import suggestions
+        return suggestions()
+
     @Slot("QVariantMap", bool, str)
     def search(self, filters, external, cursor):
         self.data["filters"]=filters
@@ -320,6 +325,37 @@ def capture(profile, output):
     assert panel.actions[-1][0] == "stations", panel.actions[-1]
     click(command, "preset_encoded")
     assert panel.actions[-1][1]["trader"] == "encoded"
+    click(command, "preset_equipment")
+    item(command, "moduleName").setProperty("text", "форсажем")
+    snap(command, "module-filter-minimum")
+    click(command, "moduleOption_Frame Shift Drive_SCO")
+    click(command, "moduleClass6")
+    click(command, "moduleRatingA")
+    click(command, "applyModule")
+    query = panel.actions[-1][1]
+    assert query["module"] == {"name":"Frame Shift Drive","class":6,"rating":"A","variant":"SCO"}, query
+    assert not query["trader"] and not query["services"]
+    page = panel.station_panel.data["page"]
+    original = copy.deepcopy(page["items"])
+    for row in page["items"]:
+        recent = row["eligibility"] == "eligible"
+        row.update(matched_module=query["module"], trader=None, services=["outfitting","repair","refuel"],
+                   reasons=[] if recent else ["outfitting_stale"],
+                   outfitting_updated_at="2026-12-10T15:25:00Z" if recent else "2026-11-01T15:25:00Z")
+    panel.station_panel.changed.emit()
+    snap(command, "module-minimum")
+    assert "2026-12-10" in item(command,"moduleObservation").property("text")
+    command.setProperty("availableWidth",1651)
+    command.setProperty("availableHeight",886)
+    snap(command, "module-results")
+    command.setProperty("availableWidth",914)
+    command.setProperty("availableHeight",600)
+    page.update(items=page["items"][3:],total=2)
+    panel.station_panel.changed.emit()
+    snap(command, "module-stale")
+    assert not item(command, "stationGuide").isEnabled()
+    page.update(items=original,total=len(original))
+    click(command, "preset_encoded")
     panel.station_panel.data["page"]["items"][0].update(
         name="Technical Research and Industrial Logistics Orbital " * 2,
         system="Synuefe Synthetic Long Name AB-C d123-45", reasons=["check_date"],

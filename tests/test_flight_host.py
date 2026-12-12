@@ -303,7 +303,7 @@ def exercise(scenario, profile, directory):
 
         elif scenario == "stations":
             from marvin.core.ipc import StationSearch
-            from test_edgpt_stations import BIG, Stations
+            from test_edgpt_stations import BIG, OFFER, Stations
             import asyncio
 
             sample = Stations()
@@ -320,6 +320,8 @@ def exercise(scenario, profile, directory):
                             callback(reply)
                     panel.request = request
                     sample.f.append(("Loadout", {"Ship":"python_nx","ShipID":73,"Modules":[]}))
+                    sample.f.append(("Outfitting", dict(MarketID=BIG, StarSystem="Star 0", StationName="Station 0",
+                        Items=[{"id":42,"Name":OFFER["ed_symbol"]}])))
                     value = sample.f.page()["flight"]
                     assert not value.get("route")
                     feed(value)
@@ -330,6 +332,19 @@ def exercise(scenario, profile, directory):
                     assert panel.stations.phase == "done", (panel.stations.phase, messages[-4:])
                     assert find(command, "stationHull").property("text") == "Python Mk II · M"
                     assert not sample.calls
+                    click(command, "preset_equipment")
+                    settle()
+                    find(command,"moduleName").setProperty("text","форсажем")
+                    settle()
+                    from covas_visual import click as click_delegate
+                    click_delegate(command,"moduleOption_Frame Shift Drive_SCO")
+                    click_delegate(command,"moduleClass6")
+                    click_delegate(command,"moduleRatingA")
+                    click(command,"applyModule")
+                    QTest.qWait(240)
+                    offer, = panel.stations.page["items"]
+                    assert offer["matched_module"]["variant"] == "SCO"
+                    assert offer["market_id"] == str(BIG) and not sample.calls
                     click(command, "stationOrigin")
                     settle()
                     find(command, "manualSystem").setProperty("text","Sol")
