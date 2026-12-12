@@ -731,6 +731,126 @@ class PublicQueries(unittest.IsolatedAsyncioTestCase):
 class QueryWire(WireHarness):
     runtime_jobs = True
 
+    async def test_station_search_consent_and_legacy_grant(self):
+        import httpx
+        from test_edgpt_stations import response
+
+        module = self.registry.modules["edgpt"]
+        scope = load(module, self.profile / "game")["scope"]
+        self.access.module("edgpt", True)
+        self.access.configure({"edgpt_game"})
+        name = "edgpt_search_galaxy"
+        calls = []
+
+        def serve(request):
+            calls.append(json.loads(request.content))
+            return httpx.Response(200, json=response())
+
+        module.galaxy.spansh.transport = httpx.MockTransport(serve)
+        async with self.connect() as session:
+            tool = next(t for t in (await session.list_tools()).tools if t.name == name)
+            args = {"kind":"station", "scope":scope, "origin":"Sol", "station":{"trader":"raw"}}
+            Draft202012Validator(tool.inputSchema).validate(args)
+            for mode in ("off", "command", "mcp"):
+                module.galaxy.configure(mode)
+                answer = await session.call_tool(name, args)
+                self.assertFalse(answer.isError, answer.content)
+                Draft202012Validator(tool.outputSchema).validate(answer.structuredContent)
+                data = answer.structuredContent["data"]
+                self.assertEqual(data["ship_pad"], "M")
+                self.assertEqual(data["source"], "Spansh" if mode == "mcp" else "Journal")
+                self.assertEqual(len(calls), int(mode == "mcp"))
+            self.assertEqual(data["items"][0]["trader"], "raw")
+            self.assertNotIn(scope, json.dumps(calls))
+            self.access.configure(set())
+            denied = await session.call_tool(name, args)
+            self.assertTrue(denied.isError)
+            self.assertEqual(json.loads(denied.content[0].text)["code"], "permission_denied")
+            self.access.configure({"edgpt_game"})
+            restored = await session.call_tool(name, args)
+            self.assertEqual(restored.structuredContent["data"]["provider"], "disabled")
+            self.assertEqual(len(calls), 1)
+
+    async def test_guidance_wire_requires_live_result_and_both_grants(self):
+        import httpx
+        from test_edgpt_stations import response, ipc
+
+        module = self.registry.modules["edgpt"]
+        load(module, self.profile / "game")
+        module.state, module.game_running, module.available = "running", True, True
+        self.access.module("edgpt", True)
+        self.access.configure({"edgpt_game"})
+        module.galaxy.configure("mcp")
+        payload = response()
+        payload["results"].append(dict(payload["results"][0], market_id=222, name="Second Port"))
+        module.galaxy.spansh.transport = httpx.MockTransport(lambda _: httpx.Response(200, json=payload))
+        async with self.connect() as session:
+            catalog = {t.name:t for t in (await session.list_tools()).tools}
+
+            async def call(name, error=None, **kwargs):
+                tool = "edgpt_" + name
+                result = await session.call_tool(tool, kwargs)
+                if error:
+                    self.assertTrue(result.isError)
+                    self.assertEqual(json.loads(result.content[0].text)["code"], error)
+                    return
+                self.assertFalse(result.isError, result.content)
+                Draft202012Validator(catalog[tool].outputSchema).validate(result.structuredContent)
+                return result.structuredContent["data"]
+
+            self.assertTrue(catalog["edgpt_get_guidance"].annotations.readOnlyHint)
+            self.assertFalse(catalog["edgpt_set_guidance"].annotations.readOnlyHint)
+            found = await call("search_galaxy", kind="station", origin="Sol", station={"trader":"raw"})
+            args = dict(search_revision=found["revision"], **{k:found["items"][0][k] for k in ("system_address","market_id")})
+            await call("set_guidance", "permission_denied", **args)
+            self.access.set_policy("edgpt_guidance", "session")
+            await call("set_guidance", "stale_target", **dict(args, market_id="777"))
+            await call("set_guidance", "stale_target", **dict(args, system_address="888"))
+            first = await call("set_guidance", **args)
+            key = first["target"]["target_id"]
+            self.assertEqual(first["status"], "awaiting_route")
+            self.assertEqual(first["target"]["clipboard"], "pending")
+            self.assertEqual((await call("set_guidance", **args))["target"], first["target"])
+            self.assertEqual((await call("get_guidance"))["target"], first["target"])
+            await module.galaxy.command(ipc("clipboard", target_id=key, copied=True))
+            duplicate = await call("set_guidance", **args)
+            self.assertEqual(duplicate["target"], dict(first["target"], clipboard="copied"))
+            other = dict(args, market_id=found["items"][1]["market_id"])
+            await call("set_guidance", "conflict", **other)
+            new = await call("set_guidance", expected_target_id=key, **other)
+            await call("cancel_guidance", "conflict", target_id=key)
+            await module.galaxy.command(ipc("release", target_id=new["target"]["target_id"]))
+            self.assertIsNone((await call("get_guidance"))["target"])
+            await call("set_guidance", "stale_target", **other)
+            refreshed = await call("search_galaxy", kind="station", origin="Sol", station={"trader":"raw"})
+            current = await call("set_guidance", **dict(args, search_revision=refreshed["revision"]))
+            key = current["target"]["target_id"]
+            replacement = dict(other, search_revision=refreshed["revision"], expected_target_id=key)
+
+            # A policy change while EDGPT reads the Journal must disarm the original request.
+            def revoke_during(read):
+                def interrupted(*args, **kwargs):
+                    value = read(*args, **kwargs)
+                    self.access.set_policy("edgpt_guidance", "denied")
+                    self.access.set_policy("edgpt_guidance", "session")
+                    return value
+                return interrupted
+
+            with patch.object(module.galaxy, "read", revoke_during(module.galaxy.read)):
+                await call("set_guidance", "permission_denied", **replacement)
+            guidance = module.galaxy.guidance
+            with patch.object(guidance, "flight", revoke_during(guidance.flight)):
+                await call("cancel_guidance", "permission_denied", target_id=key)
+            self.access.set_policy("edgpt_guidance", "denied")
+            await call("set_guidance", "permission_denied", **replacement)
+            await call("cancel_guidance", "permission_denied", target_id=key)
+            self.assertEqual((await call("get_guidance"))["target"], current["target"])
+            self.access.configure({"edgpt_guidance"})
+            await call("cancel_guidance", "permission_denied", target_id=key)
+            self.access.configure({"edgpt_game","edgpt_guidance"})
+            self.assertIsNone((await call("cancel_guidance", target_id=key))["target"])
+            self.assertIsNone((await call("cancel_guidance", target_id=key))["target"])
+
     async def test_discovered_contracts_and_legacy_results(self):
         module = self.registry.modules["edgpt"]
         data = load(module, self.profile / "game")

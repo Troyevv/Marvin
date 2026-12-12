@@ -22,7 +22,7 @@ UI_TESTS = {"test_dot_ui", "test_dot_companion", "test_overlay_geometry",
 DOMAIN_TESTS = {
     "server": set(),  # Discovered in tests/server against the separate Linux wheel.
     "edgpt": {"test_edgpt", "test_edgpt_queries", "test_game_projections", "test_edgpt_cockpit",
-              "test_edgpt_session_events", "test_flight_state", "test_flight_host", "test_flight_input",
+              "test_edgpt_session_events", "test_edgpt_stations", "test_flight_state", "test_flight_host", "test_flight_input",
               "test_flight_hotkey_settings"},
     "system": {"test_system_diagnostics", "test_system_files", "test_system_lifecycle", "test_system_scan_cost",
                "test_file_analytics", "test_native_file_snapshot", "test_native_directory_scan",
@@ -97,7 +97,8 @@ def plan(paths, protected=()):
                 domains.add(domain)
                 wire |= path.stem in {"tools", "events", "subscriptions", "transport"}
                 cockpit |= domain == "edgpt" and (
-                    path.stem in {"live", "live_cards", "tracking", "player_labels", "page_views", "flight_state"}
+                    path.stem in {"live", "live_cards", "tracking", "player_labels", "page_views", "flight_state",
+                                  "galaxy", "guidance", "stations", "spansh"}
                     or "locales" in path.parts
                 )
                 if (path.stem in {"contracts", "descriptor", "file_scope", "app_server", "proxy",

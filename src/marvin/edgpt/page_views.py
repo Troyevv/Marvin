@@ -76,6 +76,13 @@ class PageViews:
             if len(self.entries) > self.CAPACITY:
                 self.entries.popitem(last=False)
 
+    def lookup(self, key):
+        """Read a known selection without extending its lifetime."""
+        with self.lock:
+            self.prune(monotonic())
+            entry = self.entries.get(key)
+            return entry[1] if entry else None
+
     def resume(self, cursor, binding):
         key = cursor.partition(".")[0]
         offset, part = position(cursor, key)
