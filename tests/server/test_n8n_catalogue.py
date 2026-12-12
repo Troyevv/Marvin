@@ -67,20 +67,14 @@ class CatalogueTests(unittest.TestCase):
         self.assertIsNone(self.empty.get("echo"))
         self.assertEqual(stat.S_IMODE(self.path.stat().st_mode), 0o600)
         self.rejected(change(added, "update", manifest=second), "conflict")
-        with patch.object(catalogue, "atomic_write", side_effect=AssertionError):
-            self.assertIs(self.commit("create", manifest=first), added)
-            self.assertIs(self.catalogue.apply(change(self.empty, "create", manifest=first)), added)
         disabled = self.commit("disable")
         self.assertFalse(disabled.get("echo").enabled)
         self.assertIs(self.commit("disable"), disabled)
-        self.assertIs(self.commit("create", manifest=first), disabled)
         self.assertEqual(disabled.get("echo").manifest.revision, 1)
         self.rejected(change(disabled, "enable", manifest=target(publication_fingerprint="f" * 64)),
                       "workflow_publication_changed")
         updated = self.commit("update", manifest=second)
         self.assertFalse(updated.get("echo").enabled)
-        self.assertIs(self.commit("update", manifest=second), updated)
-        self.assertIs(self.catalogue.apply(change(disabled, "update", manifest=second)), updated)
         self.assertEqual(updated.get("echo").manifest.revision, 2)
         enabled = self.commit("enable", manifest=second)
         self.assertTrue(enabled.get("echo").enabled)
@@ -145,6 +139,44 @@ class CatalogueTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             change(now, "update", manifest=target("other"))
 
+    def test_create_existing_conflicts_even_with_identical_manifest(self):
+        original = change(self.empty, "create", manifest=target())
+        added = self.catalogue.apply(original)
+        with patch.object(catalogue, "atomic_write", side_effect=AssertionError):
+            self.assertIs(self.catalogue.apply(original), added)
+            self.rejected(change(self.empty, "create", manifest=target(title="Другой")), "stale_revision")
+            with self.subTest(enabled=True):
+                self.rejected(change(added, "create", manifest=target()), "conflict")
+        off = self.commit("disable")
+        with patch.object(catalogue, "atomic_write", side_effect=AssertionError):
+            self.rejected(original, "stale_revision")
+            with self.subTest(enabled=False):
+                self.rejected(change(off, "create", manifest=target()), "conflict")
+            self.assertFalse(self.catalogue.snapshot.get("echo").enabled)
+
+    def test_update_identical_requires_disabled_and_current_revisions(self):
+        added = self.commit("create", manifest=target())
+        active = change(added, "update", manifest=target())
+        missing = active.model_copy(update={"registration_id": "other", "manifest": target("other")})
+        self.rejected(missing, "workflow_not_found")
+        with self.subTest(enabled=True):
+            self.rejected(active, "conflict")
+        off = self.commit("disable")
+        second = target(revision=2)
+        update = change(off, "update", manifest=second)
+        saved = self.catalogue.apply(update)
+        reopened = self.catalogue.load(expected_digest=saved.digest)
+        with patch.object(catalogue, "atomic_write", side_effect=AssertionError):
+            self.assertIs(self.catalogue.apply(update), reopened)
+            current = change(reopened, "update", manifest=second)
+            self.rejected(current.model_copy(update={"expected_revision": 1}), "stale_revision")
+            self.rejected(current.model_copy(update={"expected_catalogue_revision": added.revision}), "stale_revision")
+            self.assertIs(self.catalogue.apply(current), reopened)
+            self.assertEqual(self.path.read_bytes(), saved.encode())
+            self.assertFalse(reopened.get("echo").enabled)
+        self.commit("enable", manifest=second)
+        self.rejected(update, "stale_revision")
+
     def test_only_exact_replay_can_bypass_stale_catalogue_revision(self):
         first = self.commit("create", manifest=target())
         repeat = change(first, "create", manifest=target())
@@ -152,6 +184,10 @@ class CatalogueTests(unittest.TestCase):
         saved = self.catalogue.apply(insert)
         reopened = self.catalogue.load(expected_digest=saved.digest)
         self.assertIs(self.catalogue.apply(insert), reopened)
+        # Even a matching digest cannot authorize a replay across a revision gap.
+        inconsistent = reopened.model_copy(update={"revision": reopened.revision + 1})
+        with self.assertRaisesRegex(CatalogueError, "^stale_revision$"):
+            catalogue._transition(inconsistent, insert, 32)
         self.rejected(repeat, "stale_revision")
         self.commit("disable", "other")
         self.rejected(insert, "stale_revision")
@@ -163,6 +199,7 @@ class CatalogueTests(unittest.TestCase):
         first = self.commit("create", manifest=choice(1))
         self.rejected(change(first, "create", manifest=choice(1.0)), "conflict")
         off = self.commit("disable")
+        self.rejected(change(off, "update", manifest=choice(1.0)), "stale_revision")
         self.rejected(change(off, "enable", manifest=choice(1.0)), "workflow_publication_changed")
 
     def test_limit_boundaries_decrease_and_tombstones(self):

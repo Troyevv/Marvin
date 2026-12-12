@@ -110,33 +110,33 @@ def _transition(before: Snapshot, change: Change, limit: int) -> Snapshot:
     digest = sha(canonical(change.model_dump(mode="json", exclude_none=True)))
     if change.expected_catalogue_revision != before.revision:
         # Only an exact replay of the last committed change can read back its result.
-        if digest == before.last_change_digest:
+        if change.expected_catalogue_revision == before.revision - 1 and digest == before.last_change_digest:
             return before
         raise CatalogueError("stale_revision", before.revision)
-    if action != "create":
+    if action == "create":
+        if current is not None:
+            raise CatalogueError("conflict", before.revision)
+        if len(before.registrations) >= limit:
+            raise CatalogueError("workflow_limit_exceeded", before.revision)
+    else:
         if current is None:
             raise CatalogueError("workflow_not_found", before.revision)
         if change.expected_revision != current.manifest.revision:
             raise CatalogueError("stale_revision", before.revision)
+        if action == "update" and current.enabled:
+            raise CatalogueError("conflict", before.revision)
 
-    # Python equality would conflate 1 and 1.0 in typed enums.
-    identical = (current is not None and target is not None
-                 and canonical(current.manifest.normalized()) == canonical(target.normalized()))
-    if identical and action in {"create", "update"}:
-        return before
-    if not identical and action == "enable":
-        raise CatalogueError("workflow_publication_changed", before.revision)
+    if action in {"update", "enable"}:
+        # Python equality would conflate 1 and 1.0 in typed enums.
+        identical = canonical(current.manifest.normalized()) == canonical(target.normalized())
+        if action == "update" and identical:
+            return before
+        if action == "enable" and not identical:
+            raise CatalogueError("workflow_publication_changed", before.revision)
 
     rows = [row for row in before.registrations if row.manifest.id != slug]
     retired = before.tombstones
     if action in {"create", "update"}:
-        if action == "create":
-            if current:
-                raise CatalogueError("conflict", before.revision)
-            if len(rows) >= limit:
-                raise CatalogueError("workflow_limit_exceeded", before.revision)
-        elif current.enabled:
-            raise CatalogueError("conflict", before.revision)
         if target.revision != before.next_revision(slug):
             raise CatalogueError("stale_revision", before.revision)
         if (any(row.manifest.n8n_workflow_id == target.n8n_workflow_id for row in before.registrations)
