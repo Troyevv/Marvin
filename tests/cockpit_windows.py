@@ -525,7 +525,6 @@ def exercise(root, profile_name, mode, output):
 
             def open_command():
                 assert gui.GetForegroundWindow() == hwnd
-                until(lambda: named(" · HUD"), 3)
                 position = gui.GetCursorPos()
                 keys.chord(win32con.VK_CONTROL, win32con.VK_F10)
                 command = released_command()
@@ -538,33 +537,50 @@ def exercise(root, profile_name, mode, output):
                 assert events(marker) == expected and not events(other_marker)
                 assert not (win32api.GetAsyncKeyState(win32con.VK_LBUTTON) & 0x8000)
 
-            # No route is present yet: the compact COVAS indicator is the same
-            # passive HUD window, not a separate clickable activation surface.
-            window = until(notice, 50)
+            def current_flight():
+                lines = (profile / "flight-trace.jsonl").read_text(encoding="utf-8").splitlines()
+                return lines and json.loads(lines[-1])["flight_active"]
+
+            until(current_flight, 50)
             time.sleep(.3)
-            compact_box = gui.GetWindowRect(window)
-            compact_point = ((compact_box[0] + compact_box[2]) // 2,
-                             (compact_box[1] + compact_box[3]) // 2)
-            style = gui.GetWindowLong(window, win32con.GWL_EXSTYLE)
-            assert style & win32con.WS_EX_TRANSPARENT and style & win32con.WS_EX_NOACTIVATE
-            ImageGrab.grab(bbox=compact_box, all_screens=True).save(output / f"{profile_name}-{mode}-indicator-native.png")
-            passive_input(compact_point, wheel=True)
-            trace("compact_indicator_click_and_wheel_through", rect=compact_box)
-            append_game({"event": "NavRoute", "Route": [
+            assert not notice(), "Unexpected always-on HUD"
+            command = open_command()
+            keys.chord(win32con.VK_CONTROL, win32con.VK_F10)
+            closed_command(command)
+            assert not notice()
+            trace("hotkey_with_no_route_or_indicator")
+            plan = {"event": "NavRoute", "Route": [
                 {"StarSystem": "Sol", "SystemAddress": 1, "StarPos": [0, 0, 0], "StarClass": "G"},
                 {"StarSystem": "Sirius", "SystemAddress": 2, "StarPos": [4, 2, 1], "StarClass": "A"},
                 {"StarSystem": "Epsilon Eridani", "SystemAddress": 3, "StarPos": [9, 3, 2], "StarClass": "K"},
-            ]})
-            until(lambda: named(" · HUD") and gui.GetWindowRect(window)[3] - gui.GetWindowRect(window)[1]
-                  > compact_box[3] - compact_box[1] + 20, 3)
+            ]}
+            append_game(plan)
+            window = until(notice, 3)
+            style = gui.GetWindowLong(window, win32con.GWL_EXSTYLE)
+            assert style & win32con.WS_EX_TRANSPARENT and style & win32con.WS_EX_NOACTIVATE
             time.sleep(.3)
             box = gui.GetWindowRect(window)
             ImageGrab.grab(bbox=box, all_screens=True).save(output / f"{profile_name}-{mode}-native.png")
             measure_processes("hud", lambda: gui.GetForegroundWindow() == hwnd and gui.IsWindowVisible(window))
-            measure_processes("hud_pointer_traffic", lambda: gui.GetForegroundWindow() == hwnd and gui.IsWindowVisible(window), pointer_load=True)
+            hint_point = (box[2] - 50, box[1] + 25)
+            passive_input(hint_point, wheel=True)
+            trace("contextual_hint_click_and_wheel_through", rect=box)
             x, y = (box[0] + box[2]) // 2, (box[1] + box[3]) // 2
             passive_input((x, y), wheel=True, finish=(x + 15, y + 12))
             trace("full_hud_click_drag_and_wheel_through", rect=box)
+
+            # The 10 s preference gives 14 s for a plot. Exercise expiry
+            # through repeated live IPC reads and measure a second real plot.
+            until(lambda: not notice(), 15)
+            assert not named(" · Command")
+            trace("route_expired_with_game_foreground")
+            if (profile_name, mode) == ("covas", "borderless"):
+                plan["Route"][1].update(StarSystem="Altair", SystemAddress=4, StarPos=[1, 4, 2])
+                append_game(plan)
+                window = until(notice, 3)
+                measure_processes("hud_pointer_traffic", lambda: gui.GetForegroundWindow() == hwnd and gui.IsWindowVisible(window), pointer_load=True)
+                until(lambda: not notice(), 15)
+            measure_processes("hidden_game_foreground", lambda: gui.GetForegroundWindow() == hwnd and not named(" · HUD"))
 
             # Changed requirement: Entry gestures and their global mouse fence
             # are gone. Only a configured RegisterHotKey chord may open Command.
@@ -588,7 +604,14 @@ def exercise(root, profile_name, mode, output):
             trace("command_open_after_chord_release", input="SendInput Ctrl+F10 → WM_HOTKEY")
             cb = gui.GetWindowRect(command)
             dpi = user32.GetDpiForWindow(command) / 96
-            time.sleep(.25)
+            time.sleep(.5)
+            origin = gui.ClientToScreen(hwnd, (0, 0))
+            client = gui.GetClientRect(hwnd)
+            work = win32api.GetMonitorInfo(win32api.MonitorFromWindow(hwnd, 2))["Work"]
+            for axis in (0, 1):
+                start = max(work[axis], origin[axis])
+                end = min(work[axis+2], origin[axis] + client[axis+2])
+                assert abs(cb[axis]+cb[axis+2]-start-end) <= 4, (cb, origin, client, work)
             ImageGrab.grab(bbox=cb, all_screens=True).save(output / f"{profile_name}-{mode}-command-native.png")
             measure_processes("command", lambda: gui.GetForegroundWindow() == command and gui.IsWindowVisible(command))
             keys.key(win32con.VK_CONTROL, True)
@@ -606,7 +629,7 @@ def exercise(root, profile_name, mode, output):
 
             # A game-owned mouse gesture completes in the game before the
             # pending hotkey can transfer focus to Command.
-            until(lambda: named(" · HUD"), 3)
+            assert not named(" · HUD")
             win32api.SetCursorPos((x, y))
             left_button(True)
             expected.append("down")
@@ -655,8 +678,8 @@ def exercise(root, profile_name, mode, output):
             # Exercise real Alt+Tab, then a separately controlled other-app focus.
             command = open_command()
             keys.chord(win32con.VK_MENU, win32con.VK_TAB)
-            until(lambda: not gui.IsWindowVisible(command), 3)
             until(lambda: gui.GetForegroundWindow() == hwnd, 3)
+            until(lambda: gui.IsWindowVisible(command), 3)
             assert events(marker) == expected and not events(other_marker)
             trace("command_alt_tab_does_not_restore_over_foreground")
             focus_fixture(hwnd, other_hwnd)
@@ -668,7 +691,18 @@ def exercise(root, profile_name, mode, output):
             measure_processes("hidden_other_foreground", lambda: gui.GetForegroundWindow() == other_hwnd and not any(named(suffix) for suffix in (" · HUD", " · Command")))
             measure_processes("hidden_pointer_traffic", lambda: gui.GetForegroundWindow() == other_hwnd and not any(named(suffix) for suffix in (" · HUD", " · Command")), pointer_load=True)
             focus_fixture(other_hwnd, hwnd)
-            until(lambda: named(" · HUD"), 3)
+            assert not named(" · HUD")
+
+            until(lambda: named(" · Command") == command, 3)
+            time.sleep(.3)
+            assert gui.GetForegroundWindow() == hwnd
+            keys.chord(win32con.VK_CONTROL, win32con.VK_F10)
+            closed_command(command)
+            focus_fixture(hwnd, other_hwnd)
+            focus_fixture(other_hwnd, hwnd)
+            time.sleep(.3)
+            assert not named(" · Command"), "Explicit close was undone on return"
+            trace("restored_without_activation_and_explicit_close")
 
             # An immutable pending chord is cancelled by a real foreground
             # transition; releasing it in another app must not steal focus.
@@ -682,7 +716,7 @@ def exercise(root, profile_name, mode, output):
             assert gui.GetForegroundWindow() == other_hwnd and not named(" · Command")
             trace("pending_hotkey_cancelled_on_foreground_change")
             focus_fixture(other_hwnd, hwnd)
-            until(lambda: named(" · HUD"), 3)
+            assert not named(" · HUD")
 
             # Pausing the owner cancels an admitted hotkey. Passive mouse input
             # still completes normally in the game, including the old HUD area.
@@ -701,7 +735,7 @@ def exercise(root, profile_name, mode, output):
             until(lambda: events(marker) == expected, 3)
             time.sleep(.2)
             assert gui.GetForegroundWindow() == hwnd and not named(" · Command")
-            for point in (compact_point, (x, y)):
+            for point in (hint_point, (x, y)):
                 passive_input(point)
             keys.chord(win32con.VK_CONTROL, win32con.VK_F10)
             time.sleep(.2)
@@ -710,9 +744,9 @@ def exercise(root, profile_name, mode, output):
             trace("module_disable_cancels_hotkey_and_preserves_mouse_pairs")
             (output / f"{profile_name}-{mode}-input.json").write_text(json.dumps({
                 "fixture": "declared stand-in, not Elite Dangerous", "profile": profile_name, "mode": mode,
-                "journey": "configurable RegisterHotKey only; default Ctrl+F10; passive HUD/indicator",
+                "journey": "configurable RegisterHotKey only; default Ctrl+F10; contextual passive HUD",
                 "input": "real SendInput keyboard through Windows WM_HOTKEY, mouse_event for declared mouse pairs",
-                "compact_indicator_click_wheel_through": True, "hud_click_drag_wheel_through": True,
+                "contextual_hint_click_wheel_through": True, "hud_click_drag_wheel_through": True,
                 "hotkey_hold_no_repeat": True, "activation_after_chord_release": True,
                 "toggle_return_focus": True, "cursor_position_preserved": True,
                 "game_mouse_pair_before_open": True, "mouse_close_owned_pair_no_orphan_up": True,
@@ -723,7 +757,7 @@ def exercise(root, profile_name, mode, output):
                 "open_measurement": "chord release to observed visible foreground; polling interval 100 ms; not comparable to old mouse-release timing",
                 "changed_requirements": "Entry click/drag/corner and global double-click swallowing removed: activation is keyboard-only and future mouse gestures belong to the game.",
                 "mixed_dpi_tested": False, "dpi": dpi * 96,
-                "game_rect": gui.GetWindowRect(hwnd), "indicator_rect": compact_box,
+                "game_rect": gui.GetWindowRect(hwnd), "hint_point": hint_point,
                 "hud_rect": box, "command_rect": cb,
             }, indent=2), encoding="utf-8")
             print(f"{profile_name} {mode}: Journal → local IPC → passive HUD → RegisterHotKey Command; open {opening_ms:.1f}ms")
@@ -782,7 +816,7 @@ def exercise(root, profile_name, mode, output):
                     "scope": "actual UI + runtime processes, existing timers/IPC/native probes enabled",
                     "comparison": "current build only; no base/head or game FPS/GPU inference",
                     "complete": {sample["state"] for sample in performance} == {
-                        "hud", "hud_pointer_traffic", "command",
+                        "hud", "hud_pointer_traffic", "command", "hidden_game_foreground",
                         "hidden_other_foreground", "hidden_pointer_traffic"
                     },
                     "platform": platform.platform(), "python": platform.python_version(),

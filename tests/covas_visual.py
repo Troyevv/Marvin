@@ -167,7 +167,17 @@ def capture(profile, output):
         assert image.save(str(output / f"{profile}-{name}.png"))
 
     start = time.perf_counter()
+    command.setProperty("availableWidth", 1651)
+    command.setProperty("availableHeight", 886)
     snap(command, "navigation")
+    snap(hud, "hud")
+    click(command, "flightLeg_3")
+    assert panel.ui["selected_node"] == "procyon"
+    assert item(command, "flightSelectedNode").property("text") == "Procyon"
+    panel.selectFlightNode("sirius")
+    hud.hide()
+    command.requestActivate()
+    QTest.qWait(30)
     timings["first_show_with_100ms_settle_and_capture_ms"] = round((time.perf_counter() - start) * 1000, 3)
     # Regression: the full-route x=0 current node used to sit beneath the zoom
     # buttons. Exercise the real component at the Windows failure geometry.
@@ -286,8 +296,7 @@ def capture(profile, output):
     snap(hud, "hud-arrived")
     # The revised journey has no Entry or mouse activation. The compact hint is
     # part of the same fully passive HUD; native pass-through is tested on Win32.
-    hud.setProperty("compact", True)
-    snap(hud, "indicator")
+    snap(hud, "hint")
     assert hud.flags() & Qt.WindowTransparentForInput
     assert hud.flags() & Qt.WindowDoesNotAcceptFocus
     assert item(hud, "flightHotkeyHint").property("text") == "Ctrl+F10"
@@ -296,15 +305,15 @@ def capture(profile, output):
     assert panel.actions == before_actions
     panel.active_hotkey = "Ctrl+Shift+F9"
     panel.flightHotkeyActiveChanged.emit()
-    snap(hud, "indicator-custom-hotkey")
+    snap(hud, "hint-custom-hotkey")
     assert item(hud, "flightHotkeyHint").property("text") == "Ctrl+Shift+F9"
     panel.active_hotkey = ""
     panel.flightHotkeyActiveChanged.emit()
-    snap(hud, "indicator-hotkey-unavailable")
+    snap(hud, "hint-hotkey-unavailable")
     assert item(hud, "flightHotkeyHint").property("text") == "Сочетание недоступно"
     panel.active_hotkey = "Ctrl+F10"
     panel.flightHotkeyActiveChanged.emit()
-    hud.setProperty("compact", False)
+
     command.requestActivate()
     QTest.qWait(30)
     QTest.keyClick(command, Qt.Key_Escape)
@@ -319,7 +328,7 @@ def capture(profile, output):
     motion_started = time.perf_counter()
     motion_frames = frame_swaps["FlightCommand"]
     command.show()
-    for index in range(3):
+    for index in range(7):
         QTest.qWait(70)
         motion.append({"elapsed_ms": round((time.perf_counter() - motion_started) * 1000, 3),
                        "exposure": command.property("exposure"),
@@ -332,6 +341,18 @@ def capture(profile, output):
     QTest.qWait(120)
     settled_swaps = frame_swaps["FlightCommand"] - settled
     assert settled_swaps == 0, "Completed reveal keeps requesting frames"
+    hud.hide()
+    hud.show()
+    QTest.qWait(90)
+    assert 0 < hud.property("exposure") < 1
+    assert hud.grabWindow().save(str(output / f"{profile}-hud-in.png"))
+    QTest.qWait(300)
+    hud.setProperty("retiring", True)
+    QTest.qWait(120)
+    assert hud.isVisible() and 0 < hud.property("exposure") < 1
+    assert hud.grabWindow().save(str(output / f"{profile}-hud-out.png"))
+    QTest.qWait(160)
+    assert not hud.isVisible()
     for window in windows.values():
         window.hide()
     # Force processing after hide: there are no perpetual timers or animations in the flight views.
@@ -341,7 +362,7 @@ def capture(profile, output):
     assert frame_swaps == hidden, "Hidden flight views keep requesting frames"
     failures = [message for message in messages if any(word in message for word in ("Error", "Unable", "Binding loop", "Cannot assign", "ReferenceError", "TypeError"))]
     result = {"profile": profile, "qml": "real Qt Quick", "facts": "synthetic fixture only", "timings": timings,
-              "checks": ["create", "route viewport excludes toolbar at zoom 1/3 and normal/minimum size", "zoom", "stable selection", "section round trip", "minimum", "short window", "150% scroll", "source disclosure", "unknown", "arrived", "passive indicator and registered-hotkey hint", "escape", "finite motion", "no hidden frame swaps"],
+              "checks": ["create", "route viewport excludes toolbar at zoom 1/3 and normal/minimum size", "zoom", "stable selection", "section round trip", "minimum", "short window", "150% scroll", "source disclosure", "unknown", "arrived", "passive instrument and registered-hotkey hint", "escape", "finite motion", "no hidden frame swaps"],
               "animation": {"samples": motion, "settled_frame_swaps": settled_swaps,
                             "hidden_frame_swaps": {name: frame_swaps[name] - hidden[name] for name in windows},
                             "measurement": "observed Qt frameSwapped callbacks; grabWindow snapshots can request frames; not compositor or game FPS"},

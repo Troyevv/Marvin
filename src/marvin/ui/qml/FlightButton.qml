@@ -23,7 +23,7 @@ Button {
     }
     contentItem: RowLayout {
         spacing: control.glyph && control.text ? 7 : 0
-        Glyph { visible: !!control.glyph; symbol: control.glyph; color: FlightTheme.bright; Layout.preferredWidth:18; Layout.preferredHeight:18 }
+        Glyph { visible: !!control.glyph; symbol: control.glyph; color: control.selected ? FlightTheme.paper : FlightTheme.bright; Layout.preferredWidth:20; Layout.preferredHeight:20 }
         Txt { visible: !!control.text; text: control.text; size: control.typeSize; color: FlightTheme.paper
             wrapMode: Text.NoWrap; Layout.alignment: Qt.AlignCenter; font.weight: control.selected ? Font.DemiBold : Font.Normal }
     }

@@ -76,9 +76,15 @@ ColumnLayout {
                     onClicked: panel.toggleGameplayCategory(modelData[0]) }
             }
         }
-        Txt { text: "Длительность показа"; strong: true }
+        Txt { text: "Длительность уведомления и показа после прыжка"; strong: true }
         RowLayout { Repeater { model: [3,5,10]; MarvinButton { required property int modelData; text: modelData + " с"
             selected: panel.preferences.gameplaySeconds === modelData; onClicked: panel.preference("gameplaySeconds", modelData) } } }
+        Txt {
+            Layout.fillWidth: true; color: Theme.muted
+            text: "При построении или изменении маршрута HUD виден " +
+                  (panel.preferences.gameplaySeconds * 1.4).toLocaleString(Qt.locale("ru_RU"), "g", 2) +
+                  " с. Command остаётся открытым до закрытия."
+        }
         Card {
             Layout.fillWidth: true; pad: 14
             SectionTitle { title: "Положение игрового HUD"; glyph: "desktop" }

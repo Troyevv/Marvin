@@ -44,8 +44,8 @@ jobs:
       - name: Compare baseline and native shell UI cost on the same runner
         shell: pwsh
         run: |
-          git fetch --no-tags origin 15cf43a626ca082a7f250ae638ef5fb7da454d2f
-          git worktree add --detach "$env:RUNNER_TEMP/covas-baseline" 15cf43a626ca082a7f250ae638ef5fb7da454d2f
+          git fetch --no-tags origin 6ad4d5742400c19168b223732a490ed04cd449ae
+          git worktree add --detach "$env:RUNNER_TEMP/covas-baseline" 6ad4d5742400c19168b223732a490ed04cd449ae
           uv run --no-sync python tests/covas_performance.py --root "$env:GITHUB_WORKSPACE" --output "$env:RUNNER_TEMP/cockpit/performance" --baseline "$env:RUNNER_TEMP/covas-baseline"
       - if: always()
         uses: actions/upload-artifact@v4

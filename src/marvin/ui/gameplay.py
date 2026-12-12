@@ -69,7 +69,9 @@ class Gameplay:
             self.revision, self.context = result["revision"], result["context"]
             self.checked_ms = result.get("checked_ms", 0)
             if isinstance(getattr(p, "flight", None), FlightState):
-                p.flight.accept(result.get("flight"))
+                p.flight.accept(result.get("flight"), duration=p.prefs.gameplaySeconds,
+                                reset=result["reset"] or not p.prefs.gameplayEnabled
+                                or p.prefs.gameplayQuiet or p.prefs.dnd)
             if dashboard and self.offsets == offsets:
                 self.last_dashboard = t
                 value = result.get("dashboard", {})

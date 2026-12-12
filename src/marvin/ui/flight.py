@@ -8,7 +8,7 @@ from PySide6.QtGui import QCursor, QPolygon, QRegion
 from PySide6.QtQuick import QQuickWindow
 
 from .flight_hotkey import DEFAULT_HOTKEY, normalize_hotkey
-from .placement import anchor_point, notification_point
+from .placement import notification_point
 
 
 class FlightHost(QObject):
@@ -40,7 +40,7 @@ class FlightHost(QObject):
         panel.notification.visibleChanged.connect(self.sync)
 
     def schedule_layout(self, *_):
-        # Size signals can fire inside a QML width/compact binding evaluation.
+        # Size signals can fire inside a QML width/height binding evaluation.
         # Let that evaluation finish before reading and positioning its window.
         if not self._layout_pending and not self.panel.closed:
             self._layout_pending = True
@@ -81,7 +81,7 @@ class FlightHost(QObject):
     def update(self):
         self.state.stale(time.monotonic())
         self.state.navigation_enabled = "navigation" in self.panel.prefs.gameplayCategories
-        if self.command.isVisible() and self.state.ui["mode"] != "command":
+        if self.opened_from_game and self.state.ui["mode"] != "command":
             self._hide()
         self.publish()
         self.sync()
@@ -140,6 +140,12 @@ class FlightHost(QObject):
         game = self.desktop.game(context[1][0])
         if game is None or game.identity != context[1]:
             return False
+        if self.opened_from_game and self.command.isVisible() and self.target.identity == game.identity:
+            # After passive restoration the game still owns the foreground and
+            # the completed chord. There is no Command input to hand back.
+            self._hide()
+            self.sync()
+            return True
         self.target = game
         return self.open(from_game=True)
 
@@ -211,6 +217,32 @@ class FlightHost(QObject):
                 self._hide(command=self.opened_from_game)
                 return
             foreground = self.desktop.foreground()
+            if self.opened_from_game and foreground != int(self.command.winId()):
+                if not self.state.view().get("active"):
+                    self._hide()
+                    return
+                if foreground != self.target.hwnd:
+                    # Suspend the same reading session. Cancel pending input
+                    # without ever restoring focus over another application.
+                    if self.command.isVisible():
+                        if self.close_intent:
+                            self._hide()
+                            return
+                        if self.native:
+                            self.native.cancel_context()
+                        self.command.hide()
+                    return
+                game = self.desktop.game(foreground)
+                if not game or game.identity != self.target.identity:
+                    self._hide()
+                    return
+                self.target = game
+                self.layout(command=True)
+                if not self.command.isVisible():
+                    self.command.setProperty("_q_showWithoutActivating", True)
+                    self.command.show()
+                    self.command.setProperty("_q_showWithoutActivating", False)
+                return
             if self.command.isVisible() and foreground == int(self.command.winId()):
                 target = self.desktop.game(self.target.hwnd) if self.target else None
                 if target and target.identity == self.target.identity and self.state.view().get("active"):
@@ -227,6 +259,11 @@ class FlightHost(QObject):
             if self.command.isVisible():
                 self._hide()
             self.target = game
+            if not self.state.view().get("primary"):
+                if self.hud.isVisible():
+                    self.hud.setProperty("retiring", True)
+                return
+            self.hud.setProperty("retiring", False)
             if self.layout():
                 self.hud.show()
         finally:
@@ -247,19 +284,21 @@ class FlightHost(QObject):
                 window.setScreen(screen)
             window.setProperty("contentScale", scale)
         if command:
-            self.command.setProperty("availableWidth", area.width())
-            self.command.setProperty("availableHeight", area.height())
-            point = anchor_point(area, self.command.size(), anchor)
+            # NativeDesktop has already converted the game client to Qt DIPs.
+            # HUD anchor, notification offsets and DPR do not enter this layout.
+            width = min(base.width(), max(914, round(base.width() * .86)))
+            height = min(base.height(), max(600, round(base.height() * .82)))
+            self.command.setProperty("availableWidth", width)
+            self.command.setProperty("availableHeight", height)
+            point = base.topLeft() + QPoint((base.width() - width) // 2, (base.height() - height) // 2)
             if self.command.position() != point:
                 self.command.setPosition(point)
-            self.mask(self.command, 18 * scale)
+            self.mask(self.command, 22 * scale)
             return True
-        width = min(area.width(), max(round(320 * scale), min(round(450 * scale), round(base.width() * .30))))
+        width = min(area.width(), max(round(320 * scale), min(round(576 * scale), round(base.width() * .29))))
         self.hud.setProperty("availableWidth", width)
         self.hud.setProperty("availableHeight", area.height())
-        compact = not self.state.view().get("primary") or self.hud.property("requiredHeight") > area.height()
-        self.hud.setProperty("compact", bool(compact))
-        if self.hud.property("minimumHeight") > area.height():
+        if width < round(320 * scale) or self.hud.property("requiredHeight") > area.height():
             self.hud.hide()
             return False
         occupied = self.panel.overlay.geometry() if self.panel.overlay.isVisible() and self.panel.overlay.screen() == screen else None
@@ -268,7 +307,7 @@ class FlightHost(QObject):
             self.hud.hide()
             return False
         self.hud.setPosition(point)
-        self.mask(self.hud, (7 if compact else 15) * scale)
+        self.mask(self.hud, 15 * scale)
         return True
 
     @staticmethod
