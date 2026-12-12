@@ -2,6 +2,10 @@ name: 120 single snapshot measurement
 on:
   workflow_dispatch:
     inputs:
+      grouped:
+        type: boolean
+        default: false
+        description: Measure grouped revalidation in the existing native tree
       boundaries:
         type: boolean
         default: false
@@ -34,7 +38,7 @@ jobs:
           cmake -S "$env:RUNNER_TEMP/native" -B "$env:RUNNER_TEMP/build" -A x64 -DBUILD_TESTING=OFF
           cmake --build "$env:RUNNER_TEMP/build" --config Release --parallel 4
       - name: Build reference
-        if: ${{ !inputs.boundaries }}
+        if: ${{ !inputs.boundaries && !inputs.grouped }}
         run: |
           python qa/scan/reference.py
           if ($LASTEXITCODE) { exit 1 }
@@ -44,6 +48,7 @@ jobs:
 
       - name: Paired runs on a remounted read-only NTFS fixture
         env:
+          GROUPED: ${{ inputs.grouped }}
           BOUNDARIES: ${{ inputs.boundaries }}
         run: ./qa/scan/run.ps1
       - uses: actions/upload-artifact@v4

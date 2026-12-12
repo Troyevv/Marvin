@@ -106,11 +106,27 @@ def disclose(scan, guard, state, kind, maximum=None, parent=0):
     return dict(seconds=clock()-start, cpu=cpu()-pc, checked=count, logical=size,
                 io=[x-y for x,y in zip(io_counts(),before)])
 
+def grouped(scan,guard,state,parent):
+    lib=scan._lib
+    lib.lab_cost.argtypes=(ct.c_void_p,ct.c_uint32,ct.c_uint64,ct.POINTER(ct.c_uint64))
+    lib.lab_cost.restype=ct.c_uint32
+    count=ct.c_uint64()
+    calls=lib.lab_count(0)
+    pages=lib.lab_count(7)
+    start,pc=clock(),cpu()
+    ticket=guard.begin()
+    assert ticket and guard.reason is None
+    with scan._using() as handle:
+        code=lib.lab_cost(handle,parent,state['revision'],ct.byref(count))
+    assert code==0,code
+    assert guard.end(ticket) and guard.reason is None and lib.lab_count(7)==pages
+    return dict(seconds=clock()-start,cpu=cpu()-pc,checked=count.value,opens=lib.lab_count(0)-calls)
+
 def experiment(mode):
     lib = _snapshot_library()
     lib.lab_count.restype = ct.c_uint64
     lib.lab_config.restype = None
-    lib.lab_config(dict(A=0,B=1,F=3,C=2,L=2,D=2,R=4)[mode],int(mode in ('L','D','R')))
+    lib.lab_config(dict(A=0,B=1,F=3,C=2,L=2,D=2,R=4,N=2)[mode],int(mode in ('L','D','R','N')))
     scope = FileScope(here/'outside-profile')
     token = scope.select(root)
     def invalidate(name):
@@ -140,6 +156,13 @@ def experiment(mode):
                         allocated=state['allocated_unique_bytes'],ram=state['memory_peak_bytes'],
                         **mem(win32api.GetCurrentProcess()),**{k:lib.lab_count(i) for i,k in enumerate(keys)},
                         phases={k:v for k,v in state.items() if k.endswith('_ns') or k.startswith('cache_')})
+            if mode=='N':
+                node=scan.resolve('b0')[0]
+                data['full']=grouped(scan,guard,state,0)
+                data['branch']=grouped(scan,guard,state,node)
+                data['full2']=grouped(scan,guard,state,0)
+                assert data['full']['checked']==state['entries']
+                assert data['branch']['checked']==state['entries']//4-1
             if mode=='D':
                 data['rows']=disclose(scan,guard,state,['files'],50)
                 node=scan.resolve('b0')[0]

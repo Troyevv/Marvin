@@ -82,3 +82,57 @@ patch('directory.cpp', [
 # Force a single definition across compilation units.
 patch('directory.h',[('inline bool lifo = false;', 'extern bool lifo;')])
 patch('snapshot.cpp',[('using namespace marvin_snapshot;\nextern "C"', 'namespace lab { bool lifo = false; }\nusing namespace marvin_snapshot;\nextern "C"')])
+
+# D2 walks the already built RAM ranks, never lists a directory or builds a
+# second tree. A failure invalidates the entire attempt. No production caller.
+patch('directory.h', [('void validate(Grant& grant);','''Opened lab_reopen(const Grant&, const std::wstring&, Id, bool);
+std::vector<std::shared_ptr<Opened>> lab_pin(const Grant&, const Task&);
+void validate(Grant& grant);''')])
+patch('directory.cpp', [('void validate(Grant& g) {','''
+Opened lab_reopen(const Grant& g, const std::wstring& name, Id id, bool dir) {
+    return open_entry(g,join(g.root,name),id,dir);
+}
+std::vector<std::shared_ptr<Opened>> lab_pin(const Grant& g, const Task& task) {
+    Work work{};
+    return Chain(g,task).pin(nullptr,work);
+}
+void validate(Grant& g) {''')])
+patch('snapshot.cpp', [('    unsigned status(MarvinSnapshotStatus* result, unsigned size) {','''
+    unsigned cost(Index parent, U64 rev, U64* count) {
+        // Single offline caller after completion. No concurrent readers.
+        std::lock_guard lock(mutex_);
+        if (state_ != MARVIN_SNAPSHOT_COMPLETED || store_.revision() != rev ||
+            !store_.visible(parent) || !count) return ERROR_INVALID_DATA;
+        User user(token_.get());
+        const auto& root=store_.node(parent);
+        auto name=store_.relative(parent);
+        auto pins=lab_pin(grant_,{0,std::wstring(name.begin(),name.end()),
+            {root.identity.low,root.identity.high}});
+        U64 rows=0;
+        std::function<void(Index,unsigned)> check = [&](Index i,unsigned depth) {
+            if (i==none) return;
+            if (depth>=200 || !store_.visible(i)) throw Error{ERROR_INVALID_DATA};
+            const auto& n=store_.node(i);
+            check(n.rank[0].left,depth+1);
+            {
+                auto path=store_.relative(i);
+                bool dir=(n.flags & MARVIN_SNAPSHOT_DIRECTORY)!=0;
+                auto held=lab_reopen(grant_,std::wstring(path.begin(),path.end()),
+                    {n.identity.low,n.identity.high},dir);
+                if (dir) check(n.children,depth+1);
+                else if (((U64(held.info.nFileSizeHigh)<<32)|held.info.nFileSizeLow)!=n.logical)
+                    throw Error{ERROR_FILE_INVALID};
+                ++rows;
+            }
+            check(n.rank[0].right,depth+1);
+        };
+        check(root.children,0);
+        if (rows != root.files+root.directories-1) return ERROR_INVALID_DATA;
+        *count=rows;
+        return 0;
+    }
+    unsigned status(MarvinSnapshotStatus* result, unsigned size) {'''),
+('extern "C" std::uint32_t marvin_snapshot_status(','''extern "C" __declspec(dllexport) unsigned lab_cost(void* handle, unsigned parent, U64 rev, U64* count) noexcept {
+    return guarded([&]() -> unsigned { return handle ? static_cast<Session*>(handle)->cost(parent, rev, count) : ERROR_INVALID_PARAMETER; });
+}
+extern "C" std::uint32_t marvin_snapshot_status(''')])

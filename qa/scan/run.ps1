@@ -7,7 +7,7 @@ New-Item -ItemType Directory $work | Out-Null
 Copy-Item -Recurse src $work
 Copy-Item "$env:RUNNER_TEMP/build/Release/MarvinDirectoryScan.dll" "$work/src/marvin/system"
 Copy-Item qa/scan/bench.py,qa/scan/boundary.py $work
-if ($env:BOUNDARIES -ne 'true') { Copy-Item reference/build/WinDirStat_x64.exe "$work/ref.exe" }
+if ($env:BOUNDARIES -ne 'true' -and $env:GROUPED -ne 'true') { Copy-Item reference/build/WinDirStat_x64.exe "$work/ref.exe" }
 $user = 'mrv' + [guid]::NewGuid().ToString('N').Substring(0,12)
 $secret = ConvertTo-SecureString ([guid]::NewGuid().ToString('N') + 'aA1!') -AsPlainText -Force
 $account = New-LocalUser -Name $user -Password $secret
@@ -53,7 +53,8 @@ exit $LASTEXITCODE
     }
     Invoke-Probe create seed
     $turn=0
-    foreach ($order in @('ABFCLWRD','DRWLCFBA','CLRAWDBF')) {
+    $orders = if ($env:GROUPED -eq 'true') { @('N','N','N') } else { @('ABFCLWRD','DRWLCFBA','CLRAWDBF') }
+    foreach ($order in $orders) {
         ++$turn
         foreach ($m in $order.ToCharArray()) {
             Dismount-DiskImage -ImagePath $image | Out-Null
