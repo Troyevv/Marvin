@@ -8,7 +8,7 @@ def verify(needs, release_build=False):
     plan = json.loads(needs["scope"]["outputs"]["plan"])
     visuals = set(plan["visuals"])
     expected = {
-        "scope": True, "updater": plan["updater"], "runtime": plan["code"], "policy-compatibility": plan["full"],
+        "scope": True, "server": plan["server"], "updater": plan["updater"], "runtime": plan["code"], "policy-compatibility": plan["full"],
         "first-opening": "shared" in visuals, "response-windows": "dot" in visuals,
         "external-overlay": "dot" in visuals, "desktop": "desktop" in visuals, "cockpit": plan["cockpit"],
         "portable": plan["system"] or plan["frame"], "package": plan["package"] and not release_build,

@@ -73,9 +73,23 @@ class RoutingTests(unittest.TestCase):
                      "src/marvin/mcp/gateway.py", "ci/suite.py", "uv.lock", "packaging/windows-package.ps1"):
             self.assertTrue(plan([path])["full"])
 
+    def test_server_wheel_routes_and_gate(self):
+        for path in ("src/marvin/server/runtime.py", "tests/server/test_headless.py"):
+            route = plan([path])
+            self.assertEqual(route["domains"], ["server"])
+            self.assertTrue(route["code"] and route["server"])
+            self.assertFalse(route["full"] or route["ui"])
+        for path in ("src/marvin/core/storage.py", "src/marvin/mcp/access.py", "packaging/server/pyproject.toml",
+                     "src/marvin/server/schema.py", ".github/workflows/runtime.yml"):
+            route = plan([path])
+            self.assertTrue(route["full"] and route["server"])
+            self.assertNotIn("server", route["visuals"])
+        self.assertFalse(plan(["README.md"])["server"])
+        self.assertFalse(plan(["src/marvin/ui/panel.py"])["server"])
+
     def test_missing_failed_cancelled_or_unexpected_results_block(self):
         route = plan(["src/marvin/system/files.py"])
-        needs = {j: {"result": "skipped"} for j in ("policy-compatibility", "first-opening",
+        needs = {j: {"result": "skipped"} for j in ("server", "policy-compatibility", "first-opening",
                  "response-windows", "external-overlay", "desktop", "cockpit", "package", "updater")}
         needs.update(runtime={"result": "success"}, portable={"result": "success"},
                      scope={"result": "success", "outputs": {"plan": json.dumps(route)}})
@@ -87,6 +101,12 @@ class RoutingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "updater"):
             update_route = route | {"updater": True}
             verify(needs | {"scope": {"result": "success", "outputs": {"plan": json.dumps(update_route)}}})
+        needs["scope"]["outputs"]["plan"] = json.dumps(route | {"server": True})
+        for result in ("failure", "skipped", "cancelled"):
+            with self.assertRaisesRegex(ValueError, "server"):
+                verify(needs | {"server": {"result": result}})
+        needs["server"]["result"] = "success"
+        verify(needs)
         del needs["portable"]
         with self.assertRaises(ValueError):
             verify(needs)
