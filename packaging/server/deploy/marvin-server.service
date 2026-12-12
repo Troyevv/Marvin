@@ -1,0 +1,26 @@
+[Unit]
+Description=Marvin Server (loopback MCP)
+After=local-fs.target
+
+[Service]
+Type=exec
+User=marvin
+Group=marvin
+LoadCredential=marvin-route:/etc/marvin-server/marvin-route
+ExecStart=/opt/marvin-server/current/python/bin/python3.12 -IB -m marvin.server --systemd --profile /var/lib/marvin-server/state
+ExecStartPost=/opt/marvin-server/current/python/bin/python3.12 -IB /opt/marvin-server/current/ready.py
+Restart=on-failure
+RestartSec=5s
+TimeoutStartSec=60s
+TimeoutStopSec=30s
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/marvin-server
+
+[Install]
+WantedBy=multi-user.target
