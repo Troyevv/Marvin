@@ -2,10 +2,11 @@
 import asyncio
 import base64
 import json
+import tempfile
 import threading
 import time
 import unittest
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, closing
 
 import httpx
 import test_dot
@@ -339,3 +340,55 @@ class ChannelRegistrationTests(unittest.IsolatedAsyncioTestCase):
                 c.file.path.write_bytes(encode(raw))
                 with self.assertRaisesRegex(ValueError, "unreadable_subscription"):
                     c.file.load()
+
+    async def test_old_launcher_pr_profile_rejects_every_event_mutation_over_http(self):
+        # An installed Preview predating isolation still copies all credentials.
+        from pathlib import Path
+        from unittest.mock import patch, Mock
+        from marvin.core.storage import Store
+        from marvin.mcp.access import LocalAccess
+        from marvin.updates import transaction as tx
+
+        async with self.transport() as rpc:
+            args = await self.register(rpc)
+        old_device = self.requests.device
+        await self.requests.close()
+        directory = self.profile
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.profile = root / "Marvin/pr-testing/session-fixture/profile"
+        self.profile.parent.mkdir(parents=True)
+        tx.duplicate_profile(directory, self.profile)
+        # Close both candidate databases before removing the temporary directory.
+        # The fixture's deferred cleanup must still see the original store.
+        self.core = self.enterContext(closing(Store(self.profile, "core")))
+        candidate = self.enterContext(closing(Store(self.profile, "dot")))
+        self.enterContext(patch.object(self, "store", candidate))
+        with patch.dict("os.environ", LOCALAPPDATA=str(root)):
+            self.access = LocalAccess(self.profile)
+            self.access.module("dot", True)
+            self.access.restore_policy()
+            self.open_dot()
+        sender = Mock(side_effect=lambda sub, body, key, check: (200, json.dumps({"challenge":body["challenge"]}).encode()))
+        for channel in self.channels():
+            channel.sender = sender
+            channel.approval_seconds = .02
+        replies = []
+        async with self.transport() as rpc:
+            for method, options in (("events/subscribe", {}), ("events/subscribe", {"ttlMs":None}),
+                                    ("events/unsubscribe", {})):
+                results = await asyncio.gather(*(rpc(method, arg | options) for arg in args))
+                replies.extend(results)
+            hello = await rpc("initialize", {"protocolVersion":"2025-11-25",
+                "clientInfo":{"name":"test","version":"1"}, "capabilities":{}})
+            catalog = await rpc("events/list", {})
+            tools = await rpc("tools/list", {})
+        self.assertTrue(all(r.get("error", {}).get("message") == "busy" and "result" not in r for r in replies))
+        self.assertNotIn("events", hello["result"]["capabilities"])
+        self.assertFalse(catalog["result"]["events"])
+        self.assertTrue(tools["result"]["tools"])
+        self.assertNotEqual(old_device, self.requests.device)
+        for channel in self.channels():
+            self.assertIsNone(channel.parked)
+            self.assertIsNone(channel.sub)
+            self.assertFalse(channel.pending_url)
+        sender.assert_not_called()

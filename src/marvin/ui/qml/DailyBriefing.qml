@@ -37,7 +37,7 @@ ColumnLayout {
     readonly property bool inFlight: ["waiting","waiting_registration","waiting_permission","sending","retry","delivered","running"].includes(generation.state)
     readonly property bool superseded: !!report.briefing_id && !stale && !inFlight
         && Date.parse(received) >= (generation.created || 0) * 1000
-    readonly property string generationLabel: shell.selectedBriefing || superseded ? "" : ({
+    readonly property string generationLabel: snapshot.state === "pr_testing" ? Categories.isolated : shell.selectedBriefing || superseded ? "" : ({
         waiting: "Запрос поставлен в очередь",
         waiting_registration: "Ожидаем регистрацию получателя. Проверьте подключение брифингов в настройках Dot.",
         waiting_permission: "Для запроса брифинга нужно локальное разрешение на события Dot.",
@@ -143,7 +143,7 @@ ColumnLayout {
         Txt { Layout.fillWidth: true; text: daily.generationLabel; color: Theme.muted }
         MarvinButton {
             objectName: "refreshDailyBriefing"
-            text: "Обновить брифинг"; glyph: "arrows-clockwise"; enabled: shell.dotEnabled && !daily.inFlight
+            text: "Обновить брифинг"; glyph: "arrows-clockwise"; enabled: shell.dotEnabled && daily.snapshot.state !== "pr_testing" && !daily.inFlight
             onClicked: { shell.selectedBriefing = ""; panel.dotAction("refresh_briefing", "", {}); }
         }
     }
