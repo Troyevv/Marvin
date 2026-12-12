@@ -114,6 +114,9 @@ def worker(args):
         def foreground(self):
             return self.foreground_id if self.enabled else 0
 
+        def same_process(self, target):
+            return self.enabled and target.identity == self.target.identity
+
         def game(self, hwnd=None):
             return self.target if self.enabled and (hwnd or self.foreground_id) == self.target.hwnd else None
 
@@ -321,13 +324,15 @@ def worker(args):
             panel.gameplayChanged.emit()
             modern = hasattr(panel, "flight_host") and panel.flight_host is not None
             result["surface"] = "native_hud_command" if modern else "legacy_notice_tracker"
-            if modern:
-                panel.flight.accept(snapshot["flight"])
-                panel.flight_host.publish()
             hide_all()
             measure("hidden_idle")
 
             if modern:
+                # Issue 115 starts the contextual deadline on admission.
+                # Deliver after the idle interval to both revisions.
+                snapshot = fixture()
+                panel.flight.accept(snapshot["flight"])
+                panel.flight_host.publish()
                 hud = panel.flight_host.hud
 
                 def show_hud():
@@ -411,7 +416,7 @@ def worker(args):
                 "p50_ms": round(statistics.median(releases), 3),
                 "p95_ms": percentile(releases, .95),
             }
-            result["input_comparison"] = "Different user journeys: old Qt tab click versus native hotkey; no direct latency delta."
+            result["input_comparison"] = "Both versions measure FlightHost.open. Native hotkey latency is measured separately."
             hide_all()
             measure("hidden_after_close")
         finally:
@@ -439,7 +444,7 @@ def summary(results, paired):
                   "В JSON также сохранён процент одного ядра. RSS — память процесса. "
                   "Ноль frameSwapped у неподвижного окна означает отсутствие лишних перерисовок, а не нулевой FPS.", ""])
     labels = {"hidden_idle": "Скрыто после загрузки", "stable_hud": "HUD без изменений",
-              "stable_details": "Command / прежний Полёт без изменений", "hidden_after_close": "Скрыто после открытия и закрытия"}
+              "stable_details": "Command без изменений", "hidden_after_close": "Скрыто после открытия и закрытия"}
     for profile, pair in paired.items():
         before, after = results[f"baseline-{profile}"], results[f"current-{profile}"]
         lines.extend([f"## Тема {profile}", "",
@@ -470,7 +475,7 @@ def summary(results, paired):
                          f"{sum(a['frame_swaps'].values())} → {sum(b['frame_swaps'].values())} |")
         lines.append("")
     lines.extend(["## Границы результатов", "",
-                  "- Сравниваются прежние notification/Полёт и новые HUD/Command; объём интерфейса различается.",
+                  "- Сравниваются HUD и Command до и после #115. Штатный tick выключен для изоляции QML. Истечение проверяется в нативном тесте.",
                   "- IPC, сборщики и сеть отключены в измеряемом UI-процессе. Сборка синтетической проекции исключена из интервалов.",
                   "- Для HUD подставлены наблюдения foreground, геометрии и успешная внешняя регистрация Ctrl+F10; "
                   "штатные host.sync, layout и QML работают без подмены. RegisterHotKey и пассивный ввод Windows проверяются отдельным тестом.",

@@ -128,8 +128,6 @@ def exercise(scenario, profile, directory):
     QTest.qWait(30)
     window.requestActivate()
     hud = window.findChild(QQuickWindow, "flightHudWindow")
-    hud.setProperty("compact", True)
-    hud.show()
     window.requestActivate()
     QTest.qWait(30)
 
@@ -154,7 +152,7 @@ def exercise(scenario, profile, directory):
                 if child.objectName().startswith("flight")} == {"flightHudWindow", "flightCommandWindow"}
         assert hud.flags() & Qt.WindowType.WindowTransparentForInput
         assert hud.flags() & Qt.WindowType.WindowDoesNotAcceptFocus
-        assert not hud.property("showInstrument") and hud.height() == hud.property("minimumHeight")
+        assert not hud.isVisible(), "Idle settings cannot expose a shortcut overlay"
         assert not any(hasattr(panel, name) for name in ("beginFlightOpen", "endFlightOpen", "cancelFlightOpen"))
 
         if scenario == "handoff":

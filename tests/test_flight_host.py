@@ -123,6 +123,9 @@ def exercise(scenario, profile, directory):
         def foreground(self):
             return self.foreground_id
 
+        def same_process(self, target):
+            return self.target is not None and target.identity == self.target.identity
+
         def game(self, hwnd=None):
             if self.target is None:
                 return None
@@ -161,7 +164,7 @@ def exercise(scenario, profile, directory):
     # Command is shown. Qt offscreen has no Windows foreground owner; native
     # activation and restore themselves belong to the Windows driver.
     command.visibleChanged.connect(lambda: setattr(desktop, "foreground_id", int(command.winId()))
-                                   if command.isVisible() else None)
+                                   if command.isVisible() and not command.property("_q_showWithoutActivating") else None)
     panel.window.hide()
     QTest.qWait(50)
 
@@ -213,30 +216,27 @@ def exercise(scenario, profile, directory):
             value.update(route=None, primary=None)
             desktop.held = True
             feed(value)
-            assert hud.isVisible() and hud.property("compact")
-            hint = find(hud, "flightHotkeyHint").property("text")
-            assert hint == host.active_hotkey == panel.prefs.gameplayHotkey, (
-                "Normal idle fixture has no active shortcut: "
-                f"hint={hint!r}, active={host.active_hotkey!r}, error={host.hotkey_error!r}, width={hud.width()}")
-            assert hud.width() < 360, "Idle indicator became a blank telemetry panel"
-            assert hud.height() == hud.property("minimumHeight")
+            no_flight_windows()
+            assert host.active_hotkey == panel.prefs.gameplayHotkey
             desktop.target = replace(desktop.target, area=desktop.target.area.translated(15, 0))
             host.sync()
-            assert hud.isVisible(), "A passive HUD must not own or gate mouse input"
-            within(hud, desktop.target.area)
+            no_flight_windows()
             desktop.held = False
             open_by_toggle()
             assert panel.flight.ui["section"] == "navigation"
+            panel.flight.navigation_until = 0
+            host.update()
+            assert command.isVisible() and not hud.isVisible()
             click(command, "flightCloseButton")
             settle()
-            assert not command.isVisible() and hud.isVisible() and hud.property("compact")
+            no_flight_windows()
             assert desktop.restores == [(101, 202, 303)]
             feed(dict(value, active=False, revision="inactive", data_revision=2))
             no_flight_windows()
 
         elif scenario == "navigation":
             feed(value)
-            assert hud.isVisible() and not hud.property("compact")
+            assert hud.isVisible()
             assert find(hud, "flightHudHero").property("text") == "19"
             open_by_toggle()
             panel.selectFlightNode("node-9")
@@ -246,6 +246,17 @@ def exercise(scenario, profile, directory):
             assert find(command, "flightSelectedNode").property("text") == "Synthetic System 9"
             assert abs(find(command, "flightRouteMap").property("zoom") - 1.25) < .001
             assert abs(find(command, "flightRouteSteps").property("contentY") - 180) < 1
+            desktop.foreground_id = 999
+            host.sync()
+            no_flight_windows()
+            desktop.foreground_id = 101
+            host.sync()
+            settle()
+            assert desktop.foreground_id == 101
+            assert find(command, "flightSelectedNode").property("text") == "Synthetic System 9"
+            assert abs(find(command, "flightRouteSteps").property("contentY") - 180) < 1
+            assert find(command, "flightRouteMap").property("zoom") == 1.25
+            desktop.foreground_id = int(command.winId())
             before = deepcopy(panel.flight.snapshot)
             panel.selectFlightSection("missions")
             click(command, "flightCloseButton")
@@ -281,7 +292,15 @@ def exercise(scenario, profile, directory):
             assert desktop.restores == []
             desktop.foreground_id = 101
             host.sync()
-            assert hud.isVisible() and not command.isVisible()
+            assert command.isVisible() and not hud.isVisible()
+            assert desktop.foreground_id == 101 and not desktop.restores
+            assert host.toggle()
+            assert not command.isVisible()
+            desktop.foreground_id = 999
+            host.sync()
+            desktop.foreground_id = 101
+            host.sync()
+            assert not command.isVisible(), "Explicit close was undone on return"
             open_by_toggle()
             desktop.target = replace(desktop.target, pid=203, started=304)
             host.sync()
@@ -289,6 +308,16 @@ def exercise(scenario, profile, directory):
             assert desktop.restores == [], "Reused HWND restored a different process"
             desktop.foreground_id = 101
             host.sync()
+            open_by_toggle()
+            desktop.foreground_id = 999
+            host.sync()
+            assert host.opened_from_game and not command.isVisible()
+            desktop.target = replace(desktop.target, started=305)
+            host.sync()
+            assert not host.opened_from_game
+            desktop.foreground_id = 101
+            host.sync()
+            assert not command.isVisible()
             panel.snapshot["modules"][0].update(collecting=False, state="stopped")
             host.sync()
             assert not host.toggle(), "Disabled EDGPT admitted Command"
@@ -337,6 +366,13 @@ def exercise(scenario, profile, directory):
                 assert abs(hud.width() - original_width) <= 1, "DPR was applied twice to logical dimensions"
                 open_by_toggle()
                 within(command, desktop.target.area)
+                base = desktop.target.area
+                assert (command.geometry().center()-base.center()).manhattanLength() <= 2
+                assert .80 <= command.width()/base.width() <= .90
+                saved = command.geometry()
+                panel.prefs = panel.prefs.model_copy(update={"anchor":8, "offset":60})
+                host.sync()
+                assert command.geometry() == saved
                 click(command, "flightCloseButton")
                 settle()
             screen = app.screens()[0]
@@ -365,17 +401,16 @@ def exercise(scenario, profile, directory):
             panel.prefs = panel.prefs.model_copy(update={"scale": 150})
             panel.preferencesChanged.emit()
             feed(value)
-            assert hud.isVisible() and hud.property("compact")
-            within(hud, desktop.target.area)
+            no_flight_windows()
             stable = hud.geometry()
             for _ in range(3):
                 host.sync()
                 settle()
-                assert hud.geometry() == stable and hud.property("compact")
+                assert hud.geometry() == stable and not hud.isVisible()
             desktop.move()
             host.sync()
             settle()
-            assert hud.isVisible() and not hud.property("compact")
+            assert hud.isVisible()
             assert hud.height() >= hud.property("requiredHeight") - 1
 
         elif scenario == "answers":
@@ -392,8 +427,12 @@ def exercise(scenario, profile, directory):
             panel.closeAnswer("dismissed")
             settle()
             host.sync()
-            assert hud.isVisible() and hud.property("compact")
-            within(hud, desktop.target.area)
+            inset = min(panel.prefs.offset, occupied.width() // 12, occupied.height() // 12)
+            fits = (occupied.width() - 2 * inset >= round(320 * panel.prefs.scale / 100)
+                    and occupied.height() - 2 * inset >= hud.property("requiredHeight"))
+            assert hud.isVisible() == fits
+            if fits:
+                assert occupied.contains(hud.geometry())
             desktop.move()
             host.sync()
             settle()

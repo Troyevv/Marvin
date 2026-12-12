@@ -49,12 +49,51 @@ class FlightState:
         self.last_received = 0.0
         self.connected = False
         self.navigation_enabled = True
+        self.navigation_until = 0.0
+        self.route_event = None
 
     @property
     def scope(self):
         return self.snapshot.get("scope"), self.snapshot.get("session")
 
-    def accept(self, snapshot, *, monotonic=None):
+    def _navigation(self, snapshot, duration, now, reset):
+        route = snapshot.get("route") or {}
+        status = route.get("status")
+        if not route:
+            self.route_event = None
+        if status not in {"plotted", "unverified_origin", "en_route", "arrived"}:
+            self.navigation_until = 0
+            return
+        # A new observation ID alone does not mean the path changed. A reduced
+        # IPC overview may change density, so use the full geometry ID there.
+        nodes = route.get("nodes", ())
+        geometry = route.get("geometry_revision")
+        path = None if route.get("truncated") else tuple(
+            (n.get("name"), n.get("x"), n.get("y"), n.get("leg_ly")) for n in nodes
+        )
+        progress = (route.get("destination"), route.get("total_jumps"), route.get("jump_index"),
+                    route.get("remaining_jumps"), status == "arrived")
+        event = (geometry, path, progress)
+        if reset or not snapshot.get("active") or not self.navigation_enabled:
+            self.navigation_until = 0
+            self.route_event = event
+            return
+        previous, self.route_event = self.route_event, event
+        if previous and progress == previous[2]:
+            if (geometry and geometry == previous[0]) or (path is not None and path == previous[1]):
+                return
+        self.navigation_until = 0
+        if not nodes and route.get("remaining_jumps") is None:
+            return
+        try:
+            stamp = datetime.fromisoformat(route.get("progress_time") or route.get("source_time"))
+            if stamp.tzinfo is None or not -2 <= now - stamp.timestamp() <= 30:
+                return
+        except (ValueError, TypeError, OverflowError, OSError):
+            return
+        self.navigation_until = now + (duration if status in {"en_route", "arrived"} else duration * 7 / 5)
+
+    def accept(self, snapshot, *, monotonic=None, duration=5, now=None, reset=False):
         if not isinstance(snapshot, dict) or snapshot.get("version") != 1:
             self.disconnect()
             return
@@ -65,10 +104,12 @@ class FlightState:
         if incoming_scope != previous_scope:
             self.transients.clear()
             self.seen.clear()
+            self.route_event = None
             self.winner = ""
             self.ui.update(mode="hud", section="navigation", selected_node="", zoom=1.0, route_scroll=0.0)
         if (snapshot.get("route") or {}).get("geometry_revision") != (self.snapshot.get("route") or {}).get("geometry_revision"):
             self.ui["route_scroll"] = 0.0
+        self._navigation(snapshot, duration, time.time() if now is None else now, reset)
         self.snapshot = snapshot
         self.connected = True
         self.last_received = time.monotonic() if monotonic is None else monotonic
@@ -80,6 +121,7 @@ class FlightState:
 
     def disconnect(self):
         self.connected = False
+        self.navigation_until = 0
         self.transients.clear()
 
     def stale(self, monotonic):
@@ -93,7 +135,7 @@ class FlightState:
             return
         for card in cards:
             if card.get("category") == "navigation":
-                continue  # Persistent route comes from the snapshot, never a toast.
+                continue  # Contextual route comes from the snapshot, never a toast.
             if (card.get("scope"), card.get("session")) != self.scope:
                 continue
             key = card.get("semantic_key") or card.get("id")
@@ -127,8 +169,8 @@ class FlightState:
         candidates = list(self.transients.values()) if value["active"] else []
         self.transients = {c.key: c for c in candidates if c.until is None or c.until > now}
         primary = value.get("primary")
-        if primary and self.navigation_enabled:
-            candidates.append(Candidate(primary.get("semantic_key", "navigation"), 2, primary, selected=True))
+        if primary and value["active"] and self.navigation_enabled and now < self.navigation_until:
+            candidates.append(Candidate(primary.get("semantic_key", "navigation"), 2, primary, until=self.navigation_until, selected=True))
         winner = choose(candidates, now, self.winner)
         self.winner = winner.key if winner else ""
         value["primary"] = winner.card if winner else None

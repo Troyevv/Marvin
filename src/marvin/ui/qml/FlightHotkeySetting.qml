@@ -54,7 +54,7 @@ Card {
     Txt {
         Layout.fillWidth:true;size:13;color:Theme.muted
         text:setting.capturing?"Нажмите Ctrl или Alt вместе с клавишей. Esc — отмена.":
-             "Сочетание применяется сразу. HUD показывает действующее сочетание; щелчки проходят в игру."
+             "Сочетание работает и при скрытом HUD. Щелчки по HUD проходят в игру."
     }
     Txt {
         objectName:"flightHotkeyCandidate";Layout.fillWidth:true;visible:!!setting.candidate

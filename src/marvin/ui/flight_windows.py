@@ -46,6 +46,28 @@ class NativeDesktop:
     def foreground(self):
         return gui.GetForegroundWindow()
 
+    def same_process(self, target):
+        # Alt+Tab may minimize an exclusive game. Keep its identity while it
+        # is iconic, but never carry the reading session across process exit.
+        try:
+            if not gui.IsWindow(target.hwnd) or win32process.GetWindowThreadProcessId(target.hwnd)[1] != target.pid:
+                return False
+            process = self.kernel.OpenProcess(0x1000, False, target.pid)
+            if not process:
+                return False
+            try:
+                return self._created(process) == target.started
+            finally:
+                self.kernel.CloseHandle(process)
+        except (pywintypes.error, OSError):
+            return False
+
+    def _created(self, process):
+        stamps = [wintypes.FILETIME() for _ in range(4)]
+        if self.kernel.GetProcessTimes(process, *(ctypes.byref(s) for s in stamps)):
+            return stamps[0].dwHighDateTime << 32 | stamps[0].dwLowDateTime
+        return None
+
     def game(self, hwnd=None):
         hwnd = hwnd or self.foreground()
         try:
@@ -61,10 +83,9 @@ class NativeDesktop:
                     return None
                 if name.value.rsplit("\\", 1)[-1].casefold() not in {"elitedangerous64.exe", "elitedangerous.exe"}:
                     return None
-                stamps = [wintypes.FILETIME() for _ in range(4)]
-                if not self.kernel.GetProcessTimes(process, *(ctypes.byref(s) for s in stamps)):
+                started = self._created(process)
+                if started is None:
                     return None
-                started = stamps[0].dwHighDateTime << 32 | stamps[0].dwLowDateTime
             finally:
                 self.kernel.CloseHandle(process)
             monitor = win32api.GetMonitorInfo(win32api.MonitorFromWindow(hwnd, 2))

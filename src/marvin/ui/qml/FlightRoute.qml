@@ -6,21 +6,27 @@ FocusScope {
     property string selectedKey: ""
     property string mode: "spatial"
     property real zoom: 1
+    property real viewportZoom: zoom
+    Behavior on viewportZoom {
+        enabled: panel.preferences.animations && map.visible && map.Window.window.visible
+        NumberAnimation { duration:350; easing.type:Easing.OutCubic }
+    }
+    activeFocusOnTab: interactive
     property bool compact: false
     property bool interactive: false
     property bool current: true
     signal nodeSelected(string key)
     signal zoomRequested(real value)
-    readonly property int margin: compact ? 15 : 38
+    readonly property int margin: compact ? 18 : 46
     readonly property int leftInset: interactive ? 52 : 0
     readonly property real plotWidth: Math.max(0,width-leftInset)
     Accessible.role: Accessible.Graphic
     Accessible.name: mode === "spatial" ? "Проекция маршрута по координатам систем" : "Схема маршрута: координаты неизвестны"
-    Accessible.description: interactive ? "Выбор системы доступен также в списке этапов справа. Стрелки меняют выбор, плюс и минус меняют масштаб." : ""
+    Accessible.description: interactive ? "Выбор системы доступен также в списке этапов. Стрелки меняют выбор, плюс и минус меняют масштаб." : ""
     function point(node) {
         // The EDGPT owner supplies one stable, full-route projection. Only viewport scale is applied here.
-        return Qt.point(leftInset+plotWidth/2 + (node.x-.5)*Math.max(1,plotWidth-2*margin)*zoom,
-                        height/2 + (.5-node.y)*Math.max(1,height-2*margin)*zoom);
+        return Qt.point(leftInset+plotWidth/2 + (node.x-.5)*Math.max(1,plotWidth-2*margin)*viewportZoom,
+                        height/2 + (.5-node.y)*Math.max(1,height-2*margin)*viewportZoom);
     }
     function inPlot(point) {
         return point.x>=leftInset && point.x<=width && point.y>=0 && point.y<=height;
@@ -35,7 +41,7 @@ FocusScope {
     onNodesChanged: repaint()
     onSelectedKeyChanged: repaint()
     onModeChanged: repaint()
-    onZoomChanged: repaint()
+    onViewportZoomChanged: repaint()
     onCompactChanged: repaint()
     onInteractiveChanged: repaint()
     onCurrentChanged: repaint()
@@ -51,6 +57,52 @@ FocusScope {
         else if (event.key===Qt.Key_Home) { zoomRequested(1); event.accepted=true; }
     }
     Rectangle { anchors.fill:parent; color:FlightTheme.well }
+    // Separate the fixed field from the interactive layer. Zoom and selection
+    // should redraw route strokes and labels only.
+    Canvas {
+        id:field
+        anchors.fill:parent;anchors.leftMargin:map.leftInset
+        visible:map.mode==="spatial" && map.nodes.length>0
+        onVisibleChanged:if(visible) requestPaint()
+        Connections { target:FlightTheme;function onInkChanged() { if(field.visible) field.requestPaint() } }
+        onPaint:{
+            const c=getContext("2d"),pw=width,h=height,cx=pw*.53,cy=h*.51,ink=FlightTheme.ink.toString()
+            c.reset()
+            if (map.mode==="spatial" && pw>0) {
+                // The prototype's fixed background texture is independent of
+                // telemetry. Only the projected route below has hit targets.
+                c.save();c.translate(cx,cy);c.rotate(-.157)
+                c.scale(pw/660,h/246)
+                c.save();c.scale(1,.31)
+                const cloud=c.createRadialGradient(0,0,0,0,0,330)
+                cloud.addColorStop(0,Theme.warm?"#51362d":"#285278")
+                cloud.addColorStop(.38,"#18335a");cloud.addColorStop(1,"transparent")
+                c.fillStyle=cloud;c.fillRect(-330,-330,660,660);c.restore()
+                c.strokeStyle=ink;c.lineWidth=.8;c.globalAlpha=.34
+                for(let i=1;i<=8;i++) {
+                    c.save();c.scale(1,.2585);c.beginPath();c.arc(0,0,i*53,0,Math.PI*2);c.restore();c.stroke()
+                }
+                c.restore()
+                c.strokeStyle=ink;c.lineWidth=.75;c.globalAlpha=.2;c.beginPath()
+                for(let i=-9;i<=9;i++) {
+                    c.moveTo(cx+i*pw*28/660,h*.2);c.lineTo(cx+i*pw*87/660,h)
+                }
+                c.stroke()
+                let seed=31
+                function rand() { seed=(seed*1664525+1013904223)>>>0;return seed/4294967296 }
+                const stars=map.compact?220:900,dust=map.compact?300:1400
+                for(let i=0;i<stars+dust;i++) {
+                    const x=rand(),far=i>=stars
+                    const y=far?.5-(x-.5)*.37+(rand()+rand()+rand()-1.5)*.245:rand()
+                    const radius=rand()
+                    c.globalAlpha=far?.08+rand()*.4:.16+rand()*.6
+                    const size=far?.3+radius*1.3:radius<.93?.7+radius:2.6
+                    c.fillStyle=far?(i%4?"#8fa3cf":"#fbbb83"):(i%5===0?"#73bcff":i%3===0?"#ffb87a":"#e5e6df")
+                    c.fillRect(x*pw,h*y,size,size)
+                }
+            }
+        }
+    }
     Canvas {
         id: glass; anchors.fill:parent; antialiasing:true
         onPaint: {
@@ -61,67 +113,87 @@ FocusScope {
             // labels and glow, so zoom cannot paint beneath its controls.
             if(map.interactive) { c.save();c.beginPath();c.rect(left,0,pw,h);c.clip(); }
             const ink=FlightTheme.ink.toString(), bright=FlightTheme.bright.toString(), dim=FlightTheme.edge.toString();
-            const cx=left+pw*.52,cy=h*.55;
-            function line(a,b,color,width) { c.beginPath();c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);c.strokeStyle=color;c.lineWidth=width;c.stroke(); }
-            function ring(x,y,r,color,weight) { c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.strokeStyle=color;c.lineWidth=weight;c.stroke(); }
-            function disc(x,y,r,color) { c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fillStyle=color;c.fill(); }
-            const halo=c.createRadialGradient(cx,cy,0,cx,cy,pw*.55);
-            halo.addColorStop(0,Theme.warm ? "#182b3a" : "#19354a"); halo.addColorStop(1,FlightTheme.well.toString());
-            c.fillStyle=halo;c.fillRect(left,0,pw,h);
-            c.globalAlpha=.28;c.strokeStyle=dim;c.lineWidth=.7;
-            // Perspective datum grid, without fabricated stars or bodies.
-            if(map.mode==="spatial") {
-                for(let i=1;i<=5;i++) {
-                    c.save();c.translate(cx,cy);c.scale(1,.46);c.beginPath();c.arc(0,0,i*pw/8,0,2*Math.PI);c.stroke();c.restore();
-                }
-                for(let i=0;i<12;i++) {
-                    const a=i*Math.PI/6;
-                    line(Qt.point(cx,cy),Qt.point(cx+Math.cos(a)*pw*.8,cy+Math.sin(a)*pw*.35),dim,.6);
-                }
-            } else {
-                for(let x=left+20;x<w;x+=32) for(let y=20;y<h;y+=32) disc(x,y,.8,dim);
+            function ring(x,y,r,color,weight) { c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.strokeStyle=color;c.lineWidth=weight;c.stroke() }
+            function disc(x,y,r,color) { c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fillStyle=color;c.fill() }
+            function glow(x,y,r,color) {
+                const g=c.createRadialGradient(x,y,0,x,y,r)
+                g.addColorStop(0,color);g.addColorStop(1,"transparent")
+                c.fillStyle=g;c.fillRect(x-r,y-r,2*r,2*r)
             }
-            c.globalAlpha=map.current?1:.55;
+            const points=ns.map(n=>map.point(n)), good=FlightTheme.good.toString()
+            const alpha=map.current?1:.6
             for(let i=1;i<ns.length;i++) {
-                const a=map.point(ns[i-1]),b=map.point(ns[i]);
-                const visited=ns[i].state==="visited" || ns[i].current;
-                const color=visited ? (Theme.warm ? "#95ccdb" : "#7eacc8") : ink;
-                // Subsampling can skip intermediate stops; do not imply a direct jump between them.
-                c.setLineDash(ns[i].index-ns[i-1].index>1 ? [2,6] : visited ? [] : [6,4]);
-                line(a,b,color,map.compact?1.5:2.3);c.setLineDash([]);
+                const a=points[i-1],b=points[i],n=ns[i]
+                const gap=n.index-ns[i-1].index>1, done=n.state==="visited" || n.current
+                const color=done?good:n.next?FlightTheme.paper.toString():ink
+                c.beginPath();c.moveTo(a.x,a.y)
+                c.quadraticCurveTo((a.x+b.x)/2,(a.y+b.y)/2-(map.compact?5:12),b.x,b.y)
+                if(!gap) {
+                    c.strokeStyle=done?good:ink
+                    for (const weight of [12,7,4]) {
+                        c.lineWidth=map.compact?weight*.7:weight;c.globalAlpha=alpha*.14;c.stroke()
+                    }
+                }
+                c.setLineDash(gap?[2,7]:done?[4,4]:n.next?[]:[7,3])
+                c.strokeStyle=color;c.lineWidth=map.compact?1.8:2.5;c.globalAlpha=alpha;c.stroke();c.setLineDash([])
             }
+            const occupied=[],labels=[]
             for(let i=0;i<ns.length;i++) {
-                const n=ns[i],p=map.point(n),selected=n.key===map.selectedKey;
-                if(!map.inPlot(p)) continue;
-                if(n.current || n.final || selected) {
-                    const glow=c.createRadialGradient(p.x,p.y,0,p.x,p.y,map.compact?14:24);
-                    glow.addColorStop(0,Theme.warm?"rgba(255,157,38,.20)":"rgba(166,212,255,.20)");glow.addColorStop(1,"transparent");
-                    c.fillStyle=glow;c.fillRect(p.x-24,p.y-24,48,48);
-                }
-                const r=map.compact ? 3 : 4.5;
-                disc(p.x,p.y,r+1,FlightTheme.well.toString());
-                ring(p.x,p.y,r,n.current?bright:ink,n.current?2:1.3);
+                const n=ns[i],p=points[i],selected=n.key===map.selectedKey,visited=n.state==="visited"
+                if(!map.inPlot(p)) continue
+                const radius=map.compact?(n.current?9:n.final?8:4):(n.current?16:n.final?14:9)
+                const adjacent=[points[i-1],points[i+1]].filter(Boolean)
+                const near=Math.min(...adjacent.map(other=>Math.hypot(other.x-p.x,other.y-p.y)))
+                const r=Math.max(radius*.68,Math.min(radius,near*.45-(map.compact?3:5)))
+                const color=visited?good:n.current?bright:ink
+                c.globalAlpha=alpha*.46;glow(p.x,p.y,r*2.6,color);c.globalAlpha=alpha
+                disc(p.x,p.y,r,FlightTheme.well.toString())
+                ring(p.x,p.y,r,selected?bright:color,selected?2.7:1.3)
+                c.globalAlpha=alpha*(n.current||n.final||selected?.78:.3)
+                ring(p.x,p.y,r+(map.compact?3:5),color,1)
+                c.globalAlpha=alpha
+                c.save();c.translate(p.x,p.y)
+                const scale=r/radius*(map.compact?.65:1)
+                c.scale(scale,scale)
                 if(n.current) {
-                    ring(p.x,p.y,r+5,bright,1);
-                    disc(p.x,p.y,2.2,bright);
+                    const next=points[ns.findIndex(node=>node.next)]
+                    if(next) c.rotate(Math.atan2(next.y-p.y,next.x-p.x))
+                    c.beginPath();c.moveTo(-8,-5);c.lineTo(13,0);c.lineTo(-8,5);c.lineTo(-4,0);c.closePath()
+                    c.fillStyle=FlightTheme.paper.toString();c.fill();c.strokeStyle=ink;c.lineWidth=1;c.stroke()
+                } else if(visited) {
+                    c.beginPath();c.moveTo(-5,0);c.lineTo(-1,4);c.lineTo(6,-4);c.strokeStyle=good;c.lineWidth=2;c.stroke()
+                } else {
+                    glow(0,0,n.final?13:7,ink);disc(0,0,n.final?5:2.6,FlightTheme.paper.toString())
                 }
-                if(n.final) {
-                    const q=r+6;
-                    c.beginPath();c.moveTo(p.x,p.y-q);c.lineTo(p.x+q,p.y);c.lineTo(p.x,p.y+q);c.lineTo(p.x-q,p.y);c.closePath();
-                    c.strokeStyle=ink;c.lineWidth=1;c.stroke();
-                }
-                if(selected) ring(p.x,p.y,r+10,bright,1.4);
-                const label=!map.compact && (ns.length<=10 || n.current || n.next || n.final || selected);
-                if(label) {
-                    c.font=(selected || n.current ? "600 " : "")+"13px '"+Theme.family+"'";
-                    const max=Math.max(55,Math.min(pw*.34,180));
-                    let name=n.name || "Неизвестная система";
-                    while(c.measureText(name).width>max && name.length>3) name=name.slice(0,-2)+"…";
-                    const tw=c.measureText(name).width;
-                    const tx=Math.max(left+8,Math.min(w-tw-8,p.x-tw/2));
-                    const ty=p.y>h-45 ? p.y-17 : p.y+27;
-                    c.fillStyle=FlightTheme.well.toString();c.fillRect(tx-4,ty-14,tw+8,18);
-                    c.fillStyle=selected?bright:FlightTheme.paper.toString();c.fillText(name,tx,ty);
+                c.restore()
+                occupied.push([p.x-r-3,p.y-r-3,p.x+r+3,p.y+r+3])
+                if(n.current || n.final || selected || n.next || (!map.compact && ns.length<=10))
+                    labels.push({n,p,r,color,rank:n.current?0:selected?1:n.final?2:n.next?3:4})
+            }
+            // Fit labels around actual anchors, never displace a route point.
+            labels.sort((a,b)=>a.rank-b.rank)
+            for(const {n,p,r,color} of labels) {
+                const size=map.compact?13:15
+                c.font="bold "+size+"px '"+Theme.family+"'"
+                let name=n.name || "Неизвестная система"
+                const max=Math.min(pw*(map.compact?.52:.4),190)
+                while(c.measureText(name).width>max && name.length>3) name=name.slice(0,-2)+"…"
+                const sub=map.compact?"":n.current?"ВЫ ЗДЕСЬ":n.final?"НАЗНАЧЕНИЕ":n.state==="visited"?"ПРОЙДЕНО":n.star_class?"КЛАСС "+n.star_class:""
+                const tw=Math.max(c.measureText(name).width,sub.length*8)+8,th=sub?35:18
+                const centered=Math.max(left+2,Math.min(w-tw-2,p.x-tw/2))
+                const slots=[[centered,p.y+r+7],[centered,p.y-r-7-th],[p.x+r+8,p.y-th/2],[p.x-r-8-tw,p.y-th/2],
+                             [p.x-tw-12,p.y-r-6-th],[p.x-tw-12,p.y+r+6],[p.x+12,p.y+r+6]]
+                for(const [x,y] of slots) {
+                    if(x<left || x+tw>w || y<0 || y+th>h) continue
+                    if(occupied.some(b=>x<b[2] && x+tw>b[0] && y<b[3] && y+th>b[1])) continue
+                    occupied.push([x,y,x+tw,y+th])
+                    c.textAlign="center";c.lineWidth=3;c.strokeStyle="#040609";c.lineJoin="round"
+                    c.strokeText(name,x+tw/2,y+size);c.fillStyle=FlightTheme.paper.toString();c.fillText(name,x+tw/2,y+size)
+                    if(sub) {
+                        c.font="12px '"+Theme.family+"'"
+                        c.strokeText(sub,x+tw/2,y+30);c.fillStyle=color;c.fillText(sub,x+tw/2,y+30)
+                    }
+                    break
                 }
             }
             c.globalAlpha=1;
