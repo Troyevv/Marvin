@@ -103,6 +103,8 @@ class Execution:
             return "needs_review"
         if self._changed.get(slug) == revision:
             return CHANGED
+        if self._webhook is None:
+            return UNVERIFIED
         return None
 
     def transition_error(self, action, slug, revision):
@@ -204,8 +206,6 @@ class Execution:
             try:
                 epoch = self._registry.check(READ)
                 row = self._target(workflow_id, expected_revision)
-                if self._webhook is None:
-                    raise ValueError(UNVERIFIED)
                 if len(self._active) >= LIMIT or attempt.request_id in self._active:
                     raise ValueError("busy")
             except ValueError as exc:
@@ -241,12 +241,8 @@ class Execution:
             hook.verify(manifest, deadline, guard)
             with self._lock:
                 recheck()
-            try:
-                result = hook._post(call, deadline, guard)
-            except ValueError as exc:
-                if str(exc) == "workflow_auth_failed":
-                    attempt.answered = True
-                raise
+            # Only a validated completion for this request_id resolves the attempt.
+            result = hook._post(call, deadline, guard)
             attempt.answered = True
             with self._lock:
                 recheck()

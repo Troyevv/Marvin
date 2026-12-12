@@ -68,7 +68,11 @@ class DiscoveryTests(Profile):
         self.apply("create", manifest=target())
         self.apply("create", "write", target("write", effect="change"))
         schema = self.catalogue.schema("echo")
-        self.assertEqual((schema.permission, schema.state, schema.tool_name), (READ, "enabled", "marvin_server_wf_echo"))
+        self.assertEqual((schema.permission, schema.state, schema.tool_name), (READ, "unavailable", "marvin_server_wf_echo"))
+        with self.assertRaisesRegex(WorkflowError, "^workflow_publication_unverified$") as caught:
+            self.catalogue.execution.run("echo", 1, {"text": "hello"})
+        self.assertFalse(caught.exception.dispatched)
+        self.assertFalse(caught.exception.unknown)
         self.assertEqual(schema.input_schema, target().input_schema)
         self.assertEqual(schema.output_schema, target().output_schema)
         self.assertEqual(len(schema.examples), 2)
@@ -300,12 +304,56 @@ class ExecutionTests(Loopback):
         self.assertEqual(len(self.peer.gets), 1)
 
     def test_rejected_authentication_is_safe(self):
-        self.apply("create", manifest=contract())
+        current = contract()
+        self.apply("create", manifest=current)
         for status in (401, 403):
-            self.peer.execute = lambda peer, body: peer.answer(status, (KEY + API).encode())
-            failure = self.error("workflow_auth_failed", True)
-            self.assertNotIn(KEY, repr(failure))
-            self.assertNotIn(API, repr(vars(failure)))
+            with self.subTest(status=status):
+                self.peer.execute = lambda peer, body: peer.answer(status, (KEY + API).encode())
+                failure = self.error("workflow_auth_failed", dispatched=True, unknown=True)
+                self.assertNotIn(KEY, repr(failure))
+                self.assertNotIn(API, repr(vars(failure)))
+                self.error("needs_review")
+                key = failure.request_id
+                self.completed[key] = dict(request_id=key, execution_id=str(status), device_id=self.core.device_id,
+                                           workflow_id=current.id, revision=current.revision, outcome="failed",
+                                           n8n_workflow_id=current.n8n_workflow_id,
+                                           publication_fingerprint=current.publication_fingerprint)
+                self.calls.reconcile("echo", key)
+                self.assertEqual(self.catalogue.schema("echo").state, "enabled")
+        self.assertEqual(len(self.peer.posts), 2)
+
+    def test_403_after_execution_blocks_retry_and_update_until_reconciled(self):
+        current = contract()
+        self.apply("create", manifest=current)
+        self.assertEqual(self.catalogue.schema("echo").state, "enabled")
+        executed = []
+
+        def run_then_reject(peer, body):
+            executed.append(body["request_id"])
+            peer.answer(403, wire(success(body)))
+
+        self.peer.execute = run_then_reject
+        failure = self.error("workflow_auth_failed", dispatched=True, unknown=True)
+        key = failure.request_id
+        self.assertEqual(executed, [key])
+        self.assertEqual(self.catalogue.schema("echo").state, "unavailable")
+        self.error("needs_review")
+        self.apply("disable")
+        self.assertEqual(self.calls.drain("echo", 1).unknown, (key,))
+        with self.assertRaisesRegex(ValueError, "^needs_review$"):
+            self.calls.reconcile("echo", key)
+        replacement = target(revision=2)
+        with self.assertRaisesRegex(CatalogueError, "^needs_review$"):
+            self.apply("update", manifest=replacement)
+        self.completed[key] = dict(request_id=key, execution_id="4031", device_id=self.core.device_id,
+                                   workflow_id=current.id, revision=current.revision,
+                                   n8n_workflow_id=current.n8n_workflow_id,
+                                   publication_fingerprint=current.publication_fingerprint, outcome="succeeded")
+        self.calls.reconcile("echo", key)
+        self.assertEqual(self.calls.drain("echo", 1).state, "drained")
+        self.apply("update", manifest=replacement)
+        self.assertEqual(len(self.peer.posts), 1)
+        self.assertEqual(executed, [key])
 
     def test_http_200_html_cannot_supply_a_result(self):
         self.apply("create", manifest=contract())
