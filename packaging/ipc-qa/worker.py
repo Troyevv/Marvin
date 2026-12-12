@@ -1,22 +1,20 @@
 """One disposable peer per trial. Product protocol, handlers for QA only."""
 import asyncio
 from contextlib import ExitStack, closing
+import hashlib
+from importlib.util import module_from_spec, spec_from_file_location
 import os
+from pathlib import Path
 import shutil
-import threading
 import time
 
-from PySide6.QtCore import QCoreApplication, QEventLoop, QObject, Qt, QTimer, Signal
+from PySide6.QtCore import QCoreApplication, QEventLoop, Qt, QTimer
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 
 from marvin.core import ipc
 from marvin.core.jobs import Jobs
 from marvin.core.storage import SCHEMAS, Store
 from marvin.updates import transaction as tx
-
-
-class Wake(QObject):
-    stop = Signal()
 
 
 class EventRead:
@@ -47,35 +45,28 @@ class EventRead:
             sock.disconnected.disconnect(loop.quit)
 
 
-def event_listener(server, *, event_read):
-    """Only invoked in a fresh benchmark child, before starting its single Server."""
-    wake = Wake()
+class ReadListener(QLocalServer):
+    def nextPendingConnection(self):
+        sock = super().nextPendingConnection()
+        return EventRead(sock) if sock is not None else None
 
-    class Stop(threading.Event):
-        def set(self):
-            super().set()
-            wake.stop.emit()
 
-    class Listener(QLocalServer):
-        def __init__(self):
-            super().__init__()
-            self.events = QEventLoop(self)
-            self.newConnection.connect(self.events.quit)
-            wake.stop.connect(self.events.quit, Qt.ConnectionType.QueuedConnection)
-
-        def nextPendingConnection(self):
-            sock = super().nextPendingConnection()
-            return EventRead(sock) if event_read and sock is not None else sock
-
-        def waitForNewConnection(self, _timeout):
-            # The outer loop drains already queued connections. A stop racing
-            # entry is either visible here or delivered to exec by queued signal.
-            if not self.hasPendingConnections() and not server.stop_event.is_set():
-                self.events.exec()
-            return self.hasPendingConnections()
-
-    server.stop_event = Stop()
-    ipc.QLocalServer = Listener
+def server_class(mode):
+    # This process hosts one disposable listener. B uses unmodified production IPC.
+    if mode == "blocking":
+        path = Path(os.environ.get("MARVIN_IPC_REFERENCE", ".ipc-reference/src/marvin/core/ipc.py"))
+        digest = hashlib.sha256(path.read_text(encoding="utf-8").encode()).hexdigest()
+        if digest != "d8672fe56ca92a075c2842fb613978a4bff54cb1f1215195e150d6f68640a733":
+            raise RuntimeError("Expected the original blocking listener from 63a7c01")
+        spec = spec_from_file_location("marvin.core.blocking", path)
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module.Server
+    if mode == "event-read":
+        ipc.QLocalServer = ReadListener
+    elif mode != "current":
+        raise ValueError(mode)
+    return ipc.Server
 
 
 class ObservedJobs(Jobs):
@@ -130,9 +121,7 @@ async def serve(pipe, mode, profile, source):
             raise ValueError("unsupported")
         return {"pid": os.getpid()}
 
-    server = ipc.Server(profile, status)
-    if mode in {"event", "event-read"}:
-        event_listener(server, event_read=mode == "event-read")
+    server = server_class(mode)(profile, status)
     await asyncio.to_thread(server.start)
     pipe.send("ready")
     try:

@@ -31,6 +31,15 @@ jobs:
         with:
           ref: ${{ inputs.revision || github.sha }}
           persist-credentials: false
+      - name: Load the pre-#150 listener only for manual IPC comparisons
+        if: github.event_name == 'workflow_dispatch' && inputs.ipc_benchmark
+        uses: actions/checkout@v6
+        with:
+          ref: 63a7c01c1631fcbf565fadf9c1a17a60473349f7
+          path: .ipc-reference
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /src/marvin/core/ipc.py
+          persist-credentials: false
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'

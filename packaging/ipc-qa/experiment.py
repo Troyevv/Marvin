@@ -225,7 +225,7 @@ def run(root, source, library, output):
     record(kind="host", system=platform.system(), python=platform.python_version(), pyside=pyside,
            bytes=tx.size(source), files=len(reference), cpus=os.cpu_count())
     calibrate(library, record)
-    modes = ["current", "event", "event-read"]
+    modes = ["blocking", "current", "event-read"]
     for i in range(len(modes)):
         for mode in modes[i:] + modes[:i]:
             with tempfile.TemporaryDirectory(dir=root) as temp:
