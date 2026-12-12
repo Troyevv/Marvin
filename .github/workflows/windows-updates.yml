@@ -1,6 +1,11 @@
 name: Windows installed update and rollback
 on:
   workflow_dispatch:
+    inputs:
+      ipc_benchmark:
+        description: Compare blocking and event-driven IPC in disposable peers after installed acceptance
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       revision:
@@ -22,6 +27,10 @@ jobs:
         with:
           ref: ${{ inputs.revision || github.sha }}
           persist-credentials: false
+          fetch-depth: 4
+      - name: Extract immutable baseline listener for the A/B comparison
+        shell: bash
+        run: git show 63a7c01c1631fcbf565fadf9c1a17a60473349f7:src/marvin/core/ipc.py > packaging/ipc-qa/baseline.py
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
@@ -36,6 +45,8 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Install, update, fail startup and recover on Windows
         shell: pwsh
+        env:
+          IPC_BENCHMARK: ${{ github.event_name == 'workflow_dispatch' && inputs.ipc_benchmark || false }}
         run: ./packaging/windows-update-test.ps1
       - uses: actions/upload-artifact@v4
         if: always()

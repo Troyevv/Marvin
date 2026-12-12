@@ -1,4 +1,5 @@
 """Loaded only by the disposable packages built by windows-update-test.ps1."""
+from functools import partial
 import json
 import os
 import sys
@@ -75,6 +76,22 @@ def release_analysis(panel, data, action, lab, evidence):
     task["ticket"] = panel.inspectPage("file_analysis", fields)
 
 
+def timed(phase, operation, *args, **kwargs):
+    """Record only QA phase names and times, never operation arguments or results."""
+    start = time.monotonic()
+    ok = False
+    try:
+        result = operation(*args, **kwargs)
+        ok = True
+        return result
+    finally:
+        end = time.monotonic()
+        record = dict(phase=phase, end=time.time(), seconds=round(end - start, 3), ok=ok)
+        output = Path(os.environ["MARVIN_QA_EVIDENCE"]) / f"timing-{os.getpid()}.jsonl"
+        with output.open("a", encoding="utf-8") as stream:
+            print(json.dumps(record), file=stream)
+
+
 def attach():
     import httpx
     from marvin.updates import feed, service
@@ -108,6 +125,16 @@ def attach():
                                                    assets=[dict(name=p.name) for p in files])])
         tag, name = request.url.path.split("/")[-2:]
         return httpx.Response(200, stream=Body(lab.parent / tag / name))
+    # Keep nested operations separate from the enclosing prepare duration.
+    for name in ("prepare_profile", "previous_package", "size", "validate_package", "cleanup_retired"):
+        setattr(service.tx, name, partial(timed, name, getattr(service.tx, name)))
+    service.download = partial(timed, "download", service.download)
+    prepare = service.tx.prepare
+
+    def timed_prepare(release, port):
+        return timed("prepare:" + release.version, prepare, release, port)
+
+    service.tx.prepare = timed_prepare
     service.client = lambda: httpx.Client(transport=httpx.MockTransport(fixture))
     def visible(item, name):
         if item.objectName() == name and item.isVisible():
@@ -314,8 +341,10 @@ def instrument_worker(namespace):
             barrier("automatic-rollback")
         if state["new"]["version"] == "v0.1.1-preview.2" and not (lab / "partial-install-continue").exists():
             barrier("partial-install")
-        return original_rollback(txn, state)
+        return timed("rollback:" + state["new"]["version"], original_rollback, txn, state)
 
+    for name in ("duplicate_profile", "apply", "validate_package", "finish_commit"):
+        namespace[name] = partial(timed, "worker:" + name, namespace[name])
     namespace.update(move=move, rollback=rollback)
 
 
@@ -339,6 +368,13 @@ if __name__ == "__main__":
     source = path.read_text(encoding="utf-8")
     entry = 'if __name__ == "__main__":'
     assert source.count(entry) == 1
+    # Time only the coordinator copy in the disposable package. Do not patch
+    # shutil globally or count the recursive calls as separate operations.
+    copy = 'shutil.copytree(CURRENT, txn / "runner",'
+    assert source.count(copy) == source.count('def prepare(release, port):') == 1
+    source = source.replace(copy, 'timed("copy_runner", shutil.copytree, CURRENT, txn / "runner",')
+    source = source.replace('shutil.rmtree(other)', 'timed("remove_old", shutil.rmtree, other)')
+    source = source.replace('def prepare(release, port):', 'def prepare(release, port):\n    from marvin_update_qa import timed')
     path.write_text(source.replace(entry, entry + "\n    from marvin_update_qa import instrument_worker\n    instrument_worker(globals())"),
                     encoding="utf-8")
     viewer = path.with_name("progress.py")

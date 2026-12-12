@@ -33,6 +33,12 @@ try {
     foreach ($directory in @($proof, $control)) {
         icacls $directory /grant ("${sid}:(OI)(CI)M") | Out-Null
     }
+    if ($env:IPC_BENCHMARK -eq 'true') {
+        $probe = Join-Path $lab 'ipc-probe'
+        cmake -S packaging/ipc-qa -B $probe -A x64
+        cmake --build $probe --config Release
+        New-Item -ItemType File -Path (Join-Path $lab 'ipc-benchmark') | Out-Null
+    }
     $offline = [scriptblock]::Create([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'update-offline.ps1')))
     $state = Join-Path $lab 'firewall-state'
     'off' | Set-Content -LiteralPath $state -Encoding ascii
@@ -40,10 +46,12 @@ try {
         param($fixtureScript)
         & $fixtureScript 2>&1
     }
-    while (!(Test-Path -LiteralPath (Join-Path $lab 'v0.1.0.ready'))) {
+    # Clean Setup and the historical donor need only the signed initial release.
+    # The cycle waits for Stable before exposing it to the installed client.
+    while (!(Test-Path -LiteralPath (Join-Path $lab 'v0.1.0-preview.31.ready'))) {
         if ($fixtures.State -in @('Completed', 'Failed', 'Stopped')) {
             Receive-Job $fixtures -ErrorAction Stop
-            throw 'Fixture producer exited before the initial and stable packages were ready'
+            throw 'Fixture producer exited before the initial package was ready'
         }
         Start-Sleep -Milliseconds 500
     }
@@ -72,6 +80,10 @@ $env:MARVIN_QA_PREPARING_FIXTURES = '1'
 $env:QT_QUICK_BACKEND = 'software'
 $env:PYTHONUTF8 = '1'
 & $Python -u packaging/update-cycle.py
+if ($LASTEXITCODE) { exit $LASTEXITCODE }
+if (Test-Path -LiteralPath (Join-Path $Packages 'ipc-benchmark')) {
+    & $Python -u packaging/ipc-qa/experiment.py
+}
 exit $LASTEXITCODE
 '@ | Set-Content -LiteralPath $script -Encoding utf8BOM
     Start-Service seclogon
@@ -109,9 +121,11 @@ exit $LASTEXITCODE
     if ($fixtures.State -ne 'Completed') { throw "Fixture producer ended with $($fixtures.State)" }
     # Native QA processes have shut down. Staging files can now be removed,
     # including .pyd files that Windows locks while an installed client runs.
+    $cleanup = [Diagnostics.Stopwatch]::StartNew()
     foreach ($n in 1..5) {
         Remove-Item -LiteralPath (Join-Path $lab "bundle-$n") -Recurse -Force
     }
+    Write-Output "QA_CLEANUP bundles_ms=$($cleanup.ElapsedMilliseconds)"
     # Supplement the native desktop captures on hosted VMs with a 1024px monitor.
     $env:QT_QPA_PLATFORM = 'offscreen'
     & $python packaging/update-layout.py
