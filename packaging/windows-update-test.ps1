@@ -40,10 +40,12 @@ try {
         param($fixtureScript)
         & $fixtureScript 2>&1
     }
-    while (!(Test-Path -LiteralPath (Join-Path $lab 'v0.1.0.ready'))) {
+    # Clean Setup and the historical donor need only the signed initial release.
+    # The cycle waits for Stable before exposing it to the installed client.
+    while (!(Test-Path -LiteralPath (Join-Path $lab 'v0.1.0-preview.31.ready'))) {
         if ($fixtures.State -in @('Completed', 'Failed', 'Stopped')) {
             Receive-Job $fixtures -ErrorAction Stop
-            throw 'Fixture producer exited before the initial and stable packages were ready'
+            throw 'Fixture producer exited before the initial package was ready'
         }
         Start-Sleep -Milliseconds 500
     }

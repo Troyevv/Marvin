@@ -37,6 +37,33 @@ class InstalledCycleHarness(unittest.TestCase):
         self.assertEqual([(r["phase"], r["ok"]) for r in rows], [("copy_runner", True), ("prepare", False)])
         self.assertTrue(all(r["seconds"] >= 0 and r["end"] > 0 for r in rows))
 
+    def test_installed_offer_waits_for_its_signed_release_and_fails_closed(self):
+        import runpy
+        cycle = runpy.run_path(str(Path(__file__).resolve().parents[1] / "packaging/update-cycle.py"))
+        publish = cycle["publish_offer"]
+        packages = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        control = packages / "control"
+        control.mkdir()
+        initial, stable = "v0.1.0-preview.31", "v0.1.0"
+        (packages / (initial + ".ready")).touch()
+        offer = control / "offer"
+
+        def produce_stable(_, ready):
+            self.assertFalse(ready())
+            self.assertEqual(offer.read_text(), initial)
+            (packages / (stable + ".ready")).touch()
+            self.assertTrue(ready())
+
+        with patch.dict(os.environ, MARVIN_QA_PREPARING_FIXTURES="1"):
+            publish(packages, initial)
+            with patch.dict(publish.__globals__, wait=produce_stable):
+                publish(packages, stable)
+            self.assertEqual(offer.read_text(), stable)
+            (packages / "fixtures-failed.txt").write_text("producer failed")
+            with self.assertRaisesRegex(ChildProcessError, "producer failed"):
+                publish(packages, "v0.1.1-preview.1")
+            self.assertEqual(offer.read_text(), stable)
+
     def analysis_fixture(self, action):
         import runpy
         from types import SimpleNamespace
