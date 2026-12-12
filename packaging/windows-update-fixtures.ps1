@@ -8,12 +8,27 @@ $revision = git rev-parse HEAD
 $lab = $env:MARVIN_QA_RELEASES
 $proof = $env:MARVIN_QA_EVIDENCE
 $python = (Resolve-Path .venv/Scripts/python.exe).Path
+$versions = @('v0.1.0-preview.31', 'v0.1.0', 'v0.1.1-preview.1', 'v0.1.1-preview.2', 'v0.1.2')
+$stableEngine = '1.2.158'
+$stableBuild = $null
 try {
+    # Only the unsigned Stable bundle is independent of preview.31. Start it
+    # before generating the disposable key. Keep all signing in this process.
+    $stableTimer = [Diagnostics.Stopwatch]::StartNew()
+    $stableBuild = Start-Job -WorkingDirectory (Get-Location).Path -ArgumentList $versions[1], $revision, $stableEngine -ScriptBlock {
+        param($version, $revision, $engine)
+        $ErrorActionPreference = 'Stop'
+        $PSNativeCommandUseErrorActionPreference = $true
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        $bundle = Join-Path $env:MARVIN_QA_RELEASES 'bundle-2'
+        & ./packaging/windows-bundle.ps1 -Version $version -Revision $revision -Destination $bundle -VelopackVersion $engine 2>&1
+        $clock.ElapsedMilliseconds
+    }
     $env:MARVIN_SIGNING_KEY = & $python -c "import base64,os;print(base64.b64encode(os.urandom(32)).decode())"
     $key = & $python -c "import os,base64;from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey as K;print(base64.b64encode(K.from_private_bytes(base64.b64decode(os.environ['MARVIN_SIGNING_KEY'])).public_key().public_bytes_raw()).decode())"
     foreach ($n in 1..5) {
-        $version = @('v0.1.0-preview.31', 'v0.1.0', 'v0.1.1-preview.1', 'v0.1.1-preview.2', 'v0.1.2')[$n-1]
-        $engineVersion = if ($n -in @(2, 5)) { '1.2.158' } else { '1.2.161' }
+        $version = $versions[$n-1]
+        $engineVersion = if ($n -in @(2, 5)) { $stableEngine } else { '1.2.161' }
         $bundle = Join-Path $lab "bundle-$n"
         $release = Join-Path $lab $version
         $bundleRevision = $revision
@@ -27,10 +42,18 @@ try {
             New-Item -Type Directory $bundle | Out-Null
             tar.exe -xf $zip -C $bundle
             $bundleRevision = (Get-Content "$bundle/REVISION.txt" -Raw).Trim()
+        } elseif ($n -eq 2) {
+            Wait-Job $stableBuild | Out-Null
+            $output = @(Receive-Job $stableBuild -ErrorAction Stop)
+            if ($stableBuild.State -ne 'Completed') { throw "Stable build ended with $($stableBuild.State)" }
+            $output | Select-Object -SkipLast 1
+            $stableMs = [long]$output[-1]
+            Write-Output "QA_STABLE wait_ms=$($timer.ElapsedMilliseconds) elapsed_ms=$($stableTimer.ElapsedMilliseconds)"
+            $timer = $stableTimer
         } else {
             & ./packaging/windows-bundle.ps1 -Version $version -Revision $revision -Destination $bundle -VelopackVersion $engineVersion
         }
-        $bundleMs = $timer.ElapsedMilliseconds
+        $bundleMs = if ($n -eq 2) { $stableMs } else { $timer.ElapsedMilliseconds }
         $site = & "$bundle/python/python.exe" -I -c "import sysconfig;print(sysconfig.get_path('purelib'))"
         # Only these disposable, locally signed QA packages receive the fixture.
         & $python packaging/update-qa-hook.py "$site/marvin/updates/transaction.py"
@@ -54,4 +77,8 @@ try {
     throw
 } finally {
     Remove-Item Env:MARVIN_SIGNING_KEY -ErrorAction SilentlyContinue
+    if ($stableBuild) {
+        Stop-Job $stableBuild
+        Remove-Job $stableBuild
+    }
 }
