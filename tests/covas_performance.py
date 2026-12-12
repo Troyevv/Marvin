@@ -114,6 +114,9 @@ def worker(args):
         def foreground(self):
             return self.foreground_id if self.enabled else 0
 
+        def same_process(self, target):
+            return self.enabled and target.identity == self.target.identity
+
         def game(self, hwnd=None):
             return self.target if self.enabled and (hwnd or self.foreground_id) == self.target.hwnd else None
 

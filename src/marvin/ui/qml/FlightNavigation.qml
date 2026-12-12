@@ -8,7 +8,8 @@ Item {
     property var ui: ({})
     readonly property var route: flight.route || ({})
     readonly property var nodes: route.nodes || []
-    readonly property bool narrow: width < 940
+    readonly property bool narrow: width < 1020
+    property bool details:false
     readonly property bool small: width < 700
     readonly property string selection: ui.selected_node || (nodes.find(n=>n.current) || nodes[0] || {}).key || ""
     readonly property var selected: nodes.find(n=>n.key===selection) || ({})
@@ -27,17 +28,36 @@ Item {
         id:viewport;objectName:"flightNavigationViewport"
         anchors.fill:parent;clip:true
         contentWidth:width
-        contentHeight:Math.max(height,layout.implicitHeight,nav.small?1080:nav.narrow?760:555)
+        contentHeight:Math.max(height,layout.implicitHeight,nav.narrow?580:510)
         boundsBehavior:Flickable.StopAtBounds
         ScrollBar.vertical:MarvinScrollBar {}
     GridLayout {
         id:layout
         width:viewport.width;height:viewport.contentHeight
-        columns: nav.small ? 1 : nav.narrow ? 2 : 3
+        columns: nav.narrow ? 1 : 3
         columnSpacing:12; rowSpacing:12
+        RowLayout {
+            visible:nav.narrow; Layout.column:0;Layout.row:0;Layout.fillWidth:true
+            spacing:12
+            Txt {
+                text:nav.route.destination || (nav.flight.route?"Цель неизвестна":"Маршрут не задан")
+                Layout.fillWidth:true;size:20;strong:true;color:FlightTheme.paper
+                maximumLineCount:1;elide:Text.ElideRight
+            }
+            Txt {
+                text:"Осталось  "+FlightTheme.number(nav.route.remaining_jumps)+" / "+FlightTheme.number(nav.route.total_jumps)
+                size:16;color:FlightTheme.bright
+            }
+            FlightButton {
+                objectName:"flightDetailsToggle"
+                text:nav.details?"Карта":"Этапы";glyph:nav.details?"crosshair":"list-checks"
+                onClicked:{ nav.details=!nav.details;viewport.contentY=0 }
+            }
+        }
         ColumnLayout {
-            Layout.preferredWidth: nav.narrow ? -1 : layout.width*.208
-            Layout.columnSpan: nav.narrow && !nav.small ? 2 : 1
+            visible:!nav.narrow || nav.details
+            Layout.row:nav.narrow?2:0; Layout.column:0
+            Layout.preferredWidth:nav.narrow?-1:Math.max(220,layout.width*.208)
             Layout.fillWidth:nav.narrow
             Layout.fillHeight:!nav.narrow
             spacing:10
@@ -80,13 +100,17 @@ Item {
                 }
             }
         }
-        ColumnLayout {
+        GridLayout {
+            visible:!nav.narrow || !nav.details
+            Layout.row:nav.narrow?1:0; Layout.column:nav.narrow?0:1
+            columns:1
             Layout.fillWidth:true; Layout.fillHeight:true
             Layout.minimumWidth:nav.narrow?260:300
-            spacing:12
+            rowSpacing:nav.narrow?7:12
             FlightFrame {
+                Layout.row:0;Layout.column:0
                 Layout.fillWidth:true; Layout.fillHeight:true
-                Layout.minimumHeight:nav.small?300:260
+                Layout.minimumHeight:nav.narrow?270:258
                 fill:FlightTheme.well; cut:11
                 ColumnLayout {
                     anchors.fill:parent; anchors.margins:8; spacing:0
@@ -142,12 +166,14 @@ Item {
                 }
             }
             FlightLegs {
+                Layout.column:0; Layout.row:nav.narrow?2:1
                 visible:nav.nodes.length>1
                 Layout.fillWidth:true;Layout.preferredHeight:Math.max(124,Math.min(168,layout.height*.22))
                 nodes:nav.nodes;selection:nav.selection
             }
             FlightFrame {
                 Layout.fillWidth:true;Layout.preferredHeight:Math.max(60,detail.implicitHeight+16)
+                Layout.column:0; Layout.row:nav.narrow?1:2
                 arrow:true;ink:nav.arrived?FlightTheme.good:FlightTheme.ink
                 RowLayout {
                     anchors.centerIn:parent;width:Math.min(implicitWidth,parent.width*.86);spacing:10
@@ -170,16 +196,19 @@ Item {
                 }
             }
             RowLayout {
+                Layout.row:3;Layout.column:0
                 visible:nav.narrow;Layout.fillWidth:true
                 Metric { label:"Пройдено";value:FlightTheme.number(nav.route.flown_ly," св. л.") }
                 Metric { label:"Длина плана";value:FlightTheme.number(nav.route.route_length_ly," св. л.") }
             }
         }
         FlightFrame {
-            Layout.preferredWidth:nav.small?-1:nav.narrow?250:layout.width*.23
-            Layout.fillWidth:nav.small
+            visible:!nav.narrow || nav.details
+            Layout.column:nav.narrow?0:2; Layout.row:nav.narrow?1:0
+            Layout.preferredWidth:nav.narrow?-1:Math.max(222,layout.width*.23)
+            Layout.fillWidth:nav.narrow
             Layout.fillHeight:true
-            Layout.minimumHeight:nav.small?330:280
+            Layout.minimumHeight:nav.narrow?360:280
             cut:11
             ColumnLayout {
                 anchors.fill:parent;anchors.margins:12;spacing:8
@@ -201,7 +230,7 @@ Item {
                     delegate:ItemDelegate {
                         id:step
                         required property var modelData
-                        width:steps.width;implicitHeight:Math.max(66,contentItem.implicitHeight+12)
+                        width:steps.width;implicitHeight:Math.max(64,contentItem.implicitHeight+12)
                         hoverEnabled:true
                         Accessible.name:(modelData.name || "Система")+". "+FlightTheme.nodeState(modelData)
                         onClicked:panel.selectFlightNode(modelData.key)
@@ -216,7 +245,7 @@ Item {
                             ColumnLayout {
                                 Layout.fillWidth:true;spacing:3
                                 Txt { text:step.modelData.name || "Неизвестная система";size:16;strong:step.modelData.current;color:FlightTheme.paper;Layout.fillWidth:true;maximumLineCount:2;elide:Text.ElideRight }
-                                Txt { text:FlightTheme.nodeState(step.modelData);size:14;color:FlightTheme.muted;Layout.fillWidth:true;maximumLineCount:1;elide:Text.ElideRight }
+                                Txt { text:FlightTheme.nodeState(step.modelData);size:14;color:FlightTheme.muted;Layout.fillWidth:true;maximumLineCount:2;elide:Text.ElideRight }
                             }
                             Txt { text:step.modelData.index===0?"СТАРТ":FlightTheme.number(step.modelData.leg_ly," св. л.");size:14;color:FlightTheme.bright }
                         }

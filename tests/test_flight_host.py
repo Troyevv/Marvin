@@ -123,6 +123,9 @@ def exercise(scenario, profile, directory):
         def foreground(self):
             return self.foreground_id
 
+        def same_process(self, target):
+            return self.target is not None and target.identity == self.target.identity
+
         def game(self, hwnd=None):
             if self.target is None:
                 return None
@@ -221,6 +224,9 @@ def exercise(scenario, profile, directory):
             desktop.held = False
             open_by_toggle()
             assert panel.flight.ui["section"] == "navigation"
+            panel.flight.navigation_until = 0
+            host.update()
+            assert command.isVisible() and not hud.isVisible()
             click(command, "flightCloseButton")
             settle()
             no_flight_windows()
@@ -302,6 +308,16 @@ def exercise(scenario, profile, directory):
             assert desktop.restores == [], "Reused HWND restored a different process"
             desktop.foreground_id = 101
             host.sync()
+            open_by_toggle()
+            desktop.foreground_id = 999
+            host.sync()
+            assert host.opened_from_game and not command.isVisible()
+            desktop.target = replace(desktop.target, started=305)
+            host.sync()
+            assert not host.opened_from_game
+            desktop.foreground_id = 101
+            host.sync()
+            assert not command.isVisible()
             panel.snapshot["modules"][0].update(collecting=False, state="stopped")
             host.sync()
             assert not host.toggle(), "Disabled EDGPT admitted Command"
@@ -411,7 +427,12 @@ def exercise(scenario, profile, directory):
             panel.closeAnswer("dismissed")
             settle()
             host.sync()
-            assert hud.isVisible() == (occupied.width() >= 360 and occupied.height() >= hud.property("requiredHeight")+40)
+            inset = min(panel.prefs.offset, occupied.width() // 12, occupied.height() // 12)
+            fits = (occupied.width() - 2 * inset >= round(320 * panel.prefs.scale / 100)
+                    and occupied.height() - 2 * inset >= hud.property("requiredHeight"))
+            assert hud.isVisible() == fits
+            if fits:
+                assert occupied.contains(hud.geometry())
             desktop.move()
             host.sync()
             settle()

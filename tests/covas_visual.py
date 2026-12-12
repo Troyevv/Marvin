@@ -161,15 +161,25 @@ def capture(profile, output):
 
     def snap(window, name):
         window.show()
-        QTest.qWait(100)
+        # Process layout and deferred Canvas paints in separate event turns,
+        # even if initial creation exceeds the settling interval on a cold CPU.
+        QTest.qWait(50)
+        QTest.qWait(50)
         image = window.grabWindow()
         assert not image.isNull(), f"Empty render for {name}"
+        if name in {"navigation", "minimum", "scale-150", "route-viewport-normal-zoom-1"}:
+            tab = item(command, "flightTab_navigation")
+            assert tab.property("selected")
+            point = tab.mapToScene(QPointF(tab.width() / 2, 6)) * image.devicePixelRatio()
+            color = image.pixelColor(point.toPoint())
+            assert (color.red() if profile == "covas" else color.blue()) > 85, (name, color.name())
         assert image.save(str(output / f"{profile}-{name}.png"))
 
     start = time.perf_counter()
     command.setProperty("availableWidth", 1651)
     command.setProperty("availableHeight", 886)
     snap(command, "navigation")
+    timings["first_show_with_100ms_settle_and_capture_ms"] = round((time.perf_counter() - start) * 1000, 3)
     snap(hud, "hud")
     click(command, "flightLeg_3")
     assert panel.ui["selected_node"] == "procyon"
@@ -178,7 +188,6 @@ def capture(profile, output):
     hud.hide()
     command.requestActivate()
     QTest.qWait(30)
-    timings["first_show_with_100ms_settle_and_capture_ms"] = round((time.perf_counter() - start) * 1000, 3)
     # Regression: the full-route x=0 current node used to sit beneath the zoom
     # buttons. Exercise the real component at the Windows failure geometry.
     saved_view, saved_ui = copy.deepcopy(panel.view), dict(panel.ui)
@@ -255,6 +264,12 @@ def capture(profile, output):
     command.setProperty("availableWidth", 960)
     command.setProperty("availableHeight", 720)
     snap(command, "minimum")
+    click(command, "flightDetailsToggle")
+    assert item(command, "flightRouteSteps").isVisible()
+    snap(command, "minimum-steps")
+    click(command, "flightDetailsToggle")
+    assert item(command, "flightRouteMap").isVisible()
+    assert panel.ui["selected_node"] == "procyon"
     command.setProperty("availableHeight", 600)
     snap(command, "short-window")
     command.setProperty("availableWidth", 1320)
@@ -290,7 +305,7 @@ def capture(profile, output):
     panel.view["route"].update(status="arrived", remaining_jumps=0, jump_index=5, next_system=None, remaining_route_ly=0, flown_ly=45.1, direct_to_destination_ly=0)
     for node in panel.view["route"]["nodes"]:
         node.update(current=node["final"], next=False, state="current" if node["final"] else "visited")
-    panel.view["primary"]["instrument"].update(value="0", state="Прибытие подтверждено", tone="success")
+    panel.view["primary"]["instrument"].update(value="0", unit="прыжков", state="Прибытие подтверждено", tone="success")
     panel.flightChanged.emit()
     snap(command, "arrived")
     snap(hud, "hud-arrived")

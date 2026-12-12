@@ -720,6 +720,12 @@ def exercise(root, profile_name, mode, output):
 
             # Pausing the owner cancels an admitted hotkey. Passive mouse input
             # still completes normally in the game, including the old HUD area.
+            # Start with a visible replan so the disappearance below proves
+            # that the UI consumed the disable, even on a slow IPC cycle.
+            plan["Route"][1].update(StarSystem="Vega", SystemAddress=5, StarPos=[3, 0, 1])
+            append_game(plan)
+            window = until(notice, 3)
+            trace("fresh_route_before_module_disable")
             win32api.SetCursorPos((x, y))
             left_button(True)
             expected.append("down")
@@ -727,6 +733,7 @@ def exercise(root, profile_name, mode, output):
             keys.key(win32con.VK_CONTROL, True)
             keys.key(win32con.VK_F10, True)
             time.sleep(.08)
+            assert gui.IsWindowVisible(window) and gui.GetForegroundWindow() == hwnd
             ipc.request(profile, "module", name="edgpt", running=False)
             until(lambda: not any(named(suffix) for suffix in (" · HUD", " · Command")), 5)
             keys.release()

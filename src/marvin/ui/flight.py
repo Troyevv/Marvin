@@ -222,6 +222,9 @@ class FlightHost(QObject):
                     self._hide()
                     return
                 if foreground != self.target.hwnd:
+                    if not self.desktop.same_process(self.target):
+                        self._hide()
+                        return
                     # Suspend the same reading session. Cancel pending input
                     # without ever restoring focus over another application.
                     if self.command.isVisible():

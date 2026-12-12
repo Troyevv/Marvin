@@ -73,6 +73,11 @@ Window {
                 Layout.fillWidth:true;spacing:7
                 Glyph { symbol:hud.route?"flag":hud.instrument.glyph || "info";color:hud.accent;Layout.preferredWidth:20;Layout.preferredHeight:20 }
                 Txt { text:hud.route ? hud.plan.destination || "Цель неизвестна" : hud.record.title || "";size:22;strong:true;color:FlightTheme.paper;Layout.fillWidth:true;maximumLineCount:2;elide:Text.ElideRight }
+                Txt {
+                    visible:hud.route && hud.plan.map_mode==="spatial"
+                    text:body.width>=380?"ПРОЕКЦИЯ XYZ":"XYZ"
+                    size:12;color:FlightTheme.muted
+                }
             }
             RowLayout {
                 Layout.fillWidth:true;spacing:3

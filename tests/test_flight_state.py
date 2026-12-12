@@ -51,6 +51,20 @@ class PresentationTests(unittest.TestCase):
         self.assertIsNone(state.view(128)["primary"])
         self.assertTrue(state.view(128)["active"])
 
+    def test_transport_sampling_and_new_revision_of_same_path_do_not_extend_visibility(self):
+        for now, truncated, revision in [(103, True, "A"), (105, False, "A"), (106, False, "B")]:
+            value = snapshot()
+            value["route"].update(truncated=truncated, geometry_revision=revision)
+            if truncated:
+                value["route"]["nodes"].pop()
+            self.state.accept(value, now=now)
+        self.assertIsNone(self.state.view(107)["primary"])
+        changed = snapshot()
+        changed["route"].update(geometry_revision="C")
+        changed["route"]["nodes"][1]["name"] = "New leg"
+        self.state.accept(changed, now=108)
+        self.assertIsNotNone(self.state.view(114)["primary"])
+
     def test_recovery_and_quiet_time_do_not_rearm_route(self):
         for reset, now in [(True, 100), (False, 140)]:
             state = FlightState()

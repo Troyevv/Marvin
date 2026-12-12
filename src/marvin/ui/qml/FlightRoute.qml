@@ -22,7 +22,7 @@ FocusScope {
     readonly property real plotWidth: Math.max(0,width-leftInset)
     Accessible.role: Accessible.Graphic
     Accessible.name: mode === "spatial" ? "Проекция маршрута по координатам систем" : "Схема маршрута: координаты неизвестны"
-    Accessible.description: interactive ? "Выбор системы доступен также в списке этапов справа. Стрелки меняют выбор, плюс и минус меняют масштаб." : ""
+    Accessible.description: interactive ? "Выбор системы доступен также в списке этапов. Стрелки меняют выбор, плюс и минус меняют масштаб." : ""
     function point(node) {
         // The EDGPT owner supplies one stable, full-route projection. Only viewport scale is applied here.
         return Qt.point(leftInset+plotWidth/2 + (node.x-.5)*Math.max(1,plotWidth-2*margin)*viewportZoom,
@@ -57,24 +57,17 @@ FocusScope {
         else if (event.key===Qt.Key_Home) { zoomRequested(1); event.accepted=true; }
     }
     Rectangle { anchors.fill:parent; color:FlightTheme.well }
+    // Separate the fixed field from the interactive layer. Zoom and selection
+    // should redraw route strokes and labels only.
     Canvas {
-        id: glass; anchors.fill:parent; antialiasing:true
-        onPaint: {
-            const c=getContext("2d"), w=width, h=height, left=map.leftInset, pw=map.plotWidth, ns=map.nodes;
-            if(w<1 || h<1) return;
-            c.reset();
-            // The toolbar owns the left rail. Clip all plotting, including
-            // labels and glow, so zoom cannot paint beneath its controls.
-            if(map.interactive) { c.save();c.beginPath();c.rect(left,0,pw,h);c.clip(); }
-            const ink=FlightTheme.ink.toString(), bright=FlightTheme.bright.toString(), dim=FlightTheme.edge.toString();
-            const cx=left+pw*.53,cy=h*.51
-            function ring(x,y,r,color,weight) { c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.strokeStyle=color;c.lineWidth=weight;c.stroke() }
-            function disc(x,y,r,color) { c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fillStyle=color;c.fill() }
-            function glow(x,y,r,color) {
-                const g=c.createRadialGradient(x,y,0,x,y,r)
-                g.addColorStop(0,color);g.addColorStop(1,"transparent")
-                c.fillStyle=g;c.fillRect(x-r,y-r,2*r,2*r)
-            }
+        id:field
+        anchors.fill:parent;anchors.leftMargin:map.leftInset
+        visible:map.mode==="spatial" && map.nodes.length>0
+        onVisibleChanged:if(visible) requestPaint()
+        Connections { target:FlightTheme;function onInkChanged() { if(field.visible) field.requestPaint() } }
+        onPaint:{
+            const c=getContext("2d"),pw=width,h=height,cx=pw*.53,cy=h*.51,ink=FlightTheme.ink.toString()
+            c.reset()
             if (map.mode==="spatial" && pw>0) {
                 // The prototype's fixed background texture is independent of
                 // telemetry. Only the projected route below has hit targets.
@@ -103,9 +96,29 @@ FocusScope {
                     const y=far?.5-(x-.5)*.37+(rand()+rand()+rand()-1.5)*.245:rand()
                     const radius=rand()
                     c.globalAlpha=far?.08+rand()*.4:.16+rand()*.6
-                    disc(left+x*pw,h*y,far?.15+radius*.65:radius<.93?.35+radius*.5:1.3,
-                         far?(i%4?"#8fa3cf":"#fbbb83"):(i%5===0?"#73bcff":i%3===0?"#ffb87a":"#e5e6df"))
+                    const size=far?.3+radius*1.3:radius<.93?.7+radius:2.6
+                    c.fillStyle=far?(i%4?"#8fa3cf":"#fbbb83"):(i%5===0?"#73bcff":i%3===0?"#ffb87a":"#e5e6df")
+                    c.fillRect(x*pw,h*y,size,size)
                 }
+            }
+        }
+    }
+    Canvas {
+        id: glass; anchors.fill:parent; antialiasing:true
+        onPaint: {
+            const c=getContext("2d"), w=width, h=height, left=map.leftInset, pw=map.plotWidth, ns=map.nodes;
+            if(w<1 || h<1) return;
+            c.reset();
+            // The toolbar owns the left rail. Clip all plotting, including
+            // labels and glow, so zoom cannot paint beneath its controls.
+            if(map.interactive) { c.save();c.beginPath();c.rect(left,0,pw,h);c.clip(); }
+            const ink=FlightTheme.ink.toString(), bright=FlightTheme.bright.toString(), dim=FlightTheme.edge.toString();
+            function ring(x,y,r,color,weight) { c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.strokeStyle=color;c.lineWidth=weight;c.stroke() }
+            function disc(x,y,r,color) { c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fillStyle=color;c.fill() }
+            function glow(x,y,r,color) {
+                const g=c.createRadialGradient(x,y,0,x,y,r)
+                g.addColorStop(0,color);g.addColorStop(1,"transparent")
+                c.fillStyle=g;c.fillRect(x-r,y-r,2*r,2*r)
             }
             const points=ns.map(n=>map.point(n)), good=FlightTheme.good.toString()
             const alpha=map.current?1:.6
@@ -128,7 +141,10 @@ FocusScope {
             for(let i=0;i<ns.length;i++) {
                 const n=ns[i],p=points[i],selected=n.key===map.selectedKey,visited=n.state==="visited"
                 if(!map.inPlot(p)) continue
-                const r=map.compact?(n.current?9:n.final?8:4):(n.current?16:n.final?14:9)
+                const radius=map.compact?(n.current?9:n.final?8:4):(n.current?16:n.final?14:9)
+                const adjacent=[points[i-1],points[i+1]].filter(Boolean)
+                const near=Math.min(...adjacent.map(other=>Math.hypot(other.x-p.x,other.y-p.y)))
+                const r=Math.max(radius*.68,Math.min(radius,near*.45-(map.compact?3:5)))
                 const color=visited?good:n.current?bright:ink
                 c.globalAlpha=alpha*.46;glow(p.x,p.y,r*2.6,color);c.globalAlpha=alpha
                 disc(p.x,p.y,r,FlightTheme.well.toString())
@@ -137,8 +153,11 @@ FocusScope {
                 ring(p.x,p.y,r+(map.compact?3:5),color,1)
                 c.globalAlpha=alpha
                 c.save();c.translate(p.x,p.y)
-                if(map.compact)c.scale(.65,.65)
+                const scale=r/radius*(map.compact?.65:1)
+                c.scale(scale,scale)
                 if(n.current) {
+                    const next=points[ns.findIndex(node=>node.next)]
+                    if(next) c.rotate(Math.atan2(next.y-p.y,next.x-p.x))
                     c.beginPath();c.moveTo(-8,-5);c.lineTo(13,0);c.lineTo(-8,5);c.lineTo(-4,0);c.closePath()
                     c.fillStyle=FlightTheme.paper.toString();c.fill();c.strokeStyle=ink;c.lineWidth=1;c.stroke()
                 } else if(visited) {

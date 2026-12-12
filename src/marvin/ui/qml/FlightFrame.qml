@@ -12,9 +12,12 @@ Item {
     property bool focused: false
     property bool lit: false
     function repaint() { if (visible && width > 0 && height > 0) rim.requestPaint(); }
-    onWidthChanged: repaint()
-    onHeightChanged: repaint()
-    onVisibleChanged: repaint()
+    Component.onCompleted: Qt.callLater(repaint)
+    // A delegate may be created during layout, before Canvas has a context.
+    // Coalesce the final resolved size and visibility on the next Qt turn.
+    onWidthChanged: Qt.callLater(repaint)
+    onHeightChanged: Qt.callLater(repaint)
+    onVisibleChanged: if (visible) Qt.callLater(repaint)
     onInkChanged: repaint()
     onFillChanged: repaint()
     onEdgeChanged: repaint()
@@ -27,6 +30,8 @@ Item {
         id: rim
         anchors.fill: parent
         antialiasing: true
+        onAvailableChanged: if (available) frame.repaint()
+        onVisibleChanged: if (visible) frame.repaint()
         onPaint: {
             const c = getContext("2d"), w = width, h = height, k = Math.min(frame.cut, w / 4, h / 3);
             if (w < 1 || h < 1) return;
@@ -58,7 +63,8 @@ Item {
                 g.addColorStop(.55, frame.fill === FlightTheme.well ? frame.fill.toString() : warm ? "#08090c" : "#060f18")
                 g.addColorStop(1, warm ? "#1f1008" : "#0d2130")
             }
-            c.fillStyle = g; c.fill()
+            c.globalAlpha = frame.prominent ? .94 : .97
+            c.fillStyle = g; c.fill(); c.globalAlpha = 1
             if (frame.lit) { c.globalAlpha=.16; c.fillStyle=amber; c.fill(); c.globalAlpha=1 }
             const bevel=c.createLinearGradient(0,0,w,h)
             for (const [stop,color] of [[0,hot],[.035,amber],[.13,edge],[.31,amber],[.51,edge],[.8,edge],[.965,amber],[1,hot]])

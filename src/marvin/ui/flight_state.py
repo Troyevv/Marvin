@@ -67,17 +67,21 @@ class FlightState:
         # A new observation ID alone does not mean the path changed. A reduced
         # IPC overview may change density, so use the full geometry ID there.
         nodes = route.get("nodes", ())
-        path = (route.get("geometry_revision") if route.get("truncated") else
-                tuple((n.get("name"), n.get("x"), n.get("y"), n.get("leg_ly")) for n in nodes))
-        event = (path, route.get("destination"), route.get("total_jumps"),
-                 route.get("jump_index"), route.get("remaining_jumps"), status == "arrived")
+        geometry = route.get("geometry_revision")
+        path = None if route.get("truncated") else tuple(
+            (n.get("name"), n.get("x"), n.get("y"), n.get("leg_ly")) for n in nodes
+        )
+        progress = (route.get("destination"), route.get("total_jumps"), route.get("jump_index"),
+                    route.get("remaining_jumps"), status == "arrived")
+        event = (geometry, path, progress)
         if reset or not snapshot.get("active") or not self.navigation_enabled:
             self.navigation_until = 0
             self.route_event = event
             return
-        if self.route_event == event:
-            return
-        self.route_event = event
+        previous, self.route_event = self.route_event, event
+        if previous and progress == previous[2]:
+            if (geometry and geometry == previous[0]) or (path is not None and path == previous[1]):
+                return
         self.navigation_until = 0
         if not nodes and route.get("remaining_jumps") is None:
             return
