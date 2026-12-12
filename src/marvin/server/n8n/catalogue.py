@@ -11,10 +11,35 @@ from marvin.core.config import Model, atomic_write
 from marvin.core.operations import Digest, canonical, sha
 from marvin.server.runtime import Core
 
-from .manifest import Identifier, PublishedManifest, Slug
+from .execution import Execution
+from .webhook import Webhook
+from .manifest import Identifier, Parameter, PublishedManifest, Slug
 
 MAX_BYTES = 4 * 1024 * 1024
 Revision = Annotated[int, Field(ge=1)]
+
+
+class WorkflowInfo(Model, frozen=True):
+    id: Slug
+    revision: Revision
+    title: str
+    description: str
+    effect: Literal["read", "change"]
+
+
+class Page(Model, frozen=True):
+    items: tuple[WorkflowInfo, ...]
+    catalogue_revision: Digest
+    cursor: Digest | None
+
+
+class WorkflowSchema(WorkflowInfo):
+    input_schema: Parameter
+    output_schema: Parameter
+    tool_name: str
+    permission: str
+    state: Literal["enabled", "unavailable"]
+    examples: tuple[str, ...]
 
 
 class Registration(Model, frozen=True):
@@ -160,12 +185,14 @@ def _transition(before: Snapshot, change: Change, limit: int) -> Snapshot:
 class WorkflowCatalogue:
     """Use only for the lifetime of open_core. No listener, dispatch or permission changes."""
 
-    def __init__(self, core: Core, *, credential_refs: frozenset[str], max_registered_workflows: int = 32):
+    def __init__(self, core: Core, *, credential_refs: frozenset[str], max_registered_workflows: int = 32,
+                 webhook: Webhook | None = None):
         if type(max_registered_workflows) is not int or not 1 <= max_registered_workflows <= 128:
             raise ValueError("invalid_argument")
         if type(credential_refs) is not frozenset:
             raise ValueError("invalid_argument")
         self._credential_refs = credential_refs
+        self._registry = core.registry
         self._access = core.registry.access
         self._limit = max_registered_workflows
         self._device = core.device_id
@@ -174,6 +201,7 @@ class WorkflowCatalogue:
         self._directory = core._profile_fd
         self._opened = False
         self._current: Snapshot | None = None
+        self.execution = Execution(self, webhook)
 
     @property
     def snapshot(self) -> Snapshot:
@@ -181,6 +209,64 @@ class WorkflowCatalogue:
         if current is None or self._access.policy_problem:
             raise CatalogueError("needs_review", None)
         return current
+
+    def _visible(self):
+        self._registry.check("server_workflow_catalog")
+        allowed = set()
+        for effect, grants in (("read", ("server_workflow_read",)),
+                               ("change", ("server_workflow_change", "server_operations"))):
+            try:
+                self._access.generation(*grants)
+            except ValueError:
+                continue
+            allowed.add(effect)
+        return [row.manifest for row in self.snapshot.registrations
+                if row.enabled and row.manifest.effect in allowed]
+
+    def find(self, query: str = "", *, cursor: str | None = None, limit: int = 20) -> Page:
+        with self._lock:
+            visible = self._visible()
+            if type(query) is not str or len(query) > 80 or type(limit) is not int or not 1 <= limit <= 20:
+                raise ValueError("invalid_argument")
+            # A slug/revision uniquely binds the entire contract, including its description.
+            revision = sha(canonical([(m.id, m.revision) for m in visible]))
+            term = query.strip().casefold()
+            matches = [m for m in visible if any(term in value.casefold() for value in (m.id, m.title, m.description))]
+
+            def token(index):
+                return sha(canonical([self._access.session_id, revision, term, index]))
+
+            start = 0
+            if cursor is not None:
+                if type(cursor) is not str or len(cursor) != 64:
+                    raise ValueError("invalid_argument")
+                start = next((i for i in range(1, len(matches)) if token(i) == cursor), None)
+                if start is None:
+                    raise ValueError("invalid_argument")
+            end = start + limit
+            items = tuple(WorkflowInfo(id=m.id, revision=m.revision, title=m.title, description=m.description,
+                                       effect=m.effect) for m in matches[start:end])
+            return Page(items=items, catalogue_revision=revision, cursor=token(end) if end < len(matches) else None)
+
+    def schema(self, workflow_id: str) -> WorkflowSchema:
+        with self._lock:
+            visible = self._visible()
+            if type(workflow_id) is not str:
+                raise ValueError("invalid_argument")
+            manifest = next((m for m in visible if m.id == workflow_id), None)
+            if manifest is None:
+                raise ValueError("workflow_not_found")
+            name = "marvin_server_wf_" + manifest.id
+            read = manifest.effect == "read"
+            args = f"expected_revision={manifest.revision}, input=<input_schema>"
+            examples = (f"marvin_server_run_workflow(workflow_id='{manifest.id}', {args})",
+                        f"{name}({args})") if read else ()
+            return WorkflowSchema(id=manifest.id, revision=manifest.revision, title=manifest.title,
+                                  description=manifest.description, effect=manifest.effect, tool_name=name,
+                                  permission="server_workflow_" + manifest.effect, examples=examples,
+                                  state="enabled" if read and not self.execution.blocked(manifest.id, manifest.revision)
+                                  else "unavailable",
+                                  input_schema=manifest.input_schema, output_schema=manifest.output_schema)
 
     def _read(self) -> bytes:
         fd = os.open(self._path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
@@ -214,6 +300,7 @@ class WorkflowCatalogue:
         """Reopen or reconcile against independent evidence of the last trusted revision."""
         with self._lock:
             self._opened = True
+            self.execution.close_admission()
             self._current = None
             if self._access.policy_problem:
                 raise CatalogueError("needs_review", None)
@@ -230,16 +317,21 @@ class WorkflowCatalogue:
             self._current = saved
             return saved
 
+    def _verified_bytes(self) -> bytes:
+        # Call under the shared lock, including at dispatch and result publication.
+        try:
+            old = self._read()
+            if old != self.snapshot.encode():
+                raise ValueError("invalid_history")
+            return old
+        except (OSError, ValueError):
+            self._current = None
+            raise CatalogueError("needs_review", None) from None
+
     def apply(self, change: Change) -> Snapshot:
         with self._lock:
             before = self.snapshot
-            try:
-                old = self._read()
-                if old != before.encode():
-                    raise ValueError("invalid_history")
-            except (OSError, ValueError):
-                self._current = None
-                raise CatalogueError("needs_review", None) from None
+            old = self._verified_bytes()
             if type(change) is not Change:
                 raise CatalogueError("invalid_argument", before.revision)
             try:
@@ -251,6 +343,9 @@ class WorkflowCatalogue:
             after = _transition(before, checked, self._limit)
             if after is before:
                 return before
+            blocked = self.execution.transition_error(checked.action, checked.registration_id, checked.expected_revision)
+            if blocked:
+                raise CatalogueError(blocked, before.revision)
             return self._save(after, old)
 
     def _save(self, after: Snapshot, old: bytes | None) -> Snapshot:
