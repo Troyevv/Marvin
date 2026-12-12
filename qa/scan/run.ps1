@@ -53,16 +53,19 @@ exit $LASTEXITCODE
     }
     Invoke-Probe create seed
     if ($env:TRACE -eq 'true') {
-        Dismount-DiskImage -ImagePath $image | Out-Null
-        $mounted=Mount-DiskImage -ImagePath $image -Access ReadOnly -PassThru
-        $v=$mounted | Get-Disk | Get-Partition | Get-Volume | Where-Object FileSystemLabel -eq 'Marvin analysis QA'
-        if (!$v.DriveLetter -or !($mounted | Get-Disk).IsReadOnly) { throw 'Bad test mount' }
-        $root = "$($v.DriveLetter):\permitted"
         $trace = Start-Process "$env:RUNNER_TEMP/tool/count.exe" -WorkingDirectory $checkout -ArgumentList "$work/data.jsonl" -PassThru -NoNewWindow
         try {
             for ($i=0;$i -lt 30 -and !(Test-Path ./ready) -and !$trace.HasExited;++$i) { Start-Sleep -Seconds 1 }
             if (!(Test-Path ./ready)) { throw 'Trace did not start' }
-            foreach ($m in 'WABFCLRND'.ToCharArray()) { Invoke-Probe $m trace }
+            foreach ($m in 'WABFCLRND'.ToCharArray()) {
+                Dismount-DiskImage -ImagePath $image | Out-Null
+                $mounted=Mount-DiskImage -ImagePath $image -Access ReadOnly -PassThru
+                $v=$mounted | Get-Disk | Get-Partition | Get-Volume | Where-Object FileSystemLabel -eq 'Marvin analysis QA'
+                if (!$v.DriveLetter -or !($mounted | Get-Disk).IsReadOnly) { throw 'Bad test mount' }
+                $root = "$($v.DriveLetter):\permitted"
+                Invoke-Probe $m trace-cold
+                Invoke-Probe $m trace-warm
+            }
         } finally {
             Set-Content stop done
             if (!$trace.WaitForExit(30000) -or $trace.ExitCode) { throw 'Invalid ETW counts' }

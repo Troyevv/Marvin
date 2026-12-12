@@ -16,7 +16,7 @@ var tasks = new Dictionary<int,int>();
 source.Kernel.ProcessStart += e => {
     var image = Path.GetFileName(e.ImageFileName).ToLowerInvariant();
     if (image is "python.exe" or "ref.exe")
-        targets[e.ProcessID] = new List<long>();
+        targets.TryAdd(e.ProcessID, new List<long>());
 };
 source.Kernel.ThreadStart += e => tasks[e.ThreadID] = e.ProcessID;
 source.Kernel.ThreadCSwitch += e => scheduled[e.ProcessorNumber] = e.NewThreadID;
@@ -46,13 +46,14 @@ foreach (string line in File.ReadLines(args[0])) {
     var row = doc.RootElement;
     var pid = row.GetProperty("pid").GetInt32();
     var mode = row.GetProperty("mode").GetString();
+    var trial = row.GetProperty("trial").GetString();
     if (!targets.TryGetValue(pid, out var ticks)) throw new Exception($"Missing {mode}");
     foreach (var segment in row.GetProperty("intervals").EnumerateObject()) {
         var range = segment.Value;
         var begin=range[0].GetInt64();
         var end=range[1].GetInt64();
         var calls=ticks.Count(t => t>=begin && t<end);
-        Console.WriteLine($"ETW {mode} {segment.Name} {calls}");
+        Console.WriteLine($"ETW {mode} {trial} {segment.Name} {calls}");
         if (calls == 0) return 4;
     }
 }
