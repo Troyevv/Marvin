@@ -12,6 +12,7 @@ ApplicationWindow {
     WhatsNew { window: shell }
     property bool returnedFromUpdate: false
     RestartUpdate { window: shell }
+    DotConsent { window: shell }
     readonly property real captionHeight: 51
     readonly property real captionButtonWidth: 45
     flags: Qt.platform.os === "windows"
@@ -453,22 +454,6 @@ ApplicationWindow {
                         visible: shell.checkBriefing
                         DotSync { phase:"reading"; compact:true; Layout.preferredWidth:48; Layout.preferredHeight:38 }
                         Txt { text: "Чтение настроек и сохранённого брифинга…"; color: Theme.muted }
-                    }
-                    Notice {
-                        Layout.fillWidth: true
-                        id: dotConsentNotice
-                        readonly property int destinationTab: panel.dot.pending_url ? 3 : panel.dot.initiative?.subscription?.pending_url ? 4 : 1
-                        visible: (!!panel.dot.pending_url || !!panel.dot.briefing_subscription?.pending_url || !!panel.dot.initiative?.subscription?.pending_url)
-                            && !(destinationTab === 4 && shell.page === "overview")
-                            && !(shell.page === "modules" && shell.moduleId === "dot" && shell.dotTab === destinationTab
-                                 && (destinationTab !== 4 || shell.initiativeSection === 0))
-                        warning: true
-                        message: destinationTab === 4 ? "Dot подключает инициативу. Подтвердите получателя." :
-                                 destinationTab === 3 ? "Подтвердите получателя ваших запросов к Dot." : "Подтвердите получателя запросов на брифинг."
-                        MarvinButton {
-                            text: "Проверить адрес"
-                            onClicked: { shell.dotTab = dotConsentNotice.destinationTab; if (shell.dotTab === 4) shell.initiativeSection = 0; shell.go("modules", "dot"); }
-                        }
                     }
                     Notice {
                         Layout.fillWidth: true

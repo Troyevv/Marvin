@@ -94,6 +94,7 @@ def exercise():
             painted_briefings = []
             queued_swaps = set()
             approval_decisions = []
+            decisions = []
             def reply(op, fields=None, callback=None, **kwargs):
                 if op == "dot_panel":
                     if fields["action"] == "briefing_displayed":
@@ -106,6 +107,8 @@ def exercise():
                             assert QMetaObject.invokeMethod(window, "frameSwapped", Qt.QueuedConnection)
                             QCoreApplication.sendPostedEvents(window, QEvent.MetaCall)
                         return
+                    if fields["action"].startswith("approve_") or fields["action"] == "reject_receiver":
+                        decisions.append((fields["action"], fields["changes"]["proposal_token"]))
                     if fields["action"] == "approve_callback":
                         approval_decisions.append((fields["key"], fields["changes"]["proposal_token"]))
                     if fields["action"] == "settings":
@@ -367,6 +370,34 @@ def exercise():
                 assert painted_briefings[initial:] == editions
                 assert not queued_swaps
             window.go("overview", "", 0)
+            # Simultaneous offers stay available across navigation, hiding and refresh.
+            for profile, width in (("marvin", 1180), ("covas", 510)):
+                window.resize(width, 740)
+                panel.preference("assistant", profile)
+                decisions.clear()
+                data = panel.dot_data
+                data["briefing_subscription"] = {}
+                data["initiative"] = {"subscription": {}}
+                channels = [data, data["briefing_subscription"], data["initiative"]["subscription"]]
+                for i, channel in enumerate(channels):
+                    channel.update(event_name=str(i), pending_url=uri+str(i), proposal_token="token"+str(i),
+                                   permanent_grant=True, proposal_expires_at=time.time()+300)
+                panel.dotChanged.emit()
+                QTest.qWait(70)
+                assert visual_item(window, "dotConsentAddress").property("text") == uri+"0"
+                window.hide()
+                window.go("settings", "", 0)
+                window.show()
+                QTest.qWait(70)
+                for i, action in enumerate(("approve_callback", "reject_receiver", "approve_initiative")):
+                    assert visual_item(window, "dotConsentAddress").property("text") == uri+str(i)
+                    click(window, "rejectDotReceiver" if i == 1 else "allowDotReceiver")
+                    assert decisions == [(action, "token"+str(i))], decisions
+                    decisions.clear()
+                    channels[i].update(proposal_token=None, pending_url="")
+                    panel.dotChanged.emit()
+                    QTest.qWait(45)
+                window.go("overview", "", 0)
             # Both calls require a separate local decision. Only pixels carry the code.
             import base64
             from uuid import uuid4

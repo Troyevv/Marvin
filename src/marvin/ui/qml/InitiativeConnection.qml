@@ -26,7 +26,7 @@ ColumnLayout {
         if (sub.state === "challenge_failed") return "challenge"
         if (["external_error","delivery_error"].includes(sub.state)) return "delivery"
         if (inFlight) return "waiting"
-        if (["restore_required","revoked"].includes(sub.state)) return "recover"
+        if (["restore_required","revoked","unsubscribed"].includes(sub.state)) return "recover"
         if (setup?.state === "answered") return "pending"
         if (setup) return "recover"
         return canAsk ? "ask" : "manual"
