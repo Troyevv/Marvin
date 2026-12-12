@@ -40,6 +40,25 @@ class SubscriptionFile:
             "dot-proactive-subscription.bin" if proactive else "dot-briefing-subscription.bin" if briefing else "dot-subscription.bin"
         )
 
+    @property
+    def consent_path(self):
+        # The PR Testing exclusion covers the entire subscription.bin family.
+        return self.path.with_name(self.path.name + ".consent")
+
+    def load_consent(self):
+        try:
+            if self.consent_path.stat().st_size > 16384:
+                raise ValueError("unreadable_consent")
+            data = decode(self.consent_path.read_bytes())
+        except FileNotFoundError:
+            return None
+        if (not isinstance(data, dict) or set(data) != {"receiver", "grant", "generation", "channel", "device"}
+                or not all(isinstance(value, str) and value for value in data.values())
+                or not re.fullmatch(r"sub_[0-9a-f]{32}", data["receiver"])
+                or not re.fullmatch(r"[0-9a-f]{64}", data["generation"])):
+            raise ValueError("unreadable_consent")
+        return data
+
     def clear(self):
         self.path.unlink(missing_ok=True)
         self.clean_details()
@@ -50,6 +69,7 @@ class SubscriptionFile:
                 saved.unlink(missing_ok=True)
 
     def discard(self, staged):
+        staged.with_name(staged.name + ".consent").unlink(missing_ok=True)
         staged.unlink(missing_ok=True)
         staged.with_name(staged.name + ".details").unlink(missing_ok=True)
 
@@ -59,6 +79,9 @@ class SubscriptionFile:
         fingerprint = hashlib.sha256(staged.read_bytes()).hexdigest()
         current = self.path.with_name(self.path.name + ".receipt-" + fingerprint)
         staged.with_name(staged.name + ".details").replace(current)
+        consent = staged.with_name(staged.name + ".consent")
+        if consent.exists():
+            consent.replace(self.consent_path)
         staged.replace(self.path)
         try:
             self.clean_details(keep=current)
@@ -66,7 +89,7 @@ class SubscriptionFile:
             pass  # Superseded receipts cannot match the current primary.
 
 
-    def save(self, sub, *, target=None):
+    def save(self, sub, *, target=None, consent=None):
         document = {
             "id": sub.id,
             "url": sub.url,
@@ -86,6 +109,8 @@ class SubscriptionFile:
             details.update(previous=base64.b64encode(sub.old_key).decode(), until=sub.rotate_until)
         staged = target or self.path.with_name(f".{self.path.name}.{uuid4().hex}")
         try:
+            if consent:
+                atomic_write(staged.with_name(staged.name + ".consent"), encode(consent))
             atomic_write(staged, raw)
             atomic_write(staged.with_name(staged.name + ".details"), encode(details))
             if target is None:

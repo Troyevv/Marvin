@@ -278,6 +278,38 @@ class DotSubscriptionLifecycle(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.module.requests.describe()["subscribed"])
 
 
+    async def test_rejection_expiry_and_queued_rotation_cannot_replace_a_withdrawal(self):
+        for channel in self.channels:
+            url = channel.sub.url
+            params = {"name": channel.name, "delivery": {"url": url, "mode": "webhook",
+                      "secret": "whsec_" + base64.b64encode(b"N" * 32).decode()}}
+            for decision in ("reject", "expire", "unsubscribe"):
+                first = asyncio.create_task(channel.rpc("events/subscribe", params))
+                async with asyncio.timeout(3):
+                    while not channel.pending_url:
+                        await asyncio.sleep(.01)
+                token = channel.describe()["proposal_token"]
+                if decision == "reject":
+                    await self.runtime.handle(ipc.DotCommand(
+                        op="dot_panel", action="reject_receiver", key=url, panel_token=self.runtime.windows.panel_token,
+                        changes={"event_name": channel.name, "proposal_token": token}))
+                elif decision == "expire":
+                    channel.proposal_until = time.monotonic() - 1
+                    self.assertFalse(channel.describe()["pending_url"])
+                    first.cancel()
+                else:
+                    queued = asyncio.create_task(channel.rpc("events/subscribe", params))
+                    await asyncio.sleep(0)
+                    await channel.rpc("events/unsubscribe", params)
+                    with self.assertRaisesRegex(ValueError, "permission_denied"):
+                        await asyncio.wait_for(queued, 2)
+                with self.assertRaises((ValueError, asyncio.CancelledError)):
+                    await first
+                with self.assertRaisesRegex(ValueError, "stale_target"):
+                    channel.approve(url, token)
+                self.assertEqual(channel.describe()["subscribed"], decision != "unsubscribe")
+                self.assertEqual(channel.describe()["consent_saved"], decision != "unsubscribe")
+
     async def test_panel_decision_is_bound_to_the_presented_registration_attempt(self):
         channel = self.module.requests
         url = "https://test.invalid/replacement"
@@ -353,6 +385,7 @@ class DotSubscriptionLifecycle(unittest.IsolatedAsyncioTestCase):
 
         original = self.profile, self.stores
         registered = leases()
+        consent = [c.file.consent_path.read_bytes() for c in self.channels]
         device = self.module.requests.device
         self.module.service.configure({"frequency": "always"})
         self.module.requests.proactive.configure({"level": "active"})
@@ -388,6 +421,8 @@ class DotSubscriptionLifecycle(unittest.IsolatedAsyncioTestCase):
         self.access.restore_policy()
         self.assertEqual(self.module.state, "running")
         self.assertEqual(leases(), registered)
+        self.assertEqual([c.file.consent_path.read_bytes() for c in self.channels], consent)
+        self.assertTrue(all(c.describe()["consent_saved"] for c in self.channels))
         self.assertEqual(self.module.requests.device, device)
         self.assertEqual(self.module.service.local_snapshot()["preferences"]["frequency"], "always")
         self.assertEqual(self.module.requests.proactive.snapshot()["policy"]["level"], "active")
