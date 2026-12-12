@@ -4,7 +4,7 @@ import asyncio
 from dataclasses import dataclass
 from importlib import import_module
 import logging
-from .catalog import CATALOG, Manifest
+from .contract import Manifest as Manifest
 from .discoveries import DiscoveryView, ProjectCatalog
 from .models import now
 from .observations import Observation, Publisher, Receipt
@@ -77,6 +77,8 @@ class Module:
 
 class System(Module):
     def __init__(self, store):
+        from .catalog import CATALOG
+
         super().__init__(CATALOG.modules["system"], {})
         self.store = store
 
@@ -127,8 +129,13 @@ class Registry:
         self.modules = {}
         self.paused = set()
         context = ModuleContext(stores, bus, jobs, probe, route, self)
-        catalog = access.catalog if access else CATALOG
-        for descriptor in catalog.modules.values():
+        if access is None:
+            from .catalog import CATALOG
+
+            self.catalog = CATALOG
+        else:
+            self.catalog = access.catalog
+        for descriptor in self.catalog.modules.values():
             if descriptor.name == "desktop":
                 self.register(DesktopModule(descriptor, {}))
                 continue
@@ -163,7 +170,7 @@ class Registry:
 
     def register(self, module):
         name = module.manifest.name
-        catalog = self.access.catalog if self.access else CATALOG
+        catalog = self.catalog
         if name in self.modules or catalog.modules.get(name) != module.manifest:
             raise ValueError(f"invalid_provider: {name}")
         module.publish_observation = catalog.events.bind(name, self.receive_observation)

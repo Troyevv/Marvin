@@ -78,6 +78,29 @@ jobs:
           python3 -m unittest discover -s "${{ inputs.revision && inputs.revision != github.sha && '.ci-harness/ci' || 'ci' }}" -v
           python3 "${{ inputs.revision && inputs.revision != github.sha && '.ci-harness/ci/pr_scope.py' || 'ci/pr_scope.py' }}"
 
+  server:
+    needs: scope
+    if: fromJSON(needs.scope.outputs.plan).server
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.revision || github.sha }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: ${{ !inputs.cold_uv }}
+      - name: Build and test the installed headless Core without Qt
+        run: |
+          uv build packaging/server --python 3.12 --wheel --out-dir "$RUNNER_TEMP/wheel"
+          uv export --locked --no-dev --no-emit-project --quiet -o "$RUNNER_TEMP/constraints.txt"
+          uv venv --python 3.12 "$RUNNER_TEMP/server"
+          python="$RUNNER_TEMP/server/bin/python"
+          uv pip install --python "$python" -c "$RUNNER_TEMP/constraints.txt" "$RUNNER_TEMP"/wheel/marvin_server-*.whl
+          uv pip check --python "$python"
+          "$python" -I -m unittest discover -s tests/server -v
+
   policy-compatibility:
     needs: scope
     if: fromJSON(needs.scope.outputs.plan).full
@@ -595,7 +618,7 @@ jobs:
     # A manual diff replay on a PR head must never supply the required check.
     name: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'PR gate' || 'Acceptance gate' }}
     if: always()
-    needs: [scope, runtime, policy-compatibility, first-opening, response-windows, external-overlay, desktop, cockpit, portable, package, updater]
+    needs: [scope, server, runtime, policy-compatibility, first-opening, response-windows, external-overlay, desktop, cockpit, portable, package, updater]
     runs-on: ubuntu-slim
     timeout-minutes: 2
     steps:
