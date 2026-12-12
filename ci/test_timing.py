@@ -25,3 +25,44 @@ class TimingTests(unittest.TestCase):
         self.assertEqual(report["push_to_gate_s"], 44)
         self.assertEqual([j["job"] for j in report["jobs"]],
                          ["scope", "worker", "PR gate", "worker", "PR gate"])
+
+
+class TimingSeriesTests(unittest.TestCase):
+    def test_historical_full_runs_exceed_the_budget_even_without_reattempts(self):
+        import csv
+        from pathlib import Path
+        from timing_series import report
+
+        with Path(__file__).with_name("pr-102.csv").open(encoding="utf-8", newline="") as source:
+            rows = list(csv.DictReader(source))
+        self.assertEqual([int(r["number"]) for r in rows], list(range(485, 515)))
+        series = report(rows)
+        self.assertEqual(sum(v["results"].get("cancelled", 0) for v in series.values()), 4)
+        self.assertFalse(series["docs"]["exceeds_budget"])
+        self.assertIsNone(series["UI"]["exceeds_budget"])
+        wide = series["full"]
+        self.assertEqual(wide["reruns"], 3)
+        self.assertTrue(wide["exceeds_budget"])
+        self.assertGreater(wide["first_gate_from_push_s"]["p50"], 600)
+        self.assertGreater(wide["final_gate_from_push_s"]["p95"], 900)
+        self.assertEqual(wide["updater_wait_s"]["p50"], 2)
+        self.assertEqual(wide["updater_exec_s"]["p50"], 1678)
+
+    def test_thresholds_and_unverified_start(self):
+        from timing_series import report
+
+        row = dict(profile="test", run="1", attempts="1", result="success", runner_s="42",
+                   push="2026-12-06T00:00:00Z", created="2026-12-06T00:00:20Z",
+                   first_gate="2026-12-06T00:10:00Z", gate="2026-12-06T00:10:00Z", updater_result="")
+        slow = dict(row, run="3", gate="2026-12-06T00:15:00Z", attempts="2")
+        rows = [row, dict(row, run="2"), slow]
+        self.assertFalse(report(rows)["test"]["exceeds_budget"])
+        self.assertTrue(report([*rows[:2], dict(slow, gate="2026-12-06T00:15:01Z")])["test"]["exceeds_budget"])
+        partial = report([row, dict(slow, push="")])["test"]
+        self.assertIsNone(partial["exceeds_budget"])
+        self.assertEqual(partial["final_gate_from_push_s"]["n"], 1)
+        self.assertEqual(partial["final_gate_from_creation_s"]["n"], 2)
+        with self.assertRaises(ValueError):
+            report([row, row])
+        with self.assertRaises(ValueError):
+            report([dict(row, gate=row["created"])])
