@@ -1,16 +1,14 @@
 """Read the control centre's active tab from one committed game edition."""
 
 import json
-from importlib.resources import files
 from datetime import UTC, datetime, timedelta
 
 from .live_cards import number
-from .player_labels import material, mission_goal, mission_name, utc_time
+from .player_labels import SHIPS, material, mission_goal, mission_name, utc_time
 from .queries import latest_scope
 from .outfitting import catalogue, display_module, GROUPS
 from .ranks import rank_badge, rank_name
 
-SHIPS = json.loads(files("marvin.edgpt").joinpath("locales/ships.json").read_text(encoding="utf-8"))
 SIZE = 20
 CATEGORIES = {
     "Raw": "Сырьё",

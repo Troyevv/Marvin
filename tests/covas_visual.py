@@ -333,6 +333,32 @@ def capture(profile, output):
     QTest.qWait(30)
     QTest.keyClick(command, Qt.Key_Escape)
     assert panel.actions[-1] == "cancel_command", (panel.actions, command.isActive(), messages)
+    # HUD-A: real card builders, the same inputs as the approved comparisons.
+    from marvin.edgpt.live_cards import activity_card, mission_card
+    material = activity_card(dict(section="inventory", action="MaterialCollected",
+                                  details=dict(container="materials", item="iron", delta=2, count=2)))
+    mission = mission_card(dict(LocalisedName="Delivery", objective_progress=dict(
+        unit="items", confirmed=1, required=3, remaining=2)), "CargoDepot")
+    combat = activity_card(dict(section="combat", action="Bounty", details=dict(
+        TotalReward=200, VictimFaction="Raiders", Target="cobra", candidate_missions=[{}])))
+    for name, card, hero, readings in (
+        ("material", material, "+2", ["2 ед."]),
+        ("delivery", mission, "1 / 3", ["Груз зачтён"]),
+        ("bounty", combat, "200", ["Cobra", "Raiders"]),
+    ):
+        panel.view = dict(panel.view, primary=card.view())
+        panel.flightChanged.emit()
+        for width in (557, 320):
+            hud.setProperty("availableWidth", width)
+            snap(hud, f"hud-{name}-{width}")
+            value = item(hud, "flightHudHero")
+            assert value.property("text") == hero and not value.property("truncated")
+            for index, expected in enumerate(readings):
+                reading = item(hud, f"flightHudReading{index}")
+                assert reading.isVisible() and reading.property("text") == expected
+                assert not reading.property("truncated")
+                assert reading.mapToScene(QPointF(0, 0)).x() >= value.mapToScene(QPointF(value.width(), 0)).x()
+    hud.setProperty("availableWidth", 552)
     # Finite motion frames of the actual component; no demo-only rendering path.
     command.hide()
     panel.prefs = dict(panel.prefs, animations=True)
@@ -368,6 +394,23 @@ def capture(profile, output):
     assert hud.grabWindow().save(str(output / f"{profile}-hud-out.png"))
     QTest.qWait(160)
     assert not hud.isVisible()
+    # A synthetic P0 must stop the exit transition immediately, even during
+    # a palette change. This verifies presentation, not a new risk detector.
+    hud.setProperty("retiring", False)
+    hud.show()
+    QTest.qWait(350)
+    hud.setProperty("retiring", True)
+    QTest.qWait(40)
+    panel.prefs = dict(panel.prefs, assistant="covas" if profile == "marvin" else "marvin")
+    panel.preferencesChanged.emit()
+    panel.view = dict(panel.view, primary=dict(level=0, category="warnings", category_name="Предупреждения",
+        title="Опасный перегрев", instrument=dict(kind="heat", glyph="shield", tone="danger",
+                                                 value="Риск", state="Снизьте тепловую нагрузку")))
+    panel.flightChanged.emit()
+    hud.setProperty("retiring", False)
+    assert hud.isVisible() and hud.property("exposure") == 1.0
+    assert item(hud, "flightHudHero").property("text") == "Риск"
+    snap(hud, "hud-critical-during-transition")
     for window in windows.values():
         window.hide()
     # Force processing after hide: there are no perpetual timers or animations in the flight views.
@@ -377,7 +420,7 @@ def capture(profile, output):
     assert frame_swaps == hidden, "Hidden flight views keep requesting frames"
     failures = [message for message in messages if any(word in message for word in ("Error", "Unable", "Binding loop", "Cannot assign", "ReferenceError", "TypeError"))]
     result = {"profile": profile, "qml": "real Qt Quick", "facts": "synthetic fixture only", "timings": timings,
-              "checks": ["create", "route viewport excludes toolbar at zoom 1/3 and normal/minimum size", "zoom", "stable selection", "section round trip", "minimum", "short window", "150% scroll", "source disclosure", "unknown", "arrived", "passive instrument and registered-hotkey hint", "escape", "finite motion", "no hidden frame swaps"],
+              "checks": ["create", "HUD-A readings at 557 and 320", "P0 during transition", "route viewport excludes toolbar at zoom 1/3 and normal/minimum size", "zoom", "stable selection", "section round trip", "minimum", "short window", "150% scroll", "source disclosure", "unknown", "arrived", "passive instrument and registered-hotkey hint", "escape", "finite motion", "no hidden frame swaps"],
               "animation": {"samples": motion, "settled_frame_swaps": settled_swaps,
                             "hidden_frame_swaps": {name: frame_swaps[name] - hidden[name] for name in windows},
                             "measurement": "observed Qt frameSwapped callbacks; grabWindow snapshots can request frames; not compositor or game FPS"},
