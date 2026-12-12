@@ -6,8 +6,8 @@ $work = Join-Path $env:RUNNER_TEMP ('lab-'+[guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory $work | Out-Null
 Copy-Item -Recurse src $work
 Copy-Item "$env:RUNNER_TEMP/build/Release/MarvinDirectoryScan.dll" "$work/src/marvin/system"
-Copy-Item qa/scan/bench.py $work
-Copy-Item reference/build/WinDirStat_x64.exe "$work/ref.exe"
+Copy-Item qa/scan/bench.py,qa/scan/boundary.py $work
+if ($env:BOUNDARIES -ne 'true') { Copy-Item reference/build/WinDirStat_x64.exe "$work/ref.exe" }
 $user = 'mrv' + [guid]::NewGuid().ToString('N').Substring(0,12)
 $secret = ConvertTo-SecureString ([guid]::NewGuid().ToString('N') + 'aA1!') -AsPlainText -Force
 $account = New-LocalUser -Name $user -Password $secret
@@ -46,6 +46,10 @@ exit $LASTEXITCODE
         if (!$p.WaitForExit(300000)) { $p.Kill($true); throw 'Probe timeout' }
         Get-Content "$work/last.log"
         if ($p.ExitCode) { throw "$mode $trial failed" }
+    }
+    if ($env:BOUNDARIES -eq 'true') {
+        Invoke-Probe bounds seed
+        return
     }
     Invoke-Probe create seed
     $turn=0

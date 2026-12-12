@@ -143,7 +143,11 @@ def experiment(mode):
     finally:
         guard.close()
 
-if mode=='create':
+if mode=='bounds':
+    sys.path.insert(0,str(here))
+    import boundary
+    boundary.check(base)
+elif mode=='create':
     create()
 else:
     truth=json.loads((here/'truth.json').read_text())

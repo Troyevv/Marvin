@@ -1,5 +1,11 @@
 name: 120 single snapshot measurement
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      boundaries:
+        type: boolean
+        default: false
+        description: Only test exclusion and permission boundaries
 permissions:
   contents: read
 jobs:
@@ -28,6 +34,7 @@ jobs:
           cmake -S "$env:RUNNER_TEMP/native" -B "$env:RUNNER_TEMP/build" -A x64 -DBUILD_TESTING=OFF
           cmake --build "$env:RUNNER_TEMP/build" --config Release --parallel 4
       - name: Build reference
+        if: ${{ !inputs.boundaries }}
         run: |
           python qa/scan/reference.py
           if ($LASTEXITCODE) { exit 1 }
@@ -36,9 +43,11 @@ jobs:
           Get-ChildItem reference/build/*.exe
 
       - name: Paired runs on a remounted read-only NTFS fixture
+        env:
+          BOUNDARIES: ${{ inputs.boundaries }}
         run: ./qa/scan/run.ps1
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && !inputs.boundaries
         with:
           name: scan-120
           path: data.jsonl
