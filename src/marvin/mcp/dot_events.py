@@ -72,7 +72,7 @@ def install_events(app, gateway, requests):
         elif not tunnel or not tunnel.current_transport(tag):
             return await app(scope, replay, send)
         channels = (requests, requests.briefings, requests.proactive)
-        if method == "initialize":
+        if method == "initialize" and not requests.isolated:
             try:
                 gateway.probe.check("dot_events")
             except ValueError:

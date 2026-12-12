@@ -97,7 +97,8 @@ class Acceptance(QObject):
         self.display("Подготовка выбранной ревизии")
         def stage():
             artifacts.prepare(build, session.ROOT, directory, self.message.emit)
-            self.prepared.emit((build, directory))
+            offline = session.local_only(directory)
+            self.prepared.emit((build, directory, offline))
         self.background(stage)
 
     @Slot(object)
@@ -105,6 +106,17 @@ class Acceptance(QObject):
         self.loading = False
         if self.ended:
             return
+        build, directory, offline = selection
+        if offline and QMessageBox.warning(
+            None, "Только локальная проверка",
+            f"PR #{build.pr} · {build.revision[:12]} не поддерживает изоляцию Dot Events. "
+            "В копии будут доступны локальные функции и интерфейс. Туннель ChatGPT и Dot Events "
+            "будут отключены до возврата к рабочей версии. Продолжить?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No,
+        ) != QMessageBox.StandardButton.Yes:
+            self.display("Запуск отменён. Выберите другую сборку.")
+            return
+        selection = build, directory
         if self.running:
             self.incoming.put(selection)
         else:

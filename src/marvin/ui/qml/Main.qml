@@ -181,7 +181,7 @@ ApplicationWindow {
                     (p.frequency === "daily" && d.shown.day === currentDay) ||
                     (p.frequency === "new" && (!r || d.shown.id === r.briefing_id))) return;
                 shell.go("briefing");
-                shell.waitingBriefing = d.enabled && (!r || Date.parse(r.valid_until) < Date.now()) && p.wait_seconds > 0;
+                shell.waitingBriefing = d.enabled && d.state !== "pr_testing" && (!r || Date.parse(r.valid_until) < Date.now()) && p.wait_seconds > 0;
                 if (shell.waitingBriefing) {
                     waitDeadline.interval = p.wait_seconds * 1000;
                     waitDeadline.restart();

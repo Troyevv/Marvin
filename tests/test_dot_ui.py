@@ -194,6 +194,27 @@ def exercise():
                 QTest.qWait(35)
                 assert panel.dot_data["preferences"]["allowed"] == []
                 assert "system" in panel.dot_data["preferences"]["categories"]
+                page.setProperty("tab", 4)
+                panel.dot_data["subscribed"] = True
+                panel.dot_data["initiative"] = {"setup_request":{"state":"answered"}, "policy":{}}
+                panel.access.module("dot", True)
+                panel.access.set_grant("dot_notify", True)
+                panel.sync_grants()
+                for state, subscribed, stage in (
+                    ("expired", False, "expired"), ("idle", False, "pending"),
+                    ("challenge_failed", True, "challenge"), ("delivery_error", True, "delivery"),
+                    ("registered", True, "ready"), ("pr_testing", False, "isolated"),
+                ):
+                    panel.dot_data["initiative"]["subscription"] = {"state":state, "subscribed":subscribed}
+                    panel.dotChanged.emit()
+                    QTest.qWait(50)
+                    card = visual_item(window, "initiativeConnection")
+                    assert card.property("stage") == stage, (state,card.property("stage"))
+                    if stage == "isolated":
+                        assert "PR Testing" in card.property("copyText").toVariant()[stage]
+                panel.dot_data.pop("initiative")
+                panel.dot_data.pop("subscribed")
+                panel.dotChanged.emit()
                 click(window, "dotTab3")
                 uri = "https://example.invalid/fixture"
                 panel.dot_data.update(pending_url=uri, proposal_token="first")

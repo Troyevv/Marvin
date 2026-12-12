@@ -366,13 +366,20 @@ class DotSubscriptionLifecycle(unittest.IsolatedAsyncioTestCase):
         self.open_runtime()
         await self.registry.change("dot", self.registry.settings()["dot"])
         self.access.restore_policy()
-        self.assertEqual(leases(), registered)
-        self.assertEqual(self.module.requests.device, device)
+        # PR Testing no longer exercises the owner's live receivers.
+        self.assertEqual(leases(), [None] * 3)
+        self.assertNotEqual(self.module.requests.device, device)
+        self.assertFalse(list(self.profile.glob("*subscription.bin*")))
+        self.assertTrue(all(c.describe()["state"] == "pr_testing" for c in self.channels))
         self.assertEqual(self.module.service.local_snapshot()["preferences"]["frequency"], "new")
         self.assertEqual(self.module.requests.proactive.snapshot()["policy"]["level"], "off")
-        await self.runtime.handle(ipc.DotCommand(op="dot_panel", action="forget_callback",
-                                                 panel_token=self.runtime.windows.panel_token))
-        self.assertEqual(leases(), [None, *registered[1:]])
+        with self.assertRaises(ValueError):
+            await self.module.requests.submit("no delivery")
+        # The history may contain a cancelled full-start request from the donor.
+        previous = self.module.requests.briefings.snapshot()
+        self.assertFalse(self.module.requests.briefings.request(True))
+        self.assertEqual(self.module.requests.briefings.snapshot(), previous)
+        self.assertNotIn(previous.get("state"), {"waiting","waiting_registration","sending","retry","running"})
         await self.toggle(False)
 
         self.profile, self.stores = original
@@ -384,6 +391,55 @@ class DotSubscriptionLifecycle(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.module.requests.device, device)
         self.assertEqual(self.module.service.local_snapshot()["preferences"]["frequency"], "always")
         self.assertEqual(self.module.requests.proactive.snapshot()["policy"]["level"], "active")
+
+    async def test_long_pr_session_expires_only_due_leases_then_requires_real_registration(self):
+        from marvin.pr_testing.session import copy_profile
+
+        q, b, e = self.channels
+        await self.subscribe(q, ttl=None, indefinite=True)
+        await self.subscribe(e, ttl=60_000)
+        ids = [(c.sub.id, c.sub.grant_id, c.sub.expires, c.sub.reply_key) for c in self.channels]
+        original = self.profile, self.stores
+        self.module.service.configure({"frequency":"new"})
+        await self.module.stop()
+        self.profile = Path(self.enterContext(tempfile.TemporaryDirectory())) / "candidate"
+        await asyncio.to_thread(copy_profile, original[0], self.profile)
+        self.stores = {n: Store(self.profile, n) for n in ("core", "dot")}
+        for store in self.stores.values():
+            self.addCleanup(store.close)
+        self.open_runtime()
+        await self.toggle(True)
+        self.access.restore_policy()
+        with patch("time.time", return_value=ids[2][2] + 1):
+            self.assertEqual([c.describe()["subscribed"] for c in self.channels], [False] * 3)
+            await self.module.stop()
+            self.profile, self.stores = original
+            self.open_runtime()
+            await self.toggle(True)
+            self.access.restore_policy()
+            q, b, e = self.channels
+            self.assertEqual([c.describe()["state"] for c in self.channels], ["registered","registered","expired"])
+            self.assertEqual([(c.sub.id, c.sub.grant_id, c.sub.expires, c.sub.reply_key) for c in (q,b)], ids[:2])
+            self.assertFalse(e.file.path.exists())
+            self.assertEqual(e.describe()["lease_expires_at"], ids[2][2])
+            self.access.set_policy("dot_notify", "always")
+            def command(action):
+                return ipc.DotCommand(op="dot_panel", action=action, panel_token=self.runtime.windows.panel_token)
+            await self.runtime.handle(command("connect_initiative"))
+            await asyncio.gather(*q.jobs)
+            data = next(x["data"] for x in self.delivered if x["name"] == q.name)
+            q.complete(data["request_id"], q.device, data["reply_token"], answer="updated")
+            view = (await self.runtime.handle(command("read")))["initiative"]
+            self.assertEqual(view["setup_request"]["state"], "answered")
+            self.assertEqual(view["subscription"]["state"], "expired")
+            self.assertFalse(view["subscription"]["subscribed"])
+            with patch.object(e, "approve", wraps=e.approve) as approve:
+                await self.subscribe(e)
+                approve.assert_called_once()
+            self.assertTrue(e.describe()["subscribed"])
+            self.assertEqual((e.sub.id, e.sub.grant_id), ids[2][:2])
+            self.assertNotEqual(e.sub.reply_key, ids[2][3])
+            self.assertIn("challenge.verified", [r["stage"] for r in e.diagnostics])
 
     async def test_late_http_acceptance_cannot_restore_revoked_channel_status(self):
         from dot_receipt_peer import DelayedReceiver

@@ -21,6 +21,7 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 from marvin.core.config import Route
+from marvin.pr_testing.isolation import is_test_profile
 
 from .callback_route import connection
 from .contracts import Contract, Key
@@ -179,6 +180,10 @@ class EventSubscription:
         self.candidate_epoch = None
         self.file = SubscriptionFile(service.store.path.parent, briefing=name == "marvin.briefing.requested",
                                      proactive=self.permission == "dot_proactive")
+        self.isolated = is_test_profile(self.file.path.parent)
+        if self.isolated:
+            self.device = self.parked = self.last_disconnect = None
+            return
         self.last_disconnect = service.store.run(lambda db: get(db, "disconnect:" + self.name))
         self.parked = self.saved_lease()
         def identity(db):
@@ -191,6 +196,8 @@ class EventSubscription:
     def saved_lease(self):
         # A saved address is never active until reconcile checks the same grant,
         # receiver, and expiry in the resumed runtime.
+        if self.isolated:
+            return None
         try:
             saved = self.file.load(keep_expired=True)
             if saved:
@@ -373,6 +380,8 @@ class EventSubscription:
             raise ValueError("permission_denied")
 
     async def rpc(self, method, params, *, check_transport=None):
+        if self.isolated:
+            raise ValueError("busy")
         epoch = self.permission_generation()
         if method == "events/list":
             self.trace("catalog.returned")
@@ -532,19 +541,19 @@ class EventSubscription:
                     finish_interrupted_verification()
                     raise
                 except TimeoutError:
-                    self.phase = "delivery_error"
+                    self.phase = "challenge_failed"
                     self.trace("challenge.timeout")
                     raise
                 except socket.gaierror:
-                    self.phase = "delivery_error"
+                    self.phase = "challenge_failed"
                     self.trace("challenge.dns_error")
                     raise ValueError("challenge_failed") from None
                 except ssl.SSLError:
-                    self.phase = "delivery_error"
+                    self.phase = "challenge_failed"
                     self.trace("challenge.tls_error")
                     raise ValueError("challenge_failed") from None
                 except (OSError, http.client.HTTPException):
-                    self.phase = "delivery_error"
+                    self.phase = "challenge_failed"
                     self.trace("challenge.connection_error", self.route().mode)
                     raise ValueError("challenge_failed") from None
                 self.trace("challenge.http_status", str(status))
@@ -560,7 +569,7 @@ class EventSubscription:
                 except (ValueError, RecursionError):
                     valid = False
                 if not 200 <= status < 300 or not valid:
-                    self.phase = "external_error"
+                    self.phase = "challenge_failed"
                     self.trace("challenge.rejected")
                     raise ValueError("challenge_failed")
                 self.trace("challenge.verified")
@@ -683,6 +692,9 @@ class EventSubscription:
             self.parked = self.saved_lease()
 
     def describe(self):
+        if self.isolated:
+            return dict(event_name=self.name, required_permission=self.permission, state="pr_testing",
+                        subscribed=False, approved=False, pending_url="", registration=[])
         try:
             self.reconcile()
         except ValueError:
@@ -698,7 +710,7 @@ class EventSubscription:
             state = "restore_required"
         elif self.pending_url:
             state = "waiting_approval"
-        elif self.approved_url and not self.sub and time.monotonic() >= self.proposal_until:
+        elif state == "approved" and self.approved_url and not self.sub and time.monotonic() >= self.proposal_until:
             state = "restore_required"
         previous = self.last_disconnect if isinstance(self.last_disconnect, dict) else {}
         if state == "idle" and not self.sub and not self.parked:
@@ -744,7 +756,7 @@ class EventSubscription:
             if self.sub and state != "expired":
                 status["state"] = "restore_required"
         else:
-            if state not in {"external_error", "delivery_error", "verifying", "waiting_approval"}:
+            if state not in {"external_error", "delivery_error", "challenge_failed", "verifying", "waiting_approval"}:
                 status["state"] = "registered"
             status.update(subscribed=True, receiver_host=urlsplit(self.sub.url).hostname)
         return status
@@ -773,6 +785,8 @@ class Requests(EventSubscription):
         from .generation import BRIEFING, BRIEFING_EVENT
         if method == "events/list":
             result = {"events": []}
+            if self.isolated:
+                return result
             try:
                 self.check("dot_events")
             except ValueError:
@@ -799,6 +813,8 @@ class Requests(EventSubscription):
         return await super().rpc(method, params, check_transport=check_transport)
 
     async def submit(self, question, *, parent_event_id=None, initiative_setup=False):
+        if self.isolated:
+            raise ValueError("source_unavailable")
         if not isinstance(question,str) or not 0 < len(question.strip()) <= 500:
             raise ValueError("invalid_argument")
         self.reconcile()

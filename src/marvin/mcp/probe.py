@@ -13,7 +13,6 @@ from contextlib import asynccontextmanager
 from getpass import getpass
 from pathlib import Path
 from typing import Annotated, Literal
-from uuid import uuid4
 
 import anyio
 import uvicorn
@@ -29,7 +28,8 @@ from marvin.core.tunnel import init_client_profile, launch_spec
 from marvin.core.notification import Notification, InitiativeCorrelation, DotRequestCorrelation
 from .access import Grant, LocalAccess
 from .fixture import Fixture, FixtureState, Marker, Receipt, now
-from .gateway import Gateway, call_id
+from .gateway import Gateway, call_id as call_id
+from .results import Metadata as Metadata, Result as Result, result as result
 from .window import ProbeWindow
 
 Key = Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{1,80}$")]
@@ -62,40 +62,6 @@ class JobState(BaseModel):
     updated: str
     result: dict | list | str | None
     error: str | None
-
-
-class Metadata(BaseModel):
-    source: str
-    source_time: str | None
-    observed_at: str | None
-    generated_at: str
-    revision: str | None
-    completeness: Literal["complete", "partial"]
-    limitations: list[str]
-
-
-class Result[T](BaseModel):
-    schema_version: Literal["1"] = "1"
-    request_id: str = Field(default_factory=lambda: call_id.get() or uuid4().hex)
-    status: Literal["ok"] = "ok"
-    data: T
-    meta: Metadata
-    error: None = None
-
-
-def result(data, source, observed_at=None, revision=None):
-    return Result(
-        data=data,
-        meta={
-            "source": source,
-            "source_time": observed_at,
-            "observed_at": observed_at,
-            "generated_at": now(),
-            "revision": revision,
-            "completeness": "complete",
-            "limitations": [] if observed_at else ["source_time_unavailable"],
-        },
-    )
 
 
 class Probe:

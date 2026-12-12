@@ -1,4 +1,4 @@
-"""Durable approved operations. A committed intent always precedes a Windows effect."""
+"""Durable approved operations. A committed intent always precedes an effect."""
 
 import hashlib
 import json
@@ -12,7 +12,7 @@ from pydantic import Field
 from .config import Model
 from .file_plan import FilePlan
 from .lifecycle_plan import LifecyclePlan
-from .markers import MarkerRegistry, Scope, Slot, Step, Value
+from .marker_plan import Scope, Slot, Step, Value
 from .models import now
 from .storage import audit
 
@@ -67,12 +67,25 @@ def sha(value):
     return hashlib.sha256(value.encode()).hexdigest()
 
 
+def MarkerRegistry():
+    # Keep the existing Windows factory/patch point out of headless startup.
+    from .markers import MarkerRegistry as Backend
+
+    return Backend()
+
+
 class Operations:
+    plan_types = {1: Plan, 2: FilePlan, 3: LifecyclePlan}
+    operation_type = Operation
+
     def __init__(self, core, system, check, backend=None, *, imported_from=None):
         self.providers = {}
         self.system = system
         self.core, self.check = core, check
-        self.backend = backend or MarkerRegistry()
+        self.backend = backend
+        if Plan in self.plan_types.values():
+            self.backend = backend or MarkerRegistry()
+        self.job_owner = core.path.parent.name
         self.proposal_check = None
         self.profile = sha(str(core.path.parent.resolve()))
         self.history_profile = sha(str(imported_from.resolve())) if imported_from else self.profile
@@ -93,7 +106,7 @@ class Operations:
             raise ValueError("source_unavailable")
         if sha(row["manifest"]) != row["digest"]:
             raise ValueError("conflict")
-        model = {1: Plan, 2: FilePlan, 3: LifecyclePlan}.get(json.loads(row["manifest"]).get("version", 1))
+        model = self.plan_types.get(json.loads(row["manifest"]).get("version", 1))
         if model is None:
             raise ValueError("unsupported")
         plan = model.model_validate_json(row["manifest"])
@@ -107,7 +120,7 @@ class Operations:
                 (oid,),
             )
         ]
-        return Operation(
+        return self.operation_type(
             plan=plan,
             digest=row["digest"],
             state=row["state"],
@@ -476,7 +489,7 @@ class Operations:
             task = uuid4().hex
             db.execute(
                 "INSERT INTO jobs(id,owner,kind,params,state,created,updated) VALUES (?,?,'operation',?,'queued',?,?)",
-                (task, self.core.path.parent.name, oid, now(), now()),
+                (task, self.job_owner, oid, now(), now()),
             )
             db.execute(
                 "UPDATE operations SET state='approved',task_id=?,decision_hash=?,decision_at=? WHERE id=?",
@@ -568,6 +581,8 @@ class Operations:
                 "SELECT o.epoch,o.decision_hash,j.cancel_requested FROM operations o JOIN jobs j ON j.id=o.task_id WHERE o.id=?",
                 (oid,),
             ).fetchone()
+            if row is None:
+                raise ValueError("needs_review")
             if op.state != "running" or row[2]:
                 raise ValueError("cancelled")
             if row[1] != op.digest:

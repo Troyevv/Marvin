@@ -11,13 +11,16 @@ from uuid import UUID, uuid4
 
 import pysqlite3 as sql
 
-from marvin.core.modules import EventBus, Registry
+from marvin.core.jobs import Jobs
+from marvin.core.modules import EventBus
 from marvin.core.schema import CORE_SCHEMA
 from marvin.core.storage import PermissionJournal, Store, audit, verified
 from marvin.mcp.access import LocalAccess
 from marvin.mcp.policy import GrantPolicy, PolicyFiles
 
 from .descriptor import CATALOG
+from .operations import ServerOperations
+from .providers import ServerRegistry
 
 
 # One negative marker per affected grant. Only PolicyFiles can grant access.
@@ -41,7 +44,9 @@ def finish_change(db, grants, event, targets):
 class Core:
     device_id: str
     instance_id: str
-    registry: Registry
+    registry: ServerRegistry
+    operations: ServerOperations
+    jobs: Jobs
     _journal: PermissionJournal
     _profile_fd: int
 
@@ -161,19 +166,24 @@ def locked_profile(profile: Path):
 def read_device(path: Path) -> str:
     # Never run migrations or initialize an empty file to discover whose DB it is.
     with closing(sql.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
-        if (db.execute("PRAGMA application_id").fetchone()[0] != CORE_SCHEMA[0]
-                or db.execute("PRAGMA user_version").fetchone()[0] != len(CORE_SCHEMA[1])):
-            raise ValueError("Несовместимая схема Core")
+        device_id = check_device(db)
         verified(db)
-        # SQLite quick_check alone also succeeds after a table is dropped.
-        tables = {name for name, in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")}
-        if not {"audit", "local_preferences", "module_policy", "observed_grants",
-                "jobs", "operations", "operation_steps"} <= tables:
-            raise ValueError("Неполная схема Core")
-        row = db.execute("SELECT value FROM local_preferences WHERE name='server.device_id'").fetchone()
-        if not row or not isinstance(row[0], str) or UUID(row[0]).version != 4:
-            raise ValueError("Нет идентификатора сервера")
-        return row[0]
+        return device_id
+
+
+def check_device(db) -> str:
+    if (db.execute("PRAGMA application_id").fetchone()[0] != CORE_SCHEMA[0]
+            or db.execute("PRAGMA user_version").fetchone()[0] != len(CORE_SCHEMA[1])):
+        raise ValueError("Несовместимая схема Core")
+    # SQLite quick_check alone also succeeds after a table is dropped.
+    tables = {name for name, in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")}
+    if not {"audit", "local_preferences", "module_policy", "observed_grants",
+            "jobs", "operations", "operation_steps"} <= tables:
+        raise ValueError("Неполная схема Core")
+    row = db.execute("SELECT value FROM local_preferences WHERE name='server.device_id'").fetchone()
+    if not row or not isinstance(row[0], str) or UUID(row[0]).version != 4:
+        raise ValueError("Нет идентификатора сервера")
+    return row[0]
 
 
 def validate_policy(disk: PolicyFiles):
@@ -202,6 +212,18 @@ def validate_policy(disk: PolicyFiles):
             raise ValueError("Повреждён идентификатор разрешения")
 
 
+def server_policy(path: Path):
+    # Portable Desktop grants do not belong to a server profile.
+    disk = PolicyFiles(path, CATALOG.bindings)
+    if disk.raw is None:
+        raise ValueError("Нет политики доступа")
+    base = GrantPolicy.model_validate_json(disk.raw)
+    if base.model_fields_set != {"version", "allowed"} or base.allowed:
+        raise ValueError("Чужая или неполная политика доступа")
+    validate_policy(disk)
+    return disk
+
+
 @contextmanager
 def open_core(profile: Path):
     with locked_profile(profile) as (profile, fd):
@@ -213,29 +235,31 @@ def open_core(profile: Path):
             PolicyFiles(policy, CATALOG.bindings).save(set())
             database.touch(mode=0o600, exist_ok=False)
         else:
-            # Portable Desktop grants do not belong to a server profile.
-            base = GrantPolicy.model_validate_json(policy.read_bytes())
-            if base.model_fields_set != {"version", "allowed"} or base.allowed:
-                raise ValueError("Чужая или неполная политика доступа")
             device_id = read_device(database)
-            validate_policy(PolicyFiles(policy, CATALOG.bindings))
+            server_policy(policy)
 
         access = LocalAccess(profile, catalog=CATALOG)
         if access.policy_problem:
             raise ValueError("Повреждена политика доступа")
-        with closing(Store(profile, "core", schemas=CATALOG.schemas)) as store:
+        # Policy changes write to Core under access.lock. Operation transactions
+        # check access while writing. Use one reentrant lock in both directions.
+        with closing(Store(profile, "core", schemas=CATALOG.schemas, lock=access.lock)) as store:
             if fresh:
                 store.run(lambda db: db.execute(
                     "INSERT INTO local_preferences VALUES ('server.device_id', ?)", (device_id,)
                 ))
                 store.verify()
-            registry = Registry({"core": store}, EventBus(), access)
+            registry = ServerRegistry({"core": store}, EventBus(), access, device_id)
             journal = PermissionJournal(store, access)
             instance_id = str(uuid4())
-            core = Core(device_id, instance_id, registry, journal, fd)
+            jobs = Jobs({"core": store}, profile)
+            operations = ServerOperations(jobs, access, device_id, instance_id)
+            jobs.operations = operations
+            core = Core(device_id, instance_id, registry, operations, jobs, journal, fd)
             core._recover_policy()
             access.restore_policy()
             journal.record()
+            jobs.recover_queue()
             store.run(audit, "server.started", instance_id)
             try:
                 yield core
