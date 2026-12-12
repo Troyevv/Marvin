@@ -2,7 +2,7 @@
 name = "marvin-server"
 version = "0.1.0"
 requires-python = ">=3.12,<3.13"
-dependencies = ["pydantic>=2,<3", "pysqlite3==0.6.2"]
+dependencies = ["mcp==1.30.0", "pydantic>=2,<3", "pysqlite3==0.6.2"]
 
 [build-system]
 requires = ["hatchling>=1.27,<2"]
@@ -24,5 +24,8 @@ build-backend = "hatchling.build"
 "../../src/marvin/mcp/__init__.py" = "marvin/mcp/__init__.py"
 "../../src/marvin/mcp/access.py" = "marvin/mcp/access.py"
 "../../src/marvin/mcp/dependencies.py" = "marvin/mcp/dependencies.py"
+"../../src/marvin/mcp/gateway.py" = "marvin/mcp/gateway.py"
+"../../src/marvin/mcp/groups.py" = "marvin/mcp/groups.py"
+"../../src/marvin/mcp/results.py" = "marvin/mcp/results.py"
 "../../src/marvin/mcp/policy.py" = "marvin/mcp/policy.py"
 "../../src/marvin/server" = "marvin/server"
