@@ -552,6 +552,34 @@ class DotSubscriptionLifecycle(unittest.IsolatedAsyncioTestCase):
             await self.policy("dot_events", "always")
             self.assertEqual([c.describe()["subscribed"] for c in self.channels], [False, False, True])
 
+    async def test_expired_consent_survives_restart_until_unsubscribe_or_revoke(self):
+        urls = [c.sub.url for c in self.channels]
+        deadline = max(c.sub.expires for c in self.channels)
+        self.module.service.configure({"frequency": "new"})
+        with patch("time.time", return_value=deadline + 1):
+            for c in self.channels:
+                self.assertEqual(c.describe()["state"], "expired")
+                self.assertTrue(c.describe()["consent_saved"])
+                self.assertFalse(c.file.path.exists())
+            await self.module.stop()
+            self.open_runtime()
+            await self.toggle(True)
+            self.access.restore_policy()
+            for c, url in zip(self.channels, urls, strict=True):
+                self.assertTrue(c.describe()["consent_saved"])
+                self.assertFalse(c.describe()["subscribed"])
+                args = {"name": c.name, "delivery": {"mode": "webhook", "url": url}}
+                await c.rpc("events/unsubscribe", dict(args, delivery=dict(args["delivery"], url=url+"x")))
+                self.assertTrue(c.describe()["consent_saved"])
+                for _ in range(2):
+                    self.assertEqual(await c.rpc("events/unsubscribe", args), {})
+                self.assertFalse(c.describe()["consent_saved"])
+                self.assertEqual(c.describe()["state"], "unsubscribed")
+                await self.subscribe(c)
+                self.assertTrue(c.describe()["consent_saved"])
+                c.reset()
+                self.assertFalse(c.describe()["consent_saved"])
+
     async def test_expiry_keeps_last_verified_times_without_restoring_credentials(self):
         c = self.channels[0]
         await self.subscribe(c, ttl=60000)

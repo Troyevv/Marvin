@@ -58,6 +58,53 @@ class ChannelRegistrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len({row["result"]["id"] for row in results}), 3)
         return params
 
+    async def test_granted_deadlines_and_unchanged_refresh(self):
+        from datetime import datetime
+
+        async with self.transport() as rpc:
+            params = await self.register(rpc)
+            for channel, args in zip(self.channels(), params, strict=True):
+                original = channel.sub
+                channel.approval_seconds = .05
+                for days in (None, 1, 7, 30, 90, 365):
+                    request = args if days is None else dict(args, ttlMs=days * 86400000)
+                    seconds = (days or 30) * 86400
+                    start = time.time()
+                    result = (await rpc("events/subscribe", request))["result"]
+                    deadline = datetime.fromisoformat(result["refreshBefore"]).timestamp()
+                    self.assertAlmostEqual(deadline, channel.sub.expires, places=5)
+                    self.assertLessEqual(start + seconds, deadline + .000001)
+                    self.assertLessEqual(deadline, time.time() + seconds)
+                    self.assertIs(original, channel.sub)
+                before = channel.file.path.read_bytes()
+                for ttl in (False, 0, -1, 1.5, 10**400):
+                    result = await rpc("events/subscribe", dict(args, ttlMs=ttl))
+                    self.assertEqual(result["error"]["message"], "invalid_argument")
+                self.assertEqual(channel.file.path.read_bytes(), before)
+
+    async def test_rotation_needs_a_bound_decision_and_rejection_preserves_lease(self):
+        async with self.transport() as rpc:
+            params = await self.register(rpc)
+            for c, args in zip(self.channels(), params, strict=True):
+                c.approval_seconds = .05
+                old_key = c.sub.key
+                args["delivery"]["secret"] = "whsec_" + base64.b64encode(b"n"*32).decode()
+                error = await rpc("events/subscribe", args)
+                self.assertEqual(error["error"]["message"], "approval_required")
+                self.assertEqual(c.describe()["approval_reason"], "key_changed")
+                token = c.describe()["proposal_token"]
+                c.reject(c.pending_url, token)
+                with self.assertRaisesRegex(ValueError, "stale_target"):
+                    c.approve(args["delivery"]["url"], token)
+                self.assertEqual(c.sub.key, old_key)
+                self.assertTrue(c.describe()["subscribed"])
+                self.assertFalse(c.pending_url)
+                await rpc("events/subscribe", args)
+                c.approve(c.pending_url, c.describe()["proposal_token"])
+                args["delivery"]["secret"] = "whsec_" + base64.b64encode(b"z"*32).decode()
+                self.assertIn("error", await rpc("events/subscribe", args))
+                self.assertEqual(c.sub.key, old_key)
+
     async def test_catalog_and_receiver_receipts_are_independent(self):
         async with self.transport() as rpc:
             for grant in ("dot_events", "dot_proactive"):
@@ -332,7 +379,7 @@ class ChannelRegistrationTests(unittest.IsolatedAsyncioTestCase):
                 before = time.time()
                 result = await rpc("events/subscribe", params)
                 self.assertIsNotNone(result["result"]["refreshBefore"])
-                limit = 60 if extra.get("ttlMs") else 3600
+                limit = 60 if extra.get("ttlMs") else 30 * 86400
                 self.assertLessEqual(before + limit, c.sub.expires)
                 self.assertLessEqual(c.sub.expires, time.time() + limit)
                 raw = decode(c.file.path.read_bytes())
