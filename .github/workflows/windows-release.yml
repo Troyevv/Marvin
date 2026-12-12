@@ -85,6 +85,7 @@ jobs:
     if: needs.prepare.outputs.eligible == 'true'
     permissions:
       contents: read
+      actions: read  # Permission ceiling for the reusable gate. No shadow steps on release.
     uses: ./.github/workflows/runtime.yml
     with:
       revision: ${{ needs.prepare.outputs.revision }}
