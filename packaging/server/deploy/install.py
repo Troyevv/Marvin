@@ -147,7 +147,7 @@ def publish(tree, expected):
         subprocess.run(["diff", "-qr", "--no-dereference", tree, release], check=True)
     else:
         tree.rename(release)
-    directory(release, 0, 0o755, False)
+    directory(release, os.geteuid(), 0o755, False)
     link = tree.parent / "current"
     link.symlink_to(expected)
     os.replace(link, CURRENT)
@@ -156,7 +156,6 @@ def publish(tree, expected):
             unit.write((release / name).read_bytes())
         os.chmod(unit.name, 0o644)
         os.replace(unit.name, UNITS / name)
-    ctl("daemon-reload")
 
 
 def install(bundle, expected, work):
@@ -185,6 +184,7 @@ def install(bundle, expected, work):
         ctl("stop", SERVER)
         as_server(CURRENT / "backup.py", PROFILE)
     publish(tree, expected)
+    ctl("daemon-reload")
     if first:
         provision(server.pw_uid)
     activate(resume)

@@ -80,6 +80,34 @@ class DeploymentTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "прежнюю установку"):
                 installer.install(None, None, self.work)
 
+    def test_switch_repeat_and_return_to_verified_code_keep_profile_and_key(self):
+        base = self.root / "opt"
+        current = base / "current"
+        units = self.root / "units"
+        base.mkdir()
+        units.mkdir()
+        self.enterContext(patch.multiple(installer, BASE=base, CURRENT=current, UNITS=units))
+        device = rotate(self.profile, self.route)
+        key = self.route.read_bytes()
+        with open_core(self.profile) as core:
+            core.set_policy("server_read", "always")
+        original = {p: p.read_bytes() for p in self.profile.iterdir()}
+        for index, version in enumerate(("a", "a", "b", "a")):
+            tree = self.work / str(index)
+            tree.mkdir()
+            tree.chmod(0o755)
+            for unit in (installer.SERVER, installer.TUNNEL):
+                (tree / unit).write_text(version)
+            installer.publish(tree, version * 64)
+            self.assertEqual(current.readlink(), Path(version * 64))
+            self.assertEqual((units / installer.SERVER).read_text(), version)
+            self.assertEqual(self.route.read_bytes(), key)
+            self.assertEqual({p: p.read_bytes() for p in self.profile.iterdir()}, original)
+        self.assertTrue((base / ("b" * 64)).is_dir())
+        with open_core(self.profile) as core:
+            self.assertEqual(core.device_id, device)
+            self.assertTrue(core.registry.access.permanent["server_read"].value)
+
     def test_unit_boundaries(self):
         for name, user in [(installer.SERVER, "marvin"), (installer.TUNNEL, "marvin-tunnel")]:
             unit = (DEPLOY / name).read_text()
