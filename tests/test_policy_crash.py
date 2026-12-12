@@ -36,12 +36,23 @@ def drive(channel, access, profile, focus, shutdown, token, opened=None):
             click(window, f"grant-{grant}-option-{choice}")
             QTest.qWait(90)
 
+        analysis = "system_file_analysis"
+        choice = visual_item(window, "grant-" + analysis)
+        assert choice.property("currentIndex") == (2 if stage in ("restored", "revoke") else 0)
         if stage == "write":
             select("read", 2)
             select("jobs", 1)
+            select(analysis, 1)
+            access.require(analysis)
+            select(analysis, 0)
+            assert not access.live[analysis].value
+            select(analysis, 2)
+            access.require(analysis)
         elif stage == "revoke":
             assert visual_item(window, "grant-read").property("currentIndex") == 2
             assert visual_item(window, "grant-jobs").property("currentIndex") == 0
+            select(analysis, 0)
+            assert not access.live[analysis].value
             select("read", 0)
         (profile / "ready").write_text(str(os.getpid()))
         app.exec()
