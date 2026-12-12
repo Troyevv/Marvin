@@ -405,7 +405,10 @@ class Cockpit:
                 AND (h.action!='Missions' OR (json_extract(h.details,'$.previous_status') IS NOT NULL
                      AND json_extract(h.details,'$.status')!='active'))"""
                 + PICKS
-                + " ORDER BY h.seq DESC,h.section,h.object LIMIT 48",
+                # Protect the two warning inputs before the first cut, not
+                # only when limiting the resulting cards to the IPC budget.
+                + """ ORDER BY (h.section='jumps' OR h.action='HullDamage') DESC,
+                     h.seq DESC,h.section,h.object LIMIT 48""",
                 (*base, session["id"], floor, c["revision"], *ACTIONS, *SECTIONS),
             ).fetchall()
             for row in reversed(rows):

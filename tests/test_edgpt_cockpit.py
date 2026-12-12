@@ -155,6 +155,14 @@ class Flight(unittest.TestCase):
         self.assertEqual(state.view(now+1)["primary"]["instrument"]["value"], "+1")
         self.assertEqual(len(state.transients), 1)
 
+    def test_hud_risk_survives_more_than_one_cockpit_batch(self):
+        self.append(("HullDamage", {"PlayerPilot": True, "Health": 0.2}),
+                    *(("MaterialCollected", {"Name": "iron", "Count": 1}) for _ in range(60)))
+        cards = self.page(dashboard=False)["cards"]
+        self.assertLessEqual(len(cards), 12)
+        self.assertEqual(cards[0]["level"], 1)
+        self.assertEqual(cards[0]["instrument"]["kind"], "hull")
+
     def test_hud_login_list_does_not_bury_real_acceptance_or_repeat_delivery(self):
         active = [{"MissionID": i} for i in range(20)]
         self.append(("Missions", {"Active": active, "Complete": [], "Failed": []}),
