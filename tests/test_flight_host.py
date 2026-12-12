@@ -345,6 +345,8 @@ def exercise(scenario, profile, directory):
                     click(command, "confirmStation")
                     settle()
                     assert guide.target.market_id == str(BIG)
+                    assert runner.run(guide.get()).status == "awaiting_route"
+                    assert not sample.f.page()["flight"].get("route")
                     assert panel.flight.ui["section"] == "navigation"
                     assert "Система скопирована" in find(command,"stationGuideStatus").property("text")
                     copied = app.clipboard().text()
@@ -393,12 +395,16 @@ def exercise(scenario, profile, directory):
                     panel.access.module("edgpt", True)
                     panel.access.configure({"edgpt_game", "edgpt_guidance"})
                     from marvin.edgpt.stations import StationFilter
-                    def mcp_select():
-                        grant = panel.access.generation("edgpt_game")
+                    grant = panel.access.generation("edgpt_game")
+
+                    def search():
                         page = runner.run(sample.g.search(StationFilter(trader="raw"), grant=grant))
                         row = next(r for r in page.items if r.market_id == str(BIG+3))
-                        runner.run(guide.set(page.revision, row.system_address, row.market_id,
-                            grant=grant, check=lambda: panel.access.require("edgpt_guidance")))
+                        return page.revision, row.system_address, row.market_id
+
+                    def mcp_select(args):
+                        runner.run(guide.set(*args, grant=grant,
+                            check=lambda: panel.access.require("edgpt_guidance")))
                         reply = sample.f.page()
                         guide.attach(reply["flight"])
                         return reply
@@ -413,16 +419,38 @@ def exercise(scenario, profile, directory):
                         panel.gameplay.last = 0
                         panel.gameplay.poll(sample.f.clock.timestamp())
                         settle()
-                    reply = mcp_select()
-                    poll(deepcopy(reply))
-                    assert app.clipboard().text() == "Star 3"
-                    assert guide.target.clipboard == "copied"
-                    app.clipboard().setText("Keep this")
-                    poll(reply)
-                    assert app.clipboard().text() == "Keep this"
+                    # The route is already plotted in the game before the first MCP selection.
+                    star = dict(StarSystem="Star 3", SystemAddress=103, StarPos=[4,0,0])
+                    sample.f.append(("NavRoute", {"Route": [dest, star]}))
+                    route = sample.f.page()["flight"]["route"]
+                    args = search()
+                    clipboard = app.clipboard()
+                    user_copy = clipboard.setText
+                    with patch.object(clipboard, "setText", wraps=user_copy) as writes:
+                        reply = mcp_select(args)
+                        key = guide.target.target_id
+                        assert reply["flight"]["guidance"]["status"] == "en_route"
+                        pending = mcp_select(args)
+                        assert guide.target.target_id == key
+                        writes.assert_not_called()
+                        poll(deepcopy(reply))
+                        assert clipboard.text() == "Star 3" and guide.target.clipboard == "copied"
+                        writes.assert_called_once_with("Star 3")
+
+                        # A user copy must survive pending packet replays and duplicate requests.
+                        user_copy("Keep this")
+                        poll(pending)
+                        poll(reply)
+                        for selection in (args, search()):
+                            duplicate = mcp_select(selection)
+                            assert guide.target.target_id == key and guide.target.clipboard == "copied"
+                            assert duplicate["flight"]["route"] == route
+                            poll(duplicate)
+                        writes.assert_called_once_with("Star 3")
+                        assert clipboard.text() == "Keep this"
                     panel.stations.release()
                     assert guide.target is None
-                    reply = mcp_select()
+                    reply = mcp_select(search())
                     panel.access.configure({"edgpt_game"})
                     panel.access.configure({"edgpt_game", "edgpt_guidance"})
                     poll(reply)

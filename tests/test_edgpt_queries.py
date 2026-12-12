@@ -808,7 +808,9 @@ class QueryWire(WireHarness):
             await call("set_guidance", "stale_target", **dict(args, system_address="888"))
             first = await call("set_guidance", **args)
             key = first["target"]["target_id"]
+            self.assertEqual(first["status"], "awaiting_route")
             self.assertEqual(first["target"]["clipboard"], "pending")
+            self.assertEqual((await call("set_guidance", **args))["target"], first["target"])
             self.assertEqual((await call("get_guidance"))["target"], first["target"])
             await module.galaxy.command(ipc("clipboard", target_id=key, copied=True))
             duplicate = await call("set_guidance", **args)
