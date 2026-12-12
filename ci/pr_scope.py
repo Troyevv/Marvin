@@ -89,7 +89,7 @@ def plan(paths, protected=()):
                 wire |= path.stem in {"tools", "events", "subscriptions", "transport"}
                 cockpit |= domain == "edgpt" and (
                     path.stem in {"live", "live_cards", "tracking", "player_labels", "page_views", "flight_state",
-                                  "galaxy", "stations", "spansh"}
+                                  "galaxy", "guidance", "stations", "spansh"}
                     or "locales" in path.parts
                 )
                 if (path.stem in {"contracts", "descriptor", "file_scope", "app_server", "proxy",

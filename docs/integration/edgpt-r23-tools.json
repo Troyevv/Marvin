@@ -2291,7 +2291,7 @@
     },
     "edgpt_search_galaxy": {
       "name": "edgpt_search_galaxy",
-      "description": "Find stationary Elite Dangerous ports. Requires edgpt_game. Example {\"kind\":\"station\",\"station\":{\"trader\":\"raw\",\"pad\":\"auto\",\"max_ly\":70}}. Omit origin for the current system or pass an exact system name. Pad auto uses the active ship. All services AND trader must match one port. Sort by straight-line distance_ly or arrival_ls from arrival star, verified matches first. Returns items, origin mode, ship, source times, eligibility, provider state and coverage limits. Empty/partial samples do not prove absence. Check permits in game. Repeat identical filters with next_cursor, restart on stale_cursor. No route edits. Local Journal only unless the player explicitly enables Spansh for MCP in Command. Then sends only reference system and filters on demand. Errors/429 may return dated cache or local records.",
+      "description": "Find stationary Elite Dangerous ports. Requires edgpt_game. Example {\"kind\":\"station\",\"station\":{\"trader\":\"raw\",\"pad\":\"auto\",\"max_ly\":70}}. Omit origin for the current system or pass an exact system name. Pad auto uses the active ship. All services AND trader must match one port. Sort by straight-line distance_ly or arrival_ls from arrival star, verified matches first. Returns items, origin mode, ship, source times, eligibility, provider state and coverage limits. Empty/partial samples do not prove absence. Check permits in game. Repeat identical filters with next_cursor, restart on stale_cursor. Use data.revision and an eligible item’s string system_address and market_id for edgpt_set_guidance only on explicit user request. No route edits. Local Journal only unless the player explicitly enables Spansh for MCP in Command. Then sends only reference system and filters on demand. Errors/429 may return dated cache or local records.",
       "inputSchema": {
         "properties": {
           "kind": {
@@ -2902,6 +2902,100 @@
         "readOnlyHint": true,
         "openWorldHint": false
       }
+    },
+    "edgpt_get_guidance": {
+      "name": "edgpt_get_guidance",
+      "description": "Read the current session's station target, Journal route match, docking and clipboard acknowledgement. Requires edgpt_game. No arguments or effects. None means no target. Pending is not confirmation of copying. Only docked proves arrival at this station.",
+      "inputSchema": {
+        "properties": {},
+        "title": "edgpt_get_guidanceArguments",
+        "type": "object",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      },
+      "outputSchemaRef": "GuidanceState"
+    },
+    "edgpt_set_guidance": {
+      "name": "edgpt_set_guidance",
+      "description": "Select one eligible station from edgpt_search_galaxy for the live session. Requires edgpt_game and edgpt_guidance. Use data.revision (search_revision) and both decimal string IDs from one item within five minutes. For replacement pass current target.target_id from edgpt_get_guidance or conflict. On stale_target search again. On success shows the target in Command/HUD and requests one automatic clipboard overwrite with the system name. Repeating the same current target does not copy again. Check clipboard status with edgpt_get_guidance. No game input, route edits or external queries.",
+      "inputSchema": {
+        "properties": {
+          "search_revision": {
+            "pattern": "^[a-f0-9]{32}$",
+            "title": "Search Revision",
+            "type": "string"
+          },
+          "system_address": {
+            "description": "Decimal ID string from the selected search item.",
+            "pattern": "^[1-9][0-9]{0,19}$",
+            "title": "System Address",
+            "type": "string"
+          },
+          "market_id": {
+            "description": "Decimal ID string from the selected search item.",
+            "pattern": "^[1-9][0-9]{0,19}$",
+            "title": "Market Id",
+            "type": "string"
+          },
+          "expected_target_id": {
+            "anyOf": [
+              {
+                "pattern": "^[a-f0-9]{32}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Expected Target Id"
+          }
+        },
+        "required": [
+          "search_revision",
+          "system_address",
+          "market_id"
+        ],
+        "title": "edgpt_set_guidanceArguments",
+        "type": "object",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "outputSchemaRef": "GuidanceState"
+    },
+    "edgpt_cancel_guidance": {
+      "name": "edgpt_cancel_guidance",
+      "description": "Clear the current session's EDGPT station target by target.target_id from edgpt_get_guidance. Requires edgpt_game and edgpt_guidance. Returns none if already clear, conflict for a different target. No change to clipboard, game or NavRoute.",
+      "inputSchema": {
+        "properties": {
+          "target_id": {
+            "pattern": "^[a-f0-9]{32}$",
+            "title": "Target Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target_id"
+        ],
+        "title": "edgpt_cancel_guidanceArguments",
+        "type": "object",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "outputSchemaRef": "GuidanceState"
     }
   },
   "outputSchemas": {
@@ -4106,6 +4200,258 @@
       ],
       "title": "Result[KnowledgeResult]",
       "type": "object"
+    },
+    "GuidanceState": {
+      "$defs": {
+        "Destination": {
+          "additionalProperties": false,
+          "properties": {
+            "target_id": {
+              "title": "Target Id",
+              "type": "string"
+            },
+            "system": {
+              "title": "System",
+              "type": "string"
+            },
+            "system_address": {
+              "title": "System Address",
+              "type": "string"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "market_id": {
+              "title": "Market Id",
+              "type": "string"
+            },
+            "source": {
+              "enum": [
+                "Journal",
+                "Spansh"
+              ],
+              "title": "Source",
+              "type": "string"
+            },
+            "source_time": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Time"
+            },
+            "selected_by": {
+              "enum": [
+                "command",
+                "mcp"
+              ],
+              "title": "Selected By",
+              "type": "string"
+            },
+            "clipboard": {
+              "default": "pending",
+              "enum": [
+                "pending",
+                "copied",
+                "failed"
+              ],
+              "title": "Clipboard",
+              "type": "string"
+            }
+          },
+          "required": [
+            "target_id",
+            "system",
+            "system_address",
+            "name",
+            "market_id",
+            "source",
+            "source_time",
+            "selected_by"
+          ],
+          "title": "Destination",
+          "type": "object"
+        },
+        "GuidanceState": {
+          "additionalProperties": false,
+          "properties": {
+            "target": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Destination"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "status": {
+              "default": "none",
+              "enum": [
+                "none",
+                "unavailable",
+                "awaiting_route",
+                "other_route",
+                "en_route",
+                "in_system",
+                "docked"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "remaining_jumps": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Remaining Jumps"
+            },
+            "next_system": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Next System"
+            },
+            "observed_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Observed At"
+            }
+          },
+          "title": "GuidanceState",
+          "type": "object"
+        },
+        "Metadata": {
+          "properties": {
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "source_time": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Time"
+            },
+            "observed_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed At"
+            },
+            "generated_at": {
+              "title": "Generated At",
+              "type": "string"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            },
+            "completeness": {
+              "enum": [
+                "complete",
+                "partial"
+              ],
+              "title": "Completeness",
+              "type": "string"
+            },
+            "limitations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Limitations",
+              "type": "array"
+            }
+          },
+          "required": [
+            "source",
+            "source_time",
+            "observed_at",
+            "generated_at",
+            "revision",
+            "completeness",
+            "limitations"
+          ],
+          "title": "Metadata",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "schema_version": {
+          "const": "1",
+          "default": "1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "status": {
+          "const": "ok",
+          "default": "ok",
+          "title": "Status",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/GuidanceState"
+        },
+        "meta": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "error": {
+          "default": null,
+          "title": "Error",
+          "type": "null"
+        }
+      },
+      "required": [
+        "data",
+        "meta"
+      ],
+      "title": "Result[GuidanceState]",
+      "type": "object"
     }
   },
   "examples": {
@@ -4209,6 +4555,15 @@
         "max_ly": 70,
         "max_ls": 1200
       }
+    },
+    "edgpt_get_guidance": {},
+    "edgpt_set_guidance": {
+      "search_revision": "11111111111111111111111111111111",
+      "system_address": "10477373803",
+      "market_id": "12345"
+    },
+    "edgpt_cancel_guidance": {
+      "target_id": "22222222222222222222222222222222"
     }
   }
 }

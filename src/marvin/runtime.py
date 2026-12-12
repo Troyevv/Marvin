@@ -575,7 +575,10 @@ class Management:
                 module = self.registry.modules.get("edgpt")
                 if not hasattr(module, "read_cockpit"):
                     return {"version": 1, "revision": 0, "context": "", "cards": [], "reset": True}
-                return await asyncio.to_thread(module.read_cockpit, cmd)
+                reply = await asyncio.to_thread(module.read_cockpit, cmd)
+                if "flight" in reply and hasattr(module, "galaxy"):
+                    module.galaxy.guidance.attach(reply["flight"])
+                return reply
             case "file_analysis":
                 from .system.panel import analysis_view
                 system = self.registry.modules.get("system")

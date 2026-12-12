@@ -771,6 +771,64 @@ class QueryWire(WireHarness):
             self.assertEqual(restored.structuredContent["data"]["provider"], "disabled")
             self.assertEqual(len(calls), 1)
 
+    async def test_guidance_wire_requires_live_result_and_both_grants(self):
+        import httpx
+        from test_edgpt_stations import response, ipc
+
+        module = self.registry.modules["edgpt"]
+        load(module, self.profile / "game")
+        module.state, module.game_running, module.available = "running", True, True
+        self.access.module("edgpt", True)
+        self.access.configure({"edgpt_game"})
+        module.galaxy.configure("mcp")
+        payload = response()
+        payload["results"].append(dict(payload["results"][0], market_id=222, name="Second Port"))
+        module.galaxy.spansh.transport = httpx.MockTransport(lambda _: httpx.Response(200, json=payload))
+        async with self.connect() as session:
+            catalog = {t.name:t for t in (await session.list_tools()).tools}
+
+            async def call(name, error=None, **kwargs):
+                tool = "edgpt_" + name
+                result = await session.call_tool(tool, kwargs)
+                if error:
+                    self.assertTrue(result.isError)
+                    self.assertEqual(json.loads(result.content[0].text)["code"], error)
+                    return
+                self.assertFalse(result.isError, result.content)
+                Draft202012Validator(catalog[tool].outputSchema).validate(result.structuredContent)
+                return result.structuredContent["data"]
+
+            self.assertTrue(catalog["edgpt_get_guidance"].annotations.readOnlyHint)
+            self.assertFalse(catalog["edgpt_set_guidance"].annotations.readOnlyHint)
+            found = await call("search_galaxy", kind="station", origin="Sol", station={"trader":"raw"})
+            args = dict(search_revision=found["revision"], **{k:found["items"][0][k] for k in ("system_address","market_id")})
+            await call("set_guidance", "permission_denied", **args)
+            self.access.configure({"edgpt_game", "edgpt_guidance"})
+            await call("set_guidance", "stale_target", **dict(args, market_id="777"))
+            await call("set_guidance", "stale_target", **dict(args, system_address="888"))
+            first = await call("set_guidance", **args)
+            key = first["target"]["target_id"]
+            self.assertEqual(first["target"]["clipboard"], "pending")
+            self.assertEqual((await call("get_guidance"))["target"], first["target"])
+            await module.galaxy.command(ipc("clipboard", target_id=key, copied=True))
+            duplicate = await call("set_guidance", **args)
+            self.assertEqual(duplicate["target"], dict(first["target"], clipboard="copied"))
+            other = dict(args, market_id=found["items"][1]["market_id"])
+            await call("set_guidance", "conflict", **other)
+            new = await call("set_guidance", expected_target_id=key, **other)
+            await call("cancel_guidance", "conflict", target_id=key)
+            await module.galaxy.command(ipc("release", target_id=new["target"]["target_id"]))
+            self.assertIsNone((await call("get_guidance"))["target"])
+            await call("set_guidance", "stale_target", **other)
+            refreshed = await call("search_galaxy", kind="station", origin="Sol", station={"trader":"raw"})
+            current = await call("set_guidance", **dict(args, search_revision=refreshed["revision"]))
+            key = current["target"]["target_id"]
+            self.access.configure({"edgpt_guidance"})
+            await call("cancel_guidance", "permission_denied", target_id=key)
+            self.access.configure({"edgpt_game","edgpt_guidance"})
+            self.assertIsNone((await call("cancel_guidance", target_id=key))["target"])
+            self.assertIsNone((await call("cancel_guidance", target_id=key))["target"])
+
     async def test_discovered_contracts_and_legacy_results(self):
         module = self.registry.modules["edgpt"]
         data = load(module, self.profile / "game")

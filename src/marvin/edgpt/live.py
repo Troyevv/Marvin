@@ -164,6 +164,17 @@ def warning(db, base, c, threshold):
     )
 
 
+def current_session(module, db, c):
+    directory = os.path.normcase(str(module.source.parent.resolve()))
+    session = db.execute(
+        """SELECT s.*,o.commander,o.source FROM sessions s JOIN observations o ON o.seq=s.last_seq
+        JOIN journal_sources f ON f.id=o.source JOIN journal_order j ON j.seq=o.seq
+        WHERE s.edition=? AND f.directory=? ORDER BY j.ordering DESC LIMIT 1""",
+        (c["active"], directory),
+    ).fetchone()
+    return directory, session
+
+
 class Cockpit:
     def __init__(self, module):
         self.module = module
@@ -357,13 +368,7 @@ class Cockpit:
         if not self.module.store:
             return result
         with game.read() as (db, c):
-            directory = os.path.normcase(str(self.module.source.parent.resolve()))
-            session = db.execute(
-                """SELECT s.*,o.commander,o.source FROM sessions s JOIN observations o ON o.seq=s.last_seq
-                JOIN journal_sources f ON f.id=o.source JOIN journal_order j ON j.seq=o.seq
-                WHERE s.edition=? AND f.directory=? ORDER BY j.ordering DESC LIMIT 1""",
-                (c["active"], directory),
-            ).fetchone()
+            directory, session = current_session(self.module, db, c)
             result["revision"] = c["revision"]
             result["flight"] = snapshot(self.module, db, c, session, directory)
             if not session:

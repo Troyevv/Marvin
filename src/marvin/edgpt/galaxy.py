@@ -3,7 +3,9 @@ import asyncio
 import json
 import time
 
+from .guidance import Guidance
 from .page_views import PageView, PageViews
+from .player_labels import SHIPS
 from .paging import continuation, signature
 from .spansh import Spansh, Unavailable, payload
 from .stations import StationFilter, context, journal_ports, select_ports, uid
@@ -13,6 +15,7 @@ class GalaxySearch:
     def __init__(self, module):
         self.module = module
         self.spansh = Spansh()
+        self.guidance = Guidance(self)
         self.views = PageViews()
         self.views.CAPACITY = 8
         self.views.IDLE_SECONDS = 300
@@ -43,14 +46,16 @@ class GalaxySearch:
         self.spansh.cache.clear()
         self.views.clear()
 
-    def read(self, scope, origin, station, sort, local=False):
+    def read(self, scope, origin, station, sort, local=False, with_flight=False):
         with self.module.game.read() as (db, c):
             page, base, session, loc = context(self.module, db, c, scope, origin, station, sort)
             address = uid((loc or {}).get("SystemAddress")) if not origin else None
             page.revision = signature([base, c["replay_revision"], str(self.module.source.parent),
                 session and session["id"], session and session["ship"], page.ship,
-                page.origin, page.origin_mode, address])
+                page.origin, page.origin_mode, address, "last_known" in page.limitations])
             rows = journal_ports(db, base, page, loc) if local else []
+            if with_flight:
+                return page, base[1], self.guidance.snapshot(db, c)
             return page, base[1], address, rows
 
     async def search(self, station, *, origin=None, scope="", sort="distance_ly", limit=10,
@@ -130,8 +135,9 @@ class GalaxySearch:
         # Do not spool third-party data to disk. Continuations share the bounded
         # in-memory selection and expire with the projection/access binding.
         view = PageView(binding, resolved, {}, {}, {"rows": items, "page": page,
-            "expires": time.monotonic() + self.views.IDLE_SECONDS})
-        if len(items) > limit:
+            "expires": time.monotonic() + self.views.IDLE_SECONDS, "args": args,
+            "grant": grant, "used": set(), "shown": set()})
+        if items:
             self.views.remember(view)
         return self.slice(view, 0, limit)
 
@@ -139,12 +145,20 @@ class GalaxySearch:
     def slice(view, start, limit):
         page, rows = view.context["page"], view.context["rows"]
         end = start + limit
-        return page.model_copy(update=dict(items=rows[start:end],
+        items = rows[start:end]
+        view.context["shown"].update(r.market_id for r in items)
+        return page.model_copy(update=dict(revision=view.key, items=items,
             next_cursor=continuation(view.key, end) if end < len(rows) else None))
 
     async def command(self, cmd):
         # The shared local socket serializes commands. Never wait for a provider
         # or a large Journal read on this path. A single visible intent owns the result.
+        if cmd.action == "guide":
+            return await self.guidance.set(cmd.search_revision, cmd.system_address, cmd.market_id, cmd.target_id)
+        if cmd.action == "release":
+            return await self.guidance.cancel(cmd.target_id)
+        if cmd.action == "clipboard":
+            return self.guidance.acknowledge(cmd.target_id, cmd.copied)
         if cmd.action == "access":
             self.configure(cmd.access)
         elif cmd.action == "cancel":
@@ -163,5 +177,8 @@ class GalaxySearch:
             if self.task.done():
                 task = self.task
                 self.task = self.intent = None
-                return {"status": "done", "access": self.access, "page": task.result().model_dump()}
+                page = task.result().model_dump()
+                if page["ship"]:
+                    page["ship"] = SHIPS.get(page["ship"].casefold(), ("Неизвестная модель",))[0]
+                return {"status": "done", "access": self.access, "page": page}
         return {"status": "loading" if self.task else "idle", "access": self.access}

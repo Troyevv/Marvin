@@ -123,6 +123,51 @@ class Stations(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.g.spansh.cache)
         self.assertEqual(len(self.calls), 1)
 
+    async def test_guidance_only_accepts_current_displayed_and_verified_items(self):
+        guide = self.g.guidance
+        page = await self.g.search(StationFilter(), limit=1)
+        first, = page.items
+        key = page.revision
+        for address, market in (("101",str(BIG+1)), ("100",str(BIG+5))):
+            with self.assertRaisesRegex(ValueError, "stale_target"):
+                await guide.set(key, address, market)
+        with self.assertRaisesRegex(ValueError, "stale_target"):
+            await guide.set(key, first.system_address, first.market_id, grant=1, check=lambda: 1)
+        tail = await self.g.search(StationFilter(), cursor=page.next_cursor)
+        bad = tail.items[-1]
+        self.assertEqual(bad.eligibility, "unverified")
+        with self.assertRaisesRegex(ValueError, "stale_target"):
+            await guide.set(key, bad.system_address, bad.market_id)
+        self.g.views.lookup(key).context["expires"] = 0
+        with self.assertRaisesRegex(ValueError, "stale_target"):
+            await guide.set(key, first.system_address, first.market_id)
+        page = await self.g.search(self.q)
+        self.f.append(("FSDJump", dict(StarSystem="Elsewhere", SystemAddress=555, StarPos=[4, 0, 0])))
+        with self.assertRaisesRegex(ValueError, "stale_target"):
+            await guide.set(page.revision, first.system_address, first.market_id)
+        self.assertIsNone(guide.target)
+
+    async def test_guidance_session_scope_and_revocation_while_setting(self):
+        guide = self.g.guidance
+        page = await self.g.search(self.q, grant=1)
+        args = page.revision, "100", str(BIG)
+        def revoke():
+            raise ValueError("permission_denied")
+        with self.assertRaisesRegex(ValueError, "permission_denied"):
+            await guide.set(*args, grant=1, check=revoke)
+        self.assertIsNone(guide.target)
+        await guide.set(*args, grant=1, check=lambda: 123)
+        flight = self.f.page()["flight"]
+        self.assertEqual(guide.project(dict(flight, docked_market=str(BIG))).status, "awaiting_route")
+        self.assertEqual(guide.project(dict(flight, context="another-profile")).status, "none")
+        self.assertIsNone((await guide.get()).target)
+        page = await self.g.search(self.q)
+        await guide.set(page.revision, "100", str(BIG))
+        guide.created -= 11
+        self.assertEqual((await guide.get()).target.clipboard, "failed")
+        self.f.append(("Shutdown",{}))
+        self.assertIsNone((await guide.get()).target)
+
     async def test_429_stale_and_negative_cache(self):
         self.g.configure("mcp")
         a, b = await asyncio.gather(*(self.g.search(self.q, grant=1) for _ in range(2)))

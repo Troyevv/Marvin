@@ -122,7 +122,12 @@ class CodexConnection(RetryComponent):
 
 class StationSearch(RetryComponent):
     op: Literal["edgpt_station_search"]
-    action: Literal["start", "read", "cancel", "access", "status"]
+    action: Literal["start", "read", "cancel", "access", "status", "guide", "release", "clipboard"]
+    search_revision: Id | None = None
+    target_id: Id | None = None
+    system_address: str | None = Field(None, pattern=r"^[1-9][0-9]{0,19}$")
+    market_id: str | None = Field(None, pattern=r"^[1-9][0-9]{0,19}$")
+    copied: bool = False
     intent: Id
     access: Literal["off", "command", "mcp"] = "off"
     external: bool = False

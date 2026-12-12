@@ -176,6 +176,7 @@ class EDGPT(Module):
 
     async def stop(self):
         self.galaxy.configure("off")
+        self.galaxy.guidance.clear()
         self.queries.views.clear()
         if self.reports:
             from .reports import KIND
