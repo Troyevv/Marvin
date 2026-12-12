@@ -299,6 +299,7 @@ class SnapshotVisibilityWindows(unittest.TestCase):
         self.assertFalse(guard.end(ticket))
         self.assertEqual(guard.check()["visibility"], "unverified")
         self.assertEqual(guard.check()["reason"], "evidence_unavailable")
+        self.assertEqual(guard.failure["cause"], "watch_gap")
         self.assertEqual(self.hidden, [])
         guard.close()
         second = self.guard()
@@ -306,6 +307,7 @@ class SnapshotVisibilityWindows(unittest.TestCase):
         second.names.close()
         self.assertFalse(second.end(ticket))
         self.assertEqual(second.check()["visibility"], "unverified")
+        self.assertEqual(second.failure["cause"], "watch_lost")
 
 
 if __name__ == "__main__":

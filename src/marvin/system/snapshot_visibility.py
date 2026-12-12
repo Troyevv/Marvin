@@ -22,6 +22,7 @@ import os
 from pathlib import Path, PureWindowsPath
 from threading import RLock
 
+from .analysis_diagnostics import evidence
 from .directory_watch import DirectoryWatch
 from .file_scope import filesystem_errors, handle_identity, require_normalized_handle, volume_guid
 from .native_directory_scan import require_ordinary_token
@@ -97,14 +98,19 @@ class _Signal:
         self.handle = self._api.FindFirstChangeNotificationW(str(path), True, mask)
         if not self.handle or self.handle == c.c_void_p(-1).value:
             self.handle = None
-            raise c.WinError(c.get_last_error())
+            error = c.WinError(c.get_last_error())
+            error.funcname = "FindFirstChangeNotificationW"
+            raise error
 
     def poll(self):
         if self.handle is None:
             raise OSError("snapshot_watch_closed")
         result = self._api.WaitForSingleObject(self.handle, 0)
         if result not in (0, 258):
-            raise OSError("snapshot_watch_wait")
+            import ctypes as c
+            error = c.WinError(c.get_last_error())
+            error.funcname = "WaitForSingleObject"
+            raise error
         return result == 0
 
     def close(self):
@@ -144,12 +150,16 @@ class _Names:
                 raise OSError("snapshot_watch_wait")
             size = win32file.GetOverlappedResult(self.watch.handle, self.watch.overlapped, False)
             if not size:
-                raise OSError("snapshot_watch_gap")
+                gap = OSError("snapshot_watch_gap")
+                gap.funcname = "GetOverlappedResult"
+                raise gap
             # pywin32 materializes independent names before this native buffer is
             # rearmed. Every completed page is examined, never silently discarded.
             records = win32file.FILE_NOTIFY_INFORMATION(self.watch.buffer, size)
             self.watch.arm()
-            if not records or len(result) + len(records) > _MAX_NOTICES:
+            if not records:
+                raise ValueError("snapshot_invalid_notice")
+            if len(result) + len(records) > _MAX_NOTICES:
                 raise OSError("snapshot_watch_budget")
             result.extend(records)
         if win32event.WaitForSingleObject(self.watch.overlapped.hEvent, 0) != win32event.WAIT_TIMEOUT:
@@ -182,7 +192,9 @@ def _principal():
         read.restype = w.BOOL
         info, received = Statistics(), w.DWORD()
         if not read(int(token), 10, c.byref(info), c.sizeof(info), c.byref(received)):
-            raise c.WinError(c.get_last_error())
+            error = c.WinError(c.get_last_error())
+            error.funcname = "GetTokenInformation"
+            raise error
         if received.value != c.sizeof(info):
             raise ValueError("snapshot_token_statistics")
         return info.token, info.logon, info.modified
@@ -287,6 +299,8 @@ class SnapshotVisibility:
         self.fresh = True
         self.visibility = "verified"
         self.reason = None
+        self.failure = None
+        self._operation = "binding_error"
         self.change_generation = 0
         self.hidden = set()
         self.hidden_bytes = 0
@@ -295,15 +309,17 @@ class SnapshotVisibility:
             with filesystem_errors():
                 self.binding = _capture_binding(scope, token, directory, authorize)
                 # Bind by volume GUID, not a drive letter that can be remapped.
+                self._operation = "watch_open"
                 self.security = _Signal(self.binding.volume, 0x100)
                 self.attributes = _Signal(self.binding.volume, 0x04)
                 with _listing(scope, directory, token) as (root, _):
                     self.names = _Names(root)
                     self.data = _Signal(root, _DATA)
+                self._operation = "binding_error"
                 if self.binding != _capture_binding(scope, token, directory, authorize):
                     raise ValueError("snapshot_binding_changed")
-        except (OSError, ValueError, TypeError, RuntimeError):
-            self._revoke("watch_unavailable")
+        except (OSError, ValueError, TypeError, RuntimeError) as exc:
+            self._revoke("watch_unavailable", exc)
             self._close_watches()
 
     def _stale(self):
@@ -311,12 +327,31 @@ class SnapshotVisibility:
             self.fresh = False
             self.change_generation += 1
 
-    def _revoke(self, reason):
+    def _revoke(self, reason, exc=None):
         self._stale()
         self.pending = False
         if self.visibility != "unverified":
             self.visibility = "unverified"
             self.reason = reason
+            cause = reason
+            if exc is not None:
+                cause = {
+                    "snapshot_invalid_notice": "invalid_notice",
+                    "snapshot_watch_gap": "watch_gap",
+                    "snapshot_watch_budget": "watch_budget",
+                    "snapshot_watch_closed": "watch_lost",
+                    "snapshot_watch_wait": "watch_lost",
+                    "snapshot_binding_changed": "binding_changed",
+                }.get(str(exc), self._operation)
+                if cause == "watch_lost" and getattr(exc, "winerror", None) == 1022:
+                    cause = "watch_gap"  # ERROR_NOTIFY_ENUM_DIR
+            self.failure = evidence(cause, exc)
+            if cause in {"binding_error", "binding_changed", "scope_namespace_changed"}:
+                self.failure["target"] = "root"
+            elif cause in {"invalid_notice", "path_authority_changed"}:
+                self.failure["target"] = "descendant"
+            elif cause == "native_invalidation":
+                self.failure["target"] = self._invalidation_target
             self.change_generation += 1
 
     def _hidden(self, relative):
@@ -329,7 +364,11 @@ class SnapshotVisibility:
             self._revoke("invalidation_unavailable")
             return
         for candidate in _parents(relative) if parents else (relative,):
-            if self.invalidate(candidate):
+            self._invalidation_target = "root" if candidate == "." else "descendant"
+            self._operation = "native_invalidation"
+            removed = self.invalidate(candidate)
+            self._operation = "watch_lost"
+            if removed:
                 if candidate == ".":
                     self._revoke("scope_namespace_changed")
                     return
@@ -387,9 +426,11 @@ class SnapshotVisibility:
             self._stale()
         checked_parents = set()
         for action, name in self.names.poll():
+            self._operation = "invalid_notice"
             relative = _relative(name)
             if action not in (1, 2, 3, 4, 5):
                 raise ValueError("snapshot_invalid_notice")
+            self._operation = "watch_lost"
             path = self.binding.root.joinpath(*relative.split("\\"))
             if any(path.is_relative_to(private) for private in self.binding.policy):
                 continue  # These paths were excluded before native traversal.
@@ -414,6 +455,12 @@ class SnapshotVisibility:
         if self.security.poll():
             self._revoke("security_changed")
 
+    def _binding_changed(self):
+        self._operation = "binding_error"
+        current = _capture_binding(self.scope, self.token, self.directory, self.authorize)
+        self._operation = "watch_lost"
+        return self.binding != current
+
     def check(self):
         with self.lock:
             if self.closed:
@@ -421,19 +468,19 @@ class SnapshotVisibility:
             if self.visibility != "unverified":
                 try:
                     with filesystem_errors():
-                        if self.binding != _capture_binding(self.scope, self.token, self.directory, self.authorize):
+                        if self._binding_changed():
                             self._revoke("binding_changed")
                         else:
                             self._poll()
                             if self.visibility != "unverified":
-                                if self.binding != _capture_binding(self.scope, self.token, self.directory, self.authorize):
+                                if self._binding_changed():
                                     self._revoke("binding_changed")
                                 elif self.security.poll():
                                     self._revoke("security_changed")
                                 if self.visibility != "unverified":
                                     self.pending = self.names.pending()
-                except (OSError, ValueError, TypeError, RuntimeError):
-                    self._revoke("evidence_unavailable")
+                except (OSError, ValueError, TypeError, RuntimeError) as exc:
+                    self._revoke("evidence_unavailable", exc)
             return dict(fresh=self.fresh, visibility="unverified" if self.pending else self.visibility,
                         reason="namespace_pending" if self.pending else self.reason,
                         change_generation=self.change_generation)
@@ -502,15 +549,18 @@ class SnapshotVisibility:
                             self._stale()  # Keep explicitly historical bytes, never pretend to refresh them.
                     if not self._hidden(relative):
                         visible.append(dict(row))
-                except (OSError, ValueError):
+                except (OSError, ValueError) as exc:
                     self._stale()
                     if not pinned:
-                        self._revoke("path_authority_changed")
-                        continue
+                        self._operation = "path_authority_changed"
+                        self._revoke("path_authority_changed", exc)
+                        break
                     try:
                         self._hide(failed)
-                    except (OSError, ValueError, TypeError, RuntimeError):
-                        self._revoke("invalidation_failed")
+                    except (OSError, ValueError, TypeError, RuntimeError) as exc:
+                        self._revoke("invalidation_failed", exc)
+                    if self.visibility == "unverified":
+                        break
             result = dict(page, items=visible)
             if len(visible) != len(rows):
                 result.update(total=None, next_offset=None)

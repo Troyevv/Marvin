@@ -179,17 +179,39 @@ class SnapshotVisibilityTests(unittest.TestCase):
         self.capture.return_value = self.binding
         self.assertIsNone(self.guard.begin())
 
+    def test_watch_gap_is_latched_before_close(self):
+        with patch.object(self.names, "poll", side_effect=OSError("snapshot_watch_gap")):
+            self.assertEqual(self.guard.check()["reason"], "evidence_unavailable")
+        self.guard.close()
+        self.assertEqual(self.guard.failure["cause"], "watch_gap")
+
+    def test_watch_batch_budget_is_distinct_from_gap_and_pending(self):
+        with patch.object(self.names, "poll", side_effect=OSError("snapshot_watch_budget")):
+            self.assertEqual(self.guard.check()["reason"], "evidence_unavailable")
+        self.assertEqual(self.guard.failure["cause"], "watch_budget")
+
+    def test_binding_failure_only_captures_numeric_error(self):
+        error = OSError("private-secret")
+        error.winerror = 5
+        self.capture.side_effect = error
+        self.assertEqual(self.guard.check()["reason"], "evidence_unavailable")
+        self.assertEqual(self.guard.failure["cause"], "binding_error")
+        self.assertEqual(self.guard.failure["winerror"], 5)
+        self.assertNotIn("private-secret", str(self.guard.failure))
+
     def test_invalid_notice_path_fails_closed_without_private_errors(self):
         self.names.notices = [(2, "..\\outside")]
         self.assertEqual(self.guard.check()["visibility"], "unverified")
         self.assertEqual(self.guard.check()["reason"], "evidence_unavailable")
         self.assertNotIn("outside", str(self.guard.check()))
+        self.assertEqual(self.guard.failure["cause"], "invalid_notice")
 
     def test_lost_watch_fails_closed(self):
         ticket = self.guard.begin()
         self.data.close()
         self.assertFalse(self.guard.end(ticket))
         self.assertEqual(self.guard.check()["reason"], "evidence_unavailable")
+        self.assertEqual(self.guard.failure["cause"], "watch_lost")
 
     def test_native_callback_failure_fails_closed_without_private_errors(self):
         self.guard.invalidate = lambda _: (_ for _ in ()).throw(RuntimeError("private fixture path"))
@@ -198,6 +220,8 @@ class SnapshotVisibilityTests(unittest.TestCase):
         self.assertEqual(state["visibility"], "unverified")
         self.assertEqual(state["reason"], "evidence_unavailable")
         self.assertNotIn("private", str(state))
+        self.assertEqual(self.guard.failure["cause"], "native_invalidation")
+        self.assertNotIn("private", str(self.guard.failure))
 
     def test_partial_arm_failure_releases_already_opened_notifications(self):
         security, attributes = Signal(), Signal()

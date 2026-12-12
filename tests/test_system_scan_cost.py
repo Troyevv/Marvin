@@ -197,7 +197,7 @@ class ReuseDiagnostics(unittest.TestCase):
         native, status = analysis.native_factory.return_value, analysis.native_factory.return_value.status
         analysis.module.probe.access.generation = Mock(return_value=7)
         analysis._find = FileAnalytics._find.__get__(analysis)
-        snapshot = SimpleNamespace(identifier="snapshot", selection="scope", epoch=7, directory=".",
+        snapshot = SimpleNamespace(identifier="snapshot", selection="scope", epoch=7, directory=".", retired=False,
                                    guard=guard, native=native, completed=1)
         analysis.snapshots["snapshot"] = snapshot
         request = dict(directory="g1", selection="scope", epoch=7, admission="immediate", local=True, force=False, origin="mcp")
