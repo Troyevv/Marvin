@@ -8,10 +8,10 @@ import sys
 from pathlib import Path
 
 
-async def serve(core, port):
+async def serve(core, port, systemd):
     from .transport import local_server
 
-    async with local_server(core, port) as (server, listener):
+    async with local_server(core, port, systemd=systemd) as (server, listener):
         def stop(*_):
             server.should_exit = True
 
@@ -28,9 +28,13 @@ async def serve(core, port):
 def main():
     parser = argparse.ArgumentParser(description="Запуск ядра Marvin Server")
     parser.add_argument("--profile", required=True, type=Path, help="Отдельный каталог Marvin Server")
-    parser.add_argument("--port", type=int, default=0, help="Порт 127.0.0.1, по умолчанию выбирает ОС")
+    parser.add_argument("--systemd", action="store_true", help="LoadCredential=marvin-route, 127.0.0.1:8766")
+    parser.add_argument("--port", type=int, help="Автономный порт 127.0.0.1, по умолчанию выбирает ОС")
     args = parser.parse_args()
-    if not 0 <= args.port <= 65535:
+    if args.systemd and args.port not in (None, 8766):
+        parser.error("Для службы требуется порт 8766")
+    port = 8766 if args.systemd else args.port or 0
+    if not 0 <= port <= 65535:
         parser.error("Требуется порт от 0 до 65535")
     if sys.platform != "linux":
         parser.error("Требуется Linux")
@@ -40,13 +44,13 @@ def main():
     from .runtime import open_core
 
     try:
-        with open_core(args.profile) as core:
-            asyncio.run(serve(core, args.port))
+        with open_core(args.profile, create=not args.systemd) as core:
+            asyncio.run(serve(core, port, args.systemd))
     except BlockingIOError:
         parser.exit(1, "Профиль уже занят.\n")
     except (OSError, ValueError, RuntimeError, sql.Error) as exc:
         parser.exit(1, f"Не удалось запустить или остановить Core ({type(exc).__name__}). "
-                       "Проверьте профиль, права, политику, SQLite и порт.\n")
+                       "Проверьте профиль, права, политику, SQLite, порт и секрет маршрута.\n")
 
 
 if __name__ == "__main__":

@@ -235,11 +235,11 @@ def server_policy(path: Path):
 
 
 @contextmanager
-def open_core(profile: Path):
+def open_core(profile: Path, *, create=True):
     if profile.absolute().name.startswith(RECOVERY_PREFIX):
         raise PermissionError("Запуск из рабочего каталога восстановления запрещён")
-    with locked_profile(profile) as (profile, fd):
-        fresh = not any(profile.iterdir())
+    with locked_profile(profile, create=create) as (profile, fd):
+        fresh = create and not any(profile.iterdir())
         database = profile / "core.sqlite"
         policy = profile / "access-policy.json"
         if fresh:

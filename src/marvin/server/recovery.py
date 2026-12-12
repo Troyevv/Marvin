@@ -4,6 +4,7 @@ import argparse
 import ctypes
 import hashlib
 import os
+import secrets
 import shutil
 import stat
 import tempfile
@@ -17,9 +18,10 @@ from marvin.core.storage import PermissionJournal, Store, audit, invalidate_rest
 from marvin.mcp.access import LocalAccess
 from marvin.mcp.policy import PolicyFiles
 
+from .credentials import FINGERPRINT, fingerprint
 from .runtime import (
     CATALOG, RECOVERY_PREFIX, _PENDING, check_device, locked_profile, profile_path,
-    read_device, server_policy,
+    open_core, read_device, server_policy,
 )
 
 
@@ -54,7 +56,7 @@ def _current(profile, mode, device_id):
                 """, (grant, CATALOG.owners[grant])).fetchone()
                 if not last or last[0] not in ("policy.always", "recovery.kept"):
                     raise ValueError("Политика не подтверждена текущим журналом")
-            return policy
+            return policy, fingerprint(db)
     except sql.Error:
         if mode != "full":
             raise
@@ -77,7 +79,14 @@ def _copy(backup, dest, checksum):
             raise ValueError("Контрольная сумма не совпадает")
 
 
-def _invalidate(db, mode, checksum, grants):
+def _bind(db, digest, device_id):
+    db.execute("DELETE FROM local_preferences WHERE name=?", (FINGERPRINT,))
+    if digest:
+        db.execute("INSERT INTO local_preferences VALUES (?, ?)", (FINGERPRINT, digest))
+    audit(db, "route.bound" if digest else "route.unbound", device_id)
+
+
+def _invalidate(db, mode, checksum, grants, digest, device_id):
     # Pending decisions in a historical snapshot belong to that snapshot
     # alone. In particular, they must not revoke a newer, reissued grant.
     db.execute("DELETE FROM local_preferences WHERE name GLOB ?", (_PENDING + "*",))
@@ -86,15 +95,18 @@ def _invalidate(db, mode, checksum, grants):
     # A normal restart may already have moved an approved operation to review.
     db.execute("UPDATE operations SET decision_hash=NULL WHERE state='needs_review' AND decision_hash IS NOT NULL")
     audit(db, "recovery." + mode, checksum)
+    _bind(db, digest, device_id)
     for grant in sorted(grants):
         audit(db, "recovery.kept", grant)
 
 
-def _prepare(stage, backup, checksum, device_id, mode, current):
+def _prepare(stage, backup, checksum, device_id, mode, current, output):
     database = stage / "core.sqlite"
     _copy(backup, database, checksum)
     if read_device(database) != device_id:
         raise ValueError("Копия другого устройства")
+    # Never import a service binding from the snapshot, even if it looks valid.
+    current, digest = current or (None, None)
     # PolicyFiles binds the extension to the inode of its base file.
     policy = PolicyFiles(stage / "access-policy.json", CATALOG.bindings)
     if current:
@@ -109,7 +121,9 @@ def _prepare(stage, backup, checksum, device_id, mode, current):
 
         atomic_write(stage / key.name, route_secret(key))
     with closing(Store(stage, "core", schemas=CATALOG.schemas)) as store:
-        store.run(_invalidate, mode, checksum, grants)
+        if output is not None:
+            digest = _generate(output)
+        store.run(_invalidate, mode, checksum, grants, digest, device_id)
         # Recovery runs offline. Effective rights stay closed until normal startup.
         PermissionJournal(store, LocalAccess(catalog=CATALOG)).record()
         store.verify()
@@ -130,10 +144,65 @@ def _publish(parent_fd, candidate, target, existing):
         raise OSError(error, os.strerror(error))
 
 
-def recover(profile: Path, backup: Path, *, mode: str, device_id: str, sha256: str):
+def _output(profile, path):
+    output = profile_path(path)
+    if output.is_relative_to(profile) or any(p.startswith(RECOVERY_PREFIX) for p in output.parts):
+        raise ValueError("Ключ должен храниться отдельно от профиля")
+    return output
+
+
+def _generate(output):
+    # Make the complete key durable BEFORE committing its digest. Never
+    # overwrite an existing credential or remove a potentially committed key.
+    parent = os.open(output.parent, os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        info = os.fstat(parent)
+        if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700:
+            raise PermissionError("Для выдачи ключа нужен отдельный закрытый каталог")
+        key = secrets.token_hex(32).encode()
+        fd, name = tempfile.mkstemp(dir=output.parent)
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(key)
+                stream.flush()
+                os.fsync(stream.fileno())
+            _publish(parent, Path(name).name, output.name, False)
+            os.fsync(parent)
+        finally:
+            Path(name).unlink(missing_ok=True)
+        return hashlib.sha256(key).hexdigest()
+    finally:
+        os.close(parent)
+
+
+def rotate(profile: Path, new_route_key: Path, *, device_id=None):
+    profile = profile_path(profile)
+    if profile.name.startswith(RECOVERY_PREFIX):
+        raise ValueError("Ротация в аварийном каталоге запрещена")
+    output = _output(profile, new_route_key)
+    if device_id is None:
+        # Initial offline provisioning only. Never enroll an existing profile
+        # without explicitly naming its device.
+        profile.mkdir(mode=0o700)
+        with open_core(profile) as core:
+            core.registry.core.run(_bind, _generate(output), core.device_id)
+            return core.device_id
+    with locked_profile(profile, create=False) as (locked, _):
+        if read_device(locked / "core.sqlite") != device_id:
+            raise ValueError("Другое устройство")
+        with closing(Store(locked, "core", schemas=CATALOG.schemas)) as store:
+            store.run(_bind, _generate(output), device_id)
+    return device_id
+
+
+def recover(profile: Path, backup: Path, *, mode: str, device_id: str, sha256: str, new_route_key=None):
     profile = profile_path(profile)
     if mode not in {"sqlite", "full"} or profile.name.startswith(RECOVERY_PREFIX):
         raise ValueError("Неверный режим или профиль")
+    if new_route_key is not None:
+        if mode != "full":
+            raise ValueError("Режим sqlite сохраняет текущую привязку")
+        new_route_key = _output(profile, new_route_key)
     if backup.resolve().is_relative_to(profile):
         raise ValueError("Храните снимок отдельно от профиля")
     with ExitStack() as stack:
@@ -147,7 +216,7 @@ def recover(profile: Path, backup: Path, *, mode: str, device_id: str, sha256: s
         candidate = Path(tempfile.mkdtemp(prefix=RECOVERY_PREFIX, dir=profile.parent))
         stage, fd = stack.enter_context(locked_profile(candidate, create=False))
         try:
-            _prepare(stage, backup, sha256, device_id, mode, current)
+            _prepare(stage, backup, sha256, device_id, mode, current, new_route_key)
             os.fsync(fd)
             os.fsync(parent_fd)
             if existing and not os.path.samestat(os.fstat(old_fd), profile.lstat()):
@@ -168,14 +237,24 @@ def recover(profile: Path, backup: Path, *, mode: str, device_id: str, sha256: s
 def main():
     parser = argparse.ArgumentParser(description="Восстановление остановленного Marvin Server")
     parser.add_argument("--profile", required=True, type=Path)
-    parser.add_argument("--backup", required=True, type=Path)
-    parser.add_argument("--mode", required=True, choices=("sqlite", "full"))
-    parser.add_argument("--device-id", required=True)
-    parser.add_argument("--sha256", required=True)
+    parser.add_argument("--backup", type=Path)
+    parser.add_argument("--mode", required=True, choices=("sqlite", "full", "rotate"))
+    parser.add_argument("--device-id")
+    parser.add_argument("--sha256")
+    parser.add_argument("--new-route-key", type=Path, help="Путь к новому файлу для LoadCredential=")
+    args = parser.parse_args()
     try:
-        archive = recover(**vars(parser.parse_args()))
+        if args.mode == "rotate":
+            if not args.new_route_key or args.backup or args.sha256:
+                parser.error("Для rotate укажите --new-route-key без параметров снимка")
+            device_id = rotate(args.profile, args.new_route_key, device_id=args.device_id)
+            print(f"Привязка маршрута обновлена. device_id={device_id}")
+            return
+        if not args.backup or not args.device_id or not args.sha256:
+            parser.error("Для восстановления нужны --backup, --device-id и --sha256")
+        archive = recover(**vars(args))
     except (OSError, ValueError, RuntimeError, sql.Error) as exc:
-        parser.exit(1, f"Восстановление не подтверждено ({type(exc).__name__}). "
+        parser.exit(1, f"Операция не подтверждена ({type(exc).__name__}). "
                        "Проверьте профиль и закрытые каталоги .marvin-recovery-* до запуска.\n")
     print("Профиль восстановлен.")
     if archive:
