@@ -12,7 +12,7 @@ ApplicationWindow {
     WhatsNew { window: shell }
     property bool returnedFromUpdate: false
     RestartUpdate { window: shell }
-    DotConsent { window: shell }
+    DotConsent { id: dotConsent; window: shell }
     readonly property real captionHeight: 51
     readonly property real captionButtonWidth: 45
     flags: Qt.platform.os === "windows"
@@ -454,6 +454,16 @@ ApplicationWindow {
                         visible: shell.checkBriefing
                         DotSync { phase:"reading"; compact:true; Layout.preferredWidth:48; Layout.preferredHeight:38 }
                         Txt { text: "Чтение настроек и сохранённого брифинга…"; color: Theme.muted }
+                    }
+                    Notice {
+                        Layout.fillWidth: true
+                        visible: !!dotConsent.notice
+                        message: dotConsent.notice
+                        MarvinButton {
+                            text: "Закрыть"
+                            variant: "link"
+                            onClicked: dotConsent.notice = ""
+                        }
                     }
                     Notice {
                         Layout.fillWidth: true

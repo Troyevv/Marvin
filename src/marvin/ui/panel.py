@@ -1097,7 +1097,9 @@ class RuntimePanel(QObject):
             added = any(self.dot_proposals.get(name) != until for name, until in proposals.items())
             self.dot_proposals = proposals
             self.dotAction("read", self.window.property("selectedBriefing") or "", {})
-            if added and self.tray and not self.prefs.dnd and not self.window.isActive():
+            if added and self.tray and not self.prefs.dnd and (
+                not self.window.isVisible() or self.window.windowState() & Qt.WindowMinimized or not self.window.isActive()
+            ):
                 self.tray_update = False
                 self.tray.showMessage("Marvin · Dot", "Откройте Marvin, чтобы проверить получателя событий Dot.")
         if "desktop" in data and self.desktop_info != data["desktop"]:

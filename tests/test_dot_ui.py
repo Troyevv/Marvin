@@ -382,12 +382,26 @@ def exercise():
                 for i, channel in enumerate(channels):
                     channel.update(event_name=str(i), pending_url=uri+str(i), proposal_token="token"+str(i),
                                    permanent_grant=True, proposal_expires_at=time.time()+300)
-                panel.dotChanged.emit()
-                QTest.qWait(70)
-                assert visual_item(window, "dotConsentAddress").property("text") == uri+"0"
                 window.hide()
-                window.go("settings", "", 0)
-                window.show()
+                tray = panel.tray
+                panel.tray = Mock()
+                try:
+                    event = dict(pending=None, message=None, dot_proposals={str(i): 200+i for i in range(3)})
+                    panel.events(event)
+                    panel.events(event)
+                    panel.tray.showMessage.assert_called_once()
+                    assert not window.isVisible()
+                    window.go("settings", "", 0)
+                    panel.open_tray_message()
+                    QTest.qWait(70)
+                    assert visual_item(window, "dotConsentAddress").property("text") == uri+"0"
+                    window.hide()
+                    window.go("overview", "", 0)
+                    window.show()
+                    panel.events(dict(event, dot_proposals={}))
+                    panel.tray.showMessage.assert_called_once()
+                finally:
+                    panel.tray = tray
                 QTest.qWait(70)
                 for i, action in enumerate(("approve_callback", "reject_receiver", "approve_initiative")):
                     assert visual_item(window, "dotConsentAddress").property("text") == uri+str(i)
