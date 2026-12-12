@@ -6,7 +6,7 @@ import tempfile
 import threading
 import time
 import unittest
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, closing
 
 import httpx
 import test_dot
@@ -354,13 +354,15 @@ class ChannelRegistrationTests(unittest.IsolatedAsyncioTestCase):
         old_device = self.requests.device
         await self.requests.close()
         directory = self.profile
-        self.addCleanup(self.store.close)
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.profile = root / "Marvin/pr-testing/session-fixture/profile"
         self.profile.parent.mkdir(parents=True)
         tx.duplicate_profile(directory, self.profile)
-        self.core, self.store = (Store(self.profile, name) for name in ("core", "dot"))
-        self.addCleanup(self.core.close)
+        # Close both candidate databases before removing the temporary directory.
+        # The fixture's deferred cleanup must still see the original store.
+        self.core = self.enterContext(closing(Store(self.profile, "core")))
+        candidate = self.enterContext(closing(Store(self.profile, "dot")))
+        self.enterContext(patch.object(self, "store", candidate))
         with patch.dict("os.environ", LOCALAPPDATA=str(root)):
             self.access = LocalAccess(self.profile)
             self.access.module("dot", True)
