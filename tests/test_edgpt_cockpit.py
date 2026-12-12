@@ -78,6 +78,127 @@ class Flight(unittest.TestCase):
             for i in range(size)
         ]
 
+    def test_hud_route_repeats_allow_one_fresh_window_per_episode(self):
+        from marvin.ui.flight_state import FlightState
+
+        for category, event in (
+            ("inventory", ("MaterialCollected", {"Name": "iron", "Count": 2})),
+            ("missions", ("MissionAccepted", {"MissionID": 7, "LocalisedName": "Delivery"})),
+            ("combat", ("Bounty", {"Target": "cobra", "VictimFaction": "Raiders", "TotalReward": 200})),
+        ):
+            with self.subTest(category=category):
+                state = FlightState()
+                gameplay = Gameplay(SimpleNamespace(flight=state, prefs=Preferences()))
+                self.append(("NavRoute", {"Route": self.route_stops()}))
+                start = self.clock.timestamp()
+                state.accept(self.page()["flight"], now=start)
+                self.append(event)
+                result = self.page()
+                card, = result["cards"]
+                self.assertEqual(card["category"], category)
+                with patch("time.time", return_value=start + 1):
+                    state.accept(result["flight"])
+                    gameplay.enqueue(result["cards"])
+                self.assertIn(card["id"], state.seen)
+                for second in range(2, 7):
+                    state.accept(self.page()["flight"], now=start + second)
+                    self.assertEqual(state.view(start + second)["primary"]["category"], "navigation")
+                self.assertEqual(state.view(start + 7)["primary"], card)
+                # A selection alone is not a displayed frame.
+                state.presented(card["id"], now=start + 8)
+                state.admit([card] * 20, duration=5, now=start + 10)
+                self.assertEqual(state.view(start + 12.9)["primary"], card)
+                self.assertIsNone(state.view(start + 13)["primary"])
+                state.admit([card], duration=5, now=start + 14)
+                self.assertIsNone(state.view(start + 14)["primary"])
+
+    def test_hud_context_change_cancels_waiting_and_live_cards(self):
+        from marvin.ui.flight_state import FlightState
+
+        state = FlightState()
+        def feed(*events):
+            self.append(*events)
+            result = self.page()
+            now = self.clock.timestamp()
+            state.accept(result["flight"], now=now)
+            state.admit(result["cards"], duration=5, now=now)
+            return state.view(now)["primary"]
+
+        material = ("MaterialCollected", {"Name": "iron", "Count": 1})
+        self.assertEqual(feed(material)["category"], "inventory")
+        self.assertIsNone(feed(("StartJump", {"JumpType": "Hyperspace", "SystemAddress": 2})))
+        self.assertIsNone(feed(material))
+        self.assertIsNone(feed(("FSDJump", {"StarSystem": "B", "SystemAddress": 2})))
+        self.assertEqual(feed(material)["category"], "inventory")
+        self.assertIsNone(feed(("UnderAttack", {"Target": "You"})))
+        self.assertIsNone(feed(("Bounty", {"TotalReward": 100})))
+        self.assertIsNone(state.view(self.clock.timestamp() + 8)["primary"])
+
+    def test_hud_burst_uses_latest_balance_and_separates_subjects(self):
+        from marvin.ui.flight_state import FlightState
+
+        state = FlightState()
+        self.append(("Materials", {"Raw": [], "Encoded": [], "Manufactured": []}),
+                    ("MaterialCollected", {"Name": "iron", "Count": 2}),
+                    ("MaterialCollected", {"Name": "iron", "Count": 3}))
+        page = self.page()
+        now = self.clock.timestamp()
+        state.accept(page["flight"], now=now)
+        state.admit(page["cards"] * 2, duration=5, now=now)
+        first = state.view(now)["primary"]
+        self.assertEqual(first["instrument"]["value"], "+5")
+        self.assertEqual(first["instrument"]["readings"][0]["value"], "5 ед.")
+        self.append(("MaterialCollected", {"Name": "carbon", "Count": 1}))
+        page = self.page()
+        state.accept(page["flight"], now=now+1)
+        state.admit(page["cards"], duration=5, now=now+1)
+        self.assertEqual(state.view(now+1)["primary"]["instrument"]["value"], "+1")
+        self.assertEqual(len(state.transients), 1)
+
+    def test_hud_login_list_does_not_bury_real_acceptance_or_repeat_delivery(self):
+        active = [{"MissionID": i} for i in range(20)]
+        self.append(("Missions", {"Active": active, "Complete": [], "Failed": []}),
+                    ("MissionAccepted", {"MissionID": 21, "LocalisedName": "Delivery", "Reward": 700}))
+        result = self.page()
+        mission, = result["cards"]
+        self.assertEqual(mission["title"], "Delivery")
+        self.assertEqual(mission["instrument"]["value"], "Принята")
+        self.assertTrue(result["dashboard"]["more_missions"])
+        delivery = ("CargoDepot", {"MissionID": 21, "ItemsDelivered": 1, "TotalItemsToDeliver": 3})
+        self.append(delivery)
+        self.assertEqual(self.page()["cards"][0]["instrument"]["state"], "Осталось доставить 2 ед.")
+        self.append(delivery)
+        self.assertFalse(self.page()["cards"])
+        self.append(("Docked", {"StationName": "Galileo", "StarSystem": "A", "SystemAddress": 1}),
+                    ("MissionCompleted", {"MissionID": 21, "Reward": 900}))
+        result = self.page()
+        done = next(c for c in result["cards"] if c["category"] == "missions")
+        self.assertEqual(done["instrument"]["value"], "Сдана")
+        self.assertEqual(done["instrument"]["readings"], [{"label": "Сдача", "value": "Galileo"},
+                                                          {"label": "Награда", "value": "900 CR"}])
+        self.assertFalse(self.page(after=-1, context="")["cards"])
+
+    def test_hud_local_activity_and_unverified_values(self):
+        from marvin.ui.flight_state import FlightState
+
+        self.append(("Docked", {"StationName": "Galileo", "StarSystem": "A", "SystemAddress": 1}),
+                    ("NavRoute", {"Route": self.route_stops()}))
+        page = self.page()
+        state = FlightState()
+        state.accept(page["flight"], now=self.clock.timestamp())
+        self.append(("MaterialCollected", {"Name": "iron", "Count": 2}))
+        page = self.page()
+        now = self.clock.timestamp()
+        state.accept(page["flight"], now=now)
+        state.admit(page["cards"], duration=5, now=now)
+        card = state.view(now)["primary"]
+        self.assertEqual(card["title"], "Железо")
+        self.assertEqual(card["instrument"]["readings"][0]["value"], "Неизвестно")
+        self.append(("Bounty", {"Target": "$not_a_ship;", "TotalReward": False}))
+        bounty, = self.page()["cards"]
+        self.assertEqual(bounty["instrument"]["unit"], "Сумма неизвестна")
+        self.assertFalse(bounty["instrument"]["readings"])
+
     def test_flight_snapshot_restores_route_without_replaying_notifications(self):
         stops = self.route_stops()
         self.append(("NavRoute", {"Route": stops}))
