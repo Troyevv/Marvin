@@ -279,3 +279,63 @@ class ChannelRegistrationTests(unittest.IsolatedAsyncioTestCase):
             finally:
                 release.set()
             self.assertEqual(await asyncio.wait_for(checked, 3), "permission_denied")
+
+    async def test_null_ttl_over_http_never_silently_upgrades_or_follows_another_receiver(self):
+        async with self.transport() as rpc:
+            args = (await self.register(rpc))[0]
+            c = self.requests
+            original = c.sub
+            params = dict(args, ttlMs=None)
+            c.approval_seconds = .03
+            self.assertEqual((await rpc("events/subscribe", params))["error"]["message"], "approval_required")
+            view = c.describe()
+            self.assertTrue(view["subscribed"])
+            self.assertIs(original, c.sub)
+            self.assertNotIn(view["indefinite_token"], json.dumps(view["registration"]))
+            c.approve(c.pending_url, view["proposal_token"])
+            limited = await rpc("events/subscribe", params)
+            self.assertIsNotNone(limited["result"]["refreshBefore"])
+            self.assertIsNotNone(c.expiry_timer)
+            self.assertEqual((await rpc("events/subscribe", params))["error"]["message"], "approval_required")
+            with self.assertRaisesRegex(ValueError, "stale_target"):
+                c.approve(c.pending_url, view["indefinite_token"])
+            c.approve(c.pending_url, c.describe()["indefinite_token"])
+            old_key = c.sub.reply_key
+            result = await rpc("events/subscribe", params)
+            self.assertIsNone(result["result"]["refreshBefore"])
+            self.assertIs(c.sub, original)
+            self.assertIsNone(c.expiry_timer)
+            self.assertTrue(c.describe()["indefinite"])
+            params["delivery"]["secret"] = "whsec_" + base64.b64encode(b"x"*32).decode()
+            self.assertIsNone((await rpc("events/subscribe", params))["result"]["refreshBefore"])
+            self.assertEqual(c.sub.reply_key, old_key)
+            replacement = dict(params, delivery=dict(params["delivery"], url="https://example.org/other"))
+            self.assertIn("error", await rpc("events/subscribe", replacement))
+            self.assertIs(c.sub, original)
+            self.assertIn("result", await rpc("events/unsubscribe", params))
+            self.assertFalse(c.describe()["subscribed"])
+            self.assertIsNone(c.file.load())
+
+    async def test_session_grant_and_missing_ttl_never_offer_an_indefinite_lease(self):
+        async with self.transport() as rpc:
+            args = (await self.register(rpc))[0]
+            c = self.requests
+            c.approval_seconds = .03
+            for scope, extra in (("session", {"ttlMs": None}), ("always", {}), ("always", {"ttlMs": 60000})):
+                c.reset()
+                self.access.set_policy("dot_events", scope)
+                params = args | extra
+                self.assertIn("error", await rpc("events/subscribe", params))
+                self.assertNotIn("indefinite_token", c.describe())
+                c.approve(c.pending_url, c.describe()["proposal_token"])
+                before = time.time()
+                result = await rpc("events/subscribe", params)
+                self.assertIsNotNone(result["result"]["refreshBefore"])
+                limit = 60 if extra.get("ttlMs") else 3600
+                self.assertLessEqual(before + limit, c.sub.expires)
+                self.assertLessEqual(c.sub.expires, time.time() + limit)
+                raw = decode(c.file.path.read_bytes())
+                raw["expires"] = None
+                c.file.path.write_bytes(encode(raw))
+                with self.assertRaisesRegex(ValueError, "unreadable_subscription"):
+                    c.file.load()

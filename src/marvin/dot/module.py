@@ -92,7 +92,15 @@ def build(context):
             module.service, context.probe.check,
             authority=context.probe.access.grant_identity, generation=context.probe.access.generation,
         )
-        catalog = context.probe.access.catalog
+        access = context.probe.access
+
+        def permanent(grant):
+            with access.lock:
+                return bool(access.policy_file and access.permanent[grant].value)
+
+        for channel in (module.requests, module.requests.briefings, module.requests.proactive):
+            channel.permanent = permanent
+        catalog = access.catalog
         engine = module.requests.proactive
         engine.registry = catalog.events
         engine.source_access = context.registry.authorize_observation
