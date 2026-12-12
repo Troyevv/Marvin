@@ -33,7 +33,14 @@ function approvalText(lease) {
     return (reasons[lease?.approval_reason] || "Подтвердите адрес") +
         (lease?.proposal_expires_at ? " · Подтверждение до " + new Date(lease.proposal_expires_at * 1000).toLocaleTimeString(Qt.locale("ru_RU"), "HH:mm:ss") : "")
 }
+var isolated = "Dot Events недоступен в PR Testing"
+var expired = "Срок подписки истёк без продления. В чате существующей задачи Dot попросите повторить регистрацию этого события (events/subscribe). Подтвердите адрес в Marvin. Не создавайте вторую задачу."
+function verification(lease) {
+    return "Проверка получателя не пройдена. " + (lease?.subscribed ? "Прежняя подписка ещё действует. " : "") +
+        "Проверьте журнал канала и попросите Dot повторить регистрацию в существующей задаче."
+}
 var subscriptionStates = {
+    pr_testing: isolated, challenge_failed: "Ошибка проверки получателя",
     idle: "Ожидается запрос регистрации", revoked: "Согласие отозвано", waiting_approval: "Ожидается локальное подтверждение",
     approved: "Получатель подтверждён · ожидаем регистрацию", verifying: "Проверяется обратное соединение",
     registered: "Подписка зарегистрирована", expired: "Срок подписки истёк", restore_required: "Требуется восстановление подписки",

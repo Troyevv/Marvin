@@ -95,7 +95,18 @@ def exercise(root, crash):
             time.sleep(.25)
         raise AssertionError('No panel for ' + profile.name)
 
-    selections = [(SimpleNamespace(pr=n, head=s*40, revision=s*40, artifact=i), root)
+    # Simulate the capability shipped in a current Portable archive.
+    from marvin.pr_testing import isolation
+    import shutil
+    package = root / "python/Lib/site-packages/marvin/pr_testing"
+    package.mkdir(parents=True)
+    shutil.copyfile(isolation.__file__, package / "isolation.py")
+    from marvin.core import tunnel
+    legacy = root / "legacy"
+    core = legacy / "python/Lib/site-packages/marvin/core"
+    core.mkdir(parents=True)
+    shutil.copyfile(tunnel.__file__, core / "tunnel.py")
+    selections = [(SimpleNamespace(pr=n, head=s*40, revision=s*40, artifact=i), legacy if i == 2 else root)
                   for i,(n,s) in enumerate([(11,'a'),(11,'b'),(12,'c')],1)]
     incoming = queue.Queue()
     seen = []
@@ -104,10 +115,14 @@ def exercise(root, crash):
             return
         profile, = session.ROOT.glob('session-*/profile')
         status = await_status(profile)
-        assert status['settings']['tunnel_id'] == 'tunnel_fixture'
+        offline = len(seen) == 1
+        assert ('без туннеля' in message) == offline
+        assert status['settings']['tunnel_id'] == ('' if offline else 'tunnel_fixture')
         assert {entry['name'] for entry in status['storage']} == set(SCHEMAS)
         assert not status['updates']['enabled']
-        if os.name == 'nt':
+        if offline:
+            assert not list(profile.glob('key-*.dpapi'))
+        elif os.name == 'nt':
             assert read_key(profile, 'tunnel_fixture', '') == 'qa-synthetic'
         assert not (profile / 'test-write').exists()
         (profile / 'test-write').touch()
@@ -138,6 +153,8 @@ def exercise(root, crash):
         assert restored['pid'] != original['pid']
         assert restored['updates']['channel'] == 'Preview'
         assert restored['settings'] == original['settings']
+        if os.name == 'nt':
+            assert read_key(tx.PROFILE, 'tunnel_fixture', '') == 'qa-synthetic'
         assert restored['storage'] and not (tx.PROFILE/'test-write').exists()
         assert not session.ACTIVE.exists()
         assert len(seen) == (1 if crash else 3)

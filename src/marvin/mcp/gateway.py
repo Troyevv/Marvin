@@ -2,13 +2,12 @@
 
 import asyncio
 import inspect
+import json
 import time
 from collections import deque
 from contextlib import contextmanager
+from hashlib import sha256
 from uuid import uuid4
-from contextvars import ContextVar
-
-call_id = ContextVar("marvin_call_id", default=None)
 
 from mcp.server.fastmcp import FastMCP
 from mcp.types import CallToolResult, TextContent
@@ -16,6 +15,8 @@ from pydantic import BaseModel, ValidationError
 
 from marvin.core.models import now
 from .dependencies import track_grants
+from .groups import ProviderTool, compile_tool
+from .results import call_id as call_id
 
 
 class ArgumentIssue(ValueError):
@@ -30,6 +31,10 @@ class Failure(BaseModel):
     request_id: str
     code: str
     message: str
+
+
+class ServerFailure(Failure):
+    device_id: str
 
 
 ERRORS = {
@@ -57,9 +62,14 @@ ERRORS = {
 
 
 class Gateway(FastMCP):
-    def __init__(self, *args, probe, **kwargs):
+    def __init__(self, *args, probe, device_id=None, **kwargs):
+        self.device_id = device_id
+        self._groups = {}
         self.probe = probe
         self.errors = ERRORS.copy()
+        if device_id is not None:
+            self.errors.update(permission_denied="Проверьте локальные права сервера.",
+                               stale_target="Инструмент изменился. Обновите список инструментов.")
         self.registering = None
         self.grants = {}
         self.parameters = {}
@@ -91,6 +101,9 @@ class Gateway(FastMCP):
             self.registering = None
 
     def guarded(self, grant, *, conditions=(), **kwargs):
+        if self.device_id is not None:
+            raise ValueError("invalid_tool_registration")
+
         def register(fn):
             owner = self.probe.access.catalog.owners.get(grant)
             name = kwargs.get("name") or fn.__name__
@@ -123,7 +136,84 @@ class Gateway(FastMCP):
             return {k:expand(v, parents) for k,v in node.items() if k != "discriminator"}
         return expand(schema)
 
+    def remove_group(self, owner):
+        with self.probe.access.lock:
+            self._groups.pop(owner, None)
+
+    def _check_binding(self, binding, epoch=None):
+        # Caller holds the policy lock. A module restart invalidates the entire
+        # previous group, even when its permanent grants have resumed.
+        access = self.probe.access
+        if self._groups.get(binding.owner, {}).get(binding.spec.name) is not binding:
+            raise ValueError("stale_target")
+        access.require_module(binding.owner, binding.epoch)
+        for grant in (binding.spec.grant, *binding.spec.requires):
+            self.probe.check(grant, epoch)
+
+    def replace_group(self, module, tools: tuple[ProviderTool, ...]):
+        if self.device_id is None:
+            raise ValueError("unsupported")
+        access = self.probe.access
+        owner = module.manifest.name
+        with access.lock:
+            self.probe.validate_provider(module, tools)
+            epoch = access.require_module(owner)
+            for spec in tools:
+                for grant in (spec.grant, *spec.requires):
+                    self.probe.check(grant, epoch)
+            previous = self._groups.get(owner)
+
+        # Pydantic schema generation may run provider code. Never publish a
+        # partial group, or keep the access lock while building it.
+        staged = {}
+        for spec in tools:
+            if spec.name in staged:
+                raise ValueError("duplicate_tool")
+            item = compile_tool(owner, epoch, spec)
+            item.public.inputSchema = self.input_schema(item.public)
+            staged[spec.name] = item
+
+        with access.lock:
+            self.probe.validate_provider(module, tools)
+            access.require_module(owner, epoch)
+            if previous is not self._groups.get(owner):
+                raise ValueError("conflict")
+            for name, item in staged.items():
+                for grant in (item.spec.grant, *item.spec.requires):
+                    self.probe.check(grant, epoch)
+                if any(name in group for key, group in self._groups.items() if key != owner):
+                    raise ValueError("duplicate_tool")
+                if previous and name in previous:
+                    item.check_replacement(previous[name])
+            self._groups[owner] = staged
+
+    def _visible(self):
+        visible = []
+        with self.probe.access.lock:
+            for group in self._groups.values():
+                for item in group.values():
+                    try:
+                        self._check_binding(item)
+                    except ValueError:
+                        continue
+                    visible.append(item)
+        return sorted(visible, key=lambda item: item.spec.name)
+
+    def catalogue_revision(self):
+        schemas = [(item.public.model_dump(mode="json"), item.owner, item.spec.revision,
+                    item.spec.grant, item.spec.requires) for item in self._visible()]
+        return sha256(json.dumps(schemas, sort_keys=True).encode()).hexdigest()
+
+    async def _dispatch(self, binding, arguments, epoch):
+        inputs = binding.inputs.model_validate(arguments, strict=True)
+        with self.probe.access.lock:
+            self._check_binding(binding, epoch)
+        data = await binding.spec.handler(inputs)
+        return binding.response(data, self.device_id)
+
     async def list_tools(self):
+        if self.device_id is not None:
+            return [item.public.model_copy(deep=True) for item in self._visible()]
         return [
             tool.model_copy(
                 update={
@@ -137,7 +227,8 @@ class Gateway(FastMCP):
 
     async def call_tool(self, name, arguments):
         request_id = uuid4().hex
-        tunnel = getattr(self.probe.window, "tunnel", None)
+        window = getattr(self.probe, "window", None)
+        tunnel = getattr(window, "tunnel", None)
         tag = None
         if tunnel is not None:
             try:
@@ -148,7 +239,14 @@ class Gateway(FastMCP):
                 tag = request.headers.get("x-marvin-transport")
                 tunnel.request_received(tag, request_id, name)
         try:
+            binding = None
             grant = self.grants.get(name)
+            if self.device_id is not None:
+                with self.probe.access.lock:
+                    binding = next((group[name] for group in self._groups.values() if name in group), None)
+                if binding is None:
+                    raise ValueError("unsupported")
+                grant = binding.spec.grant
             if getattr(tunnel, "testing", False) is True:
                 raise ValueError("permission_denied")
             if (
@@ -171,32 +269,43 @@ class Gateway(FastMCP):
                 self.admit_dot_call()
             if grant is None:
                 raise ValueError("unsupported")
-            journal = getattr(self.probe.window, "journal", None)
+            journal = getattr(window, "journal", None)
             if journal is not None:
                 await asyncio.to_thread(journal.record)
             epoch = self.probe.check(grant)
+            if binding:
+                with self.probe.access.lock:
+                    self._check_binding(binding, epoch)
             if name == "marvin_list_tasks" and arguments and any(
                 key in arguments and type(arguments[key]) is not int for key in ("cursor", "limit")
             ):
                 raise ValueError("invalid_argument")
-            if arguments and arguments.keys() - self.parameters[name]:
+            if not binding and arguments and arguments.keys() - self.parameters[name]:
                 raise ValueError("invalid_argument")
             with track_grants(self.probe.access, grant, epoch) as permissions:
                 token = call_id.set(request_id)
                 try:
                     async with asyncio.timeout(40):
-                        reply = await super().call_tool(name, arguments)
+                        if binding:
+                            reply = await self._dispatch(binding, arguments, epoch)
+                        else:
+                            reply = await super().call_tool(name, arguments)
                 finally:
                     call_id.reset(token)
-                permissions.verify(self.probe.check)
+                if binding:
+                    with self.probe.access.lock:
+                        self._check_binding(binding, epoch)
+                        permissions.verify(self.probe.check)
+                else:
+                    permissions.verify(self.probe.check)
                 success = not getattr(reply, "isError", False)
                 if getattr(self, "dot", None) and grant.startswith("dot_"):
                     await asyncio.to_thread(
                         self.dot.record, "tool.ok" if success else "tool.failed", name
                     )
                     permissions.verify(self.probe.check)
-            if success:
-                self.probe.window.last_call = now()
+            if success and window is not None:
+                window.last_call = now()
             if tunnel is not None:
                 tunnel.request_finished(
                     tag, request_id, "succeeded" if success else "failed"
@@ -240,6 +349,8 @@ class Gateway(FastMCP):
             ):
                 await asyncio.to_thread(self.dot.record, "tool." + code, name)
             error = Failure(request_id=request_id, code=code, message=self.errors[code] + problem)
+            if self.device_id is not None:
+                error = ServerFailure(**error.model_dump(), device_id=self.device_id)
             return CallToolResult(
                 isError=True,
                 content=[TextContent(type="text", text=error.model_dump_json())],

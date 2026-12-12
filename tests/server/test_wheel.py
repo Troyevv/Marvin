@@ -12,6 +12,7 @@ import unittest
 WINDOWS_ONLY = {
     "marvin.core.config": {"ntsecuritycon", "pywintypes", "win32api", "win32con", "win32crypt", "win32security"},
     "marvin.core.modules": {"marvin.core.catalog", "marvin.mcp.desktop_tools"},
+    "marvin.core.operations": {"marvin.core.markers"},
     "marvin.core.storage": {"marvin.core.catalog", "marvin.dot.service"},
     "marvin.mcp.access": {"marvin.core.catalog"},
 }

@@ -147,6 +147,51 @@ class PresentationTests(unittest.TestCase):
         self.assertEqual(choose([Candidate("b", 1, {}), Candidate("a", 1, {})], 100, "b").key, "b")
         self.assertIsNone(choose([Candidate("bad", -1, {})], 100))
 
+    def test_hud_expiry_risk_preemption_and_muted_replays(self):
+        def event(key, level, source):
+            return dict(self.event(key, level), source={"source_time": datetime.fromtimestamp(source, UTC).isoformat()})
+
+        state = self.state
+        old = event("old", 3, 76)
+        state.admit([old], duration=10, now=101)
+        self.assertEqual(state.view(105)["primary"]["category"], "navigation")
+        self.assertIsNone(state.view(107)["primary"])
+        for duration in (3, 5, 10):
+            state = FlightState()
+            state.accept(dict(snapshot(), route=None, primary=None), now=100)
+            info, warning, critical = event("info", 3, 100), event("warn", 1, 101), event("critical", 0, 102)
+            state.admit([info], duration=duration, now=100)
+            self.assertEqual(state.view(100)["primary"], info)
+            state.presented("info", now=100)
+            state.admit([warning], duration=duration, now=101)
+            self.assertEqual(state.view(101)["primary"], warning)
+            state.admit([critical, event("blocked", 2, 102)], duration=duration, now=102)
+            self.assertEqual(state.view(102)["primary"], critical)
+            state.presented("critical", now=102)
+            state.admit([info, critical, warning] * 50, duration=duration, now=103)
+            self.assertIsNone(state.view(102 + duration)["primary"])
+            self.assertFalse(state.transients)
+            state.restrict([])
+            muted = event("disabled", 0, 115)
+            state.admit([muted], duration=duration, now=115)
+            with unittest.mock.patch("time.time", return_value=116):
+                state.restrict(["warnings"])
+            state.admit([muted], duration=duration, now=116)
+            self.assertIsNone(state.view(116)["primary"])
+
+    def test_hud_waiting_context_cancelled_by_reroute_and_scope_change(self):
+        state = self.state
+        event = dict(self.event("waiting", 2), source={"source_time": datetime.fromtimestamp(100, UTC).isoformat()})
+        state.admit([event], duration=5, now=101)
+        newer = snapshot()
+        newer["route"].update(destination="Elsewhere", geometry_revision="B")
+        state.accept(newer, now=102)
+        self.assertIsNone(state.view(110)["primary"])
+        state.admit([dict(event, semantic_key="second")], duration=5, now=111)
+        state.accept(dict(newer, session="other"), now=112, reset=True)
+        state.admit([event], duration=5, now=113)
+        self.assertIsNone(state.view(113)["primary"])
+
     def test_no_context_has_no_primary_or_fake_zero(self):
         self.state.accept(dict(snapshot(), route=None, primary=None), monotonic=11)
         self.assertTrue(self.state.view()["active"])
