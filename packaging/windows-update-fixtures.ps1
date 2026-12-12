@@ -17,6 +17,7 @@ try {
         $bundle = Join-Path $lab "bundle-$n"
         $release = Join-Path $lab $version
         $bundleRevision = $revision
+        $timer = [Diagnostics.Stopwatch]::StartNew()
         if ($n -eq 1) {
             $zip = Join-Path $lab 'preview31.zip'
             Invoke-WebRequest "https://github.com/Troyevv/Marvin/releases/download/$version/Marvin-$version-Windows-x64.zip" -OutFile $zip
@@ -29,6 +30,7 @@ try {
         } else {
             & ./packaging/windows-bundle.ps1 -Version $version -Revision $revision -Destination $bundle -VelopackVersion $engineVersion
         }
+        $bundleMs = $timer.ElapsedMilliseconds
         $site = & "$bundle/python/python.exe" -I -c "import sysconfig;print(sysconfig.get_path('purelib'))"
         # Only these disposable, locally signed QA packages receive the fixture.
         & $python packaging/update-qa-hook.py "$site/marvin/updates/transaction.py"
@@ -39,10 +41,13 @@ try {
             Add-Content "$site/marvin/runtime.py" '(Path(os.environ["MARVIN_QA_RELEASES"]) / "control" / "offline").touch()'
             Add-Content "$site/marvin/runtime.py" 'raise RuntimeError("QA: intentional candidate startup failure")'
         }
+        $installerStart = $timer.ElapsedMilliseconds
         & ./packaging/windows-installer.ps1 -Bundle $bundle -Version $version -Destination $release -PublicKey $key -VelopackVersion $engineVersion
+        $installerMs = $timer.ElapsedMilliseconds - $installerStart
         & $python tests/release_history_fixture.py $lab $version $bundleRevision
         & $python packaging/update-manifest.py $release $version $bundleRevision "$release/release-notes-v1.json"
         New-Item -ItemType File -Path (Join-Path $lab "$version.ready") | Out-Null
+        Write-Output "QA_FIXTURE version=$version bundle_ms=$bundleMs installer_ms=$installerMs total_ms=$($timer.ElapsedMilliseconds) ready=$([DateTime]::UtcNow.ToString('o'))"
     }
 } catch {
     $_.Exception.Message | Set-Content -LiteralPath (Join-Path $lab 'fixtures-failed.txt')

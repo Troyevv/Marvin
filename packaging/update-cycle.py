@@ -9,7 +9,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from contextlib import closing
+from contextlib import closing, contextmanager
 import pysqlite3 as sql
 import psutil
 
@@ -24,7 +24,25 @@ from marvin.updates import transaction as tx
 from marvin.updates.feed import digest
 
 
+@contextmanager
+def measure(phase):
+    # PowerShell reads cycle.log after exit. Its outer timestamps are misleading.
+    start = time.monotonic()
+    ok = False
+    try:
+        yield
+        ok = True
+    finally:
+        print("QA_TIMING", json.dumps(dict(phase=phase, end=time.time(),
+                                           seconds=round(time.monotonic() - start, 3), ok=ok)), flush=True)
+
+
 def wait(description, ready, timeout=420):
+    with measure(description):
+        return poll(description, ready, timeout)
+
+
+def poll(description, ready, timeout):
     print("Checking", description, flush=True)
     last = ""
     until = time.monotonic() + timeout
@@ -235,7 +253,8 @@ def main():
         raise RuntimeError("QA requires a clean Windows user account")
     setup, = (packages / initial_version).glob("*-Setup.exe")
     (lab / "offer").write_text(initial_version)
-    subprocess.run([str(setup), "--silent"], check=True, timeout=180)
+    with measure("Setup"):
+        subprocess.run([str(setup), "--silent"], check=True, timeout=180)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]

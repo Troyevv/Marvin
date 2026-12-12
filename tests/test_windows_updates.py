@@ -22,6 +22,21 @@ from marvin.updates.transaction import duplicate_profile, migrate
 
 
 class InstalledCycleHarness(unittest.TestCase):
+    def test_qa_timing_preserves_result_and_failure_without_logging_arguments(self):
+        import runpy
+        hook = runpy.run_path(str(Path(__file__).resolve().parents[1] / "packaging/update-qa-hook.py"))
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        with patch.dict(os.environ, MARVIN_QA_EVIDENCE=str(root)):
+            self.assertEqual(hook["timed"]("copy_runner", str, "private"), "private")
+            with self.assertRaisesRegex(ValueError, "private"):
+                hook["timed"]("prepare", int, "private")
+        evidence, = root.glob("timing-*.jsonl")
+        raw = evidence.read_text(encoding="utf-8")
+        self.assertNotIn("private", raw)
+        rows = [json.loads(line) for line in raw.splitlines()]
+        self.assertEqual([(r["phase"], r["ok"]) for r in rows], [("copy_runner", True), ("prepare", False)])
+        self.assertTrue(all(r["seconds"] >= 0 and r["end"] > 0 for r in rows))
+
     def analysis_fixture(self, action):
         import runpy
         from types import SimpleNamespace
