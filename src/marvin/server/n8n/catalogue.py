@@ -11,7 +11,7 @@ from marvin.core.config import Model, atomic_write
 from marvin.core.operations import Digest, canonical, sha
 from marvin.server.runtime import Core
 
-from .execution import Execution
+from .execution import CompletionLookup, Execution
 from .webhook import Webhook
 from .manifest import Identifier, Parameter, PublishedManifest, Slug
 
@@ -186,7 +186,7 @@ class WorkflowCatalogue:
     """Use only for the lifetime of open_core. No listener, dispatch or permission changes."""
 
     def __init__(self, core: Core, *, credential_refs: frozenset[str], max_registered_workflows: int = 32,
-                 webhook: Webhook | None = None):
+                 webhook: Webhook | None = None, completion_lookup: CompletionLookup | None = None):
         if type(max_registered_workflows) is not int or not 1 <= max_registered_workflows <= 128:
             raise ValueError("invalid_argument")
         if type(credential_refs) is not frozenset:
@@ -201,7 +201,7 @@ class WorkflowCatalogue:
         self._directory = core._profile_fd
         self._opened = False
         self._current: Snapshot | None = None
-        self.execution = Execution(self, webhook)
+        self.execution = Execution(self, webhook, completion_lookup)
 
     @property
     def snapshot(self) -> Snapshot:

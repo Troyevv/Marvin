@@ -32,8 +32,9 @@ class Profile(unittest.TestCase):
         self.core = self.enterContext(open_core(profile))
         self.core.set_policy(CATALOG, "session")
         self.core.set_policy(READ, "session")
+        self.completed = {}
         self.catalogue = WorkflowCatalogue(self.core, credential_refs=frozenset({"echo", "alias"}),
-                                             webhook=getattr(self, "hook", None))
+                                            webhook=getattr(self, "hook", None), completion_lookup=self.completed.get)
         self.catalogue.initialize()
 
     def apply(self, action, slug="echo", manifest=None):
@@ -570,3 +571,47 @@ class RaceTests(Loopback):
         self.apply("create", manifest=contract())
         self.peer.execute = lambda peer, body: peer.answer(200, wire(success(body, data={"text": "prefix-" + KEY})))
         self.error("workflow_invalid_response", True, True)
+
+    def lost(self):
+        current = contract()
+        self.apply("create", manifest=current)
+        self.peer.execute = lambda peer, body: None
+        request_id = self.error("workflow_invalid_response", True, True).request_id
+        self.apply("disable")
+        return dict(request_id=request_id, execution_id="301", device_id=self.core.device_id, workflow_id="echo",
+                    n8n_workflow_id="wf1", revision=1, publication_fingerprint=current.publication_fingerprint,
+                    outcome="succeeded")
+
+    def test_only_confirmed_execution_for_exact_request_resolves_uncertainty(self):
+        record = self.lost()
+        key = record["request_id"]
+        for invalid in (None, True, {}, record | {"request_id": "other"}, record | {"revision": True},
+                        record | {"revision": 2}, record | {"execution_id": ""}, record | {"outcome": "running"},
+                        record | {"device_id": "foreign"}, record | {"workflow_id": "other"}):
+            self.completed[key] = invalid
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "needs_review"):
+                self.calls.reconcile("echo", key)
+            self.assertEqual(self.calls.drain("echo", 1).unknown, (key,))
+        self.completed[key] = record
+        with self.assertRaisesRegex(ValueError, "needs_review"):
+            self.calls.reconcile("echo", "other")
+        self.calls.reconcile("echo", key)
+        with self.assertRaisesRegex(ValueError, "needs_review"):
+            self.calls.reconcile("echo", key)
+        self.assertEqual(self.calls.drain("echo", 1).state, "drained")
+        self.assertFalse(self.catalogue.snapshot.get("echo").enabled)
+        self.assertEqual(len(self.peer.posts), 1)
+        self.apply("update", manifest=target(revision=2))
+
+    def test_reconciled_result_cannot_clear_drift(self):
+        record = self.lost()
+        key = record["request_id"]
+        self.completed[key] = record | {"publication_fingerprint": "1"*64}
+        with self.assertRaisesRegex(ValueError, "workflow_publication_changed"):
+            self.calls.reconcile("echo", key)
+        self.assertEqual(self.calls.drain("echo", 1).unknown, (key,))
+        self.completed[key] = record | {"outcome": "failed"}
+        self.calls.reconcile("echo", key)
+        with self.assertRaisesRegex(CatalogueError, "workflow_publication_changed"):
+            self.apply("enable", manifest=contract())
+        self.assertEqual(len(self.peer.posts), 1)

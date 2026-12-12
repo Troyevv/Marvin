@@ -1,5 +1,6 @@
 """Shared synchronous read path. Both MCP bindings will call this from a worker."""
 
+from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 import json
@@ -9,9 +10,11 @@ from typing import TYPE_CHECKING, Literal
 from uuid import uuid4
 
 from marvin.core.config import Model
+from marvin.core.operations import Digest
 from marvin.core.storage import audit, sql
 from marvin.mcp.results import call_id
 
+from .manifest import Identifier, Slug
 from .publication import CHANGED, UNVERIFIED
 from .webhook import INVALID, DomainError, Invocation, Webhook, remaining
 
@@ -21,6 +24,20 @@ if TYPE_CHECKING:
 
 READ = "server_workflow_read"
 LIMIT = 4
+
+
+class _Completion(Model, frozen=True):
+    request_id: str
+    device_id: str
+    workflow_id: Slug
+    revision: int
+    n8n_workflow_id: Identifier
+    publication_fingerprint: Digest
+    execution_id: Identifier
+    outcome: Literal["succeeded", "failed"]
+
+
+CompletionLookup = Callable[[str], dict | None]
 
 
 class Drain(Model, frozen=True):
@@ -61,7 +78,8 @@ class _Attempt:
 
 
 class Execution:
-    def __init__(self, catalogue: "WorkflowCatalogue", webhook: Webhook | None):
+    def __init__(self, catalogue: "WorkflowCatalogue", webhook: Webhook | None, lookup: CompletionLookup | None):
+        self._lookup = lookup
         self._catalogue = catalogue
         self._registry = catalogue._registry
         self._lock = self._registry.access.lock
@@ -124,6 +142,38 @@ class Execution:
             state = "needs_review" if unknown or self._reopened else "draining" if active else "drained"
             return Drain(state=state, active=active, unknown=unknown)
 
+    def reconcile(self, workflow_id: str, request_id: str):
+        """Only the trusted composition can supply independent execution records."""
+        if type(workflow_id) is not str or type(request_id) is not str:
+            raise ValueError("invalid_argument")
+        with self._lock:
+            row = self._catalogue.snapshot.get(workflow_id)
+            if (self._lookup is None or self._reopened or row is None
+                    or request_id not in self._unknown.get(workflow_id, ())):
+                raise ValueError("needs_review")
+        try:
+            completed = _Completion.model_validate(self._lookup(request_id))
+        except (OSError, TypeError, ValueError):
+            raise ValueError("needs_review") from None
+
+        with self._lock:
+            manifest = row.manifest
+            if (self._reopened or self._catalogue.snapshot.get(workflow_id) is not row
+                    or request_id not in self._unknown.get(workflow_id, ())
+                    or completed.request_id != request_id or completed.device_id != self._registry.device_id
+                    or completed.workflow_id != workflow_id or completed.revision != manifest.revision):
+                raise ValueError("needs_review")
+            if (completed.n8n_workflow_id != manifest.n8n_workflow_id
+                    or completed.publication_fingerprint != manifest.publication_fingerprint):
+                self._changed[workflow_id] = manifest.revision
+                self._audit(request_id, manifest, CHANGED)
+                raise ValueError(CHANGED)
+            self._catalogue._verified_bytes()
+            self._audit(request_id, manifest, "reconciled." + completed.outcome)
+            self._unknown[workflow_id].remove(request_id)
+            if not self._unknown[workflow_id]:
+                del self._unknown[workflow_id]
+
     def _target(self, slug, revision):
         if type(slug) is not str or type(revision) is not int or revision < 1:
             raise ValueError("invalid_argument")
@@ -140,8 +190,8 @@ class Execution:
             raise ValueError(blocked)
         return row
 
-    def _audit(self, attempt, manifest, event):
-        key = f"{manifest.id}:{manifest.revision}:{attempt.request_id}"
+    def _audit(self, request_id, manifest, event):
+        key = f"{manifest.id}:{manifest.revision}:{request_id}"
         try:
             self._registry.core.run(audit, "workflow." + event, key)
         except sql.Error:
@@ -178,7 +228,7 @@ class Execution:
                 recheck()
                 if post:
                     self._catalogue._verified_bytes()
-                    self._audit(attempt, manifest, "dispatch")
+                    self._audit(attempt.request_id, manifest, "dispatch")
                     remaining(deadline)
                     attempt.dispatched = True
                 yield
@@ -209,7 +259,7 @@ class Execution:
                 if isinstance(result, DomainError):
                     attempt.domain_code = result.code
                     raise ValueError("workflow_failed")
-                self._audit(attempt, manifest, "ok")
+                self._audit(attempt.request_id, manifest, "ok")
                 return WorkflowResult(request_id=call.request_id, workflow_id=workflow_id,
                                       revision=expected_revision, data=result)
         except (ValueError, TimeoutError) as exc:
@@ -225,7 +275,7 @@ class Execution:
                 if attempt.unknown:
                     self._unknown.setdefault(workflow_id, set()).add(attempt.request_id)
                 try:
-                    self._audit(attempt, manifest, code + (".unknown" if attempt.unknown else ""))
+                    self._audit(attempt.request_id, manifest, code + (".unknown" if attempt.unknown else ""))
                 except ValueError:
                     code = "needs_review"
             fields = getattr(exc, "fields", ()) if code == "invalid_argument" else ()
