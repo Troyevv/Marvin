@@ -3,6 +3,7 @@ import io
 import os
 from pathlib import Path
 import queue
+import shutil
 import tempfile
 import unittest
 from contextlib import closing
@@ -144,6 +145,65 @@ class AcceptanceTest(unittest.TestCase):
             self.assertFalse(session.installed_entry())
             self.assertFalse(session.ACTIVE.exists())
 
+    def legacy_package(self):
+        from marvin.core import tunnel
+        bundle = self.root / "bundle"
+        package = bundle / "python/Lib/site-packages/marvin"
+        (package / "core").mkdir(parents=True)
+        shutil.copyfile(tunnel.__file__, package / "core/tunnel.py")
+        return bundle
+
+    def test_unknown_package_is_refused_before_handoff(self):
+        with (patch.object(session.ipc, "request", side_effect=AssertionError("premature handoff")) as ipc,
+              patch.multiple(session, ROOT=self.root, ACTIVE=self.root/"active", RETURN=self.root/"return", REPORT=self.root/"report"),
+              patch.multiple(tx, WORK=self.root, JOURNAL=self.root/"journal"),
+              patch.object(session, "restore_product")):
+            with self.assertRaisesRegex(ValueError, "изоляц"):
+                session.run_session((Mock(), self.root), queue.Queue(), "a"*64, lambda _: None)
+            ipc.assert_not_called()
+            self.assertFalse(session.ACTIVE.exists())
+
+    def test_legacy_copy_excludes_tunnel_and_pending_reconnect(self):
+        from marvin.core.config import load
+        source = self.root / "source"
+        source.mkdir()
+        with closing(Store(source, "core")):
+            pass
+        for name in ("settings.json", "settings.previous.json", "connection-commit.json"):
+            tx.write(source/name, {"tunnel_id":"tunnel_fixture", "connect_at_start":True})
+        (source/"key-tunnel_fixture.dpapi").write_bytes(b"fixture")
+        (source/"tunnel-profiles").mkdir()
+        (source/"tunnel-profiles/marvin.yaml").write_bytes(b"old")
+        before = tx.inventory(source)
+        bundle = self.legacy_package()
+        seen = []
+        def handoff(profile, op, **fields):
+            (self.root/(fields["session"]+".stopped")).touch()
+            return {"port":12345,"stores":["core"]}
+        def monitor(build, bundle, profile, *args):
+            self.assertFalse(load(profile).connect_at_start)
+            self.assertFalse(load(profile).tunnel_id)
+            self.assertFalse(list(profile.glob("key-*.dpapi")))
+            self.assertFalse((profile/"connection-commit.json").exists())
+            self.assertFalse((profile/"settings.previous.json").exists())
+            if os.name == "nt":
+                alternate = profile / "new.yaml"
+                alternate.write_bytes(b"manual")
+                with self.assertRaises(PermissionError):
+                    alternate.replace(profile/"tunnel-profiles/marvin.yaml")
+            seen.append(True)
+        with (patch.multiple(session, ROOT=self.root, ACTIVE=self.root/"active", RETURN=self.root/"return",
+                             REPORT=self.root/"result.json"),
+              patch.multiple(tx, PROFILE=source, WORK=self.root, JOURNAL=self.root/"journal"),
+              patch.object(session.ipc, "request", side_effect=handoff),
+              patch.object(session, "monitor", side_effect=monitor),
+              patch.object(session, "restore_product") as launch):
+            build = Mock(pr=137, head="a"*40, revision="b"*40, artifact=1)
+            session.run_session((build,bundle), queue.Queue(), "a"*64, lambda _: None)
+            launch.assert_called_once_with(12345)
+        self.assertEqual(seen, [True])
+        self.assertEqual(before, tx.inventory(source))
+
     def test_failure_after_shutdown_reopens_only_the_original(self):
         self.root.joinpath('profile').mkdir()
         self.root.joinpath('updates').mkdir()
@@ -158,7 +218,7 @@ class AcceptanceTest(unittest.TestCase):
               patch.object(session, 'copy_profile', side_effect=ValueError('snapshot failed')),
               patch.object(session, 'restore_product') as launch):
             with self.assertRaisesRegex(ValueError, 'snapshot failed'):
-                session.run_session((Mock(), self.root/'bundle'), queue.Queue(), 'a'*64, lambda _: None)
+                session.run_session((Mock(), self.legacy_package()), queue.Queue(), 'a'*64, lambda _: None)
             launch.assert_called_once_with(12345)
             self.assertFalse(session.ACTIVE.exists())
             self.assertEqual(tx.read(session.REPORT)['result'], 'snapshot failed')
