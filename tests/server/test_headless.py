@@ -4,6 +4,8 @@ import fcntl
 import json
 import os
 import select
+import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -15,6 +17,7 @@ from unittest.mock import patch
 from types import SimpleNamespace
 from uuid import UUID
 
+import httpx
 import pysqlite3 as sql
 
 from marvin.core.storage import Store
@@ -58,7 +61,8 @@ class HeadlessTests(unittest.TestCase):
     def test_installed_wheel_and_catalog_are_headless(self):
         with open_core(self.profile) as core:
             for name in ("PySide6", "shiboken6", "win32api", "winrt", "marvin.runtime",
-                         "marvin.core.catalog", "marvin.ui", "marvin.system", "marvin.desktop",
+                         "marvin.core.catalog", "marvin.core.markers", "marvin.core.elevation",
+                         "marvin.ui", "marvin.system", "marvin.desktop",
                          "marvin.edgpt", "marvin.dot", "marvin.codex"):
                 self.assertIsNone(find_spec(name), name)
             self.assertFalse(list(Path(sys.prefix).rglob("*.dll")))
@@ -84,8 +88,11 @@ class HeadlessTests(unittest.TestCase):
         with self.running() as (child, second):
             self.assertEqual(first["device_id"], second["device_id"])
             self.assertNotEqual(first["instance_id"], second["instance_id"])
-            for value in (*first.values(), *second.values()):
-                self.assertEqual(UUID(value).version, 4)
+            for identity in (first, second):
+                self.assertEqual(set(identity), {"device_id", "instance_id", "port"})
+                self.assertTrue(0 < identity["port"] <= 65535)
+                for key in ("device_id", "instance_id"):
+                    self.assertEqual(UUID(identity[key]).version, 4)
         self.assertEqual(child.returncode, 0)
         with closing(sql.connect(self.database)) as db:
             self.assertEqual(db.execute("SELECT event,object_id FROM audit "
@@ -96,6 +103,46 @@ class HeadlessTests(unittest.TestCase):
             ])
         with open_core(self.root / "other") as other:
             self.assertNotEqual(other.device_id, first["device_id"])
+
+    def test_foreground_mcp_restarts_on_same_port_without_logging_secret(self):
+        with open_core(self.profile) as core:
+            core.set_policy("server_read", "always")
+        key = self.profile / "mcp-route.key"
+        port = None
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            with self.running() as (child, identity):
+                if port is None:
+                    port = identity["port"]
+                    self.command.extend(["--port", str(port)])
+                    origin = key.read_text()
+                    self.assertRegex(origin, r"^[0-9a-f]{64}$")
+                self.assertEqual(identity["port"], port)
+                self.assertEqual(key.read_text(), origin)
+                self.assertEqual(identity["device_id"], core.device_id)
+                with httpx.Client(base_url=f"http://127.0.0.1:{port}", trust_env=False) as http:
+                    self.assertEqual(http.get("/readyz").status_code, 200)
+                    reply = http.post("/mcp", headers={"X-Marvin-Origin": origin,
+                                      "Accept": "application/json, text/event-stream"},
+                                      json={"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                            "params": {"name": "marvin_server_get_info", "arguments": {}}})
+                    info = reply.json()["result"]["structuredContent"]["data"]
+                    self.assertEqual(info["instance_id"], identity["instance_id"])
+                    child.send_signal(sig)
+                    out, err = child.communicate(timeout=8)
+                    self.assertEqual(child.returncode, 0, err)
+                    self.assertNotIn(origin, out + err)
+                with socket.socket() as check:
+                    self.assertNotEqual(check.connect_ex(("127.0.0.1", port)), 0)
+        with open_core(self.profile) as reopened:
+            self.assertEqual(reopened.device_id, core.device_id)
+
+    def test_corrupt_secret_is_not_silently_replaced(self):
+        with self.running():
+            pass
+        path = self.profile / "mcp-route.key"
+        path.write_bytes(b"private-test-value")
+        self.rejected()
+        self.assertEqual(path.read_bytes(), b"private-test-value")
 
     def test_policy_is_scoped_and_session_and_revoked_rights_expire(self):
         with open_core(self.profile) as first:

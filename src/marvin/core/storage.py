@@ -60,7 +60,7 @@ def invalidate_restored_jobs(db):
 
 
 class Store:
-    def __init__(self, profile: Path, name: str, *, migration_backup=True, schemas=None):
+    def __init__(self, profile: Path, name: str, *, migration_backup=True, schemas=None, lock=None):
         if sql.sqlite_version_info < (3, 51, 3):
             raise RuntimeError(
                 f"Требуется SQLite 3.51.3+; обнаружена {sql.sqlite_version}"
@@ -73,7 +73,7 @@ class Store:
         ident, migrations = schemas[name]
         self.name = name
         self.path = profile / (name + ".sqlite")
-        self.lock = threading.RLock()
+        self.lock = lock if lock is not None else threading.RLock()
         self.db = sql.connect(str(self.path), check_same_thread=False, timeout=3)
         self.db.row_factory = sql.Row
         try:

@@ -1,0 +1,165 @@
+"""Trusted in-process decisions for a synthetic, single-step server operation."""
+
+import time
+from typing import Annotated, Literal
+
+from pydantic import Field
+
+from marvin.core.config import Model
+from marvin.core.operations import Digest, Id, Operation, Operations
+
+
+class Binding(Model, frozen=True):
+    device_id: str
+    instance_id: str
+    profile: Digest
+    operation_id: Id
+    grants: tuple[Literal["server_operations"], Literal["server_service_change"]]
+    policy_epoch: int
+    expires: int
+
+
+class SyntheticStep(Model, frozen=True):
+    target: Literal["synthetic"] = "synthetic"
+    identity: Literal["synthetic-v1"] = "synthetic-v1"
+    before: Literal["idle"] = "idle"
+    after: Literal["active", "paused"]
+    verify: Literal["compare_result"] = "compare_result"
+
+
+class ServerPlan(Binding, frozen=True):
+    version: Literal[1] = 1
+    provider: Literal["linux"] = "linux"
+    action: Literal["synthetic_transition"] = "synthetic_transition"
+    risk: Literal["control"] = "control"
+    steps: tuple[SyntheticStep]
+    idempotency_key: Annotated[str, Field(min_length=1, max_length=128)]
+
+
+class Receipt(Binding, frozen=True):
+    digest: Digest
+    state: str
+    error: str | None
+    task_id: Id | None
+    summary: Literal["Синтетическая смена состояния"] = "Синтетическая смена состояния"
+
+
+class OwnerDecision(Binding, frozen=True):
+    digest: Digest
+    allow: bool
+
+
+class ServerOperation(Operation):
+    plan: ServerPlan
+
+    def binding(self):
+        return dict(self.plan.model_dump(include=set(Binding.model_fields)), digest=self.digest)
+
+
+class SyntheticProvider:
+    def __init__(self, access, device_id, instance_id):
+        self.access = access
+        self.device_id = device_id
+        self.instance_id = instance_id
+
+    def inspect(self, plan):
+        if plan.device_id != self.device_id:
+            raise ValueError("permission_denied")
+        for grant in plan.grants:
+            self.access.require(grant)
+
+    def authorize(self, plan, epoch):
+        if (plan.device_id != self.device_id or plan.instance_id != self.instance_id
+                or plan.policy_epoch != epoch):
+            raise ValueError("permission_denied")
+        for grant in plan.grants:
+            self.access.require(grant, epoch)
+        if plan.expires <= time.time():
+            raise ValueError("expired_plan")
+
+    def simulate(self, step):
+        # Pure transition. No lookup of a real service or persistent target.
+        return step.after
+
+    def apply(self, plan, index, authorize):
+        step = plan.steps[index]
+        authorize()
+        try:
+            observed = self.simulate(step)
+        except Exception:
+            # Even a "cancelled" error after dispatch cannot prove non-execution.
+            raise ValueError("needs_review") from None
+        if observed != step.after:
+            raise ValueError("needs_review")
+        return "applied"
+
+    def reconcile(self, plan, index):
+        # No independent observation exists after process loss.
+        return "unknown"
+
+    def discard(self, oid):
+        # Preparation never stages any resources.
+        pass
+
+    def rollback(self, operations, op, key, epoch):
+        raise ValueError("unsupported")
+
+
+class ServerOperations(Operations):
+    plan_types = {1: ServerPlan}
+    operation_type = ServerOperation
+
+    def __init__(self, jobs, access, device_id, instance_id):
+        super().__init__(jobs.core, None, lambda epoch: access.require("server_operations", epoch))
+        self.jobs = jobs
+        # The locked profile's /proc/self/fd number can change on each open.
+        self.job_owner = jobs.owner = self.profile
+        self.provider = SyntheticProvider(access, device_id, instance_id)
+        self.register_provider("synthetic_transition", self.provider)
+
+    def _authorize(self, db, op, epoch):
+        super()._authorize(db, op, epoch)
+        if op.state == "running":
+            # The digest binds the plan. Also verify the queue record that
+            # carries this decision, including absence of a prior checkpoint.
+            linked = db.execute(
+                "SELECT 1 FROM jobs WHERE id=? AND owner=? AND kind='operation' AND params=? "
+                "AND state IN ('queued','running') AND checkpoint=0",
+                (op.task_id, self.profile, op.plan.operation_id),
+            ).fetchone()
+            if not linked:
+                raise ValueError("needs_review")
+
+    def prepare(self, key: str, after: Literal["active", "paused"], epoch=None) -> Receipt:
+        epoch = self.check(epoch)
+        self.provider.access.require("server_service_change", epoch)
+        step = SyntheticStep(after=after)
+
+        def build(oid, profile, expires):
+            return ServerPlan(
+                device_id=self.provider.device_id, instance_id=self.provider.instance_id,
+                profile=profile, operation_id=oid, policy_epoch=epoch, expires=expires,
+                grants=("server_operations", "server_service_change"),
+                steps=(step,), idempotency_key=key,
+            )
+
+        op = self.prepare_provider("synthetic_transition", key, step.model_dump(), build, epoch)
+        return self.receipt(op.plan.operation_id)
+
+    def receipt(self, oid: str) -> Receipt:
+        with self.core.lock:
+            op = self.get(oid, remote=True)
+            return Receipt(**op.binding(), state=op.state, error=op.error, task_id=op.task_id)
+
+    def decide(self, decision: OwnerDecision):
+        # The caller is the trusted owner boundary. A receipt is never consent.
+        if type(decision) is not OwnerDecision or type(decision.allow) is not bool:
+            raise ValueError("invalid_decision")
+        with self.core.lock:
+            op = self.get(decision.operation_id)
+            if decision.model_dump(exclude={"allow"}) != op.binding():
+                raise ValueError("conflict")
+            super().decide(decision.operation_id, decision.digest, decision.allow)
+        worker = self.jobs.worker
+        if decision.allow and worker and not worker.done():
+            worker.get_loop().call_soon_threadsafe(self.jobs.wake.set)
