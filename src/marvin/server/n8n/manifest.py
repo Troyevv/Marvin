@@ -16,6 +16,7 @@ from marvin.core.operations import Digest
 INPUT_BYTES = 16 * 1024
 OUTPUT_BYTES = 32 * 1024
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+Slug = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,39}$")]
 Identifier = Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]+$")]
 Scalar = str | int | float | bool
 Length = Annotated[int, Field(ge=0, le=2**63 - 1)]
@@ -140,7 +141,7 @@ class Parameter(Model, frozen=True, allow_inf_nan=False):
 
 class Manifest(Model, frozen=True):
     schema_version: int = Field(ge=1, le=1)
-    id: str = Field(pattern=r"^[a-z][a-z0-9_]{0,39}$")
+    id: Slug
     revision: int = Field(ge=1)
     title: Text
     description: Text
