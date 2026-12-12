@@ -76,8 +76,15 @@ def reference():
                 files=nf,dirs=nd,logical=size,allocated=alloc,opens=opens,pages=pages,
                 sizes=sizes,attrs=attrs,closed=closed,**m)
 
+def io_counts():
+    values=(ct.c_uint64*6)()
+    if not ct.windll.kernel32.GetProcessIoCounters(ct.c_void_p(-1),ct.byref(values)):
+        raise ct.WinError()
+    return list(values)[:3]
+
 def disclose(scan, guard, state, kind, maximum=None, parent=0):
     # A time bound for a full current access pass. Never publish anything.
+    before = io_counts()
     start,pc = clock(),cpu()
     count = size = 0
     ticket = guard.begin()
@@ -96,18 +103,20 @@ def disclose(scan, guard, state, kind, maximum=None, parent=0):
                 break
             offset = page['next_offset']
     assert guard.end(ticket) and guard.reason is None and scan.status()['revision'] == state['revision']
-    return dict(seconds=clock()-start, cpu=cpu()-pc, checked=count, logical=size)
+    return dict(seconds=clock()-start, cpu=cpu()-pc, checked=count, logical=size,
+                io=[x-y for x,y in zip(io_counts(),before)])
 
 def experiment(mode):
     lib = _snapshot_library()
     lib.lab_count.restype = ct.c_uint64
     lib.lab_config.restype = None
-    lib.lab_config(dict(A=0,B=1,F=3,C=2,L=2,D=2)[mode],int(mode in ('L','D')))
+    lib.lab_config(dict(A=0,B=1,F=3,C=2,L=2,D=2,R=4)[mode],int(mode in ('L','D','R')))
     scope = FileScope(here/'outside-profile')
     token = scope.select(root)
     def invalidate(name):
         scan.hide(scan.resolve(name)[0])
         return True
+    before = io_counts()
     t,pc = clock(),cpu()
     guard = SnapshotVisibility(scope,token,invalidate=invalidate)
     try:
@@ -126,18 +135,18 @@ def experiment(mode):
             pub,process = clock()-t,cpu()-pc
             assert page['summary']['complete'] and state['error']==0
             keys = 'opens info info_ex normalize file_type markers closed pages batches child_dirs child_files pins final'.split()
-            data = dict(walk=state['traversal_ns']/1e9,publication=pub,cpu=process,
+            data = dict(io=[x-y for x,y in zip(io_counts(),before)],walk=state['traversal_ns']/1e9,publication=pub,cpu=process,
                         files=state['files'],dirs=state['directories']-1,logical=state['logical_bytes'],
                         allocated=state['allocated_unique_bytes'],ram=state['memory_peak_bytes'],
                         **mem(win32api.GetCurrentProcess()),**{k:lib.lab_count(i) for i,k in enumerate(keys)},
                         phases={k:v for k,v in state.items() if k.endswith('_ns') or k.startswith('cache_')})
             if mode=='D':
-                data['rows']=disclose(scan,guard,['files'],50)
+                data['rows']=disclose(scan,guard,state,['files'],50)
                 node=scan.resolve('b0')[0]
-                data['branch']=disclose(scan,guard,['directories','files'],parent=node)
-                data['full']=disclose(scan,guard,['directories','files'])
+                data['branch']=disclose(scan,guard,state,['directories','files'],parent=node)
+                data['full']=disclose(scan,guard,state,['directories','files'])
                 assert data['full']['checked']==state['entries'] and data['full']['logical']==state['logical_bytes']
-                data['rows2']=disclose(scan,guard,['files'],50)
+                data['rows2']=disclose(scan,guard,state,['files'],50)
                 data['after']=mem(win32api.GetCurrentProcess())
             return data
     finally:
@@ -155,5 +164,6 @@ else:
     result.update(mode=mode, trial=trial)
     print(json.dumps(result),flush=True)
     assert [result[k] for k in ('files','dirs','logical')]==truth
+    assert result['allocated']==83361792, result['allocated']
     with (here/'data.jsonl').open('a') as f:
         print(json.dumps(result),file=f)

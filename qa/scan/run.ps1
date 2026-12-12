@@ -53,7 +53,7 @@ exit $LASTEXITCODE
     }
     Invoke-Probe create seed
     $turn=0
-    foreach ($order in @('ABFCLWD','DWLCFBA','CLAWDBF')) {
+    foreach ($order in @('ABFCLWRD','DRWLCFBA','CLRAWDBF')) {
         ++$turn
         foreach ($m in $order.ToCharArray()) {
             Dismount-DiskImage -ImagePath $image | Out-Null

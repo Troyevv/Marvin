@@ -37,7 +37,7 @@ extern "C" __declspec(dllexport) U64 lab_count(unsigned i) {
 extern "C"'''),
 ('store_.finish(directory, coverage, failure);','''store_.finish(directory, coverage, failure);
                     // Deferred directory validation in an unpublished fixture only.
-                    if (directory && (lab::variant == 1 || lab::variant == 2))
+                    if (directory && (lab::variant == 1 || lab::variant == 2 || lab::variant == 4))
                         store_.hide(directory, 0);''')])
 patch('snapshot_store.cpp', [('#include "snapshot_store.h"', '''#include "snapshot_store.h"
 namespace lab { extern bool lifo; }'''),
@@ -46,7 +46,9 @@ namespace lab { extern bool lifo; }'''),
     }
     if (pending_tail_ == none) pending_head_ = id;''')])
 patch('directory.cpp', [
-('auto initial = chain.pin(&cache, work);','''const bool fast = lab::variant == 1 || lab::variant == 2;
+('if (reusable) cache->prefix.push_back({name, held});',
+ 'if (reusable || (lab::variant == 4 && cache && i + 1 == parts.size() && i < 32)) cache->prefix.push_back({name, held});'),
+('auto initial = chain.pin(&cache, work);','''const bool fast = lab::variant == 1 || lab::variant == 2 || lab::variant == 4;
     std::vector<std::shared_ptr<Opened>> initial;
     if (lab::variant == 1) {
         // B lower bound, sealed synthetic fixture only. No child path walk.
