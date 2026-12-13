@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: 4e8e7854cbca2a2b4b40017a5cf3e80e7975ca07
+          ref: 54e002cef5f79463d30bec4c070206845e482b82
           persist-credentials: false
       - uses: astral-sh/setup-uv@v7
       - run: uv sync --locked --python 3.12
@@ -24,9 +24,9 @@ jobs:
           import tempfile
           from pathlib import Path
           from marvin.pr_testing.artifacts import Build, prepare
-          b = Build(pr=194,title="QA",head="5f90f772a51ad33e121ff9da8a162b83ae46354d",merge="4e8e7854cbca2a2b4b40017a5cf3e80e7975ca07",revision="4e8e7854cbca2a2b4b40017a5cf3e80e7975ca07",
-                    run=49119611684,artifact=16678834019,checksum="sha256:e18f71a4144e106850ab28dfd5901193865aa0b4facc19cd82f0c05c5f482048",
-                    size=305705035,name="Marvin-v0.1.0-acceptance.676-Windows-x64-attempt-1",date="2026-12-13T14:25:14Z")
+          b = Build(pr=194,title="QA",head="fb1df883ab9f016072cc7d2772487135bbc9f678",merge="54e002cef5f79463d30bec4c070206845e482b82",revision="54e002cef5f79463d30bec4c070206845e482b82",
+                    run=49123083886,artifact=16679854098,checksum="sha256:69c2c4fb71dc6c12288470f1ae71274805556dc65122b88f05dbb388f4ea7040",
+                    size=317411067,name="Marvin-v0.1.0-acceptance.681-Windows-x64-attempt-1",date="2026-12-13T14:48:39Z")
           with tempfile.TemporaryDirectory() as td:
               root = Path(td)
               dest = root/"unpacked"
