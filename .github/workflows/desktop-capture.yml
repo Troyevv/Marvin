@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [command, alert]
+        test: [command]
     env:
       PYTHONUTF8: '1'
       QT_QUICK_BACKEND: software

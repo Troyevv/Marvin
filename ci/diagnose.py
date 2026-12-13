@@ -4,6 +4,7 @@ sys.path.insert(0,str(Path.cwd()/"tests"))
 if len(sys.argv)>1:
     import win32job,win32api,win32process,win32event,psutil
     assert not ctypes.windll.shell32.IsUserAnAdmin()
+    os.environ["MARVIN_REQUIRE_STANDARD_DIAGNOSTICS"]="1"
     case="test_system_commands.CommandTests.test_native_shells_and_stop"
     terminate=win32job.TerminateJobObject
     query=win32job.QueryInformationJobObject
@@ -38,7 +39,7 @@ failed=0
 for i in range(count):
     print("PROBE",case,i,flush=True)
     r=unittest.TextTestRunner(verbosity=0).run(unittest.defaultTestLoader.loadTestsFromName(case))
-    failed+=int(not r.wasSuccessful())
+    failed+=int(not r.wasSuccessful() or bool(r.skipped))
     if len(sys.argv)>1 and getattr(win32job,"qa",None):
         data=win32job.qa
         sample("cleanup")
