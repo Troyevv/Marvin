@@ -18,6 +18,7 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel.force-include]
 "../../src/marvin/__init__.py" = "marvin/__init__.py"
 "../../src/marvin/core/__init__.py" = "marvin/core/__init__.py"
+"../../src/marvin/core/command_plan.py" = "marvin/core/command_plan.py"
 "../../src/marvin/core/config.py" = "marvin/core/config.py"
 "../../src/marvin/core/contract.py" = "marvin/core/contract.py"
 "../../src/marvin/core/discoveries.py" = "marvin/core/discoveries.py"
