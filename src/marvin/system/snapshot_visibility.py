@@ -6,7 +6,7 @@ boundaries, and closes it when releasing the snapshot. Native ``invalidate``
 removes a known relative node and its contributions; it must do no filesystem
 I/O and return False only when that exact spelling is absent/already hidden.
 
-Detected security changes anywhere on the volume revoke the generation (hard-link ACLs
+For the legacy reader, detected security changes anywhere on the volume revoke the generation (hard-link ACLs
 are shared across names). Volume attributes only make historical observations
 stale: an external alias cannot add a reparse target's contents to this RAM
 snapshot. Scoped route changes and freshly checked result rows exclude reparse
@@ -19,11 +19,12 @@ from dataclasses import dataclass
 from functools import cache
 import hashlib
 import os
+import stat
 from pathlib import Path, PureWindowsPath
 from threading import RLock
 
 from .directory_watch import DirectoryWatch
-from .file_scope import filesystem_errors, handle_identity, require_normalized_handle, volume_guid
+from .file_scope import directory_lock, filesystem_errors, handle_identity, require_normalized_handle, volume_guid
 from .native_directory_scan import require_ordinary_token
 
 
@@ -80,6 +81,8 @@ def _notify_api():
     api = c.WinDLL("kernel32", use_last_error=True, winmode=0x800)
     api.FindFirstChangeNotificationW.argtypes = (w.LPCWSTR, w.BOOL, w.DWORD)
     api.FindFirstChangeNotificationW.restype = w.HANDLE
+    api.FindNextChangeNotification.argtypes = (w.HANDLE,)
+    api.FindNextChangeNotification.restype = w.BOOL
     api.FindCloseChangeNotification.argtypes = (w.HANDLE,)
     api.FindCloseChangeNotification.restype = w.BOOL
     api.WaitForSingleObject.argtypes = (w.HANDLE, w.DWORD)
@@ -106,6 +109,10 @@ class _Signal:
         if result not in (0, 258):
             raise OSError("snapshot_watch_wait")
         return result == 0
+
+    def rearm(self):
+        if self.handle is None or not self._api.FindNextChangeNotification(self.handle):
+            raise OSError("snapshot_watch_lost")
 
     def close(self):
         if self.handle is not None:
@@ -224,17 +231,18 @@ class _Binding:
     policy: frozenset
     root_security: bytes
     volume_security: bytes
+    ancestors: tuple = ()
 
 
 def _capture_binding(scope, token, directory, authorize):
-    require_ordinary_token()
+    require_ordinary_token(local_snapshot=True)
     if os.name != "nt":
         raise OSError("snapshot_windows_required")
     with filesystem_errors(), _listing(scope, directory, token) as (root, handle):
         grant_root, _ = scope.current(token)
-        for ancestor in reversed(root.parents):
-            if ancestor.is_relative_to(grant_root):
-                _current_metadata(ancestor, True)
+        # Keep the missing part of the chain above the Store root. A parent
+        # replacement must invalidate the ticket even if the leaf ID survives.
+        ancestors = tuple(_current_metadata(parent, True)[0] for parent in reversed(root.parents))
         volume = volume_guid(root)
         if not volume or volume != scope.volumes.get(token):
             raise ValueError("snapshot_volume_changed")
@@ -247,7 +255,7 @@ def _capture_binding(scope, token, directory, authorize):
         policy = frozenset(scope.private_roots)
         return _Binding(root, grant_root, volume, tuple(scope.identity_for(token)), identity, volume_identity,
                         _principal(), authorize() if authorize is not None else None,
-                        policy, descriptor, volume_descriptor)
+                        policy, descriptor, volume_descriptor, ancestors)
 
 
 def _current_metadata(path, directory):
@@ -282,6 +290,10 @@ class SnapshotVisibility:
         self.invalidate, self.authorize = invalidate, authorize
         self.lock = RLock()
         self.binding = None
+        self.historical = False
+        self.private_watches = []
+        self.verify_node = None
+        self.private_reader = None
         self.security = self.attributes = self.names = self.data = None
         self.closed = False
         self.fresh = True
@@ -305,6 +317,70 @@ class SnapshotVisibility:
         except (OSError, ValueError, TypeError, RuntimeError):
             self._revoke("watch_unavailable")
             self._close_watches()
+
+    def _private_binding(self):
+        identities = {}
+        for path in sorted(self.binding.policy, key=lambda p: len(p.parts)):
+            if path.drive != self.binding.root.drive and volume_guid(path) != self.binding.volume:
+                continue
+            if any(path.is_relative_to(parent) for parent in identities):
+                continue
+            try:
+                path.lstat()
+            except FileNotFoundError:
+                continue  # Absence is checked again at every boundary.
+            if path.resolve(strict=True) != path or volume_guid(path) != self.binding.volume:
+                raise ValueError("private_root_changed")
+            with directory_lock(path, list_contents=True) as handle:
+                identity = handle_identity(handle)
+                if not identity or not identity[1] or identity[0] != self.binding.root_identity[0]:
+                    raise ValueError("private_root_changed")
+                identities[path] = identity
+        return identities
+
+    def prepare_historical(self):
+        with self.lock, filesystem_errors():
+            self.historical = True
+            self.policy_generation = self.scope.private_roots.generation
+            self.private = self._private_binding()
+            for path in self.private:
+                self.private_watches.append(_Signal(path, 0x03))
+            if self.check()["visibility"] == "unverified":
+                raise ValueError("snapshot_visibility_unavailable")
+            return tuple(self.private)
+
+    def _policy_changed(self):
+        if (self.policy_generation != self.scope.private_roots.generation
+                or self.private != self._private_binding()):
+            return True
+        if not any(watch.poll() for watch in self.private_watches):
+            return False
+        if self.private_reader is None or self.private_reader.status()["state"] != "completed":
+            # Leave the signal latched. The product DLL refuses all tree reads
+            # in this state, and begin() checks again after completion.
+            return False
+        # FindNext can immediately replay an event that predates the new
+        # proof (e.g. CREATE + RENAME during atomic settings replacement).
+        # Overlap the two watches. Verify the complete root after the new
+        # watch is armed. Only changes during this proof require another pass.
+        for _ in range(_MAX_PAGES):
+            for index, path in enumerate(self.private):
+                previous = self.private_watches[index]
+                if previous.poll():
+                    self.private_watches[index] = _Signal(path, 0x03)
+                    previous.close()
+                    try:
+                        self.private_reader.verify_private(path)
+                    except OSError as exc:
+                        self._revoke("private_alias" if getattr(exc, "winerror", None) == 1260
+                                     else "private_verification_failed")
+                        return True
+            if (self.policy_generation != self.scope.private_roots.generation
+                    or self.private != self._private_binding()):
+                return True
+            if not any(watch.poll() for watch in self.private_watches):
+                return False
+        return True
 
     def _stale(self):
         if self.fresh:
@@ -379,7 +455,48 @@ class SnapshotVisibility:
             # A known parent is removed together with late native batches.
             self._hide(parent)
 
+    def _historical_changes(self):
+        # A notification is a hint, never proof that a row is accessible.
+        # Names are rechecked against the original chain at every publication.
+        if self.security.poll():
+            self.change_generation += 1  # Also reject a second change on a stale page.
+            self._stale()
+            for _ in range(_MAX_PAGES):
+                self.security.rearm()
+                if not self.security.poll():
+                    break
+        if self.attributes.poll() or self.data.poll():
+            self._stale()
+        for action, name in self.names.poll():
+            if action not in (1, 2, 3, 4, 5):
+                raise ValueError("snapshot_invalid_notice")
+            relative = _relative(name)
+            path = self.binding.root.joinpath(*relative.split("\\"))
+            self._stale()
+            if action in (1, 3, 5) and not any(path.is_relative_to(p) for p in self.private):
+                # FileScope checks every parent for reparse points, exact
+                # spelling and markers, including notifications in 8.3 form.
+                parent = relative.rpartition("\\")[0] or "."
+                with _pin(self.scope, _join(self.directory, parent), self.token, directory=True):
+                    if action in (1, 5):
+                        try:
+                            mode = path.lstat().st_mode
+                        except FileNotFoundError:
+                            continue
+                        if stat.S_ISDIR(mode):
+                            # Empty additions cannot contain a profile. Check the
+                            # pinned name, never follow a link or walk a new tree.
+                            with _listing(self.scope, _join(self.directory, relative), self.token) as (folder, _):
+                                with os.scandir(folder) as entries:
+                                    if next(entries, None) is None:
+                                        continue
+                            self._revoke("namespace_changed")
+                            return
+
     def _poll(self):
+        if self.historical:
+            self._historical_changes()
+            return
         if self.security.poll():
             self._revoke("security_changed")
             return
@@ -428,10 +545,12 @@ class SnapshotVisibility:
                             if self.visibility != "unverified":
                                 if self.binding != _capture_binding(self.scope, self.token, self.directory, self.authorize):
                                     self._revoke("binding_changed")
-                                elif self.security.poll():
+                                elif self.historical and self._policy_changed():
+                                    self._revoke("private_roots_changed")
+                                elif not self.historical and self.security.poll():
                                     self._revoke("security_changed")
                                 if self.visibility != "unverified":
-                                    self.pending = self.names.pending()
+                                    self.pending = self.names.pending() or (self.historical and self.security.poll())
                 except (OSError, ValueError, TypeError, RuntimeError):
                     self._revoke("evidence_unavailable")
             return dict(fresh=self.fresh, visibility="unverified" if self.pending else self.visibility,
@@ -459,8 +578,8 @@ class SnapshotVisibility:
     def revalidate_rows(self, page, prefix="."):
         """Return only currently accessible names; owner must still call end().
 
-        A rejected row changes native aggregates, invalidating the publication
-        ticket. The owner retries its bounded page once; never reuse old totals.
+        With the legacy reader, hiding a rejected row changes aggregates.
+        Historical pages filter names without mutating the Store.
         """
         prefix = _relative(prefix)
         if not isinstance(page, dict):
@@ -471,6 +590,26 @@ class SnapshotVisibility:
         with self.lock:
             if self.check()["visibility"] == "unverified":
                 return dict(items=[], total=None, next_offset=None, revision=None)
+            if self.historical:
+                visible = []
+                for row in rows:
+                    try:
+                        self.verify_node(row["node_id"])
+                    except OSError as exc:
+                        if getattr(exc, "winerror", None) == 1260:
+                            self._revoke("profile_changed")
+                            break
+                        self._stale()
+                        self.visibility = "partial"
+                        self.reason = "row_access_changed"
+                    else:
+                        visible.append(dict(row))
+                if self.check()["visibility"] == "unverified":
+                    return dict(items=[], total=None, next_offset=None, revision=None)
+                result = dict(page, items=visible)
+                if len(visible) != len(rows):
+                    result.update(total=None, next_offset=None)
+                return result
             visible, checked = [], set()
             for row in rows:
                 if not isinstance(row, dict):
@@ -519,6 +658,8 @@ class SnapshotVisibility:
             return result
 
     def _close_watches(self):
+        while self.private_watches:
+            self.private_watches.pop().close()
         for name in ("security", "attributes", "names", "data"):
             watch = getattr(self, name)
             setattr(self, name, None)

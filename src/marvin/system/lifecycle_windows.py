@@ -12,6 +12,7 @@ import subprocess
 
 import psutil
 
+from marvin.core.ordinary import create_process, ordinary_access
 from . import lifecycle_msi as msi
 from .collect import collect
 from .file_scope import directories, directory_lock, filesystem_errors
@@ -203,6 +204,7 @@ def process_row(handle, pid, hwnd, roots, protected, memory=None):
     )
 
 
+@ordinary_access()
 def processes(roots):
     import win32api
     import pywintypes
@@ -233,6 +235,7 @@ def processes(roots):
     )
 
 
+@ordinary_access()
 def installed(batches):
     rows, limits = [], []
     for path in launch_catalog():
@@ -315,6 +318,7 @@ def process_target(step, roots, terminate=False):
         yield handle
 
 
+@ordinary_access()
 def verify(step, roots):
     if sys.platform != "win32":
         raise ValueError("unsupported")
@@ -345,7 +349,7 @@ def apply(step, roots, authorize):
             if row.step("launch") != step:
                 raise ValueError("stale_target")
             authorize()
-            proc, thread, _, _ = win32process.CreateProcess(
+            proc, thread, _, _ = create_process(
                 row.executable,
                 subprocess.list2cmdline([row.executable]),
                 None,
@@ -364,7 +368,7 @@ def apply(step, roots, authorize):
                     raise ValueError("needs_review")
         return "applied"
 
-    with process_target(step, roots, terminate=step.method == "terminate") as proc:
+    with ordinary_access(), process_target(step, roots, terminate=step.method == "terminate") as proc:
         authorize()
         if win32event.WaitForSingleObject(proc, 0) != 258:
             raise ValueError("stale_target")

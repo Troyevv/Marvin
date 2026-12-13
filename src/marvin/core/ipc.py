@@ -71,7 +71,7 @@ class RetryComponent(Model):
 
 class UpdateAction(RetryComponent):
     op: Literal["update_action"]
-    action: Literal["check", "channel", "later", "notified", "install", "restart", "cancel", "autostart", "history", "news_page", "news_seen"]
+    action: Literal["check", "channel", "later", "notified", "install", "restart", "cancel", "autostart", "admin", "history", "news_page", "news_seen"]
     value: Annotated[str, Field(max_length=192)] = ""
 
 

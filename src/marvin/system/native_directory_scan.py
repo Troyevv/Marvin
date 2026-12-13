@@ -40,7 +40,8 @@ class ScanPage:
     live_size_reads: int = 0
 
 
-def require_ordinary_token():
+def require_ordinary_token(*, local_snapshot=False):
+    """Only the local protected NTFS reader may use a high-integrity admin."""
     if os.name != "nt":
         return
     import pywintypes
@@ -61,7 +62,10 @@ def require_ordinary_token():
         try:
             sid, _ = security.GetTokenInformation(token, security.TokenIntegrityLevel)
             rid = sid.GetSubAuthority(sid.GetSubAuthorityCount() - 1)
-            if security.GetTokenInformation(token, security.TokenElevation) or rid >= 0x3000:
+            elevated = security.GetTokenInformation(token, security.TokenElevation)
+            if local_snapshot and elevated and rid == 0x3000 and c.windll.shell32.IsUserAnAdmin():
+                return
+            if elevated or rid >= 0x3000:
                 raise PermissionError("ordinary_token_required")
         finally:
             token.Close()

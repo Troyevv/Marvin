@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstring>
 #include <limits>
+#include <list>
 #include <memory_resource>
 #include <new>
 #include <string>
@@ -45,11 +46,15 @@ public:
     std::size_t size() const { return size_; }
     T& operator[](std::size_t i) { return blocks_[i / Block][i % Block]; }
     const T& operator[](std::size_t i) const { return blocks_[i / Block][i % Block]; }
+    void truncate(std::size_t size) noexcept { size_ = size; } // trivially destructible records
     void append(const T& value) { new (&(*this)[size_++]) T(value); }
 };
 struct Identity { U64 low{}, high{}; };
 inline bool operator==(Identity a, Identity b) { return a.low == b.low && a.high == b.high; }
 struct Rank { Index left{none}, right{none}, parent{none}, count{1}; };
+// Only the representative records disagreement among currently visible names.
+// Allocation disagreement dominates logical disagreement for the unique total.
+enum class LinkConflict : unsigned char { none, logical, allocation };
 struct Node {
     Identity identity;
     U64 name_offset{}, name_hash{}, logical{}, allocated{};
@@ -59,9 +64,12 @@ struct Node {
     // directories. next_pending stores the identity's visible-name count for
     // its representative file. This keeps directory-only costs off every file.
     Index parent{none}, name_length{}, flags{}, category{};
-    Index children{none}, next_pending{none}, open_children{}, unknown_allocations{};
+    Index children{none}, next_pending{none};
+    union { Index open_children{}; Index next_alias; }; // directories / historical files
+    Index unknown_allocations{};
     Index error{};
     bool enumeration_done{}, subtree_done{}, enqueued{};
+    LinkConflict link_conflict{};
     Rank rank[2]; // sibling ranking and global file/directory ranking
 };
 struct Entry {
@@ -75,7 +83,20 @@ struct Delta { U64 logical{}, allocated{}, files{}, directories{}, unknown{}; Ca
 struct Coverage { U64 policy{}, reparse{}, denied_files{}, denied_directories{}, changed{}, errors{}; };
 struct Filter { std::u16string_view name; U64 min_bytes{}; Index flags{}; };
 
+enum class Reader { current, lifo, blocks, blocks_fifo };
+constexpr bool historical(Reader r) { return r == Reader::blocks || r == Reader::blocks_fifo; }
+
+// One unindexed directory per active cursor. Views point into the same
+// non-moving list element. Only touch this list under the Store owner lock.
+struct PendingBlock {
+    Entry rows[128];
+    char16_t names[4096];
+    Index count{}, units{};
+};
+using Pending = std::pmr::list<PendingBlock>;
+
 class Store {
+    Reader reader_;
     Budget budget_;
     Blocks<Node, 2048> nodes_;
     Blocks<char16_t, 32768> names_;
@@ -90,9 +111,15 @@ class Store {
     bool name_equal(Index node, Index parent, std::u16string_view name) const;
     void prepare_table(std::pmr::vector<Index>& table, std::size_t count, bool identity);
     Index find_name(Index parent, std::u16string_view name, U64 hash) const;
-    Index find_identity(Identity identity) const;
+    std::size_t identity_slot(Identity identity) const;
     void index_name(Index node);
     void index_identity(Index node);
+    bool insert(Index parent, const Entry& entry, Delta& delta, Index* deferred_changes);
+    void account(Index id, Index same, Delta& delta) noexcept;
+    void rollback_tail(std::size_t first) noexcept;
+    void mark_partial(Index id) noexcept;
+    void unlink_alias(Index id) noexcept;
+    void reconcile_link(Index first, Index alias);
     bool before(Index a, Index b) const;
     Index rank_count(Index id, unsigned which) const;
     void rank_update(Index id, unsigned which);
@@ -109,9 +136,17 @@ class Store {
     bool matches(Index node, const Filter& filter) const;
     void hide_tree(Index node);
 public:
-    Store(Identity root, U64 memory_limit, U64 reserve);
+    Store(Identity root, U64 memory_limit, U64 reserve, Reader reader = Reader::current);
+#ifdef MARVIN_STORE_FAULTS
+    Index fail_rank_after{};
+#endif
+    Pending pending() { return Pending(&budget_); }
+    void stage(Pending& pending, const Entry& entry);
+    void commit_block(Index parent, Pending& pending);
     const Node& node(Index id) const;
     bool visible(Index id) const;
+    // Read-only membership proof for private namespace changes after READY.
+    Index find_identity(Identity identity) const;
     Index claim();
     void requeue(Index node);
     // Caller ingests one producer page and calls apply() once, including after
@@ -124,7 +159,7 @@ public:
     U64 directories_pending() const { return status_.directories - status_.directories_done; }
     U64 revision() const { return status_.revision; }
     U64 files() const { return status_.files; }
-    void fill(MarvinSnapshotStatus& status) const;
+    void fill(MarvinSnapshotStatus& status, bool include_tree = true) const;
     std::uint32_t query(Index kind, U64 parent, U64 revision, U64 offset, Index limit,
                         void* destination, Index capacity, Index* length, const Filter& filter = {}) const;
     std::uint32_t view(Index kind, U64 parent, U64 revision, U64 offset, Index limit,

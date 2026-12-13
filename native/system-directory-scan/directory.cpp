@@ -1,5 +1,7 @@
 #include "directory.h"
 #include <algorithm>
+#include <aclapi.h>
+#include <deque>
 #include <array>
 #include <chrono>
 #include <cstddef>
@@ -67,10 +69,10 @@ bool normalized(HANDLE handle, const std::wstring& dos) {
     return value.size() == dos.size() + 4 && value.compare(0, 4, L"\\\\?\\") == 0 &&
            value.substr(5) == dos.substr(1) && equal_ci(value.substr(4, 1), dos.substr(0, 1));
 }
-Opened open_entry(const Grant& grant, const std::wstring& dos, Id expected, bool directory) {
+Opened open_entry(const Grant& grant, const std::wstring& dos, Id expected, bool directory, bool descriptor = false) {
     if (denied(grant, dos) || dos.size() > 32000) throw Error{ERROR_ACCESS_DENIED};
     const auto path = physical(grant, dos);
-    Handle h(CreateFileW(path.c_str(), directory ? list_access : FILE_READ_ATTRIBUTES, shares, nullptr, OPEN_EXISTING, pin_flags, nullptr));
+    Handle h(CreateFileW(path.c_str(), (directory ? list_access : FILE_READ_ATTRIBUTES) | (descriptor ? READ_CONTROL : 0), shares, nullptr, OPEN_EXISTING, pin_flags, nullptr));
     if (!h) throw Error{GetLastError()};
     BY_HANDLE_FILE_INFORMATION attr{};
     FILE_ID_INFO info{};
@@ -82,17 +84,19 @@ Opened open_entry(const Grant& grant, const std::wstring& dos, Id expected, bool
         !normalized(h.get(), dos) || GetFileType(h.get()) != FILE_TYPE_DISK ||
         (attr.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) || bool(attr.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != directory)
         throw Error{ERROR_FILE_INVALID};
-    if (directory && profile(path)) throw Error{ERROR_ACCESS_DISABLED_BY_POLICY};
+    if (directory && !grant.exclusions_only && profile(path)) throw Error{ERROR_ACCESS_DISABLED_BY_POLICY};
     return {std::move(h), id, attr};
 }
 struct Part { size_t end; Id id; };
 class Chain {
     const Grant& g;
     const U64 job;
+    const bool historical;
     std::vector<Part> parts;
 public:
     std::wstring path;
-    Chain(const Grant& grant, const Task& task) : g(grant), job(task.job),
+    Chain(const Grant& grant, const Task& task, const std::vector<Id>* expected = nullptr)
+        : g(grant), job(task.job), historical(expected != nullptr),
         path(task.relative == L"." ? grant.root : join(grant.root, task.relative)) {
         if (path.size() > 32000 || !dos_drive(path)) throw Error{ERROR_INVALID_NAME};
         size_t end = 3;
@@ -106,8 +110,18 @@ public:
         }
         if (!(parts.back().id == Id{}) && !(parts.back().id == task.id)) throw Error{ERROR_FILE_INVALID};
         parts.back().id = task.id;
+        if (expected) {
+            if (expected->empty() || expected->size() > parts.size() ||
+                parts[parts.size() - expected->size()].end != g.root.size() ||
+                !(expected->back() == g.root_id) || !(expected->front() == task.id))
+                throw Error{ERROR_INVALID_DATA};
+            for (size_t i = 0; i < expected->size(); ++i) {
+                if ((*expected)[i] == Id{}) throw Error{ERROR_INVALID_DATA};
+                parts[parts.size() - 1 - i].id = (*expected)[i];
+            }
+        }
     }
-    std::vector<std::shared_ptr<Opened>> pin(Ancestors* cache, Work& work) {
+    std::vector<std::shared_ptr<Opened>> pin(Ancestors* cache, Work& work, const Check& check = {}, bool descriptor = false) {
         std::vector<std::shared_ptr<Opened>> result;
         result.reserve(parts.size());
         if (cache) {
@@ -134,6 +148,7 @@ public:
             }
         }
         for (size_t i = 0; i < parts.size(); ++i) {
+            if (check) check();
             auto& part = parts[i];
             auto name = path.substr(0, part.end);
             bool reusable = cache && i + 1 < parts.size() && i < 32;
@@ -150,7 +165,12 @@ public:
             }
             if (!held) {
                 Measure measure{cache ? work.pin : work.acl};
-                held = std::make_shared<Opened>(open_entry(g, name, part.id, true));
+                try {
+                    held = std::make_shared<Opened>(open_entry(g, name, part.id, true, descriptor));
+                } catch (Error& error) {
+                    if (historical && part.end <= g.root.size()) error.scope_lost = true;
+                    throw;
+                }
                 if (reusable) cache->prefix.push_back({name, held});
             }
             part.id = held->id;
@@ -214,7 +234,7 @@ std::vector<Name> names(const Grant& g, const std::wstring& parent, const unsign
     constexpr size_t prefix = offsetof(FILE_ID_EXTD_DIR_INFO, FileName);
     static_assert(prefix == 88);
     for (size_t at = 0;;) {
-        if (size - at < prefix) throw Error{ERROR_INVALID_DATA};
+        if (size - at < prefix || reinterpret_cast<std::uintptr_t>(raw + at) % 8) throw Error{ERROR_INVALID_DATA};
         const auto* row = reinterpret_cast<const FILE_ID_EXTD_DIR_INFO*>(raw + at);
         DWORD length = row->FileNameLength, next = row->NextEntryOffset;
         if (!length || length > 510 || length % 2 || length > size - at - prefix ||
@@ -225,7 +245,8 @@ std::vector<Name> names(const Grant& g, const std::wstring& parent, const unsign
             // Kernel navigation entries are not excluded user objects.
         } else if (row->FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) {
             if (coverage) ++coverage->reparse;
-        } else if (!allowed_name(name, g.metadata_read) || denied(g, join(parent, name))) {
+        } else if (!allowed_name(name, g.metadata_read) ||
+                   (!g.deny.empty() && denied(g, join(parent, name)))) {
             if (coverage) ++coverage->policy;
         } else {
             Id id{};
@@ -262,6 +283,165 @@ void validate(Grant& g) {
     // Snapshot support follows the ordinary provider's real FileIdInfo and
     // FileIdExtdDirectoryInfo capabilities, never its filesystem label. Their
     // errors remain explicit; an unsupported identity gets no fabricated ID.
+}
+
+void enumerate_blocks(const Grant& g, const Task& task, const std::vector<Id>& expected,
+                      const Check& check, const EntriesOutput& output) {
+    Chain chain(g, task, &expected);
+    DirectoryBatch batch;
+    // Keep the entire chain pinned for this cursor. No cross-task lease
+    // until reuse has been measured independently.
+    auto pins = chain.pin(nullptr, batch.work, check);
+    batch.work.pin = batch.work.acl;
+    batch.work.acl = 0;
+    alignas(FILE_ID_EXTD_DIR_INFO) std::array<unsigned char, 64 * 1024> raw;
+    auto mode = FileIdExtdDirectoryRestartInfo;
+    Coverage coverage{};
+    for (;;) {
+        check();
+        {
+            Measure timer{batch.work.page};
+            // ByHandleEx supplies no byte count. Never parse stale tail data.
+            raw.fill(0);
+            if (!GetFileInformationByHandleEx(pins.back()->handle.get(), mode, raw.data(), DWORD(raw.size()))) {
+                const auto code = GetLastError();
+                if (code == ERROR_NO_MORE_FILES || code == ERROR_HANDLE_EOF) break;
+                throw Error{code};
+            }
+            mode = FileIdExtdDirectoryInfo;
+            check();
+            auto rows = names(g, chain.path, raw.data(), raw.size(), &coverage);
+            batch.entries.reserve(rows.size());
+            for (auto& row : rows) {
+                if (chain.path.size() + (chain.path.back() != L'\\') + row.value.size() > 32000) {
+                    ++coverage.policy;
+                    continue;
+                }
+                if (!row.directory && (row.size < 0 || row.allocated < 0)) throw Error{ERROR_INVALID_DATA};
+                const auto modified = unix_ns(row.modified), created = unix_ns(row.created);
+                const unsigned flags = unsigned(row.directory) | (modified ? 2u : 0u) | (created ? 4u : 0u);
+                // FILE_ID_EXTD_DIR_INFO does not attest link count. Zero
+                // means unknown and must never qualify a cleanup candidate.
+                batch.entries.push_back({std::move(row.value), row.id, row.directory ? 0 : row.size,
+                    row.directory ? -1 : row.allocated, modified.value_or(0), created.value_or(0), flags, 0});
+                if (!row.directory) ++batch.work.page_facts;
+            }
+        }
+        check();
+        output(std::move(batch));
+        batch = {};
+    }
+    check();
+    auto verified = chain.pin(nullptr, batch.work, check);
+    check();
+    batch.done = true;
+    batch.coverage = coverage;
+    output(std::move(batch));
+}
+
+// FILE_READ_ATTRIBUTES may be satisfied by directory traversal even when
+// the object's DACL denies it. Check the descriptor of the very same handle.
+static bool explicit_denial(PSECURITY_DESCRIPTOR sd, HANDLE token, DWORD desired, GENERIC_MAPPING& mapping) {
+    // Windows may grant READ_CONTROL implicitly to the owner, even when
+    // a deny ACE names this user. Disclosure also respects that explicit veto.
+    BOOL present = FALSE, defaulted = FALSE;
+    PACL acl = nullptr;
+    if (!GetSecurityDescriptorDacl(sd, &present, &acl, &defaulted)) return true;
+    if (!present || !acl) return false;
+    for (DWORD i = 0; i < acl->AceCount; ++i) {
+        void* raw = nullptr;
+        if (!GetAce(acl, i, &raw)) return true;
+        const auto* header = static_cast<ACE_HEADER*>(raw);
+        if (header->AceFlags & INHERIT_ONLY_ACE) continue;
+        if (header->AceType != ACCESS_DENIED_ACE_TYPE) continue;
+        auto* ace = static_cast<ACCESS_DENIED_ACE*>(raw);
+        DWORD mask = ace->Mask;
+        MapGenericMask(&mask, &mapping);
+        if (!(mask & desired)) continue;
+        alignas(TOKEN_USER) unsigned char user[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE]{};
+        DWORD bytes = 0;
+        BOOL member = FALSE;
+        if (!GetTokenInformation(token, TokenUser, user, sizeof(user), &bytes) ||
+            EqualSid(reinterpret_cast<TOKEN_USER*>(user)->User.Sid, &ace->SidStart) ||
+            !CheckTokenMembership(token, &ace->SidStart, &member) || member) return true;
+    }
+    return false;
+}
+
+static void access_allowed(HANDLE object, HANDLE token, DWORD desired) {
+    PSECURITY_DESCRIPTOR sd = nullptr;
+    const DWORD error = GetSecurityInfo(object, SE_FILE_OBJECT,
+        OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+        nullptr, nullptr, nullptr, nullptr, &sd);
+    if (error != ERROR_SUCCESS) throw Error{error};
+    GENERIC_MAPPING mapping{FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_GENERIC_EXECUTE, FILE_ALL_ACCESS};
+    alignas(PRIVILEGE_SET) unsigned char privileges[1024]{};
+    DWORD bytes = sizeof(privileges), granted = 0;
+    BOOL allowed = FALSE;
+    const BOOL ok = AccessCheck(sd, token, desired, &mapping,
+        reinterpret_cast<PRIVILEGE_SET*>(privileges), &bytes, &granted, &allowed);
+    const bool denied = !ok || !allowed || (granted & desired) != desired ||
+                        explicit_denial(sd, token, desired, mapping);
+    LocalFree(sd);
+    if (denied) throw Error{ERROR_ACCESS_DENIED};
+}
+
+void verify_observation(const Grant& g, const Task& parent, const std::vector<Id>& expected,
+                        const std::wstring& leaf, Id identity) {
+    HANDLE value = nullptr;
+    checked(OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, TRUE, &value) != FALSE);
+    Handle token(value);
+    Work work{};
+    Chain chain(g, parent, &expected);
+    auto pins = chain.pin(nullptr, work, {}, true);
+    for (const auto& pin : pins) access_allowed(pin->handle.get(), token.get(), list_access | READ_CONTROL);
+    if (!leaf.empty()) {
+        auto file = open_entry(g, join(chain.path, leaf), identity, false, true);
+        access_allowed(file.handle.get(), token.get(), FILE_READ_ATTRIBUTES | READ_CONTROL);
+    }
+}
+
+bool single_link(const Grant& g, const std::wstring& path, Id identity) {
+    try { return open_entry(g, path, identity, false).info.nNumberOfLinks == 1; }
+    catch (const Error&) { return false; }
+}
+
+void private_files(const Grant& grant, const Check& check, const std::function<void(Id)>& deny) {
+    // Use the same block parser and ordinary token. No contents, file opens,
+    // names in the result or second tree. A missing branch fails the entire proof.
+    Grant policy = grant;
+    policy.deny.clear();
+    policy.exclusions_only = true;
+    struct Branch { std::wstring path; Id id; };
+    std::deque<Branch> todo;
+    size_t charged = 0;
+    auto push = [&](std::wstring path, Id id) {
+        charged += sizeof(Branch) + 64 + path.capacity() * sizeof(wchar_t);
+        if (charged > 2 * 1024 * 1024) throw std::bad_alloc{};
+        todo.push_back({std::move(path), id});
+    };
+    for (const auto& path : grant.deny) {
+        check();
+        if (!dos_drive(path) || !equal_ci(path.substr(0, 3), grant.root.substr(0, 3)))
+            throw Error{ERROR_INVALID_DATA};
+        auto root = open_entry(policy, path, {}, true);
+        push(path, root.id);
+        while (!todo.empty()) {
+            check();
+            auto branch = std::move(todo.back());
+            todo.pop_back();
+            charged -= sizeof(Branch) + 64 + branch.path.capacity() * sizeof(wchar_t);
+            policy.root = std::move(branch.path);
+            policy.root_id = branch.id;
+            enumerate_blocks(policy, Task{0, L".", branch.id}, {branch.id}, check, [&](DirectoryBatch&& batch) {
+                if (batch.coverage.policy) throw Error{ERROR_INVALID_DATA};
+                for (const auto& entry : batch.entries) {
+                    if (entry.flags & 1) push(join(policy.root, entry.name), entry.id);
+                    else deny(entry.id);
+                }
+            });
+        }
+    }
 }
 
 static void enumerate_impl(const Grant& g, const Task& task, Ancestors& cache, const Check& check,

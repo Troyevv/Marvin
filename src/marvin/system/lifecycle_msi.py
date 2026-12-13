@@ -5,6 +5,7 @@ from ctypes import wintypes
 from pathlib import Path
 import re
 import subprocess
+from marvin.core.ordinary import OrdinaryChild, elevated
 from .lifecycle_inventory import target
 from .file_scope import file_info
 
@@ -157,16 +158,12 @@ def start_uninstall(product, authorize):
     exe = str(system / "msiexec.exe")
     authorize()
     try:
+        argv = [exe, "/x", product, "/quiet", "/norestart", "REBOOT=ReallySuppress",
+                "MSIRESTARTMANAGERCONTROL=DisableShutdown"]
+        if elevated():
+            return OrdinaryChild(argv, None, system)
         return subprocess.Popen(
-            [
-                exe,
-                "/x",
-                product,
-                "/quiet",
-                "/norestart",
-                "REBOOT=ReallySuppress",
-                "MSIRESTARTMANAGERCONTROL=DisableShutdown",
-            ],
+            argv,
             executable=exe,
             cwd=system,
             stdin=subprocess.DEVNULL,
@@ -174,7 +171,7 @@ def start_uninstall(product, authorize):
         )
     except OSError as exc:
         raise ValueError(
-            "cancelled" if exc.winerror == 1223 else "permission_denied"
+            "cancelled" if getattr(exc, "winerror", None) == 1223 else "permission_denied"
         ) from exc
 
 
@@ -189,6 +186,9 @@ def uninstall(step, authorize):
     except subprocess.TimeoutExpired as exc:
         # Windows Installer can still be servicing the transaction.
         raise ValueError("verification_timeout") from exc
+    finally:
+        if isinstance(proc, OrdinaryChild):
+            proc.close()
     try:
         absent = property_value(step.identity, USER_UNMANAGED, "State") is None
         entry = arp_present(step.identity)

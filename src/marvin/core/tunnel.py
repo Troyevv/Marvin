@@ -8,7 +8,6 @@ import re
 import secrets
 import socket
 import subprocess
-import tempfile
 import threading
 import time
 from pathlib import Path
@@ -17,7 +16,7 @@ from uuid import uuid4
 
 from .config import Route, read_key
 from .models import now
-from .tunnel_client import SOCKS_TESTED, check_cancelled, cli, digest, resolve
+from .tunnel_client import SOCKS_TESTED, check_cancelled, cli, digest, resolve, client_workspace
 
 # Windows process creation flags from processthreadsapi.h.
 CREATE_SUSPENDED = 0x00000004
@@ -55,7 +54,7 @@ def init_client_profile(binary, settings, port, profile):
     # so a changed MCP port or tunnel ID cannot reuse stale EDGPT settings.
     directory = profile / "tunnel-profiles"
     directory.mkdir(exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=directory) as staging:
+    with client_workspace(dir=directory) as staging:
         env = client_environment()
         env["TUNNEL_CLIENT_PROFILE_DIR"] = staging
         code, _ = cli(
@@ -116,7 +115,8 @@ class WindowsChild:
         win32job.SetInformationJobObject(
             self.job, win32job.JobObjectExtendedLimitInformation, info
         )
-        process, thread, self.pid, _ = win32process.CreateProcess(
+        from .ordinary import create_process
+        process, thread, self.pid, _ = create_process(
             args[0],
             subprocess.list2cmdline(args),
             None,
@@ -245,7 +245,7 @@ def terminate(child):
 def verify_socks(binary, settings, directory, profile, cancel):
     # HTTPS_PROXY is an environment capability, absent from the CLI flag list.
     # Observe a greeting on loopback before giving this executable the actual key.
-    with socket.socket() as listener, tempfile.TemporaryDirectory(dir=profile) as tmp:
+    with socket.socket() as listener, client_workspace(dir=profile) as tmp:
         listener.bind(("127.0.0.1", 0))
         listener.listen()
         listener.settimeout(0.25)

@@ -296,7 +296,19 @@ class ServiceFixture:
         from marvin.system.file_service import Files
         from marvin.system.native_directory_scan import require_ordinary_token
 
-        require_ordinary_token()
+        if os.getenv("MARVIN_QA_ELEVATED") == "1":
+            import ctypes
+            if not ctypes.windll.shell32.IsUserAnAdmin():
+                raise AssertionError("Expected an elevated Windows runner")
+            require_ordinary_token(local_snapshot=True)
+            try:
+                require_ordinary_token()
+            except PermissionError:
+                pass
+            else:
+                raise AssertionError("Legacy and remote scans must remain ordinary")
+        else:
+            require_ordinary_token()
         self.stores = {name: Store(profile, name) for name in ("core", "system")}
         self.access = LocalAccess()
         self.access.configure({"jobs", "system_file_metadata", "system_file_analysis"})
@@ -339,6 +351,175 @@ class ServiceFixture:
 
 @unittest.skipUnless(os.name == "nt" and os.getenv("MARVIN_TEST_NTFS_ROOT"), "Disposable ordinary NTFS integration")
 class ScanCost(unittest.IsolatedAsyncioTestCase):
+    async def test_console_and_file_provider_keep_ordinary_authority(self):
+        import ctypes
+        import sys
+        from marvin.core import ordinary
+        from marvin.core.tunnel_client import cli, client_workspace
+
+        high = os.getenv("MARVIN_QA_ELEVATED") == "1"
+        self.assertEqual(ordinary.elevated(), high)
+        with self.assertRaisesRegex(ValueError, "test"):
+            with ordinary.ordinary_access():
+                self.assertFalse(ctypes.windll.shell32.IsUserAnAdmin())
+                raise ValueError("test")
+        self.assertEqual(bool(ctypes.windll.shell32.IsUserAnAdmin()), high)
+        program = ("import ctypes,win32api,win32security as s,os,pathlib;"
+                   "pathlib.Path(os.environ['TUNNEL_CLIENT_PROFILE_DIR'],'proof').touch();"
+                   "t=s.OpenProcessToken(win32api.GetCurrentProcess(),8);"
+                   "sid=s.GetTokenInformation(t,s.TokenIntegrityLevel)[0];"
+                   "print(ctypes.windll.shell32.IsUserAnAdmin(),sid.GetSubAuthority(sid.GetSubAuthorityCount()-1))")
+        with client_workspace(dir=os.environ["MARVIN_TEST_NTFS_ROOT"]) as tmp:
+            env = dict(os.environ, TUNNEL_CLIENT_PROFILE_DIR=tmp)
+            code, data = await asyncio.to_thread(cli, sys.executable, ["-I", "-c", program], env)
+            self.assertTrue((Path(tmp) / "proof").is_file(), data[:160])
+        self.assertEqual(code, 0, data[:160])
+        admin, level = map(int, data.split())
+        self.assertEqual(admin, 0)
+        self.assertLessEqual(level, 0x2000)
+        print("ORDINARY_CHILD " + json.dumps(dict(parent_admin=high, child_admin=admin, integrity=level)), flush=True)
+
+    async def test_block_publication_private_ids_live_access_and_revocation(self):
+        from native_snapshot_windows import denied
+        from marvin.mcp.gateway import Gateway
+        from marvin.system import file_tools
+
+        base = Path(self.enterContext(tempfile.TemporaryDirectory(dir=os.environ["MARVIN_TEST_NTFS_ROOT"])))
+        root, outside = base / "approved", base / "private"
+        inside = root / "protected"
+        inside.mkdir(parents=True)
+        outside.mkdir()
+        for folder in (inside, outside):
+            secret = folder / "source.txt"
+            secret.write_bytes(b"private" * 4096)
+            os.link(secret, root / (folder.name + "-alias.txt"))
+        ordinary = root / "first.txt"
+        ordinary.write_bytes(b"one")
+        os.link(ordinary, root / "second.txt")
+        (root / "public.txt").write_bytes(b"two")
+        fixture = ServiceFixture(root, Path(self.enterContext(tempfile.TemporaryDirectory())))
+        self.addAsyncCleanup(fixture.close)
+        policy = fixture.files.scope.private_roots
+        policy.add(inside)
+        policy.add(outside)
+        if os.getenv("MARVIN_QA_ELEVATED") == "1":
+            with self.assertRaisesRegex(ValueError, "ordinary_token_required"):
+                await fixture.files.submit(".", "remote", fixture.token)
+        identifier = await fixture.start()
+        report = await fixture.complete(identifier)
+        analysis = fixture.files.analysis
+        snapshot = analysis.snapshots[report["snapshot_id"]]
+        self.assertTrue(snapshot.native.historical)
+        self.assertEqual({row["path"] for row in report["items"]}, {"first.txt", "second.txt", "public.txt"})
+        self.assertEqual(report["summary"]["logical_bytes"], 9)
+        self.assertEqual(report["summary"]["category_bytes"]["documents"], 9)
+        self.assertEqual(report["progress"]["files"], 3)
+        self.assertEqual(report["coverage"]["policy_excluded"], 3)
+        self.assertEqual(report["summary"]["allocated_unique_bytes"],
+                         sum(row["allocated_bytes"] for row in report["items"] if row["path"] != "first.txt"))
+        self.assertEqual((await fixture.report(identifier, kind="files", name_contains="alias"))["items"], [])
+        for mask in (0x80, 0x20000):
+            with self.subTest(mask=mask), denied(ordinary, mask) as evidence:
+                self.assertTrue(evidence["matches"])
+                filtered = await fixture.report(identifier, kind="files")
+                self.assertEqual([row["path"] for row in filtered["items"]], ["public.txt"])
+                self.assertIsNone(filtered["total_matches"])
+                self.assertIsNone(filtered["next_offset"])
+                self.assertEqual(filtered["summary"], report["summary"])
+        fixture.access.configure({"jobs", "system_file_metadata", "system_file_analysis", "operations", "system_file_changes"})
+        gateway = Gateway("analysis", probe=fixture.files.module.probe)
+        file_tools.register(gateway, fixture.files)
+        for method, arguments in [
+            ("system_get_file_analysis", dict(request_id=identifier)),
+            ("system_find_files", dict(scan_id=identifier)),
+            ("system_get_file_index", {}),
+            ("system_prepare_cleanup", dict(idempotency_key="a"*32, scan_id=identifier,
+                                             mode="all_scan_candidates", paths=[])),
+            ("system_prepare_cleanup", dict(idempotency_key="b"*32, scan_id=identifier,
+                                             mode="temporary", paths=["not-a-candidate.tmp"])),
+        ]:
+            reply = await gateway.call_tool(method, dict(arguments, scope_id=fixture.token))
+            self.assertEqual(reply.structuredContent["code"], "snapshot_visibility_unavailable", method)
+            self.assertNotIn("public.txt", reply.model_dump_json())
+            self.assertNotIn("logical_bytes", reply.model_dump_json())
+        # Ordinary atomic profile writes change names without contributing
+        # anything to this snapshot. A new protected alias is different.
+        (outside / "new.json").write_bytes(b"private")
+        os.replace(outside / "new.json", outside / "settings.json")
+        await asyncio.sleep(.1)
+        refreshed = await fixture.report(identifier)
+        self.assertEqual(refreshed["summary"], report["summary"],
+                         (refreshed["state"], refreshed.get("reason"), snapshot.guard.reason))
+        os.link(ordinary, outside / "late-link")
+        await asyncio.sleep(.1)
+        self.assertIsNone((await fixture.report(identifier))["summary"])
+        self.assertNotIn(snapshot.identifier, analysis.snapshots)
+        await asyncio.gather(*fixture.tasks)
+        identifier = await fixture.start(key="policy-replacement", force=True)
+        report = await fixture.complete(identifier)
+        snapshot = analysis.snapshots[report["snapshot_id"]]
+        self.assertEqual(report["summary"]["logical_bytes"], 3)
+        policy.discard(outside)
+        policy.add(outside)
+        revoked = await fixture.report(identifier)
+        self.assertIsNone(revoked["summary"])
+        self.assertEqual(revoked["items"], [])
+        self.assertNotIn(snapshot.identifier, analysis.snapshots)
+
+    async def test_marker_after_ready_closes_entire_generation(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory(dir=os.environ["MARVIN_TEST_NTFS_ROOT"])))
+        child = root / "folder"
+        child.mkdir()
+        (child / "core.sqlite").write_bytes(b"previous")
+        os.link(child / "core.sqlite", root / "alias")
+        fixture = ServiceFixture(root, Path(self.enterContext(tempfile.TemporaryDirectory())))
+        self.addAsyncCleanup(fixture.close)
+        identifier = await fixture.start()
+        report = await fixture.complete(identifier)
+        self.assertEqual(report["summary"]["file_count"], 2)
+        (child / "settings.json").write_bytes(b"{}")
+        await asyncio.sleep(.1)
+        revoked = await fixture.report(identifier)
+        self.assertIsNone(revoked["summary"])
+        self.assertFalse(revoked["items"])
+        self.assertFalse(fixture.files.analysis.snapshots)
+
+    def check_product_limits(self, fixture):
+        from marvin.system.native_file_snapshot import NativeFileSnapshot
+        from marvin.system.snapshot_visibility import SnapshotVisibility
+
+        process = psutil.Process()
+
+        def run(cancel):
+            with SnapshotVisibility(fixture.files.scope, fixture.token) as guard:
+                with NativeFileSnapshot(fixture.files.scope, fixture.token, workers=4,
+                                        protected_roots=guard.prepare_historical(),
+                                        memory_limit_bytes=(64 if cancel else 8) * 1024**2) as scan:
+                    if cancel:
+                        scan.cancel()
+                    deadline = time.monotonic() + 10
+                    status = scan.status()
+                    while status["state"] == "running" and time.monotonic() < deadline:
+                        time.sleep(.005)
+                        status = scan.status()
+                    self.assertEqual(status["state"], "cancelled" if cancel else "resource_limit")
+                    self.assertEqual(status["active_workers"], 0)
+                    self.assertEqual(status["files"], 0)
+                    self.assertLessEqual(status["memory_peak_bytes"], status["memory_limit_bytes"])
+                    with self.assertRaises(OSError):
+                        scan.view("files")
+                    return status["memory_peak_bytes"]
+
+        peak = run(False)
+        run(True)  # Warm the same close path before sampling handle counts.
+        before = process.num_handles()
+        for _ in range(12):
+            run(True)
+        after = process.num_handles()
+        self.assertLessEqual(after, before + 1)
+        print("FILE_ANALYSIS_LIMITS " + json.dumps(dict(peak_at_8mib=peak, cancellations=12,
+                                                       handles_before=before, handles_after=after)), flush=True)
+
     async def test_full_shared_snapshot_without_record_persistence(self):
         with tempfile.TemporaryDirectory(dir=os.environ["MARVIN_TEST_NTFS_ROOT"]) as tree, tempfile.TemporaryDirectory() as profile:
             root = Path(tree)
@@ -389,6 +570,9 @@ class ScanCost(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(scoped["snapshot_id"], report["snapshot_id"])
                 self.assertEqual(scoped["summary"]["file_count"], files // 4)
                 original = fixture.files.analysis.snapshots[report["snapshot_id"]].native.status()
+                self.assertTrue(fixture.files.analysis.snapshots[report["snapshot_id"]].native.historical)
+                self.assertEqual(original["page_facts"], files)
+                self.assertEqual(original["live_size_reads"], 0)
                 drilldown = []
                 observed = set()
                 pending = ["."]
@@ -414,12 +598,14 @@ class ScanCost(unittest.IsolatedAsyncioTestCase):
                 after = fixture.files.analysis.snapshots[report["snapshot_id"]].native.status()
                 self.assertEqual(after["reader_page_ns"], original["reader_page_ns"])
                 self.assertEqual(after["entries"], original["entries"])
+                self.assertEqual(len(fixture.files.analysis.snapshots), 1)
                 tables = fixture.stores["system"].run(lambda db: {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")})
                 self.assertFalse(tables & {"file_entries", "file_scans", "file_scan_progress", "nodes", "pending"})
                 self.assertFalse(Path(profile, "file-index.sqlite").exists())
                 measured = counters()
                 print("FILE_ANALYSIS_COST " + json.dumps(dict(
-                    permission_context="ordinary user", fixture="8192 files / 69 directories", shared_snapshot=True,
+                    permission_context="administrator" if os.getenv("MARVIN_QA_ELEVATED") == "1" else "ordinary user",
+                    fixture="8192 files / 69 directories", shared_snapshot=True,
                     first_useful_seconds=first, full_publication_seconds=complete,
                     traversal_seconds=report["timings"]["traversal_seconds"],
                     drilldown_median_ms=1000 * statistics.median(drilldown),
@@ -429,5 +615,13 @@ class ScanCost(unittest.IsolatedAsyncioTestCase):
                     scan_resource_delta={key: scan_resources[key] - value for key, value in before.items()},
                     query_resource_delta={key: measured[key] - value for key, value in scan_resources.items()},
                     physical_user_acceptance=False, io_definition="per-process IO, not device traffic")), flush=True)
+                await asyncio.gather(*fixture.tasks)
+                fixture.access.set_grant("system_file_metadata", False)
+                fixture.access.set_grant("system_file_metadata", True)
+                with self.assertRaisesRegex(ValueError, "permission_denied"):
+                    await fixture.report(identifier)
+                await asyncio.to_thread(fixture.files.analysis.expire)
+                self.assertFalse(fixture.files.analysis.snapshots)
+                await asyncio.to_thread(self.check_product_limits, fixture)
             finally:
                 await fixture.close()
