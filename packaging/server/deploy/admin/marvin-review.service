@@ -5,7 +5,8 @@ Wants=network-online.target
 
 [Service]
 Type=exec
-DynamicUser=yes
+User=marvin-review
+Group=marvin-review
 LoadCredential=review.json:/etc/marvin-server/review.json
 LoadCredential=review.key:/etc/marvin-server/review.key
 LoadCredential=review.crt:/etc/marvin-server/review.crt
