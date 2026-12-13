@@ -46,6 +46,198 @@ class Diagnostics(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(self.jobs.stop)
         self.addAsyncCleanup(self.system.stop)
 
+    async def test_sensor_contract_and_failure_reasons(self):
+        from marvin.system import sensor_client, sensor_package
+        from marvin.system.collect import collect
+
+        for version in (None, "2.1.0", "2.1.0.0", "2.2.0", "2.2.0.0"):
+            self.assertTrue(sensor_package.pawn_compatible(version))
+        for version in ("2.0.1.0", "2.0.1", "2.3.0", "unknown"):
+            with patch.object(sensor_package, "pawn_version", return_value=version), \
+                 patch.object(sensor_package.SensorPackage, "allowed", return_value=False):
+                package = self.system.sensor_package
+                self.assertFalse((await package.command("status"))["driverCompatible"])
+                with self.assertRaisesRegex(ValueError, "permission_denied"):
+                    await package.command("install")
+
+        stamp = datetime.now(UTC) - timedelta(seconds=2)
+        page = dict(protocol=1, pid=13, observed_at=stamp.isoformat(), rows=[])
+        def validate(**changes):
+            return sensor_client.validate_snapshot(json.dumps(page | changes).encode(), 13)
+        self.assertEqual(validate(), page)
+        self.assertIsNone(validate(pid=12))
+        for delta in (-10, 15):
+            self.assertIsNone(validate(observed_at=(stamp + timedelta(seconds=delta)).isoformat()))
+        with self.assertRaisesRegex(ValueError, "component_incompatible"):
+            validate(protocol=2)
+        with self.assertRaisesRegex(ValueError, "size_limit"):
+            validate(rows=[{}]*193)
+        with self.assertRaisesRegex(ValueError, "invalid_source_data"):
+            validate(observed_at=stamp.replace(tzinfo=None).isoformat())
+        for reason in ("component_missing", "component_incompatible", "access_denied",
+                       "driver_unavailable", "no_sensor", "timeout"):
+            with patch("marvin.system.collect.sys", SimpleNamespace(platform="win32")), \
+                 patch.object(sensor_client, "observe", return_value=page | dict(issue=reason)):
+                report, rows = await collect(SOURCES["temperatures"][1], {})
+                self.assertEqual(report.observed_at, stamp)
+                self.assertEqual(rows, [])
+                self.assertEqual(report.unavailable_fields[0].reason, reason)
+
+    async def test_load_source_time(self):
+        monitor = self.system.monitor
+        await monitor.stop()
+        tool = next(t for t in await self.gateway.list_tools() if t.name == "system_get_current_load")
+        schemas = Path(__file__).with_name("system-tools.json")
+        if not schemas.is_file():
+            schemas = Path(__file__).parents[1] / "docs/integration/system-tools.json"
+        published = json.loads(schemas.read_text(encoding="utf8"))
+        self.assertEqual(tool.description, published["tools"][tool.name]["description"])
+        self.assertEqual(tool.outputSchema, published["tools"][tool.name]["outputSchema"])
+        for age in (0, 120, None):
+            stamp = time.time() - age if age is not None else None
+            monitor.hardware = dict(measuredAt=stamp, cpu=0, ram=40) if stamp else {}
+            # Two real calls may fall on the same Windows clock tick. Advance only
+            # the envelope clock and require both exact values on the wire.
+            generated = [(datetime.now(UTC) + timedelta(seconds=i)).isoformat() for i in (1, 2)]
+            with patch("marvin.mcp.results.now", side_effect=generated):
+                first, second = [(await self.gateway.call_tool("system_get_current_load", {}))[1]
+                                 for _ in range(2)]
+            self.assertEqual([first["meta"]["generated_at"], second["meta"]["generated_at"]], generated)
+            for response in (first, second):
+                meta = response["meta"]
+                self.assertEqual(response["data"]["measuredAt"], monitor.dashboard(60).get("measuredAt"))
+                self.assertEqual(meta["source_time"], meta["observed_at"])
+                if stamp:
+                    self.assertEqual(meta["observed_at"], datetime.fromtimestamp(stamp, UTC).isoformat())
+                    self.assertNotIn("source_time_unavailable", meta["limitations"])
+                    self.assertEqual("sample:stale" in meta["limitations"], age == 120)
+                else:
+                    self.assertIsNone(meta["observed_at"])
+                    self.assertIn("source_time_unavailable", meta["limitations"])
+                self.assertEqual(meta["completeness"], "partial")
+                self.assertIn("cpuTemp:not_reported", meta["limitations"])
+        self.access.set_grant("system_inventory", False)
+        denied = await self.gateway.call_tool("system_get_current_load", {})
+        self.assertTrue(denied.isError)
+
+    async def test_background_disks(self):
+        from marvin.system.telemetry import Telemetry
+        from marvin.system import slow_monitor
+        monitor = self.system.monitor
+        await monitor.stop()
+        for key in ("network", "processes", "gpu", "temperatures", "applications"):
+            monitor.configure(key, False)
+        monitor.configure("disks", False)
+        tick = [100.]
+        # The monitor may already have sampled during asyncSetUp. Keep the
+        # simulated intervals ahead of that observation across stop/start.
+        origin = time.monotonic()
+        clock = SimpleNamespace(monotonic=lambda: origin + tick[0], time=time.time)
+        async def advance():
+            tick[0] += 61
+            if tick[0] == 283:
+                volumes.assert_not_called()
+                counters.assert_not_called()
+                self.assertFalse(monitor.settings["disks"])
+                monitor.configure("disks", True)
+            elif tick[0] >= 344:
+                monitor.stopped = True
+
+        with patch("marvin.system.monitor.time", clock), patch("marvin.system.telemetry.time", clock), \
+             patch.object(Telemetry, "disks", return_value=[]) as volumes, \
+             patch("psutil.disk_io_counters", return_value=None) as counters, \
+             patch.object(monitor.wake, "wait", advance), patch("marvin.system.monitor.os", SimpleNamespace(name="test")):
+            monitor.start()  # reload saved settings, no dashboard requests
+            await monitor.task
+            self.assertTrue(monitor.settings["disks"])
+            self.assertIsNotNone(monitor.hardware["cpu"])
+            self.assertIsNotNone(monitor.hardware["ram"])
+            volumes.assert_called_once()
+            counters.assert_called_once()
+            self.assertIn("disksMeasuredAt", monitor.hardware)
+        monitor.configure("disks", False)
+        monitor.stopped = False
+        tick[0] = 100.
+        async def storage(src, options):
+            return SourceReport(source=src.key, coverage="Windows", observed_at=datetime.now(UTC),
+                                rows=0, issues=["not_reported"]), []
+        async def slow_tick():
+            tick[0] += 61
+            if tick[0] >= 283:
+                collect.assert_not_called()
+                monitor.configure("disks", True)
+        def finish(*args):
+            monitor.stopped = True
+        with patch.object(slow_monitor, "INTERVALS", {"storage":60}), patch.object(slow_monitor, "time", clock), \
+             patch.object(monitor.inventory_wake, "wait", slow_tick), patch.object(self.system.bus, "publish", finish), \
+             patch.object(slow_monitor, "collect", side_effect=storage) as collect:
+            await asyncio.wait_for(slow_monitor.run(monitor), 5)
+            self.assertEqual(collect.await_count, len(SOURCES["storage"]))
+
+    async def test_temperature_summary_across_pages(self):
+        from marvin.core.ipc import SystemInspection
+        from marvin.system.panel import inspect
+
+        await self.system.monitor.stop()
+        stamp = datetime.now(UTC)
+        def sensor(name, value, group="/amdcpu/0", source="lhm"):
+            return Hardware(kind="sensor", name=name, source=source, sensor_group=group,
+                            observed_at=stamp, metrics=[dict(name="temperature", unit="celsius", value=value)])
+        rows = [sensor("GPU", 40, None, "nvtemp")]
+        rows.extend(sensor(f"Temperature #{i}", 42, "/lpc/board/0") for i in range(38))
+        rows.extend([sensor("Core (Tctl/Tdie)", 58.875), sensor("CCD1 (Tdie)", 44.875)])
+        self.system.store.run(history.save, "a"*32, "temperatures", [], rows, lambda: None)
+        cmd = SystemInspection(op="system_inspection", panel_token="0"*64, key="1"*32,
+                               category="temperatures")
+        for offset, query in ((0, ""), (30, ""), (0, "CCD1")):
+            result = await inspect(self.system, cmd.model_copy(update=dict(offset=offset, query=query)))
+            self.assertLessEqual(len(result["items"]), 15)
+            self.assertEqual(result["cpuReading"]["cpuTemp"], 58.875)
+            self.assertEqual(result["gpuReading"]["gpuTemp"], 40)
+            if query:
+                self.assertEqual([item["name"] for item in result["items"]], ["CCD1 (Tdie)"])
+
+    async def test_ryzen_temperature(self):
+        from marvin.system import slow_monitor
+        monitor = self.system.monitor
+        await monitor.stop()
+        monitor.stopped = False
+        monitor.settings["applications"] = False
+        stamp = datetime.now(UTC) - timedelta(seconds=6)
+        monitor.hardware = dict(cpu=0, ram=45, measuredAt=time.time()-1, gpuTemp=50)
+        def sensor(name, value, group="/amdcpu/0"):
+            return Hardware(kind="sensor", name=name, source="lhm", sensor_group=group,
+                            observed_at=stamp, metrics=[dict(name="temperature", unit="celsius", value=value)])
+        rows = [sensor("CCD1 (Tdie)", 41), sensor("CPU Package", 60, "/mainboard/0"),
+                sensor("Core (Tctl)", 58), sensor("Core (Tctl/Tdie)", 54)]
+        async def collect(src, options):
+            return SourceReport(source="lhm", coverage="LHM", rows=len(rows), observed_at=stamp,
+                                issues=[] if rows else ["driver_unavailable"]), rows
+        def finished(*args):
+            monitor.stopped = True
+        with patch.object(slow_monitor, "INTERVALS", {"temperatures":30}), \
+             patch.object(slow_monitor, "collect", collect), patch.object(self.system.bus, "publish", finished):
+            await slow_monitor.run(monitor)
+            current = (await self.gateway.call_tool("system_get_current_load", {}))[1]
+            self.assertEqual(current["data"]["cpuTemp"], 54)
+            self.assertEqual(monitor.dashboard(60)["cpuTemp"], 54)
+            with patch("marvin.system.monitor.time", SimpleNamespace(time=lambda: stamp.timestamp()+46)):
+                self.assertIsNone(monitor.reading()["cpuTemp"])
+                self.assertEqual(monitor.reading()["cpuTempReason"], "stale")
+            self.assertEqual(monitor.dashboard(60)["cpuTempMeasuredAt"], stamp.timestamp())
+            self.assertIn("cpuTemp:independent_at=" + stamp.isoformat(), current["meta"]["limitations"])
+            snapshot = self.system.store.run(history.history, "temperatures", None, 1).items[0]
+            self.assertEqual(snapshot.sources[0].observed_at,
+                             datetime.fromtimestamp(monitor.hardware["measuredAt"], UTC))
+            for remaining, reason in ((1, "no_sensor"), (0, "driver_unavailable")):
+                del rows[remaining:]
+                monitor.stopped = False
+                await slow_monitor.run(monitor)
+                current = (await self.gateway.call_tool("system_get_current_load", {}))[1]
+                self.assertIsNone(current["data"]["cpuTemp"])
+                self.assertIn("cpuTemp:" + reason, current["meta"]["limitations"])
+                self.assertEqual(current["data"]["gpuTemp"], 50)
+
     async def finish(self, identifier, timeout=6):
         async with asyncio.timeout(timeout):
             while (task := self.jobs.get(identifier, True))["state"] in (

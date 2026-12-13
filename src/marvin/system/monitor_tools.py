@@ -1,15 +1,11 @@
 """Read the same bounded System projections as the local control centre."""
 
-import asyncio
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 
-from mcp.types import ToolAnnotations
 from pydantic import Field
 from marvin.core.config import Model
-from marvin.core.file_plan import Identifier
 from marvin.mcp.probe import READ, Result, result
-
 
 
 class Peak(Model):
@@ -55,15 +51,35 @@ def register(gateway, module):
     async def system_get_current_load() -> Result[CounterReading]:
         """Read the latest locally sampled CPU, RAM and supported GPU utilization in percent,
         temperatures in Celsius, memory in bytes and disk throughput in bytes/s. measuredAt is
-        Unix time in seconds. Null means no measurement. Requires system_inventory. Does not
+        Unix seconds for base counters (meta.observed_at and source_time in UTC). Null means
+        no measurement. Check meta.completeness and limitations for field:reason, sample:stale
+        and cpuTemp:independent_at=<UTC ISO 8601>. CCD readings are separate in temperatures
+        snapshots. Repeated reads preserve observation times. Requires system_inventory. Does not
         launch a diagnostic, wake sensors or include process names or network addresses."""
         epoch = module.check("resources")
-        hardware = module.monitor.hardware
+        hardware = module.monitor.reading()
         reading = CounterReading.model_validate(
             {k: hardware[k] for k in CounterReading.model_fields if k in hardware}
         )
         module.check("resources", epoch)
-        return result(reading, "system_monitor")
+        at = reading.measuredAt
+        stamp = datetime.fromtimestamp(at, UTC).isoformat() if at is not None else None
+        response = result(reading, "system_monitor", stamp)
+        limits = response.meta.limitations
+        if hardware.get("sampleStale"):
+            limits.append("sample:stale")
+        for name, value in reading.model_dump().items():
+            if name != "measuredAt" and value is None:
+                reason = hardware.get(name + "Reason", "not_reported")
+                limits.append(f"{name}:{reason}")
+        sensor_at = hardware.get("cpuTempMeasuredAt")
+        if reading.cpuTemp is not None and sensor_at is None:
+            limits.append("cpuTemp:source_time_unavailable")
+        if limits:
+            response.meta.completeness = "partial"
+        if sensor_at is not None and sensor_at != at:
+            limits.append("cpuTemp:independent_at=" + datetime.fromtimestamp(sensor_at, UTC).isoformat())
+        return response
 
     @gateway.guarded("system_app_inventory", annotations=READ)
     async def system_get_process_history(

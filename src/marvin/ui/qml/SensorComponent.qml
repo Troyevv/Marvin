@@ -33,11 +33,17 @@ Card {
             package_invalid:"Проверка пакета не прошла.",verify_failed:"Установка не подтвердилась.",reboot_required:"Windows запрашивает перезагрузку компьютера.",
             component_incompatible:"Установлена более новая версия компонента."})[card.componentState.result] || ""
     }
+    Txt {
+        Layout.fillWidth: true
+        visible: card.componentState.driverCompatible === false || card.componentState.result === "driver_incompatible"
+        color: Theme.amber
+        text: "Для этого компонента требуется PawnIO 2.2.0. Проверьте установленную версию. Marvin не удаляет общий драйвер других программ."
+    }
     Flow {
         Layout.fillWidth:true; Layout.preferredHeight:childrenRect.height;spacing:6
         MarvinButton { objectName:"installSensors"; visible:card.componentState.manage===true && (!card.componentState.version || card.componentState.version!==card.componentState.offered)
-            enabled:!card.ticket && !card.componentState.busy;glyph:"package"
-            text:card.componentState.version?"Обновить компонент":"Установить датчики и подписанный PawnIO"
+            enabled:!card.ticket && !card.componentState.busy && card.componentState.driverCompatible !== false;glyph:"package"
+            text:card.componentState.version?"Обновить датчики и PawnIO":"Установить датчики и подписанный PawnIO"
             onClicked:card.request("install") }
         MarvinButton { objectName:"removeSensors"; visible:card.componentState.manage===true && !!card.componentState.version
             enabled:!card.ticket && !card.componentState.busy
