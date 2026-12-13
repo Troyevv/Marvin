@@ -98,7 +98,11 @@ def readiness(reg, slug):
     with reg.ops.core.lock:
         if snapshot is not reg.book.snapshot:
             raise ValueError("stale_revision")
-        return dict(describe(reg, row), publication="verified", execution_available=False)
+        try:
+            available = reg.book.schema(slug).state == "enabled"
+        except ValueError:
+            available = False
+        return dict(describe(reg, row), publication="verified", execution_available=available)
 
 
 def proposal(body):

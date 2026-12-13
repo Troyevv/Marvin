@@ -189,3 +189,18 @@ class HomeFormTests(unittest.TestCase):
             self.assertIn("&lt;script&gt;", html)
             for hidden in ("raw_error", "secret_digest", "<script>"):
                 self.assertNotIn(hidden, html)
+
+    @unittest.skipUnless(shutil.which("node"), "Requires Node.js for the n8n Code node")
+    def test_readiness_distinguishes_permission_from_publication(self):
+        script = self.nodes["Отчёт"]["parameters"]["jsCode"]
+        for fields, expected in [
+            (dict(execution_available=True), "Чтение через ChatGPT разрешено"),
+            (dict(execution_available=False), "Проверьте права"),
+            (dict(effect="change"), "Запуск изменений закрыт"),
+            (dict(state="disabled"), "Инструмент отключён"),
+            (dict(last_error_code="needs_review"), "Требуется сверка"),
+            (dict(last_error_code="workflow_publication_changed"), "Нужна новая редакция"),
+        ]:
+            data = dict(publication="verified") | fields
+            program = "const $json=" + json.dumps(data) + ";console.log((()=>{" + script + "})()[0].json.message)"
+            self.assertIn(expected, subprocess.check_output(["node", "-e", program], timeout=5).decode())

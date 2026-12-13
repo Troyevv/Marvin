@@ -1,4 +1,4 @@
-"""Opt-in private listeners in the Server event loop. No production POST capability."""
+"""Opt-in registration and read execution for the existing n8n provider."""
 
 import asyncio
 from contextlib import AsyncExitStack, asynccontextmanager, nullcontext
@@ -21,6 +21,7 @@ from .owner import Owner, origin
 from .provider import WorkflowProvider
 from .publication import _decode
 from .registration import Publications
+from .webhook import Webhook
 
 
 class Browser(Model):
@@ -39,6 +40,7 @@ class Settings(Model):
     n8n_port: int = Field(default=5678, ge=1, le=65535)
     allowed_ids: list[Identifier] = Field(default_factory=list)
     home_template: bool = False
+    read_execution: bool = False
     browser: Browser | None = None
     header_ids: dict[Identifier, Identifier] = Field(min_length=1)
     max_registered_workflows: int = Field(default=32, ge=1, le=128)
@@ -126,12 +128,24 @@ def configure(core, directory, provision):
     source = Publications(port=settings.n8n_port, read_key=read_file(directory / "workflow-read"),
                           list_key=read_file(directory / "workflow-list"),
                           allowed_ids=settings.allowed_ids, home_template=settings.home_template, header_ids=settings.header_ids)
-    book = WorkflowCatalogue(core, credential_refs=frozenset(source.headers),
+    tokens = ()
+    if settings.management_host or settings.management_peer:
+        tokens = read_file(directory / "manage-read"), read_file(directory / "manage-propose")
+    webhook = None
+    if settings.read_execution:
+        # Provision once per Header Auth alias. Never take a path or a key from the workflow.
+        keys = {alias: read_file(directory / f"webhook-{alias}") for alias in source.headers}
+        if (len(set(keys.values())) != len(keys)
+                or any(not 32 <= len(key) <= 512 or key in (*source.keys, *tokens) for key in keys.values())):
+            raise ValueError("invalid_argument")
+        webhook = Webhook(port=source.port, allowed_ids=source.allowed, header_ids=source.headers,
+                          api_key=source.keys[0], execution_keys=keys, home_template=source.home_template)
+    book = WorkflowCatalogue(core, credential_refs=frozenset(source.headers), webhook=webhook,
                              max_registered_workflows=settings.max_registered_workflows)
     book.connect(provision=provision)
     reg = core.operations.registration
     reg.attach(book, source, operator_uid=settings.operator_uid)
-    return settings, reg
+    return settings, reg, tokens
 
 
 @asynccontextmanager
@@ -141,16 +155,15 @@ async def workflows(core, directory, provision=False, shell=None):
         return
     async with AsyncExitStack() as stack:
         try:
-            settings, reg = await asyncio.to_thread(configure, core, directory, provision)
+            settings, reg, tokens = await asyncio.to_thread(configure, core, directory, provision)
             if settings.operator_socket:
                 path = Path(settings.operator_socket)
                 if not path.is_absolute():
                     raise ValueError("invalid_argument")
                 await stack.enter_async_context(operator_socket(reg, path))
             endpoint = None
-            if settings.management_host or settings.management_peer:
-                endpoint = await stack.enter_async_context(listener(
-                    reg, settings, read_file(directory / "manage-read"), read_file(directory / "manage-propose")))
+            if tokens:
+                endpoint = await stack.enter_async_context(listener(reg, settings, *tokens))
             if settings.browser:
                 if endpoint is None:
                     raise ValueError("invalid_argument")

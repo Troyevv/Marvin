@@ -150,11 +150,12 @@ class Webhook:
     """Operator configuration only. Credentials are injected by the trusted composition."""
 
     def __init__(self, *, port: int, allowed_ids: frozenset[str], header_ids: Mapping[str, str],
-                 api_key: bytes, execution_keys: Mapping[str, bytes]):
+                 api_key: bytes, execution_keys: Mapping[str, bytes], home_template: bool = False):
         if type(port) is not int or not 1 <= port <= 65535 or type(allowed_ids) is not frozenset:
             raise ValueError("invalid_argument")
         self._port = port
         self._allowed = allowed_ids
+        self._home_template = home_template
         self._headers = dict(header_ids)
         self._api_key = api_key
         self._keys = dict(execution_keys)
@@ -163,7 +164,10 @@ class Webhook:
             raise ValueError(UNVERIFIED)
 
     def verify(self, manifest, deadline, guard):
-        if manifest.n8n_workflow_id not in self._allowed:
+        # As in Publications, template selection happens at registration. Only
+        # the approved ID and the exact fingerprint may pass either fresh GET.
+        allowed = frozenset({manifest.n8n_workflow_id}) if self._home_template else self._allowed
+        if manifest.n8n_workflow_id not in allowed:
             raise ValueError("permission_denied")
         if manifest.credential_ref not in self._keys:
             raise ValueError(UNVERIFIED)
@@ -171,7 +175,7 @@ class Webhook:
         path = f"/api/v1/workflows/{manifest.n8n_workflow_id}?excludePinnedData=true"
         try:
             data = _exchange(self._port, path, {"X-N8N-API-KEY": self._api_key}, end, guard)
-            check_publication(manifest, data, allowed_ids=self._allowed, header_ids=self._headers)
+            check_publication(manifest, data, allowed_ids=allowed, header_ids=self._headers)
             remaining(end)
         except (TimeoutError, ValueError) as exc:
             if str(exc) in {CHANGED, "permission_denied", "workflow_disabled", "stale_revision", "needs_review"}:
