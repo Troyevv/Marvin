@@ -280,9 +280,11 @@ class Monitor:
 
     async def run(self):
         self.sampler = await self.work(Telemetry)
+        resource_interval = 0.0
         while not self.stopped:
             self.wake.clear()
             now = time.monotonic()
+            next_wake = now + 5
             try:
                 allowed = self.permission("system_inventory") is not None
                 foreground = now < self.want_dashboard
@@ -296,7 +298,10 @@ class Monitor:
                 else:
                     self.idle_seconds, self.fullscreen = None, False
                 if self.settings.get("resources", True) and (allowed or foreground):
-                    if now - self.sampled >= 1.5:
+                    # The table may wake this loop between two resource samples.
+                    if foreground and not self.busy:
+                        resource_interval = 1.5
+                    if not self.hardware or now >= self.sampled + resource_interval:
                         net_epoch = self.permission("system_network") if self.settings.get("network", True) else None
                         if net_epoch != self.network_epoch:
                             await self.work(self.sampler.reset_network)
@@ -310,6 +315,7 @@ class Monitor:
                             self.settings.get("disks", True),
                         )
                         self.sampled = now
+                        resource_interval = 5 if self.busy else 1.5 if foreground else 3
                         if allowed:
                             for key, name, high, low in (
                                 ("cpu", "cpu_percent", 90, 75),
@@ -331,6 +337,7 @@ class Monitor:
                                     maximum - 6,
                                     "system_inventory",
                                 )
+                    next_wake = self.sampled + resource_interval
                 elif self.hardware:
                     self.hardware = {}
                     await self.work(self.sampler.close)
@@ -353,22 +360,17 @@ class Monitor:
                 if epoch is not None and self.settings.get("processes", True):
                     self.process_epoch = epoch
                     interval = 1.5 if now < self.want_processes else 10 if self.busy else 6
-                    if now - self.last_process >= interval:
+                    if not self.last_process or now >= self.last_process + interval:
                         await self.sample_processes(now, epoch)
+                    next_wake = min(next_wake, self.last_process + interval)
                 # File analysis retains its own admission checks while pending.
                 if hasattr(self.module, "files"):
                     await self.work(self.module.files.analysis.observe_load, self.hardware)
             except Exception as exc:
                 LOG.warning("System monitor: %s", type(exc).__name__)
             if not self.stopped:
-                # Keep the longest interval below the 8 s freshness boundary.
-                delay = 5
-                if now < self.want_processes:
-                    delay = 1.5
-                elif self.hardware and not self.busy:
-                    delay = 1.5 if now < self.want_dashboard else 3
                 with suppress(TimeoutError):
-                    await asyncio.wait_for(self.wake.wait(), delay)
+                    await asyncio.wait_for(self.wake.wait(), max(0, next_wake - time.monotonic()))
         if (
             self.process_epoch is not None
             and self.permission("system_app_inventory") == self.process_epoch
@@ -606,7 +608,7 @@ class Monitor:
             )
         )
         self.settings[category] = enabled
-        if enabled:
+        if enabled and category in {"resources", "disks", "temperatures", "gpu", "network"}:
             self.sampled = 0.0
         if category == "temperatures" and not enabled:
             self.cpu_sensor = None

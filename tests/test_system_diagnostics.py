@@ -158,6 +158,47 @@ class Diagnostics(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(reading["data"]["measuredAt"], previous)
             self.assertFalse(monitor.wake.is_set())
 
+    async def test_active_process_table_has_independent_deadlines(self):
+        from marvin.system import monitor as sampling, scan_admission
+        from marvin.system.telemetry import Telemetry
+
+        monitor = self.system.monitor
+        await monitor.stop()
+        self.access.set_grant("system_app_inventory", True)
+        monitor.settings.update(network=False, disks=False, temperatures=False, processes=True)
+        for mode in ("fullscreen", "cpu", "gpu", "background"):
+            with self.subTest(mode=mode):
+                tick = [0.]
+                clock = SimpleNamespace(monotonic=lambda: 100 + tick[0], time=time.time)
+                metrics, processes = [], []
+                def sample(*args):
+                    metrics.append(tick[0])
+                    return dict(measuredAt=time.time(), ram=40, cpu=90 if mode == "cpu" else 1,
+                                gpu=95 if mode == "gpu" else 5)
+                def process_sample(*args):
+                    processes.append(tick[0])
+                    if mode == "background":
+                        tick[0] += .125  # Work consumes part of the interval.
+                    return {}, {}
+                async def advance(waiter, timeout):
+                    waiter.close()
+                    self.assertGreater(timeout, 0)
+                    tick[0] += timeout
+                    if tick[0] >= 15:
+                        monitor.stopped = True
+
+                monitor.stopped = False
+                monitor.want_processes = 120
+                monitor.want_dashboard = 0 if mode == "background" else 120
+                with patch.object(sampling, "time", clock), patch.object(sampling, "os", SimpleNamespace(name="nt")), \
+                     patch.object(scan_admission, "activity", return_value=(0, mode == "fullscreen")), \
+                     patch.object(Telemetry, "sample", sample), patch.object(sampling, "process_sample", process_sample), \
+                     patch.object(sampling, "asyncio", SimpleNamespace(wait_for=advance, get_running_loop=asyncio.get_running_loop)):
+                    await monitor.run()
+                await monitor.stop()
+                self.assertEqual(metrics, [0, 3, 6, 9, 12] if mode == "background" else [0, 5, 10])
+                self.assertEqual(processes, [1.5 * n for n in range(10)])
+
     async def test_background_inventory_defers_and_shares_with_jobs(self):
         from marvin.system import slow_monitor
         monitor = self.system.monitor
