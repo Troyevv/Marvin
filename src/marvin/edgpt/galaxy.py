@@ -277,9 +277,29 @@ class GalaxySearch:
         return signature([page.revision, grant, epoch, request, address,
                           station.module.model_dump() if station.module else None])
 
+    def mark(self, cmd):
+        def verify(db):
+            scope = self.pilot(db, cmd.pilot)
+            control = db.execute("SELECT * FROM projection_control").fetchone()
+            _, session = current_session(self.module, db, control)
+            if session["closed"] or cmd.skipped is None:
+                raise ValueError("stale_target")
+            summary, bodies, _ = self.module.game.science(db, control, scope, session["id"])
+            target = next((b for b in bodies if b["body_id"] == cmd.body_id), None)
+            if not target or summary["system_address"] != cmd.system_address:
+                raise ValueError("stale_target")
+            known = {g["token"] for g in target["genera"]} | {r["genus"] for r in target["cycles"]}
+            if cmd.genus and cmd.genus not in known and cmd.genus not in target["skipped_genera"]:
+                raise ValueError("invalid_argument")
+            return scope
+        Notebook(self.module.store).mark_surface(cmd, verify)
+        return {"status": "saved"}
+
     async def command(self, cmd):
         # The shared local socket serializes commands. Never wait for a provider
         # or a large Journal read on this path. A single visible intent owns the result.
+        if cmd.action == "mark":
+            return await asyncio.to_thread(self.mark, cmd)
         if cmd.action == "refine":
             if not cmd.system or not cmd.pilot:
                 raise ValueError("invalid_argument")

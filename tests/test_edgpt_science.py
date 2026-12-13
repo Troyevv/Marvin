@@ -218,6 +218,7 @@ class Science(unittest.TestCase):
                 AtmosphereType="CarbonDioxide",
                 Atmosphere="thin carbon dioxide atmosphere",
                 SurfaceTemperature=179,
+                AtmosphereComposition=[dict(Name="CarbonDioxide", Percent=98), dict(Name="SulphurDioxide", Percent=2)],
             ),
             ("FSSBodySignals", dict(SystemAddress=1, BodyID=8, Signals=signals(7))),
         )
