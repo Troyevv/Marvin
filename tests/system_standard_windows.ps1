@@ -163,7 +163,7 @@ exit `$LASTEXITCODE
         try { $snapshotExit = Invoke-StandardProcess $snapshotScript 900000 }
         finally {
             New-Item -ItemType Directory -Path $snapshotEvidence -Force | Out-Null
-            Get-ChildItem -LiteralPath $work -Filter 'reference-?.png' -File | Copy-Item -Destination $snapshotEvidence
+            Get-ChildItem -LiteralPath $work -Filter 'reference-?-*.png' -File | Copy-Item -Destination $snapshotEvidence
             foreach ($artifact in @($snapshotLog, $snapshotResult)) {
                 if (Test-Path -LiteralPath $artifact) { Copy-Item -LiteralPath $artifact -Destination $snapshotEvidence }
             }

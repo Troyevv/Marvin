@@ -1072,6 +1072,23 @@ def select_probe(backend):
         probe.marvin_snapshot_open = open_blocks
 
 
+def mit_special(parent, oracle):
+    from marvin.system.native_file_snapshot import NativeFileSnapshot
+
+    scope, token = owner(parent / "special-allocation")
+    with NativeFileSnapshot(scope, token) as scan:
+        status = wait_terminal(scan)
+        require(status["state"] == "completed" and not status["live_size_reads"], "special file fallback")
+        rows = list(all_rows(scan, kind="files"))
+        require({row["path"] for row in rows} == set(oracle), "missing sparse or compressed name")
+        for row in rows:
+            size, _, identity = oracle[row["path"]]
+            require((row["logical_bytes"], row["file_id"]) == (size, identity), "special EOF/ID mismatch")
+        observed = {row["path"]: row["allocated_bytes"] for row in rows}
+        return dict(allocation_size=observed, matches_compressed_size=all(
+            observed[name] == values[1] for name, values in oracle.items()))
+
+
 def mit_partial(parent):
     from marvin.system.native_file_snapshot import NativeFileSnapshot
 
@@ -1160,7 +1177,7 @@ def reference_exe():
     return path
 
 
-def reference_evidence(hwnd, trial):
+def reference_image(hwnd):
     """Render only the benchmark list control on the disposable VM, never the desktop."""
     from PySide6.QtGui import QImage
     import win32gui
@@ -1190,13 +1207,37 @@ def reference_evidence(hwnd, trial):
     old = gdi.SelectObject(dc, bitmap)
     try:
         if bitmap and bits.value and user.PrintWindow(hwnd, dc, 1):
-            image = QImage(ctypes.string_at(bits.value, width * height * 4),
-                           width, height, QImage.Format.Format_RGB32)
-            image.save(str(Path(__file__).with_name(f"reference-{trial}.png")))
+            pixels = ctypes.string_at(bits.value, width * height * 4)
+            return QImage(pixels, width, height, QImage.Format.Format_RGB32).copy()
     finally:
         gdi.SelectObject(dc, old)
         gdi.DeleteObject(bitmap)
         gdi.DeleteDC(dc)
+
+
+def reference_totals(frame, tree, trial):
+    # After timing, widen the tree itself (the parent has a splitter).
+    # If the GUI offers an explicit byte display, request it by its caption.
+    import win32gui
+
+    user = ctypes.WinDLL("user32")
+    user.GetMenu.restype = user.GetSubMenu.restype = wintypes.HMENU
+    menu = user.GetMenu(wintypes.HWND(frame))
+    for index in range(user.GetMenuItemCount(wintypes.HMENU(menu))):
+        sub = wintypes.HMENU(user.GetSubMenu(wintypes.HMENU(menu), index))
+        for pos in range(user.GetMenuItemCount(sub)):
+            label = ctypes.create_unicode_buffer(128)
+            user.GetMenuStringW(sub, pos, label, len(label), 0x400)
+            caption = label.value.split("\t")[0].replace("&", "").strip().casefold()
+            if caption in {"show sizes in bytes", "show file sizes in bytes"}:
+                command = user.GetMenuItemID(sub, pos)
+                if command > 0 and not user.GetMenuState(sub, pos, 0x400) & 8:
+                    win32gui.PostMessage(frame, 0x111, command, 0)
+                    time.sleep(.2)
+    win32gui.MoveWindow(tree, 0, 0, 2000, 450, True)
+    image = reference_image(tree)
+    if image is not None:
+        image.save(str(Path(__file__).with_name(f"reference-{trial}-totals.png")))
 
 
 def reference_window(exe, root, trial=0):
@@ -1211,6 +1252,7 @@ def reference_window(exe, root, trial=0):
     process = subprocess.Popen([str(exe), str(root)], cwd=exe.parent)
     previous = None
     changed = started
+    samples = []
     try:
         target = psutil.Process(process.pid)
         while time.perf_counter() - started < 20:
@@ -1241,6 +1283,10 @@ def reference_window(exe, root, trial=0):
                     return True
 
                 win32gui.EnumChildWindows(window, count, None)
+            if trees and trial and len(samples) < 24:
+                image = reference_image(trees[0][1])
+                if image is not None and (not samples or image != samples[-1][1]):
+                    samples.append((time.perf_counter() - started, image))
             now = time.perf_counter()
             observation = (sorted(sizes), progress)
             if observation != previous:
@@ -1252,9 +1298,10 @@ def reference_window(exe, root, trial=0):
                               cpu_s=cpu.user + cpu.system, peak_ws=target.memory_info().peak_wset)
                 if trial and trees:
                     frame, tree = trees[0]
-                    win32gui.MoveWindow(frame, 0, 0, 2000, 1000, True)
-                    time.sleep(.2)
-                    reference_evidence(tree, trial)
+                    result["frame_seconds"] = [t for t, _ in samples]
+                    for i, (_, image) in enumerate(samples):
+                        image.save(str(Path(__file__).with_name(f"reference-{trial}-{i}.png")))
+                    reference_totals(frame, tree, trial)
                 return result
             time.sleep(.02)
         return dict(backend="windirstat", version="2.2.2", coverage="unverified",
@@ -1305,7 +1352,8 @@ def mit_series(parent, trials):
                          for key in ("first_useful_seconds", "traversal_seconds", "complete_seconds")}
                for backend in variants if backend != "windirstat"}
     emit(dict(mit_warm_medians=medians))
-    return dict(cache="warm", runs=runs, medians=medians, reference=reference)
+    return dict(cache="warm", runs=runs, medians=medians, reference=reference,
+                per_name_allocated=truth["folders"]["."][3])
 
 
 def child(backend, root, truth_path):
@@ -1417,6 +1465,7 @@ def main():
                 report["mit"] = mit_series(parent, args.trials)
                 select_probe("blocks")
                 mit_partial(parent)
+                report["mit"]["special"] = mit_special(parent, report["special_allocation"]["oracle"])
                 report["mit"]["partial"] = "passed"
             report["passed"] = all(shape["summary"]["passed"] for shape in report["shapes"])
         output.write_text(json.dumps(report, indent=2), encoding="utf-8")
