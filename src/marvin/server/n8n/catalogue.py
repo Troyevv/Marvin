@@ -266,10 +266,15 @@ class WorkflowCatalogue:
             args = f"expected_revision={manifest.revision}, input=<input_schema>"
             examples = (f"marvin_server_run_workflow(workflow_id='{manifest.id}', {args})",
                         f"{name}({args})") if read else ()
+            ready = read or self._operations.changes.available(self)
+            if ready and not read:
+                args += ", idempotency_key='<unique key>'"
+                examples = (f"marvin_server_prepare_workflow(workflow_id='{manifest.id}', {args})",
+                            f"{name}({args})")
             return WorkflowSchema(id=manifest.id, revision=manifest.revision, title=manifest.title,
                                   description=manifest.description, effect=manifest.effect, tool_name=name,
                                   permission="server_workflow_" + manifest.effect, examples=examples,
-                                  state="enabled" if read and not self.execution.blocked(manifest.id, manifest.revision)
+                                  state="enabled" if ready and not self.execution.blocked(manifest.id, manifest.revision)
                                   else "unavailable",
                                   input_schema=manifest.input_schema, output_schema=manifest.output_schema)
 
@@ -406,6 +411,8 @@ class WorkflowCatalogue:
 
             def confirm(db):
                 history.confirm(db, self._head, expected)
+                if step.change.action == "disable":
+                    self._operations.changes.invalidate(db, step.change.registration_id, "workflow_disabled")
                 if step.change.action in ("update", "remove"):
                     db.execute("DELETE FROM local_preferences WHERE name=?",
                                (history.DRIFT + step.change.registration_id,))

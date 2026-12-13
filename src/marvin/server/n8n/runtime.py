@@ -41,6 +41,7 @@ class Settings(Model):
     allowed_ids: list[Identifier] = Field(default_factory=list)
     home_template: bool = False
     read_execution: bool = False
+    change_execution: bool = False
     browser: Browser | None = None
     header_ids: dict[Identifier, Identifier] = Field(min_length=1)
     max_registered_workflows: int = Field(default=32, ge=1, le=128)
@@ -132,7 +133,9 @@ def configure(core, directory, provision):
     if settings.management_host or settings.management_peer:
         tokens = read_file(directory / "manage-read"), read_file(directory / "manage-propose")
     webhook = None
-    if settings.read_execution:
+    if settings.change_execution and not settings.browser:
+        raise ValueError("invalid_argument")
+    if settings.read_execution or settings.change_execution:
         # Provision once per Header Auth alias. Never take a path or a key from the workflow.
         keys = {alias: read_file(directory / f"webhook-{alias}") for alias in source.headers}
         if (len(set(keys.values())) != len(keys)
@@ -142,6 +145,8 @@ def configure(core, directory, provision):
                           api_key=source.keys[0], execution_keys=keys, home_template=source.home_template)
     book = WorkflowCatalogue(core, credential_refs=frozenset(source.headers), webhook=webhook,
                              max_registered_workflows=settings.max_registered_workflows)
+    book.execution.read_enabled = settings.read_execution
+    book.execution.change_enabled = settings.change_execution
     book.connect(provision=provision)
     reg = core.operations.registration
     reg.attach(book, source, operator_uid=settings.operator_uid)

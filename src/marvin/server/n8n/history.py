@@ -79,6 +79,18 @@ def backup_catalogue(db, profile, directory):
     return expected.digest
 
 
+def effect_digest(db):
+    # A backup predating an already completed POST can have identical pending
+    # records AND catalogue head. Include the Operations journal in restore proof.
+    rows = db.execute(
+        "SELECT o.id,o.request_key,o.digest,j.result FROM operations o "
+        "LEFT JOIN jobs j ON j.id=o.task_id WHERE o.kind='workflow_change' ORDER BY o.id")
+    digest = sha256()
+    for row in rows:
+        digest.update(canonical(list(row)).encode())
+    return digest.hexdigest()
+
+
 def records(db):
     return [(name, value) for name, value in db.execute(
         "SELECT name,value FROM local_preferences WHERE name GLOB ? OR name GLOB ? ORDER BY name",
@@ -129,6 +141,7 @@ class Evidence(Model, frozen=True):
     device_id: str
     head: Head
     outstanding_digest: Digest
+    effects_digest: Digest | None = None
 
 
 def reconcile(core, lookup):
@@ -148,7 +161,11 @@ def reconcile(core, lookup):
 
         def check(db):
             prior = head(db, restoring=True)
-            if not prior or sha(canonical(records(db))) != proof.outstanding_digest:
+            effects = effect_digest(db)
+            legacy_read_only = (proof.effects_digest is None and effects == sha256().hexdigest()
+                                and all(row.manifest.effect == "read" for row in saved.registrations))
+            if (not prior or sha(canonical(records(db))) != proof.outstanding_digest
+                    or (not legacy_read_only and proof.effects_digest != effects)):
                 raise ValueError("needs_review")
             if prior != proof.head:
                 # A restore must have the independently attested *complete* pair.

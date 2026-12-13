@@ -209,6 +209,7 @@ class RegistrationProvider:
                 raise ValueError("busy")
 
     def invalidate(self, db, manifest):
+        self.ops.changes.invalidate(db, manifest.id, CHANGED)
         rows = db.execute(
             "SELECT id FROM operations WHERE kind='catalog_registration' "
             "AND state IN ('awaiting_approval','approved') "

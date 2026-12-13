@@ -14,6 +14,7 @@ from marvin.mcp.gateway import ServerFailure
 from marvin.mcp.groups import ProviderTool
 
 from .catalogue import CatalogueError, Page, Revision, WorkflowCatalogue, WorkflowSchema
+from .change import CHANGE, OPERATIONS, ListQuery, Lookup, Receipt, Receipts
 from .execution import READ, WorkflowError
 from .manifest import INPUT_BYTES, OUTPUT_BYTES, PublishedManifest, Slug
 from .publication import CHANGED, UNVERIFIED
@@ -22,6 +23,10 @@ CATALOG = "server_workflow_catalog"
 FIND = "marvin_server_find_workflows"
 SCHEMA = "marvin_server_get_workflow_schema"
 RUN = "marvin_server_run_workflow"
+PREPARE = "marvin_server_prepare_workflow"
+GET = "marvin_server_get_operation"
+CANCEL = "marvin_server_cancel_operation"
+LIST = "marvin_server_list_operations"
 NAMED = "marvin_server_wf_"
 DISCOVERY = ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False)
 REQUEST = ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=True)
@@ -66,6 +71,17 @@ class Run(Describe):
     input: Annotated[dict, WithJsonSchema(_payload_schema(INPUT_BYTES))]
 
 
+Key = Annotated[str, Field(min_length=1, max_length=128, description="Unique key per intended change")]
+
+
+class Prepare(Run):
+    idempotency_key: Key
+
+
+class Outcome(Receipt):
+    result: Annotated[dict, WithJsonSchema(_payload_schema(OUTPUT_BYTES))] | None
+
+
 class Output(Describe):
     revision: Revision
     result: Annotated[dict, WithJsonSchema(_payload_schema(OUTPUT_BYTES))]
@@ -78,6 +94,8 @@ class WorkflowFailure(ServerFailure):
 
 
 _MESSAGES = {
+    "conflict": "Ключ уже связан с другим запросом.",
+    "queue_full": "Дождитесь решения по предыдущим операциям.",
     "workflow_not_found": "Workflow не найден.",
     "workflow_disabled": "Workflow отключён.",
     "stale_revision": "Редакция изменилась. Получите актуальную схему.",
@@ -104,12 +122,13 @@ class WorkflowProvider(Module):
         self.registry = catalogue._registry
         super().__init__(self.registry.catalog.modules["n8n"], {})
         self.catalogue = catalogue
+        self.changes = catalogue._operations.changes
         self._build = Lock()
         self._published = None
 
     @staticmethod
     def handles(name):
-        return name in (FIND, SCHEMA, RUN) or name.startswith(NAMED)
+        return name in (FIND, SCHEMA, RUN, PREPARE, GET, CANCEL, LIST) or name.startswith(NAMED)
 
     def missing_code(self, name):
         # Never disclose the existence or class of a hidden registration.
@@ -124,7 +143,8 @@ class WorkflowProvider(Module):
     def failure(self, exc, request_id, name, *, completed):
         # Never use exception text as a public message or copy the cause chain.
         # The final Gateway permission check can reject an already completed POST.
-        dispatched = completed and (name == RUN or name.startswith(NAMED))
+        dispatched = completed is not None and (name == RUN or (
+            name.startswith(NAMED) and "result" in completed.structuredContent["data"]))
         unknown = False
         domain = None
         code = "source_unavailable"
@@ -151,7 +171,8 @@ class WorkflowProvider(Module):
     def _generation(self):
         access = self.registry.access
         return (access.module_changed_at["n8n"].value,
-                access.changed_at[CATALOG].value, access.changed_at[READ].value)
+                *(access.changed_at[g].value for g in (CATALOG, READ, CHANGE, OPERATIONS)),
+                self.changes.available(self.catalogue))
 
     def refresh_tools(self):
         # Serialize builders only. Never build Pydantic models under the policy lock.
@@ -167,13 +188,13 @@ class WorkflowProvider(Module):
                             and self._published[1] == generation):
                         return
                     grants = set()
-                    for grant in (CATALOG, READ):
+                    for grant in (CATALOG, READ, CHANGE, OPERATIONS):
                         try:
                             self.registry.check(grant)
                         except ValueError:
                             continue
                         grants.add(grant)
-                    visible = self.catalogue._visible() if CATALOG in grants and READ in grants else ()
+                    visible = self.catalogue._visible() if CATALOG in grants else ()
 
                 def check_current():
                     # Called under the same lock at publication, dispatch (including
@@ -212,7 +233,7 @@ class WorkflowProvider(Module):
             yield ProviderTool(
                 SCHEMA, CATALOG,
                 "Pass workflow_id from find_workflows to get input_schema, output_schema, revision, "
-                "state, permission, tool_name and examples. Only enabled read workflows can run. "
+                "state, permission, tool_name and examples. Run enabled read workflows or prepare changes for owner approval. "
                 "Requires server_workflow_catalog. Safe to repeat. On workflow_not_found search again.",
                 self._schema, annotations=DISCOVERY, check_current=check_current)
         if READ in grants:
@@ -220,6 +241,64 @@ class WorkflowProvider(Module):
             for manifest in visible:
                 if manifest.effect == "read":
                     yield self._run_tool(check_current, manifest)
+
+        if {CHANGE, OPERATIONS} <= grants and self.changes.available(self.catalogue):
+            yield self._prepare_tool(check_current)
+            for manifest in visible:
+                if manifest.effect == "change":
+                    yield self._prepare_tool(check_current, manifest)
+            for name, handler, help_text in (
+                (GET, self._get, "Read by operation_id. On success result follows the registered output_schema. "
+                 "Safe to repeat. Check dispatched and reconciled. On needs_review verify independently."),
+                (CANCEL, self._cancel, "Cancel by operation_id before dispatch. Safe to repeat. "
+                 "After dispatch this only reports state and cannot undo the change."),
+                (LIST, self._list, "List permitted n8n operations in creation order, no payloads. "
+                 "Optional limit 1–20. Pass next_cursor until null, even after an empty page. Safe to repeat."),
+            ):
+                yield ProviderTool(name, CHANGE, help_text + " Requires server_operations and server_workflow_change.",
+                                   handler, requires=(OPERATIONS,), check_current=check_current,
+                                   annotations=ToolAnnotations(readOnlyHint=name != CANCEL,
+                                                               destructiveHint=False, idempotentHint=True))
+
+    async def _get(self, args: Lookup) -> Outcome:
+        return Outcome(**await asyncio.to_thread(self.changes.receipt, args.operation_id, include_result=True))
+
+    async def _cancel(self, args: Lookup) -> Receipt:
+        return await asyncio.to_thread(self.changes.receipt, args.operation_id, cancel=True)
+
+    async def _list(self, args: ListQuery) -> Receipts:
+        return await asyncio.to_thread(self.changes.listing, args)
+
+    def _prepare_tool(self, check_current, manifest=None):
+        name, inputs, revision, requires = PREPARE, Prepare, 1, (OPERATIONS,)
+        description = "Prepare a registered change by workflow_id from find_workflows. "
+        if manifest:
+            name, revision = NAMED + manifest.id, manifest.revision
+            requires = (OPERATIONS, CATALOG)
+            description = f"{manifest.title}. {manifest.description} Also requires server_workflow_catalog. "
+            inputs = create_model(
+                "NamedChange", __base__=Model,
+                expected_revision=(Annotated[int, Field(json_schema_extra={"const": revision})], ...),
+                input=(Annotated[dict, WithJsonSchema(manifest.normalized()["input_schema"])], ...),
+                idempotency_key=(Key, ...))
+
+        async def prepare(args: inputs) -> Receipt:
+            if manifest and args.expected_revision != revision:
+                raise ValueError("stale_revision")
+            slug = manifest.id if manifest else args.workflow_id
+            op = await asyncio.to_thread(self.changes.prepare, slug, args.expected_revision, args.input,
+                                         args.idempotency_key, check_current)
+            return await asyncio.to_thread(self.changes.receipt, op.plan.operation_id)
+
+        return ProviderTool(name, CHANGE, description +
+                            "Pass expected_revision and input per get_workflow_schema (16 KiB, no secrets). "
+                            "Requires server_operations and server_workflow_change. Same idempotency_key and "
+                            "parameters return one operation, changed parameters conflict. No execution before "
+                            "independent owner approval at approval_url. Check state via marvin_server_get_operation "
+                            "using operation_id. Never retry an unknown effect with a new key.",
+                            prepare, revision=revision, requires=requires, check_current=check_current,
+                            annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True,
+                                                        idempotentHint=True, openWorldHint=True))
 
     def _run_tool(self, check_current, manifest: PublishedManifest | None = None):
         name = RUN

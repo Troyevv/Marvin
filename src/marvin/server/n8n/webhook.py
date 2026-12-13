@@ -28,11 +28,14 @@ class Invocation:
     request_id: str
     device_id: str
     input_json: bytes = field(repr=False)
+    idempotency_key: str | None = None
 
     def body(self) -> bytes:
         envelope = dict(schema_version=1, request_id=self.request_id, device_id=self.device_id,
                         workflow_id=self.manifest.id, revision=self.manifest.revision,
                         input=json.loads(self.input_json))
+        if self.idempotency_key is not None:
+            envelope.update(operation_id=self.request_id, idempotency_key=self.idempotency_key)
         return json.dumps(envelope, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()
 
 
@@ -184,7 +187,8 @@ class Webhook:
 
     def _post(self, call: Invocation, deadline, guard):
         manifest = call.manifest
-        if manifest.effect != "read" or manifest.webhook_path != f"marvin/{manifest.id}/v{manifest.revision}":
+        effect = "change" if call.idempotency_key else "read"
+        if manifest.effect != effect or manifest.webhook_path != f"marvin/{manifest.id}/v{manifest.revision}":
             raise ValueError("permission_denied")
         headers = {"Content-Type": "application/json", "X-Marvin-Workflow-Key": self._keys[manifest.credential_ref]}
         data = _exchange(self._port, "/webhook/" + manifest.webhook_path, headers, deadline, guard, call.body())
