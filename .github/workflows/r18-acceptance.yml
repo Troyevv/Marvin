@@ -133,11 +133,12 @@ jobs:
           $python = Join-Path $app 'python/python.exe'
           if (Test-Path tests/test_connected.py) {
             & $python -I -m unittest discover -s tests -p test_connected.py -v
+            $previousScale = $env:QT_SCALE_FACTOR
             foreach ($scale in @("1", "1.25", "1.5")) {
               $env:QT_SCALE_FACTOR = $scale
               & $python -I -c "import sys; sys.path.append('tests'); from desktop_server_capture import capture, Path; capture(Path(sys.argv[1]))" "$env:RUNNER_TEMP/window-evidence/modes-$scale"
             }
-            Remove-Item Env:QT_SCALE_FACTOR
+            $env:QT_SCALE_FACTOR = $previousScale
           }
           & $python -I "$app/recording/windows_frame_evidence.py" "$env:RUNNER_TEMP/window-evidence"
       - if: always()
