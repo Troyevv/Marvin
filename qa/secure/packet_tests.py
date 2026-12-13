@@ -100,6 +100,18 @@ def run(root):
                 empty(rx)
             finally:
                 logging.getLogger().removeHandler(handler)
+            for _ in range(8):
+                q.enqueue('summary',1)
+            try:
+                q.enqueue('F',1)
+            except ValueError:
+                assert len(q.pending)==8
+            else:
+                raise AssertionError('overflow admitted')
+            b.revoke()
+            allow(b)
+            assert all(q.flush_one()=='blocked' for _ in range(8))
+            empty(rx)
             q.enqueue('F',1)
             assert q.flush_one(test_fault='partial')=='incomplete' and not q.pending
             rx.settimeout(2)
@@ -131,4 +143,11 @@ def run(root):
                 assert q.flush_one(pause=concurrent(revoke))=='blocked',test
                 empty(rx)
                 assert not q.pending
+                if test=='acl':
+                    q.enqueue('F',1)
+                    assert q.flush_one()=='sent'
+                    after=receive(rx)
+                    assert after['historical'] and after['logical']==102
+                    assert len(after['rows'])==1 and after['rows'][0][1]==31
+                    assert 'public' not in str(after)
     print('PASS last socket write after both grants, scope, process death, policy epoch and ACL changed')

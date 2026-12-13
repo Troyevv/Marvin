@@ -102,6 +102,24 @@ def run(root):
         b.policy_change(lambda:b.scope.private_roots.remove(root/'open'))
         refuse(b)
     print('PASS post-scan private link, profile move with replacement, scope policy, restored policy generation')
+    with Guarded(root) as b:
+        b.start()
+        allow(b)
+        (profile/'unsupported-nested').mkdir()
+        refuse(b)
+        (profile/'unsupported-nested').rmdir()
+    for i in range(65):
+        (profile/f'dummy{i}').touch()
+    with Guarded(root) as b:
+        try:
+            b.start()
+        except ValueError:
+            assert b.stale and b.p is None and not b.live
+        else:
+            raise AssertionError('manifest truncated')
+    for i in range(65):
+        (profile/f'dummy{i}').unlink()
+    print('PASS unknown private shape and manifest overflow deny without truncation')
     fault=root/'fault'
     fault.mkdir()
     for i in range(1100):
