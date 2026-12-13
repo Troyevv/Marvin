@@ -68,6 +68,20 @@ class GameData:
     def __init__(self, store, collector_health=None):
         self.store, self.collector_health = store, collector_health
         self.game_started = None
+        self._science = None
+
+    def science(self, db, control, scope, session):
+        from .science import read_system
+
+        # One immutable-by-convention snapshot per GameData. Read and replace the pair
+        # together so concurrent MCP and cockpit readers never mix key and payload.
+        key = (control["active"], scope, session, control["revision"], control["replay_revision"])
+        previous = self._science
+        if previous and previous[0] == key:
+            return previous[1]
+        result = read_system(db, key[:2], session)
+        self._science = key, result
+        return result
 
     def session_live(self, ctx, collector):
         if ctx["session_status"] != "open_observed" or collector.get("game_running") is not True:

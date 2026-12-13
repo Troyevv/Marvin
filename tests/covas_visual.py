@@ -95,7 +95,7 @@ class SearchFixture(QObject):
                     add("moon",name+" "+chr(97+k),planet,"Icy body",107.4)
         while len(rows)<getattr(self,"large_system",0):
             add("planet",str(len(rows)),primary,"Rocky body",310)
-        self.chart=dict(phase="done",page=dict(system=dict(name=system,system_address="7865",expected_bodies=len(rows),
+        self.chart=dict(phase="done",page=dict(system=dict(name=system,system_address=query.get("system_address") or "7865",expected_bodies=len(rows),
             region="Inner Orion Spur",coordinates_ly=[0,1,2],population=17000,**meta),
             items=rows,known_bodies=len(rows),source="Spansh",ports=[dict(name="Terminal",arrival_ls=43,**meta)]))
         self.atlasChanged.emit()
@@ -142,6 +142,12 @@ class FlightFixture(QObject):
     @Slot(str)
     def selectFlightSection(self, section):
         self.ui = dict(self.ui, section=section)
+        self.flightUiChanged.emit()
+
+    @Slot(str, str)
+    def selectScienceBody(self, address, body):
+        assert address == self.view["science"]["system_address"]
+        self.ui = dict(self.ui, science_body=body)
         self.flightUiChanged.emit()
 
     @Slot(str)
@@ -359,6 +365,40 @@ def capture(profile, output):
     QTest.keyClick(command, Qt.Key_Right)
     assert panel.ui["selected_node"] == "procyon"
     snap(command, "node-selected")
+    from test_edgpt_science import cockpit, example
+
+    before = panel.view, panel.ui
+    fixture = cockpit.Flight()
+    try:
+        fixture.setUp()
+        fixture.append(*example())
+        packet = fixture.page()
+        panel.view = dict(packet["flight"], primary=next(c for c in packet["cards"] if c["category"] == "exploration"))
+    finally:
+        fixture.doCleanups()
+    panel.flightChanged.emit()
+    click(command, "flightTab_research")
+    snap(command, "science")
+    snap(hud, "science-hud")
+    hud.hide()
+    assert item(command, "scienceSpecies").property("text") == "Fonticulua digitos"
+    click(command, "scienceTarget1")
+    click(command, "scienceGuide")
+    assert panel.ui.get("science_body") == "3"
+    command.setProperty("availableWidth", 914)
+    command.setProperty("availableHeight", 600)
+    snap(command, "science-minimum")
+    click(command, "scienceAtlas")
+    assert panel.actions[-1] == ("atlas", {"system_address":"1"}, False), panel.actions[-1]
+    assert item(command, "atlasResearch").isVisible()
+    click(command, "atlasResearch")
+    assert panel.ui["section"] == "research"
+    panel.view, panel.ui = before
+    panel.flightChanged.emit()
+    panel.flightUiChanged.emit()
+    command.setProperty("availableWidth", 1651)
+    command.setProperty("availableHeight", 886)
+    QTest.qWait(75)
     click(command, "flightTab_encyclopedia")
     snap(command, "stations")
     assert item(command, "stationName0").property("text") == "Broglie Terminal"

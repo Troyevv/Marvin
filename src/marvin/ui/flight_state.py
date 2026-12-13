@@ -106,6 +106,7 @@ class FlightState:
         self.route_event = None
         self.guide_until = 0
         self.confirm_on_close = False
+        self.science_pending = False
 
     @property
     def scope(self):
@@ -179,7 +180,35 @@ class FlightState:
         self._guidance(updated, duration, time.time(), False)
         self.snapshot = updated
 
+    def select_body(self, address, bid):
+        science = self.snapshot.get("science") or {}
+        if not self.connected or not self.snapshot.get("active") or address != science.get("system_address"):
+            return
+        if bid and not any(b["body_id"] == bid and b["landable"] is True for b in science["bodies"]):
+            return
+        self.ui["science_body"] = bid
+        self.science_pending = bool(bid)
+        if any(c.card.get("science") for c in self.transients.values()):
+            self.suppress("body selection")
+
     def return_to_game(self, duration):
+        if self.science_pending and self.connected and self.snapshot.get("active"):
+            research = self.snapshot.get("science") or {}
+            b = next((b for b in research.get("bodies", ()) if b["body_id"] == self.ui.get("science_body")), None)
+            if b and (self.allowed is None or "exploration" in self.allowed):
+                now = time.time()
+                stamp = datetime.fromtimestamp(now).astimezone().isoformat()
+                key = "selected/" + research["system_address"] + "/" + b["body_id"] + "/" + stamp
+                distance = b["arrival_ls"]
+                self.admit([dict(semantic_key=key, category="exploration", category_name="Цель исследования",
+                                 live=True, scope=self.scope[0], session=self.scope[1], effective_at=stamp,
+                                 science=research["system_address"], selected_body=b["body_id"], level=3,
+                                 title=b["name"] or "Тело " + b["body_id"],
+                                 instrument=dict(kind="discovery", glyph="planet", caption="ОТ ПРИБЫТИЯ",
+                                                 value="—" if distance is None else f"{distance:,.0f}".replace(",", " "),
+                                                 unit="св. с.", state="Выберите тело в игре · " + b["reason"]))],
+                           duration=duration, now=now)
+        self.science_pending = False
         if self.confirm_on_close and self.navigation_enabled and self.connected:
             self.guide_until = time.time() + duration
         self.confirm_on_close = False
@@ -199,6 +228,21 @@ class FlightState:
         elif ((snapshot.get("hud") or {}).get("boundary") != (self.snapshot.get("hud") or {}).get("boundary")
               and any(c.level >= 2 for c in self.transients.values())):
             self.suppress("context")
+        if self.ui.get("science_body") and not any(b["body_id"] == self.ui["science_body"] and b["landable"] is True
+                for b in (snapshot.get("science") or {}).get("bodies", ())):
+            self.ui.pop("science_body", None)
+            self.science_pending = False
+            if any(c.card.get("selected_body") for c in self.transients.values()):
+                self.suppress("body unavailable")
+        if (incoming_scope != previous_scope or snapshot.get("system_address") != self.snapshot.get("system_address")
+                or snapshot.get("context") != self.snapshot.get("context") or not snapshot.get("active")):
+            self.ui.pop("science_body", None)
+            self.science_pending = False
+            if snapshot.get("system_address") != self.snapshot.get("system_address"):
+                self.suppress("system")
+                for key in list(self.seen):
+                    if key.startswith("science/"):
+                        del self.seen[key]
         if incoming_scope != previous_scope:
             self.last_revision = -1
             self.transients.clear()
@@ -225,6 +269,7 @@ class FlightState:
             self.transients.clear()
 
     def disconnect(self):
+        self.science_pending = False
         self.connected = False
         self.guide_until = 0
         self.confirm_on_close = False
@@ -257,6 +302,8 @@ class FlightState:
             for category in categories - self.allowed:
                 self.resumed[category] = time.time()
         self.allowed = categories
+        if "exploration" not in categories:
+            self.science_pending = False
         self.navigation_enabled = "navigation" in categories
         if not self.navigation_enabled:
             self.navigation_until = self.guide_until = 0
@@ -291,6 +338,9 @@ class FlightState:
         floor = self.last_revision
         for card in sorted(cards, key=lambda item: item.get("revision", 0)):
             category = card.get("category")
+            if card.get("science") and (card["science"] != self.snapshot.get("system_address")
+                    or (card.get("selected_body") and card["selected_body"] != self.ui.get("science_body"))):
+                continue
             if category == "navigation" or not card.get("live"):
                 continue
             if (card.get("scope"), card.get("session")) != self.scope:
@@ -339,6 +389,9 @@ class FlightState:
             until = min(now + duration, source + 30) if level < 2 else source + 30
             candidate = Candidate(key, level, card, until, duration=duration, source=source, admitted=now)
             if previous and 0 <= source - previous.source <= 3:
+                if (card.get("science") and previous.card.get("science") == card["science"]
+                        and "/bio/" in key and "/bio/" in previous.key and source - previous.source <= 2):
+                    candidate = replace(previous, key=key, card=card)
                 merged = combine(previous.card, card)
                 if merged:
                     log.debug("HUD grouped %s", category)

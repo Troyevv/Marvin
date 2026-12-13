@@ -24,3 +24,12 @@ Third-party Elite Dangerous artwork distributed with EDGPT is subject to
 Frontier Developments plc's non-commercial media usage terms. See
 src/marvin/ui/qml/ships/README.md and src/marvin/ui/qml/ranks/README.md
 for the required notices, asset provenance, and applicable terms.
+
+Third-party exceptions (not covered by the MIT grant above)
+The EDEXO adaptation in src/marvin/edgpt/edexo is provided separately under
+PolyForm Noncommercial 1.0.0 with additional permissions (see its LICENSE).
+Required Notice: Copyright (c) 2026 bahuckel (https://bahuckel.com/projects/edexo-compare)
+Its species.json is an adaptation under CC BY-NC-SA 3.0
+https://creativecommons.org/licenses/by-nc-sa/3.0/
+See that directory's LICENSE-DATA.txt and NOTICE.md for provenance and credits.
+Elite Dangerous and its game content belong to Frontier Developments plc.

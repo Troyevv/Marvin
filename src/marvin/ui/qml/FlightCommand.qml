@@ -15,6 +15,8 @@ Window {
     property real availableHeight:800
     property real contentScale:1
     property bool sourceExpanded:false
+    property var scienceAtlas:null
+    property string fromAtlas:""
     // Keep at most one page for the current flight. Reopening should not
     // instantiate the entire map and its delegates on the hotkey path.
     property bool loaded:false
@@ -157,7 +159,7 @@ Window {
                 Loader {
                     id:page
                     Layout.fillWidth:true;Layout.fillHeight:true
-                    sourceComponent:command.section==="navigation" ? navigationPage : command.section==="encyclopedia" ? stationPage : existingPage
+                    sourceComponent:command.section==="navigation" ? navigationPage : command.section==="encyclopedia" ? stationPage : command.section==="research" ? sciencePage : existingPage
                     active:command.loaded
                 }
                 Rectangle { Layout.fillWidth:true;height:1;color:FlightTheme.edge }
@@ -183,7 +185,29 @@ Window {
     }
     Component {
         id:stationPage
-        FlightStations { flight:command.flight }
+        FlightStations {
+            flight:command.flight
+            initialAtlas:command.scienceAtlas
+            onAtlasConsumed:command.scienceAtlas=null
+            onScienceRequested:bodyId=>{
+                command.fromAtlas=bodyId
+                panel.selectFlightSection("research")
+            }
+        }
+    }
+    Component {
+        id:sciencePage
+        FlightScience {
+            flight:command.flight;ui:command.ui
+            Component.onCompleted:{
+                selected=command.fromAtlas
+                command.fromAtlas=""
+            }
+            onAtlasRequested:query=>{
+                command.scienceAtlas=query
+                panel.selectFlightSection("encyclopedia")
+            }
+        }
     }
     Component {
         id:navigationPage
