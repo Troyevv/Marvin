@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="ru" data-theme="covas">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Marvin · Снимки и карты</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<header class="review"><div class="review-inner"><a class="brand" href="./">Marvin <span>Исследование</span></a><nav aria-label="Материалы"><a href="./">Интерактивный прототип</a><a href="audit.html">Полный отчёт</a></nav></div></header>
+<main class="reading">
+<h1>Карты, снимки и макеты</h1>
+<p>Нативные снимки Windows сделаны через Marvin 13 декабря 2026 года. Интерфейс COVAS, Preview 68, 96 DPI. Аннотации можно сверить с оригиналами. Макеты показывают предлагаемые состояния на демонстрационных данных.</p>
+<nav class="action-row" aria-label="Разделы страницы"><a href="#maps">Карты</a><a href="#settings">Снимки Windows</a><a href="#mockups">Макеты</a></nav>
+<h2 id="maps">Карты путей</h2>
+<h3>Обновление · текущий путь</h3>
+<ol class="map">
+<li><strong>GitHub Releases / карточка</strong><span>Появление выпуска, проверка канала</span></li>
+<li><strong>Уведомление / изменения</strong><span>Версия, история, «Позже»</span></li>
+<li><strong>Согласие на загрузку</strong><span>Байты, подпись, готовый пакет</span></li>
+<li><strong>Перезапуск</strong><span>Блокеры, остановка, отдельное окно</span></li>
+<li><strong>Установка и probe</strong><span>Velopack, копия, миграция</span></li>
+<li><strong>Итог или возврат</strong><span>«Что нового», журнал или ярлык восстановления</span></li>
+</ol>
+<h3>Обновление · целевой путь</h3>
+<ol class="map">
+<li><strong>Индикатор</strong><span>Что доступно, где посмотреть</span></li>
+<li><strong>Выбор выпуска</strong><span>Версии, изменения, последствия</span></li>
+<li><strong>Подготовка</strong><span>Измеряемая загрузка, отдельная проверка</span></li>
+<li><strong>Явный перезапуск</strong><span>Время, блокер, окно после handoff</span></li>
+<li><strong>Проверка готовности</strong><span>Приложение, профиль, модули, связь</span></li>
+<li><strong>Понятный результат</strong><span>История, восстановление или следующий шаг</span></li>
+</ol>
+<h3>Приёмка PR · текущий путь</h3>
+<ol class="map">
+<li><strong>PR и Actions</strong><span>CI, условная упаковка</span></li>
+<li><strong>Выпадающий список</strong><span>Head, merge, ссылка на изменения</span></li>
+<li><strong>Подтвердить SHA</strong><span>ZIP, проверка и распаковка</span></li>
+<li><strong>Запустить тест</strong><span>Оригинал остановлен, копия профиля</span></li>
+<li><strong>Проверить вручную</strong><span>Отчёт о технической сессии</span></li>
+<li><strong>Другой PR / возврат</strong><span>Обновить список; кеш закрытых PR может скрыться</span></li>
+</ol>
+<h3>Приёмка PR · целевой путь</h3>
+<ol class="map">
+<li><strong>Сравнить PR</strong><span>Статусы CI, ZIP и приёмки отдельно</span></li>
+<li><strong>Уточнить сборку</strong><span>Ревизия, режим, инструкция к проверке</span></li>
+<li><strong>Подготовить и переключить</strong><span>Реальный прогресс, рабочий экземпляр до handoff</span></li>
+<li><strong>Проверить в тестовом режиме</strong><span>Маркер PR/SHA, чек-лист и замечания</span></li>
+<li><strong>Зафиксировать результат</strong><span>Запись для конкретной ревизии; новая становится отдельным объектом</span></li>
+<li><strong>Вернуться / очистить</strong><span>Подтверждённая рабочая версия и видимый локальный кеш</span></li>
+</ol>
+<p>Развилки, ошибки и восстановление для каждого шага приведены в <a href="audit.html">полных картах</a>.</p>
+<h2 id="settings">Обновления в настройках · Windows</h2>
+<figure class="figure"><p>Описание исходного снимка. Вкладка Приложение. Справа карточка Обновления с Preview 68 и статусом Доступных обновлений нет. Слева кнопка Приёмка pull request.</p>
+<figcaption><ol><li>Сильная сторона: версия, канал, история и время проверки в одном блоке. Предложение новой версии на этом снимке отсутствует, поэтому обнаружимость уведомления по нему оценить нельзя.</li><li>Из настроек доступен отдельный каталог PR. Кнопка расположена отдельно от карточки обновлений, так что пользователь не теряет различие между установленной версией и тестовой сборкой.</li></ol>
+</figcaption></figure>
+<h2 id="history">История версий · Windows</h2>
+<figure class="figure"><p>Описание исходного снимка. История версий Marvin с выбранной Preview 68, метками Preview и Установлена, списком выпусков и важными изменениями EDGPT.</p>
+<figcaption><ol><li>Канал, установленная версия и важные изменения различимы. Это полезный образец данных для карточки после перезапуска.</li><li>«Установлена» описывает релиз. Видимость и готовность после интерактивной установки этим экраном не проверены.</li></ol></figcaption></figure>
+<h2 id="queued">PR #163 · CI в очереди · Windows</h2>
+<figure class="figure"><p>Описание исходного снимка. Окно Приёмка pull request показывает PR 163, полные Head и Merge, PR CI в очереди. Кнопка запуска отключена.</p>
+<figcaption><ol><li>Виден один PR, название усечено. Чтобы сравнить ожидание #163 и готовность #161, нужно сменить выбор.</li><li>Статус CI объясняет блокировку запуска. Отдельной строки о доступности ZIP и отдельного результата ручной приёмки нет.</li></ol></figcaption></figure>
+<h2 id="ready">PR #161 · ZIP из merge · Windows</h2>
+<figure class="figure"><p>Описание исходного снимка. Окно PR 161 с полными Head и Merge. CI пройден, ZIP из merge, кнопки Запустить эту сборку и Отчёт приёмки.</p>
+<figcaption><ol><li>Head и Merge видны, но строка «CI пройден · 02:13:26 · ZIP из merge» объединяет несколько фактов. Ветки, размера, попытки и срока нет. Время относится к дате создания артефакта и показано локальными часами без подписи поля.</li><li>По коду «Отчёт приёмки» открывает существующий технический JSON. Этот экран не даёт оставить явный статус, чек-лист и замечания для выбранной сборки.</li></ol></figcaption></figure>
+<h2 id="mockups">Промежуточные макеты</h2>
+<p>Снимки интерактивного прототипа. Фактическая установка и запуск тестовой сборки на Windows не выполнялись.</p>
+<div class="gallery">
+<figure><a href="mock/update-download.png"><img src="mock/update-download.png" alt="Карточка загрузки обновления поперёк этапов с фактическими МиБ."></a><figcaption>Загрузка пакета и действие отмены</figcaption></figure>
+<figure><a href="mock/update-install.png"><img src="mock/update-install.png" alt="Независимое окно установки с неопределённым индикатором при замене пакета."></a><figcaption>Окно установки после перезапуска</figcaption></figure>
+<figure><a href="mock/update-error.png"><img src="mock/update-error.png" alt="Карточка ошибки загрузки из-за потери сети с повтором."></a><figcaption>Потеря сети и безопасный повтор</figcaption></figure>
+<figure><a href="mock/update-complete.png"><img src="mock/update-complete.png" alt="Успешное обновление с результатом профиля, модулей и подключения."></a><figcaption>Готовность после установки</figcaption></figure>
+<figure><a href="mock/pr-multiple.png"><img src="mock/pr-multiple.png" alt="Таблица нескольких PR с раздельными колонками CI, Сборка и Приёмка."></a><figcaption>Несколько одновременных PR</figcaption></figure>
+<figure><a href="mock/pr-test.png"><img src="mock/pr-test.png" alt="Видимый маркер тестовой сборки и чек-лист с кнопкой Принято."></a><figcaption>Тестовый экземпляр и ручной результат</figcaption></figure>
+<figure><a href="mock/pr-stale.png"><img src="mock/pr-stale.png" alt="Предупреждение об устаревшей приёмке после нового коммита."></a><figcaption>Новый коммит после пользовательской приёмки</figcaption></figure>
+<figure><a href="mock/pr-cache.png"><img src="mock/pr-cache.png" alt="Локальный кеш с подтверждением освобождаемого места за PR 139."></a><figcaption>Подтверждение очистки закрытых PR</figcaption></figure>
+</div>
+<p><a href="./">Открыть интерактивный прототип</a></p>
+</main></body></html>

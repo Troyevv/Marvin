@@ -1,0 +1,29 @@
+[Unit]
+Description=Marvin ordinary Linux command
+BindsTo=marvin-server.service
+After=marvin-server.service
+
+[Service]
+Type=exec
+User=marvin-shell
+Group=marvin-shell
+StandardInput=socket
+StandardOutput=null
+StandardError=null
+ExecStart=/opt/marvin-server/current/python/bin/python3.12 -IB -m marvin.server.shell_worker
+KillMode=control-group
+TimeoutStopSec=2s
+RuntimeMaxSec=121min
+StateDirectory=marvin-shell
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+InaccessiblePaths=/var/lib/marvin-server /etc/marvin-server -/run/docker.sock -/run/marvin-server
+TasksMax=128

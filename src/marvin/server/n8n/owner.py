@@ -14,8 +14,10 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, RedirectResponse
 
 from ..operations import OwnerDecision, RegistrationPlan
+from ..shell import DURATIONS
 from .management import safe_error
 
+ADMIN = "/v1/owner/shell"
 PATH = "/v1/owner/registration-approvals/"
 COOKIE = "__Host-marvin-owner"
 LIFETIME = 30 * 86400
@@ -38,7 +40,7 @@ main{margin:5vh auto;padding:clamp(18px,4vw,36px);max-width:610px;background:whi
 overflow-wrap:anywhere}h1{font-size:1.6rem;line-height:1.25}h2{font-size:1rem;margin-bottom:0}
 header,b,a{color:#075f54}header{font-weight:700}p{margin:10px 0}ul{margin:4px 0;padding-left:22px}
 aside{background:#ddf2eb;padding:12px;border-radius:8px}small{color:#465961}
-button,input{font:inherit;padding:12px 16px;border:1px solid #075f54;border-radius:8px;
+button,input,select{font:inherit;padding:12px 16px;border:1px solid #075f54;border-radius:8px;
 background:white;color:#075f54;margin:8px 4px 0 0;cursor:pointer}
 input{width:100%;color:#1d2930}button.primary{background:#075f54;color:white;font-weight:600}
 button.danger{background:#99372b;border-color:#99372b}button:hover{box-shadow:0 0 0 2px #6dbbb1}
@@ -87,14 +89,15 @@ def details(target):
 
 
 class Owner:
-    def __init__(self, management, address, n8n, verifier):
+    def __init__(self, management, address, n8n, verifier, shell=None):
         self.management = management
-        self.reg = management.reg
+        self.shell = shell
+        self.reg = management.reg if management else shell.ops.registration
         self.origin = address
         self.host = origin(address).netloc
-        if origin(n8n).hostname == origin(address).hostname or len(verifier) != 48:
+        if (n8n and origin(n8n).hostname == origin(address).hostname) or len(verifier) != 48:
             raise ValueError("invalid_argument")
-        self.result = n8n + "/webhook/marvin-result?id="
+        self.result = (n8n or "") + "/webhook/marvin-result?id="
         self.salt, self.verifier = verifier[:16], verifier[16:]
         self.sessions = {}
         self.attempts = deque()
@@ -105,6 +108,8 @@ class Owner:
     def revoke(self):
         with self.reg.ops.core.lock:
             self.sessions.clear()
+            if self.shell:
+                self.shell.close("revoked")
 
     def login(self, secret):
         with self.reg.ops.core.lock:
@@ -168,21 +173,67 @@ class Owner:
         <button name="choice" value="deny">Отклонить</button><br>
         <button class="logout" name="choice" value="logout">Выйти из Marvin</button></form>""")
 
+    def shell_form(self, token, fields):
+        shell = self.shell
+        shell.expire()
+        challenges = self.session(token)
+        if fields is not None:
+            if (set(fields) != {"choice", "challenge", "minutes"}
+                    or challenges.pop(fields["challenge"], None) != (ADMIN, shell.revision)
+                    or fields["minutes"] not in {str(m) for m in DURATIONS}):
+                raise ValueError("permission_denied")
+            if fields["choice"] == "logout":
+                shell.close()
+                self.sessions.pop(token)
+                response = page("Вы вышли из Marvin")
+                response.delete_cookie(COOKIE, secure=True, httponly=True)
+                return response
+            shell.change_session(fields["choice"], int(fields["minutes"]))
+            return RedirectResponse(self.origin + ADMIN, 303, headers=HEADERS)
+        nonce = secrets.token_urlsafe(32)
+        if len(challenges) >= 8:
+            challenges.pop(next(iter(challenges)))
+        challenges[nonce] = (ADMIN, shell.revision)
+        options = "".join(f'<option value="{m}"{" selected" if m == 60 else ""}>{m} минут</option>'
+                          for m in DURATIONS)
+        state = "Сессия закрыта"
+        actions = '<button class="primary" name="choice" value="open">Открыть сессию</button>'
+        if shell.session:
+            end = datetime.now(timezone.utc).timestamp() + shell.deadline - monotonic()
+            state = "Активна до " + datetime.fromtimestamp(end, timezone.utc).strftime("%d.%m %H:%M:%S UTC")
+            actions = ('<button class="primary" name="choice" value="extend">Продлить</button>'
+                       '<button class="primary danger" name="choice" value="close">Закрыть и остановить</button>')
+        active = next(iter(shell.pending), None)
+        current = f"Операция · {active}" if active else "Нет активных команд"
+        return page("Команды Linux", f"""
+        <aside><b>{state}</b><br>{current}</aside>
+        <p>Все клиенты административного подключения смогут выполнять команды с правами
+        marvin-shell и читать результаты. Закрытие сессии остановит выполняемую команду.</p>
+        <small>Устройство · {escape(shell.core.device_id)}</small>
+        <form method="post"><input type="hidden" name="challenge" value="{nonce}">
+        <p><label>Срок от текущего момента <select name="minutes">{options}</select></label></p>
+        {actions}<br><button class="logout" name="choice" value="logout">Выйти из Marvin</button>
+        </form><a href="{ADMIN}">Обновить состояние</a>""")
+
     def handle(self, oid, token, fields):
-        self.management.check()
+        if oid is not None:
+            self.management.check()
         if fields is not None and set(fields) == {"secret"}:
             session = self.login(fields["secret"])
-            response = RedirectResponse(self.url(oid), 303, headers=HEADERS)
+            response = RedirectResponse(self.url(oid) if oid else self.origin + ADMIN, 303, headers=HEADERS)
             response.set_cookie(COOKIE, session, max_age=LIFETIME, secure=True, httponly=True, samesite="lax")
             return response
         with self.reg.ops.core.lock:
             if self.session(token) is None:
                 if fields is not None:
                     raise ValueError("permission_denied")
-                return page("Вход владельца", """<form method="post"><label>Секрет Marvin
+                label = "Войти и открыть план" if oid else "Войти"
+                return page("Вход владельца", f"""<form method="post"><label>Секрет Marvin
                   <input name="secret" type="password" autocomplete="current-password" required></label>
                   <p>На этом устройстве вход сохранится до 30 дней или до перезапуска сервера.</p>
-                  <button class="primary">Войти и открыть план</button></form>""")
+                  <button class="primary">{label}</button></form>""")
+            if oid is None:
+                return self.shell_form(token, fields)
             op = self.reg.ops.get(oid, remote=True)
             if (not isinstance(op.plan, RegistrationPlan) or op.plan.source != "management"
                     or op.plan.principal != self.management.principal):
@@ -195,6 +246,8 @@ class Owner:
                 raise ValueError("permission_denied")
             if fields["choice"] == "logout":
                 self.consume(token, fields["challenge"], op)
+                if self.shell:
+                    self.shell.close()
                 self.sessions.pop(token)
                 response = page("Вы вышли из Marvin")
                 response.delete_cookie(COOKIE, secure=True, httponly=True)
@@ -213,7 +266,8 @@ class Owner:
         request = Request(scope, receive)
         try:
             match = re.fullmatch(PATH + "([0-9a-f]{32})", request.url.path)
-            if (not match or request.url.scheme != "https" or request.headers.getlist("host") != [self.host]
+            shell_page = request.url.path == ADMIN and self.shell is not None
+            if (not (shell_page or (match and self.management)) or request.url.scheme != "https" or request.headers.getlist("host") != [self.host]
                     or scope["raw_path"] != request.url.path.encode() or scope["query_string"]
                     or "authorization" in request.headers or request.method not in ("GET", "POST")):
                 raise ValueError("permission_denied")
@@ -232,7 +286,7 @@ class Owner:
                 fields = dict(pairs)
                 if len(fields) != len(pairs):
                     raise ValueError("invalid_argument")
-            response = await asyncio.to_thread(self.handle, match[1], request.cookies.get(COOKIE), fields)
+            response = await asyncio.to_thread(self.handle, match[1] if match else None, request.cookies.get(COOKIE), fields)
         except Exception as exc:
             code = safe_error(exc)
             message = ERRORS.get(code, "Проверьте вход и откройте заявку заново.")
