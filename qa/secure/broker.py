@@ -9,9 +9,11 @@ from pathlib import Path
 
 import pywintypes
 import win32job
+import win32file
+import win32security
 from marvin.mcp.access import LocalAccess
-from marvin.system.file_scope import FileScope
-from marvin.system.snapshot_visibility import _capture_binding, _current_metadata, _relative, _root_security
+from marvin.system.file_scope import FileScope, handle_identity, require_normalized_handle
+from marvin.system.snapshot_visibility import _capture_binding, _relative, _root_security
 
 RIGHTS = ("system_file_metadata", "system_file_analysis")
 FIELDS = ("files dirs logical allocated unique aliases denied reparse policy changed errors "
@@ -32,6 +34,47 @@ def wire_id(value):
     return value.to_bytes(16, 'little').hex()
 
 
+# A metadata-only CreateFile can succeed despite a deny ACE for READ_ATTRIBUTES.
+# Fail closed unless the DACL of the pinned object also authorizes that exact right.
+adv = ct.WinDLL('advapi32', use_last_error=True)
+ptr, word = ct.c_void_p, ct.c_ulong
+adv.GetKernelObjectSecurity.argtypes = [ptr,word,ptr,word,ptr]
+adv.AccessCheck.argtypes = [ptr,ptr,word,ptr,ptr,ptr,ptr,ptr]
+adv.DuplicateToken.argtypes = [ptr,ct.c_int,ptr]
+mapping = (word*4)(0x120089,0x120116,0x1200a0,0x1f01ff)
+
+
+def explicit_metadata(path, directory):
+    rights = 0x81 if directory else 0x80
+    handle = win32file.CreateFile(str(path), 0x20000 | rights, 3, None, 3, 0x02200000, None)
+    try:
+        require_normalized_handle(handle, path)
+        attrs = win32file.GetFileInformationByHandle(handle)[0]
+        check(not attrs & 0x400 and bool(attrs & 0x10) == directory)
+        identity = handle_identity(handle)
+        check(identity and all(identity))
+        descriptor = ct.create_string_buffer(65536)
+        length = word()
+        check(adv.GetKernelObjectSecurity(int(handle), 7, descriptor, len(descriptor), ct.byref(length)))
+        token = win32security.OpenProcessToken(win32api.GetCurrentProcess(), 0x0a)
+        client = ptr()
+        try:
+            check(adv.DuplicateToken(int(token), 2, ct.byref(client)))
+        finally:
+            token.Close()
+        try:
+            privileges = ct.create_string_buffer(4096)
+            size, granted, allowed = word(len(privileges)), word(), ct.c_int()
+            check(adv.AccessCheck(descriptor, client, rights, mapping, privileges, ct.byref(size),
+                                  ct.byref(granted), ct.byref(allowed)))
+            check(allowed.value and granted.value & rights == rights)
+        finally:
+            win32api.CloseHandle(client.value)
+        return identity
+    finally:
+        handle.Close()
+
+
 class Probe:
     def __init__(self, root):
         self.root = root
@@ -47,7 +90,9 @@ class Probe:
 
     def binding(self):
         bound = _capture_binding(self.scope, self.token, '.', lambda: self.access.generation(*RIGHTS))
+        check(explicit_metadata(self.root, True) == bound.root_identity)
         ancestor = _root_security(self.root.parent)
+        check(explicit_metadata(self.root.parent, True) == ancestor[0])
         if not hasattr(self, 'ancestor'):
             self.ancestor = ancestor
         check(ancestor == self.ancestor)
@@ -135,7 +180,7 @@ class Probe:
                 check(len(parts) == len(ids))
                 for i, part in enumerate(parts):
                     path /= part
-                    (volume, identity), _, _ = _current_metadata(path, directory or path != leaf)
+                    volume, identity = explicit_metadata(path, directory or path != leaf)
                     check(volume == self.binding0.root_identity[0] and wire_id(identity) == ids[i])
                 return True
         except (ValueError, OSError, pywintypes.error):
