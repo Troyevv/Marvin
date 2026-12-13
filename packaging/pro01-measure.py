@@ -149,6 +149,19 @@ def capture(item, phase):
                 event("center", role=role, match=root==hwnd, pid=pid,hwnd=root,
                       process=psutil.Process(pid).name(), cls=gui.GetClassName(root),
                       rect=gui.GetWindowRect(root), is_wsl=gui.GetWindowText(root).lower().endswith("wsl.exe"))
+    if case=="onCover" and role in ("viewer","new"):
+        if root!=hwnd and root and gui.GetClassName(root)=="ConsoleWindowClass":
+            start = last.setdefault("blocked-"+role,clock())
+            if clock()-start>3_000_000_000 and not last.get("clear-"+role):
+                last["clear-"+role]=clock()
+                owners = {}
+                for ix in range(5):
+                    for iy in range(5):
+                        point=(x+int((ix+.5)*(right-x)/5),y+int((iy+.5)*(bottom-y)/5))
+                        owner=ctypes.windll.user32.GetAncestor(gui.WindowFromPoint(point),2)
+                        owners[owner]=owners.get(owner,0)+1
+                event("covered_grid",role=role,hwnd=hwnd,owners=owners)
+                clear_console()
     if root != hwnd:
         return
     start = clock()
