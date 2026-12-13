@@ -11,10 +11,14 @@ $account = New-LocalUser -Name $user -Password $password
 try {
     if ($Split) { Add-LocalGroupMember -SID S-1-5-32-544 -Member $account }
     $sid = '*' + $account.SID.Value
-    $runtime = & $Python -c 'import sys;print(sys.base_prefix)'
+    if ($Arguments -match '(external_overlay_windows|windows_frame_evidence|cockpit_windows|first_open_windows|briefing_windows)\.py') {
+        & $Python "$PSScriptRoot/desktop_input.py" $account.SID.Value
+        if ($LASTEXITCODE) { throw 'Unable to configure the disposable input driver' }
+    }
+    $runtime = & $Python -X utf8 -c 'import sys;print(sys.base_prefix)'
     if ($LASTEXITCODE) { throw 'Cannot locate the selected Python runtime' }
     $checkout = (Get-Location).Path
-    $venv = & $Python -c 'import sys;print(sys.prefix)'
+    $venv = & $Python -X utf8 -c 'import sys;print(sys.prefix)'
     $read = @($checkout, $runtime, $venv)
     if ($Suite) { $read += Split-Path -Parent $Suite }
     if ($env:MARVIN_TEST_TUNNEL_CLIENT) { $read += Split-Path -Parent $env:MARVIN_TEST_TUNNEL_CLIENT }
@@ -44,9 +48,13 @@ try {
     @'
 param($Python)
 $ErrorActionPreference = 'Stop'
+$env:USERPROFILE = [Environment]::GetFolderPath("UserProfile")
+$env:LOCALAPPDATA = [Environment]::GetFolderPath("LocalApplicationData")
+$env:APPDATA = [Environment]::GetFolderPath("ApplicationData")
 $env:TEMP = $PSScriptRoot
 $env:TMP = $PSScriptRoot
 $env:PYTHONUTF8 = '1'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new()
 $plan = Get-Content -Raw (Join-Path $PSScriptRoot 'run.json') | ConvertFrom-Json
 foreach ($value in $plan.env.psobject.Properties) { [Environment]::SetEnvironmentVariable($value.Name,$value.Value) }
 $env:GIT_CONFIG_COUNT = '1'

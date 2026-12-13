@@ -321,7 +321,7 @@ jobs:
         env:
           QT_QPA_PLATFORM: windows
           QT_QUICK_BACKEND: software
-        run: uv run --no-sync python tests/edgpt_sources_capture.py "${{ runner.temp }}/edgpt-sources"
+        run: uv run --no-sync python ci/ordinary.py tests/edgpt_sources_capture.py "${{ runner.temp }}/edgpt-sources"
       - name: Publish EDGPT telemetry screenshots
         if: contains(fromJSON(needs.scope.outputs.plan).visuals, 'edgpt') && runner.os == 'Windows' && matrix.client == '0.0.13'
         uses: actions/upload-artifact@v4
@@ -349,7 +349,7 @@ jobs:
         working-directory: 'Marvin исходники'
         env:
           QT_QPA_PLATFORM: windows
-        run: uv run --no-sync --with pillow --with pywinauto --with imageio-ffmpeg python tests/briefing_windows.py "${{ runner.temp }}/briefings"
+        run: uv run --no-sync --with pillow --with pywinauto --with imageio-ffmpeg python ci/ordinary.py tests/briefing_windows.py "${{ runner.temp }}/briefings"
       - name: Publish Daily Briefing videos
         if: always() && contains(fromJSON(needs.scope.outputs.plan).visuals, 'dot') && runner.os == 'Windows' && matrix.client == '0.0.13'
         uses: actions/upload-artifact@v4

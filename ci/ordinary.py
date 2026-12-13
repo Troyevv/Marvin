@@ -1,5 +1,6 @@
 """Re-run a Windows integration script with the same Python in a clean CI account."""
 
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -12,14 +13,13 @@ def run(argv, output=None, *, split=False):
     helper = Path(__file__).with_name("analysis-test-account.ps1")
     env = dict(os.environ, MARVIN_CI_PYTHON=sys.executable, MARVIN_CI_HELPER=str(helper),
                MARVIN_CI_OUTPUT=str(output or ""))
-    import json
     env["MARVIN_CI_ARGS"] = json.dumps(argv)
     return subprocess.call(["pwsh", "-NoProfile", "-NonInteractive", "-Command", """
         $ErrorActionPreference = 'Stop'
         $params = @{Python=$env:MARVIN_CI_PYTHON; Arguments= @($env:MARVIN_CI_ARGS | ConvertFrom-Json)}
         if ($env:MARVIN_CI_OUTPUT) { $params.Writable = @($env:MARVIN_CI_OUTPUT) }
         & $env:MARVIN_CI_HELPER @params
-    """ + (" -Split" if split else "")], env=env)
+    """.rstrip() + (" -Split" if split else "")], env=env)
 
 
 if __name__ == "__main__":

@@ -69,7 +69,7 @@ jobs:
           QT_QPA_PLATFORM: offscreen
           MARVIN_NO_PAUSE: '1'
           PYTHONUTF8: '1'
-        run: uv run --no-sync python -m unittest -v test_windows_release test_components test_system_diagnostics test_native_approval.LocalConsentRoutingTest
+        run: uv run --no-sync python ../ci/ordinary.py -m unittest -v test_windows_release test_components test_system_diagnostics test_native_approval.LocalConsentRoutingTest
         working-directory: tests
       - name: Seed an untracked build-account canary
         if: github.event_name == 'pull_request'
