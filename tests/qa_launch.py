@@ -59,7 +59,11 @@ def run():
                 if status.get('ui_pid') and status['mcp']=='listening': break
             except (OSError,ValueError): pass
             time.sleep(.25)
-        else: raise RuntimeError('No status')
+        else:
+            print("QA FAILED",label,flush=True)
+            print("QA LOG",(tx.DATA/'launcher.log').read_text(encoding="utf-8",errors="replace")[-2400:],flush=True)
+            print("QA ACTIVE",[(p.pid,p.name()) for p in psutil.process_iter() if p.name() in ('python.exe','Marvin.exe')],flush=True)
+            raise RuntimeError('No status')
         pid=status['pid']
         network=[c.pid for c in psutil.net_connections('tcp') if c.laddr.port==port and c.status=='LISTEN']
         state=facts(pid)
@@ -72,6 +76,7 @@ def run():
         else: raise RuntimeError("runtime not stopped")
     path=tx.WORK/'preferences.json'
     assert not tx.autostart() and run_value() is None
+    stage('initial-limited',False)
     stage('direct-runas',True,True)
     saved={'admin':True,'channel':'Preview','notifiedVersions':['v0.1.0-preview.100'],'newsSeen':'qa'}
     tx.write(path,saved)
@@ -88,6 +93,7 @@ def run():
             current.pop('admin',None)
             tx.write(path,current)
             assert not admin.requested() and run_value()==before
+            print("QA MIGRATION verified settings",enabled,admin.requested(),tx.autostart(),flush=True)
             stage('fixture-remove-admin',False)
             assert tx.autostart()==enabled and run_value()==before
             after=tx.read(path)
