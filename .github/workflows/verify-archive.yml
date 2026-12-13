@@ -1,0 +1,54 @@
+name: Verify PR 204 ZIP
+on:
+  push:
+    branches: [qa/169-archive]
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: bb2b40443cacb140551ebbc08b04ad948a9221e0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync --locked --python 3.12
+      - name: Check PR provenance and nested revision without running the build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          .venv/bin/python - <<'PY'
+          from marvin.pr_testing import artifacts as a
+          from pathlib import Path
+          import tempfile
+          from unittest.mock import patch
+          pr = a.github("pulls/204")
+          row = a.selection(pr)
+          print(row["reason"], row["prState"], row["freshness"], row["canLaunch"], row["acceptance"])
+          b = a.Build.model_validate(row["build"])
+          assert b.run == 49127498476 and b.pr == 204
+          assert b.head == "5fbf31a4698b9c01f8fd9afe07669915e6f62991"
+          assert b.merge == b.revision == "bb2b40443cacb140551ebbc08b04ad948a9221e0"
+          assert b.artifact == 16682630091 and b.checksum == "sha256:3d75e2baecedb76517d7b66c9b97cfed3ce03e0e044f1832a876b70d65072fa6"
+          assert row["acceptance"] == "unreviewed"
+          if row["ready"]:
+              a.recheck(b)
+          else:
+              assert not row["canLaunch"]
+          with tempfile.TemporaryDirectory() as td:
+              root = Path(td)
+              dest = root/"test"
+              a.prepare(b,root,dest,print)
+              print(b.checksum, (dest/'REVISION.txt').read_text().strip(), (dest/'Marvin.exe').stat().st_size)
+              with patch.object(a, "github", side_effect=ConnectionError("offline")):
+                  saved, = a.catalog(root)
+                  assert not saved["ready"] and saved["cached"] and saved["canLaunch"]
+                  assert saved["prState"] == saved["ci"] == saved["freshness"] == "unknown"
+                  print(saved["reason"])
+                  a.prepare(a.Build.model_validate(saved["build"]),root,root/"offline",print,cached_only=True)
+                  assert (root/"offline"/"REVISION.txt").read_bytes() == (dest/"REVISION.txt").read_bytes()
+          PY
