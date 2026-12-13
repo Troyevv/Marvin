@@ -74,6 +74,37 @@ class PanelSession(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(session.task.done())
             self.assertIsNone(analysis.local_admin)
 
+    async def test_gateway_and_dot_cannot_use_the_local_identifier_or_start_uac(self):
+        from marvin.mcp.gateway import Gateway
+        from marvin.system import file_tools
+
+        self.access.module("dot", True)
+        self.access.configure({"system_file_metadata", "system_file_analysis", "jobs", "dot_proactive"})
+        gateway = Gateway("analysis", probe=self.files.module.probe)
+        file_tools.register(gateway, self.files)
+        with patch.object(admin.Session, "_host", lambda session: session.stop.wait(10)):
+            key = (await self.call("analyze"))["request_id"]
+            session = self.files.analysis.local_admin
+            try:
+                for verb in ("get", "cancel", "release"):
+                    result = await gateway.call_tool(f"system_{verb}_file_analysis",
+                                                     dict(scope_id=self.scope, request_id=key))
+                    self.assertTrue(result.isError)
+                    self.assertEqual(result.structuredContent["code"], "source_unavailable")
+                    self.assertFalse(session.stop.is_set())
+                for field in ("elevated", "origin", "panel_token", "local"):
+                    result = await gateway.call_tool("system_request_file_analysis",
+                        dict(idempotency_key="test-key", scope_id=self.scope, **{field: True}))
+                    self.assertTrue(result.isError)
+                    self.assertEqual(result.structuredContent["code"], "invalid_argument")
+                analysis = self.files.analysis
+                for receipt in (analysis.completion_receipt, analysis.receipt):
+                    with self.assertRaisesRegex(ValueError, "source_unavailable"):
+                        receipt(key)
+                self.assertFalse(analysis.snapshots or analysis.requests or analysis.pending)
+            finally:
+                await self.call("release", key)
+
     async def test_late_uac_response_after_panel_loss_is_rejected(self):
         with patch.object(admin.Session, "_host", lambda session: session.stop.wait(10)):
             key = (await self.call("analyze"))["request_id"]
