@@ -64,25 +64,38 @@ def legacy_probe(nonce):
     from pathlib import Path
     from uuid import UUID
 
-    state = tx.read(tx.JOURNAL)
-    if state["phase"] != "probe" or state["nonce"] != nonce or UUID(hex=nonce).hex != nonce:
-        raise LaunchDenied("Неизвестный сеанс проверки обновления.")
-    txn = tx.WORK / UUID(hex=state["id"]).hex
-    marker = txn / "ordinary-probe"
-    # No inherited environment, tokens or CLI supplied by the caller. The
-    # shell opens the installed shortcut target in its normal desktop session.
-    with marker.open("x", encoding="ascii") as output:
-        output.write(nonce)
+    # Serialize publication with resume_probe, which runs under entry.lock.
+    with tx.exclusive(tx.WORK / "entry.lock", 45000):
+        state = tx.read(tx.JOURNAL)
+        if state["phase"] != "probe" or state["nonce"] != nonce or UUID(hex=nonce).hex != nonce:
+            raise LaunchDenied("Неизвестный сеанс проверки обновления.")
+        txn = tx.WORK / UUID(hex=state["id"]).hex
+        marker = txn / "ordinary-probe"
+        with marker.open("x", encoding="ascii") as output:
+            output.write(nonce)
     try:
+        # Only the installed path, never caller arguments or probe secrets.
         if ordinary_shell():
+            from marvin.pr_testing.session import _launch_environment
             subprocess.Popen([str(Path(win32api.GetWindowsDirectory()) / "explorer.exe"),
-                              str(tx.CURRENT / "Marvin.exe")])
+                              str(tx.CURRENT / "Marvin.exe")], env=_launch_environment())
+        # Secondary logons can have no shell of their own. Keep the existing
+        # watchdog running even if the user does not dismiss the instruction.
+        hint_at = time.monotonic() + 10
         deadline = time.monotonic() + 100
         while time.monotonic() < deadline and tx.JOURNAL.exists():
             if (txn / "abort").exists():
                 # Never acknowledge an abort while a delegated runtime holds the DB.
                 with tx.lock_profile():
                     break
+            if hint_at and time.monotonic() >= hint_at and marker.exists():
+                import ctypes
+                import threading
+                threading.Thread(target=ctypes.windll.user32.MessageBoxW, daemon=True, args=(
+                    None, "Чтобы завершить обновление, откройте Marvin обычным двойным щелчком "
+                    "в той же учётной записи Windows, без запуска от администратора.",
+                    "Marvin · Обновление", 0x40)).start()
+                hint_at = None
             time.sleep(.15)
     finally:
         marker.unlink(missing_ok=True)

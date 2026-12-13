@@ -118,6 +118,20 @@ class LaunchEnvironment(unittest.TestCase):
             prepare.assert_not_called()
             run.assert_not_called()
 
+    def test_shell_must_be_ordinary_and_in_the_same_logon(self):
+        import ctypes
+        import sys
+        from marvin.updates import admin
+        shell = Mock()
+        shell.GetWindowThreadProcessId.return_value = (1, 23)
+        user = ("owner", 1, 3, False, 8192)
+        high = ("owner", 1, 2, True, 12288)
+        with patch.dict(sys.modules, win32process=shell), patch.object(ctypes, "windll", create=True):
+            for token in (high, ("owner", 2, 3, False, 8192), ("other", 1, 3, False, 8192),
+                          ("owner", 1, 2, True, 8192), user):
+                with patch.object(session, "_launch_identity", side_effect=[token, high]):
+                    self.assertEqual(admin.ordinary_shell(), token == user)
+
     def test_only_exact_probe_can_adopt_port_and_nonce_once(self):
         from marvin.updates import admin
         state = dict(phase="probe", nonce="a"*32, id="c"*32, port=17895)
