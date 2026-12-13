@@ -150,7 +150,7 @@ def register(gateway, commands):
     ) -> Result[CommandResult]:
         """Prepare one CMD or Windows PowerShell 5.1 command on the Windows host. Requires
         system_command, operations and jobs. Local approval is required for every command.
-        Default elevated=false uses ordinary rights even if Marvin is elevated. Only set
+        Default elevated=false uses ordinary user rights. Only set
         elevated=true for an administrative action. Requires system_command_admin plus Windows
         UAC for this plan. No automatic retry or rollback. File and network access. Use absolute drive
         cwd, timeout in seconds (1-120), no interactive input, secrets or hidden control characters.

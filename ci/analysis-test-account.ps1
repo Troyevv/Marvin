@@ -45,9 +45,13 @@ try {
     @'
 param($Python)
 $ErrorActionPreference = 'Stop'
-$env:USERPROFILE = [Environment]::GetFolderPath("UserProfile")
-$env:LOCALAPPDATA = [Environment]::GetFolderPath("LocalApplicationData")
-$env:APPDATA = [Environment]::GetFolderPath("ApplicationData")
+$id = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$hive = Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$id"
+$env:USERPROFILE = [Environment]::ExpandEnvironmentVariables($hive.ProfileImagePath)
+$env:LOCALAPPDATA = Join-Path $env:USERPROFILE 'AppData\Local'
+$env:APPDATA = Join-Path $env:USERPROFILE 'AppData\Roaming'
+[IO.Directory]::CreateDirectory($env:APPDATA) | Out-Null
+[IO.Directory]::CreateDirectory($env:LOCALAPPDATA) | Out-Null
 $env:TEMP = $PSScriptRoot
 $env:TMP = $PSScriptRoot
 $env:PYTHONUTF8 = '1'

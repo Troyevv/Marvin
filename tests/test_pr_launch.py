@@ -118,6 +118,27 @@ class LaunchEnvironment(unittest.TestCase):
             prepare.assert_not_called()
             run.assert_not_called()
 
+    def test_only_exact_probe_can_adopt_port_and_nonce_once(self):
+        from marvin.updates import admin
+        state = dict(phase="probe", nonce="a"*32, id="c"*32, port=17895)
+        tx.write(tx.JOURNAL, state)
+        marker = self.root / state["id"] / "ordinary-probe"
+        marker.parent.mkdir()
+        args = Mock(headless=False, restore=None, module=None, stop=False, status=False, audit=None, profile=None)
+        os.environ.pop("MARVIN_UPDATE_PROBE")
+        admin.resume_probe(args)
+        self.assertNotIn("MARVIN_UPDATE_PROBE", os.environ)
+        marker.write_text("b"*32)
+        with self.assertRaises(admin.LaunchDenied):
+            admin.resume_probe(args)
+        marker.write_text(state["nonce"])
+        admin.resume_probe(args)
+        self.assertEqual(os.environ.pop("MARVIN_UPDATE_PROBE"), state["nonce"])
+        self.assertEqual(args.port, state["port"])
+        self.assertFalse(marker.exists())
+        admin.resume_probe(args)
+        self.assertNotIn("MARVIN_UPDATE_PROBE", os.environ)
+
     def test_rejected_uac_does_not_run_or_log_an_unhandled_exception(self):
         from marvin import _windows_launcher, runtime
         from marvin.updates.admin import LaunchDenied
