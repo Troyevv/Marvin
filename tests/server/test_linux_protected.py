@@ -7,7 +7,9 @@ import time
 import unittest
 from unittest.mock import patch
 
+import test_transport
 from marvin.server import root_worker
+from marvin.server.linux import Linux
 from marvin.server.linux import protected, sources
 
 IDENTITY = "a" * 64
@@ -64,3 +66,50 @@ class ProtectedTests(unittest.TestCase):
                 target = ("CONTAINER_ID_FULL=" + IDENTITY if source == "n8n" else
                           "--unit=" + sources.UNITS[source])
                 self.assertIn(target, run.call_args.args)
+
+
+class ProtectedWire(unittest.IsolatedAsyncioTestCase):
+    peer = test_transport.TransportTests.peer
+
+    async def asyncSetUp(self):
+        await test_transport.TransportTests.asyncSetUp(self)
+        await self.enterAsyncContext(self.core.registry.provider(Linux(self.core)))
+
+    async def test_one_shot_socket_and_separate_grants(self):
+        path = str(self.profile.parent / "root.sock")
+        self.enterContext(patch.object(root_worker, "ROOT_SOCKET", path))
+        listener = self.enterContext(socket.socket(socket.AF_UNIX))
+        listener.bind(path)
+        listener.listen()
+        listener.settimeout(8)
+
+        def serve():
+            for _ in range(3):
+                with listener.accept()[0] as connection:
+                    root_worker.serve(connection, "/test")
+
+        stamp = int(time.time() * 1e6)
+        events = [json.dumps(dict(__CURSOR="private"+str(i), MESSAGE="Started secret",
+                                  PRIORITY="3", __REALTIME_TIMESTAMP=stamp-i)) for i in range(2)]
+        async with self.peer() as client:
+            self.core.set_policy("server_logs_read", "session")
+            thread = threading.Thread(target=serve, daemon=True)
+            thread.start()
+            with patch.object(sources, "run", side_effect=["usage", "\n".join(events), "usage", events[1], STATE]):
+                args = dict(source="marvin_tunnel", limit=1)
+                name = "marvin_server_read_logs"
+                page = (await client.call_tool(name, args)).structuredContent
+                self.assertNotIn("private", str(page))
+                self.assertNotIn("secret", str(page))
+                args["cursor"] = page["data"]["cursor"]
+                page = (await client.call_tool(name, args)).structuredContent
+                self.assertIsNone(page["data"]["cursor"])
+                container = "marvin_server_list_containers"
+                self.assertTrue((await client.call_tool(container, {})).isError)
+                self.core.set_policy("server_logs_read", "denied")
+                self.core.set_policy("server_container_read", "session")
+                self.assertTrue((await client.call_tool(name, args)).isError)
+                result = (await client.call_tool(container, {})).structuredContent
+                self.assertEqual(result["data"]["items"][0]["state"], "running")
+            thread.join(3)
+            self.assertFalse(thread.is_alive())

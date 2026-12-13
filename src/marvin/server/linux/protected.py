@@ -1,7 +1,6 @@
 """One fixed read on the existing root connection. No shell or script input."""
 
 from datetime import datetime
-import json
 import re
 import socket
 import time
@@ -79,7 +78,7 @@ def read(query):
         identity, _, _, _, driver = inspect_container()
         if driver != "journald":
             raise ValueError("source_unavailable")
-        target = ("_COMM=dockerd", "CONTAINER_ID_FULL=" + identity)
+        target = ("_UID=0", "_COMM=dockerd", "CONTAINER_ID_FULL=" + identity)
     else:
         target = ("--unit=" + sources.UNITS[query.source],)
     return sources.journal(query, max(query.start, end - 86400), end, query.cursor, target)
