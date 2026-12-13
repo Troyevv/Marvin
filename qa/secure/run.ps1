@@ -32,6 +32,12 @@ try {
         icacls $directory /grant ("${sid}:(OI)(CI)$perm") | Out-Null
         if ($LASTEXITCODE) { throw 'Account access setup failed' }
     }
+    if ($env:BOUNDS -eq 'true') {
+        # This one synthetic ancestor was created by the VM fixture administrator.
+        # Let the unprivileged test principal edit its ACL, without inheritance.
+        icacls $root /grant ("${sid}:(WDAC)") | Out-Null
+        if ($LASTEXITCODE) { throw 'Could not prepare ancestor ACL test' }
+    }
     Start-Service seclogon
     $launcher = "$work/launch.ps1"
     @'
