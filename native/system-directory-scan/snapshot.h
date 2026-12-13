@@ -90,7 +90,9 @@ struct MarvinSnapshotSummary {
 // directories), unlike status.allocated_unique_bytes. UINT64_MAX means unknown.
 // Directory counts include the directory itself. COMPLETE requires EOF for the
 // whole subtree; PARTIAL records an encountered error or deliberate exclusion.
-// Exhausting RAM stops safely with RESOURCE_LIMIT and a queryable partial tree.
+// The NTFS product mode (open mode bit 8) refuses all tree reads until
+// COMPLETED. RESOURCE_LIMIT and CANCELLED retain no queryable partial tree.
+// The low bit still selects requested vs. background scheduling.
 // A memory cap must be at least 8 MiB; each worker reserves 1 MiB for bounded
 // reader buffers, paths, transient handles/records and its committed stack.
 extern "C" {

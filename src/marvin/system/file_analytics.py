@@ -165,7 +165,7 @@ class FileAnalytics:
         _, plan = self._request(identifier, selection)
         with self.lock:
             snapshot = self.snapshots.get(self.requests.get(identifier))
-            if snapshot is None or getattr(snapshot.native, "historical", False):
+            if snapshot is None or getattr(snapshot.native, "historical", True):
                 raise ValueError("snapshot_visibility_unavailable")
 
     def _find(self, request):
@@ -267,6 +267,10 @@ class FileAnalytics:
                     self.scope.current(snapshot.selection)
                 except ValueError:
                     revoked = True
+                if (not revoked and not snapshot.pins and getattr(snapshot.native, "historical", False)
+                        and snapshot.native.status()["state"] == "completed"):
+                    evidence = snapshot.guard.check()
+                    revoked = evidence["visibility"] == "unverified" and evidence["reason"] != "namespace_pending"
                 if not snapshot.pins and (revoked or (
                     snapshot.native.status()["state"] in TERMINAL
                     and not snapshot.requests.intersection(self.pending)
@@ -285,8 +289,10 @@ class FileAnalytics:
                 self._attach(identifier, request, snapshot)
                 return snapshot
             for old in tuple(self.snapshots.values()):
-                if getattr(old.native, "historical", False):
-                    if old.pins or old.native.status()["state"] not in TERMINAL:
+                if isinstance(old.native, NativeFileSnapshot) or getattr(old.native, "historical", False):
+                    state = old.native.status()
+                    paused = state["state"] == "paused" and not state["active_workers"]
+                    if old.pins or not (paused or state["state"] in TERMINAL):
                         raise ValueError("analysis_busy")
                     self._drop(old)
             # Eviction is explicit and bounded; no tree is serialized to disk.
@@ -324,14 +330,14 @@ class FileAnalytics:
                             invalidate=invalidate, authorize=authority)
             try:
                 started = time.monotonic()
-                if guard.check()["visibility"] == "unverified":
-                    raise ValueError("snapshot_visibility_unavailable")
                 requested = request["admission"] == "immediate"
                 options = {}
-                if isinstance(guard, SnapshotVisibility):
+                if isinstance(guard, SnapshotVisibility) and guard.binding is not None:
                     import win32api
                     if win32api.GetVolumeInformation(guard.binding.root.anchor)[4].upper() == "NTFS":
                         options["protected_roots"] = guard.prepare_historical()
+                if guard.check()["visibility"] == "unverified":
+                    raise ValueError("snapshot_visibility_unavailable")
                 created = time.time()
                 native = self.native_factory(self.scope, request["selection"], directory=request["directory"],
                                              workers=min(4, os.cpu_count() or 2),
@@ -536,7 +542,7 @@ class FileAnalytics:
                 following = raw["next_offset"]
                 checked = guard.revalidate_rows(raw)
                 if guard.visibility == "unverified" or checked["revision"] is None:
-                    return dict(items=[], total=None, next_offset=None, revision=revision, summary=summary)
+                    return None
                 if start and guard.visibility == "partial":
                     # A denial changed the mapping. Replay from the same RAM
                     # revision without retaining a second index of visible IDs.
@@ -615,6 +621,8 @@ class FileAnalytics:
                             if not snapshot.guard.revalidate_rows(directory_page)["items"]:
                                 continue
                         page = self._visible_page(snapshot, kind, node, revision, offset, limit, filters)
+                        if page is None:
+                            continue
                         summary = page.pop("summary")
                     else:
                         page = snapshot.native.view(kind, node, revision, offset, limit, **filters)
@@ -625,10 +633,10 @@ class FileAnalytics:
                         summary = page.pop("summary")
                         page = snapshot.guard.revalidate_rows(page)
                     current = snapshot.native.status()
-                    publication = snapshot.guard.publication_state(ticket)
                     if historical and (current["state"] != "completed" or
                                        self.jobs.provider_request(KIND, identifier).get("cancel_requested")):
                         continue
+                    publication = snapshot.guard.publication_state(ticket)
                     if publication is None:
                         continue
                     for row in page["items"]:
@@ -655,6 +663,8 @@ class FileAnalytics:
                                    allocated_unique_bytes=current["allocated_unique_bytes"] if same_root_revision else None,
                                    allocated_unknown_files=current["allocated_unknown_files"] if same_root_revision else None)
                     self.authorize(plan)
+                    if historical and snapshot.native.status()["state"] != "completed":
+                        raise ValueError("snapshot_expired")
                     return result
                 except SnapshotChanged:
                     if revision or attempt:

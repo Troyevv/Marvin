@@ -424,6 +424,42 @@ class ScanCost(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(revoked["items"])
         self.assertFalse(fixture.files.analysis.snapshots)
 
+    def check_product_limits(self, fixture):
+        from marvin.system.native_file_snapshot import NativeFileSnapshot
+        from marvin.system.snapshot_visibility import SnapshotVisibility
+
+        process = psutil.Process()
+
+        def run(cancel):
+            with SnapshotVisibility(fixture.files.scope, fixture.token) as guard:
+                with NativeFileSnapshot(fixture.files.scope, fixture.token, workers=4,
+                                        protected_roots=guard.prepare_historical(),
+                                        memory_limit_bytes=(64 if cancel else 8) * 1024**2) as scan:
+                    if cancel:
+                        scan.cancel()
+                    deadline = time.monotonic() + 10
+                    status = scan.status()
+                    while status["state"] == "running" and time.monotonic() < deadline:
+                        time.sleep(.005)
+                        status = scan.status()
+                    self.assertEqual(status["state"], "cancelled" if cancel else "resource_limit")
+                    self.assertEqual(status["active_workers"], 0)
+                    self.assertEqual(status["files"], 0)
+                    self.assertLessEqual(status["memory_peak_bytes"], status["memory_limit_bytes"])
+                    with self.assertRaises(OSError):
+                        scan.view("files")
+                    return status["memory_peak_bytes"]
+
+        peak = run(False)
+        run(True)  # Warm the same close path before sampling handle counts.
+        before = process.num_handles()
+        for _ in range(12):
+            run(True)
+        after = process.num_handles()
+        self.assertLessEqual(after, before + 1)
+        print("FILE_ANALYSIS_LIMITS " + json.dumps(dict(peak_at_8mib=peak, cancellations=12,
+                                                       handles_before=before, handles_after=after)), flush=True)
+
     async def test_full_shared_snapshot_without_record_persistence(self):
         with tempfile.TemporaryDirectory(dir=os.environ["MARVIN_TEST_NTFS_ROOT"]) as tree, tempfile.TemporaryDirectory() as profile:
             root = Path(tree)
@@ -518,5 +554,13 @@ class ScanCost(unittest.IsolatedAsyncioTestCase):
                     scan_resource_delta={key: scan_resources[key] - value for key, value in before.items()},
                     query_resource_delta={key: measured[key] - value for key, value in scan_resources.items()},
                     physical_user_acceptance=False, io_definition="per-process IO, not device traffic")), flush=True)
+                await asyncio.gather(*fixture.tasks)
+                fixture.access.set_grant("system_file_metadata", False)
+                fixture.access.set_grant("system_file_metadata", True)
+                with self.assertRaisesRegex(ValueError, "permission_denied"):
+                    await fixture.report(identifier)
+                await asyncio.to_thread(fixture.files.analysis.expire)
+                self.assertFalse(fixture.files.analysis.snapshots)
+                await asyncio.to_thread(self.check_product_limits, fixture)
             finally:
                 await fixture.close()

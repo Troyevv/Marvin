@@ -394,6 +394,7 @@ public:
         return ERROR_SUCCESS;
     }
     bool readable() const {
+        if (protected_blocks_) return state_ == MARVIN_SNAPSHOT_COMPLETED;
         return !historical(reader_) || state_ == MARVIN_SNAPSHOT_COMPLETED ||
                (!stop_ && (state_ == MARVIN_SNAPSHOT_RUNNING || state_ == MARVIN_SNAPSHOT_PAUSED));
     }

@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from functools import cache
 import hashlib
 import os
+import stat
 from pathlib import Path, PureWindowsPath
 from threading import RLock
 
@@ -80,6 +81,8 @@ def _notify_api():
     api = c.WinDLL("kernel32", use_last_error=True, winmode=0x800)
     api.FindFirstChangeNotificationW.argtypes = (w.LPCWSTR, w.BOOL, w.DWORD)
     api.FindFirstChangeNotificationW.restype = w.HANDLE
+    api.FindNextChangeNotification.argtypes = (w.HANDLE,)
+    api.FindNextChangeNotification.restype = w.BOOL
     api.FindCloseChangeNotification.argtypes = (w.HANDLE,)
     api.FindCloseChangeNotification.restype = w.BOOL
     api.WaitForSingleObject.argtypes = (w.HANDLE, w.DWORD)
@@ -106,6 +109,10 @@ class _Signal:
         if result not in (0, 258):
             raise OSError("snapshot_watch_wait")
         return result == 0
+
+    def rearm(self):
+        if self.handle is None or not self._api.FindNextChangeNotification(self.handle):
+            raise OSError("snapshot_watch_lost")
 
     def close(self):
         if self.handle is not None:
@@ -224,6 +231,7 @@ class _Binding:
     policy: frozenset
     root_security: bytes
     volume_security: bytes
+    ancestors: tuple = ()
 
 
 def _capture_binding(scope, token, directory, authorize):
@@ -232,9 +240,9 @@ def _capture_binding(scope, token, directory, authorize):
         raise OSError("snapshot_windows_required")
     with filesystem_errors(), _listing(scope, directory, token) as (root, handle):
         grant_root, _ = scope.current(token)
-        for ancestor in reversed(root.parents):
-            if ancestor.is_relative_to(grant_root):
-                _current_metadata(ancestor, True)
+        # Keep the missing part of the chain above the Store root. A parent
+        # replacement must invalidate the ticket even if the leaf ID survives.
+        ancestors = tuple(_current_metadata(parent, True)[0] for parent in reversed(root.parents))
         volume = volume_guid(root)
         if not volume or volume != scope.volumes.get(token):
             raise ValueError("snapshot_volume_changed")
@@ -247,7 +255,7 @@ def _capture_binding(scope, token, directory, authorize):
         policy = frozenset(scope.private_roots)
         return _Binding(root, grant_root, volume, tuple(scope.identity_for(token)), identity, volume_identity,
                         _principal(), authorize() if authorize is not None else None,
-                        policy, descriptor, volume_descriptor)
+                        policy, descriptor, volume_descriptor, ancestors)
 
 
 def _current_metadata(path, directory):
@@ -421,22 +429,32 @@ class SnapshotVisibility:
     def _historical_changes(self):
         # A notification is a hint, never proof that a row is accessible.
         # Names are rechecked against the original chain at every publication.
-        if self.security.poll() or self.attributes.poll() or self.data.poll():
+        if self.security.poll():
+            self.security.rearm()
+            self.change_generation += 1  # Also reject a second change on a stale page.
+            self._stale()
+        if self.attributes.poll() or self.data.poll():
             self._stale()
         for action, name in self.names.poll():
             if action not in (1, 2, 3, 4, 5):
                 raise ValueError("snapshot_invalid_notice")
-            path = self.binding.root.joinpath(*_relative(name).split("\\"))
+            relative = _relative(name)
+            path = self.binding.root.joinpath(*relative.split("\\"))
             self._stale()
             if action in (1, 3, 5) and not any(path.is_relative_to(p) for p in self.private):
-                # Check the parent even for a short spelling of a new marker.
-                if self.scope.profile_directory(path.parent):
-                    self._revoke("profile_changed")
-                    return
-                if action in (1, 5) and path.is_dir():
-                    # A moved-in subtree can contain an unobserved profile.
-                    self._revoke("namespace_changed")
-                    return
+                # FileScope checks every parent for reparse points, exact
+                # spelling and markers, including notifications in 8.3 form.
+                parent = relative.rpartition("\\")[0] or "."
+                with _pin(self.scope, _join(self.directory, parent), self.token, directory=True):
+                    if action in (1, 5):
+                        try:
+                            mode = path.lstat().st_mode
+                        except FileNotFoundError:
+                            continue
+                        if stat.S_ISDIR(mode):
+                            # A moved-in subtree may contain an unobserved profile.
+                            self._revoke("namespace_changed")
+                            return
 
     def _poll(self):
         if self.historical:
@@ -495,7 +513,7 @@ class SnapshotVisibility:
                                 elif not self.historical and self.security.poll():
                                     self._revoke("security_changed")
                                 if self.visibility != "unverified":
-                                    self.pending = self.names.pending()
+                                    self.pending = self.names.pending() or (self.historical and self.security.poll())
                 except (OSError, ValueError, TypeError, RuntimeError):
                     self._revoke("evidence_unavailable")
             return dict(fresh=self.fresh, visibility="unverified" if self.pending else self.visibility,
@@ -523,8 +541,8 @@ class SnapshotVisibility:
     def revalidate_rows(self, page, prefix="."):
         """Return only currently accessible names; owner must still call end().
 
-        A rejected row changes native aggregates, invalidating the publication
-        ticket. The owner retries its bounded page once; never reuse old totals.
+        With the legacy reader, hiding a rejected row changes aggregates.
+        Historical pages filter names without mutating the Store.
         """
         prefix = _relative(prefix)
         if not isinstance(page, dict):

@@ -284,6 +284,27 @@ class SnapshotVisibilityTests(unittest.TestCase):
                 self.guard.revalidate_rows(None)
             opened.assert_not_called()
 
+    def test_historical_acl_event_after_prior_staleness_rejects_ticket_without_hiding_totals(self):
+        self.guard.prepare_historical()
+        self.data.changed = True
+        self.security.rearm = lambda: setattr(self.security, "changed", False)
+        for _ in range(2):
+            ticket = self.guard.begin()
+            self.assertIsNotNone(ticket)
+            self.security.changed = True
+            self.assertIsNone(self.guard.publication_state(ticket))
+            self.assertEqual(self.guard.check()["visibility"], "verified")
+        self.assertTrue(self.guard.end(self.guard.begin()))
+
+    def test_restored_private_policy_does_not_resurrect_generation(self):
+        self.guard.prepare_historical()
+        ticket = self.guard.begin()
+        outside = self.root.parent / "private"
+        self.scope.private_roots.add(outside)
+        self.scope.private_roots.discard(outside)
+        self.assertFalse(self.guard.end(ticket))
+        self.assertIsNone(self.guard.begin())
+
     def test_closed_guard_cannot_publish_and_releases_all_handles(self):
         ticket = self.guard.begin()
         self.guard.close()
