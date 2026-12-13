@@ -186,6 +186,72 @@ class AcceptanceTest(unittest.TestCase):
         self.assertTrue((self.root / "cache").is_dir())
         self.assertTrue(tx.read(self.root / "acceptance.json")["product_ready"])
 
+    def test_stale_cleanup_reports_locked_file_then_retries_safely(self):
+        from marvin.pr_testing.window import Acceptance
+        import shutil
+
+        old = self.root / "session-ya0qzn47"
+        (old / "2/python").mkdir(parents=True)
+        binary = old / "2/python/python.exe"
+        binary.write_bytes(b"synthetic")
+        current = self.root / "session-aabbccdd"
+        current.mkdir()
+        (current / "1").mkdir()
+        panel = Acceptance("token", "marvin", current)
+        with (patch.object(session, "ROOT", self.root),
+              patch.object(artifacts, "catalog", return_value=[{}]),
+              patch.object(panel, "background", side_effect=lambda fn: fn())):
+            with closing(binary.open("rb")):
+                if os.name == "nt":
+                    # Windows denies deletion of the open image (no FILE_SHARE_DELETE).
+                    panel.refresh()
+                else:
+                    with patch.object(shutil, "rmtree", side_effect=PermissionError(13, "private")):
+                        panel.refresh()
+                self.assertIn("cleanup/", panel.status)
+                self.assertTrue(panel.builds)
+                self.assertTrue(binary.is_file())
+                code = tx.read(self.root / "diagnostic.json")["error"]
+                print("PR_CLEANUP", code, flush=True)
+                self.assertNotIn(str(old), code)
+                if os.name == "nt":
+                    self.assertIn(int(code.split("/")[-1]), (5, 32))
+            panel.refresh()
+            self.assertFalse(old.exists())
+            self.assertTrue((current / "1").is_dir())
+            self.assertNotIn("cleanup/", panel.status)
+
+    def test_cleanup_respects_live_runtime_and_unrelated_paths(self):
+        root = self.root / "session-aabbccdd"
+        profile = root / "profile"
+        profile.mkdir(parents=True)
+        for name in ("cache", "retained-aabbccdd", "session-backups"):
+            path = self.root / name
+            path.mkdir()
+            (path / "1").mkdir()
+        with patch.object(session, "ROOT", self.root):
+            with tx.exclusive(profile / "runtime.lock"):
+                self.assertTrue(session.cleanup(root))
+                self.assertTrue(profile.exists())
+            session.cleanup(root)
+            self.assertFalse(root.exists())
+            for path in list(self.root.iterdir()):
+                if path.is_dir():
+                    session.cleanup(path)
+                    self.assertTrue((path / "1").exists())
+
+    def test_ready_pipe_does_not_wait_for_supervisor_exit(self):
+        import subprocess
+        import sys
+        child = subprocess.Popen([sys.executable, "-I", "-c",
+            "import sys; print('ready',flush=True); sys.stdin.read()"],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        try:
+            session._startup(child)
+            self.assertIsNone(child.poll())
+        finally:
+            child.communicate(timeout=10)
+
     def test_child_exit_before_window_is_visible_to_panel(self):
         with (patch.object(tx, "installed", return_value=True),
               patch.object(session, "ROOT", self.root),

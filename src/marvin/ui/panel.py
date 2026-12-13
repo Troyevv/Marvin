@@ -405,12 +405,25 @@ class RuntimePanel(QObject):
 
     @Slot()
     def openPrTesting(self):
-        if self.snapshot.get("updates", {}).get("enabled") and self.flush_preferences():
-            from marvin.pr_testing.session import open_window
+        if not self.snapshot.get("updates", {}).get("enabled"):
+            self.error("Приёмка PR доступна в установленном Marvin.")
+            return
+        if "pr-window" in self.pending:
+            self.error("Окно приёмки PR уже запускается.")
+            return
+        if not self.flush_preferences():
+            return
+        theme, token = self.prefs.assistant, self.token
+
+        def launch():
             try:
-                open_window(self.prefs.assistant, self.token)
-            except (OSError, ValueError) as exc:
-                self.error(str(exc))
+                from marvin.pr_testing.session import open_window
+                open_window(theme, token)
+            except ValueError:
+                raise
+            except Exception as exc:
+                raise ValueError(f"Не удалось запустить приёмку PR ({type(exc).__name__}).") from None
+        self.schedule("pr-window", launch)
 
     @Slot(str, str)
     def updateAction(self, action, value):
