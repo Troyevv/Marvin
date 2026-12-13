@@ -191,6 +191,18 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(events, ["operation.prepared", "operation.approved", "operation.running",
                                   "step.0.intent", "command.exited", "operation.succeeded"])
 
+    async def test_native_exception_does_not_strand_worker_or_replay(self):
+        op = await self.prepare()
+        oid = op.plan.operation_id
+        self.ops.decide(oid, op.digest, True)
+        task = self.ops.get(oid).task_id
+        with patch.object(command_windows, "run", side_effect=TypeError("native failure")) as run:
+            self.ops.execute(task)
+            self.assertEqual((await self.prepare()).state, "needs_review")
+            self.ops.execute(task)
+            run.assert_called_once()
+        self.assertEqual(self.jobs.get(task)["state"], "interrupted")
+
     async def test_revoked_before_start(self):
         op = await self.prepare()
         self.ops.decide(op.plan.operation_id, op.digest, True)
@@ -234,6 +246,9 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
                     self.assertFalse(cancel.isError, cancel)
                 async with asyncio.timeout(30):
                     while self.ops.get(oid).state in ("approved", "running"):
+                        if self.jobs.worker.done():
+                            self.jobs.worker.result()
+                            self.fail("worker stopped before completing " + key)
                         await asyncio.sleep(.05)
                 reply = await client.call_tool("system_get_command_result", {"operation_id": oid})
                 data = reply.structuredContent["data"]

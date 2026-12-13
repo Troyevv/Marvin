@@ -97,6 +97,13 @@ class Commands:
             return CommandSummary(status="permission_denied")
         except OSError:
             return CommandSummary(status="launch_failed")
+        except ValueError:
+            # Core rejected admission before the suspended process could run.
+            raise
+        except Exception:
+            # A native binding can fail outside the documented Win32 error
+            # path. Leave the intent non-replayable and keep Jobs available.
+            return CommandSummary(status="needs_review")
         with self.lock:
             self._expire()
             if len(self.outputs) >= 16:

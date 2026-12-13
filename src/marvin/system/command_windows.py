@@ -108,8 +108,15 @@ def _launch(step, check):
     require_ordinary_token()
     exe, line, encoding = _invocation(step, win32api.GetSystemDirectory())
     with ExitStack() as handles:
-        job = win32job.CreateJobObject(None, None)
-        handles.callback(job.Close)
+        # pywin32 requires a string name. Use the Unicode API directly for
+        # a private, unnamed, non-inheritable job and keep its sole handle.
+        create_job = ctypes.WinDLL("kernel32", use_last_error=True).CreateJobObjectW
+        create_job.argtypes = (ctypes.c_void_p, ctypes.c_wchar_p)
+        create_job.restype = ctypes.c_void_p
+        job = create_job(None, None)
+        if not job:
+            raise ctypes.WinError(ctypes.get_last_error())
+        handles.callback(_winapi.CloseHandle, job)
         info = win32job.QueryInformationJobObject(job, win32job.JobObjectExtendedLimitInformation)
         info["BasicLimitInformation"]["LimitFlags"] |= win32job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
         win32job.SetInformationJobObject(job, win32job.JobObjectExtendedLimitInformation, info)
