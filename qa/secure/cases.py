@@ -8,13 +8,13 @@ import win32security as sec
 from broker import Probe, RIGHTS
 
 
-def deny(path, mask):
+def deny(path, mask, *, inherit=False):
     h=sec.OpenProcessToken(win32api.GetCurrentProcess(),8)
     sid=sec.GetTokenInformation(h,sec.TokenUser)[0]
     h.Close()
     acl=sec.ACL()
     acl.AddAccessDeniedAceEx(sec.ACL_REVISION,0,mask,sid)
-    acl.AddAccessAllowedAceEx(sec.ACL_REVISION,0,0x1F01FF,sid)
+    acl.AddAccessAllowedAceEx(sec.ACL_REVISION,3 if inherit else 0,0x1F01FF,sid)
     sec.SetNamedSecurityInfo(str(path),sec.SE_FILE_OBJECT,
         sec.DACL_SECURITY_INFORMATION|sec.PROTECTED_DACL_SECURITY_INFORMATION,
         None,None,acl,None)
@@ -160,12 +160,16 @@ def run(root):
     with Probe(root) as b:
         b.start()
         allow(b)
-        deny(root.parent,2)
+        deny(root.parent,2,inherit=True)
+        with b.scope.metadata_listing(".",b.token):
+            pass
         blocked(b)
     with Probe(root) as b:
         b.start()
         allow(b)
-        deny(root,2)
+        deny(root,2,inherit=True)
+        with b.scope.metadata_listing(".",b.token):
+            pass
         blocked(b)
     with Probe(root) as b:
         b.start()
