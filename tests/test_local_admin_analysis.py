@@ -124,6 +124,25 @@ class PanelSession(unittest.IsolatedAsyncioTestCase):
 
         with patch.object(admin.uac, "_runas", observe):
             print("NTFS runtime", os.getpid(), _launch_identity(os.getpid())[2:], flush=True)
+            # Observe the real scanner during traversal, without pausing or mocking it.
+            with tempfile.TemporaryDirectory(dir=self.root) as directory:
+                for i in range(120):
+                    part = Path(directory, str(i))
+                    part.mkdir()
+                    for n in range(100):
+                        (part / str(n)).touch()
+                key = (await self.call("analyze"))["request_id"]
+                session = self.files.analysis.local_admin
+                async with asyncio.timeout(25):
+                    while not session.ready.is_set() and not session.task.done():
+                        await asyncio.sleep(.001)
+                page = await self.call("read", key, view="files")
+                self.assertEqual(page["state"], "running")
+                self.assertFalse(page["items"])
+                self.assertIsNotNone(page["progress"])
+                await self.call("cancel", key)
+                self.assertFalse(children[-1].is_running())
+                print("NTFS active cancel exited", page["progress"], flush=True)
             for reason in ("release", "cancel", "panel", "stop"):
                 key = await open_tree()
                 first = await self.call("read", key, directory="tree", view="files")
@@ -144,7 +163,7 @@ class PanelSession(unittest.IsolatedAsyncioTestCase):
                     await self.call(reason, key)
                 self.assertFalse(children[-1].is_running())
                 print("NTFS navigation search pagination isolated worker exited", reason, flush=True)
-            self.assertEqual(len(children), 4)
+            self.assertEqual(len(children), 5)
 
 
 if __name__ == "__main__":

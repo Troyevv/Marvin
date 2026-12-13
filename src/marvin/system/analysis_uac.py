@@ -238,7 +238,7 @@ def _page(snapshot, plan, page):
         snapshot, status, plan["identifier"], dict(directory=".", selection=plan["selection"]),
         lambda: None, lambda: False, directory=page.directory, kind=page.view,
         revision=page.revision, offset=page.offset, name_contains=page.query, candidates_only=page.candidates)
-    if status["state"] == "running":
+    if result["state"] == "running":
         result["progress"] = {name: status[name] for name in ("entries", "files", "directories", "directories_done",
                                                                "directories_pending", "active_workers")}
     result["elevated"] = True
