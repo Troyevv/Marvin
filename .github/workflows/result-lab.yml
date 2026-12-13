@@ -2,7 +2,7 @@ name: Marvin 191 update result
 on:
   push:
     branches: [qa/167-result]
-    paths: [.github/workflows/result-lab.yml, packaging/result-pack.ps1]
+    paths: [.github/workflows/result-lab.yml, packaging/result-pack.ps1, packaging/owner-191.py]
 permissions:
   contents: read
   actions: read
@@ -16,7 +16,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v6
         with:
-          ref: 807166e6b555e9f2791879f6a296cc59ab4a9ff7
+          ref: bde4c2f1687662398dbf4ff07d8e202d323f4ca0
           path: instrumented
           persist-credentials: false
       - uses: actions/setup-python@v6
@@ -32,7 +32,7 @@ jobs:
         run: ./packaging/result-pack.ps1
       - uses: actions/upload-artifact@v4
         with:
-          name: Marvin-191-807166e-VM
+          name: Marvin-191-bde4c2f-VM
           path: ${{ runner.temp }}/result-input/manual
           retention-days: 14
           compression-level: 0
@@ -50,7 +50,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: 807166e6b555e9f2791879f6a296cc59ab4a9ff7
+          ref: bde4c2f1687662398dbf4ff07d8e202d323f4ca0
           persist-credentials: false
       - uses: astral-sh/setup-uv@v7
       - run: uv sync --locked --python 3.12
@@ -84,7 +84,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: Marvin-191-807166e-VM
+          name: Marvin-191-bde4c2f-VM
           path: ${{ runner.temp }}/lab/manual
       - uses: actions/download-artifact@v4
         with:
@@ -100,7 +100,7 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           $p = Join-Path $env:RUNNER_TEMP lab
           tar.exe -xf "$p/observer.zip" -C $p
-          & "$p/python/python.exe" -I -u packaging/owner-191.py '${{ matrix.phase }}' '807166e6b555e9f2791879f6a296cc59ab4a9ff7'
+          & "$p/python/python.exe" -I -u packaging/owner-191.py '${{ matrix.phase }}' 'bde4c2f1687662398dbf4ff07d8e202d323f4ca0'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
