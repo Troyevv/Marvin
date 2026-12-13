@@ -8,8 +8,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [baseline, corrected, admin-choice]
-    runs-on: windows-2022
+        mode: [corrected, admin-choice, baseline-admin]
+        include:
+          - mode: windows11
+            os: windows-11-arm
+    runs-on: ${{ matrix.os || 'windows-2022' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
@@ -29,14 +32,16 @@ jobs:
         shell: pwsh
         run: |
           $dest = "$pwd/zips"
+          Write-Host QA_LUA (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System').EnableLUA
           foreach ($kind in 'prod','pr') {
             $archive=Get-Item "$dest/$kind/*.zip"
             if ($kind -eq 'pr' -and !(Select-String -Path "$dest/pr/SHA256SUMS.txt" -SimpleMatch (Get-FileHash $archive).Hash)) {throw 'archive hash'}
             $dir=if ($kind -eq 'prod') {"$dest/MarvinApp/current"} else {"$dest/test"}
             [System.IO.Compression.ZipFile]::ExtractToDirectory($archive.FullName,$dir)
             $lib="$dir/python/Lib/site-packages/marvin"
-            if ('${{ matrix.mode }}' -ne 'baseline') {
+            if ('${{ matrix.mode }}' -ne 'baseline-admin') {
               foreach ($file in 'runtime.py','updates/admin.py','pr_testing/session.py','pr_testing/window.py','ui/panel.py','_windows_launcher.py') {
+                if ($kind -eq 'pr' -and $file -notin 'updates/admin.py','_windows_launcher.py') { continue }
                 Copy-Item "src/marvin/$file" "$lib/$file"
               }
             }
@@ -48,7 +53,7 @@ jobs:
             $window="$lib/pr_testing/window.py"
             (Get-Content $window -Raw).Replace('                panel.refresh()', "                from marvin.qa_launch import cycle`n                cycle(panel)") | Set-Content $window -Encoding utf8
           }
-          if ("${{ matrix.mode }}" -eq "admin-choice") { New-Item "$dest/choose-admin" -ItemType File }
+          if ("${{ matrix.mode }}" -in "admin-choice","baseline-admin") { New-Item "$dest/choose-admin" -ItemType File }
           $exe="$dest/MarvinApp/current/python/python.exe"
           $suite="$pwd/tests/qa_launch.py"
           $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value

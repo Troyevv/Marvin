@@ -369,53 +369,56 @@ def monitor(build, bundle, profile, port, expected, incoming, notify):
 
 def _launch_identity(pid):
     """Compare the real primary tokens, never settings or the candidate's token."""
+    import pywintypes
     import win32api
     import win32security as sec
 
-    with closing(win32api.OpenProcess(0x1000, False, pid)) as process, closing(
-            sec.OpenProcessToken(process, 8)) as token:
-        info = sec.GetTokenInformation
-        sid = info(token, sec.TokenIntegrityLevel)[0]
-        return (info(token, sec.TokenUser)[0], info(token, sec.TokenSessionId),
-                info(token, sec.TokenElevationType), bool(info(token, sec.TokenElevation)),
-                sid.GetSubAuthority(sid.GetSubAuthorityCount() - 1))
-
-
-def _same_launch(status):
-    import pywintypes
-
     try:
-        original = _launch_identity(os.getpid())
+        with closing(win32api.OpenProcess(0x1000, False, pid)) as process, closing(
+                sec.OpenProcessToken(process, 8)) as token:
+            info = sec.GetTokenInformation
+            sid = info(token, sec.TokenIntegrityLevel)[0]
+            return (info(token, sec.TokenUser)[0], info(token, sec.TokenSessionId),
+                    info(token, sec.TokenElevationType), bool(info(token, sec.TokenElevation)),
+                    sid.GetSubAuthority(sid.GetSubAuthorityCount() - 1))
+    except pywintypes.error as exc:
+        raise PermissionError("Не удалось проверить права процесса Marvin.") from exc
+
+
+def _same_launch(status, original):
+    try:
         _, _, _, elevated, level = original
         return (level == (0x3000 if elevated else 0x2000)
                 and original == _launch_identity(status["pid"])
                 and original == _launch_identity(status["ui_pid"]))
-    except (OSError, KeyError, TypeError, pywintypes.error):
+    except (OSError, KeyError, TypeError):
         return False
 
 
-def product_ready():
+def product_ready(original=None):
     try:
         status = ipc.request(tx.PROFILE, "status")
         return bool(status.get("updates", {}).get("enabled") and status.get("ui_pid")
                     and status.get("mcp") == "listening"
-                    and (not tx.installed() or _same_launch(status)))
+                    and (not tx.installed() or _same_launch(status, original or _launch_identity(os.getpid()))))
     except (OSError, ValueError):
         return False
 
 
-def confirm_product():
-    if not product_ready():
+def confirm_product(original=None):
+    if not product_ready(original):
         raise ReturnError("Откройте штатный ярлык Marvin и повторите проверку.")
     ipc.request(tx.PROFILE, "open_ui")
 
 
-def restore_product(port):
+def restore_product(port, original=None):
+    if original is not None and _launch_identity(os.getpid()) != original:
+        raise ReturnError("Изменились права переключателя. Откройте штатный ярлык Marvin.")
     launch_product(port)
     deadline = time.monotonic() + 90
     while time.monotonic() < deadline:
         try:
-            confirm_product()
+            confirm_product(original)
             return
         except (OSError, ValueError):
             time.sleep(.3)
@@ -426,7 +429,8 @@ def run_session(first, incoming, token, notify):
     # A single dialog owns this lock for the entire selection / switch / return.
     offline = local_only(first[1])
     check_profile(*first)
-    if tx.installed() and not _same_launch(ipc.request(tx.PROFILE, "status")):
+    original = _launch_identity(os.getpid()) if tx.installed() else None
+    if original is not None and not _same_launch(ipc.request(tx.PROFILE, "status"), original):
         raise LaunchError("Права переключателя и рабочего Marvin не совпадают или не подтверждены. "
                           "Рабочий сеанс сохранён. Откройте приёмку из основной панели.")
     session_id = uuid4().hex
@@ -482,7 +486,7 @@ def run_session(first, incoming, token, notify):
             ACTIVE.unlink(missing_ok=True)
         try:
             notify("Возврат к рабочей версии")
-            restore_product(port)
+            restore_product(port, original)
             restored = True
         except Exception as exc:
             result = "Возврат пока не подтверждён. Откройте штатный ярлык Marvin и повторите проверку."
