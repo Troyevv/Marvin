@@ -1,7 +1,7 @@
 name: PRO-01 real desktop
 on:
   push:
-    branches: [qa/166-windows-lab]
+    branches: [qa/166-stability]
     paths: [.github/workflows/pro01-observe.yml, packaging/pro01-measure.py]
 permissions:
   contents: read
@@ -9,12 +9,12 @@ permissions:
 jobs:
   observe:
     runs-on: ${{ matrix.vm }}
-    timeout-minutes: 15
+    timeout-minutes: 28
     strategy:
       fail-fast: false
       matrix:
         vm: [windows-11-arm]
-        case: [backgroundswitchFree, coverswitchFree]
+        case: [fixed1Free, mixed1Free, natural1Free, natural2Free, pathsFree, repeat1Free, repeat2Free, repeat3Free]
     steps:
       - uses: actions/checkout@v6
         with:
