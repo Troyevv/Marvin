@@ -65,9 +65,11 @@ def run():
         state=facts(pid)
         print('QA STAGE',label,pid,network,state,'autostart',status['updates']['autostart'],'admin',status['updates']['admin'],flush=True)
         assert [pid]==network and state['same_owner'] and bool(state['elevated'])==high
-        proc=psutil.Process(pid)
         ipc.request(tx.PROFILE,'shutdown')
-        proc.wait(40)
+        for _ in range(160):
+            if pid not in psutil.pids(): break
+            time.sleep(.25)
+        else: raise RuntimeError("runtime not stopped")
     path=tx.WORK/'preferences.json'
     assert not tx.autostart() and run_value() is None
     stage('direct-runas',True,True)
