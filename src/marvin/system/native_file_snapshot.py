@@ -1,4 +1,4 @@
-"""Bounded process-local access to the native, ordinary-token RAM snapshot.
+"""Bounded process-local access to the native, restricted-token RAM snapshot.
 
 This is an internal transport, not a public metadata permission check. The
 System owner must authorize the caller and validate the snapshot's security

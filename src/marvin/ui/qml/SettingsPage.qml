@@ -437,6 +437,17 @@ ColumnLayout {
                     }
                     SettingRow {
                         Layout.fillWidth: true
+                        visible: !!panel.state.updates?.enabled
+                        title: "Запрашивать права администратора"
+                        description: "Со следующего запуска, включая вход в Windows. Каждый раз потребуется согласие UAC. При отказе Marvin запустится с обычными правами."
+                        Switcher {
+                            label: "Запрашивать права администратора"
+                            checked: !!panel.state.updates?.admin
+                            onClicked: panel.updateAction("admin", checked ? "on" : "off")
+                        }
+                    }
+                    SettingRow {
+                        Layout.fillWidth: true
                         title: "Запускать свёрнутым"
                         description: "При следующем запуске с системным треем"
                         Switcher {

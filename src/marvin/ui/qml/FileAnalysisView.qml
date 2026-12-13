@@ -201,7 +201,7 @@ ColumnLayout {
         Txt { visible: view.width > 850; text: "Размеры и содержимое выбранной области"; color: Theme.muted; size: 13 }
         MarvinButton { objectName: "analysis-volumes"; text: "Накопители"; glyph: "hard-drives"; variant: "link"; typeSize: 13; onClicked: view.storageRequested() }
     }
-    Txt { text: "Диск или каталог"; color: Theme.muted; size: 13 }
+    Txt { text: panel.state?.updates?.elevated ? "Диск или каталог · Администратор" : "Диск или каталог"; color: Theme.muted; size: 13 }
     GridLayout {
         Layout.fillWidth: true; columns: view.width > 670 ? 3 : 1; columnSpacing: 10; rowSpacing: 8
         Choice {

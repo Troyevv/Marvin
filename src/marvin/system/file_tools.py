@@ -64,7 +64,7 @@ class ScopeInfo(Model):
 
 def register(gateway, files):
     gateway.errors.update(
-        ordinary_token_required="Запустите Marvin без повышения прав для файловой аналитики.",
+        ordinary_token_required="Удалённый анализ требует обычного запуска Marvin. С правами администратора анализ NTFS доступен локально.",
         snapshot_expired="Снимок освобождён или принадлежит прошлому сеансу. Запустите новый анализ.",
         snapshot_visibility_unavailable="Внешняя выдача снимка закрыта. Откройте анализ локально в Marvin.",
         snapshot_revision_changed="Снимок изменился. Начните страницу с offset=0.",

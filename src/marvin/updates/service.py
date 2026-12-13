@@ -16,7 +16,7 @@ from marvin.core.config import atomic_write, prepare_profile
 from marvin.version import application_version
 from marvin import release_notes as notes
 from .history import History, history_page, page_rows
-from . import transaction as tx
+from . import admin, transaction as tx
 from .feed import MANIFEST, UpdateError, client, discover, download, signed_release, version_key, digest
 
 
@@ -39,7 +39,7 @@ class Updates:
         self.news_rows = []
         self.cancel = threading.Event()
         self.view = dict(enabled=self.enabled, current=application_version(), phase="idle", channel="Stable",
-                         autostart=False, message="", received=0, total=0, changes=[], target="", consent="", checked="", notified="")
+                         admin=False, elevated=admin.elevated(), autostart=False, message="", received=0, total=0, changes=[], target="", consent="", checked="", notified="")
         if self.enabled:
             prepare_profile(tx.WORK)
             self.view["autostart"] = tx.autostart()
@@ -51,6 +51,7 @@ class Updates:
                     if saved.get("channel", "Stable") not in {"Stable", "Preview"} or not isinstance(saved.get("offers", {}), dict):
                         raise UpdateError("Неподдерживаемые настройки")
                     self.preferences = saved
+                    self.view["admin"] = saved.get("admin") is True
             except (ValueError, AttributeError):
                 self.path.replace(self.path.with_suffix(".previous"))
                 self.view["message"] = "Настройки канала восстановлены. Используется Stable."
@@ -281,6 +282,14 @@ class Updates:
             parts = value.split("|")
             if len(parts) == 5 and parts[0] in self.stories and all(v.isascii() and v.isdigit() for v in parts[3:]):
                 self.story_page(*parts[:3], int(parts[3]), int(parts[4]))
+            return
+        if operation == "admin":
+            if value not in {"on", "off"}:
+                raise UpdateError("Неизвестный режим запуска")
+            updated = dict(self.preferences, admin=value == "on")
+            tx.write(self.path, updated)
+            self.preferences.update(updated)
+            self.view["admin"] = updated["admin"]
             return
         if operation == "autostart":
             if value not in {"on", "off"}:
