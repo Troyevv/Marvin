@@ -1111,6 +1111,118 @@
       },
       "outputSchema": {
         "$defs": {
+          "CommandPlan": {
+            "additionalProperties": false,
+            "properties": {
+              "version": {
+                "const": 4,
+                "default": 4,
+                "title": "Version",
+                "type": "integer"
+              },
+              "action": {
+                "const": "windows_command",
+                "default": "windows_command",
+                "title": "Action",
+                "type": "string"
+              },
+              "operation_id": {
+                "pattern": "^[0-9a-f]{32}$",
+                "title": "Operation Id",
+                "type": "string"
+              },
+              "profile": {
+                "pattern": "^[0-9a-f]{64}$",
+                "title": "Profile",
+                "type": "string"
+              },
+              "steps": {
+                "maxItems": 1,
+                "minItems": 1,
+                "prefixItems": [
+                  {
+                    "$ref": "#/$defs/CommandStep"
+                  }
+                ],
+                "title": "Steps",
+                "type": "array"
+              },
+              "expires": {
+                "title": "Expires",
+                "type": "integer"
+              },
+              "reversible": {
+                "const": false,
+                "default": false,
+                "title": "Reversible",
+                "type": "boolean"
+              },
+              "rollback_of": {
+                "default": null,
+                "title": "Rollback Of",
+                "type": "null"
+              },
+              "elevation": {
+                "const": false,
+                "default": false,
+                "title": "Elevation",
+                "type": "boolean"
+              },
+              "risk": {
+                "const": "user_command",
+                "default": "user_command",
+                "title": "Risk",
+                "type": "string"
+              }
+            },
+            "required": [
+              "operation_id",
+              "profile",
+              "steps",
+              "expires"
+            ],
+            "title": "CommandPlan",
+            "type": "object"
+          },
+          "CommandStep": {
+            "additionalProperties": false,
+            "properties": {
+              "shell": {
+                "enum": [
+                  "cmd",
+                  "powershell"
+                ],
+                "title": "Shell",
+                "type": "string"
+              },
+              "command": {
+                "maxLength": 4000,
+                "minLength": 1,
+                "title": "Command",
+                "type": "string"
+              },
+              "cwd": {
+                "maxLength": 512,
+                "minLength": 3,
+                "title": "Cwd",
+                "type": "string"
+              },
+              "timeout": {
+                "maximum": 120,
+                "minimum": 1,
+                "title": "Timeout",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "shell",
+              "command",
+              "cwd",
+              "timeout"
+            ],
+            "title": "CommandStep",
+            "type": "object"
+          },
           "DirectoryIdentity": {
             "additionalProperties": false,
             "properties": {
@@ -1697,6 +1809,9 @@
                   },
                   {
                     "$ref": "#/$defs/LifecyclePlan"
+                  },
+                  {
+                    "$ref": "#/$defs/CommandPlan"
                   }
                 ],
                 "title": "Plan"
@@ -2004,6 +2119,118 @@
       },
       "outputSchema": {
         "$defs": {
+          "CommandPlan": {
+            "additionalProperties": false,
+            "properties": {
+              "version": {
+                "const": 4,
+                "default": 4,
+                "title": "Version",
+                "type": "integer"
+              },
+              "action": {
+                "const": "windows_command",
+                "default": "windows_command",
+                "title": "Action",
+                "type": "string"
+              },
+              "operation_id": {
+                "pattern": "^[0-9a-f]{32}$",
+                "title": "Operation Id",
+                "type": "string"
+              },
+              "profile": {
+                "pattern": "^[0-9a-f]{64}$",
+                "title": "Profile",
+                "type": "string"
+              },
+              "steps": {
+                "maxItems": 1,
+                "minItems": 1,
+                "prefixItems": [
+                  {
+                    "$ref": "#/$defs/CommandStep"
+                  }
+                ],
+                "title": "Steps",
+                "type": "array"
+              },
+              "expires": {
+                "title": "Expires",
+                "type": "integer"
+              },
+              "reversible": {
+                "const": false,
+                "default": false,
+                "title": "Reversible",
+                "type": "boolean"
+              },
+              "rollback_of": {
+                "default": null,
+                "title": "Rollback Of",
+                "type": "null"
+              },
+              "elevation": {
+                "const": false,
+                "default": false,
+                "title": "Elevation",
+                "type": "boolean"
+              },
+              "risk": {
+                "const": "user_command",
+                "default": "user_command",
+                "title": "Risk",
+                "type": "string"
+              }
+            },
+            "required": [
+              "operation_id",
+              "profile",
+              "steps",
+              "expires"
+            ],
+            "title": "CommandPlan",
+            "type": "object"
+          },
+          "CommandStep": {
+            "additionalProperties": false,
+            "properties": {
+              "shell": {
+                "enum": [
+                  "cmd",
+                  "powershell"
+                ],
+                "title": "Shell",
+                "type": "string"
+              },
+              "command": {
+                "maxLength": 4000,
+                "minLength": 1,
+                "title": "Command",
+                "type": "string"
+              },
+              "cwd": {
+                "maxLength": 512,
+                "minLength": 3,
+                "title": "Cwd",
+                "type": "string"
+              },
+              "timeout": {
+                "maximum": 120,
+                "minimum": 1,
+                "title": "Timeout",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "shell",
+              "command",
+              "cwd",
+              "timeout"
+            ],
+            "title": "CommandStep",
+            "type": "object"
+          },
           "DirectoryIdentity": {
             "additionalProperties": false,
             "properties": {
@@ -2590,6 +2817,9 @@
                   },
                   {
                     "$ref": "#/$defs/LifecyclePlan"
+                  },
+                  {
+                    "$ref": "#/$defs/CommandPlan"
                   }
                 ],
                 "title": "Plan"
@@ -3316,6 +3546,118 @@
       },
       "outputSchema": {
         "$defs": {
+          "CommandPlan": {
+            "additionalProperties": false,
+            "properties": {
+              "version": {
+                "const": 4,
+                "default": 4,
+                "title": "Version",
+                "type": "integer"
+              },
+              "action": {
+                "const": "windows_command",
+                "default": "windows_command",
+                "title": "Action",
+                "type": "string"
+              },
+              "operation_id": {
+                "pattern": "^[0-9a-f]{32}$",
+                "title": "Operation Id",
+                "type": "string"
+              },
+              "profile": {
+                "pattern": "^[0-9a-f]{64}$",
+                "title": "Profile",
+                "type": "string"
+              },
+              "steps": {
+                "maxItems": 1,
+                "minItems": 1,
+                "prefixItems": [
+                  {
+                    "$ref": "#/$defs/CommandStep"
+                  }
+                ],
+                "title": "Steps",
+                "type": "array"
+              },
+              "expires": {
+                "title": "Expires",
+                "type": "integer"
+              },
+              "reversible": {
+                "const": false,
+                "default": false,
+                "title": "Reversible",
+                "type": "boolean"
+              },
+              "rollback_of": {
+                "default": null,
+                "title": "Rollback Of",
+                "type": "null"
+              },
+              "elevation": {
+                "const": false,
+                "default": false,
+                "title": "Elevation",
+                "type": "boolean"
+              },
+              "risk": {
+                "const": "user_command",
+                "default": "user_command",
+                "title": "Risk",
+                "type": "string"
+              }
+            },
+            "required": [
+              "operation_id",
+              "profile",
+              "steps",
+              "expires"
+            ],
+            "title": "CommandPlan",
+            "type": "object"
+          },
+          "CommandStep": {
+            "additionalProperties": false,
+            "properties": {
+              "shell": {
+                "enum": [
+                  "cmd",
+                  "powershell"
+                ],
+                "title": "Shell",
+                "type": "string"
+              },
+              "command": {
+                "maxLength": 4000,
+                "minLength": 1,
+                "title": "Command",
+                "type": "string"
+              },
+              "cwd": {
+                "maxLength": 512,
+                "minLength": 3,
+                "title": "Cwd",
+                "type": "string"
+              },
+              "timeout": {
+                "maximum": 120,
+                "minimum": 1,
+                "title": "Timeout",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "shell",
+              "command",
+              "cwd",
+              "timeout"
+            ],
+            "title": "CommandStep",
+            "type": "object"
+          },
           "DirectoryIdentity": {
             "additionalProperties": false,
             "properties": {
@@ -3902,6 +4244,9 @@
                   },
                   {
                     "$ref": "#/$defs/LifecyclePlan"
+                  },
+                  {
+                    "$ref": "#/$defs/CommandPlan"
                   }
                 ],
                 "title": "Plan"
@@ -4166,6 +4511,118 @@
       },
       "outputSchema": {
         "$defs": {
+          "CommandPlan": {
+            "additionalProperties": false,
+            "properties": {
+              "version": {
+                "const": 4,
+                "default": 4,
+                "title": "Version",
+                "type": "integer"
+              },
+              "action": {
+                "const": "windows_command",
+                "default": "windows_command",
+                "title": "Action",
+                "type": "string"
+              },
+              "operation_id": {
+                "pattern": "^[0-9a-f]{32}$",
+                "title": "Operation Id",
+                "type": "string"
+              },
+              "profile": {
+                "pattern": "^[0-9a-f]{64}$",
+                "title": "Profile",
+                "type": "string"
+              },
+              "steps": {
+                "maxItems": 1,
+                "minItems": 1,
+                "prefixItems": [
+                  {
+                    "$ref": "#/$defs/CommandStep"
+                  }
+                ],
+                "title": "Steps",
+                "type": "array"
+              },
+              "expires": {
+                "title": "Expires",
+                "type": "integer"
+              },
+              "reversible": {
+                "const": false,
+                "default": false,
+                "title": "Reversible",
+                "type": "boolean"
+              },
+              "rollback_of": {
+                "default": null,
+                "title": "Rollback Of",
+                "type": "null"
+              },
+              "elevation": {
+                "const": false,
+                "default": false,
+                "title": "Elevation",
+                "type": "boolean"
+              },
+              "risk": {
+                "const": "user_command",
+                "default": "user_command",
+                "title": "Risk",
+                "type": "string"
+              }
+            },
+            "required": [
+              "operation_id",
+              "profile",
+              "steps",
+              "expires"
+            ],
+            "title": "CommandPlan",
+            "type": "object"
+          },
+          "CommandStep": {
+            "additionalProperties": false,
+            "properties": {
+              "shell": {
+                "enum": [
+                  "cmd",
+                  "powershell"
+                ],
+                "title": "Shell",
+                "type": "string"
+              },
+              "command": {
+                "maxLength": 4000,
+                "minLength": 1,
+                "title": "Command",
+                "type": "string"
+              },
+              "cwd": {
+                "maxLength": 512,
+                "minLength": 3,
+                "title": "Cwd",
+                "type": "string"
+              },
+              "timeout": {
+                "maximum": 120,
+                "minimum": 1,
+                "title": "Timeout",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "shell",
+              "command",
+              "cwd",
+              "timeout"
+            ],
+            "title": "CommandStep",
+            "type": "object"
+          },
           "DirectoryIdentity": {
             "additionalProperties": false,
             "properties": {
@@ -4752,6 +5209,9 @@
                   },
                   {
                     "$ref": "#/$defs/LifecyclePlan"
+                  },
+                  {
+                    "$ref": "#/$defs/CommandPlan"
                   }
                 ],
                 "title": "Plan"
@@ -5045,6 +5505,118 @@
       },
       "outputSchema": {
         "$defs": {
+          "CommandPlan": {
+            "additionalProperties": false,
+            "properties": {
+              "version": {
+                "const": 4,
+                "default": 4,
+                "title": "Version",
+                "type": "integer"
+              },
+              "action": {
+                "const": "windows_command",
+                "default": "windows_command",
+                "title": "Action",
+                "type": "string"
+              },
+              "operation_id": {
+                "pattern": "^[0-9a-f]{32}$",
+                "title": "Operation Id",
+                "type": "string"
+              },
+              "profile": {
+                "pattern": "^[0-9a-f]{64}$",
+                "title": "Profile",
+                "type": "string"
+              },
+              "steps": {
+                "maxItems": 1,
+                "minItems": 1,
+                "prefixItems": [
+                  {
+                    "$ref": "#/$defs/CommandStep"
+                  }
+                ],
+                "title": "Steps",
+                "type": "array"
+              },
+              "expires": {
+                "title": "Expires",
+                "type": "integer"
+              },
+              "reversible": {
+                "const": false,
+                "default": false,
+                "title": "Reversible",
+                "type": "boolean"
+              },
+              "rollback_of": {
+                "default": null,
+                "title": "Rollback Of",
+                "type": "null"
+              },
+              "elevation": {
+                "const": false,
+                "default": false,
+                "title": "Elevation",
+                "type": "boolean"
+              },
+              "risk": {
+                "const": "user_command",
+                "default": "user_command",
+                "title": "Risk",
+                "type": "string"
+              }
+            },
+            "required": [
+              "operation_id",
+              "profile",
+              "steps",
+              "expires"
+            ],
+            "title": "CommandPlan",
+            "type": "object"
+          },
+          "CommandStep": {
+            "additionalProperties": false,
+            "properties": {
+              "shell": {
+                "enum": [
+                  "cmd",
+                  "powershell"
+                ],
+                "title": "Shell",
+                "type": "string"
+              },
+              "command": {
+                "maxLength": 4000,
+                "minLength": 1,
+                "title": "Command",
+                "type": "string"
+              },
+              "cwd": {
+                "maxLength": 512,
+                "minLength": 3,
+                "title": "Cwd",
+                "type": "string"
+              },
+              "timeout": {
+                "maximum": 120,
+                "minimum": 1,
+                "title": "Timeout",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "shell",
+              "command",
+              "cwd",
+              "timeout"
+            ],
+            "title": "CommandStep",
+            "type": "object"
+          },
           "DirectoryIdentity": {
             "additionalProperties": false,
             "properties": {
@@ -5631,6 +6203,9 @@
                   },
                   {
                     "$ref": "#/$defs/LifecyclePlan"
+                  },
+                  {
+                    "$ref": "#/$defs/CommandPlan"
                   }
                 ],
                 "title": "Plan"
@@ -5891,6 +6466,118 @@
       },
       "outputSchema": {
         "$defs": {
+          "CommandPlan": {
+            "additionalProperties": false,
+            "properties": {
+              "version": {
+                "const": 4,
+                "default": 4,
+                "title": "Version",
+                "type": "integer"
+              },
+              "action": {
+                "const": "windows_command",
+                "default": "windows_command",
+                "title": "Action",
+                "type": "string"
+              },
+              "operation_id": {
+                "pattern": "^[0-9a-f]{32}$",
+                "title": "Operation Id",
+                "type": "string"
+              },
+              "profile": {
+                "pattern": "^[0-9a-f]{64}$",
+                "title": "Profile",
+                "type": "string"
+              },
+              "steps": {
+                "maxItems": 1,
+                "minItems": 1,
+                "prefixItems": [
+                  {
+                    "$ref": "#/$defs/CommandStep"
+                  }
+                ],
+                "title": "Steps",
+                "type": "array"
+              },
+              "expires": {
+                "title": "Expires",
+                "type": "integer"
+              },
+              "reversible": {
+                "const": false,
+                "default": false,
+                "title": "Reversible",
+                "type": "boolean"
+              },
+              "rollback_of": {
+                "default": null,
+                "title": "Rollback Of",
+                "type": "null"
+              },
+              "elevation": {
+                "const": false,
+                "default": false,
+                "title": "Elevation",
+                "type": "boolean"
+              },
+              "risk": {
+                "const": "user_command",
+                "default": "user_command",
+                "title": "Risk",
+                "type": "string"
+              }
+            },
+            "required": [
+              "operation_id",
+              "profile",
+              "steps",
+              "expires"
+            ],
+            "title": "CommandPlan",
+            "type": "object"
+          },
+          "CommandStep": {
+            "additionalProperties": false,
+            "properties": {
+              "shell": {
+                "enum": [
+                  "cmd",
+                  "powershell"
+                ],
+                "title": "Shell",
+                "type": "string"
+              },
+              "command": {
+                "maxLength": 4000,
+                "minLength": 1,
+                "title": "Command",
+                "type": "string"
+              },
+              "cwd": {
+                "maxLength": 512,
+                "minLength": 3,
+                "title": "Cwd",
+                "type": "string"
+              },
+              "timeout": {
+                "maximum": 120,
+                "minimum": 1,
+                "title": "Timeout",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "shell",
+              "command",
+              "cwd",
+              "timeout"
+            ],
+            "title": "CommandStep",
+            "type": "object"
+          },
           "DirectoryIdentity": {
             "additionalProperties": false,
             "properties": {
@@ -6477,6 +7164,9 @@
                   },
                   {
                     "$ref": "#/$defs/LifecyclePlan"
+                  },
+                  {
+                    "$ref": "#/$defs/CommandPlan"
                   }
                 ],
                 "title": "Plan"
@@ -6767,6 +7457,118 @@
       },
       "outputSchema": {
         "$defs": {
+          "CommandPlan": {
+            "additionalProperties": false,
+            "properties": {
+              "version": {
+                "const": 4,
+                "default": 4,
+                "title": "Version",
+                "type": "integer"
+              },
+              "action": {
+                "const": "windows_command",
+                "default": "windows_command",
+                "title": "Action",
+                "type": "string"
+              },
+              "operation_id": {
+                "pattern": "^[0-9a-f]{32}$",
+                "title": "Operation Id",
+                "type": "string"
+              },
+              "profile": {
+                "pattern": "^[0-9a-f]{64}$",
+                "title": "Profile",
+                "type": "string"
+              },
+              "steps": {
+                "maxItems": 1,
+                "minItems": 1,
+                "prefixItems": [
+                  {
+                    "$ref": "#/$defs/CommandStep"
+                  }
+                ],
+                "title": "Steps",
+                "type": "array"
+              },
+              "expires": {
+                "title": "Expires",
+                "type": "integer"
+              },
+              "reversible": {
+                "const": false,
+                "default": false,
+                "title": "Reversible",
+                "type": "boolean"
+              },
+              "rollback_of": {
+                "default": null,
+                "title": "Rollback Of",
+                "type": "null"
+              },
+              "elevation": {
+                "const": false,
+                "default": false,
+                "title": "Elevation",
+                "type": "boolean"
+              },
+              "risk": {
+                "const": "user_command",
+                "default": "user_command",
+                "title": "Risk",
+                "type": "string"
+              }
+            },
+            "required": [
+              "operation_id",
+              "profile",
+              "steps",
+              "expires"
+            ],
+            "title": "CommandPlan",
+            "type": "object"
+          },
+          "CommandStep": {
+            "additionalProperties": false,
+            "properties": {
+              "shell": {
+                "enum": [
+                  "cmd",
+                  "powershell"
+                ],
+                "title": "Shell",
+                "type": "string"
+              },
+              "command": {
+                "maxLength": 4000,
+                "minLength": 1,
+                "title": "Command",
+                "type": "string"
+              },
+              "cwd": {
+                "maxLength": 512,
+                "minLength": 3,
+                "title": "Cwd",
+                "type": "string"
+              },
+              "timeout": {
+                "maximum": 120,
+                "minimum": 1,
+                "title": "Timeout",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "shell",
+              "command",
+              "cwd",
+              "timeout"
+            ],
+            "title": "CommandStep",
+            "type": "object"
+          },
           "DirectoryIdentity": {
             "additionalProperties": false,
             "properties": {
@@ -7353,6 +8155,9 @@
                   },
                   {
                     "$ref": "#/$defs/LifecyclePlan"
+                  },
+                  {
+                    "$ref": "#/$defs/CommandPlan"
                   }
                 ],
                 "title": "Plan"

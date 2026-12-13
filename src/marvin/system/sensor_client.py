@@ -24,16 +24,27 @@ def read_snapshot(pid):
         _, payload = win32file.ReadFile(h, 131073)
     finally:
         h.Close()
+    return validate_snapshot(payload, pid)
+
+
+def validate_snapshot(payload, pid):
+    from datetime import datetime
+
     if len(payload) > 131072:
         raise ValueError("size_limit")
     page = json.loads(payload)
+    if not isinstance(page, dict):
+        raise ValueError("invalid_source_data")
     if page.get("protocol") != 1:
         raise ValueError("component_incompatible")
     if page.get("pid") != pid:
         return None
-    from datetime import datetime
-    age = time.time() - datetime.fromisoformat(page["observed_at"]).timestamp()
-    if 0 <= age < 7 and isinstance(page["rows"], list) and len(page["rows"]) <= 192:
+    observed = datetime.fromisoformat(page["observed_at"])
+    if observed.tzinfo is None or not isinstance(page["rows"], list):
+        raise ValueError("invalid_source_data")
+    if len(page["rows"]) > 192:
+        raise ValueError("size_limit")
+    if 0 <= time.time() - observed.timestamp() < 7:
         return page
 
 
@@ -80,5 +91,9 @@ def observe():
     except pywintypes.error as exc:
         return {"issue": {5: "access_denied", 1060: "component_missing", 1058: "driver_unavailable",
                           1068: "driver_unavailable", 1075: "driver_unavailable"}.get(exc.winerror, "source_unavailable")}
-    except (OSError, ValueError, TypeError, KeyError):
+    except ValueError as exc:
+        if str(exc) in {"component_incompatible", "size_limit"}:
+            return {"issue": str(exc)}
+        return {"issue": "invalid_source_data"}
+    except (OSError, TypeError, KeyError, OverflowError):
         return {"issue": "invalid_source_data"}

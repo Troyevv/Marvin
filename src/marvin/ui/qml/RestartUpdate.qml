@@ -6,14 +6,15 @@ Popup {
     id: prompt
     required property var window
     readonly property var update: panel.state.updates || ({})
-    readonly property bool eligible: update.phase === "ready" && !!update.readyPrompt && window.visible && window.active &&
+    readonly property bool handing: update.phase === "install"
+    readonly property bool eligible: handing && window.visible || update.phase === "ready" && !!update.readyPrompt && window.visible && window.active &&
         !window.booting && !panel.preferences.dnd && !panel.decision.kind &&
         !window.modules.some(m => m.name === "edgpt" && m.game_running === true)
     parent: Overlay.overlay
     anchors.centerIn: parent
     width: Math.min(490, window.width - 30)
     padding: 21
-    modal: false
+    modal: handing
     focus: false
     closePolicy: Popup.NoAutoClose
     onEligibleChanged: eligible ? open() : close()
@@ -23,11 +24,14 @@ Popup {
         spacing: 14
         RowLayout {
             Layout.fillWidth: true
-            Tile { glyph: "check-circle"; ink: Theme.green }
-            SectionTitle { Layout.fillWidth: true; title: "Обновление готово"; subtitle: prompt.update.target || "" }
+            Tile { glyph: prompt.handing ? "arrows-clockwise" : "check-circle"; ink: prompt.handing ? Theme.blue : Theme.green }
+            SectionTitle { Layout.fillWidth: true; title: prompt.handing ? "Передаём установку" : "Обновление готово"; subtitle: prompt.update.target || "" }
         }
-        Txt { Layout.fillWidth: true; text: "Перезапустить Marvin для установки? Пакет сохранён на компьютере." }
+        Txt { Layout.fillWidth: true; text: prompt.handing
+                ? "Открываем окно обновления. Если оно не появится, выберите «Восстановление Marvin» в меню «Пуск»."
+                : "Перезапустить Marvin для установки? Пакет сохранён на компьютере." }
         RowLayout {
+            visible: !prompt.handing
             MarvinButton { objectName: "acceptUpdateRestart"; text: "Перезапустить"; glyph: "arrows-clockwise"; variant: "primary"
                 onClicked: panel.updateAction("restart", prompt.update.consent) }
             MarvinButton { objectName: "deferUpdateRestart"; text: "Позже"; onClicked: panel.updateAction("later", "") }

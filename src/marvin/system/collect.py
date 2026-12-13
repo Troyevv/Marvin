@@ -68,15 +68,39 @@ async def read_lines(stream, source, rows, issues, codes=None):
             issues.add(row.health_reason)
 
 
+def cpu_reading(rows, issues):
+    """LHM 0.9.6 exposes both Core (Tdie) and CCDn (Tdie) on AMD."""
+    labels = ("core (tctl/tdie)", "cpu (tctl/tdie)", "tctl/tdie", "core (tdie)", "tdie",
+              "core (tctl)", "tctl", "cpu package", "package", "cpu core average", "core average")
+    best = len(labels)
+    reading = dict(cpuTemp=None, cpuTempReason=next(iter(issues), "no_sensor"))
+    for row in rows:
+        if row.source != "lhm" or not re.fullmatch(r"/(?:amd|intel|generic)?cpu/[0-9]+",
+                                                   row.sensor_group or "", re.I):
+            continue
+        name = row.name.casefold().strip()
+        if name not in labels or labels.index(name) >= best:
+            continue
+        for metric in row.metrics:
+            if metric.name == "temperature" and metric.unit == "celsius" and metric.value is not None:
+                best = labels.index(name)
+                reading = dict(cpuTemp=metric.value, cpuTempMeasuredAt=row.observed_at.timestamp(),
+                               cpuTempSensor=row.name)
+                break
+    return reading
+
+
 async def collect(source, options, timeout=None):
     rows, issues, codes = [], set(), set()
     key = source.key
+    observed = None
     if sys.platform != "win32":
         issues.add("unsupported")
     elif key == "lhm":
         from .sensor_client import observe
         try:
             page = await asyncio.to_thread(observe)
+            observed = page.get("observed_at")
             if page.get("issue"):
                 issues.add(ISSUE.validate_python(page["issue"]))
             rows.extend(ROW.validate_python(dict(r, source="lhm")) for r in page.get("rows", []))
@@ -127,7 +151,7 @@ async def collect(source, options, timeout=None):
                     pass
                 # Drain the bounded pipe after killing, including on cancellation.
                 await proc.communicate()
-    observed = now()
+    observed = observed or now()
     count = len(rows)
     if (
         not rows
@@ -164,7 +188,8 @@ async def collect(source, options, timeout=None):
             ("write_uncorrected", "count"),
         ],
     }
-    if not rows and key in optional:
+    missing_cpu = key == "lhm" and cpu_reading(rows, issues)["cpuTemp"] is None
+    if (not rows or missing_cpu) and key in optional:
         reason = (
             sorted(issues)[0]
             if issues

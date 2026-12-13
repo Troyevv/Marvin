@@ -17,7 +17,9 @@ class Binding(Model, frozen=True):
     instance_id: str
     profile: Digest
     operation_id: Id
-    grants: tuple[Literal["server_operations"], Literal["server_service_change"]] | tuple[Literal["server_operations"]]
+    grants: (tuple[Literal["server_operations"], Literal["server_service_change"]]
+             | tuple[Literal["server_operations"], Literal["server_command"]]
+             | tuple[Literal["server_operations"]])
     policy_epoch: int
     expires: int
 
@@ -38,6 +40,17 @@ class ServerPlan(Binding, frozen=True):
     risk: Literal["control"] = "control"
     steps: tuple[SyntheticStep]
     idempotency_key: Annotated[str, Field(min_length=1, max_length=128)]
+
+
+class ShellPlan(Binding, frozen=True):
+    version: Literal[1] = 1
+    provider: Literal["linux"] = "linux"
+    action: Literal["linux_command"] = "linux_command"
+    risk: Literal["control"] = "control"
+    grants: tuple[Literal["server_operations"], Literal["server_command"]]
+    session: Id
+    # Keep the actual command and working directory out of persistent storage.
+    steps: tuple[Digest]
 
 
 class RegistrationStep(Model, frozen=True):
@@ -77,7 +90,7 @@ class OwnerDecision(Binding, frozen=True):
 
 
 class ServerOperation(Operation):
-    plan: ServerPlan | RegistrationPlan
+    plan: ServerPlan | RegistrationPlan | ShellPlan
 
     def binding(self):
         return dict(self.plan.model_dump(include=set(Binding.model_fields)), digest=self.digest)
@@ -135,7 +148,7 @@ class SyntheticProvider:
 class PlanV1:
     # Keep the model_validate_json boundary used by Core's version dispatcher.
     adapter = TypeAdapter(
-        Annotated[ServerPlan | RegistrationPlan, Field(discriminator="action")]
+        Annotated[ServerPlan | RegistrationPlan | ShellPlan, Field(discriminator="action")]
     )
 
     def __init__(self):
@@ -162,6 +175,28 @@ class ServerOperations(Operations):
 
         self.registration = RegistrationProvider(self)
         self.register_provider("catalog_registration", self.registration)
+
+    def _finish(self, db, oid, state, error=None):
+        shell = self.providers.get("linux_command")
+        if shell is not None:
+            summary = shell.finished.pop(oid, None)
+            shell.pending.pop(oid, None)
+            if summary is not None:
+                status = summary.status
+                if status == "exited":
+                    if summary.exit_code != 0:
+                        state, error = "failed", "nonzero_exit" if summary.signal is None else "signal"
+                elif status == "cancelled":
+                    state, error = "cancelled", status
+                elif status in ("timeout", "launch_failed"):
+                    state, error = "failed", status
+                else:
+                    state, error = "needs_review", status
+                db.execute("UPDATE jobs SET result=?, checkpoint=1 WHERE id=(SELECT task_id FROM operations WHERE id=?)",
+                           (summary.model_dump_json(exclude={"stdout", "stderr"}), oid))
+                db.execute("UPDATE operation_steps SET state=? WHERE operation_id=?", (status, oid))
+                audit(db, "command." + status, oid)
+        super()._finish(db, oid, state, error)
 
     def _authorize(self, db, op, epoch):
         super()._authorize(db, op, epoch)
@@ -207,10 +242,29 @@ class ServerOperations(Operations):
             op = self.get(decision.operation_id)
             if decision.model_dump(exclude={"allow"}) != op.binding():
                 raise ValueError("conflict")
+            if isinstance(op.plan, ShellPlan):
+                raise ValueError("permission_denied")
             if isinstance(op.plan, RegistrationPlan):
                 self.registration.require_operator(operator_uid)
                 self.core.run(audit, "catalogue.owner_request", f"{operator_uid}:{decision.operation_id}")
-            super().decide(decision.operation_id, decision.digest, decision.allow)
+            self._decide(decision)
+
+    def decide_browser(self, decision: OwnerDecision, owner, session, challenge):
+        with self.core.lock:
+            if owner is None or owner is not self.registration.owner or type(decision) is not OwnerDecision:
+                raise ValueError("permission_denied")
+            op = self.get(decision.operation_id)
+            if (not isinstance(op.plan, RegistrationPlan) or op.plan.source != "management"
+                    or decision.model_dump(exclude={"allow"}) != op.binding()
+                    or op.state != "awaiting_approval"):
+                raise ValueError("conflict")
+            self.registration.authorize(op.plan, op.plan.policy_epoch)
+            owner.consume(session, challenge, op)
+            self.core.run(audit, "catalogue.n8n_owner_browser", decision.operation_id)
+            self._decide(decision)
+
+    def _decide(self, decision):
+        super().decide(decision.operation_id, decision.digest, decision.allow)
         worker = self.jobs.worker
         if decision.allow and worker and not worker.done():
             worker.get_loop().call_soon_threadsafe(self.jobs.wake.set)

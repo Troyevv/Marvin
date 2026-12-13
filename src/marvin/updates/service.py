@@ -265,6 +265,8 @@ class Updates:
                          consent=release.sha256, changes=[], total=release.size, received=0)
 
     def action(self, operation, value):
+        if self.view["phase"] == "install":
+            raise UpdateError("Установка уже началась.")
         if not self.enabled:
             raise UpdateError("Обновление доступно в установленном Marvin")
         if operation in {"news_seen", "news_page"}:
@@ -432,8 +434,9 @@ class Updates:
             state["stores"] = list(self.host.jobs.stores)
             state["modules"] = [name for name, module in self.host.registry.modules.items()
                                 if not getattr(module, "registration_error", None)]
-            tx.begin(txn, state)
-            self.view.update(phase="install", readyPrompt=False, message="Завершаем Marvin для установки")
+            child = tx.begin(txn, state)
+            self.view.update(phase="install", readyPrompt=False, message="Передаём установку")
+            await asyncio.to_thread(tx.wait_for_viewer, txn, child)
             self.host.update_exit = (txn, state["nonce"],
                                      {k: v.error for k, v in self.host.registry.modules.items() if v.state == "running"})
             self.host.closing = True

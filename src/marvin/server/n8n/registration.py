@@ -16,7 +16,7 @@ from ..operations import RegistrationPlan, RegistrationStep
 from .catalogue import Change, Revision
 from .history import MAX_BYTES, read_file
 from .manifest import Identifier, Manifest, Parameter, Slug, Text
-from .publication import CHANGED, UNVERIFIED, WEBHOOK, _decode, candidates, check_publication
+from .publication import CHANGED, UNVERIFIED, WEBHOOK, _decode, candidates, check_publication, matches_template
 from .webhook import _exchange
 
 
@@ -71,18 +71,19 @@ class Proposal(Model, frozen=True):
 class Publications:
     """Fixed loopback origin and separate scoped keys. No Webhook execution key."""
 
-    def __init__(self, *, port, read_key, list_key, allowed_ids, header_ids):
+    def __init__(self, *, port, read_key, list_key, allowed_ids, header_ids, home_template=False):
         if (type(port) is not int or not 1 <= port <= 65535 or read_key == list_key
                 or any(not re.fullmatch(rb"[!-~]{1,4096}", k) for k in (read_key, list_key))
                 or len(set(header_ids.values())) != len(header_ids)):
             raise ValueError("invalid_argument")
         self.port = port
         self.keys = read_key, list_key
+        self.home_template = home_template
         self.allowed = frozenset(allowed_ids)
         self.headers = dict(header_ids)
 
     def _get(self, identifier):
-        if identifier not in self.allowed:
+        if not self.home_template and identifier not in self.allowed:
             raise ValueError("permission_denied")
         try:
             return _exchange(self.port, f"/api/v1/workflows/{identifier}?excludePinnedData=true",
@@ -100,7 +101,8 @@ class Publications:
                 params["cursor"] = cursor
             body = _exchange(self.port, "/api/v1/workflows?" + urlencode(params),
                              {"X-N8N-API-KEY": self.keys[1]}, end, nullcontext)
-            result.extend(candidates(body, allowed_ids=self.allowed))
+            result.extend(candidates(body, allowed_ids=self.allowed,
+                                     template_headers=self.headers if self.home_template else None))
             cursor = _decode(body).get("nextCursor")
             if cursor is None:
                 return result
@@ -109,8 +111,13 @@ class Publications:
         raise ValueError("size_limit")
 
     def bind(self, proposal, snapshot):
+        if self.home_template and not any(
+                item.n8n_workflow_id == proposal.n8n_workflow_id for item in self.list()):
+            raise ValueError("permission_denied")
         body = self._get(proposal.n8n_workflow_id)
         data = _decode(body)
+        if self.home_template and not matches_template(data, self.headers):
+            raise ValueError(UNVERIFIED)
         try:
             hook, = (node for node in data["activeVersion"]["nodes"]
                      if node["type"] == WEBHOOK and not node.get("disabled"))
@@ -129,11 +136,15 @@ class Publications:
                                 input_schema=proposal.input_schema, output_schema=proposal.output_schema)
         except (ValueError, TypeError, AttributeError, KeyError, IndexError):
             raise ValueError(UNVERIFIED) from None
-        return check_publication(manifest, body, allowed_ids=self.allowed, header_ids=self.headers)
+        return check_publication(manifest, body, allowed_ids=self._admitted(manifest), header_ids=self.headers)
+
+    def _admitted(self, manifest):
+        # Home targets were selected by template. Every later GET must match the pinned graph.
+        return frozenset({manifest.n8n_workflow_id}) if self.home_template else self.allowed
 
     def verify(self, manifest):
         return check_publication(manifest, self._get(manifest.n8n_workflow_id),
-                                 allowed_ids=self.allowed, header_ids=self.headers)
+                                 allowed_ids=self._admitted(manifest), header_ids=self.headers)
 
     def require_unpublished(self, manifest):
         data = _decode(self._get(manifest.n8n_workflow_id))
@@ -146,7 +157,7 @@ class RegistrationProvider:
     def __init__(self, operations):
         self.ops = operations
         self.checks = {}
-        self.book = self.source = self.operator_uid = self.management = None
+        self.owner = self.book = self.source = self.operator_uid = self.management = None
 
     def attach(self, book, source, *, operator_uid, management=None):
         if (book._registry.core is not self.ops.core or self.book is not None or book._head is None
@@ -169,6 +180,11 @@ class RegistrationProvider:
         raise ValueError("permission_denied")
 
     def inspect(self, plan):
+        # The temporary Operations grant of a shell-only bootstrap cannot
+        # authorize registration through the existing n8n routes.
+        shell = self.ops.providers.get("linux_command")
+        if shell and "server_operations" in shell.temporary:
+            raise ValueError("permission_denied")
         self.ops.check(None)
         if plan.device_id != self.ops.provider.device_id:
             raise ValueError("permission_denied")
@@ -235,6 +251,12 @@ class RegistrationProvider:
         if change.manifest and not bound:
             self.verify(change.manifest)
 
+    def check_decision(self, plan):
+        with self.ops.core.lock:
+            self.authorize(plan, plan.policy_epoch)
+            snapshot = self.book.snapshot
+        self._check_target(plan.steps[0].change, snapshot)
+
     def plan(self, proposal):
         with self.ops.core.lock:
             book = self.book
@@ -254,6 +276,9 @@ class RegistrationProvider:
             target = row.manifest
         change = Change(action=proposal.action, registration_id=slug, manifest=target,
                         expected_catalogue_revision=before.revision, expected_revision=proposal.expected_revision)
+        # Operations persists sorted JSON. Preview the same property order that
+        # the worker will read back, without rewriting existing catalogue rows.
+        change = Change.model_validate_json(canonical(change.model_dump(mode="json", exclude_none=True)))
         with self.ops.core.lock:
             if before is not book.snapshot:
                 raise ValueError("stale_revision")

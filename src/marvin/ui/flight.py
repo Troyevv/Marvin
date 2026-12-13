@@ -106,6 +106,7 @@ class FlightHost(QObject):
     def _hide(self, *, command=True):
         self.close_intent = None
         self.state.confirm_on_close = False
+        self.state.science_pending = False
         if self.native:
             self.native.cancel_context()
         self.hud.hide()

@@ -26,6 +26,9 @@ Item {
         world_unsupported:"Spansh доступен только в Live",ambiguous_origin:"Неоднозначная система",unknown_origin:"Система не найдена"})
     property string shipFilter:""
     property bool atlasOpen:false
+    property var initialAtlas:null
+    signal atlasConsumed()
+    signal scienceRequested(string bodyId)
     property var atlasQuery:({})
     readonly property bool atlasBusy:atlasOpen && panel.stations.atlasState.phase==="loading"
     property string shelf:""
@@ -91,7 +94,8 @@ Item {
     }
     Component.onCompleted:{
         restore();ready=true
-        if(state.phase==="idle") run(false,"",false)
+        if(initialAtlas){showAtlas(initialAtlas,true);atlasConsumed()}
+        else if(state.phase==="idle") run(false,"",false)
     }
     onStateChanged:{
         if (!ready) return

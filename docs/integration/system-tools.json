@@ -2543,7 +2543,7 @@
     },
     "system_get_current_load": {
       "name": "system_get_current_load",
-      "description": "Read the latest locally sampled CPU, RAM and supported GPU utilization in percent,\n        temperatures in Celsius, memory in bytes and disk throughput in bytes/s. measuredAt is\n        Unix time in seconds. Null means no measurement. Requires system_inventory. Does not\n        launch a diagnostic, wake sensors or include process names or network addresses.",
+      "description": "Read the latest locally sampled CPU, RAM and supported GPU utilization in percent,\n        temperatures in Celsius, memory in bytes and disk throughput in bytes/s. measuredAt is\n        Unix seconds for base counters (meta.observed_at and source_time in UTC). Null means\n        no measurement. Check meta.completeness and limitations for field:reason, sample:stale\n        and cpuTemp:independent_at=<UTC ISO 8601>. CCD readings are separate in temperatures\n        snapshots. Repeated reads preserve observation times. Requires system_inventory. Does not\n        launch a diagnostic, wake sensors or include process names or network addresses.",
       "inputSchema": {
         "properties": {},
         "title": "system_get_current_loadArguments",

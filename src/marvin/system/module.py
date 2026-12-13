@@ -40,6 +40,8 @@ class SystemDiagnostics(System):
             self.sensor_package = SensorPackage(self)
             from .lifecycle import Lifecycle
             self.files = Files(self)
+            from .commands import Commands
+            self.commands = Commands(self)
             self.lifecycle = Lifecycle(self)
             self.jobs.register_handler(KIND, self.execute)
 
@@ -133,10 +135,13 @@ class SystemDiagnostics(System):
             register_files(gateway, self.files)
             from .lifecycle_tools import register as register_lifecycle
             register_lifecycle(gateway, self.lifecycle)
+            from .commands import register as register_commands
+            register_commands(gateway, self.commands)
             from .monitor_tools import register as register_monitor
             register_monitor(gateway,self)
 
     def bind_operations(self, ops):
+        ops.register_provider("windows_command", self.commands)
         ops.register_provider("application_lifecycle", self.lifecycle)
         ops.register_provider("file_changes", self.files.operations)
 

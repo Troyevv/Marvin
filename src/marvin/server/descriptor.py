@@ -15,6 +15,7 @@ CATALOG = Catalog((
         Permission("server_workflow_change", "Подготовка изменений через workflow", "control"),
     )),
     Manifest("linux", 1, builtin=True, permissions=(
+        Permission("server_command", "Команды Linux в активной сессии", "control"),
         Permission("server_system_read", "Состояние системы, процессов и служб", "read"),
         Permission("server_logs_read", "Чтение разрешённых журналов", "read"),
         Permission("server_network_read", "Состояние сети и слушающие порты", "read"),
