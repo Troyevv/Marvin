@@ -33,7 +33,7 @@ case = sys.argv[1]
 arm = "baseline" if case.startswith("base") else "instrumented"
 mode = case.removesuffix("Free").removesuffix("switch")
 trace = not case.startswith("off")
-theme = "marvin" if mode in {"keyboard","migratekill","on02","on04","on06","on08","on10","min","kill","rollback","auto","off2"} else "covas"
+theme = "marvin" if mode.startswith(("repeat","fixed","natural5","mixed")) or mode in {"keyboard","migratekill","on02","on04","on06","on08","on10","min","kill","rollback","auto","off2"} else "covas"
 reenter = mode in {"close","min","kill","missing","probe","early","restore","main","cover","copy","migrate","killonly","keyboard","migratekill","killretry"}
 rollback = mode in {"rollback","restore"}
 lab = Path(os.environ["RUNNER_TEMP"]) / "pro01"
@@ -42,7 +42,7 @@ feed = lab / "feed"
 control = feed / "control"
 source = lab / arm
 target = lab / "target"
-expected = "a66f876a9f6672b2723b936b4f3847c9ab9b55f6"
+expected = "3e39de175de6e89731a4c1070754453922ef2b40"
 baseline = "4d82a22f9a314b065e2d4fc9835cc3865138585b"
 trace_dir = lab / "trace"
 cmd = control / "panel-action"
@@ -349,6 +349,7 @@ def identify(txn, hwnd):
     def check(test, p=txn):
         found=tx.viewer_window(p)
         event("lookup",test=test,hwnd=hwnd,found=found,iconic=gui.IsIconic(hwnd),visible=gui.IsWindowVisible(hwnd))
+        assert found==(None if test in ("wrong","renamed-decoy","hidden-decoy") else hwnd), test
     check("original")
     check("case",Path(str(txn).upper()))
     check("wrong",txn.parent/"different")
@@ -392,14 +393,28 @@ def relocated(txn):
         p.stdin.close()
         p.wait(timeout=15)
     event("stale",hwnd=hwnd,exists=gui.IsWindow(hwnd),found=tx.viewer_window(other))
+    sh=Path(win32api.GetShortPathName(str(other)))
+    for key,alias in (("short",sh),("dotdot",other/"runner"/"..")):
+        launch=alias/"runner/python/python.exe"
+        p=subprocess.Popen([str(launch),"-I","-m","marvin.updates.progress","covas","apply"],stdin=subprocess.PIPE,creationflags=tx.CREATE_FLAGS)
+        try:
+            w=wait("alias",lambda:next((w for w in windows(-1) if w["pid"]==p.pid and w["visible"]),None),35)
+            time.sleep(.65)
+            event("alias_launch",name=key,hwnd=w["hwnd"],actual_long=Path(psutil.Process(p.pid).exe())==exe,
+                    by_canonical=tx.viewer_window(other),by_alias=tx.viewer_window(alias))
+            assert tx.viewer_window(other)==tx.viewer_window(alias)==w["hwnd"]
+        finally:
+            p.stdin.close()
+            p.wait(timeout=15)
     snippet="""import win32gui as g,win32con as w
 h=g.CreateWindowEx(0,'EDIT','Обновление Marvin',w.WS_VISIBLE|w.WS_OVERLAPPEDWINDOW,0,0,400,250,0,0,0,None)
 print(h,flush=True)
 g.PumpMessages()"""
-    p=subprocess.Popen([str(exe),"-I","-c",snippet],stdout=subprocess.PIPE,creationflags=tx.CREATE_FLAGS)
+    p=subprocess.Popen([str(exe),"-I","-c",snippet,"marvin.updates.progress"],stdout=subprocess.PIPE,creationflags=tx.CREATE_FLAGS)
     try:
         h=int(p.stdout.readline())
         event("same_exe_decoy",hwnd=h,visible=gui.IsWindowVisible(h),found=tx.viewer_window(other))
+        assert not tx.viewer_window(other)
         gui.PostMessage(h,wc.WM_CLOSE,0,0)
     finally:
         if p.poll() is None: p.terminate()
@@ -417,7 +432,7 @@ def check_input(pid):
         box=(x,y,x+w,y+height)
         frame=ImageGrab.grab(bbox=box)
         pictures["input-before"]=frame
-        r,g,b=frame.getpixel((w//2-219,height-66))
+        r,g,b=frame.getpixel((w//2-352,height-66))
         if r>190 and g>100 and b<160:
             win32api.SetCursorPos(pt)
             win32api.mouse_event(wc.MOUSEEVENTF_LEFTDOWN,0,0)
@@ -443,30 +458,9 @@ def observe(old, env):
     last_txn = None
     button = control / "qa-button-ns"
     button.unlink(missing_ok=True)
-    perf=None
     while clock()-start < 300_000_000_000:
         gui.PumpWaitingMessages()
         tick = clock()
-        # Run the update without desktop sampling from journal creation
-        # until completion. No GUI capture and no transaction-file reads.
-        if not committed and "button" in last and has_journal:
-            if perf is None:
-                for path in trace_dir.glob("*.jsonl"):
-                    with suppress(ValueError,OSError):
-                        for data in path.read_bytes().splitlines():
-                            x=json.loads(data)
-                            if x["stage"]=="worker.viewer_started":
-                                perf=(x["pid"],x["viewer_pid"])
-                                break
-            if perf and tick-last.get("cpu",0)>1_000_000_000:
-                last["cpu"]=tick
-                for tag,pid in zip(("worker","viewer"),perf):
-                    with suppress(psutil.Error):
-                        cpu=psutil.Process(pid).cpu_times()
-                        event("usage",tag=tag,pid=pid,cpu_s=cpu.user+cpu.system)
-            if tx.JOURNAL.exists():
-                time.sleep(.05)
-                continue
         rows = windows(old)
         fg = gui.GetForegroundWindow()
         fg_pid = None
@@ -532,7 +526,8 @@ def observe(old, env):
             identify(tx.WORK/last_txn,viewers[0]["hwnd"])
         if mode.startswith("repeat") and phase=="apply" and not acted and viewers:
             v=viewers[0]
-            assert tx.viewer_window(tx.WORK/last_txn)==v["hwnd"]
+            p=psutil.Process(v["pid"])
+            assert Path(p.exe()).is_relative_to(tx.WORK) and "marvin.updates.progress" in p.cmdline()
             acted=clock()
             event("kill",pid=v["pid"],phase=phase)
             psutil.Process(v["pid"]).kill()
@@ -684,7 +679,7 @@ def main():
     previous=tx.read(tx.WORK/"installed.json")
     assert preferences.get("assistant")==theme
     txn,=[p for p in tx.WORK.iterdir() if (p/"preparing").is_file()]
-    if mode.startswith(("repeat","fixed","mixed")): instrument(txn)
+    if mode.startswith(("repeatDiag","fixed","mixed")): instrument(txn)
     old=status["ui_pid"]
     event("ready",pid=old,version=status["updates"]["current"],shell=shell_state())
     assert child.poll() is None
@@ -726,7 +721,13 @@ def main():
     for phase,procs in children.items():
         for p in procs:
             event("launcher_exit",pid=p.pid,code=p.poll(),phase=phase)
-    if mode.startswith(("paths","repeat","mixed","fixed","natural")):
+    if mode.startswith(("fixed","mixed","natural")):
+        assert len(triggered)==2 and all(len(ps)==3 and all(p.poll()==0 for p in ps) for ps in children.values())
+        assert not any(v["kind"]=="duplicate" for v in events)
+        if mode.startswith(("fixed","mixed")):
+            a,b=[v for v in events if v["kind"]=="release"]
+            assert a["viewers"][0]["hwnd"]==b["viewers"][0]["hwnd"] and all(not v["viewers"][0]["iconic"] for v in (a,b))
+    if mode.startswith(("paths","repeat","mixed","fixed","natural","final")):
         check_input(state["ui_pid"])
     if reenter:
         action,=[e for e in events if e["kind"]=="action"]
