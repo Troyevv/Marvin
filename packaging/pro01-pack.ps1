@@ -29,11 +29,10 @@ foreach ($arm in 'instrumented','target') {
     $hook = $hook.Replace('self.window.resize(1920, 1080)', 'self.window.resize(960, 680)')
     $hook = $hook.Replace('                button.click()', '                (lab / "qa-button-ns").write_text(str(time.monotonic_ns()))' + "`n" + '                button.click()')
     $hook = $hook.Replace('self.preference("assistant", theme)', 'self.preference("assistant", os.environ.get("QA_THEME", theme))')
-    if ($isTarget) {
-        $hook += "`n" + 'if os.environ.get("QA_FAIL_PROBE") and os.environ.get("MARVIN_UPDATE_PROBE"): os._exit(67)'
-    }
+    # Manual acceptance uses just the release transport. No scripted UI or fault injection.
+    $hook = $hook.Replace('    def visible(item, name):', '    if os.environ.get("GITHUB_ACTIONS") != "true": return' + "`n" + '    def visible(item, name):')
     $hook | Set-Content "$site/marvin_update_qa.py" -Encoding utf8NoBOM
-    'import os; os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("MARVIN_QA_RELEASES") and __import__("marvin_update_qa")' | Set-Content "$site/update_qa.pth" -Encoding ascii
+    'import os; os.environ.get("MARVIN_QA_RELEASES") and os.environ.get("MARVIN_QA_EVIDENCE") and __import__("marvin_update_qa")' | Set-Content "$site/update_qa.pth" -Encoding ascii
     & ./packaging/windows-installer.ps1 -Bundle $bundle -Version $version -Destination $dest -PublicKey $key
     $out = Join-Path $proof $arm
     New-Item -Type Directory $out | Out-Null
@@ -60,3 +59,12 @@ foreach ($arm in 'instrumented','target') {
     Pop-Location
     foreach ($file in Get-ChildItem $out -File) { Write-Host $file.Name (Get-FileHash $file).Hash }
 }
+
+$manual = Join-Path $proof manual
+New-Item -ItemType Directory "$manual/feed/control","$manual/feed/v0.1.0" | Out-Null
+Copy-Item "$proof/instrumented/*-Setup.exe" "$manual/Setup.exe"
+Copy-Item "$proof/instrumented/*.json*" "$manual/feed/v0.1.0"
+Copy-Item "$proof/target" "$manual/feed/v0.1.2" -Recurse
+'v0.1.2' | Set-Content "$manual/feed/control/offer" -NoNewline -Encoding ascii
+Copy-Item packaging/owner-179.cmd "$manual/Start.cmd"
+Copy-Item packaging/owner-179.txt "$manual/README.txt"

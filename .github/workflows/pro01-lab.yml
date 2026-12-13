@@ -1,10 +1,11 @@
-name: PRO-01 isolated packages
+name: Marvin 179 owner acceptance
 on:
   push:
     branches: [qa/166-stability]
     paths: [.github/workflows/pro01-lab.yml, packaging/pro01-pack.ps1]
 permissions:
   contents: read
+  actions: read
 jobs:
   packages:
     runs-on: windows-2022
@@ -15,12 +16,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v6
         with:
-          ref: 4d82a22f9a314b065e2d4fc9835cc3865138585b
-          path: baseline
-          persist-credentials: false
-      - uses: actions/checkout@v6
-        with:
-          ref: 3e39de175de6e89731a4c1070754453922ef2b40
+          ref: 284ec444743014f49cf4cdf1dfb5b583faa294a3
           path: instrumented
           persist-credentials: false
       - uses: actions/setup-python@v6
@@ -36,8 +32,71 @@ jobs:
         run: ./packaging/pro01-pack.ps1
       - uses: actions/upload-artifact@v4
         with:
-          name: disposable-lab-only
-          path: ${{ runner.temp }}/pro01-input
+          name: Marvin-179-284ec44-VM
+          path: ${{ runner.temp }}/pro01-input/manual
+          retention-days: 14
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vm-observer
+          path: ${{ runner.temp }}/pro01-input/observer.zip
           retention-days: 1
           compression-level: 0
           if-no-files-found: error
+  smoke:
+    needs: packages
+    runs-on: windows-11-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v7
+      - uses: actions/download-artifact@v4
+        with:
+          name: Marvin-179-284ec44-VM
+          path: ${{ runner.temp }}/pro01/manual
+      - uses: actions/download-artifact@v4
+        with:
+          name: vm-observer
+          path: ${{ runner.temp }}/pro01
+      - name: Prepare the hosted Windows 11 desktop for interactive shell tests
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          # The hosted compute agent probes WSL throughout the job. The inbox stub can
+          # open a Terminal update prompt on top of Explorer during a real UI gesture.
+          $binary = Get-Item "$env:ProgramFiles/WSL/wsl.exe" -ErrorAction SilentlyContinue
+          if (!$binary -or $binary.VersionInfo.FileVersionRaw -lt [version]'3.0.5.0') {
+              $msi = Join-Path $env:RUNNER_TEMP 'wsl.3.0.5.0.arm64.msi'
+              Invoke-WebRequest 'https://github.com/microsoft/WSL/releases/download/3.0.5/wsl.3.0.5.0.arm64.msi' -OutFile $msi
+              if ((Get-FileHash $msi -Algorithm SHA256).Hash -ne '0596d4e3f4df1d7c78eed39ac83576863a9fd663c90fac35f76ba7d2c8d79157' -or
+                  (Get-AuthenticodeSignature $msi).Status -ne 'Valid') {
+                  throw 'The hosted desktop WSL installer failed integrity verification'
+              }
+              $setup = Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qn /norestart" -PassThru -Wait
+              if ($setup.ExitCode -notin @(0, 3010)) { throw "WSL setup exited with $($setup.ExitCode)" }
+          }
+          & "$env:SystemRoot/System32/wsl.exe" --version
+      - name: Observe a fresh Setup and signed upgrade on the interactive desktop
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if (!$env:RUNNER_TEMP -or ![Environment]::UserInteractive -or !(Get-Process explorer -ErrorAction Ignore)) { throw 'Desktop unavailable' }
+          $env:PYTHONUTF8='1'
+          $p = Join-Path $env:RUNNER_TEMP pro01
+          tar.exe -xf "$p/observer.zip" -C $p
+          uv pip install --python "$p/python/python.exe" --target "$p/tools" --no-deps pywinauto comtypes six imageio-ffmpeg
+          & "$p/python/python.exe" -I -c "import sys;sys.path[:0]=[sys.argv[1],sys.argv[2],sys.argv[3]];import windows_frame_evidence as w;w.prepare_hosted_desktop();w.wait_for_hosted_wsl_prompt()" "$p/tools" "$p/observer" (Resolve-Path tests).Path
+          Start-Sleep -Seconds 2
+          & "$p/python/python.exe" -I -u packaging/owner-smoke.py 'finalFree'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Marvin-179-screenshots
+          path: ${{ runner.temp }}/pro01/evidence
+          retention-days: 7
