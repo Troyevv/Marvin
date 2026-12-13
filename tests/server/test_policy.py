@@ -38,6 +38,7 @@ class PolicyTests(unittest.TestCase):
             "server_workflow_catalog": "n8n/1/read",
             "server_workflow_read": "n8n/1/read",
             "server_workflow_change": "n8n/1/control",
+            "server_command": "linux/1/control",
             "server_system_read": "linux/1/read",
             "server_logs_read": "linux/1/read",
             "server_network_read": "linux/1/read",

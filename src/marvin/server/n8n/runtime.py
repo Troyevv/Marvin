@@ -26,7 +26,7 @@ from .registration import Publications
 class Browser(Model):
     bind: str
     origin: str
-    n8n_origin: str
+    n8n_origin: str | None = None
 
 
 class Settings(Model):
@@ -72,20 +72,24 @@ async def listener(reg, settings, read_token, propose_token):
 
 
 @asynccontextmanager
-async def browser_listener(api, settings, directory):
-    app = Owner(api, settings.origin, settings.n8n_origin, read_file(directory / "owner-verifier"))
+async def browser_listener(api, settings, directory, shell=None):
+    if api and not settings.n8n_origin:
+        raise ValueError("invalid_argument")
+    app = Owner(api, settings.origin, settings.n8n_origin, read_file(directory / "owner-verifier"), shell)
     key = directory / "owner.key"
     read_file(key)
     with socket.socket() as sock:
         sock.bind((private(settings.bind), origin(settings.origin).port or 443))
         async with serve(app, sock, ssl_keyfile=str(key), ssl_certfile=str(directory / "owner.crt")):
-            api.owner = app
-            api.reg.owner = app
+            if api:
+                api.owner = app
+                api.reg.owner = app
             try:
                 yield
             finally:
-                with api.reg.ops.core.lock:
-                    api.reg.owner = api.owner = None
+                with app.reg.ops.core.lock:
+                    if api:
+                        api.reg.owner = api.owner = None
                     app.revoke()
 
 
@@ -124,7 +128,7 @@ def configure(core, directory, provision):
 
 
 @asynccontextmanager
-async def workflows(core, directory, provision=False):
+async def workflows(core, directory, provision=False, shell=None):
     if directory is None:
         yield None
         return
@@ -143,7 +147,7 @@ async def workflows(core, directory, provision=False):
             if settings.browser:
                 if endpoint is None:
                     raise ValueError("invalid_argument")
-                await stack.enter_async_context(browser_listener(endpoint[0], settings.browser, directory))
+                await stack.enter_async_context(browser_listener(endpoint[0], settings.browser, directory, shell))
             provider = await stack.enter_async_context(core.registry.provider(WorkflowProvider(reg.book)))
             if provider.state != "running":
                 raise ValueError("source_unavailable")

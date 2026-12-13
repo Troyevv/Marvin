@@ -180,6 +180,11 @@ class RegistrationProvider:
         raise ValueError("permission_denied")
 
     def inspect(self, plan):
+        # The temporary Operations grant of a shell-only bootstrap cannot
+        # authorize registration through the existing n8n routes.
+        shell = self.ops.providers.get("linux_command")
+        if shell and "server_operations" in shell.temporary:
+            raise ValueError("permission_denied")
         self.ops.check(None)
         if plan.device_id != self.ops.provider.device_id:
             raise ValueError("permission_denied")
