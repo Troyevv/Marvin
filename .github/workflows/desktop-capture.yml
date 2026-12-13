@@ -69,7 +69,8 @@ jobs:
         run: |
           $current="$env:LOCALAPPDATA/MarvinApp/current"
           @'
-          import json, os, time, tempfile
+          import json, os, time, tempfile, sys
+          sys.stdout.reconfigure(encoding='utf-8')
           from pathlib import Path
           with tempfile.TemporaryDirectory() as work:
               root=Path(work)
