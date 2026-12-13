@@ -15,6 +15,7 @@ from cryptography.exceptions import InvalidSignature
 from marvin.core.config import atomic_write, prepare_profile
 from marvin.version import application_version
 from marvin import release_notes as notes
+from .result import diagnostic, error_code, present
 from .history import History, history_page, page_rows
 from . import transaction as tx
 from .feed import MANIFEST, UpdateError, client, discover, download, signed_release, version_key, digest
@@ -37,6 +38,7 @@ class Updates:
         self.deadline_changed = asyncio.Event()
         self.retry = None
         self.news_rows = []
+        self.operation = None
         self.cancel = threading.Event()
         self.view = dict(enabled=self.enabled, current=application_version(), phase="idle", channel="Stable",
                          autostart=False, message="", received=0, total=0, changes=[], target="", consent="", checked="", notified="")
@@ -57,9 +59,26 @@ class Updates:
             self.view.update(channel=self.preferences.get("channel", "Stable"), notified=self.preferences.get("notified", ""))
             if (tx.WORK / "result.json").exists():
                 try:
-                    self.view["message"] = tx.read(tx.WORK / "result.json")["message"]
+                    result = tx.read(tx.WORK / "result.json")
+                    self.view["message"] = result["message"]
                 except (ValueError, KeyError):
                     self.view["message"] = "Не удалось прочитать результат предыдущего обновления"
+
+    def snapshot(self, core, ui, modules, tunnel):
+        view = self.view.copy()
+        if self.operation:
+            requests = self.host.requests
+            tunnel = dict(tunnel, disabled=self.host.tunnel.user_disconnected)
+            subscriptions = []
+            if requests and any(m["name"] == "dot" and m["state"] == "running" for m in modules):
+                for owner in (requests, requests.briefings, requests.proactive):
+                    try:
+                        subscriptions.append(owner.describe())
+                    except (ValueError, OSError):
+                        subscriptions.append({})
+            view["result"] = present(self.operation, view["current"], core, ui, self.host.profile == tx.PROFILE,
+                                     self.host.jobs.stores, modules, tunnel, subscriptions)
+        return view
 
     def start(self):
         if self.enabled:
@@ -90,6 +109,7 @@ class Updates:
         self.task = asyncio.create_task(self.guard(coroutine))
 
     async def guard(self, operation):
+        self.view.pop("diagnostic", None)
         try:
             await operation
         except Exception as exc:
@@ -109,7 +129,16 @@ class Updates:
                 message = str(exc)[:300]
             else:
                 message = "Не удалось подготовить обновление. Подробности в локальном журнале Marvin."
-            self.view.update(phase="ready" if self.prepared else "error", message=message)
+            code = error_code(exc)
+            if isinstance(exc, InvalidSignature):
+                code = "InvalidSignature"
+            elif isinstance(exc, httpx.HTTPStatusError):
+                code = f"HTTP {exc.response.status_code}"
+            report = diagnostic(dict(previous=self.view["current"], target=self.view["target"],
+                                     channel=self.view["channel"], phase=self.view["phase"], time=time.time(),
+                                     outcome="error", code=code),
+                                "Сохраните отчёт и проверьте причину ошибки перед повтором.")
+            self.view.update(phase="ready" if self.prepared else "error", message=message, diagnostic=report)
         finally:
             self.deadline_changed.set()
 
@@ -138,6 +167,37 @@ class Updates:
         channel = self.view["channel"] if scope == "offer" else ("Preview" if "-preview." in version else "Stable")
         groups = history.interval(doc, current if scope == "offer" else None, channel, http)
         return page_rows(groups, doc.get("dates"))
+
+    def read_operation(self):
+        # The previous release owns the worker. Older workers only wrote a
+        # message, so bind their result to the probe receipt and installed hash.
+        path = tx.WORK / "result.json"
+        if not self.enabled or tx.JOURNAL.exists() or not path.exists():
+            return None
+        try:
+            from uuid import UUID
+            result = tx.read(path)
+            installed = tx.read(tx.WORK / "installed.json")
+            op = result.get("operation")
+            if op is None and result.get("message") == "Обновление установлено":
+                last = UUID(tx.read(tx.WORK / "last.json")["id"]).hex
+                receipt = tx.read(tx.WORK / last / "news.json")
+                if receipt["sha256"] != installed["sha256"]:
+                    return None
+                op = dict(id=last, previous=receipt["previous"], target=installed["version"],
+                          channel=receipt["channel"], phase="commit", time=path.stat().st_mtime, outcome="installed")
+            if not op or UUID(op["id"]).hex != op["id"] or any(
+                not isinstance(op.get(field, []), list) or not all(isinstance(item, str) for item in op.get(field, []))
+                for field in ("stores", "running")
+            ):
+                return None
+            if (installed["version"] != self.view["current"] or op["outcome"] not in ("installed", "restored", "deferred")
+                    or op["outcome"] == "installed" and (result.get("failed") != "" or op["phase"] != "commit"
+                                                         or tx.read(tx.WORK / "last.json")["id"] != op["id"])):
+                op["outcome"] = "unknown"
+            return op
+        except (OSError, KeyError, TypeError, AttributeError, ValueError):
+            return None
 
     def read_news(self):
         if not self.enabled or tx.JOURNAL.exists():
@@ -170,11 +230,16 @@ class Updates:
             return None
 
     async def restore_news(self):
-        result = await asyncio.to_thread(self.read_news)
+        op = await asyncio.to_thread(self.read_operation)
+        result = await asyncio.to_thread(self.read_news) if not op or op["outcome"] == "installed" else None
+        self.operation = op
         if result:
             descriptor, self.news_rows = result
             self.view["whatsNew"] = descriptor
             self.news_page(0)
+        elif op:
+            self.view["whatsNew"] = dict(id=op["id"], pending=self.preferences.get("newsSeen") != op["id"],
+                                         version=self.view["current"], previous=op.get("previous"), rows=[], pages=1)
 
     def news_page(self, index):
         total = max(1, (len(self.news_rows) + 11) // 12)
@@ -247,7 +312,7 @@ class Updates:
             tx.write(self.path, self.preferences)
         failed = (tx.WORK / "result.json")
         if failed.exists() and tx.read(failed).get("failed") == release.sha256:
-            self.view.update(phase="error", message="Эта версия ранее не прошла проверку запуска")
+            self.view.update(phase="error", message="Эта версия ранее не прошла проверку запуска", target=release.version)
             return
         if self.preferences.get("historyTarget") != release.version:
             self.set_story("offer", [])
@@ -425,11 +490,12 @@ class Updates:
             state["stores"] = list(self.host.jobs.stores)
             state["modules"] = [name for name, module in self.host.registry.modules.items()
                                 if not getattr(module, "registration_error", None)]
+            running = {k: v.error for k, v in self.host.registry.modules.items() if v.state == "running"}
+            state["running"] = list(running)
             child = tx.begin(txn, state)
             self.view.update(phase="install", readyPrompt=False, message="Передаём установку")
             await asyncio.to_thread(tx.wait_for_viewer, txn, child)
-            self.host.update_exit = (txn, state["nonce"],
-                                     {k: v.error for k, v in self.host.registry.modules.items() if v.state == "running"})
+            self.host.update_exit = (txn, state["nonce"], running)
             self.host.closing = True
             self.host.server.should_exit = True
         finally:

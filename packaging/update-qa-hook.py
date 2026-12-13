@@ -213,8 +213,8 @@ def attach():
                 button.click()
                 command.unlink()
             return
-        if action.startswith("news-"):
-            theme = action.removeprefix("news-")
+        if action.startswith(("news-", "rollback-")):
+            theme = action.split("-")[1]
             if getattr(self, "_qa_news_action", "") != action:
                 self._qa_news_action = action
                 self.preference("assistant", theme)
@@ -224,8 +224,14 @@ def attach():
                 return
             receipt = update.get("whatsNew") or {}
             button = visible(self.window.contentItem(), "continueAfterUpdate")
-            if not self.window.isVisible() or not button or not receipt.get("rows") or receipt.get("pending"):
+            if not self.window.isVisible() or not button or receipt.get("pending"):
                 return
+            if action.startswith("news-") and not receipt.get("rows"):
+                return
+            summary = update.get("result")
+            if not summary or not visible(self.window.contentItem(), "updateResult"):
+                return
+            receipt = dict(receipt, result=summary)
             assert self.window.grabWindow().save(str(evidence / (action + ".png")))
             (evidence / (action + ".json")).write_text(json.dumps(receipt), encoding="utf-8")
             button.click()
