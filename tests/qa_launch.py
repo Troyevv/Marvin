@@ -19,35 +19,60 @@ def facts(pid):
         info=s.GetTokenInformation
         sid=info(t,s.TokenIntegrityLevel)[0]
         return dict(type=info(t,s.TokenElevationType), elevated=info(t,s.TokenElevation), integrity=sid.GetSubAuthority(sid.GetSubAuthorityCount()-1),same_owner=s.ConvertSidToStringSid(info(t,s.TokenUser)[0])==admin.owner(),session=info(t,s.TokenSessionId))
-def probe(profile):
+async def commands(manager):
+    import asyncio
+    from mcp import ClientSession
+    from mcp.client.streamable_http import streamable_http_client
     pid=os.getpid()
+    port=int(sys.argv[sys.argv.index('--port')+1])
+    profile=manager.profile
+    assert profile.is_relative_to(base/'Marvin') and base.name=='zips'
     try:
-        from marvin.core.command_plan import CommandPlan, CommandStep
-        from marvin.system import command_uac as uac
         from marvin.system.native_directory_scan import require_ordinary_token
         try: require_ordinary_token()
         except PermissionError as e: mark(pid,str(e))
         else: mark(pid,'ordinary token ok')
-        for high in (False,True):
-            plan=CommandPlan(operation_id=uuid4().hex,profile='a'*64,expires=int(time.time())+15,elevation=high,risk='admin_command' if high else 'user_command',steps=(CommandStep(shell='cmd',command='echo QA',cwd=str(profile),timeout=7),))
-            result=uac.dispatch(plan,lambda:None)
-            mark(pid,dict(admin=high,outcome=result.status,rc=result.exit_code,ok=result.stdout.strip()=='QA'))
+        async with asyncio.timeout(80), streamable_http_client(f'http://127.0.0.1:{port}/mcp') as (r,w,_), ClientSession(r,w) as c:
+            await c.initialize()
+            for high in (False,True):
+                args=dict(shell='cmd',command='echo QA',cwd=str(profile),elevated=high,timeout=7,idempotency_key='qa-'+uuid4().hex)
+                prepared=await c.call_tool("system_prepare_command",args)
+                assert not prepared.isError,prepared.content
+                oid=prepared.structuredContent['data']['operation_id']
+                # Exact disposable fixture as in tests/test_system_commands.py. No decision for any other input.
+                ops=manager.jobs.operations
+                op=ops.get(oid)
+                assert op.plan.elevation==high and len(op.plan.steps)==1
+                step=op.plan.steps[0]
+                assert (step.shell,step.command,step.cwd,step.timeout)==('cmd','echo QA',str(profile),7)
+                ops.decide(oid,op.digest,True)
+                manager.jobs.wake.set()
+                for _ in range(110):
+                    result=await c.call_tool("system_get_command_result",{'operation_id':oid})
+                    assert not result.isError,result.content
+                    data=result.structuredContent['data']
+                    if data['state'] not in ('running','approved','awaiting_approval'): break
+                    await asyncio.sleep(.2)
+                out=data['output'] or {}
+                mark(pid,dict(admin=high,outcome=out.get('status',data['state']),rc=out.get('exit_code'),ok=out.get('stdout','').strip()=='QA'))
     except Exception: mark(pid,traceback.format_exc())
     finally: (base/f'{pid}.done').touch()
 def instrument():
     from marvin import runtime, _windows_launcher
-    import threading
+    import threading,asyncio
     runtime.Updates.start=lambda self:None
     _windows_launcher.show_error=lambda message:mark(os.getpid(),'error '+message)
     mark(os.getpid(),('launch',facts(os.getpid()),admin.elevated()))
     admin.choose_test=lambda:(base/'choose-admin').exists()
-    orig=runtime.PanelHost.open
-    def opened(host):
-        orig(host)
-        if getattr(host,'measured',False): return
-        host.measured=True
-        threading.Thread(target=probe,args=(host.profile,),daemon=True).start()
-    runtime.PanelHost.open=opened
+    orig=runtime.Management.connect
+    def connected(manager):
+        orig(manager)
+        async def after_open():
+            while not manager.windows.is_alive(): await asyncio.sleep(.1)
+            await asyncio.sleep(1)
+            await commands(manager)
+        manager.probe_task=asyncio.create_task(after_open())
+    runtime.Management.connect=connected
 def watch_panel(panel):
     from PySide6.QtCore import QTimer
     if not tx.installed(): return
@@ -111,7 +136,7 @@ def run():
     tx.write(tx.WORK/'preferences.json',dict(channel='Preview',admin=facts(os.getpid())['type']==3))
     (tx.PROFILE/'helper-install-declined').write_text(MSI_SHA256)
     tx.write(tx.PROFILE/'settings.json',dict(tunnel_id='tunnel_fixture',connect_at_start=False))
-    PolicyFiles(tx.PROFILE/'access-policy.json',CATALOG.bindings).save({'read'})
+    PolicyFiles(tx.PROFILE/'access-policy.json',CATALOG.bindings).save({'read','system_command','system_command_admin','operations','jobs'})
     for name in SCHEMAS:
         with closing(Store(tx.PROFILE,name)): pass
     with socket.socket() as sock:
@@ -137,14 +162,14 @@ def run():
             assert facts(pid)['same_owner']
         assert [pid]==network and pid not in seen
         seen.append(pid)
-        for i in range(200):
+        for i in range(360):
             if (base/f'{pid}.done').exists(): break
             time.sleep(.2)
         log=(base/f'{pid}.log').read_text()
         print(log,flush=True)
         if label=='clean':
             assert log.count("'ok': True")==2, "Both commands must work before handoff"
-            assert facts(pid)['integrity']==12288, "Elevated product required" 
+            assert facts(pid)['integrity']==12288, "Elevated product required"
     try:
         subprocess.Popen([str(tx.CURRENT/'Marvin.exe'),'--port',str(port)])
         stage(tx.PROFILE,'clean')

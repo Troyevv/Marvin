@@ -8,7 +8,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [standard, split]
+        mode: [standard, split, runner]
     runs-on: windows-11-arm
     timeout-minutes: 15
     steps:
@@ -44,7 +44,7 @@ jobs:
             }
             Copy-Item tests/qa_launch.py "$lib/qa_launch.py"
             $entry="$lib/_windows_launcher.py"
-            (Get-Content $entry -Raw).Replace('from .runtime import main', "from .runtime import main`n            from .qa_launch import instrument`n            instrument()") | Set-Content $entry -Encoding utf8
+            (Get-Content $entry -Raw).Replace('from .runtime import main', "from .qa_launch import instrument`n            from .runtime import main`n            instrument()") | Set-Content $entry -Encoding utf8
             $panel="$lib/ui/panel.py"
             (Get-Content $panel -Raw).Replace('    panel = RuntimePanel(channel, access, profile, focus, shutdown, panel_token, opened)', "    panel = RuntimePanel(channel, access, profile, focus, shutdown, panel_token, opened)`n    from marvin.qa_launch import watch_panel`n    watch_panel(panel)") | Set-Content $panel -Encoding utf8
             $window="$lib/pr_testing/window.py"
@@ -53,6 +53,7 @@ jobs:
           if ("${{ matrix.mode }}" -in "admin-choice","baseline-admin") { New-Item "$dest/choose-admin" -ItemType File }
           $exe="$dest/MarvinApp/current/python/python.exe"
           $suite="$pwd/tests/qa_launch.py"
+          if ('${{ matrix.mode }}' -eq 'runner') { $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value; icacls "$dest" /grant "*${sid}:(OI)(CI)M" | Out-Null; & $exe -I $suite; exit $LASTEXITCODE }
           $setup=Get-Content ci/analysis-test-account.ps1 -Raw
           if ('${{ matrix.mode }}' -eq 'split') {
             # Only the temporary fixture account in this job. No UAC policy changes.
