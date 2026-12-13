@@ -52,25 +52,28 @@ def _monitor(job, process, pipes, timeout, encoding, check):
     next_check = 0
     status = "exited"
     code = None
-    try:
-        while True:
-            now = time.monotonic()
-            if now >= next_check:
+    while True:
+        now = time.monotonic()
+        if now >= next_check:
+            try:
                 check()
-                next_check = now + 0.1
-            busy = False
-            for index, pipe in enumerate(pipes):
-                count = _drain(pipe, buffers[index])
-                sizes[index] += count
-                busy |= count > 0
-            if win32event.WaitForSingleObject(process, 0 if busy else 10) == 0:
-                code = win32process.GetExitCodeProcess(process)
+            except ValueError as exc:
+                if str(exc) not in ("permission_denied", "cancelled", "expired_plan"):
+                    raise
+                status = "permission_denied" if str(exc) == "permission_denied" else "cancelled"
                 break
-            if time.monotonic() >= deadline:
-                status = "timeout"
-                break
-    except ValueError as exc:
-        status = "permission_denied" if str(exc) == "permission_denied" else "cancelled"
+            next_check = now + 0.1
+        busy = False
+        for index, pipe in enumerate(pipes):
+            count = _drain(pipe, buffers[index])
+            sizes[index] += count
+            busy |= count > 0
+        if win32event.WaitForSingleObject(process, 0 if busy else 10) == 0:
+            code = win32process.GetExitCodeProcess(process)
+            break
+        if time.monotonic() >= deadline:
+            status = "timeout"
+            break
     # A shell can exit before its children or leave inherited pipe writers open.
     win32job.TerminateJobObject(job, 1)
     until = time.monotonic() + 2
@@ -90,69 +93,82 @@ def _monitor(job, process, pipes, timeout, encoding, check):
 
 
 def run(step, check):
-    import pywintypes
-    try:
-        return _launch(step, check)
-    except pywintypes.error as exc:
-        raise OSError("launch_failed") from exc
-
-
-def _launch(step, check):
-    import pywintypes
     import _winapi
-    import msvcrt
-    import win32api
+    import pywintypes
     import win32job
     import win32process
 
-    require_ordinary_token()
-    exe, line, encoding = _invocation(step, win32api.GetSystemDirectory())
-    with ExitStack() as handles:
-        # pywin32 requires a string name. Use the Unicode API directly for
-        # a private, unnamed, non-inheritable job and keep its sole handle.
-        create_job = ctypes.WinDLL("kernel32", use_last_error=True).CreateJobObjectW
-        create_job.argtypes = (ctypes.c_void_p, ctypes.c_wchar_p)
-        create_job.restype = ctypes.c_void_p
-        job = create_job(None, None)
-        if not job:
-            raise ctypes.WinError(ctypes.get_last_error())
-        handles.callback(_winapi.CloseHandle, job)
-        info = win32job.QueryInformationJobObject(job, win32job.JobObjectExtendedLimitInformation)
-        info["BasicLimitInformation"]["LimitFlags"] |= win32job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-        win32job.SetInformationJobObject(job, win32job.JobObjectExtendedLimitInformation, info)
-        pipes = []
-        with ExitStack() as child:
-            stdin = child.enter_context(open(os.devnull, "rb"))
-            inherited = [msvcrt.get_osfhandle(stdin.fileno())]
-            for _ in range(2):
-                reader, writer = os.pipe()
-                handles.callback(os.close, reader)
-                child.callback(os.close, writer)
-                pipes.append(msvcrt.get_osfhandle(reader))
-                inherited.append(msvcrt.get_osfhandle(writer))
-            for handle in inherited:
-                os.set_handle_inheritable(handle, True)
-            startup = subprocess.STARTUPINFO(
-                dwFlags=subprocess.STARTF_USESTDHANDLES,
-                hStdInput=inherited[0], hStdOutput=inherited[1], hStdError=inherited[2],
-                lpAttributeList={"handle_list": inherited},
-            )
-            check()
-            process, thread, _, _ = _winapi.CreateProcess(
-                exe, line, None, None, True, subprocess.CREATE_NO_WINDOW | 0x00000004,
-                None, step.cwd, startup,  # CREATE_SUSPENDED
-            )
-            handles.callback(_winapi.CloseHandle, process)
-            child.callback(_winapi.CloseHandle, thread)
+    resumed = False
+    try:
+        with ExitStack() as handles, ExitStack() as child:
+            job, process, thread, pipes, encoding = _suspended(step, check, handles, child)
             try:
                 win32job.AssignProcessToJobObject(job, process)
                 check()
                 win32process.ResumeThread(thread)
+                resumed = True
             except BaseException:
                 _winapi.TerminateProcess(process, 1)
                 raise
-        try:
-            return _monitor(job, process, pipes, step.timeout, encoding, check)
-        except (pywintypes.error, OSError, ValueError, LookupError, RuntimeError):
-            # The job closes on every path. An error after resume is ambiguous.
+            try:
+                child.close()
+                return _monitor(job, process, pipes, step.timeout, encoding, check)
+            except BaseException:
+                # Stop the tree while the job is valid. Kill-on-close remains
+                # the fallback even if explicit termination itself fails.
+                win32job.TerminateJobObject(job, 1)
+                raise
+    except Exception as exc:
+        # Includes errors from both exit stacks, even after a normal monitor
+        # return. Once resumed, the command may already have had effects.
+        if resumed:
             return CommandOutput(status="needs_review")
+        if isinstance(exc, pywintypes.error):
+            raise OSError("launch_failed") from exc
+        raise
+
+
+def _suspended(step, check, handles, child):
+    import _winapi
+    import msvcrt
+    import win32api
+    import win32job
+
+    require_ordinary_token()
+    exe, line, encoding = _invocation(step, win32api.GetSystemDirectory())
+    # pywin32 requires a string name. Use the Unicode API directly for
+    # a private, unnamed, non-inheritable job and keep its sole handle.
+    create_job = ctypes.WinDLL("kernel32", use_last_error=True).CreateJobObjectW
+    create_job.argtypes = (ctypes.c_void_p, ctypes.c_wchar_p)
+    create_job.restype = ctypes.c_void_p
+    job = create_job(None, None)
+    if not job:
+        raise ctypes.WinError(ctypes.get_last_error())
+    handles.callback(_winapi.CloseHandle, job)
+    info = win32job.QueryInformationJobObject(job, win32job.JobObjectExtendedLimitInformation)
+    info["BasicLimitInformation"]["LimitFlags"] |= win32job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    win32job.SetInformationJobObject(job, win32job.JobObjectExtendedLimitInformation, info)
+    pipes = []
+    stdin = child.enter_context(open(os.devnull, "rb"))
+    inherited = [msvcrt.get_osfhandle(stdin.fileno())]
+    for _ in range(2):
+        reader, writer = os.pipe()
+        handles.callback(os.close, reader)
+        child.callback(os.close, writer)
+        pipes.append(msvcrt.get_osfhandle(reader))
+        inherited.append(msvcrt.get_osfhandle(writer))
+    for handle in inherited:
+        os.set_handle_inheritable(handle, True)
+    startup = subprocess.STARTUPINFO(
+        dwFlags=subprocess.STARTF_USESTDHANDLES,
+        hStdInput=inherited[0], hStdOutput=inherited[1], hStdError=inherited[2],
+        lpAttributeList={"handle_list": inherited},
+    )
+    check()
+    process, thread, _, _ = _winapi.CreateProcess(
+        exe, line, None, None, True, subprocess.CREATE_NO_WINDOW | 0x00000004,
+        None, step.cwd, startup,  # CREATE_SUSPENDED
+    )
+    handles.callback(_winapi.CloseHandle, process)
+    child.callback(_winapi.CloseHandle, thread)
+    return job, process, thread, pipes, encoding

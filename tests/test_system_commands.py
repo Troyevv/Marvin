@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import socket
 import tempfile
+import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -14,7 +15,7 @@ from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 import uvicorn
 
-from marvin.core.command_plan import CommandOutput
+from marvin.core.command_plan import CommandOutput, CommandStep
 from marvin.core.jobs import Jobs
 from marvin.core.modules import EventBus, Registry
 from marvin.core.operations import Operations
@@ -267,3 +268,69 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIsNone(output["exit_code"])
                     if key == "cancel":
                         self.assertFalse(child.is_running())
+
+
+@unittest.skipUnless(os.name == "nt" and os.getenv("MARVIN_REQUIRE_STANDARD_DIAGNOSTICS"), "ordinary Windows CI")
+class NativeCommandFailures(unittest.TestCase):
+    def test_resume_boundary_and_tree_cleanup(self):
+        import _winapi
+        import psutil
+        import pywintypes
+        import win32job
+        import win32process
+
+        owner = psutil.Process()
+        step = CommandStep(shell="cmd", cwd=tempfile.gettempdir(), command="exit /b 0", timeout=10)
+        # Warm up native imports before measuring the process handle count.
+        self.assertEqual(command_windows.run(step, lambda: None).exit_code, 0)
+        step = step.model_copy(update={"command": "ping.exe -n 30 127.0.0.1"})
+        create, close = _winapi.CreateProcess, _winapi.CloseHandle
+
+        for phase in ("before", "after", "monitor"):
+            with self.subTest(phase=phase):
+                processes = []
+                thread = None
+                error = pywintypes.error(5, phase, "injected")
+                handles = owner.num_handles()
+
+                def capture(*args):
+                    nonlocal thread
+                    result = create(*args)
+                    thread = result[1]
+                    processes.append(psutil.Process(result[2]))
+                    return result
+
+                def close_thread(handle):
+                    close(handle)
+                    if handle == thread:
+                        raise error
+
+                def fail_monitor(*args):
+                    deadline = time.monotonic() + 5
+                    while time.monotonic() < deadline:
+                        children = processes[0].children()
+                        if children:
+                            processes.extend(children)
+                            break
+                        time.sleep(.02)
+                    raise error
+
+                with patch.object(_winapi, "CreateProcess", capture):
+                    if phase == "before":
+                        with patch.object(win32process, "ResumeThread", side_effect=error):
+                            with self.assertRaisesRegex(OSError, "launch_failed"):
+                                command_windows.run(step, lambda: None)
+                    else:
+                        if phase == "after":
+                            inject = patch.object(_winapi, "CloseHandle", close_thread)
+                        else:
+                            inject = patch.object(command_windows, "_drain", fail_monitor)
+                        with inject, patch.object(win32job, "TerminateJobObject",
+                                                  wraps=win32job.TerminateJobObject) as stop:
+                            result = command_windows.run(step, lambda: None)
+                        self.assertEqual(result.status, "needs_review")
+                        self.assertIsNone(result.exit_code)
+                        stop.assert_called_once()
+                self.assertEqual(len(processes), 2 if phase == "monitor" else 1)
+                self.assertFalse(psutil.wait_procs(processes, timeout=3)[1])
+                self.assertEqual(owner.num_handles(), handles)
