@@ -12,6 +12,7 @@ ApplicationWindow {
     WhatsNew { window: shell }
     property bool returnedFromUpdate: false
     RestartUpdate { window: shell }
+    DotConsent { id: dotConsent; window: shell }
     readonly property real captionHeight: 51
     readonly property real captionButtonWidth: 45
     flags: Qt.platform.os === "windows"
@@ -456,18 +457,12 @@ ApplicationWindow {
                     }
                     Notice {
                         Layout.fillWidth: true
-                        id: dotConsentNotice
-                        readonly property int destinationTab: panel.dot.pending_url ? 3 : panel.dot.initiative?.subscription?.pending_url ? 4 : 1
-                        visible: (!!panel.dot.pending_url || !!panel.dot.briefing_subscription?.pending_url || !!panel.dot.initiative?.subscription?.pending_url)
-                            && !(destinationTab === 4 && shell.page === "overview")
-                            && !(shell.page === "modules" && shell.moduleId === "dot" && shell.dotTab === destinationTab
-                                 && (destinationTab !== 4 || shell.initiativeSection === 0))
-                        warning: true
-                        message: destinationTab === 4 ? "Dot подключает инициативу. Подтвердите получателя." :
-                                 destinationTab === 3 ? "Подтвердите получателя ваших запросов к Dot." : "Подтвердите получателя запросов на брифинг."
+                        visible: !!dotConsent.notice
+                        message: dotConsent.notice
                         MarvinButton {
-                            text: "Проверить адрес"
-                            onClicked: { shell.dotTab = dotConsentNotice.destinationTab; if (shell.dotTab === 4) shell.initiativeSection = 0; shell.go("modules", "dot"); }
+                            text: "Закрыть"
+                            variant: "link"
+                            onClicked: dotConsent.notice = ""
                         }
                     }
                     Notice {

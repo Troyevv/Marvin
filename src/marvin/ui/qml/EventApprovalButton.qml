@@ -26,9 +26,9 @@ ColumnLayout {
         id: confirm
         property var pressedProposal: null
         enabled: !!choice.lease?.proposal_token
-        text: !choice.offer ? choice.text : lifetime.checked ? "Подтвердить до отзыва" : "Разрешить на час"
+        text: !choice.offer ? choice.text : lifetime.checked ? "Подтвердить до отзыва" : "Разрешить на 30 суток"
         function presentedProposal() {
-            return { url: choice.lease?.pending_url,
+            return { action: choice.approvalAction, url: choice.lease?.pending_url,
                      token: lifetime.checked && choice.offer ? choice.offer : choice.lease?.proposal_token };
         }
         onPressed: pressedProposal = presentedProposal()
@@ -38,7 +38,7 @@ ColumnLayout {
             const decision = pressedProposal || presentedProposal();
             pressedProposal = null;
             if (decision.url && decision.token)
-                panel.dotAction(choice.approvalAction, decision.url, { proposal_token: decision.token });
+                panel.dotAction(decision.action, decision.url, { proposal_token: decision.token });
         }
     }
 }
