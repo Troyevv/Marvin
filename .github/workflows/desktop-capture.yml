@@ -1,25 +1,75 @@
-name: Marvin secondary desktop
+name: Marvin elevated 104 migration
 on: workflow_dispatch
 permissions:
   contents: read
+  actions: read
 jobs:
-  visual:
-    runs-on: windows-latest
-    timeout-minutes: 10
-    env:
-      PYTHONUTF8: '1'
-      QT_QPA_PLATFORM: windows
-      MARVIN_NO_PAUSE: '1'
+  package:
+    runs-on: windows-2022
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@v7
-      - run: uv sync --locked --python 3.12
-      - name: Record tray on disposable desktop
-        run: uv run --no-sync --with pillow --with pywinauto --with imageio-ffmpeg python ci/ordinary.py tests/first_open_windows.py "$env:RUNNER_TEMP/desktop"
-      - uses: actions/upload-artifact@v4
-        if: always()
+      - uses: actions/setup-dotnet@v5
         with:
-          name: desktop
-          path: ${{ runner.temp }}/desktop/*.png
+          dotnet-version: '10.0.x'
+      - run: uv sync --locked --python 3.12
+      - name: Build signed disposable releases
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$true
+          $python=(Resolve-Path .venv/Scripts/python.exe).Path
+          $lab='C:/MarvinQA'
+          New-Item -ItemType Directory $lab
+          gh release download v0.1.0-preview.104 -p '*Windows-x64.zip' -D zips
+          $archive=Get-Item zips/*.zip
+          $env:MARVIN_SIGNING_KEY = & $python -c "import base64,os;print(base64.b64encode(os.urandom(32)).decode())"
+          $key = & $python -c "import os,base64;from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey as K;print(base64.b64encode(K.from_private_bytes(base64.b64decode(os.environ['MARVIN_SIGNING_KEY'])).public_key().public_bytes_raw()).decode())"
+          (Get-Content tests/release_history_fixture.py -Raw).Replace('v0.1.0-preview.31','v0.1.0-preview.104')|Set-Content tests/release_history_fixture.py
+          foreach ($version in 'v0.1.0-preview.104','v0.1.0') {
+            $bundle="$env:RUNNER_TEMP/$version"
+            if ($version -match '104') {
+              [System.IO.Compression.ZipFile]::ExtractToDirectory($archive.FullName,$bundle)
+            } else {
+              & ./packaging/windows-bundle.ps1 -Version $version -Revision (git rev-parse HEAD) -Destination $bundle
+            }
+            $revision=(Get-Content "$bundle/REVISION.txt" -Raw).Trim()
+            $site="$bundle/python/Lib/site-packages"
+            Copy-Item packaging/update-qa-hook.py "$site/marvin_update_qa.py"
+            @{release=$lab;evidence="$lab/control"} | ConvertTo-Json | Set-Content "$site/marvin-qa-paths.json" -Encoding utf8NoBOM
+            'import marvin_update_qa' | Set-Content "$site/update_qa.pth" -Encoding ascii
+            & ./packaging/windows-installer.ps1 -Bundle $bundle -Version $version -Destination "$lab/$version" -PublicKey $key
+            & $python tests/release_history_fixture.py $lab $version $revision
+            & $python packaging/update-manifest.py "$lab/$version" $version $revision "$lab/$version/release-notes-v1.json"
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: isolated-migration
+          path: C:/MarvinQA
+          retention-days: 1
+          compression-level: 0
+  migration:
+    runs-on: windows-11-arm
+    needs: package
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: isolated-migration
+          path: C:/MarvinQA
+      - name: Install .104 and run upgraded Marvin
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          gh release download v0.1.0-preview.104 -p '*Windows-x64.zip' -D zips
+          [System.IO.Compression.ZipFile]::ExtractToDirectory((Get-Item zips/*.zip).FullName,"$pwd/driver")
+          New-Item -ItemType Directory C:/MarvinQA/control
+          ./ci/analysis-test-account.ps1 -Python "$pwd/driver/python/python.exe" -Arguments @("$pwd/tests/qa_launch.py") -Split -Writable @('C:/MarvinQA/control')

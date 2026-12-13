@@ -1,248 +1,97 @@
-"""Real QML lifecycle against session analytics, using disposable synthetic files.
-
-Windows uses the actual native scanner/visibility guard. Non-Windows uses the
-explicit service fixture. Optional screenshots also render clearly marked
-synthetic presentation states; they are UI evidence, never a disk benchmark.
-"""
-
-import asyncio
-from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack
-import inspect as python_inspect
-import json
-import multiprocessing
-import subprocess
-import tempfile
-import os
+import os,time,sys,subprocess,json
 from pathlib import Path
-import sys
-import time
-from types import SimpleNamespace
-from unittest.mock import Mock, patch
-
-from PySide6.QtCore import QPointF, QSettings, QTimer, Qt
-from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
-
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-
-from control_center_capture import click, visual_item
+import win32api,win32security as sec,win32process,win32event,psutil
+from contextlib import closing
+from win32com.shell import shell,shellcon
+from PySide6.QtCore import QCoreApplication
 from marvin.core import ipc
-from marvin.runtime import Management
-from marvin.core.ipc import FileAnalysisView, LocalFileAction
-from marvin.system.file_analytics import KIND
-from marvin.system.panel import analysis_view, file_action
-from marvin.ui.panel import RuntimePanel
-from test_system_files import FileTests
-
-
-def value(item, name):
-    data = item.property(name)
-    return data.toVariant() if hasattr(data, "toVariant") else data
-
-
-def presentation(state):
-    """Synthetic contract page for actual QML visual review only."""
-    gib = 1024**3
-    sizes = [184.6, 137.2, 45.9, 28.4, 16.8, 11.1, 4.5]
-    names = ["Users", "Program Files", "Windows", "ProgramData", "Program Files (x86)", "Games", "Recovery"]
-    counts = [185312, 216480, 172694, 88104, 28764, 5187, 752]
-    factor = .412 if state in {"running", "cancelled"} else 1
-    rows = [dict(node_id=i+1, parent_id=0, file_id=str(i+100), path=name, directory=True,
-                 complete=state == "completed", partial=state == "partial", temporary_candidate=False,
-                 logical_bytes=int(size*gib*factor), allocated_bytes=int(size*gib*.94*factor),
-                 file_count=int(counts[i]*factor), directory_count=(i+1)*813, category="other",
-                 modified_ns=None, created_ns=None, error=0)
-            for i, (name, size) in enumerate(zip(names, sizes))]
-    partial = state == "partial"
-    public_state = "completed" if partial else state
-    data = dict(schema_version=3, request_id="a"*32, snapshot_id="b"*32, scope_id="c"*32,
-                directory=".", state=public_state, reason=None, created_at=time.time()-42,
-                completed_at=time.time()-10 if public_state == "completed" else None,
-                fresh=True, visibility="partial" if partial else "verified", revision=17,
-                items=rows, next_offset=None, total_matches=7,
-                summary=dict(logical_bytes=int(479.3*gib*factor), allocated_bytes=int(451.2*gib*factor),
-                    file_count=int(697296*factor), directory_count=int(71265*factor), partial=partial,
-                    complete=public_state=="completed",
-                    category_bytes={key:int(amount*gib*factor) for key,amount in {
-                        "applications":186.9,"archives":124.6,"video":61.3,"images":34.6,
-                        "documents":28.9,"audio":12.4,"temporary":5.6,"other":25}.items()}),
-                progress=dict(files=int(697296*factor), directories=int(71265*factor), directories_done=int(71265*factor),
-                    directories_pending=0 if public_state=="completed" else 671, entries=int(768561*factor),
-                    total_entries=None, active_workers=4 if state=="running" else 0, mode="requested"),
-                coverage=dict(inaccessible_directories=3 if partial else 0, inaccessible_files=0,
-                    policy_excluded=0,reparse_excluded=0,changed_entries=0,io_errors=0,visibility_excluded=0),
-                timings=dict(elapsed_seconds=42.0), memory={},
-                volume_space=dict(capacity=int(931.5*gib),used=int(533.4*gib),free=int(398.1*gib),observed_at=time.time()))
-    if state in {"empty", "deferred", "expired"}:
-        data.update(summary=None,items=[],snapshot_id=None,progress=None)
-    if state == "empty":
-        data["request_id"] = ""
-    if state == "deferred":
-        data["reason"] = "user_active"
-    return data
-
-
-def run():
-    app = QApplication([])
-    with ExitStack() as stack:
-        if os.name == "nt" and os.getenv("MARVIN_TEST_NTFS_ROOT"):
-            stack.enter_context(patch.object(tempfile, "tempdir", os.environ["MARVIN_TEST_NTFS_ROOT"]))
-        fixture = FileTests()
-        fixture.setUp()
-        files = fixture.files
-        module = files.module
-        module.files = files
-        jobs = files.jobs
-        fixture.access.configure(fixture.grants | {"system_inventory"})
-        folder = Path("C:/MarvinQA/reports")
-        folder.mkdir()
-
-        if os.name != "nt":
-            # QLocalSocket creates a filesystem entry under TMPDIR on Unix.
-            stack.enter_context(patch.dict(os.environ, {"TMPDIR": str(fixture.root)}))
-        scope = files.scope.select(str(folder))
-        projects = folder / "Projects"
-        projects.mkdir()
-        archive = projects / "Archive"
-        archive.mkdir()
-        (archive / "archive.zip").write_bytes(b"archive"*200)
-        for i in range(64):
-            (projects / f"resource-{i:03}.bin").write_bytes(b"fixture"*(i+1))
-        (folder / "reference.txt").write_text("reference")
-        old_temp = folder / "expired.tmp"
-        old_temp.write_bytes(b"temporary"*10)
-        os.utime(old_temp, (time.time()-9*86400,)*2)
-
-        loop = asyncio.new_event_loop()
-        stack.callback(loop.close)
-        thread = stack.enter_context(ThreadPoolExecutor(max_workers=1))
-        thread.submit(loop.run_forever)
-        stack.callback(loop.call_soon_threadsafe, loop.stop)
-
-        def core(coro):
-            return asyncio.run_coroutine_threadsafe(coro, loop).result(timeout=12)
-
-        def cleanup_fixture():
-            while fixture._cleanups:
-                function, args, kwargs = fixture._cleanups.pop()
-                result = function(*args, **kwargs)
-                if python_inspect.isawaitable(result):
-                    core(result)
-        stack.callback(cleanup_fixture)
-        core(jobs.start())
-        stack.callback(lambda: core(jobs.stop()))
-        # Use the production IPC handshake, command validation, dispatcher,
-        # panel worker and Qt signals for the timed interval. Only this command
-        # is admitted by the disposable fixture.
-        async def open_ipc():
-            host = SimpleNamespace(is_alive=lambda: True, panel_token="0" * 64)
-            registry = SimpleNamespace(modules={"system": module})
-            management = Management(jobs.profile, None, host, None, registry, jobs)
-
-            async def dispatch(command):
-                if not isinstance(command, FileAnalysisView):
-                    raise ValueError("permission_denied")
-                return await management.handle(command)
-
-            server = ipc.Server(jobs.profile, dispatch)
-            server.start()
-            return server
-
-        server = core(open_ipc())
-        stack.callback(lambda: core(server.close()))
-        subprocess.run([sys.executable, __file__, "view", str(jobs.profile), scope, str(folder)], check=True)
-        assert files.analysis.local_admin is None
-        print("QA admin session released", flush=True)
-
-
-def view(profile, scope, folder):
-    from marvin.mcp.access import LocalAccess
-    app = QApplication([])
-    access = LocalAccess()
-    access.configure({"jobs", "system_file_metadata", "system_inventory"})
-    with ExitStack() as stack:
-        stack.enter_context(patch.object(RuntimePanel, "tick", lambda self: None))
-        channel, peer = multiprocessing.Pipe()
-        stack.callback(peer.close)
-        panel = RuntimePanel(channel, access, Path(profile), Mock(), Mock(), "0"*64)
-        stack.callback(panel.close)
-        panel.preference("animations", False)
-        panels = [dict(name="system",title="Система",icon="cpu",state="running",
-                       description="Оборудование, ресурсы и состояние Windows",file_scopes=[dict(id=scope,path=str(folder),default=True)])]
-        panel.display({"modules":panels, "pid":1})
-        panel.sync_grants()
-        reads, plans = [], []
-        visual_state = None
-        observations = []
-        review = Mock()
-        panel.reviewPlan = review
-
-        w = panel.window
-        w.setMaximumWidth(8192)
-        w.setMaximumHeight(8192)
-        w.resize(1920,1080)
-        w.go("modules","system",0)
-        w.showNormal()
-
-        def settle(predicate, detail, timeout=8):
-            end = time.monotonic()+timeout
-            while time.monotonic() < end:
-                QTest.qWait(25);time.sleep(.005)
-                if predicate():
-                    return
-            raise AssertionError((detail, observations[-8:], state().get("error"), bool(value(page(), "ticket"))))
-
-        def page():
-            return visual_item(w, "fileAnalysisAnalytics")
-
-        def state():
-            return value(page(),"result")
-
-        QTest.qWait(100)
-        click(w,"tab-1")
-        settle(lambda: value(page(),"selection")==scope and not value(page(),"ticket"), "scope")
-        out = Path("C:/MarvinQA/images")
-        out.mkdir()
-        def screen(label):
-            QTest.qWait(240)
-            assert w.grabWindow().save(str(out / (label+".png")))
-        screen("start")
-        click(w,"analysis-admin")
-        settle(lambda: state().get("elevated") and state().get("summary"), "UAC complete", 28)
-        print("QA admin panel", state()["summary"]["file_count"], flush=True)
-        for theme in ("marvin","covas"):
-            panel.preference("assistant",theme)
-            w.resize(1480,950)
-            screen(theme)
-        snapshot = state()["snapshot_id"]
-
-        # Native children and global directory rank share one snapshot.
-        rows = state()["items"]
-        index = next(i for i,r in enumerate(rows) if r["path"]=="Projects")
-        click(w,f"analysis-row-{index}")
-        click(w,"analysis-open-selected")
-        settle(lambda: value(page(),"directory")=="Projects" and not value(page(),"ticket"), "directory drilldown")
-        assert state()["snapshot_id"] == snapshot and state()["summary"]["file_count"] == 65
-        click(w,"analysis-up")
-        settle(lambda: value(page(),"directory")=="." and not value(page(),"ticket"), "parent")
-        click(w,"analysis-mode-largest")
-        settle(lambda: bool(value(page(),"largestDirectories")) and not value(page(),"ticket"), "directory ranking")
-        assert "Projects\\Archive" in [r["path"] for r in state()["items"]]
-        click(w,"analysis-mode-contents")
-        click(w,"analysis-tab-1")
-        settle(lambda: value(page(),"tab")==1 and not value(page(),"ticket"), "files tab")
-        assert state()["next_offset"] == 50
-        click(w,"analysis-next")
-        settle(lambda: value(page(),"offset")==50 and not value(page(),"ticket"), "bounded second page")
-        screen("page2")
-        assert len(state()["items"]) == 17
-        click(w, "analysis-admin")
-        settle(lambda: not value(page(), "adminScope"), "release")
-        QTest.qWait(1200)
-        print("QA admin panel pagination and release passed",flush=True)
-        w.close()
-
-if __name__ == "__main__":
-    if sys.argv[1] == "view": view(*sys.argv[2:])
-    else: run()
+from marvin.updates import transaction as tx
+from marvin.core.component import MSI_SHA256
+from marvin.mcp.fixture import Fixture
+app=QCoreApplication([])
+sys.stdout.reconfigure(encoding='utf-8')
+lab=Path('C:/MarvinQA/control')
+exe=tx.CURRENT/'Marvin.exe'
+def token(pid):
+    with closing(win32api.OpenProcess(4096,False,pid)) as p, closing(sec.OpenProcessToken(p,8)) as t:
+        get=lambda k:sec.GetTokenInformation(t,k)
+        sid=get(sec.TokenIntegrityLevel)[0]
+        return get(sec.TokenElevation),get(sec.TokenElevationType),sid.GetSubAuthority(sid.GetSubAuthorityCount()-1),get(sec.TokenSessionId),get(sec.TokenUser)[0]
+def status():
+    return ipc.request(tx.PROFILE,'status')
+def wait(check,limit=110):
+    for i in range(limit*3):
+        try:
+            if res:=check():return res
+        except (OSError,ValueError,KeyError):pass
+        time.sleep(.333)
+    raise RuntimeError("QA Timeout")
+def click(action):
+    (lab/'panel-action').write_text(action)
+    wait(lambda:not (lab/'panel-action').exists(),50)
+def high():
+    return shell.ShellExecuteEx(fMask=shellcon.SEE_MASK_NOCLOSEPROCESS|0x100,lpFile=str(exe),lpVerb='runas',lpDirectory=str(exe.parent),nShow=1)['hProcess']
+def main():
+    owner=token(os.getpid())
+    print('QA controller',owner[:4],flush=True)
+    assert not tx.DATA.exists() and not tx.ROOT.exists() and owner[:3]==(0,3,8192)
+    (lab/'offer').write_text('v0.1.0-preview.104')
+    (lab/'desktop-available').touch()
+    subprocess.run([str(next((lab.parent/'v0.1.0-preview.104').glob('*Setup.exe'))),'--silent'],check=True,timeout=140)
+    local=Path(shell.SHGetFolderPath(0,shellcon.CSIDL_LOCAL_APPDATA,None,0))
+    print("QA local",tx.ROOT==local/"MarvinApp",local.name,[x.name for x in local.glob("*Marvin*")],flush=True)
+    wait(exe.exists,20)
+    tx.WORK.mkdir(exist_ok=True,parents=True)
+    tx.write(tx.WORK/'preferences.json',dict(admin=True,channel='Preview',qa='retain'))
+    tx.PROFILE.mkdir(parents=True,exist_ok=True)
+    (tx.PROFILE/'helper-install-declined').write_text(MSI_SHA256)
+    with closing(high()) as old:
+        first=wait(lambda:status() if status().get('ui_pid') else None)
+        before=token(first['pid'])
+        print('QA .104',first['updates']['current'],first['pid'],before[:4],flush=True)
+        assert before[:3]==(1,2,12288) and before[3:]==owner[3:]
+        try:(tx.PROFILE/'fixture/probe.sqlite').read_bytes()
+        except PermissionError:print('QA legacy access denied as expected',flush=True)
+        else:raise AssertionError('Expected high-only DACL')
+        click('finish-local')
+        click('autostart')
+        assert tx.autostart()
+        (lab/'offer').write_text('v0.1.0')
+        click('check')
+        wait(lambda:status()['updates']['phase']=='available')
+        click('confirm')
+        wait(lambda:status()['updates']['phase']=='ready',130)
+        click('restart-package')
+        print('QA restart',flush=True)
+        wait(lambda:tx.JOURNAL.exists())
+        last=None
+        started=False
+        for n in range(1100):
+            if not tx.JOURNAL.exists():break
+            st=tx.read(tx.JOURNAL)
+            if last!=st['phase']:
+                last=st['phase']
+                begin=time.monotonic()
+                print('QA phase',last,flush=True)
+            if last=='probe' and not started and time.monotonic()-begin>15 and (tx.WORK/st['id']/'ordinary-probe').exists():
+                print('QA noninteractive logon, opening ordinary Windows shortcut explicitly',flush=True)
+                subprocess.Popen([str(exe)])
+                started=True
+            time.sleep(.2)
+        print('QA result',tx.read(tx.WORK/'result.json')['message'],flush=True)
+    after=wait(lambda:status() if status().get('ui_pid') else None)
+    rights=token(after['pid'])
+    print('QA successor',after['updates']['current'],after['pid'],rights[:4],flush=True)
+    assert rights==owner and after['updates']['current']=='v0.1.0' and tx.autostart()
+    prefs=tx.read(tx.WORK/'preferences.json')
+    assert prefs['qa']=='retain' and 'admin' not in prefs
+    assert Fixture(tx.PROFILE/'fixture').read().fixture_id
+    with closing(high()) as h:
+        assert win32event.WaitForSingleObject(h,30000)==0 and win32process.GetExitCodeProcess(h)==0
+        assert status()['pid']==after['pid']
+    print('QA ordinary sqlite, HKCU, settings, duplicate elevated launch passed',flush=True)
+    ipc.request(tx.PROFILE,'shutdown')
+try: main()
+finally:
+    for log in [tx.DATA/'launcher.log',tx.WORK/'error.json',tx.PROFILE/'runtime.log']:
+        if log.exists(): print('QA log',log.name,log.read_text(encoding="utf-8",errors="replace")[-950:])
