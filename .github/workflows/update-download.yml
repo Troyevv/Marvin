@@ -24,11 +24,12 @@ jobs:
           python-version: '3.12'
           architecture: x64
       - uses: astral-sh/setup-uv@v7
-      - run: uv sync --locked --python "$env:pythonLocation/python.exe"
+      - run: uv sync --locked --no-install-project --python-platform x86_64-pc-windows-msvc --python "$env:pythonLocation/python.exe"
       - name: Windows Qt · notice, tray, versions, clipboard, navigation and elapsed time
         shell: pwsh
         env:
           QT_QUICK_BACKEND: software
+          PYTHONPATH: src
         run: |
           Copy-Item lab/packaging/download-qa.py tests/download-qa.py
           foreach ($scale in @("1","1.5","2")) {
