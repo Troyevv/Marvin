@@ -108,7 +108,7 @@ class Probe:
             raise ValueError(("closed", self.p.poll()))
         return line.decode('ascii').strip().split()
 
-    def start(self, pause=None):
+    def start(self, pause=None, *, limit=256, observe=None):
         check(self.p is None)
         self.binding0 = self.binding()
         check({p for p in self.binding0.policy if p.is_relative_to(self.root)} == {self.root/'policy'})
@@ -124,14 +124,16 @@ class Probe:
             info = win32job.QueryInformationJobObject(self.job, win32job.JobObjectExtendedLimitInformation)
             info['BasicLimitInformation']['LimitFlags'] |= (win32job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE |
                                                             win32job.JOB_OBJECT_LIMIT_PROCESS_MEMORY)
-            info['ProcessMemoryLimit'] = 256 << 20
+            info['ProcessMemoryLimit'] = limit << 20
             win32job.SetInformationJobObject(self.job, win32job.JobObjectExtendedLimitInformation, info)
             exe = Path(__file__).with_name('extract.exe')
             self.p = subprocess.Popen([str(exe), str(self.root)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                       stderr=subprocess.DEVNULL, close_fds=True)
             win32job.AssignProcessToJobObject(self.job, int(self.p._handle))
-            self.timeout = threading.Timer(90, self.p.kill)
+            self.timeout = threading.Timer(210 if observe else 90, self.p.kill)
             self.timeout.start()
+            if observe:
+                observe(self.p)
             self.send(f"{self.sid} {volume} {wire_id(identity)} {int(pause is not None)}")
             if pause:
                 check(self.read() == ["PAUSED"])

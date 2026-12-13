@@ -23,6 +23,10 @@ assert base.name == 'permitted' and base.parent == Path(base.anchor)
 assert win32api.GetVolumeInformation(base.anchor)[0] == "Marvin analysis QA"
 root = base / "lab"
 mode, trial = sys.argv[2:4]
+if int(sys.argv[4]) == 6144:
+    import stress
+    stress.run(root, mode, trial)
+    sys.exit(0)
 scale={512:1,1536:8}[int(sys.argv[4])]
 clock = time.perf_counter
 cpu = time.process_time

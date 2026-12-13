@@ -60,7 +60,7 @@ src.write_text(s,encoding="utf-8-sig")
 
 dest=Path('standalone')
 dest.mkdir()
-for name in ['extract.cpp']:
+for name in ['extract.cpp','seed.cpp']:
     shutil.copyfile(qa/name,dest/name)
 for name in ['FileFind.h','BlockingQueue.h','FileFind.cpp']:
     s=src.with_name(name).read_text(encoding='utf-8-sig')
@@ -113,6 +113,7 @@ for name in ['FileFind.h','BlockingQueue.h','FileFind.cpp']:
 ''')
 (dest/'CMakeLists.txt').write_text('''cmake_minimum_required(VERSION 3.20)
 project(sealed LANGUAGES CXX)
+add_executable(seed seed.cpp)
 add_executable(extract extract.cpp FileFind.cpp)
 target_compile_features(extract PRIVATE cxx_std_20)
 target_compile_definitions(extract PRIVATE UNICODE _UNICODE _WIN32_WINNT=0x0A00)

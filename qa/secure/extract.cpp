@@ -3,6 +3,7 @@
 #include "FileFind.h"
 #include "BlockingQueue.h"
 #include <cstdio>
+#include <new>
 #include <climits>
 #include <memory>
 #include <cstring>
@@ -244,6 +245,7 @@ int wmain(int argc,wchar_t** argv) {
     if (sid.find_first_not_of("0123456789abcdef")!=std::string::npos) return 5;
     volume=_strtoui64(msg.c_str()+33,nullptr,10);
     ratchet=msg.back()=='1';
+    std::set_new_handler([]{ ExitProcess(71); });
     Node root;
     U start=tick();
     auto anchor=std::make_shared<Pin>();

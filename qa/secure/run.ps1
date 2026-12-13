@@ -6,7 +6,9 @@ $work = Join-Path $env:RUNNER_TEMP ('lab-'+[guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory $work | Out-Null
 Copy-Item -Recurse src $work
 Copy-Item qa/secure/*.py $work
-if ($env:BOUNDS -ne 'true') { Copy-Item reference/build/WinDirStat_x64.exe "$work/ref.exe" }
+$stress = $env:STRESS -in @('one','two')
+if ($stress) { Copy-Item standalone/build/Release/seed.exe $work }
+if (!$stress -and $env:BOUNDS -ne 'true') { Copy-Item reference/build/WinDirStat_x64.exe "$work/ref.exe" }
 Copy-Item standalone/build/Release/extract.exe $work
 $user = 'mrv' + [guid]::NewGuid().ToString('N').Substring(0,12)
 $secret = ConvertTo-SecureString ([guid]::NewGuid().ToString('N') + 'aA1!') -AsPlainText -Force
@@ -15,7 +17,7 @@ $creds = [pscredential]::new("$env:COMPUTERNAME\$user",$secret)
 $sid = '*' + $account.SID.Value
 $image = Join-Path $env:RUNNER_TEMP ('lab-' + [guid]::NewGuid().ToString('N') + '.vhdx')
 try {
-    $mb = if ($env:LARGE -eq 'true') { 1536 } else { 512 }
+    $mb = if ($stress) { 6144 } elseif ($env:LARGE -eq 'true') { 1536 } else { 512 }
     $diskpart = Join-Path $env:RUNNER_TEMP 'attach.txt'
     @("create vdisk file=`"$image`" maximum=$mb type=expandable",'attach vdisk') | Set-Content $diskpart -Encoding ascii
     & diskpart.exe /s $diskpart
@@ -50,11 +52,24 @@ exit $LASTEXITCODE
     function Invoke-Probe($mode,$trial) {
         Write-Host "$mode $trial $(Get-Date -Format o)"
         $p=Start-Process "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Credential $creds -LoadUserProfile -WorkingDirectory $work -PassThru -ArgumentList "-NoProfile -NonInteractive -File `"$launcher`" `"$Python`" $root $mode $trial $mb"
-        if (!$p.WaitForExit(300000)) { $p.Kill($true); throw 'Probe timeout' }
+        $waitMs = if ($mode -eq 'populate') { 1800000 } else { 300000 }
+        if (!$p.WaitForExit($waitMs)) { $p.Kill($true); throw 'Probe timeout' }
         Get-Content "$work/last.log"
         if ($p.ExitCode) { throw "$mode $trial failed" }
     }
     if ($env:BOUNDS -eq 'true') { Invoke-Probe bounds seed; return }
+    if ($stress) {
+        Invoke-Probe populate $env:STRESS
+        Dismount-DiskImage -ImagePath $image | Out-Null
+        $mounted=Mount-DiskImage -ImagePath $image -Access ReadOnly -PassThru
+        $v=$mounted | Get-Disk | Get-Partition | Get-Volume | Where-Object FileSystemLabel -eq 'Marvin analysis QA'
+        if (!$v.DriveLetter -or !($mounted | Get-Disk).IsReadOnly) { throw 'Cannot confirm isolated volume' }
+        $root = "$($v.DriveLetter):\permitted"
+        Invoke-Probe cold $env:STRESS
+        Invoke-Probe warm $env:STRESS
+        Invoke-Probe limit $env:STRESS
+        return
+    }
     Invoke-Probe create seed
     if ($env:TRACE -eq 'true') {
         $trace = Start-Process "$env:RUNNER_TEMP/tool/count.exe" -WorkingDirectory $checkout -ArgumentList "$work/data.jsonl" -PassThru -NoNewWindow
