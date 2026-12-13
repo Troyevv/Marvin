@@ -15,6 +15,11 @@ namespace marvin_snapshot {
 namespace {
 constexpr U64 overhead = 32;
 constexpr Index hidden = 1u << 31;
+LinkConflict compare_sizes(const Node& a, const Node& b) noexcept {
+    if (a.allocated != b.allocated || a.unknown_allocations != b.unknown_allocations)
+        return LinkConflict::allocation;
+    return a.logical == b.logical ? LinkConflict::none : LinkConflict::logical;
+}
 U64 add_checked(U64 a, U64 b) {
     if (b > UINT64_MAX - a) throw StoreError{534};
     return a + b;
@@ -269,7 +274,7 @@ void Store::commit_block(Index parent, Pending& pending) {
     }
     if (changes) {
         status_.changed_entries += changes;
-        for (auto at = parent; at != none; at = nodes_[at].parent) nodes_[at].flags |= MARVIN_SNAPSHOT_PARTIAL;
+        mark_partial(parent);
         ++status_.revision;
     }
     // No allocation below. insert checked both root sums against the whole
@@ -356,6 +361,8 @@ void Store::account(Index id, Index same, Delta& delta) noexcept {
     const Index parent = n.parent;
     const bool directory = (n.flags & MARVIN_SNAPSHOT_DIRECTORY) != 0;
     const U64 logical = n.logical, allocated = n.allocated;
+    // Only propagate input coverage after the whole block has succeeded.
+    if (historical(reader_) && (n.flags & MARVIN_SNAPSHOT_PARTIAL)) mark_partial(id);
     ++status_.entries;
     if (directory) {
         ++delta.directories; ++nodes_[parent].open_children; ++status_.directories; enqueue(id);
@@ -376,7 +383,7 @@ void Store::account(Index id, Index same, Delta& delta) noexcept {
                 // observation and the sole contributor to unique allocation.
                 nodes_[same].next_pending = 1;
                 nodes_[same].logical = logical;
-                nodes_[same].allocation_conflict = false;
+                nodes_[same].link_conflict = LinkConflict::none;
                 nodes_[same].allocated = allocated;
                 nodes_[same].unknown_allocations = n.unknown_allocations;
             }
@@ -395,30 +402,28 @@ void Store::account(Index id, Index same, Delta& delta) noexcept {
         }
     }
 }
+void Store::mark_partial(Index id) noexcept {
+    for (auto at = id; at != none; at = nodes_[at].parent)
+        nodes_[at].flags = (nodes_[at].flags | MARVIN_SNAPSHOT_PARTIAL) & ~MARVIN_SNAPSHOT_COMPLETE;
+}
 void Store::reconcile_link(Index primary, Index alias) {
     auto& first = nodes_[primary];
     auto& current = nodes_[alias];
     current.next_alias = first.next_alias;
     first.next_alias = alias;
-    const bool mismatch = first.allocated != current.allocated ||
-                          first.unknown_allocations != current.unknown_allocations;
-    if (mismatch && !first.allocation_conflict) {
+    const auto previous = first.link_conflict;
+    first.link_conflict = (std::max)(previous, compare_sizes(first, current));
+    if (first.link_conflict == LinkConflict::none) return;
+    if (first.link_conflict == LinkConflict::allocation && previous != LinkConflict::allocation) {
         status_.allocated_unique_bytes -= first.allocated;
         if (!first.unknown_allocations) ++status_.allocated_unknown_files;
-        first.allocation_conflict = true;
     }
-    // A contradiction affects all aliases, including already finished peers.
-    // Walk earlier names once per ID, regardless of scheduling order.
-    Index start = alias;
-    if (!(first.flags & MARVIN_SNAPSHOT_PARTIAL)) {
-        if (!mismatch && first.logical == current.logical) return;
+    if (previous == LinkConflict::none) {
         ++status_.changed_entries;
-        start = primary;
-    }
-    for (auto link = start; link != none; link = nodes_[link].next_alias) {
-        if (nodes_[link].flags & MARVIN_SNAPSHOT_PARTIAL) break;
-        for (auto at = link; at != none; at = nodes_[at].parent)
-            nodes_[at].flags = (nodes_[at].flags | MARVIN_SNAPSHOT_PARTIAL) & ~MARVIN_SNAPSHOT_COMPLETE;
+        // A pre-existing PARTIAL says nothing about the other aliases.
+        for (auto link = primary; link != none; link = nodes_[link].next_alias) mark_partial(link);
+    } else {
+        mark_partial(alias);
     }
 }
 void Store::apply(Index parent, const Delta& delta) {
@@ -547,7 +552,7 @@ void Store::unlink_alias(Index id) noexcept {
     auto& slot = by_identity_[identity_slot(nodes_[id].identity)];
     auto& old = nodes_[slot];
     const Index remaining = --old.next_pending;
-    if (old.allocation_conflict) --status_.allocated_unknown_files;
+    if (old.link_conflict == LinkConflict::allocation) --status_.allocated_unknown_files;
     else {
         status_.allocated_unique_bytes -= old.allocated;
         status_.allocated_unknown_files -= old.unknown_allocations;
@@ -559,19 +564,14 @@ void Store::unlink_alias(Index id) noexcept {
     *link = nodes_[id].next_alias;
     auto& first = nodes_[slot];
     first.next_pending = remaining;
-    first.allocation_conflict = false;
-    bool logical_conflict = false;
-    for (auto at = first.next_alias; at != none; at = nodes_[at].next_alias) {
-        const auto& n = nodes_[at];
-        first.allocation_conflict |= n.allocated != first.allocated || n.unknown_allocations != first.unknown_allocations;
-        logical_conflict |= n.logical != first.logical;
-    }
-    if (first.allocation_conflict || first.unknown_allocations) ++status_.allocated_unknown_files;
+    // Removal can prove agreement among surviving sizes. It cannot prove
+    // coverage or undo a contradictory observation in this historical scan.
+    first.link_conflict = LinkConflict::none;
+    for (auto at = first.next_alias; at != none; at = nodes_[at].next_alias)
+        first.link_conflict = (std::max)(first.link_conflict, compare_sizes(first, nodes_[at]));
+    if (first.link_conflict == LinkConflict::allocation || first.unknown_allocations)
+        ++status_.allocated_unknown_files;
     else status_.allocated_unique_bytes += first.allocated;
-    // Ancestors and changed_entries retain historical coverage loss.
-    if (!first.allocation_conflict && !logical_conflict)
-        for (auto at = slot; at != none; at = nodes_[at].next_alias)
-            nodes_[at].flags = (nodes_[at].flags | MARVIN_SNAPSHOT_COMPLETE) & ~MARVIN_SNAPSHOT_PARTIAL;
 }
 void Store::hide_tree(Index first) {
     // Sibling treaps stay intact inside a withheld subtree. Their stable parent
@@ -595,7 +595,7 @@ void Store::hide_tree(Index first) {
                 const Index primary = find_identity(n.identity); assert(primary != none);
                 auto& identity = nodes_[primary]; assert(identity.next_pending);
                 if (--identity.next_pending) --status_.hardlink_names;
-                else if (identity.allocation_conflict) --status_.allocated_unknown_files;
+                else if (identity.link_conflict == LinkConflict::allocation) --status_.allocated_unknown_files;
                 else {
                     status_.allocated_unique_bytes -= identity.allocated;
                     status_.allocated_unknown_files -= identity.unknown_allocations;

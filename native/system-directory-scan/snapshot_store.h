@@ -52,6 +52,9 @@ public:
 struct Identity { U64 low{}, high{}; };
 inline bool operator==(Identity a, Identity b) { return a.low == b.low && a.high == b.high; }
 struct Rank { Index left{none}, right{none}, parent{none}, count{1}; };
+// Only the representative records disagreement among currently visible names.
+// Allocation disagreement dominates logical disagreement for the unique total.
+enum class LinkConflict : unsigned char { none, logical, allocation };
 struct Node {
     Identity identity;
     U64 name_offset{}, name_hash{}, logical{}, allocated{};
@@ -65,7 +68,8 @@ struct Node {
     union { Index open_children{}; Index next_alias; }; // directories / historical files
     Index unknown_allocations{};
     Index error{};
-    bool enumeration_done{}, subtree_done{}, enqueued{}, allocation_conflict{};
+    bool enumeration_done{}, subtree_done{}, enqueued{};
+    LinkConflict link_conflict{};
     Rank rank[2]; // sibling ranking and global file/directory ranking
 };
 struct Entry {
@@ -114,6 +118,7 @@ class Store {
     bool insert(Index parent, const Entry& entry, Delta& delta, Index* deferred_changes);
     void account(Index id, Index same, Delta& delta) noexcept;
     void rollback_tail(std::size_t first) noexcept;
+    void mark_partial(Index id) noexcept;
     void unlink_alias(Index id) noexcept;
     void reconcile_link(Index first, Index alias);
     bool before(Index a, Index b) const;

@@ -283,7 +283,7 @@ void failed_block() {
     store.stage(pending, {u"peer", {3, 4}, 25, 4096});
     store.commit_block(0, pending);
     assert(store.claim() == 1);
-    store.stage(pending, {u"alias", {3, 4}, 45, 8192});
+    store.stage(pending, {u"alias", {3, 4}, 45, 8192, 0, 0, MARVIN_SNAPSHOT_PARTIAL});
     store.stage(pending, {u"queued", {4, 0}, 0, -1, 0, 0, MARVIN_SNAPSHOT_DIRECTORY});
     store.stage(pending, {u"last", {}, 12, 0});
     const auto rev = store.revision();
@@ -295,6 +295,7 @@ void failed_block() {
         assert(!s.changed_entries && !s.hardlink_names && !s.allocated_unknown_files && s.allocated_unique_bytes == 4096);
         assert(s.category_files[0] == 1 && s.category_bytes[0] == 25 && store.node(0).allocated == 4096);
         assert(!store.node(1).open_children && !store.node(1).files && !store.node(1).logical);
+        assert(store.node(0).flags == MARVIN_SNAPSHOT_DIRECTORY && store.node(1).flags == MARVIN_SNAPSHOT_DIRECTORY);
         assert(store.node(2).flags == MARVIN_SNAPSHOT_COMPLETE && !store.visible(3));
         assert(read(store, MARVIN_SNAPSHOT_FILES, 0) == std::vector<unsigned>{2});
         assert(read(store, MARVIN_SNAPSHOT_DIRECTORIES, 0) == std::vector<unsigned>{1});
@@ -419,6 +420,110 @@ void unlink_preserves_independent_partial() {
     assert(store.node(1).flags & MARVIN_SNAPSHOT_PARTIAL);
     assert(!(store.node(1).flags & MARVIN_SNAPSHOT_COMPLETE));
 }
+void coverage_after_unlink() {
+    // Reader coverage is reported on the directory, independently of any
+    // size contradiction among files in this or a previously finished branch.
+    for (Coverage loss : {Coverage{0, 0, 1}, Coverage{0, 0, 0, 1}, Coverage{1},
+                          Coverage{0, 0, 0, 0, 1}, Coverage{0, 0, 0, 0, 0, 1}})
+    for (Reader reader : {Reader::blocks, Reader::blocks_fifo})
+    for (bool subtree : {false, true})
+    for (bool logical_only : {false, true}) {
+        Store store({1, 0}, 8ULL << 20, 1ULL << 20, reader);
+        assert(store.claim() == 0);
+        auto pending = store.pending();
+        store.stage(pending, {u"keep", {2, 0}, 0, -1, 0, 0, MARVIN_SNAPSHOT_DIRECTORY});
+        store.stage(pending, {u"drop", {3, 0}, 0, -1, 0, 0, MARVIN_SNAPSHOT_DIRECTORY});
+        store.commit_block(0, pending);
+        store.finish(0);
+        Index kept{}, dropped{};
+        for (auto dir = store.claim(); dir != none; dir = store.claim()) {
+            const bool keep = dir == 1;
+            (keep ? kept : dropped) = Index(3 + store.files());
+            store.stage(pending, {u"name", {9, 7}, keep || !logical_only ? 10 : 11,
+                                  keep || logical_only ? 4096 : 8192, 0, 0, 0, 1});
+            store.commit_block(dir, pending);
+            store.finish(dir, keep ? loss : Coverage{}, keep && loss.errors ? 23 : 0);
+            if (keep && !dropped) {
+                // In FIFO the coverage loss precedes discovery of the peer.
+                assert(store.node(kept).flags == MARVIN_SNAPSHOT_COMPLETE);
+                for (Index at : {0u, 1u})
+                    assert((store.node(at).flags & MARVIN_SNAPSHOT_PARTIAL) && !(store.node(at).flags & MARVIN_SNAPSHOT_COMPLETE));
+            }
+        }
+        auto check = [&](Index id, U64 files, U64 logical, U64 allocated) {
+            MarvinSnapshotSummary summary{};
+            unsigned char data[256];
+            Index length{};
+            assert(!store.view(MARVIN_SNAPSHOT_NODE, id, store.revision(), 0, 1, data, sizeof(data),
+                               &length, &summary, sizeof(summary)));
+            MarvinSnapshotRow row{};
+            std::memcpy(&row, data + sizeof(MarvinSnapshotPage), sizeof(row));
+            assert(row.node_id == id && row.flags == summary.flags);
+            assert((row.flags & MARVIN_SNAPSHOT_PARTIAL) && !(row.flags & MARVIN_SNAPSHOT_COMPLETE));
+            assert(summary.file_count == files && summary.category_files[1] == files);
+            assert(summary.logical_bytes == logical && summary.category_bytes[1] == logical);
+            assert(summary.allocated_bytes == allocated);
+        };
+        MarvinSnapshotStatus s{};
+        store.fill(s);
+        assert(s.changed_entries == 1 + loss.changed && s.allocated_unknown_files == !logical_only);
+        assert(s.allocated_unique_bytes == (logical_only ? 4096 : 0));
+        check(0, 2, logical_only ? 21 : 20, logical_only ? 8192 : 12288);
+        check(1, 1, 10, 4096);
+        check(kept, 1, 10, 4096);
+        assert(!store.hide(subtree ? 2 : dropped, store.revision()));
+        check(0, 1, 10, 4096);
+        check(1, 1, 10, 4096);
+        check(kept, 1, 10, 4096);
+        if (!subtree) check(2, 0, 0, 0);
+        store.fill(s);
+        assert(s.files == 1 && s.logical_bytes == 10 && !s.hardlink_names && s.allocated_unique_bytes == 4096);
+        assert(!s.allocated_unknown_files && s.directories == (subtree ? 2u : 3u) && s.directories_done == s.directories);
+        assert(s.inaccessible_files == loss.denied_files && s.inaccessible_directories == loss.denied_directories);
+        assert(s.policy_excluded == loss.policy && s.io_errors == loss.errors && s.changed_entries == 1 + loss.changed);
+        assert(store.node(1).error == (loss.errors ? 23u : 0u));
+        assert(!store.visible(dropped) && read(store, MARVIN_SNAPSHOT_FILES, 0) == std::vector<unsigned>{kept});
+        assert(!store.hide(kept, store.revision()));
+        check(0, 0, 0, 0);
+        check(1, 0, 0, 0);
+        store.fill(s);
+        assert(!s.files && !s.logical_bytes && !s.allocated_unique_bytes && !s.allocated_unknown_files);
+    }
+}
+void independent_partial_is_not_a_conflict() {
+    for (Index partial : {1u, 2u, 3u}) {
+        Store store({1, 0}, 8ULL << 20, 1ULL << 20, Reader::blocks);
+        assert(store.claim() == 0);
+        auto pending = store.pending();
+        for (Index i = 1; i <= 3; ++i) {
+            auto text = name(u'f', i);
+            store.stage(pending, {text, {5, 6}, 10, 4096, 0, 0, i == partial ? Index(MARVIN_SNAPSHOT_PARTIAL) : 0u});
+        }
+        store.commit_block(0, pending);
+        MarvinSnapshotStatus s{};
+        store.fill(s);
+        assert(!s.changed_entries && s.allocated_unique_bytes == 4096 && s.hardlink_names == 2);
+        assert(store.node(0).flags & MARVIN_SNAPSHOT_PARTIAL);
+        for (Index i = 1; i <= 3; ++i)
+            assert(store.node(i).flags == (i == partial ? MARVIN_SNAPSHOT_PARTIAL : MARVIN_SNAPSHOT_COMPLETE));
+        store.stage(pending, {u"other", {5, 6}, 20, 4096});
+        store.stage(pending, {u"unknown", {5, 6}, 10, -1});
+        store.commit_block(0, pending);
+        store.fill(s);
+        assert(s.changed_entries == 1 && !s.allocated_unique_bytes && s.allocated_unknown_files == 1);
+        for (Index i = 1; i <= 5; ++i) assert(store.node(i).flags == MARVIN_SNAPSHOT_PARTIAL);
+        assert(!store.hide(5, store.revision())); // Logical conflict remains.
+        store.fill(s);
+        assert(s.changed_entries == 1 && s.allocated_unique_bytes == 4096 && !s.allocated_unknown_files);
+        assert(!store.hide(4, store.revision()));
+        store.stage(pending, {u"fresh", {5, 6}, 10, 4096});
+        store.commit_block(0, pending);
+        store.finish(0);
+        for (Index i = 1; i <= 3; ++i) assert(store.node(i).flags == MARVIN_SNAPSHOT_PARTIAL);
+        assert(store.node(6).flags == MARVIN_SNAPSHOT_COMPLETE);
+        assert((store.node(0).flags & MARVIN_SNAPSHOT_PARTIAL) && !(store.node(0).flags & MARVIN_SNAPSHOT_COMPLETE));
+    }
+}
 void aliases_permuted() {
     std::array<Index, 4> order{0, 1, 2, 3};
     const Identity key{3, 4};
@@ -462,6 +567,7 @@ void aliases_permuted() {
                 assert(store.hide(ids[i], old) == 1237 && store.hide(ids[i], 0) == 2);
                 ids[i] = 0;
                 check();
+                for (auto survivor : ids) if (survivor) assert(store.node(survivor).flags == MARVIN_SNAPSHOT_PARTIAL);
             }
             store.stage(pending, {u"new", key, 33, 8192});
             store.stage(pending, {u"again", key, 33, 8192});
@@ -652,7 +758,7 @@ int main(int argc, char** argv) {
 #ifdef MARVIN_STORE_FAULTS
     rollback_across_pages();
 #endif
-    unlink_preserves_independent_partial();
+    unlink_preserves_independent_partial(); independent_partial_is_not_a_conflict(); coverage_after_unlink();
     failed_block(); budget_during_commit(); aliases_permuted(); directory_transaction(); contradictory_links(); aliases_across_finished_branches(); unfinished_directory_limit();
     topology_and_pagination(); hardlinks_and_replay(); bounded_failure_keeps_accepted_rows(); overflow_has_no_phantom_entry();
     visibility_during_scan_and_hardlinks(); direct_node_boundaries(); atomic_bounded_view();
