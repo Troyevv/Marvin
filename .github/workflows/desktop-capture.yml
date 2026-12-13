@@ -1,35 +1,64 @@
-name: Marvin 207 manual acceptance checks
+name: Marvin 207 one-off QA Setup smoke
 on: workflow_dispatch
 permissions:
   contents: read
+  actions: read
 jobs:
-  route:
+  setup:
     runs-on: windows-2022
-    timeout-minutes: 20
-    permissions:
-      contents: read
-      actions: read
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v5
         with:
-          path: lab
-          persist-credentials: false
-          sparse-checkout: packaging
-      - uses: actions/checkout@v6
-        with:
-          ref: 0764284e04ac61827e8b132ff49423ff365395fa
-          path: candidate
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@v7
-      - run: uv sync --locked --no-install-project --python 3.12
-        working-directory: candidate
-      - name: GitHub HTTPS transport · one .699 ZIP at 490000 B per second over 600 seconds
-        working-directory: candidate
+          github-token: ${{ github.token }}
+          run-id: 49144089148
+          name: Marvin-v0.1.1-preview.2071-Windows-x64-attempt-1
+          path: ${{ runner.temp }}/setup
+      - name: Install only on a clean disposable Windows VM and confirm installed build
         shell: pwsh
         env:
-          GH_TOKEN: ${{ github.token }}
+          QT_QUICK_BACKEND: software
           PYTHONUTF8: '1'
         run: |
-          $env:PYTHONPATH = (Resolve-Path src).Path
-          .\.venv\Scripts\python.exe ../lab/packaging/check-pr-route.py after
+          $ErrorActionPreference='Stop'
+          if ((Test-Path "$env:LOCALAPPDATA/Marvin") -or (Test-Path "$env:LOCALAPPDATA/MarvinApp")) { throw "QA requires clean Windows user" }
+          $dir="$env:RUNNER_TEMP/setup"
+          if ((Get-Content "$dir/REVISION.txt" -Raw).Trim() -ne '0764284e04ac61827e8b132ff49423ff365395fa') { throw 'Wrong revision' }
+          $setup=Get-Item "$dir/MarvinApp-preview-Setup.exe"
+          Write-Host "QA_SETUP_SHA256" (Get-FileHash $setup.FullName -Algorithm SHA256).Hash
+          $installer=Start-Process -FilePath $setup.FullName -ArgumentList '--silent' -Wait -PassThru
+          if ($installer.ExitCode) { throw "Installer exit $($installer.ExitCode)" }
+          $current="$env:LOCALAPPDATA/MarvinApp/current"
+          if ((Get-Content "$current/REVISION.txt" -Raw).Trim() -ne '0764284e04ac61827e8b132ff49423ff365395fa') { throw 'Wrong installed revision' }
+          if ((Get-Content "$current/update-key.txt" -Raw).Trim() -cne 'hrKQZvO4GXkTS64R6wYdyiAp27JUqzBqXTHkuAssFI8=') { throw 'Wrong QA key' }
+          Write-Host "QA_INSTALLED_REVISION" (Get-Content "$current/REVISION.txt" -Raw).Trim()
+          @'
+          from marvin.updates import transaction as tx
+          from marvin.pr_testing import artifacts, session
+          from marvin.core import ipc
+          import socket, time, subprocess
+          assert tx.installed() and artifacts.ZIP_IDLE_SECONDS==600
+          with socket.socket() as sock:
+              sock.bind(("127.0.0.1",0))
+              port=sock.getsockname()[1]
+          child=subprocess.Popen([str(tx.CURRENT/"Marvin.exe"),"--port",str(port)])
+          deadline=time.monotonic()+90
+          try:
+              while time.monotonic()<deadline:
+                  try:
+                      state=ipc.request(tx.PROFILE,"status")
+                  except (OSError,ValueError):
+                      time.sleep(.5)
+                      continue
+                  if state.get("ui_pid") and state.get("mcp")=="listening":
+                      assert state["updates"]["enabled"] and state["onboarding"]["installed"]
+                      print("QA_SETUP_READY",state["onboarding"]["mode"],"panel + runtime + installed updates",flush=True)
+                      break
+                  time.sleep(.5)
+              else: raise RuntimeError("No installed UI")
+          finally:
+              ipc.request(tx.PROFILE,"shutdown")
+              child.wait(60)
+          '@ | Set-Content "$dir/probe.py" -Encoding ascii
+          & "$current/python/python.exe" -I "$dir/probe.py"
           if ($LASTEXITCODE) { exit 1 }
