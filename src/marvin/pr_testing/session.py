@@ -52,6 +52,7 @@ def reopen():
         pid, _, _ = QLockFile(str(ROOT / "session.lock")).getLockInfo()
         if not pid or Path(psutil.Process(pid).exe()).resolve().parent != INSTALLED_PYTHON.resolve():
             return False
+        print("QA_PID",pid,flush=True)
         found = []
         def visit(hwnd, _):
             if (win32process.GetWindowThreadProcessId(hwnd)[1] == pid
@@ -59,14 +60,15 @@ def reopen():
                 found.append(hwnd)
             return True
         win32gui.EnumWindows(visit, None)
+        print("QA_FOUND",found,flush=True)
         if found:
             hwnd = ctypes.c_void_p(found[0])
-            ctypes.windll.user32.ShowWindowAsync(hwnd, win32con.SW_RESTORE)
+            print("QA_RESTORE",ctypes.windll.user32.ShowWindowAsync(hwnd, win32con.SW_RESTORE),flush=True)
             if not ctypes.windll.user32.SetForegroundWindow(hwnd):
                 ctypes.windll.user32.FlashWindow(hwnd, True)
             return True
-    except (OSError, RuntimeError, TypeError, ValueError, psutil.Error, pywintypes.error):
-        pass
+    except (OSError, RuntimeError, TypeError, ValueError, psutil.Error, pywintypes.error) as error:
+        print("QA_EXCEPTION",repr(error),flush=True)
     return False
 
 

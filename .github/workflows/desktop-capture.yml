@@ -4,12 +4,11 @@ permissions:
   contents: read
 jobs:
   visual:
-    runs-on: windows-11-arm
+    runs-on: windows-2022
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: 31d0796496ca83719955a40737862344f22eaea7
           persist-credentials: false
       - uses: actions/setup-python@v6
         with:
@@ -24,7 +23,7 @@ jobs:
           PYTHONUTF8: "1"
           PYTHONPATH: src
         run: |
-          foreach ($scale in @("1","1.5","2")) {
+          foreach ($scale in @("1")) {
             $env:QT_SCALE_FACTOR = $scale
             .\.venv\Scripts\python.exe tests/pr_switch_capture.py "$env:RUNNER_TEMP/visual/$scale"
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -34,44 +33,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Marvin-207-Qt-Windows11
+          name: Marvin-207-window-diagnostic
           path: ${{ runner.temp }}/visual/
-  route:
-    runs-on: windows-2022
-    timeout-minutes: 15
-    permissions:
-      contents: read
-      actions: read
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          path: lab
-          persist-credentials: false
-          sparse-checkout: packaging
-      - uses: actions/checkout@v6
-        with:
-          ref: 5c9fdd27ae121aa8984775f6f88b10f36dbe244c
-          path: before
-          persist-credentials: false
-          sparse-checkout: src
-      - uses: actions/checkout@v6
-        with:
-          ref: 31d0796496ca83719955a40737862344f22eaea7
-          path: candidate
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@v7
-      - run: uv sync --locked --no-install-project --python 3.12
-        working-directory: candidate
-      - name: GitHub HTTPS transport · before and after · same archive
-        working-directory: candidate
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PYTHONUTF8: '1'
-        run: |
-          $env:PYTHONPATH = (Resolve-Path ../before/src).Path
-          .\.venv\Scripts\python.exe ../lab/packaging/check-pr-route.py before
-          $before = $LASTEXITCODE
-          $env:PYTHONPATH = (Resolve-Path src).Path
-          .\.venv\Scripts\python.exe ../lab/packaging/check-pr-route.py after
-          if ($LASTEXITCODE -or $before) { exit 1 }

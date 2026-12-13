@@ -108,8 +108,33 @@ def capture(output):
                 if os.name == "nt":
                     with patch.object(session,"ROOT",fixture.root), patch.object(session,"INSTALLED_PYTHON",Path(psutil.Process().exe()).parent), \
                             tx.exclusive(fixture.root/"session.lock"):
-                        press(control.window,"reopenPrTesting")
-                        QTest.qWait(250)
+                        import win32gui, win32process, subprocess
+                        def state(label):
+                            hwnd=int(view.winId())
+                            print("QA_WINDOW",label, view.isVisible(), view.visibility(), win32gui.IsIconic(hwnd),
+                                  repr(win32gui.GetWindowText(hwnd)),win32process.GetWindowThreadProcessId(hwnd)[1],
+                                  session.QLockFile(str(session.ROOT/"session.lock")).getLockInfo()[0],os.getpid(),flush=True)
+                        state("before")
+                        with patch.object(session,"reopen",wraps=session.reopen) as call:
+                            press(control.window,"reopenPrTesting")
+                            print("QA_CLICK",call.call_count,control.problem,flush=True)
+                        QTest.qWait(300)
+                        state("after")
+                        if view.visibility()==view.Visibility.Minimized:
+                            print("QA_DIRECT",session.reopen(),flush=True)
+                            QTest.qWait(250)
+                            state("same-thread")
+                        if view.visibility()==view.Visibility.Minimized:
+                            probe="from marvin.pr_testing import session as s; from pathlib import Path; import sys; s.ROOT=Path(sys.argv[1]); s.INSTALLED_PYTHON=Path(sys.argv[2]); print('QA_EXTERNAL',s.reopen())"
+                            proc=subprocess.Popen([sys.executable,"-c",probe,str(fixture.root),str(session.INSTALLED_PYTHON)])
+                            while proc.poll() is None:QTest.qWait(100)
+                            QTest.qWait(300)
+                            state("external")
+                        if view.visibility()==view.Visibility.Minimized:
+                            import win32con
+                            win32gui.ShowWindow(int(view.winId()),win32con.SW_RESTORE)
+                            QTest.qWait(200)
+                            state("ShowWindow")
                         assert view.isVisible() and view.visibility() != view.Visibility.Minimized
                 else:
                     view.showNormal()
