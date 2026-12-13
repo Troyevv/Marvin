@@ -199,15 +199,18 @@ def capture(profile, output):
         # even if initial creation exceeds the settling interval on a cold CPU.
         QTest.qWait(50)
         QTest.qWait(50)
+        # A resize can recreate FlightTabs during the last layout pass.
+        # Deliver FlightFrame's Qt.callLater(repaint) before grabbing its Canvas.
+        QCoreApplication.sendPostedEvents(None, QEvent.MetaCall)
         image = window.grabWindow()
         assert not image.isNull(), f"Empty render for {name}"
+        assert image.save(str(output / f"{profile}-{name}.png"))
         if name in {"navigation", "minimum", "scale-150", "route-viewport-normal-zoom-1"}:
             tab = item(command, "flightTab_navigation")
             assert tab.property("selected")
             point = tab.mapToScene(QPointF(tab.width() / 2, 6)) * image.devicePixelRatio()
             color = image.pixelColor(point.toPoint())
             assert (color.red() if profile == "covas" else color.blue()) > 85, (name, color.name())
-        assert image.save(str(output / f"{profile}-{name}.png"))
 
     start = time.perf_counter()
     command.setProperty("availableWidth", 1651)

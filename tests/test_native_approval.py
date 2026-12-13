@@ -14,6 +14,7 @@ from unittest.mock import Mock, patch
 
 import httpx
 from PySide6.QtCore import QCoreApplication, QObject, QTimer
+from PySide6.QtTest import QSignalSpy
 from PySide6.QtWidgets import QApplication
 from control_center_capture import click, visual_item
 
@@ -131,6 +132,7 @@ def operate_panel(channel, access, profile, focus, shutdown, token, opened=None)
         return result
 
     grant_stage = "navigate"
+    last_grant_state = None
     last_file_state = None
 
     def shows_path(labels, expected):
@@ -144,7 +146,13 @@ def operate_panel(channel, access, profile, focus, shutdown, token, opened=None)
         return False
 
     def tick():
-        nonlocal grant_stage, last_file_state
+        nonlocal grant_stage, last_grant_state, last_file_state
+        if grant_stage != "done":
+            scope = next((g["scope"] for g in panel.flags if g["name"] == "operations"), None)
+            state = (grant_stage, bool(panel.snapshot), bool(panel.busy), scope, bool(panel.problem))
+            if state != last_grant_state:
+                print("Fixture operations (stage,snapshot,busy,scope,problem):", state, flush=True)
+                last_grant_state = state
         if not panel.snapshot or panel.busy:
             return
         if not any(g["name"] == "operations" and g["enabled"] for g in panel.flags):
@@ -158,10 +166,17 @@ def operate_panel(channel, access, profile, focus, shutdown, token, opened=None)
                 click(panel.window, "grant-operations")
                 grant_stage = "select"
             elif grant_stage == "select":
+                option = visual_item(panel.window, "grant-operations-option-1")
+                canceled = QSignalSpy(option.canceled)
                 click(panel.window, "grant-operations-option-1")
-                grant_stage = "confirmed"
+                # Losing the mouse grab cancels the press without activating
+                # the choice. Never repeat a completed policy edit.
+                if canceled.count():
+                    print("Fixture operations selection canceled", flush=True)
+                    return
+                grant_stage = "await-grant"
             return
-        if grant_stage == "confirmed":
+        if grant_stage == "await-grant":
             panel.window.showMinimized()
             grant_stage = "done"
         selection = profile / "file-fixture"
@@ -320,7 +335,19 @@ class NativeApprovalTest(unittest.TestCase):
                 time.sleep(0.1)
             self.fail("Timed out waiting for the native approval flow")
 
-        ready = lambda: not call("operations_list", {})["isError"]
+        last_code = None
+
+        def ready():
+            nonlocal last_code
+            reply = call("operations_list", {})
+            if not reply["isError"]:
+                return True
+            code = (reply.get("structuredContent") or {}).get("code", "unknown")
+            if code != last_code:
+                print("Fixture operations_list error:", code, flush=True)
+                last_code = code
+            return False
+
         wait(ready)
 
         def execute(name, args, expected="succeeded"):
