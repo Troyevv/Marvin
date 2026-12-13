@@ -1,5 +1,6 @@
 """Versioned single-step plans. Only the trusted owner boundary can decide."""
 
+from functools import lru_cache
 import time
 from typing import Annotated, Literal
 
@@ -133,19 +134,24 @@ class SyntheticProvider:
 
 class PlanV1:
     # Keep the model_validate_json boundary used by Core's version dispatcher.
-    model_validate_json = TypeAdapter(
+    adapter = TypeAdapter(
         Annotated[ServerPlan | RegistrationPlan, Field(discriminator="action")]
-    ).validate_json
+    )
+
+    def __init__(self):
+        # Eight reads per approved change. Reuse only the exact frozen plan,
+        # never the digest check, authorization, state or decision.
+        self.model_validate_json = lru_cache(maxsize=1)(self.adapter.validate_json)
 
 
 class ServerOperations(Operations):
-    plan_types = {1: PlanV1}
     safe_errors = SAFE_ERRORS | {"workflow_publication_changed", "workflow_publication_unverified",
                                  "workflow_limit_exceeded", "catalogue_write_failed", "stale_revision",
                                  "size_limit", "n8n_unavailable"}
     operation_type = ServerOperation
 
     def __init__(self, jobs, access, device_id, instance_id):
+        self.plan_types = {1: PlanV1()}
         super().__init__(jobs.core, None, lambda epoch: access.require("server_operations", epoch))
         self.jobs = jobs
         # The locked profile's /proc/self/fd number can change on each open.

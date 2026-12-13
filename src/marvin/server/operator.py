@@ -60,7 +60,7 @@ def dispatch(reg, uid, command):
             if not row:
                 raise ValueError("workflow_not_found")
             if action == "show":
-                return dict(describe(reg.book, row), manifest=row.manifest.normalized())
+                return dict(describe(reg, row), manifest=row.manifest.normalized())
             return reg.book.execution.drain(row.manifest.id, row.manifest.revision).model_dump()
     if action in ("status", "approve", "deny") and re.fullmatch("[0-9a-f]{32}", args.get("id", "")):
         op = reg.ops.get(args["id"], remote=True)
@@ -74,6 +74,29 @@ def dispatch(reg, uid, command):
             return receipt(reg.ops.get(args["id"], remote=True))
         raise ValueError("conflict")
     raise ValueError("invalid_argument")
+
+
+def bind_operator(listener, path):
+    try:
+        listener.bind(str(path))
+        return
+    except OSError:
+        entry = path.lstat()
+        if not stat.S_ISSOCK(entry.st_mode) or entry.st_uid != os.geteuid():
+            raise
+    # A killed runtime leaves its socket behind. Only unlink a refused,
+    # unchanged socket owned by the service in its protected directory.
+    with socket.socket(socket.AF_UNIX) as probe:
+        probe.setblocking(False)
+        try:
+            probe.connect(str(path))
+        except ConnectionRefusedError:
+            if not os.path.samestat(entry, path.lstat()):
+                raise
+            path.unlink()
+            listener.bind(str(path))
+            return
+    raise OSError("operator socket in use")
 
 
 @asynccontextmanager
@@ -102,7 +125,7 @@ async def operator_socket(reg, path):
 
     # Do not allow asyncio to silently unlink an existing operator socket.
     with socket.socket(socket.AF_UNIX) as listener:
-        listener.bind(str(path))
+        bind_operator(listener, path)
         bound = path.lstat()
         try:
             os.chmod(path, 0o660)

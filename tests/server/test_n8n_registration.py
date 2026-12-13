@@ -131,7 +131,7 @@ class RegistrationTests(Fixture):
             for key in ("drift", "revoke"):
                 op = reg.prepare(request(key=key), "operator")
                 with self.assertRaisesRegex(ValueError, "permission_denied"):
-                    reg.ops.decide(OwnerDecision(**op.binding(), allow=True), operator_uid=os.geteuid()+1)
+                    reg.ops.decide(OwnerDecision(**op.binding(), allow=True), operator_uid=os.geteuid() + 1)
                 task = approve(reg, op)
                 if key == "drift":
                     self.graphs["wf1"]["settings"]["timezone"] = "Asia/Tokyo"
@@ -145,6 +145,94 @@ class RegistrationTests(Fixture):
                 self.assertEqual(reg.book.snapshot.revision, 0)
                 self.graphs["wf1"] = publication()
             self.assertFalse(self.peer.posts)
+
+    def test_disable_during_dispatch_blocks_revision_until_drain(self):
+        entered, release = threading.Event(), threading.Event()
+
+        def wait(handler, body):
+            entered.set()
+            release.wait(5)
+            handler.answer(200, wire(success(body)))
+
+        self.peer.execute = wait
+        with self.opened(True) as reg, ThreadPoolExecutor(1) as pool:
+            commit(reg, request())
+            job = pool.submit(reg.book.execution.run, "echo", 1, {"text": "safe"})
+            try:
+                self.assertTrue(entered.wait(3))
+                self.assertEqual(len(reg.ops.core.run(history.records)), 1)
+                self.assertEqual(commit(reg, request("disable", 1, 1, "off")).state, "succeeded")
+                self.assertEqual(reg.book.execution.drain("echo", 1).state, "draining")
+                with self.assertRaisesRegex(ValueError, "busy"):
+                    reg.prepare(request("remove", 2, 1, "retire"), "operator")
+            finally:
+                release.set()
+            with self.assertRaisesRegex(ValueError, "workflow_disabled"):
+                job.result(5)
+            self.assertEqual(reg.book.execution.drain("echo", 1).state, "drained")
+            self.assertEqual(reg.ops.core.run(history.records), [])
+            self.assertEqual(len(self.peer.posts), 1)
+
+    def test_revoke_management_while_commit_checks_publication(self):
+        with self.opened(True) as reg:
+            reg.management = sha("synthetic")
+            op = reg.prepare(request(), "management")
+            task = approve(reg, op)
+            original = self.peer.verify
+
+            def revoke(handler):
+                with reg.ops.core.lock:
+                    reg.management = None
+                original(handler)
+
+            self.peer.verify = revoke
+            reg.ops.execute(task)
+            self.assertEqual(reg.ops.get(op.plan.operation_id).error, "permission_denied")
+            self.assertEqual(reg.book.snapshot.revision, 0)
+            self.assertFalse(self.peer.posts)
+
+    def test_cached_plan_does_not_authorize_replaced_bytes_or_digest(self):
+        with self.opened(True) as reg:
+            for replace_digest in (True, False):
+                op = reg.prepare(request(key=str(replace_digest)), "operator")
+                task = approve(reg, op)
+                changed = op.plan.model_dump(mode="json")
+                changed["steps"][0]["change"]["manifest"]["title"] = "Tampered"
+                raw = canonical(changed)
+                reg.ops.core.run(lambda db: db.execute(
+                    "UPDATE operations SET manifest=?,digest=? WHERE id=?",
+                    (raw, sha(raw) if replace_digest else op.digest, op.plan.operation_id)))
+                reg.ops.execute(task)
+                self.assertEqual(reg.book.snapshot.revision, 0)
+                self.assertEqual(reg.ops.core.run(lambda db: db.execute(
+                    "SELECT state FROM operations WHERE id=?", (op.plan.operation_id,)).fetchone()[0]), "failed")
+        self.assertFalse(self.peer.posts)
+
+    def test_drift_invalidates_sibling_plans_even_after_republication(self):
+        with self.opened(True) as reg:
+            one, two, three = [reg.prepare(request(key=k), "operator") for k in ("a", "b", "c")]
+            first, second = approve(reg, one), approve(reg, two)
+            self.graphs["wf1"]["settings"]["timezone"] = "Asia/Tokyo"
+            reg.ops.execute(first)
+            self.graphs["wf1"] = publication()
+            reg.ops.execute(second)
+            with self.assertRaisesRegex(ValueError, "conflict"):
+                approve(reg, three)
+            for op in (one, two, three):
+                self.assertEqual(reg.ops.get(op.plan.operation_id).error, "workflow_publication_changed")
+            self.assertEqual(reg.book.snapshot.revision, 0)
+
+    def test_missing_head_cannot_be_reprovisioned_or_replay_pending(self):
+        with self.opened(True) as reg:
+            pending = reg.prepare(request(), "operator")
+        with self.opened() as reg:
+            self.assertEqual(reg.prepare(request(), "operator").state, "needs_review")
+            with self.assertRaisesRegex(ValueError, "conflict"):
+                approve(reg, pending)
+            reg.ops.core.run(lambda db: db.execute("DELETE FROM local_preferences WHERE name=?", (history.HEAD,)))
+            reg.book._path.unlink()
+        with self.assertRaisesRegex(ValueError, "needs_review"), self.opened(True):
+            pass
 
     def test_unconfirmed_file_closes_source(self):
         with self.opened(True) as reg:
@@ -270,6 +358,31 @@ class RecoveryTests(Fixture):
         self.graphs["wf1"] = publication()
         with self.opened() as reg:
             with self.assertRaisesRegex(ValueError, "publication_changed"):
+                reg.book.execution.run("echo", 1, {"text": "x"})
+        self.assertEqual(len(self.peer.posts), 1)
+
+    def test_restore_requires_exact_external_evidence_including_outstanding_attempts(self):
+        from marvin.server.recovery import recover
+
+        self.peer.execute = lambda h, _: h.answer(403)
+        with self.opened(True) as reg:
+            commit(reg, request())
+            with self.assertRaisesRegex(ValueError, "auth_failed"):
+                reg.book.execution.run("echo", 1, {"text": "x"})
+            proof = history.Evidence(device_id=self.core.device_id, head=reg.ops.core.run(history.head),
+                                     outstanding_digest=sha(canonical(reg.ops.core.run(history.records))))
+        script = Path("packaging/server/deploy/backup.py").resolve()
+        output = subprocess.check_output([sys.executable, "-I", str(script), str(self.profile)], text=True)
+        files = dict(line.split("=", 1) for line in output.splitlines())
+        recover(self.profile, Path(files["backup"]), mode="full", device_id=proof.device_id, sha256=files["sha256"])
+        with open_core(self.profile) as core:
+            with self.assertRaisesRegex(ValueError, "needs_review"):
+                history.reconcile(core, lambda _: proof.model_copy(update={"outstanding_digest": sha("[]")}))
+            with self.assertRaisesRegex(ValueError, "needs_review"):
+                attach(core, self.peer.server_port)
+            history.reconcile(core, lambda _: proof)
+            reg = attach(core, self.peer.server_port)
+            with self.assertRaisesRegex(ValueError, "needs_review"):
                 reg.book.execution.run("echo", 1, {"text": "x"})
         self.assertEqual(len(self.peer.posts), 1)
 

@@ -29,3 +29,4 @@ fi
 SYSTEMD_UNIT_PATH="$work:/usr/lib/systemd/system" systemd-analyze "$mode" verify \
     --recursive-errors=no --man=no "$work"/*.service
 "$tree/python/bin/python3.12" -IB packaging/server/deploy/check.py
+"$tree/marvin-serverctl" --help >/dev/null

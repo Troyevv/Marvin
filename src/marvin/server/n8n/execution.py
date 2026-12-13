@@ -95,7 +95,7 @@ class Execution:
 
     def close_admission(self):
         # A file digest alone cannot prove continuity of consent or remote executions.
-        # No path to resume after load until the independent Core check in P2-F.
+        # Only a successful independent Core check may resume admission.
         with self._lock:
             self._reopened = True
 
@@ -195,6 +195,8 @@ class Execution:
 
     def _audit(self, request_id, manifest, event, attempt=None):
         def write(db):
+            if event == CHANGED and self._catalogue._head:
+                self._catalogue._operations.registration.invalidate(db, manifest)
             history.record(db, request_id, manifest, event,
                            dispatched=bool(attempt and attempt.dispatched),
                            unknown=bool(attempt and attempt.unknown))
@@ -237,8 +239,9 @@ class Execution:
                 if post:
                     self._catalogue._verified_bytes()
                     self._audit(attempt.request_id, manifest, "dispatch")
-                    remaining(deadline)
+                    # From the durable handoff even a deadline is ambiguous.
                     attempt.dispatched = True
+                    remaining(deadline)
                 yield
 
         try:

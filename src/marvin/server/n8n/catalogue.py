@@ -196,6 +196,7 @@ class WorkflowCatalogue:
             raise ValueError("invalid_argument")
         self._credential_refs = credential_refs
         self._registry = core.registry
+        self._operations = core.operations
         self._access = core.registry.access
         self._limit = max_registered_workflows
         self._device = core.device_id
@@ -284,11 +285,19 @@ class WorkflowCatalogue:
             try:
                 expected = store.run(history.head)
                 if provision and expected is None:
+                    if store.run(history.has_history):
+                        raise ValueError("needs_review")
                     initial = self.initialize()
                     expected = Head(revision=0, digest=initial.digest)
                     store.run(history.confirm, None, expected)
                 elif not provision and expected is not None:
                     self.load(expected_digest=expected.digest)
+                    if expected.operation_id:
+                        op = self._operations.get(expected.operation_id)
+                        if (op.plan.action != "catalog_registration" or op.plan.device_id != self._device
+                                or op.plan.steps[0].revision != expected.revision
+                                or op.plan.steps[0].digest != expected.digest):
+                            raise ValueError("needs_review")
                 else:
                     raise ValueError("needs_review")
                 if self.snapshot.revision != expected.revision:
@@ -346,7 +355,7 @@ class WorkflowCatalogue:
             if self._head and (self._registry.core.run(history.head) != self._head
                                or sha256(old).hexdigest() != self._head.digest):
                 raise ValueError("invalid_history")
-            if old != self.snapshot.encode():
+            if self._head is None and old != self.snapshot.encode():
                 raise ValueError("invalid_history")
             return old
         except (OSError, ValueError, sql.Error):
@@ -355,8 +364,9 @@ class WorkflowCatalogue:
 
     def apply(self, change: Change) -> Snapshot:
         with self._lock:
+            before = self.snapshot  # reject a closed Core before touching its SQLite handle
             if self._head is not None or self._registry.core.run(history.head) is not None:
-                raise CatalogueError("permission_denied", self.snapshot.revision)
+                raise CatalogueError("permission_denied", before.revision)
             old = self._verified_bytes()
             after = self.preview(change)
             return after if after is self.snapshot else self._save(after, old)
@@ -386,7 +396,8 @@ class WorkflowCatalogue:
             if self._head != step.before:
                 raise ValueError("stale_revision")
             after = self.preview(step.change)
-            if after.digest != step.digest or after.revision != step.revision:
+            data = after.encode()
+            if sha256(data).hexdigest() != step.digest or after.revision != step.revision:
                 raise ValueError("conflict")
             authorize()
             if after is self.snapshot:
@@ -399,11 +410,12 @@ class WorkflowCatalogue:
                     db.execute("DELETE FROM local_preferences WHERE name=?",
                                (history.DRIFT + step.change.registration_id,))
 
-            self._save(after, old, confirm=confirm)
+            self._save(after, old, data=data, confirm=confirm)
             self._head = expected
 
-    def _save(self, after: Snapshot, old: bytes | None, *, confirm=None) -> Snapshot:
-        data = after.encode()
+    def _save(self, after: Snapshot, old: bytes | None, *, data=None, confirm=None) -> Snapshot:
+        if data is None:
+            data = after.encode()
         if len(data) > MAX_BYTES:
             raise CatalogueError("size_limit", self.snapshot.revision)
         try:
@@ -423,11 +435,11 @@ class WorkflowCatalogue:
             self._current = None
             raise CatalogueError("needs_review", None, candidate_digest=sha256(data).hexdigest()) from None
         if confirm is not None:
+            self._current = None
             try:
                 self._registry.core.run(confirm)
             except (OSError, ValueError, sql.Error):
-                self._current = None
-                raise CatalogueError("needs_review", None, candidate_digest=after.digest) from None
+                raise CatalogueError("needs_review", None, candidate_digest=sha256(data).hexdigest()) from None
         self._opened = True
         self._current = after
         return after

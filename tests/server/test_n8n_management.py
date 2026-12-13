@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 from pathlib import Path
+import socket
 import sys
 import unittest
 from unittest.mock import patch
@@ -12,7 +13,7 @@ import httpx
 
 from marvin.server.n8n.management import PREFIX, LIMIT
 from marvin.server.n8n.runtime import workflows, private
-from marvin.server.operator import exchange
+from marvin.server.operator import exchange, operator_socket
 from marvin.server.runtime import open_core
 from marvin.server.transport import local_server
 from test_n8n_registration import Fixture, request
@@ -149,8 +150,39 @@ class PrivateTests(Fixture, unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.http.get("proposals/" + other["operation_id"])).status_code, 403)
         self.assertFalse(self.core.jobs.recent())
 
+    async def test_typed_fields_and_equivalent_retry(self):
+        item = create()
+        fields = [dict(name="text", required=True, schema=dict(type="string"))]
+        for side in ("input", "output"):
+            item.pop(side + "_schema")
+            item[side + "_fields"] = fields
+        first = await self.submit(item)
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(first.json(), (await self.submit(create())).json())
+        for malformed in ({"input_fields": fields * 2}, {"output_fields": [dict(fields[0], required=1)]},
+                          {"output_schema": {}}, {"input_fields": [dict(fields[0], schema={"type": "any"})]}):
+            self.assertEqual((await self.submit(item | malformed)).status_code, 400)
+        self.assertFalse(self.peer.posts)
+
+    async def test_restart_cleans_only_refused_service_socket(self):
+        path = self.root / "restart.sock"
+        path.write_text("keep")
+        with self.assertRaises(OSError):
+            async with operator_socket(self.api.reg, path):
+                self.fail()
+        self.assertEqual(path.read_text(), "keep")
+        path.unlink()
+        with socket.socket(socket.AF_UNIX) as stale:
+            stale.bind(str(path))
+        async with operator_socket(self.api.reg, path):
+            with self.assertRaises(OSError):
+                async with operator_socket(self.api.reg, path):
+                    self.fail()
+            self.assertEqual((await asyncio.to_thread(exchange, path, "list", {}))["items"], [])
+        self.assertFalse(path.exists())
+
     async def test_peer_and_trust_boundary(self):
-        with patch("marvin.server.operator.peer_uid", return_value=os.geteuid()+1):
+        with patch("marvin.server.operator.peer_uid", return_value=os.geteuid() + 1):
             with self.assertRaises((OSError, ValueError)):
                 await asyncio.to_thread(exchange, self.sock, "list", {})
         for host in ("::", "0.0.0.0", "8.8.8.8", "localhost", "169.254.1.1"):

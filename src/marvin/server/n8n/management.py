@@ -46,13 +46,17 @@ def receipt(op):
                 error=op.error if op.error in ERRORS else "needs_review" if op.error else None)
 
 
-def describe(book, row):
+def describe(reg, row):
+    book = reg.book
     target = row.manifest
     drain = None if row.enabled else book.execution.drain(target.id, target.revision).state
     blocked = book.execution.blocked(target.id, target.revision)
+    revision, checked, error = reg.checks.get(target.id, (None, None, None))
+    if revision != target.revision:
+        checked = error = None
     return dict(id=target.id, revision=target.revision, title=target.title, effect=target.effect,
-                state="enabled" if row.enabled else "disabled", drain=drain, last_check=None,
-                last_error_code=blocked if blocked in ("needs_review", "workflow_publication_changed") else None)
+                state="enabled" if row.enabled else "disabled", drain=drain, last_check=checked,
+                last_error_code=blocked if blocked in ("needs_review", "workflow_publication_changed") else error)
 
 
 def listing(reg, kind, params):
@@ -67,7 +71,7 @@ def listing(reg, kind, params):
     with reg.ops.core.lock:
         snap = reg.book.snapshot
         if kind == "registrations":
-            rows = [describe(reg.book, row) for row in snap.registrations]
+            rows = [describe(reg, row) for row in snap.registrations]
         rows = [r for r in rows if term.strip().casefold() in
                 (r.get("id", r.get("n8n_workflow_id")) + " " + r["title"]).casefold()]
         digest = sha(canonical([reg.ops.provider.instance_id, kind, term, snap.revision, rows]))
@@ -94,7 +98,7 @@ def readiness(reg, slug):
     with reg.ops.core.lock:
         if snapshot is not reg.book.snapshot:
             raise ValueError("stale_revision")
-        return dict(describe(reg.book, row), publication="verified", execution_available=False)
+        return dict(describe(reg, row), publication="verified", execution_available=False)
 
 
 def proposal(body):

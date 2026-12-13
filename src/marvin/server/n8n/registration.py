@@ -3,7 +3,7 @@
 from contextlib import nullcontext
 from hashlib import sha256
 import re
-from time import monotonic
+from time import monotonic, time
 from typing import Literal
 from urllib.parse import urlencode
 from uuid import uuid4
@@ -32,6 +32,29 @@ class Proposal(Model, frozen=True):
     effect: Literal["read", "change"] | None = None
     input_schema: Parameter | None = None
     output_schema: Parameter | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def fields(cls, data):
+        if not isinstance(data, dict) or not ({"input_fields", "output_fields"} & data.keys()):
+            return data
+        data = data.copy()
+        for side in ("input", "output"):
+            fields = data.pop(side + "_fields", None)
+            if type(fields) is not list or len(fields) > 32 or side + "_schema" in data:
+                raise ValueError("invalid_argument")
+            properties, required = {}, []
+            for field in fields:
+                if (type(field) is not dict or set(field) != {"name", "required", "schema"}
+                        or type(field["name"]) is not str or field["name"] in properties
+                        or type(field["required"]) is not bool):
+                    raise ValueError("invalid_argument")
+                properties[field["name"]] = field["schema"]
+                if field["required"]:
+                    required.append(field["name"])
+            data[side + "_schema"] = dict(type="object", properties=properties, required=required,
+                                           additionalProperties=False)
+        return data
 
     @model_validator(mode="after")
     def shape(self):
@@ -122,6 +145,7 @@ class Publications:
 class RegistrationProvider:
     def __init__(self, operations):
         self.ops = operations
+        self.checks = {}
         self.book = self.source = self.operator_uid = self.management = None
 
     def attach(self, book, source, *, operator_uid, management=None):
@@ -168,20 +192,37 @@ class RegistrationProvider:
                     "SELECT 1 FROM operations WHERE id=?", (plan.operation_id,)).fetchone():
                 raise ValueError("busy")
 
+    def invalidate(self, db, manifest):
+        rows = db.execute(
+            "SELECT id FROM operations WHERE kind='catalog_registration' "
+            "AND state IN ('awaiting_approval','approved') "
+            "AND json_extract(manifest,'$.steps[0].change.manifest.publication_fingerprint')=?",
+            (manifest.publication_fingerprint,),
+        ).fetchall()
+        for row in rows:
+            self.ops._finish(db, row[0], "failed", CHANGED)
+
     def verify(self, manifest):
+        error = None
         try:
             self.source.verify(manifest)
         except ValueError as exc:
-            if str(exc) == CHANGED:
-                with self.ops.core.lock:
-                    row = self.book.snapshot.get(manifest.id)
-                    if row and row.manifest.revision == manifest.revision:
+            error = CHANGED if str(exc) == CHANGED else UNVERIFIED
+            raise
+        finally:
+            with self.ops.core.lock:
+                row = self.book.snapshot.get(manifest.id)
+                if (row and row.manifest.revision == manifest.revision
+                        and row.manifest.publication_fingerprint == manifest.publication_fingerprint):
+                    self.checks[manifest.id] = (manifest.revision, int(time()), error)
+                    if error == CHANGED:
                         execution = self.book.execution
                         execution._changed[manifest.id] = manifest.revision
                         execution._audit(uuid4().hex, manifest, CHANGED)
-            raise
+                elif error == CHANGED:
+                    self.ops.core.run(self.invalidate, manifest)
 
-    def _check_target(self, change, snapshot):
+    def _check_target(self, change, snapshot, *, bound=False):
         # Disabling must remain possible even during an n8n outage.
         if change.action in ("remove", "update"):
             row = snapshot.get(change.registration_id)
@@ -191,7 +232,7 @@ class RegistrationProvider:
                 raise ValueError("busy")
             if change.action == "remove" or change.manifest.revision != row.manifest.revision:
                 self.source.require_unpublished(row.manifest)
-        if change.manifest:
+        if change.manifest and not bound:
             self.verify(change.manifest)
 
     def plan(self, proposal):
@@ -221,7 +262,7 @@ class RegistrationProvider:
             data = after.encode()
             if len(data) > MAX_BYTES:
                 raise ValueError("size_limit")
-        self._check_target(change, before)
+        self._check_target(change, before, bound=proposal.action in ("create", "update"))
         return RegistrationStep(before=head, revision=after.revision, digest=sha256(data).hexdigest(), change=change)
 
     def prepare(self, proposal, source):
@@ -243,6 +284,9 @@ class RegistrationProvider:
         step, = plan.steps
         self._check_target(step.change, self.book.snapshot)
         self.book._commit(step, plan.operation_id, authorize)
+        if step.change.action in ("update", "remove"):
+            with self.ops.core.lock:
+                self.checks.pop(step.change.registration_id, None)
         return "applied"
 
     def reconcile(self, plan, index):

@@ -4,7 +4,7 @@ from hashlib import sha256
 import os
 import stat
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from marvin.core.config import Model
 from marvin.core.operations import Digest, Id, canonical, sha
@@ -21,6 +21,12 @@ class Head(Model, frozen=True):
     revision: int = Field(ge=0)
     digest: Digest
     operation_id: Id | None = None
+
+    @model_validator(mode="after")
+    def check_identity(self):
+        if (self.operation_id is None) != (self.revision == 0):
+            raise ValueError("needs_review")
+        return self
 
 
 def read_file(path):
@@ -43,6 +49,12 @@ def head(db, *, restoring=False):
     return Head.model_validate_json(row[0]) if row else None
 
 
+def has_history(db):
+    return bool(records(db) or db.execute(
+        "SELECT 1 FROM audit WHERE event='catalogue.confirmed' LIMIT 1").fetchone()
+        or db.execute("SELECT 1 FROM operations WHERE kind='catalog_registration' LIMIT 1").fetchone())
+
+
 def confirm(db, previous, current):
     if head(db) != previous:
         raise ValueError("needs_review")
@@ -51,7 +63,7 @@ def confirm(db, previous, current):
 
 
 def backup_catalogue(db, profile, directory):
-    expected = head(db)
+    expected = head(db, restoring=True)
     source = profile / "workflows.json"
     if expected is None and not source.exists():
         return
