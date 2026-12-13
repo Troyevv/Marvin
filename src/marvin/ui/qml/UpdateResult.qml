@@ -68,6 +68,7 @@ ScrollView {
                 }
                 MarvinButton {
                     visible: result.summary.status !== "error"
+                    objectName: "resultNews"
                     text: "Что нового"
                     onClicked: result.newsRequested()
                 }
@@ -75,7 +76,8 @@ ScrollView {
                     model: result.summary.rows.filter((row, i, rows) =>
                         row.dest && rows.findIndex(other => other.dest === row.dest) === i)
                     MarvinButton {
-                        required property string modelData
+                        required property var modelData
+                        objectName: "resultOpen-" + modelData.dest
                         text: ({storage:"Хранилища", connection:"Подключение", dot:"Открыть Dot"})[modelData.dest] || "Открыть · " + modelData.name
                         onClicked: result.navigate(modelData.dest)
                     }

@@ -114,7 +114,7 @@ Popup {
         Flow {
             Layout.fillWidth:true; Layout.preferredHeight:childrenRect.height; spacing:8
             MarvinButton { objectName:"continueAfterUpdate"; text:"Продолжить работу"; variant: news.showingResult ? "normal" : "primary"; onClicked:news.close() }
-            MarvinButton { visible: news.details; text: "К результату"; onClicked: news.details = false }
+            MarvinButton { objectName: "backToUpdateResult"; visible: news.details; text: "К результату"; onClicked: news.details = false }
             MarvinButton { id: history; visible: !news.showingResult; text:"Полная история"; glyph:"clock"; onClicked: {
                 news.close();panel.updateAction("history","installed|||0|0");news.window.go("releaseHistory","installed",0)
             }}

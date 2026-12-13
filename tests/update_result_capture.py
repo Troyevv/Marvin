@@ -24,12 +24,13 @@ def capture(output):
         op = dict(previous="v1.0.0", target="v1.1.0", channel="Stable", time=1780151100,
                   phase="commit", outcome="installed", running=["system", "dot", "edgpt"])
         calls = []
-        def request(name, fields=None, **kwargs):
+        def request(name, fields=None, callback=None, **kwargs):
             if name == "update_action" and fields["action"] == "news_seen":
                 panel.snapshot["updates"]["whatsNew"]["pending"] = False
                 panel.changed.emit()
             else:
-                calls.append(name)
+                if name != "dot_panel":
+                    calls.append(name)
         panel.request = request
 
         def show(theme, mode, width=1920, height=1080):
@@ -74,6 +75,20 @@ def capture(output):
                 view.setProperty("contentY", view.property("contentHeight") - view.height())
                 QTest.qWait(160)
                 assert window.grabWindow().save(str(output / f"{theme}-diagnostic.png"))
+                assert visual_item(window, "resultOpen-edgpt").property("text") == "Открыть · EDGPT"
+                assert visual_item(window, "resultOpen-dot").property("text") == "Открыть Dot"
+                visual_item(window, "resultOpen-dot").click()
+                QTest.qWait(180)
+                assert window.property("page") == "modules" and window.property("moduleId") == "dot"
+                window.go("settings", "", 4)
+                QTest.qWait(160)
+                visual_item(window, "openUpdateResult").click()
+                QTest.qWait(150)
+                visual_item(window, "resultNews").click()
+                QTest.qWait(150)
+                visual_item(window, "backToUpdateResult").click()
+                QTest.qWait(150)
+                visual_item(window, "updateResult")
             visual_item(window, "continueAfterUpdate").click()
             QTest.qWait(100)
 

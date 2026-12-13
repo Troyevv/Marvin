@@ -59,8 +59,7 @@ class Updates:
             self.view.update(channel=self.preferences.get("channel", "Stable"), notified=self.preferences.get("notified", ""))
             if (tx.WORK / "result.json").exists():
                 try:
-                    result = tx.read(tx.WORK / "result.json")
-                    self.view["message"] = result["message"]
+                    self.view["message"] = tx.read(tx.WORK / "result.json")["message"]
                 except (ValueError, KeyError):
                     self.view["message"] = "Не удалось прочитать результат предыдущего обновления"
 
@@ -134,9 +133,10 @@ class Updates:
                 code = "InvalidSignature"
             elif isinstance(exc, httpx.HTTPStatusError):
                 code = f"HTTP {exc.response.status_code}"
+            phase = self.view["phase"]
             report = diagnostic(dict(previous=self.view["current"], target=self.view["target"],
-                                     channel=self.view["channel"], phase=self.view["phase"], time=time.time(),
-                                     outcome="error", code=code),
+                                     channel=self.view["channel"], phase=phase, time=time.time(),
+                                     outcome="unknown" if phase == "install" else "error", code=code),
                                 "Сохраните отчёт и проверьте причину ошибки перед повтором.")
             self.view.update(phase="ready" if self.prepared else "error", message=message, diagnostic=report)
         finally:
@@ -205,7 +205,7 @@ class Updates:
         try:
             last = tx.read(tx.WORK / "last.json")["id"]
             from uuid import UUID
-            if UUID(last).hex != last or self.preferences.get("newsSeen") == last:
+            if UUID(last).hex != last:
                 return None
             receipt = tx.read(tx.WORK / last / "news.json")
             installed = tx.read(tx.WORK / "installed.json")
@@ -225,7 +225,8 @@ class Updates:
                 channel = receipt.get("channel") or self.view["channel"]
                 rows = page_rows(store.interval(doc, receipt["previous"], channel), doc.get("dates"))
                 date = doc.get("dates", {}).get(version, "")
-            return dict(id=last, version=version, previous=receipt["previous"], date=date, pending=True), rows
+            return dict(id=last, version=version, previous=receipt["previous"], date=date,
+                        pending=self.preferences.get("newsSeen") != last), rows
         except (OSError, KeyError, ValueError, InvalidSignature):
             return None
 
@@ -312,7 +313,7 @@ class Updates:
             tx.write(self.path, self.preferences)
         failed = (tx.WORK / "result.json")
         if failed.exists() and tx.read(failed).get("failed") == release.sha256:
-            self.view.update(phase="error", message="Эта версия ранее не прошла проверку запуска", target=release.version)
+            self.view.update(phase="error", message="Эта версия ранее не прошла проверку запуска")
             return
         if self.preferences.get("historyTarget") != release.version:
             self.set_story("offer", [])

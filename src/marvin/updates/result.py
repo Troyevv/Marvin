@@ -9,7 +9,7 @@ NAMES = {"system": "Система", "desktop": "Рабочий стол", "edgp
 DOT = ("Запросы", "Сводки", "Инициатива")
 PHASES = {"checking": "Проверка выпуска", "preflight": "Проверка места", "download": "Загрузка",
           "verify": "Проверка подписи и файла", "prepare": "Подготовка", "ready": "Перезапуск",
-          "waiting": "Остановка Marvin", "copy": "Копирование профиля", "apply": "Применение пакета",
+          "install": "Передача установки", "waiting": "Остановка Marvin", "copy": "Копирование профиля", "apply": "Применение пакета",
           "migrate": "Миграция данных", "switch": "Смена профиля", "probe": "Проверка запуска",
           "commit": "Подтверждение установки"}
 OUTCOMES = {"installed": "Пакет установлен", "restored": "Предыдущая версия восстановлена",
@@ -109,6 +109,10 @@ def present(op, current, core, ui, profile, stores, modules, tunnel, subscriptio
         add("Подключение ChatGPT", "off", "Не настроено")
     elif tunnel.get("disabled"):
         add("Подключение ChatGPT", "off", "Выключено")
+    elif tunnel.get("error") or str(tunnel.get("mcp_probe")).startswith(("degraded/", "error/")):
+        add("Подключение ChatGPT", "error", "Недоступно", "connection")
+    elif tunnel.get("client_readiness") == "not_ready":
+        add("Подключение ChatGPT", "waiting", "Проверяется")
     elif phase in ("connected", "recent_activity"):
         add("Подключение ChatGPT", "ok", "Подключено")
     elif phase in ("connecting", "retrying", "unknown", None):

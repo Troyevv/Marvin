@@ -28,6 +28,8 @@ class UpdateResult(unittest.IsolatedAsyncioTestCase):
             (dict(tunnel=dict(configured=True, phase="connecting")), "waiting"),
             (dict(tunnel=dict(configured=True, phase="degraded", process="running")), "partial"),
             (dict(tunnel=dict(configured=True, phase="connected")), "ready"),
+            (dict(tunnel=dict(configured=True, phase="connected", mcp_probe="error/local")), "partial"),
+            (dict(tunnel=dict(configured=True, phase="connected", client_readiness="not_ready")), "waiting"),
         ]:
             with self.subTest(changed=changed):
                 self.assertEqual(present(self.op, **(self.args | changed))["status"], expected)
