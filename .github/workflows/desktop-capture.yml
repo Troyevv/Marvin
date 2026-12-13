@@ -1,35 +1,43 @@
-name: One-off PR 207 checks
+name: Check PR 207 through PR Testing
 on: workflow_dispatch
 permissions:
   contents: read
+  actions: read
+  pull-requests: read
 jobs:
   verify:
     runs-on: windows-latest
-    timeout-minutes: 18
-    strategy:
-      fail-fast: false
-      matrix:
-        test: [alert]
-    defaults:
-      run:
-        working-directory: Marvin исходники
+    timeout-minutes: 12
     env:
       PYTHONUTF8: '1'
-      QT_QUICK_BACKEND: software
-      QT_QPA_PLATFORM: offscreen
     steps:
       - uses: actions/checkout@v6
-        # Same checkout path as CI
         with:
+          ref: 139fe1c0af85fd654c598473f7b609efaf22e7eb
           persist-credentials: false
-          path: Marvin исходники
       - uses: astral-sh/setup-uv@v7
       - run: uv sync --locked --python 3.12
-      - name: Monitor cancellation on ordinary Windows account
-        if: matrix.test == 'command'
+      - name: Catalog, recheck, download, verify and unpack
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          New-Item -ItemType File -Path "$env:RUNNER_TEMP/cases.txt" | Out-Null
-          ./ci/analysis-test-account.ps1 -Python (Resolve-Path .venv/Scripts/python.exe) -Suite (Resolve-Path ci/diagnose.py) -Selection "$env:RUNNER_TEMP/cases.txt"
-      - name: Monitor local alerts through runtime and native windows
-        if: matrix.test == 'alert'
-        run: .venv/Scripts/python.exe ci/diagnose.py
+          @'
+          import json, os, time, tempfile
+          from pathlib import Path
+          with tempfile.TemporaryDirectory() as work:
+              root=Path(work)
+              os.environ['LOCALAPPDATA']=str(root)
+              from marvin.pr_testing import artifacts as a
+              row=a.selection(a.github('pulls/207'))
+              print("QA_SELECTION",json.dumps({k:row[k] for k in ('pr','head','currentMerge','merge','ci','package','freshness','ready','canLaunch','reason')},ensure_ascii=False),flush=True)
+              assert row['ready'] and row['canLaunch']
+              build=a.Build.model_validate(row['build'])
+              assert build.head=='6279d7da910f055f99dc54019a492b1f8606039d' and build.revision=='139fe1c0af85fd654c598473f7b609efaf22e7eb' and build.run==49150395168
+              a.recheck(build)
+              target=root/"verified"
+              started=time.monotonic()
+              a.prepare(build, root, target, print)
+              assert (target/"REVISION.txt").read_text().strip()==build.revision and (target/"Marvin.exe").is_file()
+              a.recheck(build)
+              print("QA_PREPARED",build.name,build.artifact,build.checksum,build.size,round(time.monotonic()-started,3),flush=True)
+          '@ | .venv/Scripts/python.exe -
