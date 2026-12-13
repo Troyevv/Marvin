@@ -23,6 +23,7 @@ jobs:
         shell: pwsh
         env:
           QT_QUICK_BACKEND: software
+          PYTHONUTF8: "1"
           PYTHONPATH: src
         run: |
           foreach ($scale in @("1","1.5","2")) {
