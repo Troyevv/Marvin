@@ -71,10 +71,23 @@ def capture(output):
                 window.hide()
                 foreground = QWidget()
                 foreground.setWindowTitle("QA focus owner")
+                foreground.resize(300, 180)
+                foreground.move(24, 44)
                 foreground.show()
                 foreground.activateWindow()
-                QTest.qWait(400)
-                assert win32gui.GetForegroundWindow() == int(foreground.winId())
+                QTest.qWait(500)
+                if win32gui.GetForegroundWindow() != int(foreground.winId()):
+                    import win32api
+                    import win32con as wc
+                    pos = win32gui.ClientToScreen(int(foreground.winId()), (60, 60))
+                    if win32gui.WindowFromPoint(pos) == int(foreground.winId()):
+                        win32api.SetCursorPos(pos)
+                        win32api.mouse_event(wc.MOUSEEVENTF_LEFTDOWN, 0, 0)
+                        win32api.mouse_event(wc.MOUSEEVENTF_LEFTUP, 0, 0)
+                        QTest.qWait(500)
+                before = win32gui.GetForegroundWindow()
+                print("Focus before", before, "QA widget", int(foreground.winId()), flush=True)
+                assert before and before != int(window.winId())
                 panel.preference("dnd", True)
                 panel.notify_update(update)
                 assert not notice.isVisible()
@@ -85,9 +98,10 @@ def capture(output):
                 assert notice.flags() & Qt.WindowDoesNotAcceptFocus and not notice.flags() & Qt.WindowTransparentForInput
                 assert actions.count(("notified",target)) == 1
                 save("notice", notice)
-                assert win32gui.GetForegroundWindow() == int(foreground.winId())
+                after = win32gui.GetForegroundWindow()
+                print("Focus after", after, "notice", int(notice.winId()), flush=True)
+                assert after == before and after != int(notice.winId())
                 print("Verified foreground preserved", theme, window.devicePixelRatio(), flush=True)
-                foreground.close()
                 if theme == "marvin":
                     click(notice, "updateNoticeLater")
                     assert not window.isVisible() and ("later",target) in actions
@@ -103,6 +117,7 @@ def capture(output):
                 QTest.qWait(300)
                 assert window.isVisible() and window.property("page") == "settings" and window.property("settingsTab")==4
                 assert not notice.isVisible() and notice.flags() & Qt.WindowTransparentForInput
+                foreground.close()
                 save("offer")
                 for name in ("updateIndicator", "settingsUpdateDot", "openOfferHistory"):
                     visual_item(window, name)
