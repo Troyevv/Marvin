@@ -13,9 +13,10 @@ if TYPE_CHECKING:
 # Public names from §§5–6. The workflow namespace is the only dynamic one.
 _GRANTS = {
     "get_info": "server_read",
-    "get_operation": "server_operations",
+    "run_command": "server_command",
+    "get_operation": "server_command",
     "list_operations": "server_operations",
-    "cancel_operation": "server_operations",
+    "cancel_operation": "server_command",
     "find_workflows": "server_workflow_catalog",
     "get_workflow_schema": "server_workflow_catalog",
     "run_workflow": "server_workflow_read",
@@ -89,7 +90,7 @@ class ServerRegistry(Registry):
                 raise ValueError("invalid_tool_registration")
             if self.catalog.permissions[spec.grant].risk == "control":
                 if ((owner != "core" and "server_operations" not in spec.requires)
-                        or (spec.annotations and spec.annotations.readOnlyHint)):
+                        or (spec.annotations and spec.annotations.readOnlyHint and name != "get_operation")):
                     raise ValueError("invalid_tool_registration")
 
     async def change(self, name, running, *, suspend=False):

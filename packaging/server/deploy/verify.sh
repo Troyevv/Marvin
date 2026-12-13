@@ -18,7 +18,7 @@ checksum = (dist / "SHA256SUMS").read_text().splitlines()[1].split()[0]
 installer["unpack"](archive, checksum, work)
 PY
 tree="$work/release"
-for unit in "$tree"/*.service; do
+for unit in "$tree"/*.service "$tree"/admin/*.service "$tree"/admin/*.socket; do
     sed "s|/opt/marvin-server/current|$tree|g" "$unit" > "$work/${unit##*/}"
 done
 mode=--system
@@ -27,6 +27,6 @@ if [[ ! -d /run/systemd ]]; then
     export XDG_RUNTIME_DIR="$work"
 fi
 SYSTEMD_UNIT_PATH="$work:/usr/lib/systemd/system" systemd-analyze "$mode" verify \
-    --recursive-errors=no --man=no "$work"/*.service
+    --recursive-errors=no --man=no "$work"/*.service "$work"/*.socket
 "$tree/python/bin/python3.12" -IB packaging/server/deploy/check.py
 "$tree/marvin-serverctl" --help >/dev/null

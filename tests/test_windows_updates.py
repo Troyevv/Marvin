@@ -245,7 +245,9 @@ class UpdateSchedule(unittest.IsolatedAsyncioTestCase):
         updater.path = root / "settings.json"
         release = SimpleNamespace(version="v0.2.0", sha256="f"*64,size=2048)
         state = dict(nonce="a"*32)
-        with patch.object(service.tx, "prepare", return_value=(root,state)), patch.object(service.tx, "begin") as begin:
+        with (patch.object(service.tx, "prepare", return_value=(root, state)),
+              patch.object(service.tx, "begin") as begin,
+              patch.object(service.tx, "wait_for_viewer", return_value=None) as visible):
             await updater.stage(release, False)
             self.assertEqual(updater.view["phase"], "ready")
             updater.action("later", "")
@@ -262,6 +264,9 @@ class UpdateSchedule(unittest.IsolatedAsyncioTestCase):
             updater.action("restart",release.sha256)
             await updater.task
             begin.assert_called_once_with(root,state)
+            visible.assert_called_once_with(root, begin.return_value)
+            with self.assertRaisesRegex(feed.UpdateError, "уже началась"):
+                updater.action("restart", release.sha256)
             self.assertTrue(host.closing and host.server.should_exit)
 
     async def test_confirmation_during_refresh_requests_fresh_consent(self):

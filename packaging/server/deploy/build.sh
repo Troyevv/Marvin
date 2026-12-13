@@ -32,6 +32,7 @@ unzip -q client.zip tunnel-client LICENSE NOTICE '*licenses.txt' -d "$dist"
 (cd "$dist" && echo '6e70d8b256390aa4b7382a5a621eb48450e96606700c43e1afa438539c8dd906  tunnel-client' | sha256sum -c -)
 chmod 0755 "$dist/tunnel-client"
 "$dist/tunnel-client" --version
+cp -R packaging/server/deploy/admin "$dist/"
 cp packaging/server/deploy/{*.service,ready.py,backup.py,marvin-serverctl} uv.lock "$dist/"
 printf '%s\n' "$revision" > "$dist/REVISION"
 cp packaging/server/deploy/install.py "$out/"
