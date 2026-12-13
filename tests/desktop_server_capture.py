@@ -1,0 +1,155 @@
+"""Production settings QML, disposable profile, local synthetic IPC responses."""
+
+from pathlib import Path
+import sys
+import tempfile
+from threading import Event
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+from uuid import uuid4
+
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+
+from marvin.core.config import Settings
+from marvin.core.metadata import Device
+from marvin.core.models import now
+from marvin.desktop.catalogue import Catalogue, Snapshot
+from marvin.mcp.access import LocalAccess
+from marvin.ui.panel import RuntimePanel
+from control_center_capture import click, visual_item
+
+
+def capture(output):
+    output.mkdir(exist_ok=True, parents=True)
+    app = QApplication([])
+    server = str(uuid4())
+    client = SimpleNamespace(label="Ноутбук", device_id=str(uuid4()))
+    paused, release = Event(), Event()
+    items = [
+        ("system_summary", "Сводка системы", "Загрузка, память и диски Beelink"),
+        ("wf_report", "Проверка отчёта", "Возвращает короткую метку и число записей"),
+        ("read_logs", "Журналы служб", "Последние события доступных служб"),
+        ("wf_shop", "Обновить список покупок", "Для запуска требуется отдельное решение владельца"),
+    ]
+
+    def request(_, op, **fields):
+        if not op.startswith("server_"):
+            return {}
+        assert fields["panel_token"] == "a"*64
+        if op == "server_pair_begin":
+            return dict(id=client.device_id, fingerprint="SHA256:"+"z"*43, request="test")
+        if op == "server_pair_inspect":
+            assert len(fields["answer"]) == 1200
+            return dict(id=server, fingerprint="SHA256:"+"x"*43)
+        if op == "server_pair_confirm":
+            catalogue.connection = SimpleNamespace(invitation=SimpleNamespace(device_id=server, client=client))
+            catalogue.snapshot = Snapshot(device=Device(version=1, device_id=server, instance_id=str(uuid4()),
+                                                        label="Beelink", state="connected", observed_at=now()),
+                                          etag="test", items=[
+                dict(name="marvin_server_" + name, title=title, description=description,
+                     effect="read" if i != 3 else "change", permissions=["server_read"], inputs=[])
+                for i, (name, title, description) in enumerate(items)])
+            catalogue.update("connected")
+        if op == "server_forget":
+            catalogue.update("unpaired")
+        result = catalogue.view(fields.get("query", ""), fields.get("page", 0))
+        if fields.get("query") == "журналы" and not paused.is_set():
+            paused.set()
+            assert release.wait(5)
+        return result
+
+    def wait(predicate):
+        for _ in range(160):
+            QTest.qWait(20)
+            if predicate():
+                return
+        raise AssertionError("Panel did not reach expected state")
+
+    def ready():
+        wait(lambda: not any(k.startswith("server-") for k in panel.pending))
+
+    def shot(name):
+        ready()
+        QTest.qWait(270)
+        assert window.grabWindow().save(str(output / (name + ".png")))
+
+    def item(name):
+        return visual_item(window, "server-" + name)
+
+    def press(name):
+        target = item(name)
+        assert target.isEnabled(), name
+        target.forceActiveFocus()
+        QTest.keyClick(window, Qt.Key_Space)
+        ready()
+
+    with (tempfile.TemporaryDirectory() as tmp, patch.object(RuntimePanel, "tick", lambda *_: None),
+          patch("marvin.ui.panel.ipc.request", request)):
+        profile = Path(tmp)
+        catalogue = Catalogue(profile)
+        panel = RuntimePanel(Mock(), LocalAccess(), profile, Mock(), Mock(), "a"*64)
+        panel.timer.stop()
+        window = panel.window
+        try:
+            window.firstOpen()
+            window.finishStartup()
+            window.resize(1920, 1080)
+            panel.snapshot = dict(settings=Settings().model_dump(), onboarding={}, modules=[], server_generation=0)
+            panel.changed.emit()
+            window.go("settings", "", 0)
+            shot("unpaired")
+            press("connect")
+            item("label").setProperty("text", client.label)
+            press("begin")
+            panel.preference("assistant", "covas")
+            shot("pair")
+            item("address").setProperty("text", "192.168.1.25")
+            app.clipboard().setText("abc"*400)
+            press("paste")
+            press("inspect")
+            shot("verify")
+            item("fingerprint").setProperty("text", "SHA256:"+"x"*43)
+            press("confirm")
+            panel.preference("assistant", "marvin")
+            shot("connected")
+            assert item("state").property("text") == "Подключён"
+            item("search").setProperty("text", "журналы")
+            wait(paused.is_set)
+            catalogue.update("offline", "network")
+            catalogue.retry_delay = 8
+            panel.snapshot["server_generation"] = catalogue.generation
+            panel.changed.emit()
+            release.set()
+            wait(lambda: item("state").property("text") == "Нет связи")
+            assert "8 с." in item("notice").property("text")
+            shot("offline-search")
+            item("search").setProperty("text", "")
+            QTest.qWait(220)
+            panel.preference("assistant", "covas")
+            shot("offline")
+            window.resize(470, 350)
+            QTest.qWait(240)
+            for theme in ("marvin", "covas"):
+                panel.preference("assistant", theme)
+                click(window, "server-search")
+                QTest.qWait(150)
+                assert item("search").width() <= window.width()
+                shot(theme + "-narrow")
+            window.resize(1400, 1080)
+            QTest.qWait(240)
+            press("settings-toggle")
+            QTest.qWait(240)
+            press("remove")
+            shot("remove")
+            press("forget")
+            shot("forgot")
+            assert item("connect").isEnabled()
+        finally:
+            release.set()
+            panel.close()
+
+
+if __name__ == "__main__":
+    capture(Path(sys.argv[1]))

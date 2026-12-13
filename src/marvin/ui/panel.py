@@ -113,6 +113,7 @@ class RuntimePanel(QObject):
     completed = Signal(str, object, object)
     selectedFile = Signal(str)
     connectionSaved = Signal()
+    serverResult = Signal(str, str, "QVariantMap")
     setupMoved = Signal("QVariantMap")
     info = Signal(str)
 
@@ -498,6 +499,14 @@ class RuntimePanel(QObject):
             result.set_exception(exc)
         self.completed.emit(key, result, None)
 
+    @Slot(str, str, "QVariantMap")
+    def serverRequest(self, ticket, operation, fields):
+        if operation not in {"server_pair_begin", "server_pair_inspect", "server_pair_confirm",
+                             "server_catalogue", "server_refresh", "server_forget"}:
+            return
+        self.request(operation, fields, lambda data: self.serverResult.emit(ticket, operation, data),
+                     key="server-" + ticket, trusted=True)
+
     def request(self, op, fields=None, callback=None, key=None, trusted=False):
         args = dict(fields or {})
         if trusted:
@@ -525,6 +534,10 @@ class RuntimePanel(QObject):
         try:
             value = future.result()
         except Exception as exc:
+            if key.startswith("server-"):
+                callback({"error": str(exc) if isinstance(exc, ValueError) and str(exc).startswith(
+                    ("Начните", "Проверьте", "Не удалось")) else "Нет ответа от Marvin. Повторите действие."})
+                return
             if key.startswith("briefing-paint-"):
                 edition = key.removeprefix("briefing-paint-")
                 self.submitted_briefing_frames.discard(edition)

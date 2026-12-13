@@ -43,7 +43,7 @@ ColumnLayout {
     }
     Component {
         id: connection
-        ConnectionPage {}
+        ServerConnection {}
     }
     Component {
         id: access
