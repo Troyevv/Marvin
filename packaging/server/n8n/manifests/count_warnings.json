@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "id": "count_warnings",
+  "revision": 1,
+  "title": "Подсчёт предупреждений",
+  "description": "Считает предупреждения в переданном списке из 1–32 статусов. Без изменений.",
+  "effect": "read",
+  "n8n_workflow_id": "example_count_warnings",
+  "n8n_published_version_id": "example_version_count_warnings",
+  "webhook_path": "marvin/count_warnings/v1",
+  "credential_ref": "count_warnings",
+  "timeout_ms": 10000,
+  "input_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "statuses": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 32,
+        "items": {
+          "type": "string",
+          "enum": [
+            "ok",
+            "warning"
+          ]
+        }
+      }
+    },
+    "required": [
+      "statuses"
+    ]
+  },
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "warnings": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 32
+      }
+    },
+    "required": [
+      "warnings"
+    ]
+  }
+}
