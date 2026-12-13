@@ -1,7 +1,7 @@
 # Diagnostic branch only. No publish, no production key.
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
-if ($env:GITHUB_ACTIONS -ne 'true' -or $env:GITHUB_REF -ne 'refs/heads/qa/165-window-lab') { throw 'Wrong lab' }
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:GITHUB_REF -ne 'refs/heads/qa/166-windows-lab') { throw 'Wrong lab' }
 $env:UV_LINK_MODE = 'copy'
 $proof = Join-Path $env:RUNNER_TEMP 'pro01-input'
 $python = (Resolve-Path .venv/Scripts/python.exe).Path
@@ -10,7 +10,7 @@ $secret = & $python -c "import base64,os;print(base64.b64encode(os.urandom(32)).
 $env:MARVIN_SIGNING_KEY = $secret
 $key = & $python -c "import os,base64;from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey as K;print(base64.b64encode(K.from_private_bytes(base64.b64decode(os.environ['MARVIN_SIGNING_KEY'])).public_key().public_bytes_raw()).decode())"
 Remove-Item Env:MARVIN_SIGNING_KEY
-$probe = Get-Content packaging/pro01-probe.py -Raw -Encoding utf8
+
 foreach ($arm in 'instrumented','target') {
     $isTarget = $arm -eq 'target'
     $repo = if ($isTarget) { 'instrumented' } else { $arm }
@@ -28,7 +28,10 @@ foreach ($arm in 'instrumented','target') {
     $hook = $hook.Replace('shell_busy = getattr(panel, "defer_update_panel", None)', 'shell_busy = None')
     $hook = $hook.Replace('self.window.resize(1920, 1080)', 'self.window.resize(960, 680)')
     $hook = $hook.Replace('                button.click()', '                (lab / "qa-button-ns").write_text(str(time.monotonic_ns()))' + "`n" + '                button.click()')
-    $hook += "`n" + $probe
+    $hook = $hook.Replace('self.preference("assistant", theme)', 'self.preference("assistant", os.environ.get("QA_THEME", theme))')
+    if ($isTarget) {
+        $hook += "`n" + 'if os.environ.get("QA_FAIL_PROBE") and os.environ.get("MARVIN_UPDATE_PROBE"): os._exit(67)'
+    }
     $hook | Set-Content "$site/marvin_update_qa.py" -Encoding utf8NoBOM
     'import os; os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("MARVIN_QA_RELEASES") and __import__("marvin_update_qa")' | Set-Content "$site/update_qa.pth" -Encoding ascii
     & ./packaging/windows-installer.ps1 -Bundle $bundle -Version $version -Destination $dest -PublicKey $key
