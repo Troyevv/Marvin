@@ -96,7 +96,14 @@ def build(context):
             legacy = module.store.run(get, "device")
             device = profile_device(context.stores["core"], legacy).replace("-", "")
             if legacy != device:
-                module.store.run(put, "device", device)
+                # A new Dot DB must not revive another DB's leases by inheriting
+                # the stable profile UUID. Existing installations retain their IDs.
+                from uuid import uuid4
+
+                def initialize(db):
+                    put(db, "receiver_generation", uuid4().hex)
+                    put(db, "device", device)
+                module.store.run(initialize)
         module.requests = Requests(
             module.service, context.probe.check,
             authority=context.probe.access.grant_identity, generation=context.probe.access.generation,

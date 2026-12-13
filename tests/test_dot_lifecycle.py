@@ -573,6 +573,7 @@ class DotSubscriptionLifecycle(unittest.IsolatedAsyncioTestCase):
 
     async def test_recreated_dot_store_requires_new_registration_for_each_old_device_lease(self):
         old_device = self.module.requests.device
+        old_generation = self.module.requests.receiver_generation
         old_ids = [c.sub.id for c in self.channels]
         grants = [c.sub.grant_id for c in self.channels]
         self.module.service.configure({"auto_show_answers": False})
@@ -597,7 +598,9 @@ class DotSubscriptionLifecycle(unittest.IsolatedAsyncioTestCase):
             self.assertEqual([s["state"] for s in snapshots], ["restore_required"] * 3)
             self.assertEqual([s["approval_reason"] for s in snapshots], ["identity_changed"] * 3)
             self.assertTrue(all(not c.file.path.is_file() for c in self.channels))
-            self.assertNotEqual(self.module.requests.device, old_device)
+            self.assertEqual(self.module.requests.device, old_device)
+            self.assertNotEqual(self.module.requests.receiver_generation, old_generation)
+            self.assertTrue(all(c.receiver_generation == self.module.requests.receiver_generation for c in self.channels))
             self.assertEqual(self.module.service.request_history()["items"], [])
             self.assertTrue(self.module.service.local_snapshot()["preferences"]["auto_show_answers"])
             self.assertEqual([self.access.grant_identity(c.permission) for c in self.channels], grants)

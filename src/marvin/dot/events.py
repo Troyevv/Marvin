@@ -177,6 +177,7 @@ class EventSubscription:
             return device
 
         self.device = service.store.run(identity)
+        self.receiver_generation = service.store.run(get, "receiver_generation", "")
         self.direct_file = self.file.path
         self.load_consent()
 
@@ -216,7 +217,8 @@ class EventSubscription:
         return generation
 
     def receiver_id(self, url):
-        return "sub_" + hashlib.sha256((self.transport + self.device + self.name + url).encode()).hexdigest()[:32]
+        binding = self.transport + self.device + self.receiver_generation + self.name + url
+        return "sub_" + hashlib.sha256(binding.encode()).hexdigest()[:32]
 
     def cancel_expiry_timer(self):
         if self.expiry_timer is not None:
