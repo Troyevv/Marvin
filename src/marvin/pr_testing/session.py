@@ -388,7 +388,7 @@ def _launch_identity(pid):
 def _same_launch(status, original):
     try:
         _, _, _, elevated, level = original
-        return (level == (0x3000 if elevated else 0x2000)
+        return (not elevated and level == 0x2000
                 and original == _launch_identity(status["pid"])
                 and original == _launch_identity(status["ui_pid"]))
     except (OSError, KeyError, TypeError):
@@ -498,5 +498,5 @@ def run_session(first, incoming, token, notify):
 
 
 def launch_product(port):
-    subprocess.Popen([str(tx.CURRENT / "Marvin.exe"), "--pr-return", "--port", str(port)], cwd=tx.CURRENT,
+    subprocess.Popen([str(tx.CURRENT / "Marvin.exe"), "--port", str(port)], cwd=tx.CURRENT,
                      env=_launch_environment(), creationflags=tx.CREATE_FLAGS)

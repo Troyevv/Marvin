@@ -15,6 +15,12 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49145540153
+          name: Marvin-v0.1.0-acceptance.705-Windows-x64-attempt-1
+          path: zips/pr
       - name: Fetch released build
         env:
           GH_TOKEN: ${{ github.token }}
@@ -24,15 +30,27 @@ jobs:
         run: |
           $dest = "$pwd/zips"
           Write-Host QA_LUA (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System').EnableLUA
-          $archive=Get-Item "$dest/prod/*.zip"
-          $dir="$dest/MarvinApp/current"
-          [System.IO.Compression.ZipFile]::ExtractToDirectory($archive.FullName,$dir)
-          $lib="$dir/python/Lib/site-packages/marvin"
-          Copy-Item tests/qa_launch.py "$lib/qa_launch.py"
-          $entry="$lib/_windows_launcher.py"
-          (Get-Content $entry -Raw).Replace('from .runtime import main', "from .qa_launch import instrument`n            from .runtime import main`n            instrument()") | Set-Content $entry -Encoding utf8
+          foreach ($kind in 'prod','pr') {
+            $archive=Get-Item "$dest/$kind/*.zip"
+            if ($kind -eq 'pr' -and !(Select-String -Path "$dest/pr/SHA256SUMS.txt" -SimpleMatch (Get-FileHash $archive).Hash)) {throw 'archive hash'}
+            $dir=if ($kind -eq 'prod') {"$dest/MarvinApp/current"} else {"$dest/test"}
+            [System.IO.Compression.ZipFile]::ExtractToDirectory($archive.FullName,$dir)
+            $lib="$dir/python/Lib/site-packages/marvin"
+            foreach ($file in 'core/ipc.py','core/ordinary.py','core/tunnel_client.py','mcp/fixture.py','pr_testing/artifacts.py','pr_testing/session.py','runtime.py','system/collect.py','system/command_uac.py','system/lifecycle_msi.py','ui/qml/FileAnalysisView.qml','ui/qml/SettingsPage.qml','updates/admin.py','updates/service.py') {
+              Copy-Item "src/marvin/$file" "$lib/$file"
+            }
+            Copy-Item tests/qa_launch.py "$lib/qa_launch.py"
+            $entry="$lib/_windows_launcher.py"
+            (Get-Content $entry -Raw).Replace('from .runtime import main', "from .qa_launch import instrument`n            from .runtime import main`n            instrument()") | Set-Content $entry -Encoding utf8
+            $panel="$lib/ui/panel.py"
+            (Get-Content $panel -Raw).Replace('    panel = RuntimePanel(channel, access, profile, focus, shutdown, panel_token, opened)', "    panel = RuntimePanel(channel, access, profile, focus, shutdown, panel_token, opened)`n    from marvin.qa_launch import watch_panel`n    watch_panel(panel)") | Set-Content $panel -Encoding utf8
+            $window="$lib/pr_testing/window.py"
+            (Get-Content $window -Raw).Replace('                panel.refresh()', "                from marvin.qa_launch import cycle`n                cycle(panel)") | Set-Content $window -Encoding utf8
+          }
+          if ("${{ matrix.mode }}" -in "admin-choice","baseline-admin") { New-Item "$dest/choose-admin" -ItemType File }
           $exe="$dest/MarvinApp/current/python/python.exe"
           $suite="$pwd/tests/qa_launch.py"
+          if ('${{ matrix.mode }}' -eq 'runner') { $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value; icacls "$dest" /grant "*${sid}:(OI)(CI)M" | Out-Null; & $exe -I $suite; exit $LASTEXITCODE }
           $setup=Get-Content ci/analysis-test-account.ps1 -Raw
           if ('${{ matrix.mode }}' -eq 'split') {
             # Only the temporary fixture account in this job. No UAC policy changes.

@@ -14,29 +14,123 @@ from marvin.pr_testing import session
 from PySide6.QtCore import QCoreApplication
 def mark(pid,ent):
     with (base/f'{pid}.log').open('a',encoding='utf-8') as f: print('QA',ent,file=f,flush=True)
+def owner():
+    from marvin.system.command_uac import _token, _identity
+    with closing(_token()) as t: return _identity(t)[0]
 def facts(pid):
     with closing(win32api.OpenProcess(4096,False,pid)) as h, closing(s.OpenProcessToken(h,8)) as t:
         info=s.GetTokenInformation
         sid=info(t,s.TokenIntegrityLevel)[0]
-        return dict(type=info(t,s.TokenElevationType), elevated=info(t,s.TokenElevation), integrity=sid.GetSubAuthority(sid.GetSubAuthorityCount()-1),same_owner=s.ConvertSidToStringSid(info(t,s.TokenUser)[0])==admin.owner(),session=info(t,s.TokenSessionId))
+        return dict(type=info(t,s.TokenElevationType), elevated=info(t,s.TokenElevation), integrity=sid.GetSubAuthority(sid.GetSubAuthorityCount()-1),same_owner=s.ConvertSidToStringSid(info(t,s.TokenUser)[0])==owner(),session=info(t,s.TokenSessionId))
+async def commands(manager):
+    import asyncio
+    from mcp import ClientSession
+    from mcp.client.streamable_http import streamable_http_client
+    pid=os.getpid()
+    port=int(sys.argv[sys.argv.index('--port')+1])
+    profile=manager.profile
+    assert profile.is_relative_to(base/'Marvin') and base.name=='zips'
+    try:
+        from marvin.system.native_directory_scan import require_ordinary_token
+        try: require_ordinary_token()
+        except PermissionError as e: mark(pid,str(e))
+        else: mark(pid,'ordinary token ok')
+        async with asyncio.timeout(80), streamable_http_client(f'http://127.0.0.1:{port}/mcp') as (r,w,_), ClientSession(r,w) as c:
+            await c.initialize()
+            for high in (False,True):
+                args=dict(shell='cmd',command='echo QA',cwd=str(profile),elevated=high,timeout=7,idempotency_key='qa-'+uuid4().hex)
+                prepared=await c.call_tool("system_prepare_command",args)
+                assert not prepared.isError,prepared.content
+                oid=prepared.structuredContent['data']['operation_id']
+                # Exact disposable fixture as in tests/test_system_commands.py. No decision for any other input.
+                ops=manager.jobs.operations
+                op=ops.get(oid)
+                assert op.plan.elevation==high and len(op.plan.steps)==1
+                step=op.plan.steps[0]
+                assert (step.shell,step.command,step.cwd,step.timeout)==('cmd','echo QA',str(profile),7)
+                ops.decide(oid,op.digest,True)
+                manager.jobs.wake.set()
+                for _ in range(110):
+                    result=await c.call_tool("system_get_command_result",{'operation_id':oid})
+                    assert not result.isError,result.content
+                    data=result.structuredContent['data']
+                    if data['state'] not in ('running','approved','awaiting_approval'): break
+                    await asyncio.sleep(.2)
+                out=data['output'] or {}
+                mark(pid,dict(admin=high,outcome=out.get('status',data['state']),rc=out.get('exit_code'),ok=out.get('stdout','').strip()=='QA'))
+    except Exception: mark(pid,traceback.format_exc())
+    finally: (base/f'{pid}.done').touch()
 def instrument():
-    from marvin import runtime
+    from marvin import runtime, _windows_launcher
+    import threading,asyncio
     runtime.Updates.start=lambda self:None
-    if admin.elevated():
-        (tx.PROFILE/'private').mkdir(mode=0o700,exist_ok=True)
-        (tx.PROFILE/'inherited').mkdir(exist_ok=True)
-        import contextlib
-        with (base/'access.log').open('w') as f, contextlib.redirect_stdout(f): check_paths()
+    _windows_launcher.show_error=lambda message:mark(os.getpid(),'error '+message)
+    mark(os.getpid(),('launch',facts(os.getpid())))
+
+    orig=runtime.Management.connect
+    def connected(manager):
+        orig(manager)
+        async def after_open():
+            while not manager.windows.is_alive(): await asyncio.sleep(.1)
+            await asyncio.sleep(1)
+            await commands(manager)
+        manager.probe_task=asyncio.create_task(after_open())
+    runtime.Management.connect=connected
+def watch_panel(panel):
+    from PySide6.QtCore import QTimer
+    if not tx.installed(): return
+    timer=panel.qa_timer=QTimer(panel)
+    def watch():
+        if (base/'start').exists() and panel.snapshot.get('updates',{}).get('enabled'):
+            (base/'start').unlink()
+            mark(os.getpid(),('panel',facts(os.getpid())))
+            panel.openPrTesting()
+    timer.timeout.connect(watch)
+    timer.start(300)
+def cycle(panel):
+    from PySide6.QtCore import QTimer
+    panel.running=True
+    def work():
+        pid=os.getpid()
+        bundle=base/'test'
+        build=SimpleNamespace(pr=208,head='2e5afa23ee566e45765ecd9edc62b07d0f881ac9',revision=(bundle/'REVISION.txt').read_text().strip(),artifact=16689242946,version='acceptance.705')
+        def progress(msg):
+            mark(pid,('phase',msg,facts(pid)))
+            if msg.startswith('Тестовый режим'):
+                (base/'testing').touch()
+        try:
+            mark(pid,('coord',facts(pid)))
+            orig=session.launch_test
+            def observe(*args):
+                child=orig(*args)
+                mark(pid,('child',child.pid,facts(child.pid)))
+                return child
+            session.launch_test=observe
+            session.run_session((build,bundle),panel.incoming,panel.token,progress)
+        except Exception: mark(pid,traceback.format_exc())
+        finally: (base/'returned').touch()
+    panel.background(work)
+    def check():
+        if (base/'returned').exists():
+            panel.running=False
+            QCoreApplication.quit()
+        elif (base/'finish').exists():
+            (base/'finish').unlink()
+            panel.restore()
+    timer=panel.qa_timer=QTimer(panel)
+    timer.timeout.connect(check)
+    timer.start(200)
 def run():
     from marvin.core.storage import SCHEMAS,Store
     from marvin.core.component import MSI_SHA256
     from marvin.mcp.policy import PolicyFiles
     from marvin.core.catalog import CATALOG
     app=QCoreApplication([])
+    print('QA ACCOUNT',facts(os.getpid()),flush=True)
     assert tx.installed() and base.name=='zips' and not tx.PROFILE.exists()
     for path in (tx.PROFILE,tx.WORK,session.ROOT): path.mkdir(parents=True)
     tx.write(tx.PROFILE.parent/'initialized.json',dict(profile='user'))
-    tx.write(tx.WORK/'preferences.json',dict(channel='Preview',admin=False))
+    tx.write(tx.WORK/'preferences.json',dict(channel='Preview',admin=facts(os.getpid())['type']==3))
     (tx.PROFILE/'helper-install-declined').write_text(MSI_SHA256)
     tx.write(tx.PROFILE/'settings.json',dict(tunnel_id='tunnel_fixture',connect_at_start=False))
     PolicyFiles(tx.PROFILE/'access-policy.json',CATALOG.bindings).save({'read','system_command','system_command_admin','operations','jobs'})
@@ -45,66 +139,61 @@ def run():
     with socket.socket() as sock:
         sock.bind(('127.0.0.1',0))
         port=sock.getsockname()[1]
-    from win32com.shell import shell,shellcon
-    import winreg
-    assert facts(os.getpid())['type']==3
-    def run_value():
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,r'Software\Microsoft\Windows\CurrentVersion\Run') as key:
-            try: return winreg.QueryValueEx(key,'MarvinApp')
-            except FileNotFoundError: return None
-    def stage(label,high,direct=False):
-        if direct:
-            h=shell.ShellExecuteEx(fMask=shellcon.SEE_MASK_NOCLOSEPROCESS|0x100,lpVerb='runas',lpFile=str(tx.CURRENT/'Marvin.exe'),lpParameters='--port '+str(port),lpDirectory=str(tx.CURRENT),nShow=1)['hProcess']
-            h.Close()
-        else:
-            subprocess.Popen([str(tx.CURRENT/'Marvin.exe'),'--port',str(port)])
-        for _ in range(160):
+    incoming=queue.Queue()
+    seen=[]
+    def stage(profile,label):
+        for i in range(250):
             try:
-                status=ipc.request(tx.PROFILE,'status')
-                if status.get('ui_pid') and status['mcp']=='listening': break
+                status=ipc.request(profile,'status')
+                if status.get('ui_pid') and status['mcp']=='listening' and status['helper']['state'] not in {'checking','installing'}: break
             except (OSError,ValueError): pass
             time.sleep(.25)
-        else:
-            print("QA FAILED",label,flush=True)
-            print("QA LOG",(base/'access.log').read_text(encoding="utf-8",errors="replace")[-2400:],flush=True)
-            print("QA ACTIVE",[(p.pid,p.name()) for p in psutil.process_iter() if p.name() in ('python.exe','Marvin.exe')],flush=True)
-            raise RuntimeError('No status')
+        else: raise RuntimeError('No status')
         pid=status['pid']
         network=[c.pid for c in psutil.net_connections('tcp') if c.laddr.port==port and c.status=='LISTEN']
-        state=facts(pid)
-        print('QA STAGE',label,pid,network,state,'autostart',status['updates']['autostart'],'admin',status['updates']['admin'],flush=True)
-        assert [pid]==network and state['same_owner'] and bool(state['elevated'])==high
-        ipc.request(tx.PROFILE,'shutdown')
-        for _ in range(160):
-            if pid not in psutil.pids(): break
-            time.sleep(.25)
-        else: raise RuntimeError("runtime not stopped")
-    path=tx.WORK/'preferences.json'
-    assert not tx.autostart() and run_value() is None
-    stage('direct-runas',True,True)
-    print("QA ADMIN",(base/'access.log').read_text(encoding='utf-8',errors='replace')[-1800:],flush=True)
-    check_paths()
-    for name in ['private','inherited']:
-        path=tx.PROFILE/name
-        print("QA CONTROL",name,can_write(path),flush=True)
-
-def can_write(path):
+        path=Path(psutil.Process(pid).exe())
+        revision=(path.parents[1]/'REVISION.txt').read_text().strip()
+        print('QA STAGE',label,pid,network,path.relative_to(base),profile.relative_to(base),revision,facts(pid),flush=True)
+        print('QA panel',status['ui_pid'],facts(status['ui_pid']),flush=True)
+        if profile==tx.PROFILE:
+            assert facts(pid)['same_owner']
+        assert [pid]==network and pid not in seen
+        seen.append(pid)
+        for i in range(360):
+            if (base/f'{pid}.done').exists(): break
+            time.sleep(.2)
+        log=(base/f'{pid}.log').read_text()
+        print(log,flush=True)
+        if label:
+            assert log.count("'ok': True")==2, "Both commands must work before handoff"
+            assert facts(pid)['integrity']==8192 and not facts(pid)['elevated'] and facts(pid)['same_owner']
     try:
-        (path/'testfile').write_bytes(b'qa')
-        return True
-    except OSError as e: return e.winerror
-def check_paths():
-    import win32file
-    for target in [tx.PROFILE,tx.PROFILE/'fixture',tx.PROFILE/'fixture/probe.sqlite',tx.PROFILE/'private',tx.PROFILE/'inherited']:
-        try:
-            sd=s.GetNamedSecurityInfo(str(target),s.SE_FILE_OBJECT,s.DACL_SECURITY_INFORMATION|s.OWNER_SECURITY_INFORMATION)
-            def describe(sid):
-                return {'S-1-5-32-544':'Administrators','S-1-5-18':'SYSTEM',admin.owner():'owner'}.get(s.ConvertSidToStringSid(sid),'other')
-            acl=sd.GetSecurityDescriptorDacl()
-            attrs=[(describe(acl.GetAce(i)[2]),acl.GetAce(i)[0],hex(acl.GetAce(i)[1])) for i in range(acl.GetAceCount())]
-            print('QA ACL',target.name,describe(sd.GetSecurityDescriptorOwner()),attrs,flush=True)
-            if target.is_dir(): print('QA WRITE',target.name,can_write(target),flush=True)
-            else:
-                with closing(win32file.CreateFile(str(target),0xc0000000,7,None,3,0,None)): print('QA OPEN',target.name,'rw',flush=True)
-        except Exception as e: print('QA DENIED',target.name,type(e).__name__,getattr(e,'winerror',None),flush=True)
-if __name__=='__main__': run()
+        subprocess.Popen([str(tx.CURRENT/'Marvin.exe'),'--port',str(port)])
+        stage(tx.PROFILE,'clean')
+        for i in range(1 if (base/'choose-admin').exists() else 3):
+            (base/'start').touch()
+            for n in range(640):
+                if (base/'testing').exists() or (base/'returned').exists(): break
+                time.sleep(.25)
+            ran=(base/'testing').exists()
+            if ran:
+                (base/'testing').unlink()
+                stage(next(session.ROOT.glob('session-*/profile')),f'test-{i+1}')
+                (base/'finish').touch()
+            for n in range(460):
+                if (base/'returned').exists() and not (session.ROOT/'session.lock').exists(): break
+                time.sleep(.25)
+            assert (base/'returned').exists()
+            (base/'returned').unlink()
+            stage(tx.PROFILE,f'return-{i+1}')
+            if not ran:
+                assert (base/'choose-admin').exists()
+                break
+    finally:
+        try: ipc.request(tx.PROFILE,'shutdown')
+        except Exception: pass
+        for f in [tx.DATA/'launcher.log',*base.glob('*.log')]:
+            if f.exists(): print('QA log',f.name,f.read_text(encoding='utf8',errors='replace')[-2400:],flush=True)
+if __name__=='__main__':
+    sys.stdout.reconfigure(encoding='utf-8')
+    run()

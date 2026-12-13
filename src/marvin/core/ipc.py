@@ -69,9 +69,35 @@ class RetryComponent(Model):
     panel_token: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
 
 
+class ServerPairBegin(RetryComponent):
+    op: Literal["server_pair_begin"]
+    label: str = Field(min_length=1, max_length=48)
+
+
+class ServerPairInspect(RetryComponent):
+    op: Literal["server_pair_inspect"]
+    address: str = Field(min_length=1, max_length=64)
+    answer: str = Field(min_length=1, max_length=4096, repr=False)
+
+
+class ServerPairConfirm(RetryComponent):
+    op: Literal["server_pair_confirm"]
+    fingerprint: str = Field(min_length=1, max_length=80)
+
+
+class ServerCatalogue(RetryComponent):
+    op: Literal["server_catalogue", "server_refresh"]
+    query: str = Field(default="", max_length=100)
+    page: int = Field(default=0, ge=0, le=100)
+
+
+class ServerForget(RetryComponent):
+    op: Literal["server_forget"]
+
+
 class UpdateAction(RetryComponent):
     op: Literal["update_action"]
-    action: Literal["check", "channel", "later", "notified", "install", "restart", "cancel", "autostart", "admin", "history", "news_page", "news_seen"]
+    action: Literal["check", "channel", "later", "notified", "install", "restart", "cancel", "autostart", "history", "news_page", "news_seen"]
     value: Annotated[str, Field(max_length=192)] = ""
 
 
@@ -355,6 +381,11 @@ Command = Annotated[
     Basic
     | Configure
     | UpdateAction
+    | ServerPairBegin
+    | ServerPairInspect
+    | ServerPairConfirm
+    | ServerCatalogue
+    | ServerForget
     | PrHandoff
     | Submit
     | JobRequest
