@@ -84,6 +84,7 @@ def cli(binary, args, env):
 
 def inspect_client(path, mode, env, source):
     version = "версия не сообщена"
+    command = "--version"
     try:
         try:
             code, output = cli(path, ["--version"], env)
@@ -130,7 +131,13 @@ def inspect_client(path, mode, env, source):
         raise RuntimeError(
             f"{path.name} ({version}, {source}): истекло время проверки {command} --help. Повторите подключение."
         ) from exc
-    except (ValueError, OSError, subprocess.SubprocessError) as exc:
+    except OSError as exc:
+        cause = exc.__cause__ or exc
+        code = getattr(cause, "winerror", None) or getattr(cause, "errno", None)
+        reason = "Доступ запрещён" if isinstance(exc, PermissionError) else "Ошибка запуска"
+        detail = f"WinError {code}" if code else type(exc).__name__
+        raise ValueError(f"{path.name} ({version}, {source}), {command}. {reason} ({detail}).") from exc
+    except (ValueError, subprocess.SubprocessError) as exc:
         raise ValueError(f"{path.name} ({version}, {source}): {exc}") from exc
     return Client(path, version, source)
 
@@ -227,7 +234,7 @@ def install(dest, system, route, cancel):
     archive_hash, binary_hash = DIGESTS[system]
     dest.parent.mkdir(parents=True, exist_ok=True)
     url = f"https://github.com/openai/tunnel-client/releases/download/{RELEASE}/tunnel-client-{RELEASE}-{system}-amd64.zip"
-    with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+    with client_workspace(dir=dest.parent) as tmp:
         archive = Path(tmp) / "release.zip"
         download(url, route, archive, cancel)
         if digest(archive) != archive_hash:
