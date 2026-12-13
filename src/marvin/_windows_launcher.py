@@ -24,8 +24,14 @@ def launch():
         multiprocessing.set_executable(Path(sys.executable).with_name("pythonw.exe"))
         try:
             from .runtime import main
+            from .updates.admin import LaunchDenied
 
-            main()
+            try:
+                main()
+            except LaunchDenied as exc:
+                print(str(exc), file=log)
+                show_error(str(exc))
+                return 67
         except KeyboardInterrupt:
             return 0
         except SystemExit as exc:

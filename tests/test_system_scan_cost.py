@@ -359,6 +359,12 @@ class ScanCost(unittest.IsolatedAsyncioTestCase):
 
         high = os.getenv("MARVIN_QA_ELEVATED") == "1"
         self.assertEqual(ordinary.elevated(), high)
+        if high:
+            with self.assertRaises(PermissionError):
+                cli(sys.executable, ["--version"], os.environ)
+            with self.assertRaises(PermissionError), ordinary.ordinary_access():
+                self.fail("High provider reached")
+            return
         with self.assertRaisesRegex(ValueError, "test"):
             with ordinary.ordinary_access():
                 self.assertFalse(ctypes.windll.shell32.IsUserAnAdmin())

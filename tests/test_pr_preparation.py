@@ -199,19 +199,22 @@ class GithubRoute(unittest.TestCase):
             for admin in (False, True):
                 result = subprocess.CompletedProcess([], 0, b"{}", b"")
                 with (patch.object(ordinary, "elevated", return_value=admin),
-                      patch.object(ordinary, "OrdinaryChild") as elevated,
                       patch.object(subprocess, "Popen") as start,
                       patch.object(subprocess, "run", return_value=result) as run):
-                    elevated.return_value.capture.return_value = result
-                    child = elevated.return_value if admin else start.return_value.__enter__.return_value
+                    if admin:
+                        with self.assertRaises(PermissionError):
+                            artifacts.github("pulls")
+                        start.assert_not_called()
+                        run.assert_not_called()
+                        continue
+                    child = start.return_value.__enter__.return_value
                     child.stdout = io.BytesIO(b"ok")
                     child.wait.return_value = 0
                     artifacts.github("pulls")
                     transfer = artifacts.Transfer(2, lambda *_: None)
                     transfer.file = io.BytesIO()
                     artifacts.github("actions/artifacts/3/zip", transfer)
-                    envs = ([call.args[1] for call in elevated.call_args_list] if admin else
-                            [run.call_args.kwargs.get("env"), start.call_args.kwargs.get("env")])
+                    envs = [run.call_args.kwargs.get("env"), start.call_args.kwargs.get("env")]
                     self.assertEqual(len(envs), 2)
                     for env in envs:
                         self.assertIsNotNone(env)
