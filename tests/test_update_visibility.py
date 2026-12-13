@@ -192,6 +192,21 @@ progress.main()
         process.cmdline.return_value = [str(exe), "-I", "-c", "pass", "marvin.updates.progress"]
         self.assertFalse(tx._is_viewer_process(process, txn))
 
+    def test_handoff_stops_at_first_visible_window_or_worker_exit(self):
+        from unittest.mock import Mock
+
+        child = Mock()
+        with (patch.object(tx, "os", Mock(name="os")) as platform,
+              patch.object(tx, "viewer_window", return_value=42) as lookup,
+              patch.object(tx.time, "sleep") as sleep):
+            platform.name = "nt"
+            child.poll.return_value = None
+            tx.wait_for_viewer(self.root, child)
+            child.poll.return_value = 1
+            tx.wait_for_viewer(self.root, child)
+            lookup.assert_called_once_with(self.root)
+            sleep.assert_not_called()
+
     def test_busy_reentry_never_dispatches_a_second_worker(self):
         journal = self.root / "transaction.json"
         tx.write(journal, dict(id="a" * 32))

@@ -427,9 +427,7 @@ class Updates:
                                 if not getattr(module, "registration_error", None)]
             child = tx.begin(txn, state)
             self.view.update(phase="install", readyPrompt=False, message="Передаём установку")
-            if not await asyncio.to_thread(tx.wait_for_viewer, txn, child):
-                self.view.update(message="Окно пока недоступно. Откройте «Восстановление Marvin» в меню «Пуск».")
-                await asyncio.sleep(5)
+            await asyncio.to_thread(tx.wait_for_viewer, txn, child)
             self.host.update_exit = (txn, state["nonce"],
                                      {k: v.error for k, v in self.host.registry.modules.items() if v.state == "running"})
             self.host.closing = True

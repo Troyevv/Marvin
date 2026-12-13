@@ -28,9 +28,7 @@ Popup {
             SectionTitle { Layout.fillWidth: true; title: prompt.handing ? "Передаём установку" : "Обновление готово"; subtitle: prompt.update.target || "" }
         }
         Txt { Layout.fillWidth: true; text: prompt.handing
-                ? (prompt.update.message === "Передаём установку"
-                    ? "Открываем окно обновления. Пока оно загружается, оставьте Marvin открытым."
-                    : prompt.update.message)
+                ? "Открываем окно обновления. Если оно не появится, выберите «Восстановление Marvin» в меню «Пуск»."
                 : "Перезапустить Marvin для установки? Пакет сохранён на компьютере." }
         RowLayout {
             visible: !prompt.handing

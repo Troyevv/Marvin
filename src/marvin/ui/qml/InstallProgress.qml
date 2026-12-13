@@ -151,16 +151,14 @@ ApplicationWindow {
                         Layout.fillWidth: true; Layout.topMargin: 5; implicitHeight: 10
                         color: Theme.raised; radius: 4
                         Rectangle {
-                            id: activity
                             width: parent.width * .306; height: parent.height; radius: 3
                             color: progress.accent
-                            x: (parent.width - width) * position
-                            property real position: .5
-                            SequentialAnimation on position {
-                                running: progress.showing && panel.preferences.animations
-                                loops: Animation.Infinite
-                                NumberAnimation { from: 0; to: 1; duration: 1800; easing.type: Easing.InOutSine }
-                                NumberAnimation { from: 1; to: 0; duration: 1800; easing.type: Easing.InOutSine }
+                            // Reuse the elapsed clock. Leave the scene idle between short movements.
+                            x: (parent.width - width) * (panel.preferences.animations
+                                ? Math.abs(elapsed.seconds % 4 - 2) / 2 : .5)
+                            Behavior on x {
+                                enabled: progress.showing && panel.preferences.animations
+                                NumberAnimation { duration: 200; easing.type: Easing.InOutSine }
                             }
                         }
                     }

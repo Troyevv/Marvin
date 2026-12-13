@@ -541,25 +541,21 @@ def viewer_window(txn):
     return found[0] if found else None
 
 
-def wait_for_viewer(txn, child, timeout=20):
-    # The old panel stays live through native exposure and the window animation.
-    # The Windows measurements put the first painted frame ~0.2 s after HWND.
+def wait_for_viewer(txn, child, timeout=10):
+    """Keep the old panel until the first visible viewer, without waiting for paint."""
     if os.name != "nt":
-        return True
+        return
     deadline = time.monotonic() + timeout
     try:
         while time.monotonic() < deadline and child.poll() is None:
             hwnd = viewer_window(txn)
             if hwnd:
-                time.sleep(.5)
-                if viewer_window(txn) == hwnd:
-                    startup_trace.mark("update.viewer_visible", hwnd=hwnd)
-                    return True
+                startup_trace.mark("update.viewer_visible", hwnd=hwnd)
+                return
             time.sleep(.08)
     except Exception as error:
         startup_trace.mark("update.viewer_check_failed", error=type(error).__name__)
     startup_trace.mark("update.viewer_unavailable")
-    return False
 
 
 def restore_viewer(txn):

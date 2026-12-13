@@ -173,7 +173,7 @@ class UpdateSchedule(unittest.IsolatedAsyncioTestCase):
         state = dict(nonce="a"*32)
         with (patch.object(service.tx, "prepare", return_value=(root, state)),
               patch.object(service.tx, "begin") as begin,
-              patch.object(service.tx, "wait_for_viewer", return_value=True) as visible):
+              patch.object(service.tx, "wait_for_viewer", return_value=None) as visible):
             await updater.stage(release, False)
             self.assertEqual(updater.view["phase"], "ready")
             updater.action("later", "")
