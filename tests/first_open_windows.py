@@ -83,6 +83,23 @@ def open_from_notification_area(assistant, windows):
     return False
 
 
+def drive_explorer():
+    # Explorer belongs to the hosted desktop account. Keep the application
+    # and its IPC client under the separate ordinary test account. The only
+    # two signals accepted here mean "click this known tray icon".
+    dest = Path(sys.argv[3])
+    with subprocess.Popen([sys.executable, "ci/ordinary.py", *sys.argv[2:]]) as child:
+        while child.poll() is None:
+            for name in ("marvin", "covas"):
+                request = dest / (name + ".open")
+                if request.exists():
+                    clicked = open_from_notification_area(name, lambda: ())
+                    print("Explorer notification click", name, clicked, flush=True)
+                    request.unlink(missing_ok=True)
+            time.sleep(.05)
+        return child.returncode
+
+
 def record(profile, target, assistant, on_open=None):
     bat = Path(__file__).resolve().parents[1] / "start_dev.bat"
     (profile / "appearance.json").write_text(
@@ -141,7 +158,15 @@ def record(profile, target, assistant, on_open=None):
 
     def open_and_wait():
         for attempt in range(3):
-            open_from_notification_area(assistant, windows)
+            if os.environ.get("MARVIN_CI_TRAY_DRIVER"):
+                signal = target / (assistant + ".open")
+                signal.touch()
+                until = time.monotonic() + 5
+                while signal.exists() and time.monotonic() < until:
+                    time.sleep(.05)
+                assert not signal.exists(), "Desktop driver failed to acknowledge the tray click"
+            else:
+                open_from_notification_area(assistant, windows)
             deadline = time.monotonic() + 1.3
             while time.monotonic() < deadline:
                 if visible():
@@ -213,6 +238,9 @@ if __name__ == "__main__":
         return True
     win32gui.EnumWindows(minimize_console, None)
     app = QCoreApplication([])
+    if sys.argv[1] == "--drive":
+        os.environ["MARVIN_CI_TRAY_DRIVER"] = "1"
+        raise SystemExit(drive_explorer())
     dest = Path(sys.argv[1])
     dest.mkdir(parents=True, exist_ok=True)
     for assistant in ("marvin", "covas"):

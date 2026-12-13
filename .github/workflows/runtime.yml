@@ -349,7 +349,7 @@ jobs:
         working-directory: 'Marvin исходники'
         env:
           QT_QPA_PLATFORM: windows
-        run: uv run --no-sync --with pillow --with pywinauto --with imageio-ffmpeg python ci/ordinary.py tests/briefing_windows.py "${{ runner.temp }}/briefings"
+        run: uv run --no-sync --with pillow --with pywinauto --with imageio-ffmpeg python tests/first_open_windows.py --drive tests/briefing_windows.py "${{ runner.temp }}/briefings"
       - name: Publish Daily Briefing videos
         if: always() && contains(fromJSON(needs.scope.outputs.plan).visuals, 'dot') && runner.os == 'Windows' && matrix.client == '0.0.13'
         uses: actions/upload-artifact@v4
@@ -443,7 +443,7 @@ jobs:
           path: ${{ runner.temp }}/onboarding/**/*.png
           if-no-files-found: error
       - name: Record first opening from the Windows notification area
-        run: uv run --no-sync --with pillow --with pywinauto --with imageio-ffmpeg python ci/ordinary.py tests/first_open_windows.py "$env:RUNNER_TEMP/desktop/first-open"
+        run: uv run --no-sync --with pillow --with pywinauto --with imageio-ffmpeg python tests/first_open_windows.py --drive tests/first_open_windows.py "$env:RUNNER_TEMP/desktop/first-open"
       - name: Measure the shared Dot on the native Windows scene graph
         env:
           QT_SCALE_FACTOR: '1'

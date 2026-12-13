@@ -51,7 +51,7 @@ def ordinary_analysis_case(test_id):
         "test_snapshot_visibility", "test_snapshot_visibility_windows", "test_file_analytics_migration", "test_volume_history",
         "test_file_analysis_security", "test_bootstrap", "test_dev_profiles", "test_r18_integration",
         "test_tunnel_client", "test_profile_relaunch", "test_pr_testing", "test_system_lifecycle",
-        "test_native_approval", "test_policy_crash", "test_dot_runtime", "test_pr_launch", "test_probe", "test_dot",
+        "test_native_approval", "test_policy_crash", "test_dot_runtime", "test_pr_launch", "test_pr_preparation", "test_proactive", "test_probe", "test_dot",
     }
 
 
