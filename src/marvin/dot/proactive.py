@@ -22,7 +22,8 @@ from .contracts import Contract
 from .events import EventSubscription
 from .service import get, put
 
-NAME = "marvin.context.significant_event"
+from marvin.core.event_schema import Category, EnvelopeData, SIGNIFICANT as DEFINITION, SIGNIFICANT_NAME as NAME
+
 CONNECTION_PROMPT = (
     "Проверь существующую событийную задачу Dot для marvin.context.significant_event. "
     "Запроси регистрацию через events/subscribe в этой задаче без создания дубля. "
@@ -30,36 +31,9 @@ CONNECTION_PROMPT = (
     "По событию исследуй его в пределах разрешений и сообщи полезный результат через Rich Response. "
     "Используй триггер без расписания. Для подключения не запускай Codex или операции."
 )
-Category = Literal[
-    "development", "games", "system", "news", "everyday", "calendar", "tasks"
-]
+
 Effort = Literal["low", "medium", "high", "xhigh"]
 PRIORITIES = ("normal", "important", "critical")
-
-
-class EnvelopeData(Correlation):
-    schema_version: Literal[1]
-    provider: str
-    kind: str
-    category: Category
-    priority: Literal["normal", "important", "critical"]
-    transition: Literal["point", "entered", "updated", "cleared"]
-    observed_at: datetime
-    expires_at: datetime
-    deliver_by: datetime
-    reply_by: datetime
-
-
-DEFINITION = {
-    "name": NAME,
-    "description": "A permitted observation deserves consideration. Inspect it with "
-    "dot_investigate_event. If useful, return a Rich Response with marvin_show_message and initiative "
-    "correlation before reply_by. For relevant briefing changes, read dot_get_latest_briefing and call "
-    "dot_update_briefing_for_event with only affected cards and the original observation time. Repeated eventId identifies the same event.",
-    "delivery": ["webhook"],
-    "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
-    "payloadSchema": EnvelopeData.model_json_schema(),
-}
 
 
 class Policy(Contract):

@@ -8,7 +8,8 @@ from secrets import compare_digest
 from jsonschema import Draft202012Validator
 from mcp.types import CallToolResult
 
-from marvin.core.link import Frame, LIMIT, PATH, STATUS, proof, revision
+from marvin.core.event_schema import registration_attempt
+from marvin.core.link import canonical, Frame, LIMIT, PATH, STATUS, proof, revision
 from marvin.core.metadata import LINK_HOST
 
 
@@ -23,6 +24,8 @@ class Link:
         self.digest = hashlib.sha256(invitation.link_token.encode()).hexdigest()
         self.instance, self.session, self.sequence = instance, None, 0
         self.revision = None
+        self.requests = getattr(gateway, "requests", None)
+        self.binding = hashlib.sha256((self.server + self.device + self.digest).encode()).hexdigest()
 
     async def exchange(self, action, **data):
         frame = Frame(server=self.server, device=self.device, instance=self.instance,
@@ -56,7 +59,7 @@ class Link:
         items = []
         for tool in await self.gateway.list_tools():
             grant = self.gateway.grants[tool.name]
-            if grant.startswith("dot_"):
+            if grant.startswith("dot_") and (not self.requests or self.requests.isolated):
                 continue
             try:
                 self.gateway.probe.check(grant)
@@ -70,12 +73,23 @@ class Link:
     async def announce(self, action):
         tools = await self.catalogue()
         current = revision(tools, self.session)
-        response = await self.exchange(action, revision=current, tools=tools if current != self.revision else None)
+        events = []
+        if self.requests and not self.requests.isolated and action == "poll":
+            for channel in (self.requests, self.requests.briefings, self.requests.proactive):
+                try:
+                    channel.permission_generation()
+                except ValueError:
+                    continue
+                events.append(channel.name)
+        response = await self.exchange(action, revision=current, tools=tools if current != self.revision else None,
+                                       events=events)
         self.revision = current
         return response
 
     async def execute(self, call, allowed, *, probe=False):
         request_id = call["request_id"]
+        if "event_method" in call and not probe:
+            return await self.event(call, allowed)
         name, args = call["name"], call["arguments"]
         tools = await self.catalogue()
         item = next((t for t in tools if t["name"] == name), None)
@@ -83,8 +97,14 @@ class Link:
             return {"request_id": request_id, "error": "permission_denied"}
         if not item or call["revision"] != revision(tools, self.session):
             return {"request_id": request_id, "error": "stale_revision"}
-        if isinstance(args, dict) and any(key in args for key in ("dot_request", "notification", "initiative")):
-            return {"request_id": request_id, "error": "permission_denied"}
+        if isinstance(args, dict):
+            for source in (args, args.get("correlation"), args.get("dot_request"), args.get("initiative")):
+                if isinstance(source, dict) and "device_id" in source:
+                    try:
+                        if canonical(source["device_id"]) != self.device:
+                            raise ValueError
+                    except (ValueError, TypeError, AttributeError):
+                        return {"request_id": request_id, "error": "permission_denied"}
         if not isinstance(args, dict) or not Draft202012Validator(item["schema"]).is_valid(args):
             return {"request_id": request_id, "error": "invalid_argument"}
         value = await self.gateway.call_tool(name, args, request_id=request_id)
@@ -97,6 +117,31 @@ class Link:
             return {"request_id": request_id, "ok": ok}
         reply = value.model_dump(mode="json", by_alias=True, exclude_none=True)
         return {"request_id": request_id, "reply": reply}
+
+    async def event(self, call, allowed):
+        def check():
+            if (not allowed() or not self.requests or self.requests.isolated
+                    or self.requests.transport_paused or self.requests.transport != self.binding
+                    or canonical(self.requests.device) != self.device or self.device != call["device_id"]
+                    or self.revision != call["revision"]):
+                raise ValueError("permission_denied")
+
+        token = registration_attempt.set(call["request_id"][:12])
+        try:
+            check()
+            if call["event_method"] not in ("events/subscribe", "events/unsubscribe"):
+                raise ValueError("invalid_argument")
+            receipt = await self.requests.rpc(call["event_method"], call["params"], check_transport=check)
+            check()
+            return dict(request_id=call["request_id"], receipt=receipt)
+        except (ValueError, OSError, TypeError, KeyError) as error:
+            reason = str(error)
+            if reason not in ("permission_denied", "invalid_argument", "approval_required", "challenge_failed",
+                              "busy", "storage_unavailable", "timeout"):
+                reason = "invalid_argument"
+            return dict(request_id=call["request_id"], error=reason)
+        finally:
+            registration_attempt.reset(token)
 
     async def respond(self, call, allowed):
         worker = asyncio.create_task(self.execute(call, allowed))

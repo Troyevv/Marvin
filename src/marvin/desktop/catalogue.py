@@ -468,6 +468,8 @@ class Catalogue:
                     if not self.connected_mode:
                         await self.switch(True)
                 self.action = ""
+            if self.connected_mode and link.requests:
+                link.requests.server_mode(True, link.binding)
             self.update("connected")
             while child.poll() is None:
                 if self.action == "rename":
@@ -486,6 +488,8 @@ class Catalogue:
                     if not self.action and self.connected_mode:
                         return
         finally:
+            if self.connected_mode and link.requests:
+                link.requests.server_mode(True)
             if child.poll() is None:
                 try:
                     async with asyncio.timeout(1):

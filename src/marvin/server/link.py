@@ -15,7 +15,9 @@ from cryptography.hazmat.primitives.serialization import load_ssh_public_key
 from starlette.datastructures import Headers
 from starlette.responses import Response
 
-from marvin.core.link import Frame, LIMIT, PATH, STATUS, encode, proof, revision
+from marvin.core.event_schema import EVENTS
+from marvin.mcp.dot_events import install_events
+from marvin.core.link import canonical, Frame, LIMIT, PATH, STATUS, encode, proof, revision
 from marvin.core.metadata import LINK_HOST, LINK_PORT
 from marvin.core.models import now
 from marvin.core.storage import audit
@@ -59,6 +61,7 @@ class Session:
     sequence: int = 0
     tools: dict = field(default_factory=dict)
     revision: str = ""
+    events: tuple = ()
     checking: str = ""
     verified: bool = False
     active: bool = False
@@ -70,6 +73,9 @@ class Session:
         return time.monotonic() - self.seen < 15
 
     def catalogue(self, frame):
+        if any(name not in EVENTS for name in frame.events):
+            raise ValueError
+        self.events = tuple(frame.events)
         if frame.tools is not None:
             for item in frame.tools:
                 if (set(item) != {"name", "read", "grant", "schema", "description"}
@@ -88,6 +94,37 @@ class Session:
 
 class Devices:
     methods = addressed.METHODS
+
+    def check_events(self):
+        if self.app.gateway.devices is not self or admin_session.get() is not None:
+            raise ValueError("permission_denied")
+        return self.app.core.registry.check("server_read")
+
+    async def rpc(self, method, params, *, check_transport):
+        check_transport()
+        epoch = self.check_events()
+        if method == "events/list":
+            schema = dict(type="object", required=["device_id"], additionalProperties=False,
+                          properties={"device_id": {"type": "string", "format": "uuid"}})
+            return {"events": [dict(definition, inputSchema=schema) for definition in EVENTS.values()]}
+        args = params.get("arguments")
+        name = params.get("name")
+        if (method not in ("events/subscribe", "events/unsubscribe") or name not in EVENTS
+                or not isinstance(args, dict) or set(args) != {"device_id"} or not isinstance(args["device_id"], str)):
+            raise ValueError("invalid_argument")
+        device = canonical(args["device_id"])
+        live = self.sessions.get(device)
+        if not live or not live.active or not live.fresh() or not self.valid(live.row):
+            raise ValueError("source_unavailable")
+        if name not in live.events:
+            raise ValueError("permission_denied")
+        request_id = uuid4().hex
+        self.store.run(audit, method, device + "/" + request_id)
+        call = dict(event_method=method, request_id=request_id, device_id=device,
+                    revision=live.revision, params=dict(params, arguments={}))
+        result = await self.forward(call, epoch)
+        self.app.core.registry.check("server_read", epoch)
+        return result
 
     def public_tools(self):
         return addressed.visible(self)
@@ -153,9 +190,13 @@ class Devices:
                 result = live.answer.result()
                 if "error" in result:
                     raise ValueError(result["error"])
+                if "event_method" in call:
+                    return result["receipt"]
                 return CallToolResult.model_validate(result["reply"])
         except (OSError, TimeoutError, KeyError):
-            raise ValueError("source_unavailable" if live.tools[call["name"]]["read"] else "needs_review") from None
+            if "event_method" in call or live.tools[call["name"]]["read"]:
+                raise ValueError("source_unavailable") from None
+            raise ValueError("needs_review") from None
         finally:
             live.answer = None
             live.request_id = ""
@@ -284,8 +325,10 @@ async def listener(app, *, port=LINK_PORT, clients=devices):
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         sock.bind(("127.0.0.1", port))
         app.gateway.devices = Devices(app, clients)
+        app.events = install_events(app.app, app.gateway, app.gateway.devices)
         try:
             async with serve(app.gateway.devices, sock):
                 yield sock.getsockname()[1]
         finally:
+            app.events = None
             app.gateway.devices = None
