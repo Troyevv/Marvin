@@ -88,8 +88,17 @@ class FileAnalytics:
         self.changed = asyncio.Event()
         self.stopping = False
         self.completed_callback = None
+        self.last_failure = (None, None)  # Only the last local diagnostic survives tree disposal.
+
         self.jobs.register_handler(KIND, self.execute, inspect=self.inspect,
                                    admit=self.admit, file_analysis=True)
+
+    def _failure(self, identifier, request, stage, code):
+        if request["local"]:
+            # No exception text, path, object ID or file metadata in logs.
+            diagnostic = f"{stage}/{code}"
+            self.last_failure = identifier, diagnostic
+            logging.getLogger(__name__).warning("File analysis failed [%s]", diagnostic)
 
     def start(self):
         self.stopping = False
@@ -356,7 +365,12 @@ class FileAnalytics:
             except BaseException as exc:
                 if native:
                     native.close()
+                reason = getattr(guard, "reason", None)
                 guard.close()
+                if reason:
+                    self._failure(identifier, request, "guard", reason)
+                elif isinstance(exc, OSError):
+                    self._failure(identifier, request, "open", getattr(exc, "winerror", None) or exc.errno or 0)
                 if isinstance(exc, NativeUnavailable):
                     raise ValueError("unsupported") from exc
                 raise
@@ -391,7 +405,11 @@ class FileAnalytics:
                 self.authorize(request, work=True)
                 status = await asyncio.to_thread(self._status, snapshot)
                 visibility = await asyncio.to_thread(snapshot.guard.check)
+                if status["state"] == "failed":
+                    self._failure(identifier, request, "native", status.get("error", 0))
+                    raise ValueError("source_unavailable")
                 if visibility["visibility"] == "unverified" and visibility["reason"] != "namespace_pending":
+                    self._failure(identifier, request, "guard", visibility["reason"])
                     raise ValueError("snapshot_visibility_unavailable")
                 if status["state"] in TERMINAL:
                     if visibility["visibility"] == "unverified":
@@ -416,8 +434,6 @@ class FileAnalytics:
                     await asyncio.wait_for(self.changed.wait(), .25)
             if status["state"] == "cancelled" and not snapshot.stop_reason:
                 raise asyncio.CancelledError()
-            if status["state"] == "failed":
-                raise ValueError("source_unavailable")
             await progress(1)
             receipt = dict(request_id=identifier, snapshot_id=snapshot.identifier,
                            state="resource_limit" if snapshot.stop_reason == "memory_pressure" else status["state"], completed_at=snapshot.completed)
@@ -574,6 +590,8 @@ class FileAnalytics:
                     state = "resource_limit"
                 return dict(schema_version=3, request_id=identifier, snapshot_id=None,
                             state=state,
+                            **({"diagnostic": self.last_failure[1]} if state == "failed" and plan["local"]
+                               and self.last_failure[0] == identifier else {}),
                             reason=self.activity.current() if pending else request["error"] or ("snapshot_expired" if state == "expired" else None), scope_id=plan["selection"],
                             directory=plan["directory"], items=[], summary=None, next_offset=None, revision=0)
         with self.pin(identifier, selection) as (snapshot, plan):

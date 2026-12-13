@@ -484,7 +484,12 @@ class SnapshotVisibility:
                         except FileNotFoundError:
                             continue
                         if stat.S_ISDIR(mode):
-                            # A moved-in subtree may contain an unobserved profile.
+                            # Empty additions cannot contain a profile. Check the
+                            # pinned name, never follow a link or walk a new tree.
+                            with _listing(self.scope, _join(self.directory, relative), self.token) as (folder, _):
+                                with os.scandir(folder) as entries:
+                                    if next(entries, None) is None:
+                                        continue
                             self._revoke("namespace_changed")
                             return
 

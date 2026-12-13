@@ -76,7 +76,7 @@ ColumnLayout {
         : result.state === "expired" || result.error === "snapshot_expired" ? "Результаты этого сеанса уже освобождены. Запустите анализ снова."
         : result.state === "unverified" ? "Доступ или содержимое области изменились. Для безопасного просмотра нужен новый анализ."
         : result.error ? Theme.error(result.error)
-        : result.state === "failed" ? "Не удалось прочитать выбранную область. Проверьте доступ и повторите анализ."
+        : result.state === "failed" ? "Анализ прерван. Код ошибки: " + (result.diagnostic || result.reason || "source_unavailable")
         : result.state === "resource_limit" ? "Не хватило памяти. Выберите папку меньшего размера."
         : result.state === "cancelled" ? "Анализ отменён."
         : "Результаты появятся после проверки выбранной области."
