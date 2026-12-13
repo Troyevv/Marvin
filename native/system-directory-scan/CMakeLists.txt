@@ -22,6 +22,16 @@ add_library(MarvinDirectoryScan SHARED scan.cpp directory.cpp snapshot.cpp snaps
 target_compile_features(MarvinDirectoryScan PRIVATE cxx_std_17)
 target_compile_definitions(MarvinDirectoryScan PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00)
 target_link_libraries(MarvinDirectoryScan PRIVATE advapi32)
+option(MARVIN_SNAPSHOT_PROBE "Build isolated QA reader instead of the runtime DLL" OFF)
+if(MARVIN_SNAPSHOT_PROBE)
+    if(NOT BUILD_TESTING)
+        message(FATAL_ERROR "The historical reader is for tests only")
+    endif()
+    # No production open symbol even if this DLL is accidentally renamed.
+    set_target_properties(MarvinDirectoryScan PROPERTIES OUTPUT_NAME MarvinSnapshotProbe)
+    target_compile_definitions(MarvinDirectoryScan PRIVATE MARVIN_SNAPSHOT_PROBE
+        marvin_snapshot_open=marvin_snapshot_probe_open)
+endif()
 if(MSVC)
     set_property(TARGET MarvinDirectoryScan PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded")
     target_compile_options(MarvinDirectoryScan PRIVATE /guard:cf)

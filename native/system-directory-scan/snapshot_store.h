@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstring>
 #include <limits>
+#include <list>
 #include <memory_resource>
 #include <new>
 #include <string>
@@ -61,7 +62,7 @@ struct Node {
     Index parent{none}, name_length{}, flags{}, category{};
     Index children{none}, next_pending{none}, open_children{}, unknown_allocations{};
     Index error{};
-    bool enumeration_done{}, subtree_done{}, enqueued{};
+    bool enumeration_done{}, subtree_done{}, enqueued{}, allocation_conflict{};
     Rank rank[2]; // sibling ranking and global file/directory ranking
 };
 struct Entry {
@@ -75,7 +76,19 @@ struct Delta { U64 logical{}, allocated{}, files{}, directories{}, unknown{}; Ca
 struct Coverage { U64 policy{}, reparse{}, denied_files{}, denied_directories{}, changed{}, errors{}; };
 struct Filter { std::u16string_view name; U64 min_bytes{}; Index flags{}; };
 
+enum class Reader { current, lifo, blocks };
+
+// One unindexed directory per active cursor. Views point into the same
+// non-moving list element. Only touch this list under the Store owner lock.
+struct PendingBlock {
+    Entry rows[128];
+    char16_t names[4096];
+    Index count{}, units{};
+};
+using Pending = std::pmr::list<PendingBlock>;
+
 class Store {
+    Reader reader_;
     Budget budget_;
     Blocks<Node, 2048> nodes_;
     Blocks<char16_t, 32768> names_;
@@ -109,7 +122,10 @@ class Store {
     bool matches(Index node, const Filter& filter) const;
     void hide_tree(Index node);
 public:
-    Store(Identity root, U64 memory_limit, U64 reserve);
+    Store(Identity root, U64 memory_limit, U64 reserve, Reader reader = Reader::current);
+    Pending pending() { return Pending(&budget_); }
+    void stage(Pending& pending, const Entry& entry);
+    void commit_block(Index parent, Pending& pending);
     const Node& node(Index id) const;
     bool visible(Index id) const;
     Index claim();

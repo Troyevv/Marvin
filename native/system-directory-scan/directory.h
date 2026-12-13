@@ -11,7 +11,7 @@
 namespace marvin_scan {
 using U64 = std::uint64_t;
 using Bytes = std::vector<unsigned char>;
-struct Error { DWORD code; };
+struct Error { DWORD code; bool scope_lost{}; };
 inline void checked(bool ok) { if (!ok) throw Error{GetLastError()}; }
 struct Id { U64 lo{}, hi{}; };
 inline bool operator==(Id a, Id b) { return a.lo == b.lo && a.hi == b.hi; }
@@ -80,5 +80,9 @@ Handle restricted_snapshot_token();
 void enumerate(const Grant&, const Task&, Ancestors&, const Check&, const Reserve&, const Output&);
 // Same production opens, ancestry, ACL and identity gate as enumerate(), without
 // encoding records for a Python consumer. The callback runs while page pins live.
+// QA only. Expected identities run from the selected directory up to the
+// grant root. Nonterminal batches must stay private until the final callback.
+void enumerate_blocks(const Grant&, const Task&, const std::vector<Id>& expected,
+                      const Check&, const EntriesOutput&);
 void enumerate_entries(const Grant&, const Task&, Ancestors&, const Check&, const Reserve&, const EntriesOutput&);
 }

@@ -5,6 +5,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <mutex>
+#include <optional>
 
 namespace marvin_snapshot {
 namespace {
@@ -65,6 +66,7 @@ class Session {
     Handle token_;
     mutable std::mutex mutex_;
     std::condition_variable changed_;
+    const Reader reader_;
     Store store_;
     std::vector<Handle> threads_;
     std::atomic<bool> stop_{false}, pause_{false};
@@ -109,12 +111,12 @@ class Session {
         checked(SetThreadPriority(GetCurrentThread(), desired ? THREAD_MODE_BACKGROUND_BEGIN : THREAD_MODE_BACKGROUND_END) != FALSE);
         background = desired;
     }
-    void observe(Index directory, const std::wstring& relative, DirectoryBatch&& batch) {
+    void observe(Index directory, const std::wstring& relative, DirectoryBatch&& batch, Pending* pending) {
         const auto waiting = Clock::now();
         std::unique_lock lock(mutex_);
         scan_lock_wait_ns_ += elapsed(waiting);
         if (stop_) throw Error{ERROR_CANCELLED};
-        const auto begin = Clock::now();
+        auto begin = Clock::now();
         if (!store_.visible(directory)) {
             add_work(batch.work); bookkeeping_ns_ += elapsed(begin);
             throw Error{ERROR_ACCESS_DENIED}; // A revoked branch may never reappear.
@@ -136,13 +138,28 @@ class Session {
                     ((user_temp && suffix(view, u".tmp")) || (crash && suffix(view, u".dmp")))) {
                     e.category = 7; e.flags |= MARVIN_SNAPSHOT_TEMP_CANDIDATE;
                 }
-                store_.add(directory, e, delta);
+                if (pending) store_.stage(*pending, e);
+                else store_.add(directory, e, delta);
             }
         } catch (...) {
             store_.apply(directory, delta); add_work(batch.work); bookkeeping_ns_ += elapsed(begin);
             throw;
         }
         store_.apply(directory, delta); add_work(batch.work);
+        // Only a verified EOF can make the staged siblings discoverable.
+        // Release the lock between blocks so cancellation and queries progress.
+        while (pending && batch.done && !pending->empty()) {
+            store_.commit_block(directory, *pending);
+            bookkeeping_ns_ += elapsed(begin);
+            changed_.notify_all();
+            lock.unlock();
+            auto wait = Clock::now();
+            lock.lock();
+            scan_lock_wait_ns_ += elapsed(wait);
+            begin = Clock::now();
+            if (stop_) throw Error{ERROR_CANCELLED};
+            if (!store_.visible(directory)) throw Error{ERROR_ACCESS_DENIED};
+        }
         if (first_data_ == MARVIN_SNAPSHOT_UNKNOWN && store_.files()) first_data_ = elapsed(started_);
         if (batch.done) {
             const auto& c = batch.coverage;
@@ -159,6 +176,8 @@ class Session {
             Index directory;
             std::wstring relative;
             Id identity;
+            std::vector<Id> expected;
+            std::optional<Pending> pending;
             {
                 std::unique_lock lock(mutex_);
                 if (pause_ || !store_.queue_depth()) ancestors.clear();
@@ -171,13 +190,22 @@ class Session {
                 ++active_;
                 try {
                     const auto& n = store_.node(directory); identity = {n.identity.low, n.identity.high};
+                    if (reader_ == Reader::blocks) {
+                        for (auto at = directory; at != none; at = store_.node(at).parent) {
+                            const auto id = store_.node(at).identity;
+                            expected.push_back({id.low, id.high});
+                        }
+                        pending.emplace(store_.pending());
+                    }
                     const auto name = store_.relative(directory);
                     relative.reserve(name.size()); for (auto ch : name) relative.push_back(wchar_t(ch));
                 } catch (...) {
+                    pending.reset();
                     --active_; stop_with(MARVIN_SNAPSHOT_RESOURCE_LIMIT, ERROR_NOT_ENOUGH_MEMORY); throw;
                 }
             }
             unsigned failure = 0;
+            bool scope_lost = false;
             try {
                 priority(background);
                 auto check = [&] {
@@ -186,8 +214,12 @@ class Session {
                     priority(background);
                 };
                 auto reserve = [&](const std::function<void()>&) { check(); };
-                auto publish = [&](DirectoryBatch&& batch) { observe(directory, relative, std::move(batch)); };
-                enumerate_entries(grant_, {U64(directory) + 1, relative, identity}, ancestors, check, reserve, publish);
+                auto publish = [&](DirectoryBatch&& batch) {
+                    observe(directory, relative, std::move(batch), pending ? &*pending : nullptr);
+                };
+                Task task{U64(directory) + 1, relative, identity};
+                if (pending) enumerate_blocks(grant_, task, expected, check, publish);
+                else enumerate_entries(grant_, task, ancestors, check, reserve, publish);
             } catch (const MemoryLimit&) {
                 failure = ERROR_NOT_ENOUGH_MEMORY;
             } catch (const std::bad_alloc&) {
@@ -196,6 +228,7 @@ class Session {
                 failure = e.code;
             } catch (const Error& e) {
                 failure = e.code;
+                scope_lost = e.scope_lost;
             } catch (...) {
                 failure = ERROR_GEN_FAILURE;
             }
@@ -208,6 +241,7 @@ class Session {
                 // the last ancestor lease before active_ reaches zero and the
                 // externally observable PAUSED acknowledgement is published.
                 if (pause_ || stop_) ancestors.clear();
+                pending.reset(); // Release unfinished prefixes under the Budget lock.
                 --active_;
                 if (!stop_ && (failure == ERROR_RETRY || failure == ERROR_OPERATION_ABORTED ||
                                (failure == ERROR_CANCELLED && pause_))) store_.requeue(directory);
@@ -225,8 +259,10 @@ class Session {
                     default: ++coverage.errors; break;
                     }
                     store_.finish(directory, coverage, failure);
-                    if (!directory || failure == ERROR_INVALID_DATA || failure == ERROR_ARITHMETIC_OVERFLOW)
+                    if (!directory || scope_lost || failure == ERROR_INVALID_DATA || failure == ERROR_ARITHMETIC_OVERFLOW)
                         stop_with(MARVIN_SNAPSHOT_FAILED, failure);
+                    else if (reader_ == Reader::blocks)
+                        store_.hide(directory, 0); // No unverified directory in the final ranks.
                 }
                 bookkeeping_ns_ += elapsed(begin);
                 settle();
@@ -242,9 +278,9 @@ class Session {
         return 0;
     }
 public:
-    Session(Grant&& grant, Handle&& token, unsigned workers, U64 limit, unsigned mode)
-        : grant_(std::move(grant)), token_(std::move(token)),
-          store_({grant_.root_id.lo, grant_.root_id.hi}, limit, working_reserve(grant_, workers)),
+    Session(Grant&& grant, Handle&& token, unsigned workers, U64 limit, unsigned mode, Reader reader)
+        : grant_(std::move(grant)), token_(std::move(token)), reader_(reader),
+          store_({grant_.root_id.lo, grant_.root_id.hi}, limit, working_reserve(grant_, workers), reader),
           mode_(mode), workers_(workers) {
         { User user(token_.get()); validate(grant_); }
         threads_.reserve(workers);
@@ -272,7 +308,11 @@ public:
         bool cancel_io = false;
         {
             std::lock_guard lock(mutex_);
-            if (terminal()) return ERROR_SUCCESS;
+            if (terminal()) {
+                if (reader_ == Reader::blocks && command == MARVIN_SNAPSHOT_CANCEL && state_ == MARVIN_SNAPSHOT_COMPLETED)
+                    state_ = MARVIN_SNAPSHOT_CANCELLED;
+                return ERROR_SUCCESS;
+            }
             switch (command) {
             case MARVIN_SNAPSHOT_CANCEL:
                 stop_with(MARVIN_SNAPSHOT_CANCELLED, 0); cancel_io = true; break;
@@ -308,6 +348,10 @@ public:
         result->query_ns = query_ns_; result->query_lock_wait_ns = query_lock_wait_ns_;
         return ERROR_SUCCESS;
     }
+    bool readable() const {
+        return reader_ != Reader::blocks || state_ == MARVIN_SNAPSHOT_COMPLETED ||
+               (!stop_ && (state_ == MARVIN_SNAPSHOT_RUNNING || state_ == MARVIN_SNAPSHOT_PAUSED));
+    }
     unsigned query(unsigned kind, U64 parent, U64 revision, U64 offset, unsigned limit,
                    void* buffer, unsigned capacity, unsigned* length, const Filter& filter = {}) {
         return view(kind, parent, revision, offset, limit, buffer, capacity, length, nullptr, 0, filter);
@@ -317,18 +361,24 @@ public:
                   MarvinSnapshotSummary* summary, unsigned size, const Filter& filter = {}) {
         const auto waiting = Clock::now();
         std::unique_lock lock(mutex_); query_lock_wait_ns_ += elapsed(waiting);
+        if (!readable()) return ERROR_CANCELLED;
         const auto began = Clock::now();
         auto result = store_.view(kind, parent, revision, offset, limit, buffer, capacity, length, summary, size, filter);
         query_ns_ += elapsed(began); return result;
     }
     unsigned resolve(std::u16string_view path, U64 expected, U64* id, U64* revision) {
-        std::lock_guard lock(mutex_); return store_.resolve(path, expected, id, revision);
+        std::lock_guard lock(mutex_);
+        if (!readable()) return ERROR_CANCELLED;
+        return store_.resolve(path, expected, id, revision);
     }
     unsigned summary(U64 id, U64 expected, MarvinSnapshotSummary* result, unsigned size) {
-        std::lock_guard lock(mutex_); return store_.summary(id, expected, result, size);
+        std::lock_guard lock(mutex_);
+        if (!readable()) return ERROR_CANCELLED;
+        return store_.summary(id, expected, result, size);
     }
     unsigned hide(U64 id, U64 expected) {
         std::lock_guard lock(mutex_);
+        if (reader_ == Reader::blocks) return ERROR_NOT_SUPPORTED;
         const auto code = store_.hide(id, expected);
         if (!code) { settle(); changed_.notify_all(); }
         return code;
@@ -350,13 +400,20 @@ extern "C" std::uint32_t marvin_snapshot_open(const wchar_t* root, const wchar_t
     return guarded([&]() -> unsigned {
         if (!out) return ERROR_INVALID_PARAMETER;
         *out = nullptr;
+#ifdef MARVIN_SNAPSHOT_PROBE
+        // Test ABI only. Bit 1 selects historical blocks over the LIFO control.
+        const Reader reader = (mode & 2) ? Reader::blocks : Reader::lifo;
+        mode &= ~2u;
+#else
+        constexpr Reader reader = Reader::current;
+#endif
         if (!workers || workers > 8 || count > 256 || (count && !deny) || mode > 1 || limit < 8 * mib || limit > (1ULL << 40))
             return ERROR_INVALID_PARAMETER;
         auto token = marvin_scan::restricted_snapshot_token();
         marvin_scan::Grant grant{bounded(root), bounded(guid, true), volume, {low, high}, {}};
         grant.metadata_read = true;
         for (unsigned i = 0; i < count; ++i) grant.deny.push_back(bounded(deny[i]));
-        auto session = std::make_unique<Session>(std::move(grant), std::move(token), workers, limit, mode);
+        auto session = std::make_unique<Session>(std::move(grant), std::move(token), workers, limit, mode, reader);
         *out = session.release(); return ERROR_SUCCESS;
     });
 }

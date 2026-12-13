@@ -238,6 +238,89 @@ void visibility_during_scan_and_hardlinks() {
     unsigned char buffer[256]; unsigned bytes;
     assert(store.query(1, 0, 0, 0, 10, buffer, sizeof(buffer), &bytes) == 2);
 }
+void directory_transaction() {
+    Store store({1, 0}, 16ULL << 20, 1ULL << 20, Reader::blocks);
+    assert(store.claim() == 0);
+    MarvinSnapshotStatus before{}, after{};
+    store.fill(before);
+    {
+        auto pending = store.pending();
+        for (Index i = 0; i < 400; ++i) {
+            auto text = name(u'x', i);
+            store.stage(pending, {text, {2, i}, 20, 4096});
+        }
+        store.stage(pending, {u"sub", {3, 0}, 0, -1, 0, 0, MARVIN_SNAPSHOT_DIRECTORY});
+        store.fill(after);
+        assert(after.memory_bytes > before.memory_bytes && !after.entries && !after.queue_depth);
+        assert(read(store, MARVIN_SNAPSHOT_CHILDREN, 0).empty());
+        assert(read(store, MARVIN_SNAPSHOT_FILES, 0).empty());
+        U64 id, rev;
+        assert(store.resolve(u"sub", 0, &id, &rev) == 2);
+    } // failed read or pause, no commit
+    store.fill(after);
+    assert(after.memory_bytes == before.memory_bytes && !after.logical_bytes && !after.allocated_unique_bytes);
+    auto pending = store.pending();
+    for (Index i = 0; i < 3; ++i) {
+        auto text = name(u'd', i);
+        store.stage(pending, {text, {3, i}, 0, -1, 0, 0, MARVIN_SNAPSHOT_DIRECTORY});
+    }
+    for (Index i = 0; i < 400; ++i) {
+        auto text = name(u'x', i);
+        store.stage(pending, {text, {2, i}, 20, 4096});
+    }
+    while (!pending.empty()) store.commit_block(0, pending);
+    store.finish(0, {1, 2});
+    assert(store.claim() == 3);
+    store.requeue(3);
+    assert(store.claim() == 3 && store.queue_depth() == 2);
+    store.finish(3, {0, 0, 0, 1}, 5);
+    assert(store.hide(3, 0) == 0);
+    assert(store.claim() == 2 && store.claim() == 1 && store.claim() == none);
+    store.finish(2); store.finish(1);
+    store.fill(after);
+    assert(after.directories_done == 3 && !after.directories_pending && !after.queue_depth);
+    assert(after.policy_excluded == 1 && after.reparse_excluded == 2 && after.inaccessible_directories == 1);
+    assert(after.files == 400 && after.logical_bytes == 8000 && after.allocated_unique_bytes == 400 * 4096);
+    assert(!after.hardlink_names && (store.node(0).flags & MARVIN_SNAPSHOT_PARTIAL));
+    assert(!(store.node(0).flags & MARVIN_SNAPSHOT_COMPLETE));
+    assert(read(store, MARVIN_SNAPSHOT_DIRECTORIES, 0) == std::vector<unsigned>({1, 2}));
+    assert(read(store, MARVIN_SNAPSHOT_FILES, 0, {u"X3", 20}).size() == 111);
+}
+void contradictory_links() {
+    for (bool reverse : {true, false}) {
+        Store store({7, 1}, 8ULL << 20, 1ULL << 20, Reader::blocks);
+        Delta delta;
+        Entry a{u"a", {9, 8}, 100, 0}, b{u"b", {9, 8}, 120, 4096};
+        if (reverse) std::swap(a, b);
+        assert(store.add(0, a, delta) && store.add(0, b, delta));
+        assert(store.add(0, {u"c", {9, 9}, 0, 0}, delta));
+        assert(store.add(0, {u"d", {9, 10}, 9, 8192}, delta));
+        assert(store.add(0, {u"e", {9, 10}, 8, 8192}, delta));
+        store.apply(0, delta); store.finish(0);
+        MarvinSnapshotStatus status{}; store.fill(status);
+        assert(status.files == 5 && status.logical_bytes == 237 && status.hardlink_names == 2);
+        assert(status.changed_entries == 2 && status.allocated_unknown_files == 1);
+        assert(status.allocated_unique_bytes == 8192 && store.node(0).allocated == 20480);
+        assert(store.node(0).flags & MARVIN_SNAPSHOT_PARTIAL);
+        assert(store.hide(0, 0) == 0);
+        store.fill(status);
+        assert(!status.allocated_unknown_files && !status.allocated_unique_bytes);
+    }
+}
+void unfinished_directory_limit() {
+    Store store({1, 2}, 2ULL << 20, 1ULL << 20, Reader::blocks);
+    MarvinSnapshotStatus initial{}, end{};
+    store.fill(initial);
+    bool limited = false;
+    try {
+        auto pending = store.pending();
+        for (Index i = 0; i < 50000; ++i)
+            store.stage(pending, {u"entry", {1, i}, 3, 4096});
+    } catch (const MemoryLimit&) { limited = true; }
+    store.fill(end);
+    assert(limited && !end.entries && end.memory_bytes == initial.memory_bytes);
+    assert(end.memory_peak_bytes <= end.memory_limit_bytes);
+}
 void direct_node_boundaries() {
     Store store({1, 0}, 16ULL << 20, 1ULL << 20);
     unsigned char buffer[512]; unsigned bytes;
@@ -296,6 +379,7 @@ void atomic_bounded_view() {
 }
 }
 int main() {
+    directory_transaction(); contradictory_links(); unfinished_directory_limit();
     topology_and_pagination(); hardlinks_and_replay(); bounded_failure_keeps_accepted_rows(); overflow_has_no_phantom_entry();
     visibility_during_scan_and_hardlinks(); direct_node_boundaries(); atomic_bounded_view();
 }

@@ -89,10 +89,12 @@ struct Part { size_t end; Id id; };
 class Chain {
     const Grant& g;
     const U64 job;
+    const bool historical;
     std::vector<Part> parts;
 public:
     std::wstring path;
-    Chain(const Grant& grant, const Task& task) : g(grant), job(task.job),
+    Chain(const Grant& grant, const Task& task, const std::vector<Id>* expected = nullptr)
+        : g(grant), job(task.job), historical(expected != nullptr),
         path(task.relative == L"." ? grant.root : join(grant.root, task.relative)) {
         if (path.size() > 32000 || !dos_drive(path)) throw Error{ERROR_INVALID_NAME};
         size_t end = 3;
@@ -106,8 +108,18 @@ public:
         }
         if (!(parts.back().id == Id{}) && !(parts.back().id == task.id)) throw Error{ERROR_FILE_INVALID};
         parts.back().id = task.id;
+        if (expected) {
+            if (expected->empty() || expected->size() > parts.size() ||
+                parts[parts.size() - expected->size()].end != g.root.size() ||
+                !(expected->back() == g.root_id) || !(expected->front() == task.id))
+                throw Error{ERROR_INVALID_DATA};
+            for (size_t i = 0; i < expected->size(); ++i) {
+                if ((*expected)[i] == Id{}) throw Error{ERROR_INVALID_DATA};
+                parts[parts.size() - 1 - i].id = (*expected)[i];
+            }
+        }
     }
-    std::vector<std::shared_ptr<Opened>> pin(Ancestors* cache, Work& work) {
+    std::vector<std::shared_ptr<Opened>> pin(Ancestors* cache, Work& work, const Check& check = {}) {
         std::vector<std::shared_ptr<Opened>> result;
         result.reserve(parts.size());
         if (cache) {
@@ -134,6 +146,7 @@ public:
             }
         }
         for (size_t i = 0; i < parts.size(); ++i) {
+            if (check) check();
             auto& part = parts[i];
             auto name = path.substr(0, part.end);
             bool reusable = cache && i + 1 < parts.size() && i < 32;
@@ -150,7 +163,12 @@ public:
             }
             if (!held) {
                 Measure measure{cache ? work.pin : work.acl};
-                held = std::make_shared<Opened>(open_entry(g, name, part.id, true));
+                try {
+                    held = std::make_shared<Opened>(open_entry(g, name, part.id, true));
+                } catch (Error& error) {
+                    if (historical && part.end <= g.root.size()) error.scope_lost = true;
+                    throw;
+                }
                 if (reusable) cache->prefix.push_back({name, held});
             }
             part.id = held->id;
@@ -214,7 +232,7 @@ std::vector<Name> names(const Grant& g, const std::wstring& parent, const unsign
     constexpr size_t prefix = offsetof(FILE_ID_EXTD_DIR_INFO, FileName);
     static_assert(prefix == 88);
     for (size_t at = 0;;) {
-        if (size - at < prefix) throw Error{ERROR_INVALID_DATA};
+        if (size - at < prefix || reinterpret_cast<std::uintptr_t>(raw + at) % 8) throw Error{ERROR_INVALID_DATA};
         const auto* row = reinterpret_cast<const FILE_ID_EXTD_DIR_INFO*>(raw + at);
         DWORD length = row->FileNameLength, next = row->NextEntryOffset;
         if (!length || length > 510 || length % 2 || length > size - at - prefix ||
@@ -225,7 +243,8 @@ std::vector<Name> names(const Grant& g, const std::wstring& parent, const unsign
             // Kernel navigation entries are not excluded user objects.
         } else if (row->FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) {
             if (coverage) ++coverage->reparse;
-        } else if (!allowed_name(name, g.metadata_read) || denied(g, join(parent, name))) {
+        } else if (!allowed_name(name, g.metadata_read) ||
+                   (!g.deny.empty() && denied(g, join(parent, name)))) {
             if (coverage) ++coverage->policy;
         } else {
             Id id{};
@@ -262,6 +281,60 @@ void validate(Grant& g) {
     // Snapshot support follows the ordinary provider's real FileIdInfo and
     // FileIdExtdDirectoryInfo capabilities, never its filesystem label. Their
     // errors remain explicit; an unsupported identity gets no fabricated ID.
+}
+
+void enumerate_blocks(const Grant& g, const Task& task, const std::vector<Id>& expected,
+                      const Check& check, const EntriesOutput& output) {
+    Chain chain(g, task, &expected);
+    DirectoryBatch batch;
+    // Keep the entire chain pinned for this cursor. No cross-task lease
+    // until reuse has been measured independently.
+    auto pins = chain.pin(nullptr, batch.work, check);
+    batch.work.pin = batch.work.acl;
+    batch.work.acl = 0;
+    alignas(FILE_ID_EXTD_DIR_INFO) std::array<unsigned char, 64 * 1024> raw;
+    auto mode = FileIdExtdDirectoryRestartInfo;
+    Coverage coverage{};
+    for (;;) {
+        check();
+        {
+            Measure timer{batch.work.page};
+            // ByHandleEx supplies no byte count. Never parse stale tail data.
+            raw.fill(0);
+            if (!GetFileInformationByHandleEx(pins.back()->handle.get(), mode, raw.data(), DWORD(raw.size()))) {
+                const auto code = GetLastError();
+                if (code == ERROR_NO_MORE_FILES || code == ERROR_HANDLE_EOF) break;
+                throw Error{code};
+            }
+            mode = FileIdExtdDirectoryInfo;
+            check();
+            auto rows = names(g, chain.path, raw.data(), raw.size(), &coverage);
+            batch.entries.reserve(rows.size());
+            for (auto& row : rows) {
+                if (chain.path.size() + (chain.path.back() != L'\\') + row.value.size() > 32000) {
+                    ++coverage.policy;
+                    continue;
+                }
+                if (!row.directory && (row.size < 0 || row.allocated < 0)) throw Error{ERROR_INVALID_DATA};
+                const auto modified = unix_ns(row.modified), created = unix_ns(row.created);
+                const unsigned flags = unsigned(row.directory) | (modified ? 2u : 0u) | (created ? 4u : 0u);
+                // FILE_ID_EXTD_DIR_INFO does not attest link count. Zero
+                // means unknown and must never qualify a cleanup candidate.
+                batch.entries.push_back({std::move(row.value), row.id, row.directory ? 0 : row.size,
+                    row.directory ? -1 : row.allocated, modified.value_or(0), created.value_or(0), flags, 0});
+                if (!row.directory) ++batch.work.page_facts;
+            }
+        }
+        check();
+        output(std::move(batch));
+        batch = {};
+    }
+    check();
+    auto verified = chain.pin(nullptr, batch.work, check);
+    check();
+    batch.done = true;
+    batch.coverage = coverage;
+    output(std::move(batch));
 }
 
 static void enumerate_impl(const Grant& g, const Task& task, Ancestors& cache, const Check& check,

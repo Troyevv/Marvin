@@ -1017,10 +1017,117 @@ def special_allocation_case(parent, evidence):
     return evidence
 
 
+def mit_fixture(root):
+    """New immutable recipe. Generate expectations before opening any scanner."""
+    tree = Recipe(root)
+    for branch in range(8):
+        directory = f"branch-{branch}"
+        tree.directory(directory)
+        tree.file(f"{directory}/anchor.bin", (9 - branch) * 65536 + 31)
+        for i in range(1536):
+            tree.file(f"{directory}/sample-{i:04}.bin", i % 53)
+        for _ in range(12):
+            directory += "/segment"
+            tree.directory(directory)
+        tree.file(f"{directory}/\u0434\u0430\u043d\u043d\u044b\u0435.bin", 5123)
+    tree.link("branch-0/anchor.bin", "branch-7/alias.bin")
+    return tree.truth()
+
+
+def select_probe(backend):
+    """Fresh QA process only. Neither DLL can substitute for the other."""
+    from marvin.system import native_file_snapshot as api
+
+    packaged = api._snapshot_library()
+    require(not hasattr(packaged, "marvin_snapshot_probe_open"), "probe leaked into runtime DLL")
+    probe = ctypes.WinDLL(str(Path(__file__).with_name("MarvinSnapshotProbe.dll")), winmode=0x800)
+    require(not hasattr(probe, "marvin_snapshot_open"), "probe accepts product opens")
+    probe.marvin_snapshot_open = probe.marvin_snapshot_probe_open
+    api._snapshot_library.cache_clear()
+    api._library = lambda: probe
+    api._snapshot_library()
+    if backend == "blocks":
+        start = probe.marvin_snapshot_probe_open
+
+        def open_blocks(*args):
+            return start(*args[:-2], args[-2] | 2, args[-1])
+
+        probe.marvin_snapshot_open = open_blocks
+
+
+def mit_partial(parent):
+    from marvin.system.native_file_snapshot import NativeFileSnapshot
+
+    root = parent / "partial"
+    root.mkdir()
+    (root / "held.bin").write_bytes(bytes(12345))
+    os.link(root / "held.bin", parent / "external.bin")
+    for folder in ("blocked", "policy"):
+        (root / folder).mkdir()
+        (root / folder / "unused.bin").write_bytes(bytes(80))
+    junction = root / "link"
+    subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/J", str(junction), str(root / "policy")],
+                   capture_output=True, check=True)
+    scope, token = owner(root)
+    scope.private_roots.add(root / "policy")
+    try:
+        with denied(root / "blocked", 1), denied(root / "held.bin", 0x100080):
+            access = ordinary_access(root / "held.bin", False, scope.volumes[token])
+            require(access["volume_guid_error"] == 5, "ordinary leaf open unexpectedly succeeded")
+            with NativeFileSnapshot(scope, token) as scan:
+                status = wait_terminal(scan)
+                require(status["state"] == "completed" and status["inaccessible_directories"] == 1
+                        and status["policy_excluded"] == 1 and status["reparse_excluded"] == 1
+                        and status["directories"] == 1 and status["files"] == 1
+                        and status["page_facts"] == 1 and status["live_size_reads"] == 0
+                        and status["logical_bytes"] == 12345 and scan.summary()["partial"],
+                        "historical coverage or exclusion accounting changed")
+                require(scan.query(kind="files", name_contains="HELD", min_bytes=12345)["total"] == 1,
+                        "block-only file observation missing")
+                scan.cancel()
+                try:
+                    scan.query()
+                except OSError as exc:
+                    require(exc.winerror == 1223, "unexpected cancelled read error")
+                else:
+                    raise AssertionError("cancelled snapshot remained queryable")
+    finally:
+        junction.rmdir()
+
+
+def mit_series(parent, trials):
+    root = parent / "mit"
+    truth = mit_fixture(root)
+    oracle = parent / "mit-truth.json"
+    oracle.write_text(json.dumps(truth), encoding="utf-8")
+    variants = ("snapshot", "lifo", "blocks")
+    for backend in variants:
+        execute_child(backend, root, oracle)
+    runs = []
+    for trial in range(trials):
+        for order, backend in enumerate(variants if trial % 2 == 0 else reversed(variants), 1):
+            run = execute_child(backend, root, oracle)
+            run.update(variant=backend, trial=trial + 1, order=order)
+            runs.append(run)
+            emit(dict(mit_trial={key: run[key] for key in (
+                "variant", "trial", "order", "files", "directories", "logical_bytes",
+                "allocated_unique_bytes", "first_useful_seconds", "traversal_seconds", "complete_seconds")}))
+    medians = {backend: {key: statistics.median(run[key] for run in runs if run["variant"] == backend)
+                         for key in ("first_useful_seconds", "traversal_seconds", "complete_seconds")}
+               for backend in variants}
+    emit(dict(mit_warm_medians=medians))
+    return dict(cache="warm", runs=runs, medians=medians)
+
+
 def child(backend, root, truth_path):
     ordinary()
     truth = json.loads(truth_path.read_text(encoding="utf-8"))
+    if backend in ("lifo", "blocks"):
+        select_probe(backend)
     result = reader_reference(root, truth) if backend == "reference" else snapshot_measurement(root, truth)
+    if backend == "blocks":
+        require(result["native"]["page_facts"] == truth["file_count"]
+                and not result["native"]["live_size_reads"], "unexpected per-file size lookup")
     emit(result)
 
 
@@ -1068,10 +1175,11 @@ def paired(root, truth_path, trials):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--worker", choices=("reference", "snapshot"))
+    parser.add_argument("--worker", choices=("reference", "snapshot", "lifo", "blocks"))
     parser.add_argument("--fixture", type=Path)
     parser.add_argument("--truth", type=Path)
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--mit-probe", action="store_true")
     parser.add_argument("--trials", type=int, default=3)
     parser.add_argument("--wide-files", type=int, default=65536)
     args = parser.parse_args()
@@ -1116,6 +1224,11 @@ def main():
             require(bool(local_root), "select the isolated non-NTFS capability fixture")
             report["local_filesystem"] = {}
             local_filesystem_case(Path(local_root), report["local_filesystem"])
+            if args.mit_probe:
+                report["mit"] = mit_series(parent, args.trials)
+                select_probe("blocks")
+                mit_partial(parent)
+                report["mit"]["partial"] = "passed"
             report["passed"] = all(shape["summary"]["passed"] for shape in report["shapes"])
         output.write_text(json.dumps(report, indent=2), encoding="utf-8")
         emit(dict(stage=report["stage"], passed=report["passed"],

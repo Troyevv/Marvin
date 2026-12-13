@@ -6,6 +6,12 @@ $work = Join-Path $env:RUNNER_TEMP ('analysis-tests-' + [guid]::NewGuid().ToStri
 New-Item -ItemType Directory $work | Out-Null
 if ($SnapshotProbe) {
     Copy-Item tests/native_snapshot_windows.py $work
+    $probeBuild = Join-Path $env:RUNNER_TEMP 'mit-probe-build'
+    cmake -S native/system-directory-scan -B $probeBuild -A x64 -DBUILD_TESTING=ON -DMARVIN_SNAPSHOT_PROBE=ON
+    if ($LASTEXITCODE) { throw 'Snapshot probe configuration failed' }
+    cmake --build $probeBuild --config Release --target MarvinDirectoryScan
+    if ($LASTEXITCODE) { throw 'Snapshot probe build failed' }
+    Copy-Item "$probeBuild/Release/MarvinSnapshotProbe.dll" $work
 } else {
     Copy-Item tests/test_system_diagnostics.py, tests/test_system_files.py, tests/test_system_lifecycle.py, tests/test_system_scan_cost.py $work
     Copy-Item tests/test_file_analytics.py, tests/test_native_file_snapshot.py, tests/test_native_directory_scan.py $work
@@ -149,7 +155,7 @@ try {
 `$env:MARVIN_TEST_NTFS_ROOT = '$fixtureRoot'
 `$env:MARVIN_TEST_LOCAL_FS_ROOT = '$localRoot'
 `$env:MARVIN_REQUIRE_STANDARD_DIAGNOSTICS = '1'
-& '$Python' -I '$work/native_snapshot_windows.py' --output '$snapshotResult' *> '$snapshotLog'
+& '$Python' -I '$work/native_snapshot_windows.py' --mit-probe --output '$snapshotResult' *> '$snapshotLog'
 exit `$LASTEXITCODE
 "@ | Set-Content $snapshotScript -Encoding utf8BOM
         try { $snapshotExit = Invoke-StandardProcess $snapshotScript 900000 }

@@ -172,7 +172,7 @@ Index Store::rank_next(Index id, unsigned which) const {
     }
     return parent;
 }
-Store::Store(Identity root, U64 limit, U64 reserve) : budget_(limit, reserve), nodes_(&budget_),
+Store::Store(Identity root, U64 limit, U64 reserve, Reader reader) : reader_(reader), budget_(limit, reserve), nodes_(&budget_),
     names_(&budget_), categories_(&budget_), by_name_(&budget_), by_identity_(&budget_) {
     nodes_.ensure(1);
     categories_.ensure(1); categories_.append({});
@@ -189,7 +189,14 @@ bool Store::visible(Index id) const { return id < nodes_.size() && !(nodes_[id].
 void Store::enqueue(Index id) {
     auto& node = nodes_[id];
     if (node.enqueued || node.enumeration_done || !visible(id)) return;
-    node.next_pending = none; node.enqueued = true;
+    node.enqueued = true;
+    if (reader_ != Reader::current) {
+        node.next_pending = pending_head_;
+        pending_head_ = id;
+        ++status_.queue_depth;
+        return;
+    }
+    node.next_pending = none;
     if (pending_tail_ == none) pending_head_ = id;
     else nodes_[pending_tail_].next_pending = id;
     pending_tail_ = id; ++status_.queue_depth;
@@ -206,6 +213,31 @@ Index Store::claim() {
     return none;
 }
 void Store::requeue(Index id) { enqueue(id); }
+void Store::stage(Pending& pending, const Entry& entry) {
+    if (entry.name.empty() || entry.name.size() > 255) throw StoreError{13};
+    if (pending.empty() || pending.back().count == std::size(pending.back().rows) ||
+        entry.name.size() > std::size(pending.back().names) - pending.back().units)
+        pending.emplace_back();
+    auto& block = pending.back();
+    auto* text = block.names + block.units;
+    std::copy(entry.name.begin(), entry.name.end(), text);
+    auto& row = block.rows[block.count++];
+    row = entry;
+    row.name = {text, entry.name.size()};
+    block.units += Index(entry.name.size());
+}
+void Store::commit_block(Index parent, Pending& pending) {
+    auto& block = pending.front();
+    Delta delta;
+    try {
+        for (Index i = 0; i < block.count; ++i) add(parent, block.rows[i], delta);
+    } catch (...) {
+        apply(parent, delta);
+        throw;
+    }
+    apply(parent, delta);
+    pending.pop_front();
+}
 bool Store::add(Index parent, const Entry& e, Delta& delta) {
     if (e.name.empty() || e.name.size() > 255 || e.logical < 0 || e.allocated < -1 ||
         e.identity == Identity{} || e.category >= MARVIN_SNAPSHOT_CATEGORIES || parent >= nodes_.size()) throw StoreError{13};
@@ -278,15 +310,30 @@ bool Store::add(Index parent, const Entry& e, Delta& delta) {
                 // retained, but a newly observed allowed alias is a fresh size
                 // observation and the sole contributor to unique allocation.
                 nodes_[same].next_pending = 1;
+                nodes_[same].logical = logical;
+                nodes_[same].allocation_conflict = false;
                 nodes_[same].allocated = allocated;
                 nodes_[same].unknown_allocations = n.unknown_allocations;
             }
             status_.allocated_unique_bytes += allocated;
             status_.allocated_unknown_files += n.unknown_allocations;
         } else {
-            ++nodes_[same].next_pending;
+            auto& first = nodes_[same];
+            ++first.next_pending;
             ++status_.hardlink_names;
-            if (nodes_[same].allocated != allocated || nodes_[same].unknown_allocations != n.unknown_allocations) {
+            const bool mismatch = first.allocated != allocated || first.unknown_allocations != n.unknown_allocations;
+            if (reader_ == Reader::blocks && (mismatch || first.logical != logical)) {
+                // Keep per-name observations. Never select the first link's
+                // allocation as truth when another observation disagrees.
+                if (mismatch && !first.allocation_conflict) {
+                    status_.allocated_unique_bytes -= first.allocated;
+                    if (!first.unknown_allocations) ++status_.allocated_unknown_files;
+                    first.allocation_conflict = true;
+                }
+                for (auto at = first.parent; at != none; at = nodes_[at].parent)
+                    nodes_[at].flags = (nodes_[at].flags | MARVIN_SNAPSHOT_PARTIAL) & ~MARVIN_SNAPSHOT_COMPLETE;
+            }
+            if (mismatch || (reader_ == Reader::blocks && first.logical != logical)) {
                 ++status_.changed_entries;
                 for (auto ancestor = parent; ancestor != none; ancestor = nodes_[ancestor].parent) nodes_[ancestor].flags |= MARVIN_SNAPSHOT_PARTIAL;
             }
@@ -324,9 +371,12 @@ void Store::finish(Index id, const Coverage& c, Index error) {
     auto& n = nodes_[id];
     if (n.enumeration_done || !visible(id)) return;
     n.enumeration_done = true; n.error = error; ++status_.directories_done;
-    status_.policy_excluded += c.policy; status_.reparse_excluded += c.reparse;
-    status_.inaccessible_files += c.denied_files; status_.inaccessible_directories += c.denied_directories;
-    status_.changed_entries += c.changed; status_.io_errors += c.errors;
+    status_.policy_excluded = add_checked(status_.policy_excluded, c.policy);
+    status_.reparse_excluded = add_checked(status_.reparse_excluded, c.reparse);
+    status_.inaccessible_files = add_checked(status_.inaccessible_files, c.denied_files);
+    status_.inaccessible_directories = add_checked(status_.inaccessible_directories, c.denied_directories);
+    status_.changed_entries = add_checked(status_.changed_entries, c.changed);
+    status_.io_errors = add_checked(status_.io_errors, c.errors);
     if (error || c.policy || c.reparse || c.denied_files || c.denied_directories || c.changed || c.errors) {
         for (auto ancestor = id; ancestor != none; ancestor = nodes_[ancestor].parent) nodes_[ancestor].flags |= MARVIN_SNAPSHOT_PARTIAL;
     }
@@ -433,6 +483,7 @@ void Store::hide_tree(Index first) {
             const Index primary = find_identity(n.identity); assert(primary != none);
             auto& identity = nodes_[primary]; assert(identity.next_pending);
             if (--identity.next_pending) --status_.hardlink_names;
+            else if (identity.allocation_conflict) --status_.allocated_unknown_files;
             else {
                 status_.allocated_unique_bytes -= identity.allocated;
                 status_.allocated_unknown_files -= identity.unknown_allocations;
