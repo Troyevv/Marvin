@@ -448,7 +448,9 @@ Window {
                 visible: dialog.kind === "plan" || dialog.kind === "capture"
                 enabled: !!dialog.consentKey && panel.presentedDecision === dialog.consentKey
                 variant: "primary"
-                text: dialog.kind === "capture" ? "Разрешить один раз" : "Подтвердить этот план"
+                text: dialog.kind === "capture" ? "Разрешить один раз"
+                      : dialog.plan.action === "windows_command" && dialog.plan.elevation
+                        ? "Запросить UAC" : "Подтвердить этот план"
                 property string pressedId: ""
                 property string pressedDigest: ""
                 onPressed: {

@@ -2,7 +2,7 @@
 
 from typing import Annotated, Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from .config import Model
 from .file_plan import Hash, Identifier
@@ -29,13 +29,19 @@ class CommandPlan(Model, frozen=True):
     expires: int
     reversible: Literal[False] = False
     rollback_of: None = None
-    elevation: Literal[False] = False
-    risk: Literal["user_command"] = "user_command"
+    elevation: bool = False
+    risk: Literal["user_command", "admin_command"] = "user_command"
+
+    @model_validator(mode="after")
+    def match_privilege(self):
+        if self.elevation != (self.risk == "admin_command"):
+            raise ValueError("invalid_argument")
+        return self
 
 
 class CommandSummary(Model, frozen=True):
     status: Literal["exited", "timeout", "cancelled", "permission_denied",
-                    "launch_failed", "termination_unverified", "needs_review"]
+                    "uac_cancelled", "launch_failed", "termination_unverified", "needs_review"]
     exit_code: int | None = None
     stdout_truncated: bool = False
     stderr_truncated: bool = False
