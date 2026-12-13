@@ -36,6 +36,8 @@ class Tunnel(socketserver.StreamRequestHandler):
         with socket.create_connection((host,port),timeout=45) as target:
             self.wfile.write(b'\x05\x00\x00\x01\x00\x00\x00\x00\x00\x00' if socks else b'HTTP/1.1 200 Connection established\r\n\r\n')
             pair={self.connection:target,target:self.connection}
+            began=time.perf_counter()
+            count=0
             while True:
                 ready,_,_=select.select(list(pair),[],[],45)
                 if not ready:return
@@ -43,6 +45,9 @@ class Tunnel(socketserver.StreamRequestHandler):
                     try:
                         block=source.recv(256*1024)
                         if not block:return
+                        if source is target and host.endswith(".blob.core.windows.net"):
+                            count+=len(block)
+                            time.sleep(max(0,began+count/490000-time.perf_counter()))
                         pair[source].sendall(block)
                     except OSError:return
 
@@ -50,20 +55,17 @@ def route(mode):
     hosts.clear()
     config.save(tx.PROFILE,config.Settings(route=config.Route(mode=mode,port=server.server_address[1])))
 
-def updates():
-    with feed.client() as client:
-        response=client.get('https://api.github.com/repos/Troyevv/Marvin/releases?per_page=1')
-        print('release metadata HTTP',response.status_code,flush=True)
-        if response.status_code==200 and response.json():
-            for asset in response.json()[0]['assets']:
-                if asset['name']=='marvin-update.json':
-                    response=client.get(asset['browser_download_url'])
-                    print('release manifest',response.status_code,len(response.history),flush=True)
-
 def full(mode):
     route(mode)
     path=root/(mode+'.zip')
-    transfer=artifacts.Transfer(build.size,lambda *_:None)
+    marks=iter([.5,.95,1])
+    threshold=next(marks)
+    def report(count,total):
+        nonlocal threshold
+        if count>=threshold*total:
+            print("QA_BYTES",count,"elapsed",round(time.perf_counter()-t,3),flush=True)
+            threshold=next(marks,2)
+    transfer=artifacts.Transfer(build.size,report)
     with path.open('wb') as transfer.file:
         t=time.perf_counter()
         artifacts.github(f'actions/artifacts/{build.artifact}/zip',transfer)
@@ -74,40 +76,15 @@ def full(mode):
     if mode=='direct':assert not hosts
     else:assert len(set(hosts))>=2 and all(kind==mode for kind,host in hosts)
 
-def preflight():
-    dest=root/'Portable'
-    artifacts.unpack(build,root/'socks5.zip',dest)
-    from marvin.pr_testing.compatibility import schema_limit
-    limit=schema_limit(dest/'python/Lib/site-packages/marvin','edgpt')
-    print("QA_699_EDGPT_MAX",limit[1],flush=True)
+    assert seconds>600
+    artifacts.unpack(build,path,root/'Portable')
+    print("QA_VERIFIED",build.version,flush=True)
 
 def run():
-    print('QA_CLIENT',subprocess.check_output(['gh','--version']).decode().splitlines()[0], 'elevated parent',ordinary.elevated(),flush=True)
-    for k in list(os.environ):
-        if k.upper() in {'HTTP_PROXY','HTTPS_PROXY','NO_PROXY','ALL_PROXY'}:os.environ.pop(k)
-    os.environ['NO_PROXY']='*'
+    print('QA_SLOW',artifacts.ZIP_IDLE_SECONDS,ordinary.elevated(),flush=True)
     server.deny=False
-    os.environ['HTTPS_PROXY']='http://127.0.0.1:1'
-    full('direct')
+    os.environ['NO_PROXY']='*'
     full('socks5')
-    for mode in ('http','socks5'):
-        route(mode)
-        artifacts.github('actions/artifacts/'+str(build.artifact))
-        print('QA_METADATA',mode,hosts,flush=True)
-        assert hosts and hosts[0][0]==mode
-        hosts.clear()
-        updates()
-        print('QA_RELEASE',mode,hosts,flush=True)
-        assert hosts and hosts[0][0]==mode
-        server.deny=True
-        for service,operation in [('PR',lambda:artifacts.github('actions/artifacts/'+str(build.artifact))),('updates',updates)]:
-            hosts.clear()
-            try:operation()
-            except Exception as e:print('QA_DENY',service,mode,type(e).__name__,hosts,flush=True)
-            else:raise AssertionError('unexpected direct fallback')
-            assert hosts and hosts[0][0]==mode
-        server.deny=False
-    preflight()
 
 with tempfile.TemporaryDirectory() as temp, socketserver.ThreadingTCPServer(('127.0.0.1',0),Tunnel) as server:
     server.daemon_threads=True

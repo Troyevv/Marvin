@@ -5,7 +5,7 @@ permissions:
 jobs:
   route:
     runs-on: windows-2022
-    timeout-minutes: 15
+    timeout-minutes: 20
     permissions:
       contents: read
       actions: read
@@ -23,7 +23,7 @@ jobs:
       - uses: astral-sh/setup-uv@v7
       - run: uv sync --locked --no-install-project --python 3.12
         working-directory: candidate
-      - name: GitHub HTTPS transport · same .699 ZIP through gh and idle limit
+      - name: GitHub HTTPS transport · one .699 ZIP at 490000 B per second over 600 seconds
         working-directory: candidate
         shell: pwsh
         env:
