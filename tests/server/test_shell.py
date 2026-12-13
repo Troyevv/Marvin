@@ -23,7 +23,7 @@ CANCEL = "marvin_server_cancel_operation"
 ORIGIN = "https://owner.test"
 
 
-class ShellTests(unittest.IsolatedAsyncioTestCase):
+class ShellFixture(unittest.IsolatedAsyncioTestCase):
     peer = test_transport.TransportTests.peer
 
     async def asyncSetUp(self):
@@ -42,8 +42,12 @@ class ShellTests(unittest.IsolatedAsyncioTestCase):
         self.browser = await self.enterAsyncContext(httpx.AsyncClient(
             transport=httpx.ASGITransport(app=self.owner), base_url=ORIGIN, headers={"Origin": ORIGIN}))
         self.assertEqual((await self.browser.post(ADMIN, data={"secret": "test"})).status_code, 303)
-        path = str(directory / "test.sock")
-        self.enterContext(patch.object(shell, "SOCKET", path))
+        self.worker(directory / "test.sock", shell_worker, "SOCKET")
+
+    def worker(self, filename, module, endpoint):
+        directory = filename.parent
+        path = str(filename)
+        self.enterContext(patch.object(shell, endpoint, path))
         self.enterContext(patch.object(shell, "group_events", return_value=directory / "missing"))
         listener = self.enterContext(socket.socket(socket.AF_UNIX))
         listener.bind(path)
@@ -55,7 +59,7 @@ class ShellTests(unittest.IsolatedAsyncioTestCase):
                 conn, _ = await asyncio.get_running_loop().sock_accept(listener)
                 with conn:
                     try:
-                        await asyncio.to_thread(shell_worker.serve, conn, "/test")
+                        await asyncio.to_thread(module.serve, conn, "/test")
                     except OSError:
                         pass
 
@@ -101,6 +105,8 @@ class ShellTests(unittest.IsolatedAsyncioTestCase):
                     return item
                 await asyncio.sleep(0.02)
 
+
+class ShellTests(ShellFixture):
     async def test_route_browser_and_session_lifecycle(self):
         async with self.clients():
             self.assertFalse((await self.admin.list_tools()).tools)

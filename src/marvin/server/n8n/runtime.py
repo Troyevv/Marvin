@@ -27,6 +27,7 @@ class Browser(Model):
     bind: str
     origin: str
     n8n_origin: str | None = None
+    review_origin: str | None = None
 
 
 class Settings(Model):
@@ -75,6 +76,12 @@ async def listener(reg, settings, read_token, propose_token):
 async def browser_listener(api, settings, directory, shell=None):
     if api and not settings.n8n_origin:
         raise ValueError("invalid_argument")
+    if settings.review_origin:
+        review = origin(settings.review_origin)
+        if not shell or review.hostname in {origin(settings.origin).hostname,
+                                            origin(settings.n8n_origin).hostname if settings.n8n_origin else None}:
+            raise ValueError("invalid_argument")
+        shell.review_origin = settings.review_origin
     app = Owner(api, settings.origin, settings.n8n_origin, read_file(directory / "owner-verifier"), shell)
     key = directory / "owner.key"
     read_file(key)
