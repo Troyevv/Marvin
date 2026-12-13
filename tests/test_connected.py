@@ -77,6 +77,9 @@ class Connected(unittest.IsolatedAsyncioTestCase):
     async def test_disposable_switch_requires_real_read_and_retains_rights(self):
         (self.path / ".pr-testing").touch()
         client = self.manager.catalogue = Catalogue(self.path)
+        with patch("marvin.desktop.catalogue.protect_key", side_effect=AssertionError):
+            client.bind(self.store, self.gateway, self.manager.switch_mode)
+        self.assertNotEqual(client.device_id, profile_device(self.store))
         invite = self.pair(client)
         self.manager.settings = self.manager.settings.model_copy(update={"connect_at_start": True})
         ticket = self.access.require("read")
