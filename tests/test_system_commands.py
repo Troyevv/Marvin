@@ -195,6 +195,28 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(launch.call_args.args[2], "ordinary")
             direct.assert_not_called()
 
+    async def test_elevated_parent_cannot_retry_ordinary_denial_as_admin(self):
+        # #175: the linked worker can refuse its token even when both grants exist.
+        self.access.set_grant("system_command_admin", True)
+        op = await self.prepare()
+        oid = op.plan.operation_id
+        self.ops.decide(oid, op.digest, True)
+        task = self.ops.get(oid).task_id
+        with patch.object(command_uac, "_admin", return_value=True), patch.object(
+            command_uac, "_exchange", return_value=CommandOutput(status="permission_denied"),
+        ) as worker, patch.object(command_windows, "run") as direct:
+            self.ops.execute(task)
+            repeated = await self.prepare()
+            self.assertEqual((repeated.plan.operation_id, repeated.task_id), (oid, task))
+            self.ops.execute(task)
+            worker.assert_called_once()
+            self.assertEqual(worker.call_args.args[2], "ordinary")
+            direct.assert_not_called()
+        result = self.system.commands.read(oid)
+        self.assertEqual((result.state, result.error), ("cancelled", "permission_denied"))
+        self.assertIsNone(result.summary.exit_code)
+        self.assertFalse(repeated.plan.elevation)
+
     async def test_grants_validation_and_recovery(self):
         for grant in GRANTS:
             self.access.set_grant(grant, False)
