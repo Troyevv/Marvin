@@ -18,10 +18,12 @@ recorder_lib = Path(__file__).resolve().with_name("recorder_lib")
 if recorder_lib.is_dir():
     sys.path.insert(0, str(recorder_lib))
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import imageio_ffmpeg
 import psutil
 import pywintypes
 import win32process
+from desktop_cursor import position as position_cursor
 from PIL import ImageGrab
 import win32api
 import win32con as wc
@@ -46,7 +48,7 @@ def until(predicate, seconds=10):
 
 
 def click(point):
-    win32api.SetCursorPos(point)
+    position_cursor(point)
     win32api.mouse_event(wc.MOUSEEVENTF_LEFTDOWN, 0, 0)
     win32api.mouse_event(wc.MOUSEEVENTF_LEFTUP, 0, 0)
 
@@ -381,7 +383,7 @@ def record(profile, output, assistant, peer_hwnd):
         click(button(1))
         until(lambda: win32gui.GetWindowRect(hwnd) == original)
         info["restored_rect"] = original
-        win32api.SetCursorPos((original[0] + 20, original[1] + 100))
+        position_cursor((original[0] + 20, original[1] + 100))
         time.sleep(.8)
         # Explorer reuses a cloaked XAML host. Inspect the UI that actually
         # occupies a point inside the flyout rather than enumerating new HWNDs.
@@ -407,16 +409,16 @@ def record(profile, output, assistant, peer_hwnd):
                 "shellexperiencehostbridge.exe"} else {}
         # Only a stable observation of a non-shell window confirms the popup is absent.
         until(lambda: shell_at(layout_point) == {})
-        win32api.SetCursorPos(maximize)
+        position_cursor(maximize)
         info["hover_layout"] = until(lambda: shell_at(layout_point))
         time.sleep(1.1)
-        win32api.SetCursorPos((original[0] + 25, original[1] + 90))
+        position_cursor((original[0] + 25, original[1] + 90))
         click((original[0] + 150, original[1] + 25))
         until(lambda: shell_at(layout_point) == {})
         chord(wc.VK_LWIN, ord("Z"))
         info["keyboard_layout"] = until(lambda: shell_at(layout_point))
         time.sleep(1.1)
-        win32api.SetCursorPos(layout_point)
+        position_cursor(layout_point)
         info["shell_at_selection"] = until(lambda: shell_at(layout_point))
         click(layout_point)
         until(lambda: win32gui.GetWindowRect(hwnd) != original)

@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from desktop_cursor import position as position_cursor
 from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
@@ -433,7 +434,7 @@ def exercise(root, profile_name, mode, output):
                     left, top, right, bottom = gui.GetWindowRect(foreground)
                     point = ((left + right) // 2, (top + bottom) // 2)
                     assert fixture_contains(foreground, point)
-                    win32api.SetCursorPos(point)
+                    position_cursor(point)
                     traffic = PointerLoad()
                 processes = {"runtime": psutil.Process(runtime_pid), "ui": psutil.Process(panel_pid)}
                 logical_cpus = psutil.cpu_count(logical=True) or 1
@@ -499,13 +500,13 @@ def exercise(root, profile_name, mode, output):
 
             def passive_input(point, *, wheel=False, finish=None):
                 assert gui.GetForegroundWindow() == hwnd and fixture_contains(hwnd, point)
-                win32api.SetCursorPos(point)
+                position_cursor(point)
                 left_button(True)
                 time.sleep(.05)
                 assert win32api.GetAsyncKeyState(win32con.VK_LBUTTON) & 0x8000, "Passive HUD consumed game mouse-down"
                 if finish:
                     assert fixture_contains(hwnd, finish)
-                    win32api.SetCursorPos(finish)
+                    position_cursor(finish)
                 left_button(False)
                 expected.extend(("down", "up"))
                 until(lambda: events(marker) == expected, 3)
@@ -630,7 +631,7 @@ def exercise(root, profile_name, mode, output):
             # A game-owned mouse gesture completes in the game before the
             # pending hotkey can transfer focus to Command.
             assert not named(" · HUD")
-            win32api.SetCursorPos((x, y))
+            position_cursor((x, y))
             left_button(True)
             expected.append("down")
             until(lambda: events(marker) == expected, 3)
@@ -649,7 +650,7 @@ def exercise(root, profile_name, mode, output):
             # down after closure is a new game gesture, not globally swallowed.
             command = open_command()
             cb = gui.GetWindowRect(command)
-            win32api.SetCursorPos((cb[2] - round(65 * dpi), cb[1] + round(40 * dpi)))
+            position_cursor((cb[2] - round(65 * dpi), cb[1] + round(40 * dpi)))
             left_button(True)
             time.sleep(.05)
             assert gui.GetForegroundWindow() == command
@@ -660,7 +661,7 @@ def exercise(root, profile_name, mode, output):
             for close_kind in ("escape", "hotkey"):
                 command = open_command()
                 cb = gui.GetWindowRect(command)
-                win32api.SetCursorPos((cb[0] + round(80 * dpi), cb[1] + round(180 * dpi)))
+                position_cursor((cb[0] + round(80 * dpi), cb[1] + round(180 * dpi)))
                 left_button(True)
                 time.sleep(.08)
                 assert win32api.GetAsyncKeyState(win32con.VK_LBUTTON) & 0x8000
@@ -726,7 +727,7 @@ def exercise(root, profile_name, mode, output):
             append_game(plan)
             window = until(notice, 3)
             trace("fresh_route_before_module_disable")
-            win32api.SetCursorPos((x, y))
+            position_cursor((x, y))
             left_button(True)
             expected.append("down")
             until(lambda: events(marker) == expected, 3)
@@ -856,6 +857,11 @@ def exercise(root, profile_name, mode, output):
 if __name__ == "__main__":
     if sys.argv[1] == "runtime":
         observed_runtime()
+    elif sys.argv[1] == "exercise":
+        dest = Path(sys.argv[2])
+        for name, mode in [("marvin", "windowed"), ("covas", "borderless")]:
+            with tempfile.TemporaryDirectory() as tmp:
+                exercise(Path(tmp), name, mode, dest)
     elif sys.argv[1] == "target":
         target(sys.argv[2], Path(sys.argv[3]), sys.argv[4] if len(sys.argv) > 4 else "game")
     else:
@@ -864,6 +870,6 @@ if __name__ == "__main__":
         for name in ("marvin", "covas"):
             subprocess.run([sys.executable, str(Path(__file__).with_name("covas_hotkey_windows.py")),
                             name, str(dest.resolve())], check=True, timeout=90)
-        for name, mode in [("marvin", "windowed"), ("covas", "borderless")]:
-            with tempfile.TemporaryDirectory() as tmp:
-                exercise(Path(tmp), name, mode, dest)
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ci"))
+        from ordinary import run
+        sys.exit(run([__file__, "exercise", str(dest.resolve())], dest))

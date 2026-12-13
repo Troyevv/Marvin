@@ -11,10 +11,7 @@ $account = New-LocalUser -Name $user -Password $password
 try {
     if ($Split) { Add-LocalGroupMember -SID S-1-5-32-544 -Member $account }
     $sid = '*' + $account.SID.Value
-    if ($Arguments -match '(external_overlay_windows|windows_frame_evidence|cockpit_windows|first_open_windows|briefing_windows)\.py') {
-        & $Python "$PSScriptRoot/desktop_input.py" $account.SID.Value
-        if ($LASTEXITCODE) { throw 'Unable to configure the disposable input driver' }
-    }
+    $Environment = $Environment.Clone()
     $runtime = & $Python -X utf8 -c 'import sys;print(sys.base_prefix)'
     if ($LASTEXITCODE) { throw 'Cannot locate the selected Python runtime' }
     $checkout = (Get-Location).Path

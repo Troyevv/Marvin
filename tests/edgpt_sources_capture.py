@@ -107,7 +107,7 @@ def states(root):
                 continue
             c = next(m["collector"] for m in data["modules"] if m["name"] == "edgpt")
             progress = {key: c.get(key) for key in ("total", "done", "complete", "records", "damaged")}
-            if c.get("total") == 48 and 22 <= c["done"] < 45 and not c["complete"]:
+            if c.get("total") == 48 and 22 <= c["done"] < 45 and c["damaged"] == 1 and c["activity"] and not c["complete"]:
                 captured.setdefault("import", data)
             if c.get("complete") and c["records"] == 48 * 601 and appended is None:
                 with max(folder.glob("*.log")).open("a", encoding="utf-8") as out:

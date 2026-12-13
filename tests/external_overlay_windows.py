@@ -15,6 +15,7 @@ import sys
 import tempfile
 import threading
 import time
+from desktop_cursor import position as position_cursor
 
 import httpx
 import win32api
@@ -183,7 +184,7 @@ def exercise(profile, out, name, *, smoke=False):
                 if win32gui.GetClassName(hwnd) in ("CASCADIA_HOSTING_WINDOW_CLASS", "ConsoleWindowClass"):
                     win32gui.ShowWindow(hwnd, win32con.SW_MINIMIZE)
             win32gui.EnumWindows(hide_console, None)
-            win32api.SetCursorPos((3, 3))
+            position_cursor((3, 3))
             camera.thread.start()
             camera.phase = "ready"
             call(TOOLS[2], message_id="ready", title="Готовый ответ", source="Внешний MCP-клиент",
