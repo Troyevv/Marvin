@@ -140,6 +140,33 @@ class Devices(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(response.structuredContent["device_id"], args["device_id"])
                 self.assertEqual(response.content[-1], reply.content[0])
 
+    async def test_between_polls_waits_only_for_same_session_and_revision(self):
+        import asyncio
+
+        tools = [dict(name=STATUS, read=True, grant="read", schema={}, description="Read")]
+        args, session = await self.attach(0, tools)
+        rev = args["expected_revision"]
+        # The idle poll has returned. Desktop is still connected, between HTTP requests.
+        self.assertNotIn("call", (await self.post(0, "poll", session, 3, revision=rev)).json())
+        task = asyncio.create_task(self.route("call_device_tool", **args))
+        await asyncio.sleep(.08)
+        self.assertFalse(task.done())
+        call = (await self.post(0, "poll", session, 4, revision=rev)).json()["call"]
+        reply = dict(request_id=call["request_id"], reply={"isError": False, "content": []})
+        self.assertEqual((await self.post(0, "reply", session, 5, result=reply)).status_code, 200)
+        self.assertFalse((await task).isError)
+        task = asyncio.create_task(self.route("call_device_tool", **args))
+        await asyncio.sleep(.08)
+        tools[0]["description"] = "New"
+        updated = await self.post(0, "poll", session, 6, revision=revision(tools, session), tools=tools)
+        self.assertNotIn("call", updated.json())
+        self.assertEqual((await task).structuredContent["code"], "stale_revision")
+        task = asyncio.create_task(self.route("call_device_tool", **dict(args, expected_revision=revision(tools, session))))
+        await asyncio.sleep(.08)
+        await self.post(0, "close", session, 7)
+        await self.post(0)
+        self.assertEqual((await task).structuredContent["code"], "source_unavailable")
+
     async def test_disconnect_after_delivery_needs_review_and_never_resends(self):
         import asyncio
 
