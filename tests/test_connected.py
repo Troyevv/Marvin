@@ -135,3 +135,24 @@ class Connected(unittest.IsolatedAsyncioTestCase):
                 lambda _: httpx.Response(200, stream=httpx.ByteStream(b"{}")))) as http:
             with self.assertRaises(Mismatch):
                 await Link(http, invite, client.key, client.instance, self.gateway).exchange("open")
+
+    async def test_dispatch_checks_schema_device_revision_and_permission_on_target(self):
+        from marvin.core.link import revision
+
+        invite = self.pair(self.manager.catalogue)
+        link = Link(None, invite, self.manager.catalogue.key, str(uuid4()), self.gateway)
+        link.session = str(uuid4())
+        call = dict(name=STATUS, arguments={}, device_id=link.device, request_id=uuid4().hex,
+                    revision=revision(await link.catalogue(), link.session))
+        async def run(**changes):
+            return await link.execute(call | changes, lambda: True)
+        reply = await run()
+        self.assertEqual(reply["reply"]["structuredContent"]["request_id"], call["request_id"])
+        self.assertEqual((await run(device_id=str(uuid4())))["error"], "permission_denied")
+        self.assertEqual((await run(arguments={"unknown": True}))["error"], "invalid_argument")
+        self.assertEqual((await run(revision="1"*64))["error"], "stale_revision")
+        self.access.set_grant("read", False)
+        self.assertEqual((await run())["error"], "stale_revision")
+        self.access.set_grant("read", True)
+        link.session = str(uuid4())
+        self.assertEqual((await run())["error"], "stale_revision")
