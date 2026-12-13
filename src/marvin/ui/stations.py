@@ -266,6 +266,10 @@ class StationPanel(QObject):
             self.expedition = dict(phase="unavailable")
             self.expeditionChanged.emit()
             return
+        # JS Number crosses QVariantMap as double for goals above int32.
+        goal = fields.get("goal_cr")
+        if type(goal) is float and goal.is_integer():
+            fields = dict(fields, goal_cr=int(goal))
         self.expedition = dict(self.expedition, phase="loading")
         self.expeditionChanged.emit()
 

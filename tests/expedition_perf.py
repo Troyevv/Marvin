@@ -1,5 +1,6 @@
 """Synthetic journal read benchmark. Run with PYTHONPATH=src:tests."""
 import json
+import sys
 from statistics import median
 import time
 
@@ -38,6 +39,58 @@ def main():
         f.doCleanups()
 
 
+def qt_journal(f, run):
+    """QML + synchronous handler, no socket or synthetic waits in the timed path."""
+    from covas_visual import (FlightFixture, QApplication, QQmlApplicationEngine, QUrl,
+                              QTest, Qt, item, Path, QEvent, QCoreApplication)
+    app = QApplication.instance() or QApplication([])
+    panel = FlightFixture("covas")
+    panel.view = f.initial["flight"]
+    panel.ui["section"] = "research"
+    engine = QQmlApplicationEngine()
+    engine.rootContext().setContextProperty("panel", panel)
+    engine.load(QUrl.fromLocalFile(str(Path(__file__).resolve().parents[1] /
+                                      "src/marvin/ui/qml/FlightCommand.qml")))
+    command, = engine.rootObjects()
+
+    def journal(action, fields):
+        assert action == "expedition"
+        page, _ = run(**fields)
+        panel.stations.trip = dict(page, phase="done")
+        panel.stations.expeditionChanged.emit()
+
+    from types import SimpleNamespace
+    panel.stations.bridge = SimpleNamespace(journal=journal)
+    command.setProperty("availableWidth", 1651)
+    command.setProperty("availableHeight", 886)
+    command.show()
+    QTest.qWait(200)
+
+    def measure(name):
+        button = item(command, name)
+        assert button.isVisible() and button.isEnabled(), name
+        pt = button.mapToScene(button.boundingRect().center()).toPoint()
+        start = time.perf_counter()
+        QTest.mouseClick(command, Qt.LeftButton, Qt.NoModifier, pt)
+        app.processEvents()
+        app.processEvents()
+        assert not command.grabWindow().isNull()
+        return round((time.perf_counter()-start)*1000, 2)
+
+    print("Qt open", measure("expeditionTab"), flush=True)
+    assert panel.stations.trip["systems"] == 1000
+    for label, buttons in (("stop", ("tripStop1", "tripStop3")),
+                           ("tab", ("tripSamples", "tripBack")),
+                           ("page", ("tripNext", "tripPrev"))):
+        if label == "page":
+            measure("tripSamples")
+        values = [measure(name) for name in buttons * 5]
+        print("Qt", label, median(values), max(values), flush=True)
+    assert panel.stations.trip["offset"] == 0
+    engine.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+
+
 def long_journal():
     """Exercise the actual local panel handler, including scope checks and serialization."""
     from test_game_projections import journal
@@ -71,6 +124,9 @@ def long_journal():
             page = search.expedition(ipc("expedition", pilot=pilot, **fields))
             json.dumps(page)
             return page, (time.perf_counter() - start) * 1000
+
+        if "--qt" in sys.argv:
+            return qt_journal(f, run)
 
         from marvin.edgpt.game import GameData
         cold = []

@@ -22,6 +22,14 @@ Item {
     readonly property bool local:!!stop.address && stop.address===research.system_address
     readonly property bool resume:!!sample.species && sample.address===stop.address && local &&
         !archived && (research.bodies||[]).some(b=>b.body_id===sample.body_id)
+    property double nowMs:Date.now()
+    Timer {
+        running:root.visible && !!root.trip.id && !root.archived
+        interval:1000;repeat:true;triggeredOnStart:true
+        onTriggered:root.nowMs=Date.now()
+    }
+    readonly property int elapsed:!trip.id?0:archived?trip.duration_s:
+        Math.max(0,Math.floor((nowMs-Date.parse(trip.started))/1000))
     property bool ready:false
     property bool dirty:false
     property string dialog:""
@@ -33,7 +41,7 @@ Item {
     readonly property var tabs:({archive:"АРХИВ ЭКСПЕДИЦИЙ",samples:"БИОДАННЫЕ НА БОРТУ · ВЕСЬ ПРОФИЛЬ",
         sales:"ПРОДАЖИ",events:"ХРОНОЛОГИЯ ОСТАНОВКИ",bodies:"ТЕЛА И НАХОДКИ"})
     readonly property var labels:({Location:"Местоположение",FSDJump:"Гиперпрыжок",CarrierJump:"Переход авианосца",
-        Docked:"Стыковка",Touchdown:"Посадка",FSSDiscoveryScan:"Обзор FSS",FSSAllBodiesFound:"FSS завершён",
+        Docked:"Стыковка",Touchdown:"Посадка",Scan:"Обследовано тело",FSSDiscoveryScan:"Обзор FSS",FSSAllBodiesFound:"FSS завершён",
         SAASignalsFound:"Сигналы DSS",SAAScanComplete:"Картографирование",FSSBodySignals:"Сигналы FSS",
         LeaveBody:"Отлёт от тела",Died:"Гибель · проверить остаток",SellOrganicData:"Проданы биоданные",
         Log:"Первая проба",Sample:"Взята проба",Analyse:"Анализ завершён"})
@@ -137,7 +145,7 @@ Item {
                         Layout.fillWidth:true;spacing:2
                         Caption {visible:!root.small;text:root.archived?"ЗАВЕРШЕНА":root.trip.id?"АКТИВНАЯ ЭКСПЕДИЦИЯ":"ОБЗОР ПРОФИЛЯ"}
                         Line {objectName:"tripName";text:root.trip.name||"Последние наблюдения";strong:true;size:root.small?19:26}
-                        Line {text:root.trip.id?root.duration(root.trip.duration_s)+" в пути · "+root.duration(root.trip.play_s)+" в игре":"Начните экспедицию для учёта дохода";color:FlightTheme.muted}
+                        Line {text:root.trip.id?root.duration(root.elapsed)+" в пути · "+root.duration(root.trip.play_s)+" в игре":"Начните экспедицию для учёта дохода";color:FlightTheme.muted}
                     }
                     Action {objectName:"tripHistory";text:root.archived?"К текущей":"История";glyph:"clock";onClicked:root.archived?root.reset():root.load("archive")}
                     Action {objectName:"tripAction";visible:!root.archived;text:root.trip.id?"Завершить":"Начать";onClicked:{
@@ -156,7 +164,7 @@ Item {
                         Input {id:goalInput;objectName:"tripGoal";placeholderText:"Цель в CR · необязательно";maximumLength:15;Layout.fillWidth:true;validator:RegularExpressionValidator{regularExpression:/[1-9][0-9]{0,14}/}}
                     }
                     RowLayout {
-                        Action {text:"Отмена";onClicked:root.dialog=""}
+                        Action {objectName:"tripCancel";text:"Отмена";onClicked:root.dialog=""}
                         Action {objectName:"tripConfirm";text:root.dialog==="start"?"Начать экспедицию":"В архив";selected:true
                             enabled:!root.busy && (root.dialog==="end" || (titleInput.text.trim().length>0 && (!goalInput.text||goalInput.acceptableInput)));onClicked:root.write()}
                     }
@@ -228,7 +236,7 @@ Item {
                     onClicked:root.resumeRequested(root.resume?root.sample.body_id:"",root.resume?root.sample.species:"")
                 }
                 RowLayout {
-                    visible:root.tab==="stops";Layout.fillWidth:true;Layout.fillHeight:true;spacing:10
+                    visible:root.tab==="stops";enabled:!root.dialog;Layout.fillWidth:true;Layout.fillHeight:true;spacing:10
                     ColumnLayout {
                         Layout.preferredWidth:1;Layout.fillWidth:true;Layout.fillHeight:true;spacing:4
                         Line {objectName:"tripSystem";text:root.stop.system||"Нет остановки";size:root.small?17:22;strong:true}
@@ -285,7 +293,7 @@ Item {
                 Loader { Layout.fillWidth:true;Layout.fillHeight:true;active:root.tab!=="stops";visible:active;sourceComponent:journalList }
             }
         }
-        Loader {Layout.preferredWidth:Math.max(258,root.width*.285);Layout.fillHeight:true;sourceComponent:ledger}
+        Loader {enabled:!root.dialog;Layout.preferredWidth:Math.max(258,root.width*.285);Layout.fillHeight:true;sourceComponent:ledger}
     }
     ColumnLayout {
         anchors.centerIn:parent;visible:root.error || !root.page.summary
@@ -320,7 +328,7 @@ Item {
                             if(root.tab==="archive")return root.duration(v.duration_s)+" · "+root.cr(v.paid_cr)+" за период"
                             if(root.tab==="samples")return (v.system||"Система неизвестна")+" · тело "+v.body_id+" · "+root.status(v)+" · база "+root.cr(v.base_cr)
                             return "Выплата "+root.cr(v.paid_cr)+" · база "+root.cr(v.value_cr)+" · бонус "+root.cr(v.bonus_cr)+" · "+
-                                (v.finding_id?"связь с находкой подтверждена":"место сбора не установлено")
+                                (v.finding_id?"однозначное совпадение в журнале":"место сбора не установлено")
                         }}
                         Action {objectName:"tripOpen"+row.index;visible:root.tab==="archive";text:"Открыть";onClicked:{root.entry=row.v.id;root.chosen="";root.load()}}
                     }
@@ -330,9 +338,9 @@ Item {
                 Layout.fillWidth:true
                 Action {objectName:"tripBack";text:"К журналу";onClicked:root.load()}
                 Item {Layout.fillWidth:true}
-                Action {visible:root.offset>0;text:"Ранее";onClicked:root.load(root.tab,root.offset-8)}
+                Action {objectName:"tripPrev";visible:root.offset>0;text:"Ранее";onClicked:root.load(root.tab,root.offset-8)}
                 Line {Layout.fillWidth:false;text:(root.page.count?root.offset+1+"–"+Math.min(root.offset+8,root.page.count)+" / "+root.page.count:"")}
-                Action {visible:root.page.count>root.offset+8;text:"Далее";onClicked:root.load(root.tab,root.offset+8)}
+                Action {objectName:"tripNext";visible:root.page.count>root.offset+8;text:"Далее";onClicked:root.load(root.tab,root.offset+8)}
             }
         }
     }

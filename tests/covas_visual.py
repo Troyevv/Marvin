@@ -61,11 +61,7 @@ class SearchFixture(QObject):
 
     @Slot(str,"QVariantMap")
     def journal(self, action, fields):
-        from marvin.edgpt.expedition import panel
-        from test_edgpt_stations import ipc
-        self.panel.actions.append((action,fields))
-        self.trip = dict(panel(self.diary,ipc(action,**fields)), phase="done", current=True)
-        self.expeditionChanged.emit()
+        self.bridge.journal(action,fields)
 
     surfaceMarked = Signal(bool)
     @Slot(str,str,str,bool)
@@ -535,7 +531,9 @@ def capture(profile, output):
     from datetime import timedelta
     from test_edgpt_expedition import SALE, scan
     from test_edgpt_surface import event
-    from marvin.edgpt import expedition
+    from marvin.edgpt.galaxy import GalaxySearch
+    from marvin.ui.stations import StationPanel
+    from marvin.core.ipc import StationSearch
     f = cockpit.Flight()
     try:
         f.setUp()
@@ -576,31 +574,59 @@ def capture(profile, output):
         f.clock+=timedelta(minutes=7)
         fix(f,620,"Sample")
         panel.view=f.page()["flight"]
-        with f.module.game.read() as (db,c):
-            panel.stations.diary=f.module.game.expedition(db,c,panel.view["scope"])
+        # Real trusted controller and command, with the local socket replaced by a direct call.
+        search=GalaxySearch(f.module)
+        bridge=panel.stations.bridge=StationPanel(panel)
+        def receive_page():
+            panel.stations.trip=bridge.expeditionState
+            panel.stations.expeditionChanged.emit()
+        bridge.expeditionChanged.connect(receive_page)
+        def request(op,fields,receive,*,key,trusted):
+            assert trusted and op=="edgpt_station_search"
+            cmd=StationSearch(op=op,panel_token="a"*64,**fields)
+            reply=search.expedition(cmd)
+            if cmd.action!="expedition":
+                panel.actions.append((cmd.action,{k:v for k,v in fields.items() if k not in ("pilot","action","intent")}))
+            receive(reply)
+        panel.request=request
+        panel.flightChanged.emit()
+        click(command,"expeditionTab")
+        snap(command,"expedition-minimum")
+        assert item(command,"tripName").property("text")=="Odyssey"
+        assert item(command,"tripPayment").property("text").split()==["12","077","500","CR"]
+        command.setProperty("availableWidth",1651)
+        command.setProperty("availableHeight",886)
+        snap(command,"expedition")
+        click(command,"tripStop1")
+        assert item(command,"tripSystem").property("text")=="61 Cygni"
+        click(command,"tripStop3")
+        click(command,"tripSamples")
+        snap(command,"expedition-samples")
+        click(command,"tripBack")
+        click(command,"tripHistory")
+        snap(command,"expedition-history")
+        click(command,"tripOpen0")
+        assert item(command,"tripName").property("text")=="Прошлый рейс"
+        click(command,"tripHistory")
+        click(command,"tripResume")
+        assert item(command,"sampleProgress").property("text")=="2 из 3 образцов"
+        click(command,"expeditionTab")
+        click(command,"tripAction")
+        click(command,"tripCancel")
+        assert item(command,"tripName").property("text")=="Odyssey"
+        click(command,"tripAction")
+        click(command,"tripConfirm")
+        assert panel.actions[-1]==("end_expedition",{"entry":"2"})
+        click(command,"tripAction")
+        assert not item(command,"tripConfirm").isEnabled()
+        item(command,"tripTitle").setProperty("text","  Путь  ")
+        item(command,"tripGoal").setProperty("text","12000000000")
+        click(command,"tripConfirm")
+        assert panel.actions[-1]==("begin_expedition",{"trip_name":"Путь","goal_cr":12000000000})
+        assert item(command,"tripName").property("text")=="Путь"
+        click(command,"surfaceTab")
     finally:
         f.doCleanups()
-    panel.flightChanged.emit()
-    click(command,"expeditionTab")
-    snap(command,"expedition-minimum")
-    assert item(command,"tripName").property("text")=="Odyssey"
-    assert item(command,"tripPayment").property("text").split()==["12","077","500","CR"]
-    command.setProperty("availableWidth",1651)
-    command.setProperty("availableHeight",886)
-    snap(command,"expedition")
-    click(command,"tripStop1")
-    assert item(command,"tripSystem").property("text")=="61 Cygni"
-    click(command,"tripStop3")
-    click(command,"tripSamples")
-    snap(command,"expedition-samples")
-    click(command,"tripBack")
-    click(command,"tripHistory")
-    snap(command,"expedition-history")
-    click(command,"tripOpen0")
-    assert item(command,"tripName").property("text")=="Прошлый рейс"
-    click(command,"tripHistory")
-    click(command,"tripResume")
-    assert item(command,"sampleProgress").property("text")=="2 из 3 образцов"
     panel.view, panel.ui = before
     panel.flightChanged.emit()
     panel.flightUiChanged.emit()
@@ -954,7 +980,7 @@ def capture(profile, output):
     assert frame_swaps == hidden, "Hidden flight views keep requesting frames"
     failures = [message for message in messages if any(word in message for word in ("Error", "Unable", "Binding loop", "Cannot assign", "ReferenceError", "TypeError"))]
     result = {"profile": profile, "qml": "real Qt Quick", "facts": "synthetic fixture only", "timings": timings,
-              "checks": ["create", "local species, next frame, zoom, refresh and reset", "HUD-A readings at 557 and 320", "P0 during transition", "route viewport excludes toolbar at zoom 1/3 and normal/minimum size", "zoom", "stable selection", "section round trip", "minimum", "short window", "150% scroll", "source disclosure", "unknown", "arrived", "passive instrument and registered-hotkey hint", "escape", "finite motion", "no hidden frame swaps"],
+              "checks": ["create", "X3 stops, sale, archive, resume, cancel, finish and start", "local species, next frame, zoom, refresh and reset", "HUD-A readings at 557 and 320", "P0 during transition", "route viewport excludes toolbar at zoom 1/3 and normal/minimum size", "zoom", "stable selection", "section round trip", "minimum", "short window", "150% scroll", "source disclosure", "unknown", "arrived", "passive instrument and registered-hotkey hint", "escape", "finite motion", "no hidden frame swaps"],
               "animation": {"samples": motion, "settled_frame_swaps": settled_swaps,
                             "hidden_frame_swaps": {name: frame_swaps[name] - hidden[name] for name in windows},
                             "measurement": "observed Qt frameSwapped callbacks; grabWindow snapshots can request frames; not compositor or game FPS"},

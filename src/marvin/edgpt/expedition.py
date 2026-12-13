@@ -16,7 +16,7 @@ ACTIONS = {
     "sessions": ("NewCommander", "LoadGame", "Shutdown", "ClearSavedGame", "DamagedRecord"),
     "visits": ("Location", "CarrierJump", "FSDJump", "Docked", "Touchdown", "LeaveBody"),
     "exploration": ("FSSDiscoveryScan", "FSSAllBodiesFound", "FSSBodySignals", "SAASignalsFound",
-                    "SAAScanComplete", "ScanOrganic", "SellOrganicData"),
+                    "SAAScanComplete", "Scan", "ScanOrganic", "SellOrganicData"),
     "combat": ("Died",),
 }
 EVENT_NAMES = tuple(action for actions in ACTIONS.values() for action in actions)
@@ -28,12 +28,13 @@ def events(db, base):
     for r in db.execute(f"""SELECT h.action,h.section,h.seq,h.details,o.source_time
         FROM game_history h INDEXED BY query_history_action JOIN observations o ON o.seq=h.seq
         WHERE h.edition=? AND h.scope=? AND h.action IN ({PLACEHOLDERS})
+          AND (h.action!='Scan' OR json_type(h.details,'$.Landable')='true')
         ORDER BY h.ordering""", (*base, *EVENT_NAMES)):
         if r["action"] not in ACTIONS.get(r["section"], ()):
             continue
         action = r["action"]
         stamp = moment(r["source_time"])
-        if stamp and action in ("ScanOrganic", "SellOrganicData", "Died", "FSDJump", "CarrierJump"):
+        if stamp and action in ("ScanOrganic", "Died", "FSDJump", "CarrierJump"):
             key = stamp, action, r["details"]
             if key in seen:
                 continue
@@ -77,7 +78,8 @@ def sale_lines(data, event, pending, known):
             competing = [s for s in group if not variant or not s["variant"]
                          or variant.casefold() == s["variant"].casefold()]
             if (known and len(options) == len(competing) == 1 and options[0]["state"] == "aboard"
-                    and options[0]["time"] and options[0]["time"] < line["time"]):
+                    and options[0]["time"] and options[0]["time"] < line["time"]
+                    and (options[0]["variant"] or len(group) == 1)):
                 found = options[0]
                 found.update(state="sold", sale_id=event["seq"], sale_index=line["index"])
                 line.update(attribution="unique_match", finding_id=found["seq"],
@@ -196,10 +198,17 @@ def read(db, control, scope, bounds=None):
             stops.append(current)
         event = dict(seq=seq, trip_id=trip, stop_id=current["id"], action=action, time=when)
         bid = body_id(data.get("Body") if action == "ScanOrganic" else data.get("BodyID"))
+        if action in ("Docked", "Location", "CarrierJump", "FSDJump"):
+            # A station or arrival star is not a surveyed planet.
+            bid = None
         if bid is not None:
+            if last_sample and action == "Touchdown" and (addr, bid) != last_sample["key"][:2]:
+                last_sample = None
             event["body_id"] = bid
             body = current["bodies"].setdefault(bid, dict(body_id=bid, name=None, organisms={}))
             body["name"] = text(data.get("BodyName")) or body["name"]
+            if action == "Touchdown" and not body["name"]:
+                body["name"] = text(data.get("Body"))
             event["body"] = body["name"]
         if action == "Died":
             # Journal v38 §5.3 does not certify destruction of unsold biology.
@@ -235,7 +244,8 @@ def read(db, control, scope, bounds=None):
                 progress = 3
             else:
                 progress = None
-                if last_sample and last_sample["key"] == key and last_sample["progress"]:
+                if (last_sample and last_sample["key"] == key and last_sample["progress"]
+                        and not last_sample["finding"].get("previous_session")):
                     progress = min(3, last_sample["progress"] + 1)
             event.update(stage=stage, name=item["name"], progress=progress)
             found = dict(**item, address=addr, system=names.get(addr), body_id=bid, body=body["name"],

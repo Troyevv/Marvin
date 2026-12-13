@@ -184,6 +184,34 @@ class Log(unittest.IsolatedAsyncioTestCase):
         self.f.append(("FSDJump", {"StarSystem": "B", "SystemAddress": 2}))
         self.assertIsNone((await self.call())["summary"]["resume"])
 
+    async def test_landable_bodies_and_variants(self):
+        f = self.f
+        f.append(("FSDJump", dict(StarSystem="B", SystemAddress=2, BodyID=0, BodyType="Star")),
+                 ("Scan", dict(BodyName="B 1", SystemAddress=2, BodyID=1, Landable=True)),
+                 ("Scan", dict(BodyName="B 2", SystemAddress=2, BodyID=2, Landable=False)))
+        page = await self.call()
+        self.assertEqual(page["stop"]["bodies_count"], 1)
+        self.assertEqual(page["bodies"][0]["body"], "B 1")
+        f.append(scan("Log", SystemAddress=2))
+        f.append(("Touchdown", dict(SystemAddress=2, BodyID=3, Body="B 3")))
+        self.assertIsNone((await self.call())["summary"]["resume"])
+        f.append(scan(SystemAddress=2, Variant=None))
+        f.append(("SellOrganicData", dict(BioData=[SALE, dict(SALE, Variant="other")])))
+        self.assertEqual((await self.call())["summary"]["uncertain"], 1)
+
+    async def test_two_scopes_in_one_revision(self):
+        f = self.f
+        await self.call("begin_expedition", trip_name="Первая")
+        original = f.initial["flight"]["scope"]
+        f.append(scan())
+        f.append(("LoadGame", {"FID":"Other","Commander":"Other","Credits":333}))
+        other = f.page()["flight"]["scope"]
+        with f.module.game.read() as (db, c):
+            for scope in (original, other, original):
+                book = f.module.game.expedition(db, c, scope)
+                self.assertEqual(book["summary"]["aboard"], int(scope == original))
+                self.assertEqual(len(book["trips"]), int(scope == original))
+
     async def test_missing_baseline(self):
         self.f.append(("LoadGame", {"FID":"Other","Commander":"Other","Credits":333}))
         page = await self.call()
