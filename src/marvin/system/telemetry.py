@@ -19,6 +19,7 @@ class Telemetry:
         self.cpu_temperature = self.cpu_temperature_at = None
         self.last_inventory = 0
         self.gpu = None
+        self.gpu_name = None
         self.initialized = False
         self.cpu_name = platform.processor() or platform.machine()
         try:
@@ -60,6 +61,7 @@ class Telemetry:
                 pass
         self.initialized = False
         self.gpu = None
+        self.gpu_name = None
         self.points.clear()
         self.previous_io.clear()
         self.last_inventory = self.temperature_at = 0
@@ -215,8 +217,15 @@ class Telemetry:
         data["cpuTemp"] = self.cpu_temperature
         data["cpuTempMeasuredAt"] = self.cpu_temperature_at
         if self.gpu is not None:
+            # The model belongs to the open handle. Never carry it into a new session.
+            if graphics:
+                if self.gpu_name is None:
+                    try:
+                        self.gpu_name = nv.nvmlDeviceGetName(self.gpu)
+                    except nv.NVMLError:
+                        pass
+                data["gpuName"] = self.gpu_name or ""
             readers = {
-                "gpuName": lambda: nv.nvmlDeviceGetName(self.gpu),
                 "gpu": lambda: nv.nvmlDeviceGetUtilizationRates(self.gpu).gpu,
                 "gpuSlowdown": lambda: nv.nvmlDeviceGetTemperatureThreshold(self.gpu, nv.NVML_TEMPERATURE_THRESHOLD_SLOWDOWN),
                 "gpuTemp": lambda: nv.nvmlDeviceGetTemperature(

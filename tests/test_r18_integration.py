@@ -218,3 +218,57 @@ class IntegratedProfile(unittest.TestCase):
         with self.assertRaises(ValueError):
             save(self.profile, Settings())
         self.assertEqual(path.read_text(), '{"version":2,"added":43}')
+
+
+class SystemMonitorLifecycle(unittest.IsolatedAsyncioTestCase):
+    async def test_panel_and_gateway_share_live_counters_across_system_restart(self):
+        import asyncio
+        from types import SimpleNamespace
+        from marvin.core.jobs import Jobs
+        from marvin.core.modules import EventBus, Registry
+        from marvin.mcp.access import LocalAccess
+        from marvin.mcp.gateway import Gateway
+        from marvin.runtime import Management
+
+        profile = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        stores = {name: self.enterContext(closing(Store(profile, name))) for name in ("core", "system", "edgpt")}
+        access = LocalAccess(profile)
+        # Stand in for a live local panel. Use real IPC commands, dispatcher,
+        # Gateway, stores and sampling worker without a second UI process.
+        window = SimpleNamespace(panel_token="f" * 64, is_alive=lambda: True)
+        probe = SimpleNamespace(access=access, check=access.require, window=window)
+        registry = Registry(stores, EventBus(), access, Jobs(stores, profile), probe)
+        gateway = Gateway("monitor-lifecycle", probe=probe)
+        registry.register_tools(gateway)
+        owner = SimpleNamespace(registry=registry, windows=window)
+        await registry.change("system", True)
+        self.addAsyncCleanup(registry.change, "system", False)
+        dashboard = ipc.MonitorRead(op="system_monitor", panel_token=window.panel_token)
+        for category in ("disks", "temperatures", "gpu", "services", "applications"):
+            await Management.dispatch(owner, ipc.MonitorSetting(op="system_monitor_setting",
+                                      panel_token=window.panel_token, category=category, enabled=False))
+
+        async def sample():
+            access.set_grant("system_inventory", True)
+            async with asyncio.timeout(15):
+                while True:
+                    panel = await Management.dispatch(owner, dashboard)
+                    response = (await gateway.call_tool("system_get_current_load", {}))[1]
+                    data = response["data"]
+                    if data["measuredAt"] and data["measuredAt"] == panel.get("measuredAt"):
+                        break
+                    await asyncio.sleep(.05)
+            for key in ("cpu", "ram", "ramTotal"):
+                self.assertIsNotNone(data[key])
+                self.assertEqual(data[key], panel[key])
+            self.assertNotIn("disks", panel)
+            self.assertIn("diskRead:disabled", response["meta"]["limitations"])
+            return data["measuredAt"]
+
+        before = await sample()
+        await registry.change("system", False)
+        with self.assertRaisesRegex(ValueError, "source_unavailable"):
+            await Management.dispatch(owner, dashboard)
+        await registry.change("system", True)
+        self.assertTrue((await gateway.call_tool("system_get_current_load", {})).isError)
+        self.assertGreater(await sample(), before)

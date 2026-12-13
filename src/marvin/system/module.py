@@ -6,6 +6,7 @@ from threading import Event
 from datetime import UTC, datetime
 import json
 import logging
+import time
 
 from marvin.core.modules import System
 from marvin.core.storage import audit
@@ -14,6 +15,7 @@ from . import history
 from .collect import collect
 from .contracts import EventFilter
 from .sources import SOURCES
+from .slow_monitor import INTERVALS, STATIC
 
 KIND = "system_diagnostics"
 
@@ -184,6 +186,21 @@ class SystemDiagnostics(System):
         return identifier
 
     async def execute(self, identifier, plan, progress):
+        category = plan[0]["category"]
+        if category not in STATIC:
+            return await self._execute(identifier, plan, progress)
+        # Jobs owns one provider lane. Explicit refresh always reads native sources.
+        # Let any in-flight automatic source finish but discard its superseded batch.
+        monitor = self.monitor
+        monitor.manual_category = category
+        monitor.inventory_deadlines.pop(category, None)
+        try:
+            return await self._execute(identifier, plan, progress)
+        finally:
+            monitor.manual_category = None
+            monitor.inventory_wake.set()
+
+    async def _execute(self, identifier, plan, progress):
         request = plan[0]
         category, epoch = request["category"], request["epoch"]
         withdrawn = Event()
@@ -238,6 +255,10 @@ class SystemDiagnostics(System):
             with suppress(ValueError):
                 await writing
             raise
+        if category in STATIC and rows and not self.monitor.stopped:
+            generation = self.monitor.permission("system_inventory", grant_for(category))
+            if generation is not None and generation <= epoch:
+                self.monitor.inventory_deadlines[category] = generation, time.monotonic() + INTERVALS[category]
         self.bus.publish("system", seq)
         self.changed.set()
         return {"snapshot_id": identifier}
