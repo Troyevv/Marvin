@@ -274,7 +274,6 @@ class RuntimePanel(QObject):
         self.timer.timeout.connect(self.tick)
         self.timer.setInterval(140)
         if not updating:
-            print("QA_PANEL",time.time(),flush=True)
             self.timer.start()
             self.tick()
 
@@ -509,8 +508,6 @@ class RuntimePanel(QObject):
 
     @Slot(str, object, object)
     def finish(self, key, future, unused):
-        if key.startswith("paint-") or key=="events" and future.exception() is not None:
-            print("QA_REPLY",time.time(),key[:5],str(future.exception())[:75],flush=True)
         callback = self.pending.pop(key, None)
         if key in {"dot-request","dot-connect_initiative"}:
             self.dot_sending = False
@@ -2180,13 +2177,11 @@ class RuntimePanel(QObject):
         self.acked = None
         self.messageChanged.emit()
         self.place_overlay()
-        print("QA_SHOW",time.time(),flush=True)
         self.overlay.show()
         self.overlay.update()
 
     @Slot()
     def painted(self):
-        if self.message and not self.acked:print("QA_PAINT",time.time(),self.overlay.isExposed(),flush=True)
         if not self.message or not self.overlay.isExposed():
             return
         if not self.overlay.property("presented"):
@@ -2385,9 +2380,9 @@ class RuntimePanel(QObject):
 
 
 def run_panel(channel, access, profile, focus, shutdown, panel_token, opened=None):
-    import faulthandler
-    faulthandler.dump_traceback_later(12,repeat=False)
     startup_trace.mark("panel.target")
+    if os.getenv("QA_SLOW_WINDOW"):
+        time.sleep(16)
     if os.name == "nt":
         import ctypes
 

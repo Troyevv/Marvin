@@ -10,6 +10,18 @@ if len(sys.argv)>1:
         ("test_system_commands.CommandTests.test_native_shells_and_stop",16),
     ]
 else:
+    os.environ["QA_SLOW_WINDOW"]="1"
+    case="DotRuntimeTest.test_disabled_dot_still_displays_one_local_memory_alert"
+    for module in ["qa_before","test_dot_runtime"]:
+        start=time.monotonic()
+        result=unittest.TextTestRunner(verbosity=0,stream=sys.stdout).run(unittest.defaultTestLoader.loadTestsFromName(module+"."+case))
+        print("QA_CONTROL",module,"delayed Qt initialization",result.wasSuccessful(),round(time.monotonic()-start,3),flush=True)
+        assert not result.skipped and not result.errors
+        if module=="qa_before":
+            assert len(result.failures)==1 and "Timed out waiting" in result.failures[0][1]
+        else:
+            assert result.wasSuccessful()
+    del os.environ["QA_SLOW_WINDOW"]
     tests=[("test_dot_runtime.DotRuntimeTest.test_disabled_dot_still_displays_one_local_memory_alert",24)]
 failed=0
 for case,count in tests:

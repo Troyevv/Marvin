@@ -68,7 +68,6 @@ class LocalMonitor:
             except Exception:  # Isolate the optional provider from the independent RAM rule.
                 failed.append("edgpt")
         observed = time.time()
-        print("QA_SAMPLE",observed,percent,flush=True)
         self.service.sample(percent, ed, observed)
         if percent is None and not ed:
             return ("unavailable" if failed else "no_source"), None, failed
