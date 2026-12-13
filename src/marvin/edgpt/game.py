@@ -70,18 +70,38 @@ class GameData:
         self.game_started = None
         self._science = None
 
-    def science(self, db, control, scope, session):
+    def science(self, db, control, scope, session, now=None):
         from .science import read_system
+        from .surface import separation
 
         # One immutable-by-convention snapshot per GameData. Read and replace the pair
         # together so concurrent MCP and cockpit readers never mix key and payload.
-        key = (control["active"], scope, session, control["revision"], control["replay_revision"])
+        # Status-only revisions move the commander, not the planets. Use
+        # observation_kind for the last committed Journal record, not archive tip.
+        revision = control["revision"]
+        last = db.execute("SELECT max(seq) FROM observations WHERE kind='event' AND seq<=?",
+                          (revision,)).fetchone()[0]
+        key = (control["active"], scope, session, last, control["replay_revision"])
         previous = self._science
         if previous and previous[0] == key:
-            return previous[1]
-        result = read_system(db, key[:2], session)
-        self._science = key, result
-        return result
+            result = previous[1]
+        else:
+            result = read_system(db, key[:2], session)
+            self._science = key, result
+        summary, bodies, sources, active = result
+        if not bodies:
+            return summary, bodies, sources
+        if active:
+            bodies = [dict(b, separation=separation(db, b, active[1], revision, now or datetime.now(UTC)))
+                      if b["body_id"] == active[0] else b for b in bodies]
+        # Private notebook writes are independent of the projection revision.
+        marks = {}
+        for bid, genus in db.execute("""SELECT body,genus FROM knowledge_surface
+                WHERE scope=? AND address=?""", (scope, summary["system_address"])):
+            marks.setdefault(bid, []).append(genus)
+        return summary, [dict(b, skipped="" in marks.get(b["body_id"], ()),
+                              skipped_genera=[g for g in marks.get(b["body_id"], ()) if g])
+                         for b in bodies], sources
 
     def session_live(self, ctx, collector):
         if ctx["session_status"] != "open_observed" or collector.get("game_running") is not True:

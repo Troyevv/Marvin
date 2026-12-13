@@ -325,6 +325,22 @@ def exercise(scenario, profile, directory):
                 assert panel.flight.view()["primary"].get("selected_body") == "2"
                 assert "B 1 c" in find(hud, "flightHudTitle").property("text")
                 assert desktop.foreground_id == desktop.target.hwnd
+                from test_edgpt_surface import fix
+                fix(sample, 0, "Log")
+                packet = sample.page()
+                feed(packet["flight"])
+                panel.gameplay.enqueue(packet["cards"])
+                host.update()
+                settle()
+                assert hud.isVisible() and desktop.foreground_id == desktop.target.hwnd
+                assert "Fonticulua digitos" in find(hud, "flightHudTitle").property("text")
+                open_by_toggle()
+                panel.selectFlightSection("research")
+                settle()
+                assert find(command, "sampleProgress").property("text") == "1 из 3 образцов"
+                assert find(command, "sampleProgress").isVisible()
+                assert host.toggle()
+                settle()
                 sample.append(("FSDJump",dict(SystemAddress=2,StarSystem="Another")))
                 feed(sample.page()["flight"])
                 assert "science_body" not in panel.flight.ui

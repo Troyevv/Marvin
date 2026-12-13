@@ -33,3 +33,9 @@ Its species.json is an adaptation under CC BY-NC-SA 3.0
 https://creativecommons.org/licenses/by-nc-sa/3.0/
 See that directory's LICENSE-DATA.txt and NOTICE.md for provenance and credits.
 Elite Dangerous and its game content belong to Frontier Developments plc.
+
+The separate EDGPT photographs in src/marvin/edgpt/edexo/photos are
+from the Galactic Exploration Catalog, ED Astrometrics and contributors,
+CC BY-NC-SA 3.0 https://creativecommons.org/licenses/by-nc-sa/3.0/
+subject to Frontier's rights in the game artwork. For original links,
+credits, conditions and attribution see src/marvin/edgpt/edexo/PHOTOS.md.

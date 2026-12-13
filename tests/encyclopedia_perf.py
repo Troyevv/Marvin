@@ -71,12 +71,17 @@ def ui():
     gc.collect()
     stats["rss_25_tabs_mib"] = round(rss()-before,3)
     stats["ui_rss_mib"] = round(rss(),2)
-    if "--x1" in sys.argv:
+    if "--x1" in sys.argv or "--x2" in sys.argv:
         from test_edgpt_science import example
         live = Flight()
         try:
             live.setUp()
             live.append(*example())
+            if "--x2" in sys.argv:
+                from test_edgpt_surface import fix
+                fix(live,0,"Log")
+                fix(live,600,"Sample")
+                fix(live,1026.5)
             fixture.view = live.page()["flight"]
             fixture.flightChanged.emit()
         finally:
@@ -93,6 +98,8 @@ def ui():
             frame()
             samples.append((clock()-start)*1000)
             assert item(win,"scienceSpecies").property("text") == "Fonticulua digitos"
+            if "--x2" in sys.argv:
+                assert item(win,"sampleRange").property("text")=="426 м" and item(win,"sampleRange").isVisible()
         measure("science_ms", samples)
         gc.collect()
         stats["science_rss_25_mib"] = round(rss()-before, 3)

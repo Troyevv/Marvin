@@ -213,6 +213,40 @@ class FlightState:
             self.guide_until = time.time() + duration
         self.confirm_on_close = False
 
+    @staticmethod
+    def _surface(snapshot):
+        research = snapshot.get("science") or {}
+        if research.get("surface_body"):
+            for b in research["bodies"]:
+                if b["body_id"] == research["surface_body"]:
+                    current = next((c for c in b["cycles"] if c["current"]), {})
+                    if not b["skipped"] and current.get("genus") not in b["skipped_genera"]:
+                        return b.get("separation", {}), current
+        return {}, {}
+
+    def _surface_hint(self, previous, duration, now, reset):
+        pos, cycle = self._surface(self.snapshot)
+        before, old = self._surface(previous)
+        metres, norm = pos.get("nearest_m"), cycle.get("distance_m")
+        prior = before.get("nearest_m")
+        for key, item in list(self.transients.items()):
+            if item.card.get("sample") and (item.card["sample"] != cycle.get("revision") or
+                    (item.card.get("spacing") and metres is None)):
+                del self.transients[key]
+        if (reset or not norm or prior is None or metres is None
+                or old.get("revision") != cycle["revision"] or self.scope != (previous.get("scope"), previous.get("session"))):
+            return
+        # One edge per zone per sample. Movement never resets a running timer.
+        ready = prior < norm <= metres
+        if not ready and not prior < .8 * norm <= metres < norm:
+            return
+        key = f'science/spacing/{cycle["revision"]}/{ready}'
+        card = dict(semantic_key=key, science=self.snapshot["system_address"], spacing=True,
+                    category="exploration", category_name="Разнесение проб", level=2, live=True,
+                    sample=cycle["revision"], scope=self.scope[0], session=self.scope[1],
+                    effective_at=pos["position_time"], title=cycle.get("name") or "Разнесение проб")
+        self.admit([card], duration=duration, now=now)
+
     def accept(self, snapshot, *, monotonic=None, duration=5, now=None, reset=False):
         if not isinstance(snapshot, dict) or snapshot.get("version") != 1:
             self.disconnect()
@@ -259,8 +293,10 @@ class FlightState:
                             guidance_version=self.snapshot["guidance_version"])
         self._navigation(snapshot, duration, now, reset)
         self._guidance(snapshot, duration, now, reset)
+        previous = self.snapshot
         self.snapshot = snapshot
         self.connected = True
+        self._surface_hint(previous, duration, now, reset)
         self.last_received = time.monotonic() if monotonic is None else monotonic
         nodes = (snapshot.get("route") or {}).get("nodes", ())
         if self.ui["selected_node"] and not any(n["key"] == self.ui["selected_node"] for n in nodes):
@@ -436,6 +472,16 @@ class FlightState:
         winner = choose(candidates, now, self.winner)
         self.winner = winner.key if winner else ""
         value["primary"] = winner.card if winner else None
+        if winner and winner.card.get("spacing"):
+            pos, cycle = self._surface(value)
+            metres, norm = pos.get("nearest_m"), cycle.get("distance_m")
+            stamp = datetime.fromisoformat(pos["position_time"]).timestamp() if metres is not None else 0
+            if not norm or not -1 <= now - stamp <= 5:
+                value["primary"] = None
+            else:
+                state = f"Ещё отойти на {norm - metres} м" if metres < norm else "Порог достигнут · сверьте сканер"
+                value["primary"] = dict(winner.card, instrument=dict(kind="scan", glyph="pulse",
+                    caption="ОТ ПРОБЫ", value=str(metres), unit="м", state=state + f" · норма {norm} м"))
         return value
 
     def target(self):
