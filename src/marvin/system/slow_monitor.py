@@ -1,12 +1,13 @@
 """Slow Windows providers share one lane, independent of the resource sampler."""
 
 import asyncio
+from datetime import UTC, datetime
 import time
 import logging
 from uuid import uuid4
 
 from . import history
-from .collect import collect
+from .collect import collect, cpu_reading
 from .sources import SOURCES
 from .contracts import EventFilter
 
@@ -107,6 +108,7 @@ async def run(monitor):
                 candidates.insert(0, focus)
             for category in candidates:
                 if not monitor.settings.get(SETTINGS.get(category, category), True):
+                    deadlines.pop(category, None)
                     continue
                 try:
                     epoch = permission(category)
@@ -159,8 +161,9 @@ async def run(monitor):
                 if src.key == "nvtemp" and monitor.settings.get("resources", True):
                     from .contracts import Hardware, SourceReport
                     from marvin.core.models import now as utc_now
-                    at = utc_now()
-                    temp = monitor.hardware.get("gpuTemp")
+                    stamp = monitor.hardware.get("measuredAt")
+                    at = datetime.fromtimestamp(stamp, UTC) if stamp is not None else utc_now()
+                    temp = monitor.hardware.get("gpuTemp") if stamp is not None and 0 <= time.time()-stamp <= 8 else None
                     batch = [Hardware(kind="sensor", name=monitor.hardware.get("gpuName") or "NVIDIA",
                                       observed_at=at, source=src.key,
                                       metrics=[dict(name="temperature", unit="celsius", value=temp)])] if temp is not None else []
@@ -172,18 +175,10 @@ async def run(monitor):
                 rows.extend(batch)
             authorize()
             if category == "temperatures":
-                monitor.cpu_sensor = None
-                for row in rows:
-                    if row.source != "lhm":
-                        continue
+                lhm = next(r for r in reports if r.source == "lhm")
+                monitor.cpu_sensor = epoch, cpu_reading(rows, lhm.issues)
+                if lhm.rows:
                     interval = 5
-                    location = (row.sensor_group or "").casefold()
-                    name = row.name.casefold()
-                    if "cpu" in location and any(label in name for label in ("package", "tctl", "tdie", "core average")):
-                        reading = next((m.value for m in row.metrics if m.name == "temperature" and m.value is not None), None)
-                        if reading is not None:
-                            monitor.cpu_sensor = epoch, time.monotonic(), reading
-                            break
             if category == "adapters":
                 rows.sort(key=lambda r: (r.state != "Up", bool(r.virtual), r.name.casefold()))
             if category == "storage":

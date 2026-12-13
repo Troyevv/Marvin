@@ -31,9 +31,11 @@ ColumnLayout {
         return "Плата и периферия"
     }
     function sensorReason() {
-        let reason = sources.find(s=>s.source==="lhm")?.issues?.[0]
+        let reason = sources.find(s=>s.source==="lhm")?.issues?.[0] || cpu.cpuTempReason
         if (reason==="component_missing") return "Для датчиков процессора и платы установите компонент Marvin."
-        if (reason==="driver_unavailable") return "Windows не запустила подписанный драйвер PawnIO."
+        if (reason==="driver_unavailable") return "Драйвер PawnIO недоступен. Проверьте состояние, версию и образ драйвера."
+        if (reason==="component_incompatible") return "Версия компонента датчиков несовместима с Marvin."
+        if (reason==="stale") return "Срок действия показания CPU истёк. Ожидаем новое измерение."
         if (reason==="access_denied") return "Windows запретила чтение аппаратных показаний."
         if (reason==="no_sensor") return "Компонент не получил температуру CPU от этого оборудования."
         return reason ? "Температура CPU недоступна. Причина указана в диагностике." : "Ожидаем температуру CPU."
@@ -47,9 +49,16 @@ ColumnLayout {
     function role(r) { return ({system:"Windows",user:"Пользовательский",recovery:"Восстановление",service:"Служебный"})[r.volume_role] || "Назначение неизвестно" }
     function inkRole(r) { return ({system:Theme.blue,user:Theme.green,recovery:Theme.amber})[r.volume_role] || Theme.muted }
     function endpoint(addr,port) { return addr ? (addr.includes(":") ? "["+addr+"]" : addr) + (port==null?"":":"+port) : "—" }
-    readonly property var cpuSensor: rows.find(r=>metric(r,"temperature")!=null && group(r)==="Процессор" && /package|tctl|tdie|cpu core average/i.test(r.name))
-    readonly property var cpuTemp: metric(cpuSensor,"temperature") ?? h.cpuTemp
-    readonly property var gpuTemp: h.gpuTemp ?? metric(rows.find(r=>group(r)==="Видеокарта"),"temperature")
+    readonly property var saved: inspection.result.cpuReading || ({})
+    readonly property var cpu: inspection.result.failed_attempt ? ({}) :
+        saved.cpuTempMeasuredAt > (h.cpuTempMeasuredAt || 0) && !inspection.result.stale
+            && (!inspection.result.monitoring || !h.measuredAt || h.measuredAt - saved.cpuTempMeasuredAt < 45) ? saved : h
+    readonly property var cpuTemp: cpu.cpuTemp
+    readonly property var gpuSensor: rows.find(r=>r.source==="nvtemp")
+    readonly property var gpuTemp: h.gpuTemp ?? metric(gpuSensor,"temperature")
+    function sensorLabel(label, time) {
+        return label + (time ? " · " + Theme.observationTime(time) : "")
+    }
     readonly property bool disk: category==="storage"
     readonly property var devices: rows.filter(r=>r.source==="physical")
     readonly property var volumes: rows.filter(r=>r.kind==="volume")
@@ -61,7 +70,9 @@ ColumnLayout {
         visible: page.thermal || page.category==="adapters" || page.category==="resources"
         Layout.fillWidth: true; columns: width < 450 ? 1 : 2; uniformCellWidths: true
         Repeater {
-            model: !parent.visible ? [] : page.thermal ? [["Температура CPU",page.cpuTemp==null?"—":page.cpuTemp+" °C","cpu"],["Температура GPU",page.gpuTemp==null?"—":page.gpuTemp+" °C","graphics-card"]]
+            model: !parent.visible ? [] : page.thermal ? [
+                [page.sensorLabel(page.cpu.cpuTempSensor ? "CPU · "+page.cpu.cpuTempSensor : "Температура CPU", page.cpu.cpuTempMeasuredAt*1000),page.cpuTemp==null?"—":page.cpuTemp+" °C","cpu"],
+                [page.sensorLabel("Температура GPU",page.h.gpuTemp!=null?page.h.measuredAt*1000:page.gpuSensor?.observed_at),page.gpuTemp==null?"—":page.gpuTemp+" °C","graphics-card"]]
                 : page.category==="adapters" ? [["Входящий трафик · всего", page.rate(page.h.netRx),"download-simple"],["Исходящий трафик · всего",page.rate(page.h.netTx),"arrow-square-out"]]
                 : [["ОЗУ используется",inspection.bytes(page.h.ramUsed),"memory"],["Время работы",page.h.uptime || "—","clock"]]
             SummaryCard { required property var modelData; Layout.fillWidth:true; title:modelData[0];value:modelData[1];glyph:modelData[2] }
@@ -75,7 +86,10 @@ ColumnLayout {
             id:sensorGroup
             required property string modelData
             Layout.fillWidth:true
-            SectionTitle { title:sensorGroup.modelData; glyph:"thermometer" }
+            SectionTitle {
+                title:sensorGroup.modelData; glyph:"thermometer"
+                subtitle: Theme.observationTime(page.rows.find(r=>page.group(r)===sensorGroup.modelData)?.observed_at)
+            }
             Repeater {
                 model:page.rows.filter(r=>page.group(r)===sensorGroup.modelData)
                 RowLayout { required property var modelData; Layout.fillWidth:true

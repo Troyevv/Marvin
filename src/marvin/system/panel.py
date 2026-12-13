@@ -127,7 +127,11 @@ async def inspect(module, cmd):
         cmd.query,
         cmd.events.get("level") if cmd.events else None,
     )
-    return dict(result.model_dump(mode="json"), state="ready", snapshot_id=revision, monitoring=enabled,
+    page = result.model_dump(mode="json")
+    if cmd.category == "temperatures":
+        from .collect import cpu_reading
+        page["cpuReading"] = cpu_reading(result.items, [])
+    return dict(page, state="ready", snapshot_id=revision, monitoring=enabled,
                 stale=stale or bool(failure), failed_attempt=failure.model_dump(mode="json") if failure else None)
 
 
