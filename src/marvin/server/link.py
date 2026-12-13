@@ -127,8 +127,10 @@ class Devices:
         response = dict(server=self.server, device=frame.device, session=live.session)
         if frame.action == "check":
             live.catalogue(frame)
+            live.checking = ""
             live.verified = live.active = False
-            if (await self.app.status()).ready and STATUS in live.tools:
+            if ((await self.app.status()).ready and STATUS in live.tools
+                    and self.app.core.registry.access.live["server_read"].value):
                 call = self.app.gateway.devices.dispatch(frame.device, STATUS, live.revision, {}, probe=True)
                 live.checking = call["request_id"]
                 response["call"] = call

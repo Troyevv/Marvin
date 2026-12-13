@@ -81,6 +81,8 @@ class Link:
 
     async def check(self):
         reply = await self.announce("check")
-        if call := reply.get("call"):
-            reply = await self.exchange("reply", result=await self.execute(call))
-        return reply.get("verified") is True
+        if not (call := reply.get("call")):
+            return False
+        result = await self.execute(call)
+        reply = await self.exchange("reply", result=result)
+        return result["ok"] and reply.get("verified") is True

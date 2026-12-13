@@ -160,6 +160,7 @@ class Catalogue:
         self.isolated = is_test_profile(profile)
         self.path = profile / ("server-lab" if self.isolated else "server-catalogue")
         self.instance = str(uuid4())
+        self.observed = 0
         self.action = self.problem = self.rename = ""
         self.connected_mode = False
         self.device_id = self.gateway = self.switch = None
@@ -409,6 +410,8 @@ class Catalogue:
                                 await self.link_session(Link(peer, invite, self.key, self.instance, self.gateway), child)
                             if self.state == "unpaired":
                                 return
+                            if self.connected_mode:
+                                continue
                         self.update("connected")
                         while child.poll() is None:
                             try:
@@ -461,6 +464,10 @@ class Catalogue:
                 if not self.connected_mode:
                     break
                 self.roster(await link.announce("poll"))
+                if self.refresh.is_set():
+                    self.refresh.clear()
+                    if not self.action and self.connected_mode:
+                        return
         finally:
             if child.poll() is None:
                 try:
@@ -471,7 +478,11 @@ class Catalogue:
 
     def roster(self, reply):
         devices = reply["devices"]
-        if self.snapshot.devices != devices:
+        def summary(rows):
+            return [{k: v for k, v in row.items() if k != "last_seen"} for row in rows]
+
+        if summary(self.snapshot.devices) != summary(devices) or time.monotonic() - self.observed >= 60:
+            self.observed = time.monotonic()
             self.snapshot.devices = devices
             self.generation += 1
             self.seal("snapshot", self.snapshot)
