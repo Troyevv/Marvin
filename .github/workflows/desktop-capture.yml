@@ -8,7 +8,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [standard, administrator]
+        mode: [standard, administrator, admin-choice]
     runs-on: windows-2022
     timeout-minutes: 10
     steps:
@@ -39,6 +39,7 @@ jobs:
             $entry="$lib/_windows_launcher.py"
             (Get-Content $entry -Raw).Replace('            main()', "            from .qa_launch import instrument`n            instrument()`n            main()") | Set-Content $entry -Encoding utf8
           }
+          if ("${{ matrix.mode }}" -eq "admin-choice") { New-Item "$dest/choose-admin" -ItemType File }
           $exe="$dest/MarvinApp/current/python/python.exe"
           $suite="$pwd/tests/qa_launch.py"
           if ('${{ matrix.mode }}' -eq 'standard') {

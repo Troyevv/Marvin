@@ -39,7 +39,7 @@ def instrument():
     import threading
     runtime.Updates.start=lambda self:None
     _windows_launcher.show_error=lambda message:mark(os.getpid(),'error '+message)
-    admin.choose_test=lambda:False
+    admin.choose_test=lambda:(base/'choose-admin').exists()
     orig=runtime.PanelHost.open
     def opened(host):
         orig(host)
@@ -103,4 +103,6 @@ def run():
         except Exception: pass
         for f in [tx.DATA/'launcher.log',*base.glob('*.log')]:
             if f.exists(): print('QA log',f.name,f.read_text(encoding='utf8',errors='replace')[-1300:],flush=True)
-if __name__=='__main__': run()
+if __name__=='__main__':
+    sys.stdout.reconfigure(encoding='utf-8')
+    run()
