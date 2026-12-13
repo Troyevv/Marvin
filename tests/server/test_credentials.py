@@ -147,6 +147,47 @@ class CredentialTests(unittest.TestCase):
         for path in self.profile.iterdir():
             self.assertFalse(self.old in path.read_bytes())
 
+    def test_installed_policy_cli_before_n8n_live_mcp_revoke_and_restart(self):
+        sock = self.root / "operator.sock"
+
+        def policy(*args):
+            output = subprocess.check_output(
+                [Path(sys.executable).with_name("marvin-serverctl"), "--socket", sock, "policy", *args],
+                text=True, timeout=10)
+            self.assertNotIn(self.old.decode(), output)
+            return output
+
+        def info(http):
+            response = http.post("/mcp", headers={"Accept": "application/json, text/event-stream",
+                                                  "X-Marvin-Origin": self.old.decode()},
+                                 json={"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                       "params": {"name": "marvin_server_get_info", "arguments": {}}})
+            return response.json()["result"]
+
+        with open_core(self.profile) as core:
+            core.set_policy("server_read", "denied")
+        with self.running("--systemd") as (http, _):
+            self.assertTrue(sock.is_socket())
+            self.assertTrue(info(http)["isError"])
+            policy("grant", "server_read", "--scope", "always")
+            self.assertEqual(info(http)["structuredContent"]["data"]["device_id"], self.device)
+            policy("grant", "server_system_read", "--scope", "session")
+            listing = policy("list")
+            self.assertRegex(listing, "server_read .*постоянно")
+            self.assertRegex(listing, "server_system_read .*до остановки службы")
+        self.assertFalse(sock.exists())
+        with self.running("--systemd", "--workflows", self.root / "missing") as (http, _):
+            self.assertRegex(policy("list"), "server_system_read .*закрыто")
+            self.assertEqual(info(http)["structuredContent"]["data"]["sources"]["n8n"], "degraded")
+            policy("revoke", "server_read")
+            self.assertEqual(info(http)["structuredContent"]["code"], "permission_denied")
+        with open_core(self.profile, create=False) as core:
+            self.assertFalse(core.registry.access.live["server_read"].value)
+            events = core.registry.core.run(lambda db: [tuple(row) for row in db.execute(
+                "SELECT event, object_id FROM audit WHERE event LIKE 'policy.%' ORDER BY id")])
+            self.assertIn(("policy.session", "server_system_read"), events)
+            self.assertEqual(events[-1], ("policy.denied", "server_read"))
+
     def test_no_implicit_selection_or_fallback(self):
         with self.running():
             local = route_secret(self.local)
