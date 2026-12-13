@@ -39,10 +39,24 @@ def drive(channel, access, profile, focus, shutdown, token, opened=None):
         if stage == "write":
             select("read", 2)
             select("jobs", 1)
+            select("system_file_metadata", 2)
+        elif stage == "restored":
+            # An existing profile with metadata access needs a separate local decision.
+            assert visual_item(window, "grant-system_file_metadata").property("currentIndex") == 2
+            assert visual_item(window, "grant-system_file_analysis").property("currentIndex") == 0
+            assert not access.live["system_file_analysis"].value
+            select("system_file_analysis", 2)
+            access.require("system_file_analysis")
         elif stage == "revoke":
             assert visual_item(window, "grant-read").property("currentIndex") == 2
             assert visual_item(window, "grant-jobs").property("currentIndex") == 0
+            assert visual_item(window, "grant-system_file_analysis").property("currentIndex") == 2
+            select("system_file_analysis", 0)
+            assert not access.live["system_file_analysis"].value
             select("read", 0)
+        elif stage == "final":
+            assert visual_item(window, "grant-system_file_analysis").property("currentIndex") == 0
+            access.require("system_file_metadata")
         (profile / "ready").write_text(str(os.getpid()))
         app.exec()
     except BaseException:
