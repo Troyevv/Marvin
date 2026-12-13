@@ -14,7 +14,9 @@ import pysqlite3
 from first_open_windows import record
 from PIL import ImageGrab
 from PySide6.QtCore import QCoreApplication
-from pywinauto import Desktop
+import win32api
+import win32con
+import win32gui
 
 from marvin.core.storage import Store
 from marvin.dot.service import Service
@@ -77,9 +79,13 @@ def during_open(profile, port, hwnd, target, assistant):
             time.sleep(0.2)
     time.sleep(2)
     ImageGrab.grab().save(target / (assistant + "-briefing-ready.png"))
-    window = Desktop(backend="win32").window(handle=hwnd)
-    window.set_focus()
-    window.type_keys("{ESC}", set_foreground=True)
+    # pywinauto.set_focus also moves the desktop cursor, which belongs to
+    # another logon. Send the actual key only to our verified foreground panel.
+    if win32gui.GetForegroundWindow() != hwnd:
+        win32gui.SetForegroundWindow(hwnd)
+    assert win32gui.GetForegroundWindow() == hwnd
+    win32api.keybd_event(win32con.VK_ESCAPE, 0, 0, 0)
+    win32api.keybd_event(win32con.VK_ESCAPE, 0, win32con.KEYEVENTF_KEYUP, 0)
     time.sleep(2)
     ImageGrab.grab().save(target / (assistant + "-overview.png"))
 
